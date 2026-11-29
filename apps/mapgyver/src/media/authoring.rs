@@ -103,6 +103,9 @@ fn label(engine: &AppEngine, parent: NodeId, requested: Option<String>, fallback
 }
 
 pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) -> Result<Value, String> {
+    if operation == "webInput" {
+        return super::web::input_operation(engine, payload);
+    }
     if operation != MEDIA_OPERATION {
         return Err("unsupported media operation".into());
     }
@@ -491,12 +494,30 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             snapshot: super::queries::inspect_channel(engine, reference)?,
         },
         MediaEdit::InspectShaderUniforms { reference } => super::shader::uniforms::inspect(engine, reference)?,
+        MediaEdit::InspectWebcam { reference, refresh } => super::webcam::inspect(engine, reference, refresh)?,
+        MediaEdit::InspectWebControls { reference } => super::web::inspect_controls(engine, reference)?,
+        MediaEdit::DiscoverWebControls { reference } => {
+            super::web::discover_controls(engine, reference)?;
+            MediaEditResult::Changed
+        }
+        MediaEdit::AddWebControl {
+            reference,
+            document,
+            id,
+        } => {
+            super::web::add_controls(engine, reference, document, id.as_deref())?;
+            MediaEditResult::Changed
+        }
         MediaEdit::AddShaderUniforms {
             reference,
             name,
             revision,
         } => {
             super::shader::uniforms::add(engine, reference, name.as_deref(), revision)?;
+            MediaEditResult::Changed
+        }
+        MediaEdit::RemoveSourceParameters { reference, parameter } => {
+            super::source_parameters::remove(engine, reference, parameter)?;
             MediaEditResult::Changed
         }
     };

@@ -1,7 +1,17 @@
 //! Coarse native catalog observation, only on desktop/headless host workers.
 use crate::app::AppNode;
 use golden_core::application::ProductionRuntime;
+use golden_video::native::{AdapterInfo, AdapterPreference, PhysicalAdapterId, select_adapter};
 use std::time::{Duration, Instant};
+
+pub(crate) fn select(value: &str) -> Result<AdapterInfo, String> {
+    let preference = if value == super::AUTOMATIC {
+        AdapterPreference::Automatic
+    } else {
+        AdapterPreference::Explicit(PhysicalAdapterId::from_key(value).ok_or("invalid selected GPU identity")?)
+    };
+    select_adapter(preference).map_err(|error| error.to_string())
+}
 
 pub(crate) struct Catalog {
     due: Instant,

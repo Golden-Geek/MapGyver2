@@ -16,6 +16,7 @@
 	import { provideApplicationRuntime } from '../lib/applications/runtime-context.svelte';
 	import MediaManagerPanel from '../lib/media/MediaManagerPanel.svelte';
 	import MediaPreviewPanel from '../lib/media/MediaPreviewPanel.svelte';
+	import WebInteractionPanel from '../lib/media/WebInteractionPanel.svelte';
 	import ShaderEditorPanel from '../lib/shader/ShaderEditorPanel.svelte';
 	import ShaderLibraryPanel from '../lib/shader/ShaderLibraryPanel.svelte';
 	import shaderIcon from 'golden_ui/style/icons/node/script.svg';
@@ -39,8 +40,8 @@
 	import { treeIcons, panelIcons } from '../lib/icons/tree';
 	import { provideDocumentSelection } from '../lib/selection.svelte';
 	const host = useApplicationHost(),
-		preview = providePreview();
-	provideBrowserPreviews();
+		browserPreviews = provideBrowserPreviews(),
+		preview = providePreview(() => hasDesktopHost() || browserPreviews.mode !== 'disabled');
 	provideDocumentSelection();
 	provideVideoStatus();
 	provideApplicationRuntime();
@@ -72,6 +73,11 @@
 	const userPanels: UserPanelDefinitionMap = {
 		mediaManager: { title: 'Medias', icon: panelIcons.media, component: MediaManagerPanel },
 		mediaPreview: { title: 'Media Preview', icon: panelIcons.media, component: MediaPreviewPanel },
+		webInteraction: {
+			title: 'Web Interaction',
+			icon: panelIcons.media,
+			component: WebInteractionPanel
+		},
 		shaderEditor: { title: 'Shader Editor', icon: shaderIcon, component: ShaderEditorPanel },
 		screenManager: { title: 'Screens', icon: panelIcons.screen, component: ScreenManagerPanel },
 		screenWarp: { title: 'Screen Warping', icon: panelIcons.screen, component: ScreenWarpPanel },

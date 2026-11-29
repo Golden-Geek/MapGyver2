@@ -1,5 +1,5 @@
 //! Cached authored addresses/control policy, independent of render/source demand.
-use super::{document::Document, protocol::*};
+use super::{document::Document, playback::AutoNext, protocol::*};
 use crate::app::{AppEngine, AppNode};
 use golden_core::node::{Node, NodeId};
 use std::{
@@ -17,7 +17,13 @@ pub(crate) struct Configuration {
     pub playable: HashSet<(LayerId, ColumnId)>,
     #[cfg(feature = "video-files")]
     pub audio_columns: HashMap<ColumnId, Arc<std::sync::atomic::AtomicBool>>,
-    pub(super) auto_next: HashMap<(LayerId, ColumnId), super::playback::AutoNext>,
+    pub(super) auto_next: HashMap<LayerId, LayerAutoNext>,
+}
+
+#[derive(Default)]
+pub(super) struct LayerAutoNext {
+    pub default: Option<AutoNext>,
+    pub cells: HashMap<ColumnId, AutoNext>,
 }
 impl Configuration {
     pub(super) fn transition_for(&self, layer: LayerId, column: Option<ColumnId>) -> TransitionDefinition {
@@ -39,10 +45,18 @@ pub(crate) fn index(
     let mut disabled = HashMap::<_, Vec<_>>::new();
     let mut overrides = HashMap::<_, HashMap<_, _>>::new();
     let mut cell_apps = HashMap::new();
-    let mut auto_next = HashMap::new();
+    let mut auto_next = HashMap::<LayerId, LayerAutoNext>::new();
     for id in &document.elements {
         match engine.nodes.get(*id) {
-            Some(AppNode::MatrixElement(node)) => node.bind_runtime(control.binding()),
+            Some(AppNode::MatrixElement(node)) => {
+                node.bind_runtime(control.binding());
+                if let Some(settings) = node.auto_next() {
+                    auto_next
+                        .entry(LayerId(node.node_data().meta.uuid))
+                        .or_default()
+                        .default = Some(settings);
+                }
+            }
             Some(AppNode::MatrixColumn(node)) => node.bind_runtime(control.binding()),
             Some(AppNode::MatrixColumnGroup(node)) => node.bind_runtime(control.binding()),
             Some(AppNode::MatrixCell(node)) => node.bind_runtime(control.binding()),
@@ -58,7 +72,11 @@ pub(crate) fn index(
             disabled.entry(cell.definition.column).or_default().push(cell.layer);
         }
         if let Some(settings) = node.auto_next() {
-            auto_next.insert((cell.layer, cell.definition.column), settings);
+            auto_next
+                .entry(cell.layer)
+                .or_default()
+                .cells
+                .insert(cell.definition.column, settings);
         }
         if let Some(transition) = cell.definition.transition {
             overrides

@@ -15,6 +15,9 @@
 	import MediaScriptsSection from './MediaScriptsSection.svelte';
 	import MediaCommandsSection from './MediaCommandsSection.svelte';
 	import VideoSourceStatus from './VideoSourceStatus.svelte';
+	import WebcamSettingsEditor from './WebcamSettingsEditor.svelte';
+	import WebPageControls from './WebPageControls.svelte';
+	import ShaderUniforms from '../shader/ShaderUniforms.svelte';
 	let {
 		node,
 		defaultHeader,
@@ -203,6 +206,28 @@
 	<div class="properties" class:channel-properties={node.node_type === 'mapgyver.media.channel.v2'}>
 		{#if channel?.definition.source.kind === 'Video'}
 			<VideoSourceStatus reference={channel.reference} file={channel.definition.source.file} />
+		{:else if session && channel?.definition.source.kind === 'Webcam'}
+			{#key `${session.snapshotGeneration}:${node.uuid}`}
+				<WebcamSettingsEditor
+					{session}
+					reference={channel.reference}
+					settings={channel.definition.source.settings}
+					{busy}
+					configure={(settings) =>
+						edit({
+							kind: 'ConfigureChannel',
+							reference: channel.reference,
+							source: { kind: 'Webcam', settings }
+						})} />
+			{/key}
+		{:else if session && channel?.definition.source.kind === 'Shader'}
+			{#key `${session.snapshotGeneration}:${node.uuid}`}
+				<ShaderUniforms {session} reference={channel.reference} {node} inInspector />
+			{/key}
+		{:else if session && channel?.definition.source.kind === 'Web'}
+			{#key `${session.snapshotGeneration}:${node.uuid}`}
+				<WebPageControls {session} reference={channel.reference} {node} inInspector />
+			{/key}
 		{/if}
 		{#if error}<p role="alert">{error}</p>{/if}
 		{#if node.node_type === 'mapgyver.media.manager'}

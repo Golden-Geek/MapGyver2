@@ -6,8 +6,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export function openInitialScreenHeadless(directory, { frontend = false } = {}) {
-	return openInitialScreenHost(directory, { frontend, headless: true });
+export function openInitialScreenHeadless(directory, { frontend = false, environment } = {}) {
+	return openInitialScreenHost(directory, { frontend, headless: true, environment });
 }
 
 export async function openInitialScreenDesktop(directory, { windowState } = {}) {
@@ -19,7 +19,7 @@ export async function openInitialScreenDesktop(directory, { windowState } = {}) 
 	return openInitialScreenHost(directory, { frontend: true, headless: false });
 }
 
-async function openInitialScreenHost(directory, { frontend, headless }) {
+async function openInitialScreenHost(directory, { frontend, headless, environment }) {
 	const listener = createServer();
 	listener.listen(0, '127.0.0.1');
 	await once(listener, 'listening');
@@ -42,6 +42,7 @@ async function openInitialScreenHost(directory, { frontend, headless }) {
 			stdio: ['ignore', 'pipe', 'pipe'],
 			env: {
 				...process.env,
+				...environment,
 				[dataDirectoryVariable]: path.join(directory, 'data'),
 				GC_UI_BIND: `127.0.0.1:${port}`
 			}

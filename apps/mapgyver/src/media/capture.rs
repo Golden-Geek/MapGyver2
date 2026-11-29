@@ -20,6 +20,10 @@ pub struct CapturedChannels {
     pub(super) resolutions: Arc<super::resolution::RuntimeResolutions>,
     #[cfg(all(windows, feature = "native-video"))]
     pub(super) shader_files: Arc<super::shader::uniforms::files::Catalog>,
+    #[cfg(web_runtime)]
+    pub(super) web: Arc<super::web::runtime::Project>,
+    #[cfg(web_runtime)]
+    pub(super) document: uuid::Uuid,
     #[cfg(all(windows, target_arch = "x86_64"))]
     pub(super) ndi_inputs: Arc<super::rendering::ndi::Inputs>,
     source_guard: RevisionGuard,
@@ -47,8 +51,14 @@ pub(super) struct CapturedChannel {
     pub instance_guards: Vec<RevisionGuard>,
     pub matrix: Option<crate::matrix::capture::CapturedMatrix>,
     pub shader_inputs: [Option<ChannelReference>; TEXTURE_INPUTS],
+    #[cfg(web_runtime)]
+    pub web_texture: Option<ChannelReference>,
     #[cfg(all(windows, feature = "native-video"))]
     pub shader_uniforms: super::shader::uniforms::Values,
+    #[cfg(web_runtime)]
+    pub web_control: Option<super::web::runtime::Binding>,
+    #[cfg(kinect_runtime)]
+    pub kinect_control: Option<Arc<super::kinect::LiveSettings>>,
 }
 
 impl CapturedChannel {
@@ -253,6 +263,10 @@ pub(crate) fn capture_channels_with_time(
         let mut sender_external_only = frozen.is_some_and(|channel| channel.sender_external_only);
         #[cfg(all(windows, feature = "native-video"))]
         let mut shader_uniforms = frozen.map_or_else(Default::default, |channel| channel.shader_uniforms.clone());
+        #[cfg(web_runtime)]
+        let mut web_control = None;
+        #[cfg(kinect_runtime)]
+        let mut kinect_control = frozen.and_then(|channel| channel.kinect_control.clone());
         let definition = match media {
             Some(AppNode::ReferenceMedia(node))
                 if super::folders::contains_parent(engine, node.node_data().parent, manager_id)
@@ -287,9 +301,22 @@ pub(crate) fn capture_channels_with_time(
                             return Err("channel kind differs from owner".into());
                         }
                         sender_external_only = channel.sender_external_only();
+                        #[cfg(kinect_runtime)]
+                        if channel.kind() == super::protocol::MediaKind::KinectV2 {
+                            kinect_control = Some(channel.kinect_control());
+                        }
                         #[cfg(all(windows, feature = "native-video"))]
                         if channel.kind() == super::protocol::MediaKind::Shader {
                             shader_uniforms = super::shader::uniforms::capture(engine, channel.node_data().id);
+                        }
+                        #[cfg(web_runtime)]
+                        if channel.kind() == super::protocol::MediaKind::Web {
+                            web_control = Some(super::web::runtime::Binding {
+                                lifecycle: channel.route_guard(),
+                                source: channel.guard(),
+                                media: media.guard(),
+                                controls: channel.web_controls(),
+                            });
                         }
                         guards.push(channel.guard());
                         Some((
@@ -508,6 +535,31 @@ pub(crate) fn capture_channels_with_time(
                 }
             }
         }
+        #[cfg(web_runtime)]
+        let web_texture = if enabled
+            && let Some(ChannelSource::Web {
+                texture: Some(target), ..
+            }) = definition.as_ref().map(|definition| &definition.source)
+        {
+            guards.push(manager.membership_guard());
+            let source = super::source_selection(engine, *target)
+                .ok()
+                .map(|selection| selection.capture(engine, &mut guards))
+                .transpose()?
+                .flatten();
+            source.filter(|source| {
+                if seen.contains(source) || seen.len() < limit {
+                    if seen.insert(*source) {
+                        pending.push_back(*source);
+                    }
+                    true
+                } else {
+                    false
+                }
+            })
+        } else {
+            None
+        };
         if enabled
             && let Some(ChannelDefinition {
                 source: ChannelSource::Picture { file: Some(file) },
@@ -550,8 +602,14 @@ pub(crate) fn capture_channels_with_time(
             instance_guards,
             matrix,
             shader_inputs,
+            #[cfg(web_runtime)]
+            web_texture,
             #[cfg(all(windows, feature = "native-video"))]
             shader_uniforms,
+            #[cfg(web_runtime)]
+            web_control,
+            #[cfg(kinect_runtime)]
+            kinect_control,
         });
     }
     for reference in hidden_roots.difference(&seen) {
@@ -568,8 +626,14 @@ pub(crate) fn capture_channels_with_time(
             instance_guards: vec![],
             matrix: None,
             shader_inputs: Default::default(),
+            #[cfg(web_runtime)]
+            web_texture: None,
             #[cfg(all(windows, feature = "native-video"))]
             shader_uniforms: Default::default(),
+            #[cfg(web_runtime)]
+            web_control: None,
+            #[cfg(kinect_runtime)]
+            kinect_control: None,
         });
     }
     sources.update(&channels)?;
@@ -579,6 +643,17 @@ pub(crate) fn capture_channels_with_time(
         resolutions: manager.resolutions.clone(),
         #[cfg(all(windows, feature = "native-video"))]
         shader_files: manager.shader_files.clone(),
+        #[cfg(web_runtime)]
+        web: manager.web.clone(),
+        #[cfg(web_runtime)]
+        document: engine
+            .nodes
+            .get(engine.root)
+            .ok_or("project root is missing")?
+            .node_data()
+            .meta
+            .uuid
+            .0,
         #[cfg(all(windows, target_arch = "x86_64"))]
         ndi_inputs: manager.ndi_inputs.clone(),
         project: manager.instance,

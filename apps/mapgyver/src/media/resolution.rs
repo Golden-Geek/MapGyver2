@@ -61,6 +61,16 @@ impl ChannelDefinition {
             MediaKind::Reference => ChannelSource::Reference { target: None },
             MediaKind::Picture => ChannelSource::Picture { file: None },
             MediaKind::Video => ChannelSource::Video { file: None },
+            MediaKind::Webcam => ChannelSource::Webcam {
+                settings: Default::default(),
+            },
+            MediaKind::KinectV2 => ChannelSource::KinectV2 {
+                settings: Default::default(),
+            },
+            MediaKind::Web => ChannelSource::Web {
+                input: super::protocol::WebSource::Url { url: String::new() },
+                texture: None,
+            },
             MediaKind::Shader => ChannelSource::Shader {
                 format: golden_video::shader::FragmentFormat::Glsl,
                 textures: Default::default(),
@@ -92,6 +102,9 @@ impl ChannelDefinition {
             ChannelSource::Reference { .. } => MediaKind::Reference,
             ChannelSource::Picture { .. } => MediaKind::Picture,
             ChannelSource::Video { .. } => MediaKind::Video,
+            ChannelSource::Webcam { .. } => MediaKind::Webcam,
+            ChannelSource::KinectV2 { .. } => MediaKind::KinectV2,
+            ChannelSource::Web { .. } => MediaKind::Web,
             ChannelSource::Shader { .. } => MediaKind::Shader,
             ChannelSource::Composition { .. } => MediaKind::Composition,
             ChannelSource::Matrix { .. } => MediaKind::Matrix,
@@ -113,6 +126,9 @@ impl ChannelDefinition {
                 }
             }
             ChannelSource::Picture { .. } | ChannelSource::Video { .. } => {}
+            ChannelSource::Webcam { settings } => settings.validate()?,
+            ChannelSource::KinectV2 { settings } => settings.validate()?,
+            ChannelSource::Web { input, .. } => input.validate()?,
             ChannelSource::Shader {
                 input: super::protocol::ShaderInput::Embedded { code },
                 ..
@@ -217,6 +233,44 @@ pub fn resolve(definition: &ChannelDefinition, observed: SourceObservation) -> R
             },
         ),
         ChannelSource::SolidColor { .. } => (Some(default_canvas()), ChannelAvailability::Ready),
+        ChannelSource::Webcam { settings } => match observed {
+            _ if settings.device.is_none() => (None, ChannelAvailability::Unconfigured),
+            SourceObservation::Available(actual) => (Some(actual.extent), ChannelAvailability::Ready),
+            SourceObservation::Unavailable => (
+                settings
+                    .mode
+                    .as_ref()
+                    .and_then(|mode| Extent2D::new(mode.width, mode.height).ok()),
+                ChannelAvailability::Unavailable,
+            ),
+        },
+        ChannelSource::KinectV2 { settings } => (
+            Some(settings.mode.extent()),
+            match observed {
+                SourceObservation::Available(actual) if actual.extent == settings.mode.extent() => {
+                    ChannelAvailability::Ready
+                }
+                SourceObservation::Available(_) => ChannelAvailability::Incompatible,
+                SourceObservation::Unavailable => ChannelAvailability::Unavailable,
+            },
+        ),
+        ChannelSource::Web { input, .. } => (
+            Some(default_canvas()),
+            match observed {
+                _ if !input.configured() => ChannelAvailability::Unconfigured,
+                SourceObservation::Available(actual)
+                    if actual.extent
+                        == match definition.size {
+                            SizePolicy::Automatic => default_canvas(),
+                            SizePolicy::Fixed { extent } => extent,
+                        } =>
+                {
+                    ChannelAvailability::Ready
+                }
+                SourceObservation::Available(_) => ChannelAvailability::Incompatible,
+                SourceObservation::Unavailable => ChannelAvailability::Unavailable,
+            },
+        ),
         ChannelSource::Shader { input, .. } => (
             Some(default_canvas()),
             match input {

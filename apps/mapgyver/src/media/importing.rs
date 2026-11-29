@@ -73,7 +73,7 @@ pub(super) fn drop_file(
     path: AbsoluteAssetPath,
     target: Option<NodeUuid>,
 ) -> Result<MediaEditResult, String> {
-    let file = FileMedia::new(path)?;
+    let mut file = FileMedia::new(path)?;
     let parent = match target {
         Some(uuid) => {
             let node = engine.node_id_by_uuid(uuid).ok_or("File drop target is missing")?;
@@ -86,6 +86,12 @@ pub(super) fn drop_file(
                     }
                     .output(engine)?
                     .ok_or("File drop target has no channel")?;
+                    if let ChannelSource::Web { texture, .. } = &mut file.source
+                        && let ChannelSource::Web { texture: current, .. } =
+                            channel(engine, reference)?.definition.source
+                    {
+                        *texture = current;
+                    }
                     configure_channel(engine, reference, file.source)?;
                     return Ok(MediaEditResult::Changed);
                 }
@@ -135,12 +141,16 @@ fn file_source(path: AbsoluteAssetPath, shader: Option<FragmentFormat>) -> Resul
     let file = Some(AssetLocator::Absolute { path });
     match extension.as_str() {
         "png" | "jpg" | "jpeg" | "webp" => Ok(ChannelSource::Picture { file }),
+        "html" | "htm" => Ok(ChannelSource::Web {
+            input: WebSource::LocalHtml { file },
+            texture: None,
+        }),
         "mp4" | "mov" | "mkv" | "m4v" | "webm" | "avi" | "mpg" | "mpeg" | "ts" | "m2ts" | "wmv"
             if cfg!(feature = "video-files") =>
         {
             Ok(ChannelSource::Video { file })
         }
-        _ => Err("This file is not a supported picture, video, or shader".into()),
+        _ => Err("This file is not a supported picture, video, shader, or HTML page".into()),
     }
 }
 

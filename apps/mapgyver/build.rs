@@ -7,11 +7,27 @@ fn main() -> std::io::Result<()> {
         native_d3d11: { all(windows, feature = "native-video") },
         portable_preview: { all(not(native_d3d11), any(target_os = "macos", target_os = "linux", feature = "wgpu-preview")) },
         browser_preview: { any(native_d3d11, portable_preview) },
+        linux_web: { all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")) },
+        macos_web: { target_os = "macos" },
+        portable_web: { any(linux_web, macos_web) },
+        webcam_runtime: { native_d3d11 },
+        kinect_runtime: { all(native_d3d11, target_arch = "x86_64") },
+        web_runtime: { any(native_d3d11, portable_web) },
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rustc-link-arg-bin=MapGyver=-Wl,-rpath,@executable_path/../Frameworks");
     }
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR is not set"));
+    println!(
+        "cargo:rustc-env=MAPGYVER_TARGET={}",
+        std::env::var("TARGET").expect("TARGET is not set")
+    );
+    println!("cargo:rerun-if-env-changed=MAPGYVER_WEB_RUNTIME_MANIFEST");
+    let web_manifest = std::env::var_os("MAPGYVER_WEB_RUNTIME_MANIFEST")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("../../tools/mapgyver/web-runtime/pins.json"));
+    println!("cargo:rerun-if-changed={}", web_manifest.display());
+    std::fs::copy(web_manifest, out_dir.join("web-runtime-pins.json"))?;
     let workspace_root = Path::new("../..");
     let golden_packages = workspace_root.join("golden/packages");
     let shared_input_roots =

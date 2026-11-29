@@ -73,6 +73,35 @@ pub struct ApplicationDefinition {
     pub restart: ApplicationRestart,
 }
 impl ApplicationDefinition {
+    pub(super) fn in_project_directory(&self, directory: Option<&std::path::Path>) -> Result<Self, String> {
+        fn resolve(value: &str, directory: Option<&std::path::Path>) -> Result<String, String> {
+            let locator = crate::media::parse_file(value)?.ok_or("Application path is empty")?;
+            let resolved = match (directory, locator) {
+                (_, golden_assets::AssetLocator::Absolute { path }) => return Ok(path.as_str().to_owned()),
+                (Some(directory), locator) => locator.resolve(directory),
+                (None, golden_assets::AssetLocator::ProjectRelative { path }) => {
+                    std::path::absolute(path.as_str()).map_err(|error| error.to_string())?
+                }
+            };
+            resolved
+                .into_os_string()
+                .into_string()
+                .map_err(|_| "Application path must be valid Unicode".into())
+        }
+        let mut resolved = self.clone();
+        resolved.executable = self
+            .executable
+            .as_deref()
+            .map(|value| resolve(value, directory))
+            .transpose()?;
+        resolved.directory = self
+            .directory
+            .as_deref()
+            .map(|value| resolve(value, directory))
+            .transpose()?;
+        Ok(resolved)
+    }
+
     pub fn process_spec(&self) -> Result<Option<golden_io::owned_process::ProcessSpec>, String> {
         use golden_io::owned_process::{ProcessSpec, ProcessWindow};
         let Some(executable) = &self.executable else {
@@ -129,7 +158,7 @@ impl ApplicationDefinition {
         {
             return Err("application stop/restart deadlines are invalid or exceed 600000 ms".into());
         }
-        self.process_spec()?;
+        self.in_project_directory(None)?.process_spec()?;
         Ok(())
     }
 }

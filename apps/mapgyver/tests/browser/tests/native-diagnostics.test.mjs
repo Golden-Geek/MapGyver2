@@ -87,6 +87,21 @@ test('source-budget qualification rejects missing, incoherent and unretired acco
 				bytes: 8
 			});
 		});
+		await t.test('shared texture ownership contributes to the captured budget', async () => {
+			const rows = fixture();
+			rows[5].source_gpu.shared_texture_producers = { allocations: 1, bytes: 16 };
+			rows[5].source_gpu.retained_bytes = 24;
+			rows[5].source_gpu.peak_bytes = 24;
+			rows[6].source_gpu.shared_texture_producers = { allocations: 0, bytes: 0 };
+			rows[6].source_gpu.peak_bytes = 24;
+			await save(rows);
+			const result = await inspect();
+			assert.equal(result.sourceGpu.peak_admitted_bytes, 24);
+			assert.deepEqual(result.sourceGpu.maximum_observed_classes.shared_texture_producers, {
+				allocations: 1,
+				bytes: 16
+			});
+		});
 		for (const [name, mutate] of [
 			['missing snapshot', (rows) => delete rows[5].source_gpu],
 			['unbalanced categories', (rows) => (rows[5].source_gpu.retained_bytes = 7)],

@@ -22,6 +22,33 @@ process's output window and samples its center in sRGB. It verifies authored col
 and output retirement and reopening for Rectangle and Fullscreen. Physical monitor hotplug
 and scanout cadence require a connected display session.
 
+Pass `--web` with a provisioned CEF runtime and native GPU import on macOS or Linux X11.
+The same Screen observer checks Web pixels through Composition and Matrix, a Golden
+pointer click, responsive viewport resizing, and live page state after reopening the output.
+
+For a Windows 1080p60 Web Screen, use a provisioned CEF runtime and a locked debug build of
+`MapGyver` and `native_qualification` with the `native-qualification` feature. Run each engine
+separately on the adapter selected by the ordinary workbench:
+
+```powershell
+node apps/mapgyver/tests/browser/native-web-cadence.mjs webgl
+node apps/mapgyver/tests/browser/native-web-cadence.mjs webgpu
+```
+
+Set `MAPGYVER_TEST_BINARY` for a different debug build and `MAPGYVER_NATIVE_OBSERVER` for an
+observer outside `target/debug`. Each run closes the preview editors, minimizes the workbench, warms up
+for 30 seconds, and samples for 120 seconds. Optional second and third arguments select shorter
+warmup and sample durations in seconds. The sample retains the page's frame IDs and local clock
+brackets, exact Spout versions and decoded frame IDs, and the whole-cohort source-to-receiver
+p95 upper bound. Reports and raw observations are under `target/mapgyver-web-cadence`. The
+endpoint is the independent same-adapter Spout receiver. Physical presentation needs its own probe.
+
+For software submission deadlines, set `MAPGYVER_NATIVE_DIAGNOSTICS` to an empty output
+directory before the run. After shutdown, pass the fixture's result directory and the app's
+`native-*.jsonl` capture to `python apps/mapgyver/tests/native_output/web-cadence-deadlines.py`.
+The script uses the production deadline analyzer and stores `software-deadlines.json`
+beside `report.json`. The two reports cover scheduler submission and independent delivery.
+
 The same portable check covers Rectangle and Fullscreen on Linux X11 with `x11-utils`,
 Python 3 and the Xlib runtime. Run it with `xvfb-run -a -s '-screen 0 1280x1024x24'` and
 `GDK_BACKEND=x11` for a single active TrueColor output. The observer reads the owned X11

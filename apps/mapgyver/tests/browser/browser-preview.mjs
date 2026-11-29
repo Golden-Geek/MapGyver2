@@ -271,12 +271,14 @@ async function verifyMatrix(source) {
 		reference: green,
 		source: { kind: 'SolidColor', rgba: [0, 1, 0, 1] }
 	});
-	let greenRequested = false;
+	const thumbnailPrefix = 'matrix-thumbnail:';
+	const pulls = new Map();
 	page.on('request', (request) => {
 		if (!request.url().endsWith('/api/ui/browser-preview')) return;
-		const preview = JSON.parse(request.postDataJSON().source);
-		if (preview.kind === 'Channel' && preview.reference.channel === green.channel)
-			greenRequested = true;
+		const key = request.postDataJSON().source;
+		if (!key.startsWith(thumbnailPrefix)) return;
+		const { reference } = JSON.parse(key.slice(key.indexOf(':', thumbnailPrefix.length) + 1));
+		pulls.set(reference.channel, (pulls.get(reference.channel) ?? 0) + 1);
 	});
 	await clearMatrixScene(edit, reference.media);
 	const matrix = (value) => edit({ kind: 'Matrix', media: reference.media, edit: value });
@@ -301,48 +303,68 @@ async function verifyMatrix(source) {
 	await tab('Matrix').click();
 	const matrixPanel = page.locator('[data-panel-id="matrix"]');
 	const grid = page.getByRole('grid', { name: 'Scrollable Matrix grid', exact: true });
-	const tiles = matrixPanel.locator('canvas[data-browser-preview-tiles]');
 	const gallery = matrixPanel.locator('[data-matrix-preview-source-count]');
+	const tiles = gallery.locator('img');
+	const painted = () =>
+		tiles.evaluateAll((images) => images.filter((image) => image.naturalWidth > 0).length);
 	await waitFor(
-		async () =>
-			(await tiles.isVisible()) && (await tiles.getAttribute('data-browser-preview-tiles')) === '2',
+		async () => (await painted()) === 2,
 		'Matrix did not paint the two visible thumbnails'
 	);
 	assert.equal(await gallery.getAttribute('data-matrix-preview-source-count'), '1');
+	const initialUrls = await tiles.evaluateAll((images) => images.map((image) => image.src));
+	assert.equal(initialUrls[0], initialUrls[1], 'repeated sources share the same still image');
 	const paintedColor = () =>
-		tiles.evaluate((canvas) => {
-			const values = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-			for (let offset = 0; offset < values.length; offset += 4) {
-				if (values[offset] > 240) return 'red';
-				if (values[offset + 1] > 240) return 'green';
-				if (values[offset + 2] > 240) return 'blue';
-			}
+		tiles.first().evaluate((image) => {
+			const canvas = document.createElement('canvas');
+			canvas.width = canvas.height = 1;
+			const context = canvas.getContext('2d');
+			context.drawImage(image, 0, 0, 1, 1);
+			const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+			if (red > 240) return 'red';
+			if (green > 240) return 'green';
+			if (blue > 240) return 'blue';
 			return null;
 		});
-	const colors = new Set();
-	await waitFor(async () => {
-		colors.add(await paintedColor());
-		return colors.has('red') && colors.has('blue');
-	}, 'Matrix thumbnails did not show both frames of the moving texture');
-	assert.equal(greenRequested, false, 'the offscreen Cell should not request a browser frame');
+	assert(['red', 'blue'].includes(await paintedColor()));
+	const initialPulls = pulls.get(source.channel);
+	assert(initialPulls > 0);
+	await delay(750);
+	assert.equal(pulls.get(source.channel), initialPulls, 'stop requesting after the snapshot');
+	assert(!pulls.has(green.channel), 'the offscreen Cell should not request a browser frame');
 	async function scrollTo(end) {
 		await grid.evaluate((element, atEnd) => {
 			element.scrollLeft = atEnd ? element.scrollWidth : 0;
 		}, end);
 		await waitFor(
-			async () =>
-				(await tiles.isVisible()) &&
-				(await tiles.getAttribute('data-browser-preview-tiles')) === (end ? '1' : '2'),
+			async () => (await painted()) === (end ? 1 : 2),
 			'Matrix did not replace thumbnails with the visible cells after scrolling'
 		);
 	}
 	await scrollTo(true);
-	assert(greenRequested);
+	assert(pulls.has(green.channel));
 	assert.equal(await paintedColor(), 'green');
 	await scrollTo(false);
-	checks.push(
-		'Matrix painted moving visible thumbnails, reused shared frames and withheld offscreen demand'
+	assert.deepEqual(
+		await tiles.evaluateAll((images) => images.map((image) => image.src)),
+		initialUrls
 	);
+	assert.equal(pulls.get(source.channel), initialPulls);
+	checks.push(
+		'Matrix shared still thumbnails, reused them on scroll and stopped pulling after capture'
+	);
+	await scrollTo(true);
+	await edit({
+		kind: 'ConfigureChannel',
+		reference: green,
+		source: { kind: 'SolidColor', rgba: [0, 0, 1, 1] }
+	});
+	await waitFor(
+		async () => (await painted()) === 1 && (await paintedColor()) === 'blue',
+		'Matrix did not refresh its snapshot after an authored color change'
+	);
+	await scrollTo(false);
+	checks.push('A committed source edit refreshed the Matrix snapshot');
 	const row = snapshot.items.find((item) => item.id.id === layer);
 	const column = snapshot.columns.find((item) => item.id === columns[0]);
 	const item = snapshot.cells.find((cell) => cell.definition.column === column.id);

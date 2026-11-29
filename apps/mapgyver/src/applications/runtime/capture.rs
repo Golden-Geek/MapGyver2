@@ -59,7 +59,8 @@ impl PreparedApplications {
                     let definition = if snapshot.enablement == ApplicationEnablement::Enabled
                         && snapshot.definition.executable.is_some()
                     {
-                        Some(Arc::new(ApplicationRuntimeKey::new(&snapshot.definition)?))
+                        let definition = snapshot.definition.in_project_directory(engine.project_directory())?;
+                        Some(Arc::new(ApplicationRuntimeKey::new(&definition)?))
                     } else {
                         None
                     };

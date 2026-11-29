@@ -42,6 +42,188 @@ fn set(engine: &mut AppEngine, node: NodeId, value: ParamValue) -> UiAck {
 }
 
 #[test]
+fn kinect_channels_keep_independent_settings_through_edits_history_and_reload() {
+    let mut engine = fixture();
+    let first = create(&mut engine, MediaKind::KinectV2);
+    let MediaEditResult::Created { reference: second } = apply(
+        &mut engine,
+        MediaEdit::AddChannel {
+            media: first.media,
+            label: None,
+        },
+    ) else {
+        panic!()
+    };
+    let depth = KinectSettings {
+        mode: KinectMode::Depth,
+        gradient: KinectGradient::Heat,
+        min_depth_mm: 5100,
+        max_depth_mm: 6200,
+        saturation: 133,
+        ..Default::default()
+    };
+    let configured = ChannelSource::KinectV2 { settings: depth };
+    apply(
+        &mut engine,
+        MediaEdit::ConfigureChannel {
+            reference: second,
+            source: configured.clone(),
+        },
+    );
+    assert_eq!(
+        channel(&engine, first).unwrap().definition,
+        ChannelDefinition::for_media(MediaKind::KinectV2)
+    );
+    assert_eq!(channel(&engine, second).unwrap().definition.source, configured);
+    let fields = parameters(&engine, engine.node_id_by_uuid(second.channel.0).unwrap());
+    let mode = fields["parameters/kinect_mode"];
+    assert!(
+        !set(
+            &mut engine,
+            fields["parameters/kinect_min_depth_mm"],
+            ParamValue::Int(6200)
+        )
+        .success
+    );
+    assert!(set(&mut engine, mode, ParamValue::Enum("IR".into())).success);
+    assert!(engine.undo().unwrap());
+    assert_eq!(channel(&engine, second).unwrap().definition.source, configured);
+    assert!(engine.redo().unwrap());
+    let saved = to_sparse_project_json_pretty(&engine).unwrap();
+    let loaded = from_sparse_project_json::<AppNode>(&saved).unwrap();
+    assert_eq!(
+        channel(&loaded, second).unwrap().definition.source,
+        ChannelSource::KinectV2 {
+            settings: KinectSettings {
+                mode: KinectMode::Ir,
+                ..depth
+            }
+        }
+    );
+    assert_eq!(
+        channel(&loaded, first).unwrap().definition,
+        ChannelDefinition::for_media(MediaKind::KinectV2)
+    );
+}
+
+#[cfg(kinect_runtime)]
+#[test]
+fn kinect_pixel_edits_update_capture_without_invalidating_the_render_plan() {
+    let mut engine = fixture();
+    let reference = create(&mut engine, MediaKind::KinectV2);
+    let capture = crate::media::capture_channels(&engine, &[reference], 16).unwrap();
+    let live = capture.channels[0].kinect_control.as_ref().unwrap();
+    let fields = parameters(&engine, engine.node_id_by_uuid(reference.channel.0).unwrap());
+
+    assert!(set(&mut engine, fields["parameters/kinect_contrast"], ParamValue::Int(25)).success);
+    assert!(capture.is_current());
+    assert_eq!(live.get().contrast, 25);
+
+    assert!(
+        set(
+            &mut engine,
+            fields["parameters/kinect_mode"],
+            ParamValue::Enum("Depth".into())
+        )
+        .success
+    );
+    assert!(!capture.is_current());
+    assert_eq!(live.get().mode, KinectMode::Depth);
+}
+
+#[test]
+fn web_media_keeps_sources_and_resolution_but_discards_live_pointer_state() {
+    let mut engine = fixture();
+    let reference = create(&mut engine, MediaKind::Web);
+    let media = engine.node_id_by_uuid(reference.media.0).unwrap();
+    let node = engine.node_id_by_uuid(reference.channel.0).unwrap();
+    let fields = parameters(&engine, node);
+    let url = fields["parameters/web_url"];
+    assert!(!set(&mut engine, url, ParamValue::Str("file:///secret".into())).success);
+    assert!(set(&mut engine, url, ParamValue::Str("https://example.com/".into())).success);
+    assert!(
+        set(
+            &mut engine,
+            fields["parameters/web_mouse_position"],
+            ParamValue::Vec2(0.25, 0.75)
+        )
+        .success
+    );
+    assert!(set(&mut engine, fields["parameters/web_left"], ParamValue::Bool(true)).success);
+    assert!(set(&mut engine, fields["parameters/web_click"], ParamValue::Trigger()).success);
+    let resolution = parameters(&engine, media)["parameters/resolution"];
+    assert!(set(&mut engine, resolution, ParamValue::Vec2(640.0, 480.0)).success);
+    let file = AssetLocator::ProjectRelative {
+        path: "show/index.html".to_owned().try_into().unwrap(),
+    };
+    apply(
+        &mut engine,
+        MediaEdit::ConfigureChannel {
+            reference,
+            source: ChannelSource::Web {
+                texture: None,
+                input: WebSource::LocalHtml {
+                    file: Some(file.clone()),
+                },
+            },
+        },
+    );
+    let encoded = to_sparse_project_json_pretty(&engine).unwrap();
+    let mut loaded = from_sparse_project_json::<AppNode>(&encoded).unwrap();
+    let node = loaded.node_id_by_uuid(reference.channel.0).unwrap();
+    let fields = parameters(&loaded, node);
+    for (name, expected) in [
+        ("web_mouse_position", ParamValue::Vec2(0.0, 0.0)),
+        ("web_left", ParamValue::Bool(false)),
+    ] {
+        let parameter = loaded.nodes.get(fields[&format!("parameters/{name}")]).unwrap();
+        assert_eq!(parameter.engine_param_snapshot().unwrap().value, expected);
+    }
+    assert_eq!(
+        channel(&loaded, reference).unwrap().definition.source,
+        ChannelSource::Web {
+            texture: None,
+            input: WebSource::LocalHtml { file: Some(file) }
+        },
+    );
+    assert_eq!(
+        loaded
+            .nodes
+            .get(fields["parameters/web_url"])
+            .unwrap()
+            .engine_param_snapshot()
+            .unwrap()
+            .value,
+        ParamValue::Str("https://example.com/".into()),
+    );
+    assert!(
+        set(
+            &mut loaded,
+            fields["parameters/web_input"],
+            ParamValue::Enum("URL".into())
+        )
+        .success
+    );
+    assert_eq!(
+        channel(&loaded, reference).unwrap().definition.source,
+        ChannelSource::Web {
+            texture: None,
+            input: WebSource::Url {
+                url: "https://example.com/".into()
+            }
+        }
+    );
+    assert_eq!(
+        loaded
+            .nodes
+            .get(parameters(&loaded, loaded.node_id_by_uuid(reference.media.0).unwrap())["parameters/resolution"])
+            .and_then(|node| node.engine_param_snapshot())
+            .map(|p| p.value),
+        Some(ParamValue::Vec2(640.0, 480.0)),
+    );
+}
+
+#[test]
 fn media_channel_parameters_are_the_document_and_hidden_settings_keep_stable_identity() {
     let mut engine = fixture();
     let mut references = Vec::new();

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { useVideoStatus } from './context.svelte';
 	import { formatVideoMemory } from './format';
+	import WebRuntimeStatus from './WebRuntimeStatus.svelte';
 	const state = useVideoStatus();
 	const status = $derived(state.status);
 	const title = $derived(
@@ -41,6 +42,7 @@
 						: 'unavailable')}</span>
 	{/if}
 	{#if status?.gpu_restart_required}<span>GPU restart required</span>{/if}
+	<WebRuntimeStatus />
 </output>
 
 <style>

@@ -76,7 +76,7 @@ pub(in crate::matrix) fn target(
                 .iter()
                 .find(|request| request.layer == layer)
                 .map_or(snapshot.desired_column, |request| request.column);
-            layer_cell_target(engine, &index, &configuration, layer, anchor, direction)
+            layer_cell_target(engine, &index, &configuration, layer, anchor, direction, false)
         }
         StepScope::Children(group) => group_child(engine, &index, group, snapshot.desired_column, direction)?,
     })
@@ -102,6 +102,7 @@ pub(in crate::matrix) fn layer_cell_target(
     layer: LayerId,
     anchor: Option<ColumnId>,
     direction: MatrixNavigationDirection,
+    wrap: bool,
 ) -> Option<ColumnId> {
     let cells = index.layer_cells.get(&layer)?;
     let anchor = anchor.and_then(|column| index.column_positions.get(&column).copied());
@@ -109,22 +110,35 @@ pub(in crate::matrix) fn layer_cell_target(
         Some(AppNode::MatrixCell(cell)) => cell.column(),
         _ => unreachable!("The Matrix view index contains current Cell nodes"),
     };
-    let candidates = match (direction, anchor) {
+    let (candidates, wrapped) = match (direction, anchor) {
         (Previous, Some(anchor)) => {
-            &cells[..cells.partition_point(|&id| index.column_positions[&column_of(id)] < anchor)]
+            let split = cells.partition_point(|&id| index.column_positions[&column_of(id)] < anchor);
+            cells.split_at(split)
         }
-        (Next, Some(anchor)) => &cells[cells.partition_point(|&id| index.column_positions[&column_of(id)] <= anchor)..],
-        (_, None) => cells,
+        (Next, Some(anchor)) => {
+            let split = cells.partition_point(|&id| index.column_positions[&column_of(id)] <= anchor);
+            let (before, after) = cells.split_at(split);
+            (after, before)
+        }
+        (_, None) => (cells.as_slice(), &[][..]),
     };
-    find_in_direction(candidates, direction, |&id| {
+    let eligible = |&id: &NodeId| {
         let column = column_of(id);
-        (configuration.playable.contains(&(layer, column))
+        (anchor != index.column_positions.get(&column).copied()
+            && configuration.playable.contains(&(layer, column))
             && column_enabled(engine, index, column)
             && engine
                 .nodes
                 .get(id)
                 .is_some_and(|cell| crate::media::routing_enabled(engine, cell)))
         .then_some(column)
+    };
+    find_in_direction(candidates, direction, eligible).or_else(|| {
+        if wrap {
+            find_in_direction(wrapped, direction, eligible)
+        } else {
+            None
+        }
     })
 }
 

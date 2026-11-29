@@ -1,6 +1,7 @@
 //! Variant settings are real Parameters; media-owned settings join them only in runtime projections.
+use super::kinect::{KinectGradient, KinectMask, KinectMode, KinectSettings};
 use super::{
-    protocol::{ChannelDefinition, ChannelSource, MediaKind, SenderSelectionMode, ShaderInput, SizePolicy},
+    protocol::{ChannelDefinition, ChannelSource, MediaKind, SenderSelectionMode, ShaderInput, SizePolicy, WebSource},
     video::protocol::VideoSubtitleTrackInfo,
 };
 use crate::matrix::protocol::{GroupId, LayerId, MatrixDefinition, MatrixOutput};
@@ -22,7 +23,7 @@ use std::sync::{Arc, OnceLock};
 mod audio;
 mod subtitles;
 
-fn shader_texture_targets() -> Vec<String> {
+fn texture_targets() -> Vec<String> {
     [
         "mapgyver.media.v11",
         "mapgyver.media.channel.v2",
@@ -34,7 +35,7 @@ fn shader_texture_targets() -> Vec<String> {
     .collect()
 }
 
-fn shader_texture_reference(target: Option<NodeUuid>) -> NodeReference {
+fn texture_reference(target: Option<NodeUuid>) -> NodeReference {
     target.map_or_else(NodeReference::empty, NodeReference::new)
 }
 
@@ -42,7 +43,25 @@ fn shader_texture_reference(target: Option<NodeUuid>) -> NodeReference {
 #[children(
     folder(parameters, label = "Parameters") {
         source_kind: Enum = "SolidColor" (label = "Source kind", read_only = true, persist_read_only_value = true,
-            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "SolidColor", "SharedTexture", "Ndi", "Composition", "Matrix"]));
+            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Composition", "Matrix"]));
+        webcam_settings: String = String::new() (label = "Webcam Settings", show_in_nested_inspector = false, show_in_inspector_content = false,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        kinect_mode: Enum = "RGB" (label = "Stream", enum_options = crate::parameters::enum_options(KinectMode::LABELS),
+            dependency = |node: &Self| node.kind() == MediaKind::KinectV2);
+        kinect_brightness: i32 = 0 [-100..100] (label = "Brightness", unit = "%", constraint_policy = "reject",
+            dependency = |node: &Self| node.kind() == MediaKind::KinectV2);
+        kinect_contrast: i32 = 100 [0..200] (label = "Contrast", unit = "%", constraint_policy = "reject",
+            dependency = |node: &Self| node.kind() == MediaKind::KinectV2);
+        kinect_saturation: i32 = 100 [0..200] (label = "Saturation", unit = "%", constraint_policy = "reject",
+            dependency = |node: &Self| node.kind() == MediaKind::KinectV2);
+        kinect_min_depth_mm: i32 = 500 [0..7999] (label = "Min Depth", unit = "mm", constraint_policy = "reject",
+            dependency = |node: &Self| node.kind() == MediaKind::KinectV2);
+        kinect_max_depth_mm: i32 = 4500 [1..8000] (label = "Max Depth", unit = "mm", constraint_policy = "reject",
+            dependency = |node: &Self| node.kind() == MediaKind::KinectV2);
+        kinect_gradient: Enum = "Black to White" (label = "Depth Gradient", enum_options = crate::parameters::enum_options(KinectGradient::LABELS),
+            dependency = |node: &Self| node.kind() == MediaKind::KinectV2);
+        kinect_mask: Enum = "Colored" (label = "User Mask", enum_options = crate::parameters::enum_options(KinectMask::LABELS),
+            dependency = |node: &Self| node.kind() == MediaKind::KinectV2);
         rgba: Color = Color::new(1.0, 1.0, 1.0, 1.0) [0.0..1.0] (label = "Color", description = "Straight linear-light RGBA.", constraint_policy = "reject");
         shader_format: Enum = "GLSL" (label = "Format",
             enum_options = crate::parameters::enum_options(&FragmentFormat::ALL.map(FragmentFormat::name)),
@@ -58,20 +77,44 @@ fn shader_texture_reference(target: Option<NodeUuid>) -> NodeReference {
             dependency = |node: &Self| node.kind() == MediaKind::Shader);
         shader_texture_0: NodeReference = NodeReference::empty() (label = "Texture 0",
             description = "iChannel0 in GLSL and ShaderToy, or the first ISF image input.",
-            reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = shader_texture_targets(),
+            reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
             dependency = |node: &Self| node.kind() == MediaKind::Shader);
         shader_texture_1: NodeReference = NodeReference::empty() (label = "Texture 1",
             description = "iChannel1 in GLSL and ShaderToy, or the second ISF image input.",
-            reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = shader_texture_targets(),
+            reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
             dependency = |node: &Self| node.kind() == MediaKind::Shader);
         shader_texture_2: NodeReference = NodeReference::empty() (label = "Texture 2",
             description = "iChannel2 in GLSL and ShaderToy, or the third ISF image input.",
-            reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = shader_texture_targets(),
+            reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
             dependency = |node: &Self| node.kind() == MediaKind::Shader);
         shader_texture_3: NodeReference = NodeReference::empty() (label = "Texture 3",
             description = "iChannel3 in GLSL and ShaderToy, or the fourth ISF image input.",
-            reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = shader_texture_targets(),
+            reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
             dependency = |node: &Self| node.kind() == MediaKind::Shader);
+        web_input: Enum = "URL" (label = "Source", enum_options = crate::parameters::enum_options(&["URL", "Local HTML"]),
+            dependency = |node: &Self| node.kind() == MediaKind::Web);
+        web_url: String = String::new() (label = "URL",
+            dependency = |node: &Self| node.kind() == MediaKind::Web);
+        web_file: File = File::default() (label = "HTML File", file_allowed_extensions = vec!["html".into(), "htm".into()],
+            description = "Project-relative or absolute HTML entry file.",
+            dependency = |node: &Self| node.kind() == MediaKind::Web);
+        web_texture: NodeReference = NodeReference::empty() (label = "Texture Input",
+            description = "Live Media or Channel frames for this Web page.",
+            reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
+            dependency = |node: &Self| node.kind() == MediaKind::Web);
+        web_reload: ParamValue = ParamValue::Trigger() (label = "Reload",
+            dependency = |node: &Self| node.kind() == MediaKind::Web);
+        web_mouse_position: Vec2 = Vec2::new(0.0, 0.0) [(0.0, 0.0)..(1.0, 1.0)] (
+            label = "Mouse Position", description = "Normalized position measured from the top-left corner.",
+            transient_value = true, dependency = |node: &Self| node.kind() == MediaKind::Web);
+        web_left: bool = false (label = "Left Button", transient_value = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Web);
+        web_middle: bool = false (label = "Middle Button", transient_value = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Web);
+        web_right: bool = false (label = "Right Button", transient_value = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Web);
+        web_click: ParamValue = ParamValue::Trigger() (label = "Click",
+            dependency = |node: &Self| node.kind() == MediaKind::Web);
         file: File = File::default() (label = "File", description = "This channel's project-relative or native absolute source path.", dependency = |node: &Self| matches!(node.kind(), super::protocol::MediaKind::Picture | super::protocol::MediaKind::Video));
         video_loop_file: File = File::default() (label = "Loop File", description = "Optional video played after this channel's intro when Loop is enabled.", dependency = |node: &Self| node.kind() == MediaKind::Video);
         sender: String = String::new() (label = "Spout sender");
@@ -127,6 +170,11 @@ pub struct ChannelNode {
     revision: RevisionSource,
     #[state(default = RevisionSource::default())]
     source_lifecycle: RevisionSource,
+    #[state(default = Default::default())]
+    #[cfg_attr(not(web_runtime), allow(dead_code))]
+    web_controls: super::web::ChannelInput,
+    #[state(default = Default::default())]
+    kinect_live: Arc<super::kinect::LiveSettings>,
     #[state(default = 0)]
     picture_reload: u64,
     #[state(default = OnceLock::new())]
@@ -237,13 +285,44 @@ impl ChannelNode {
                     Color::new(rgba[0].into(), rgba[1].into(), rgba[2].into(), rgba[3].into())
                 );
             }
+            ChannelSource::Webcam { settings } => {
+                seed!(
+                    webcam_settings,
+                    serde_json::to_string(&settings).expect("serializable Webcam settings")
+                );
+            }
+            ChannelSource::KinectV2 { settings } => {
+                seed!(kinect_mode, Enum::new(settings.mode.label()));
+                seed!(kinect_brightness, settings.brightness);
+                seed!(kinect_contrast, settings.contrast);
+                seed!(kinect_saturation, settings.saturation);
+                seed!(kinect_min_depth_mm, settings.min_depth_mm);
+                seed!(kinect_max_depth_mm, settings.max_depth_mm);
+                seed!(kinect_gradient, Enum::new(settings.gradient.label()));
+                seed!(kinect_mask, Enum::new(settings.mask.label()));
+            }
+            ChannelSource::Web { input, texture } => {
+                seed!(web_texture, texture_reference(texture));
+                match input {
+                    WebSource::Url { url } => {
+                        seed!(web_url, url);
+                    }
+                    WebSource::LocalHtml { file } => {
+                        seed!(web_input, Enum::new("Local HTML"));
+                        seed!(
+                            web_file,
+                            File::new(file.as_ref().map(super::assets::locator_path).unwrap_or_default())
+                        );
+                    }
+                }
+            }
             ChannelSource::Shader {
                 format,
                 input,
                 textures,
             } => {
                 seed!(shader_format, Enum::new(format.name()));
-                let [first, second, third, fourth] = textures.map(shader_texture_reference);
+                let [first, second, third, fourth] = textures.map(texture_reference);
                 seed!(shader_texture_0, first);
                 seed!(shader_texture_1, second);
                 seed!(shader_texture_2, third);
@@ -294,6 +373,23 @@ impl ChannelNode {
         }
         node
     }
+    fn kinect_settings(&self) -> Result<KinectSettings, String> {
+        Ok(KinectSettings {
+            mode: KinectMode::parse(self.kinect_mode.get_ref().as_str())?,
+            brightness: self.kinect_brightness.get(),
+            contrast: self.kinect_contrast.get(),
+            saturation: self.kinect_saturation.get(),
+            min_depth_mm: self.kinect_min_depth_mm.get(),
+            max_depth_mm: self.kinect_max_depth_mm.get(),
+            gradient: KinectGradient::parse(self.kinect_gradient.get_ref().as_str())?,
+            mask: KinectMask::parse(self.kinect_mask.get_ref().as_str())?,
+        })
+    }
+    #[cfg(kinect_runtime)]
+    pub(super) fn kinect_control(&self) -> Arc<super::kinect::LiveSettings> {
+        self.kinect_live.clone()
+    }
+
     pub(crate) fn kind(&self) -> super::protocol::MediaKind {
         super::media_node::parse_kind(self.source_kind.get_ref().as_str())
     }
@@ -322,6 +418,25 @@ impl ChannelNode {
         };
         let settings = media.matrix_settings();
         let source = match self.source_kind.get_ref().as_str() {
+            "Webcam" => ChannelSource::Webcam {
+                settings: super::webcam::WebcamSettings::parse(self.webcam_settings.get_ref())
+                    .expect("validated Webcam settings"),
+            },
+            "KinectV2" => ChannelSource::KinectV2 {
+                settings: self.kinect_settings().expect("validated Kinect settings"),
+            },
+            "Web" => ChannelSource::Web {
+                texture: (!self.web_texture.get_ref().is_empty()).then(|| self.web_texture.get_ref().uuid),
+                input: if self.web_input.get_ref().as_str() == "Local HTML" {
+                    WebSource::LocalHtml {
+                        file: super::web::parse_file(self.web_file.get_ref().as_str()).expect("validated Web file"),
+                    }
+                } else {
+                    WebSource::Url {
+                        url: self.web_url.get_ref().clone(),
+                    }
+                },
+            },
             "Shader" => ChannelSource::Shader {
                 format: FragmentFormat::from_name(self.shader_format.get_ref().as_str())
                     .expect("validated Shader Format"),
@@ -392,6 +507,29 @@ impl ChannelNode {
     ) -> Result<Vec<Edit>, String> {
         let mut values = Vec::new();
         match source {
+            ChannelSource::Webcam { settings } => {
+                settings.validate()?;
+                let value = serde_json::to_string(&settings).map_err(|error| error.to_string())?;
+                values.push((self.webcam_settings.id(), ParamValue::Str(value)));
+            }
+            ChannelSource::KinectV2 { settings } => {
+                return Ok(vec![Edit::SetParamsAtomic {
+                    values: vec![
+                        (self.kinect_mode.id(), ParamValue::Enum(settings.mode.label().into())),
+                        (self.kinect_brightness.id(), ParamValue::Int(settings.brightness)),
+                        (self.kinect_contrast.id(), ParamValue::Int(settings.contrast)),
+                        (self.kinect_saturation.id(), ParamValue::Int(settings.saturation)),
+                        (self.kinect_min_depth_mm.id(), ParamValue::Int(settings.min_depth_mm)),
+                        (self.kinect_max_depth_mm.id(), ParamValue::Int(settings.max_depth_mm)),
+                        (
+                            self.kinect_gradient.id(),
+                            ParamValue::Enum(settings.gradient.label().into()),
+                        ),
+                        (self.kinect_mask.id(), ParamValue::Enum(settings.mask.label().into())),
+                    ],
+                    behaviour: ParameterEventBehaviour::Append,
+                }]);
+            }
             ChannelSource::Shader {
                 format,
                 input,
@@ -402,9 +540,7 @@ impl ChannelNode {
                     self.shader_textures()
                         .into_iter()
                         .zip(textures)
-                        .map(|(parameter, target)| {
-                            (parameter.id(), ParamValue::Reference(shader_texture_reference(target)))
-                        }),
+                        .map(|(parameter, target)| (parameter.id(), ParamValue::Reference(texture_reference(target)))),
                 );
                 match input {
                     ShaderInput::Embedded { code } => values.extend([
@@ -429,6 +565,27 @@ impl ChannelNode {
                 self.rgba.id(),
                 ParamValue::Color(rgba[0].into(), rgba[1].into(), rgba[2].into(), rgba[3].into()),
             )),
+            ChannelSource::Web { input, texture } => {
+                values.push((self.web_texture.id(), ParamValue::Reference(texture_reference(texture))));
+                match input {
+                    WebSource::Url { url } => values.extend([
+                        (self.web_input.id(), ParamValue::Enum("URL".into())),
+                        (self.web_url.id(), ParamValue::Str(url)),
+                    ]),
+                    WebSource::LocalHtml { file } => values.extend([
+                        (self.web_input.id(), ParamValue::Enum("Local HTML".into())),
+                        (
+                            self.web_file.id(),
+                            ParamValue::File(
+                                file.as_ref()
+                                    .map(super::assets::locator_path)
+                                    .unwrap_or_default()
+                                    .to_owned(),
+                            ),
+                        ),
+                    ]),
+                }
+            }
             ChannelSource::Picture { file } | ChannelSource::Video { file } => values.push((
                 self.file.id(),
                 ParamValue::File(
@@ -478,6 +635,46 @@ impl ChannelNode {
         let reader = self.source_lifecycle.reader();
         reader.guard_at(reader.current())
     }
+    #[cfg(web_runtime)]
+    pub(super) fn web_controls(&self) -> Arc<super::web::input::Controls> {
+        self.web_controls.clone()
+    }
+    #[cfg(web_runtime)]
+    fn publish_web_values(&self, ctx: &ProcessCtx) {
+        if let Some(tree) = ctx.tree_snapshot() {
+            self.web_controls
+                .set_values(super::web::declarations::capture(tree, self.id()));
+        }
+    }
+    #[cfg(web_runtime)]
+    fn on_web_parameter(&self, ctx: &ProcessCtx, parameter: NodeId) {
+        use golden_core::events::EventKind;
+        use golden_video::web::Button;
+        let Some(EventKind::ParamChanged { new_value, .. }) = ctx.current_event().map(|event| &event.kind) else {
+            return;
+        };
+        match new_value {
+            ParamValue::Vec2(x, y) if parameter == self.web_mouse_position.id() => self.web_controls.position([*x, *y]),
+            ParamValue::Bool(down) if parameter == self.web_left.id() => self.web_controls.button(Button::Left, *down),
+            ParamValue::Bool(down) if parameter == self.web_middle.id() => {
+                self.web_controls.button(Button::Middle, *down)
+            }
+            ParamValue::Bool(down) if parameter == self.web_right.id() => {
+                self.web_controls.button(Button::Right, *down)
+            }
+            ParamValue::Trigger() if parameter == self.web_click.id() => self.web_controls.click(),
+            ParamValue::Trigger() if parameter == self.web_reload.id() => self.web_controls.reload(),
+            _ if ctx
+                .tree_snapshot()
+                .and_then(|tree| tree.node(parameter))
+                .is_some_and(|node| super::web::is_control(&node.decl_id)) =>
+            {
+                self.publish_web_values(ctx);
+                self.web_controls.activate();
+            }
+            _ => {}
+        }
+    }
     pub(super) fn file_parameter(&self) -> NodeId {
         self.file.id()
     }
@@ -503,11 +700,75 @@ impl ChannelNode {
             control.invalidate_applications();
         }
     }
+
+    fn clear_replaced_source_parameters(&self, ctx: &mut ProcessCtx) {
+        use golden_core::events::EventKind;
+
+        let kind = self.kind();
+        let Some(tree) = ctx.tree_snapshot() else { return };
+        let selected = |selector| match tree.node(selector).and_then(|node| node.param_value.as_ref()) {
+            Some(ParamValue::Enum(value)) => value.as_str(),
+            _ => "",
+        };
+        let (selector, active, format) = match kind {
+            MediaKind::Shader => (
+                self.shader_input.id(),
+                if selected(self.shader_input.id()) == "File" {
+                    self.shader_file.id()
+                } else {
+                    self.shader_code.id()
+                },
+                Some(self.shader_format.id()),
+            ),
+            MediaKind::Web => (
+                self.web_input.id(),
+                if selected(self.web_input.id()) == "Local HTML" {
+                    self.web_file.id()
+                } else {
+                    self.web_url.id()
+                },
+                None,
+            ),
+            _ => return,
+        };
+        if !ctx.events.iter().any(|event| {
+            matches!(&event.kind, EventKind::ParamChanged { param, old_value, new_value, .. }
+                if (*param == selector || *param == active || Some(*param) == format) && old_value != new_value)
+        }) {
+            return;
+        }
+        let Some(parent) = tree.find_child_by_decl_id(self.id(), "parameters") else {
+            return;
+        };
+        let removals = if kind == MediaKind::Shader {
+            tree.find_child_by_decl_id(parent, super::shader::uniforms::FOLDER)
+                .into_iter()
+                .collect::<Vec<_>>()
+        } else {
+            self.source_lifecycle.advance();
+            #[cfg(web_runtime)]
+            self.web_controls.clear();
+            tree.child_ids_slice(parent)
+                .iter()
+                .copied()
+                .filter(|id| {
+                    tree.node(*id)
+                        .is_some_and(|node| node.is_parameter() && super::web::is_control(&node.decl_id))
+                })
+                .collect()
+        };
+        for node in removals {
+            ctx.edits.push(Edit::RemoveNode { node });
+        }
+    }
 }
 #[node("mapgyver.media.channel.v2", from_struct)]
 impl Node for ChannelNode {
     fn init(&mut self, ctx: &mut ProcessCtx) {
-        if matches!(self.kind(), MediaKind::Video | MediaKind::Ndi | MediaKind::Shader) {
+        if matches!(
+            self.kind(),
+            MediaKind::Video | MediaKind::Ndi | MediaKind::Shader | MediaKind::Web
+        ) {
             ctx.add_event_listener_subtree(self.id(), self.id(), 3);
         }
     }
@@ -518,16 +779,52 @@ impl Node for ChannelNode {
         }
         if patch.enabled.is_some() {
             self.publish_audio(ctx);
+            #[cfg(web_runtime)]
+            if self.kind() == MediaKind::Web
+                && ctx
+                    .tree_snapshot()
+                    .and_then(|tree| tree.node(node))
+                    .is_some_and(|node| node.decl_id == "parameters" || super::web::is_control(&node.decl_id))
+            {
+                self.publish_web_values(ctx);
+            }
         }
     }
 
     fn on_node_ready(&mut self, ctx: &mut ProcessCtx, _: golden_core::node::NodeCreationContext) {
+        if self.kind() == MediaKind::KinectV2
+            && let Ok(settings) = self.kinect_settings()
+        {
+            self.kinect_live.set(settings);
+        }
+        #[cfg(web_runtime)]
+        if self.kind() == MediaKind::Web {
+            self.publish_web_values(ctx);
+            let controls = self.web_controls();
+            let channel = super::protocol::ChannelId(self.node_data().meta.uuid);
+            ctx.register_ancestor_runtime(self.id(), move |owner| {
+                let Some(manager) = owner.as_any().downcast_ref::<super::MediaManagerNode>() else {
+                    return Ok(false);
+                };
+                controls.bind_project(&manager.web, channel);
+                Ok(true)
+            });
+        }
         #[cfg(not(all(windows, target_arch = "x86_64", feature = "native-video")))]
         if self.kind() == MediaKind::Ndi {
             ctx.set_node_warning_with(
                 self.id(),
                 Some("ndi-discovery"),
                 "NDI requires the Windows x64 native video runtime",
+                None,
+            );
+        }
+        #[cfg(not(kinect_runtime))]
+        if self.kind() == MediaKind::KinectV2 {
+            ctx.set_node_warning_with(
+                self.id(),
+                Some("kinect-runtime"),
+                "Kinect v2 capture requires Windows x64 and the Kinect for Windows Runtime 2.0",
                 None,
             );
         }
@@ -584,6 +881,9 @@ impl Node for ChannelNode {
     }
     fn on_child_moved(&mut self, ctx: &mut ProcessCtx, child: NodeId, old_parent: NodeId, new_parent: NodeId) {
         if child == self.id() && old_parent != new_parent {
+            if self.kind() == MediaKind::Web {
+                self.source_lifecycle.advance();
+            }
             self.register_video(ctx);
         }
     }
@@ -593,26 +893,74 @@ impl Node for ChannelNode {
     fn execution_rule(&self) -> golden_core::engine::NodeExecutionRule {
         golden_core::engine::NodeExecutionRule::passive()
     }
+    fn on_inbox(&mut self, ctx: &mut ProcessCtx) {
+        self.clear_replaced_source_parameters(ctx);
+        self.dispatch_inbox(ctx);
+    }
     fn on_structure_changed(&mut self, ctx: &mut ProcessCtx) {
         use golden_core::events::EventKind;
         // Params DSL observes two child levels to bind its own folder. That must
         // not broaden logical application membership to descendant Matrix cells.
         let owner = self.id();
-        if ctx.events.iter().any(|event| match event.kind {
-            EventKind::ChildAdded { parent, .. }
-            | EventKind::ChildRemoved { parent, .. }
-            | EventKind::ChildReplaced { parent, .. }
-            | EventKind::ChildReordered { parent, .. } => parent == owner,
-            EventKind::ChildMoved {
-                old_parent, new_parent, ..
-            } => old_parent == owner || new_parent == owner,
-            EventKind::NodeCreated { node } | EventKind::NodeDeleted { node } => node == owner,
-            _ => false,
+        let kind = self.kind();
+        let parameters = matches!(kind, MediaKind::Web | MediaKind::Shader)
+            .then(|| {
+                ctx.tree_snapshot()
+                    .and_then(|tree| tree.find_child_by_decl_id(owner, "parameters"))
+            })
+            .flatten();
+        let shader_parameters = parameters.filter(|_| kind == MediaKind::Shader).and_then(|parent| {
+            ctx.tree_snapshot()?
+                .find_child_by_decl_id(parent, super::shader::uniforms::FOLDER)
+        });
+        let structure_changed = |relevant: &dyn Fn(NodeId) -> bool| {
+            ctx.events.iter().any(|event| match event.kind {
+                EventKind::ChildAdded { parent, .. }
+                | EventKind::ChildRemoved { parent, .. }
+                | EventKind::ChildReplaced { parent, .. }
+                | EventKind::ChildReordered { parent, .. } => relevant(parent),
+                EventKind::ChildMoved {
+                    old_parent, new_parent, ..
+                } => relevant(old_parent) || relevant(new_parent),
+                EventKind::NodeCreated { node } | EventKind::NodeDeleted { node } => node == owner,
+                _ => false,
+            })
+        };
+        #[cfg(web_runtime)]
+        if kind == MediaKind::Web && structure_changed(&|parent| parent == owner || parameters == Some(parent)) {
+            self.publish_web_values(ctx);
+        }
+        if structure_changed(&|parent| {
+            parent == owner
+                || (kind == MediaKind::Shader && parameters == Some(parent))
+                || shader_parameters == Some(parent)
         }) {
             self.invalidate();
         }
     }
     fn on_param_change(&mut self, ctx: &mut ProcessCtx, parameter: NodeId, _: ParamValue) {
+        let kinect_pixels = [
+            self.kinect_brightness.id(),
+            self.kinect_contrast.id(),
+            self.kinect_saturation.id(),
+            self.kinect_min_depth_mm.id(),
+            self.kinect_max_depth_mm.id(),
+            self.kinect_gradient.id(),
+            self.kinect_mask.id(),
+        ]
+        .contains(&parameter);
+        if self.kind() == MediaKind::KinectV2 && (kinect_pixels || parameter == self.kinect_mode.id()) {
+            if let Ok(settings) = self.kinect_settings() {
+                self.kinect_live.set(settings);
+            }
+            if kinect_pixels {
+                return;
+            }
+        }
+        #[cfg(web_runtime)]
+        if self.kind() == MediaKind::Web && self.node_data().effective_enabled {
+            self.on_web_parameter(ctx, parameter);
+        }
         if self.is_audio_parameter(parameter) {
             self.publish_audio(ctx);
             if parameter != self.audio_gain.id() {
@@ -645,11 +993,17 @@ impl Node for ChannelNode {
         }
         if [
             self.source_kind.id(),
+            self.kinect_mode.id(),
+            self.webcam_settings.id(),
             self.rgba.id(),
             self.shader_format.id(),
             self.shader_input.id(),
             self.shader_code.id(),
             self.shader_file.id(),
+            self.web_input.id(),
+            self.web_url.id(),
+            self.web_file.id(),
+            self.web_texture.id(),
             self.file.id(),
             self.video_loop_file.id(),
             self.video_loop_audio.id(),
@@ -675,6 +1029,14 @@ impl Node for ChannelNode {
         }
     }
     fn on_effective_enabled_changed(&mut self, ctx: &mut ProcessCtx, enabled: bool) {
+        #[cfg(web_runtime)]
+        if self.kind() == MediaKind::Web {
+            if enabled {
+                self.publish_web_values(ctx);
+            } else {
+                self.web_controls.deactivate();
+            }
+        }
         self.source_lifecycle.advance();
         self.invalidate();
         self.publish_audio(ctx);
@@ -686,6 +1048,8 @@ impl Node for ChannelNode {
         }
     }
     fn destroy(&mut self, ctx: &mut ProcessCtx) {
+        #[cfg(web_runtime)]
+        self.web_controls.deactivate();
         self.source_lifecycle.advance();
         if let Some(binding) = self.ndi_audio.take() {
             binding.retire();
@@ -787,6 +1151,9 @@ impl Node for ChannelNode {
                     "Picture",
                     "Video",
                     "Shader",
+                    "Web",
+                    "Webcam",
+                    "KinectV2",
                     "SolidColor",
                     "SharedTexture",
                     "Ndi",
@@ -810,8 +1177,21 @@ impl Node for ChannelNode {
             )
             .map_err(|error| error.to_string())?;
         }
+        if self.kind() == MediaKind::KinectV2 {
+            self.kinect_settings()?.validate()?;
+        }
+        if self.kind() == MediaKind::Webcam {
+            super::webcam::WebcamSettings::parse(self.webcam_settings.get_ref())?;
+        }
         super::shader::validate_code(self.shader_code.get_ref())?;
         super::assets::parse_file(self.shader_file.get_ref().as_str())?;
+        if self.kind() == MediaKind::Web {
+            super::web::validate_url(self.web_url.get_ref())?;
+            super::web::parse_file(self.web_file.get_ref().as_str())?;
+            if !matches!(self.web_input.get_ref().as_str(), "URL" | "Local HTML") {
+                return Err("Unknown Web source mode".into());
+            }
+        }
         if FragmentFormat::from_name(self.shader_format.get_ref().as_str()).is_none() {
             return Err("Unknown Shader format".into());
         }
@@ -836,6 +1216,39 @@ impl Node for ChannelNode {
     }
 
     fn validate_parameter_change(&self, change: &ParameterValidationContext<'_>) -> Result<(), String> {
+        if change.parameter == self.webcam_settings.id()
+            && let ParamValue::Str(settings) = change.value
+        {
+            super::webcam::WebcamSettings::parse(settings)?;
+        }
+        if self.kind() == MediaKind::KinectV2
+            && [self.kinect_min_depth_mm.id(), self.kinect_max_depth_mm.id()].contains(&change.parameter)
+        {
+            let depth = |field: &ParameterHandle<i32>| match change.proposed_value(field.id()) {
+                Some(ParamValue::Int(value)) => *value,
+                _ => field.get(),
+            };
+            if depth(&self.kinect_min_depth_mm) >= depth(&self.kinect_max_depth_mm) {
+                return Err("Kinect Min Depth must be less than Max Depth".into());
+            }
+        }
+        #[cfg(web_runtime)]
+        if self.kind() == MediaKind::Web
+            && let Some(node) = change.node(change.parameter)
+            && super::web::is_control(&node.node_data().meta.decl_id.0)
+        {
+            return super::web::declarations::validate(self, &node.node_data().meta.decl_id.0, change.value);
+        }
+        if change.parameter == self.web_url.id()
+            && let ParamValue::Str(url) = change.value
+        {
+            super::web::validate_url(url)?;
+        }
+        if change.parameter == self.web_file.id()
+            && let ParamValue::File(file) = change.value
+        {
+            super::web::parse_file(file)?;
+        }
         if self.kind() == MediaKind::Shader
             && self
                 .shader_textures()

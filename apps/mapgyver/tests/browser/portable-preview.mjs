@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright-core';
 import { openInitialScreenHeadless } from '../headless/initial-screen-host.mjs';
+import { createPortableDerivedSources } from './portable-composite-fixture.mjs';
 
 assert(process.env.MAPGYVER_TEST_BINARY, 'Select a compiled MapGyver with preview enabled');
 const directory = await mkdtemp(join(tmpdir(), 'mapgyver-portable-preview-'));
@@ -288,6 +289,17 @@ try {
 	console.log(
 		'Screen Warping preview composited overlapping Surfaces and followed a live mapping edit'
 	);
+	await createPortableDerivedSources(edit, [reference], { width: 320, height: 240 });
+	selector = '[data-panel-id="media-preview"] canvas[data-preview-state="available"]';
+	await preview('Portable Composition');
+	await waitForPixels([240, 180, red]);
+	await setColor([0, 1, 0, 1]);
+	await waitForPixels([240, 180, green]);
+	await preview('Portable Matrix');
+	await waitForPixels([240, 180, green]);
+	await setColor([1, 0, 0, 1]);
+	await waitForPixels([240, 180, red]);
+	console.log('Composition and Matrix previews followed live edits on their shared input');
 
 	assert.deepEqual(errors, []);
 	const retirements = () => host.log().split('[mapgyver-browser-preview] renderer retired').length;

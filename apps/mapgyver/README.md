@@ -225,6 +225,8 @@ also editable in the channel Inspector.
 Set **Source** to **File** and choose a `.glsl`, `.frag`, `.fs`, `.isf` or ShaderToy `.json` file to edit externally. Relative
 paths resolve from the saved project's directory. MapGyver reloads changed files while a preview
 or output uses the channel. Switching the source back to Embedded restores its saved code.
+An ISF version header identifies an ISF file when the Format selector is set to GLSL.
+The Logger panel shows shader compile errors and file warnings under `mapgyver.shader`.
 
 Choose **Format** in the Shader Editor or channel Inspector.
 
@@ -247,9 +249,12 @@ Choose **Format** in the Shader Editor or channel Inspector.
   target size or project changes.
   [ISF pass attributes](https://docs.isf.video/ref_json.html#passes-and-target)
 
-Open **Uniforms** in the Shader Editor. Add individual inputs or choose
-**Add All** to expose them as channel parameters. Changes take effect while the shader runs
-and save with the channel. ISF uses the input type, label, default and bounds from its JSON.
+Open **Expose Shader Inputs** in the Channel Inspector or **Uniforms** in the Shader Editor.
+Add inputs individually or choose **Add All** to expose them as channel parameters. Remove inputs
+individually or choose **Clear All** to restore their shader defaults. Choosing a different shader
+file or applying new embedded code clears the exposed inputs. Edits to the contents of the current
+file reload automatically and retain matching inputs. ISF uses the type, label, default and bounds
+from its JSON.
 [ISF input metadata](https://docs.isf.video/ref_json.html#inputs)
 
 GLSL and ShaderToy expose direct declarations of `float`, `int`, `bool`, `vec2`, `vec3`

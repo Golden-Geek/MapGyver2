@@ -13,6 +13,8 @@ fn manager_catalog_and_api_share_defaults_unique_identity_and_atomic_history() {
         (MediaKind::SolidColor, "Solid Color"),
         (MediaKind::Picture, "Picture"),
         (MediaKind::Video, "Video"),
+        (MediaKind::Webcam, "Webcam"),
+        (MediaKind::KinectV2, "Kinect v2"),
         (MediaKind::SharedTexture, "Shared Texture"),
         (MediaKind::Ndi, "NDI"),
         (MediaKind::Composition, "Composition"),

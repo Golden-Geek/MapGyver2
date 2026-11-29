@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Web Texture Input</title>
+<style>
+    html, body, canvas { margin: 0; width: 100%; height: 100%; display: block; background: #ff00ff; }
+</style>
+<canvas width="96" height="64"></canvas>
+<script>
+    const canvas = document.querySelector('canvas');
+    const context = canvas.getContext('2d');
+    globalThis.goldenWebTexture?.subscribe(frame => {
+        if (frame) context.putImageData(frame, 0, 0);
+        else context.clearRect(0, 0, canvas.width, canvas.height);
+    });
+</script>

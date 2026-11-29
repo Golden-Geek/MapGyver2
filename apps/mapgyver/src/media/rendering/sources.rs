@@ -6,8 +6,15 @@ pub struct SourceObservations {
     pub(super) project: ProjectEpoch,
     pub(super) device: Option<DeviceGeneration>,
     pub(super) sources: Vec<Source>,
+    #[cfg(kinect_runtime)]
+    pub(super) kinect: super::kinect::Observations,
+    #[cfg(webcam_runtime)]
+    pub(super) webcam: super::webcam::Observations,
     #[cfg(all(windows, target_arch = "x86_64"))]
     pub(super) ndi: super::ndi::Observations,
+    #[cfg(web_runtime)]
+    pub(super) web:
+        std::collections::HashMap<crate::media::protocol::ChannelReference, crate::media::web::runtime::Observation>,
 }
 
 #[derive(Clone, Debug)]
@@ -47,13 +54,25 @@ impl SourceObservations {
             });
         #[cfg(all(windows, target_arch = "x86_64"))]
         let equivalent = equivalent && self.ndi == other.ndi;
+        #[cfg(kinect_runtime)]
+        let equivalent = equivalent && self.kinect == other.kinect;
+        #[cfg(webcam_runtime)]
+        let equivalent = equivalent && self.webcam == other.webcam;
+        #[cfg(web_runtime)]
+        let equivalent = equivalent && self.web == other.web;
         equivalent
     }
 }
 
 pub(super) fn capture(
     runtime: &VideoRuntime,
+    #[cfg(webcam_runtime)] webcam: super::webcam::Observations,
+    #[cfg(kinect_runtime)] kinect: super::kinect::Observations,
     #[cfg(all(windows, target_arch = "x86_64"))] ndi: super::ndi::Observations,
+    #[cfg(web_runtime)] web: std::collections::HashMap<
+        crate::media::protocol::ChannelReference,
+        crate::media::web::runtime::Observation,
+    >,
 ) -> SourceObservations {
     let snapshot = runtime.snapshot();
     let device = snapshot.resources.map(|resources| resources.last_submitted.device);
@@ -89,7 +108,13 @@ pub(super) fn capture(
         project: snapshot.project,
         device,
         sources,
+        #[cfg(kinect_runtime)]
+        kinect,
+        #[cfg(webcam_runtime)]
+        webcam,
         #[cfg(all(windows, target_arch = "x86_64"))]
         ndi,
+        #[cfg(web_runtime)]
+        web,
     }
 }

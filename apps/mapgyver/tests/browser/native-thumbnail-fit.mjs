@@ -144,14 +144,22 @@ try {
 	const grid = panel.getByRole('grid');
 	const previews = panel.locator('.cell-previews');
 	const view = previews.locator('.native-preview');
+	const imageUrls = () =>
+		previews
+			.locator('img')
+			.evaluateAll((images) => [
+				...new Set(images.filter((image) => image.naturalWidth > 0).map((image) => image.src))
+			]);
 	async function installed() {
 		await waitFor(
 			async () => ({
 				count: await previews.getAttribute('data-matrix-preview-source-count'),
+				images: (await imageUrls()).length,
 				available: await view.getAttribute('data-preview-state'),
 				installed: await view.getAttribute('data-preview-installed')
 			}),
-			(v) => v.count === '3' && v.available === 'available' && v.installed === 'true',
+			(v) =>
+				v.count === '3' && v.images === 3 && v.available === 'available' && v.installed === 'true',
 			'three shared fitted source groups'
 		);
 		assert.equal(await view.count(), 1);
@@ -283,6 +291,7 @@ try {
 	);
 	await output.demand(sources[1]);
 	await pixels('portrait-landscape-square');
+	const initialImages = await imageUrls();
 	[sizes[0], sizes[1], sizes[2]] = [
 		{ width: 128, height: 32 },
 		{ width: 64, height: 64 },
@@ -294,8 +303,12 @@ try {
 			media: sources[index].media,
 			size: { kind: 'Fixed', extent: sizes[index] }
 		});
-	await delay(300);
-	await pixels('live-source-dimensions');
+	await waitFor(
+		imageUrls,
+		(urls) => urls.length === 3 && urls.every((url) => !initialImages.includes(url)),
+		'authored sizing refreshes the still images'
+	);
+	await pixels('authored-source-dimensions');
 	await grid.evaluate((el) => {
 		el.scrollLeft = 40;
 		el.dispatchEvent(new Event('scroll'));
@@ -325,7 +338,7 @@ try {
 				observations,
 				errors,
 				scope:
-					'actual native images, alpha/margins, groups, live dimensions, scroll/reuse, DOM viewport resize, three sources on one registration and independent SDK output'
+					'Windows thumbnails, fitted margins, groups, authored dimensions, scroll/reuse, viewport resize and independent SDK output'
 			},
 			null,
 			2

@@ -40,8 +40,6 @@ test('visible cells share canonical source groups while independent copies keep 
 		(group) => JSON.parse(group.source).reference.media === 'shared-media'
 	)!;
 	assert.equal(shared.tiles.length, 2);
-	assert.equal(shared.capacity, 2);
-	assert.equal(shared.fit, 'Contain', 'thumbnail presentation preserves native source aspect');
 	assert.deepEqual(shared.tiles[0], { x: 3.2, y: 3.2, width: 113.6, height: 78.4 });
 	assert.ok(shared.tiles[1].x > shared.tiles[0].x);
 	assert.equal(
@@ -50,7 +48,7 @@ test('visible cells share canonical source groups while independent copies keep 
 	);
 });
 
-test('scrolling preserves negative partial rectangles for host cropping and removes offscreen demand', () => {
+test('scrolling clips partial thumbnails without shifting the image and removes offscreen demand', () => {
 	const { snapshot, metrics } = scene();
 	const partial = cellPreviewGroups(snapshot, { ...metrics, left: 60 });
 	const tile = partial.find((group) => JSON.parse(group.source).reference.media === 'shared-media')!
@@ -60,7 +58,7 @@ test('scrolling preserves negative partial rectangles for host cropping and remo
 	assert.equal(cellPreviewGroups(snapshot, { ...metrics, width: 100 }).length, 0);
 });
 
-test('missing sources and stale windows do not retain native tile demand', () => {
+test('missing sources and stale windows do not retain thumbnail demand', () => {
 	const { snapshot, metrics } = scene();
 	for (const cell of snapshot.cells) cell.source_missing = true;
 	assert.deepEqual(cellPreviewGroups(snapshot, metrics), []);
@@ -69,7 +67,7 @@ test('missing sources and stale windows do not retain native tile demand', () =>
 	assert.deepEqual(cellPreviewGroups(snapshot, metrics), []);
 });
 
-test('empty group slots leave gaps while native tiles retain their Column position below nested headers', () => {
+test('empty group slots leave gaps while thumbnails retain their Column position below nested headers', () => {
 	const { snapshot, metrics } = scene();
 	snapshot.axis_depth = 2;
 	snapshot.axis_total += 1;
@@ -82,7 +80,7 @@ test('empty group slots leave gaps while native tiles retain their Column positi
 	assert(Math.abs(shared.tiles[0].y - 3.2) < 0.001);
 });
 
-test('adaptive DOM and native tiles share expanded cell spans after resize at different font scales', () => {
+test('adaptive Cells and thumbnails share expanded spans after resize at different font scales', () => {
 	const { snapshot } = scene();
 	snapshot.row_total = 2;
 	snapshot.axis_total = 3;
@@ -103,7 +101,7 @@ test('adaptive DOM and native tiles share expanded cell spans after resize at di
 	}
 });
 
-test('compact Group prefixes shift native Cell tiles by header height rather than Layer height', () => {
+test('compact Group prefixes shift Cell thumbnails by header height', () => {
 	const { snapshot, metrics } = scene();
 	snapshot.row_total += 2;
 	snapshot.group_total = 2;

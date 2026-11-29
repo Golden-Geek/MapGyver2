@@ -1,4 +1,6 @@
 //! Browser demand selects the same editor sources and render plans as local preview.
+#[cfg(portable_web)]
+use crate::media::WebAdapter;
 use crate::{
     app::AppNode,
     media::rendering::ChannelRenderer,
@@ -16,10 +18,7 @@ use golden_core::{
 };
 use golden_io::{BoundedWorker, ReconnectBackoff, RetirementPool, WorkerLimits, WorkerNotifier};
 #[cfg(all(windows, feature = "native-video"))]
-use golden_video::native::{
-    AdapterId, AdapterPreference, D3d11Config, InputLimits, OutputBinding, PhysicalAdapterId, query_adapter_memory,
-    select_adapter,
-};
+use golden_video::native::{AdapterId, D3d11Config, InputLimits, OutputBinding, query_adapter_memory};
 #[cfg(not(all(windows, feature = "native-video")))]
 use golden_video::wgpu_backend::{ReadbackOutput, WgpuConfig, WindowOutputs};
 use golden_video::{
@@ -29,6 +28,7 @@ use golden_video::{
     runtime::{OutcomeKind, PlanIdentity, RuntimeState, VideoRuntime},
 };
 use std::{
+    collections::HashSet,
     io,
     num::NonZeroUsize,
     path::Path,
@@ -38,6 +38,11 @@ use std::{
 
 const OUTPUT_SLOTS: usize = BrowserPreviews::SOURCE_LIMIT;
 const MAX_BUDGET: u64 = 768 * 1024 * 1024;
+const THUMBNAIL_PREFIX: &str = "matrix-thumbnail:";
+const THUMBNAIL_TIMEOUT: Duration = Duration::from_secs(4);
+
+#[cfg(web_runtime)]
+mod textures;
 
 #[cfg(not(all(windows, feature = "native-video")))]
 mod desktop;
@@ -47,8 +52,29 @@ use desktop::Desktop;
 pub(crate) use desktop::presentation;
 
 struct Route {
-    stream: BrowserPreviewStream,
+    sink: Sink,
     source: PreviewSource,
+    thumbnail: bool,
+}
+
+enum Sink {
+    Preview(BrowserPreviewStream),
+    #[cfg(web_runtime)]
+    Texture(Arc<crate::media::WebProject>),
+}
+
+impl Route {
+    fn stream(&self) -> Option<&BrowserPreviewStream> {
+        match &self.sink {
+            Sink::Preview(stream) => Some(stream),
+            #[cfg(web_runtime)]
+            Sink::Texture(_) => None,
+        }
+    }
+
+    fn identity(&self) -> (Option<u64>, PreviewSource) {
+        (self.stream().map(BrowserPreviewStream::id), self.source)
+    }
 }
 
 fn routes(previews: &BrowserPreviews, generation: u64) -> Vec<Route> {
@@ -56,9 +82,21 @@ fn routes(previews: &BrowserPreviews, generation: u64) -> Vec<Route> {
         .active(generation)
         .into_iter()
         .filter_map(|stream| {
-            let source = serde_json::from_str(stream.source()).ok()?;
+            let key = stream.source();
+            let thumbnail_key = key.strip_prefix(THUMBNAIL_PREFIX);
+            let source_key = match thumbnail_key {
+                Some(key) => key.split_once(':')?.1,
+                None => key,
+            };
+            let source = serde_json::from_str(source_key).ok()?;
+            if thumbnail_key.is_some() && !matches!(source, PreviewSource::Channel { .. }) {
+                return None;
+            }
             #[cfg(not(all(windows, feature = "native-video")))]
-            if !matches!(source, PreviewSource::Channel { .. } | PreviewSource::Screen { .. }) {
+            if !matches!(
+                source,
+                PreviewSource::Channel { .. } | PreviewSource::MatrixCell { .. } | PreviewSource::Screen { .. }
+            ) {
                 return None;
             }
             match source {
@@ -66,10 +104,101 @@ fn routes(previews: &BrowserPreviews, generation: u64) -> Vec<Route> {
                 PreviewSource::Calibration { mode, extent } => validate_calibration(mode, extent).ok()?,
                 _ => {}
             }
-            Some(Route { stream, source })
+            let thumbnail = thumbnail_key.is_some();
+            Some(Route {
+                sink: Sink::Preview(stream),
+                source,
+                thumbnail,
+            })
         })
-        .take(OUTPUT_SLOTS)
         .collect()
+}
+
+#[derive(Default)]
+struct Thumbnails {
+    owner: Option<Owner>,
+    completed: HashSet<u64>,
+    attempt: Option<(u64, Instant)>,
+}
+
+impl Thumbnails {
+    fn service(
+        &mut self,
+        runtime: &ProductionRuntime<AppNode>,
+        generation: u64,
+        routes: Vec<Route>,
+        open: impl FnOnce() -> Result<Owner, String>,
+    ) -> bool {
+        self.completed.retain(|id| {
+            routes
+                .iter()
+                .any(|route| route.stream().is_some_and(|stream| stream.id() == *id))
+        });
+        let active = !routes.is_empty();
+        let Some(route) = routes.into_iter().find(|route| {
+            route
+                .stream()
+                .is_some_and(|stream| !self.completed.contains(&stream.id()))
+        }) else {
+            self.attempt = None;
+            if let Some(owner) = &mut self.owner {
+                // Release source demand between requests while keeping the readback device warm.
+                if !active
+                    || (!owner.routes.is_empty()
+                        && owner
+                            .service(
+                                runtime,
+                                generation,
+                                Vec::new(),
+                                #[cfg(not(all(windows, feature = "native-video")))]
+                                None,
+                                #[cfg(not(all(windows, feature = "native-video")))]
+                                false,
+                            )
+                            .is_err())
+                {
+                    self.owner = None;
+                }
+            }
+            return active;
+        };
+        let id = route.stream().unwrap().id();
+        let now = Instant::now();
+        if self.attempt.is_none_or(|(old, _)| old != id) {
+            self.attempt = Some((id, now + THUMBNAIL_TIMEOUT));
+        } else if self.attempt.is_some_and(|(_, deadline)| now >= deadline) {
+            self.completed.insert(id);
+            self.attempt = None;
+            return true;
+        }
+        let result = (|| {
+            if self.owner.is_none() {
+                self.owner = Some(open()?);
+            }
+            self.owner.as_mut().unwrap().service(
+                runtime,
+                generation,
+                vec![route],
+                #[cfg(not(all(windows, feature = "native-video")))]
+                None,
+                #[cfg(not(all(windows, feature = "native-video")))]
+                false,
+            )
+        })();
+        match result {
+            Ok(true) => {
+                self.completed.insert(id);
+                self.attempt = None;
+            }
+            Ok(false) => {}
+            Err(_) => {
+                self.completed.insert(id);
+                self.attempt = None;
+                self.owner = None;
+            }
+        }
+        true
+    }
 }
 
 pub(crate) fn start(
@@ -107,14 +236,23 @@ fn start_worker(
             previews.set_notifier(notifier.clone());
             #[cfg(all(windows, feature = "native-video"))]
             let mut adapter = None;
-            let mut owner = None;
+            #[cfg(portable_web)]
+            let web_adapter = WebAdapter::new(Some(notifier.clone()));
+            #[cfg(portable_web)]
+            let mut web_inputs = crate::media::WebInputService::default();
+            let mut owner: Option<Owner> = None;
+            let mut thumbnails = Thumbnails::default();
+            #[cfg(web_runtime)]
+            let mut textures = textures::Service::default();
             let mut last_error = None;
             let mut reconnect = ReconnectBackoff::new(Duration::from_millis(250), Duration::from_secs(4));
             let mut retry_at = Instant::now();
             while !context.cancellation().is_cancelled() {
                 let checkpoint = context.wake_checkpoint();
                 let generation = runtime.current_project_generation().get();
-                let routes = routes(&previews, generation);
+                let (thumbnail_routes, routes): (Vec<_>, Vec<_>) = routes(&previews, generation)
+                    .into_iter()
+                    .partition(|route| route.thumbnail);
                 let now = Instant::now();
                 #[cfg(not(all(windows, feature = "native-video")))]
                 let desktop_changed = match desktop
@@ -136,7 +274,15 @@ fn start_worker(
                 let has_display_output = desktop.as_ref().is_some_and(Desktop::has_outputs);
                 #[cfg(all(windows, feature = "native-video"))]
                 let has_display_output = false;
-                let next = if routes.is_empty() && !has_display_output {
+                #[cfg(portable_web)]
+                let has_web = web_inputs.service(&runtime, &notifier, || Ok(web_adapter.clone()))
+                    || owner.as_ref().is_some_and(|owner| {
+                        owner.project_generation == generation && owner.renderer.retains_web_pages()
+                    });
+                #[cfg(not(portable_web))]
+                let has_web = false;
+                let has_visual_demand = !routes.is_empty() || has_display_output;
+                let next = if !has_visual_demand && !has_web {
                     if owner.take().is_some() {
                         eprintln!("[mapgyver-browser-preview] renderer retired");
                     }
@@ -158,10 +304,14 @@ fn start_worker(
                                 }
                             };
                             owner = Some(Owner::new(
+                                OUTPUT_SLOTS,
+                                browser_capture_extent(),
                                 #[cfg(all(windows, feature = "native-video"))]
                                 id,
                                 #[cfg(not(all(windows, feature = "native-video")))]
                                 desktop.as_ref().map(Desktop::windows),
+                                #[cfg(portable_web)]
+                                web_adapter.clone(),
                                 notifier.clone(),
                             )?);
                         }
@@ -173,7 +323,8 @@ fn start_worker(
                             desktop.as_mut(),
                             #[cfg(not(all(windows, feature = "native-video")))]
                             desktop_changed,
-                        )
+                        )?;
+                        Ok(())
                     })();
                     let error = result.err();
                     let status = owner.as_ref().map(|owner| owner.renderer.snapshot().state);
@@ -187,7 +338,7 @@ fn start_worker(
                             if state == Some(RuntimeState::Running) {
                                 reconnect.reset();
                             }
-                            now + Duration::from_millis(if error.is_some() { 250 } else { 25 })
+                            now + Duration::from_millis(if error.is_some() || !has_visual_demand { 250 } else { 25 })
                         }
                     };
                     if error != last_error
@@ -198,6 +349,56 @@ fn start_worker(
                     last_error = error;
                     next
                 };
+                let thumbnail_work = thumbnails.service(&runtime, generation, thumbnail_routes, || {
+                    #[cfg(all(windows, feature = "native-video"))]
+                    let id = match adapter {
+                        Some(id) => id,
+                        None => {
+                            let id = preferred_adapter(&runtime)?;
+                            adapter = Some(id);
+                            id
+                        }
+                    };
+                    Owner::new(
+                        1,
+                        browser_capture_extent(),
+                        #[cfg(all(windows, feature = "native-video"))]
+                        id,
+                        #[cfg(not(all(windows, feature = "native-video")))]
+                        None,
+                        #[cfg(portable_web)]
+                        web_adapter.clone(),
+                        notifier.clone(),
+                    )
+                });
+                let next = if thumbnail_work {
+                    next.min(now + Duration::from_millis(25))
+                } else {
+                    next
+                };
+                #[cfg(web_runtime)]
+                let next = next.min(textures.service(&runtime, generation, now, &notifier, || {
+                    #[cfg(native_d3d11)]
+                    let id = match adapter {
+                        Some(id) => id,
+                        None => {
+                            let id = preferred_adapter(&runtime)?;
+                            adapter = Some(id);
+                            id
+                        }
+                    };
+                    Owner::new(
+                        textures::SLOTS,
+                        textures::extent(),
+                        #[cfg(native_d3d11)]
+                        id,
+                        #[cfg(not(native_d3d11))]
+                        None,
+                        #[cfg(portable_web)]
+                        web_adapter.clone(),
+                        notifier.clone(),
+                    )
+                }));
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 let next = desktop.as_ref().map_or(next, |desktop| next.min(desktop.deadline()));
                 context.wait_until(checkpoint, next);
@@ -213,12 +414,7 @@ fn preferred_adapter(runtime: &ProductionRuntime<AppNode>) -> Result<AdapterId, 
         .capture_app(crate::preferences::Source::capture)
         .map_err(|error| error.to_string())??
         .value;
-    let preference = if value == crate::preferences::AUTOMATIC {
-        AdapterPreference::Automatic
-    } else {
-        AdapterPreference::Explicit(PhysicalAdapterId::from_key(&value).ok_or("invalid selected GPU identity")?)
-    };
-    Ok(select_adapter(preference).map_err(|error| error.to_string())?.id)
+    Ok(crate::preferences::native::select(&value)?.id)
 }
 
 struct Owner {
@@ -234,13 +430,24 @@ struct Owner {
 struct Installed {
     plan: PlanIdentity,
     extents: Vec<Extent2D>,
+    thumbnail_ready: bool,
     dependencies: Arc<[UiBrowserPreviewDependency]>,
+    #[cfg(web_runtime)]
+    ready_channels: HashSet<crate::media::protocol::ChannelReference>,
+}
+
+fn browser_capture_extent() -> Extent2D {
+    let (width, height) = BrowserPreviews::CAPTURE_SIZE;
+    Extent2D::new(width, height).unwrap()
 }
 
 impl Owner {
     fn new(
+        slots: usize,
+        extent: Extent2D,
         #[cfg(all(windows, feature = "native-video"))] adapter: AdapterId,
         #[cfg(not(all(windows, feature = "native-video")))] windows: Option<WindowOutputs>,
+        #[cfg(portable_web)] web_adapter: WebAdapter,
         notifier: WorkerNotifier,
     ) -> Result<Self, String> {
         #[cfg(all(windows, feature = "native-video"))]
@@ -255,17 +462,20 @@ impl Owner {
             admission - admission / 4,
             golden_video::native::GpuFrameBudget::new(admission / 4),
         );
-        let (width, height) = BrowserPreviews::CAPTURE_SIZE;
-        let extent = Extent2D::new(width, height).unwrap();
-        let rate = golden_time::RationalRate::new(15, 1).unwrap();
         let mut config = config::configuration(admission, None);
-        config.video.frame_rate = rate;
+        #[cfg(portable_web)]
+        let preview_only = windows.is_none();
+        #[cfg(not(portable_web))]
+        let preview_only = true;
+        if preview_only {
+            config.video.frame_rate = golden_time::RationalRate::new(15, 1).unwrap();
+        }
         #[cfg(not(all(windows, feature = "native-video")))]
         {
             config.video.notifier = Some(notifier.clone());
         }
-        let mut frames = Vec::with_capacity(OUTPUT_SLOTS);
-        let outputs = (0..OUTPUT_SLOTS)
+        let mut frames = Vec::with_capacity(slots);
+        let outputs = (0..slots)
             .map(|slot| {
                 let (sender, receiver) = readback_channel();
                 frames.push(receiver);
@@ -304,8 +514,18 @@ impl Owner {
         )
         .map_err(|error| error.to_string())?;
         #[cfg(not(all(windows, feature = "native-video")))]
-        let runtime = VideoRuntime::spawn_wgpu(config.video, WgpuConfig { outputs, windows })
-            .map_err(|error| error.to_string())?;
+        let runtime = VideoRuntime::spawn_wgpu(
+            config.video,
+            WgpuConfig {
+                outputs,
+                windows,
+                #[cfg(linux_web)]
+                dma_buf: Some(web_adapter.clone()),
+                #[cfg(macos_web)]
+                io_surface: Some(web_adapter.clone()),
+            },
+        )
+        .map_err(|error| error.to_string())?;
         let mut owner = Self {
             renderer: ChannelRenderer::new(runtime, limits),
             extent,
@@ -324,10 +544,17 @@ impl Owner {
                 .enable_hardware_videos(&root, Some(notifier.clone()), adapter, video_budget)?;
             #[cfg(target_arch = "x86_64")]
             owner.renderer.enable_ndi(Some(notifier.clone()));
+            #[cfg(webcam_runtime)]
+            owner.renderer.enable_webcam(notifier.clone());
+            #[cfg(kinect_runtime)]
+            owner.renderer.enable_kinect(notifier.clone());
             owner.renderer.enable_shaders(&root, notifier.clone())?;
+            owner.renderer.enable_web(adapter, notifier.clone());
         }
         #[cfg(all(feature = "video-files", not(all(windows, feature = "native-video"))))]
         owner.renderer.enable_videos(&root, Some(notifier.clone()))?;
+        #[cfg(portable_web)]
+        owner.renderer.enable_web(web_adapter, notifier.clone());
         owner.renderer.enable_pictures(&root, config.pictures, Some(notifier))?;
         Ok(owner)
     }
@@ -339,7 +566,7 @@ impl Owner {
         routes: Vec<Route>,
         #[cfg(not(all(windows, feature = "native-video")))] desktop: Option<&mut Desktop>,
         #[cfg(not(all(windows, feature = "native-video")))] desktop_changed: bool,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let mut outcomes = Vec::new();
         self.renderer
             .drain_outcomes(&mut outcomes, NonZeroUsize::new(8).unwrap());
@@ -347,11 +574,32 @@ impl Owner {
             if Some(outcome.request) == self.renderer.latest_request() {
                 match outcome.result {
                     OutcomeKind::Installed { generation, .. } => {
-                        self.installed = Some(Installed {
-                            plan: generation.identity,
-                            extents: self.source_extents(),
-                            dependencies: self.source_dependencies(),
-                        });
+                        self.installed =
+                            Some(Installed {
+                                plan: generation.identity,
+                                extents: self.source_extents(),
+                                thumbnail_ready: self.routes.first().filter(|route| route.thumbnail).is_some_and(
+                                    |route| {
+                                        self.renderer.channels().iter().any(|channel| {
+                                            Some(channel.reference) == route.source.reference()
+                                                && channel.resolution.availability
+                                                    == crate::media::resolution::ChannelAvailability::Ready
+                                        })
+                                    },
+                                ),
+                                dependencies: self.source_dependencies(),
+                                #[cfg(web_runtime)]
+                                ready_channels: self
+                                    .renderer
+                                    .channels()
+                                    .iter()
+                                    .filter(|channel| {
+                                        channel.resolution.availability
+                                            == crate::media::resolution::ChannelAvailability::Ready
+                                    })
+                                    .map(|channel| channel.reference)
+                                    .collect(),
+                            });
                     }
                     OutcomeKind::Rejected(error) => {
                         self.captured = None;
@@ -375,8 +623,8 @@ impl Owner {
             || !self
                 .routes
                 .iter()
-                .map(|route| route.stream.id())
-                .eq(routes.iter().map(|route| route.stream.id()));
+                .map(Route::identity)
+                .eq(routes.iter().map(Route::identity));
         #[cfg(all(windows, feature = "native-video"))]
         let desktop_changed = false;
         if desktop_changed {
@@ -392,14 +640,19 @@ impl Owner {
                 }
                 sources
             };
-            let time = self.renderer.read_time().map_err(|error| error.to_string())?;
+            // Thumbnails must not substitute their renderer's clock for Matrix playback.
+            let time = if routes.first().is_some_and(|route| route.thumbnail) {
+                None
+            } else {
+                Some(self.renderer.read_time().map_err(|error| error.to_string())?)
+            };
             let capture = runtime
                 .capture_app(move |engine| {
-                    capture_preview_with_time(engine, &sources, config::MAX_CAPTURE_CHANNELS, 128, Some(time))
+                    capture_preview_with_time(engine, &sources, config::MAX_CAPTURE_CHANNELS, 128, time)
                 })
                 .map_err(|error| error.to_string())??;
             if runtime.current_project_generation().get() != generation {
-                return Ok(());
+                return Ok(false);
             }
             #[cfg(not(all(windows, feature = "native-video")))]
             let capture = if let Some(desktop) = desktop {
@@ -430,13 +683,14 @@ impl Owner {
             self.captured = Some(capture);
             self.routes = routes;
             self.project_generation = generation;
-            if routes_changed {
+            if routes_changed || self.routes.iter().any(|route| route.stream().is_none()) {
                 self.installed = None;
             }
         } else {
             self.renderer.refresh()?;
         }
 
+        let mut thumbnail_published = false;
         for (slot, frames) in self.frames.iter().enumerate() {
             let Ok(frame) = frames.try_recv() else { continue };
             let Some(installed) = self.installed.as_ref().filter(|state| state.plan == frame.plan) else {
@@ -445,15 +699,35 @@ impl Owner {
             let Some((route, content)) = self.routes.get(slot).zip(installed.extents.get(slot).copied()) else {
                 continue;
             };
-            route
-                .stream
-                .publish_frame(browser_extent(content), &installed.dependencies, |encoding| {
-                    let limit = Extent2D::new(encoding.width, encoding.height).expect("valid browser preview preset");
-                    encode_preview_jpeg(&frame.pixels, self.extent, content, limit, encoding.jpeg_quality)
-                })
-                .map_err(|error| error.to_string())?;
+            if route.thumbnail && !installed.thumbnail_ready {
+                continue;
+            }
+            match &route.sink {
+                Sink::Preview(stream) => {
+                    stream
+                        .publish_frame(browser_extent(content), &installed.dependencies, |encoding| {
+                            let limit =
+                                Extent2D::new(encoding.width, encoding.height).expect("valid browser preview preset");
+                            encode_preview_jpeg(&frame.pixels, self.extent, content, limit, encoding.jpeg_quality)
+                        })
+                        .map_err(|error| error.to_string())?;
+                }
+                #[cfg(web_runtime)]
+                Sink::Texture(project) => {
+                    use base64::{Engine, engine::general_purpose::STANDARD};
+
+                    if let Some(source) = route.source.reference() {
+                        let pixels = installed
+                            .ready_channels
+                            .contains(&source)
+                            .then(|| STANDARD.encode(&frame.pixels));
+                        project.publish_texture(source, pixels);
+                    }
+                }
+            }
+            thumbnail_published |= route.thumbnail;
         }
-        Ok(())
+        Ok(thumbnail_published)
     }
 
     fn source_extents(&self) -> Vec<Extent2D> {

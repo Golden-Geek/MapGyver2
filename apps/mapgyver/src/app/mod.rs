@@ -132,6 +132,7 @@ impl ProjectLifecycle for AppNode {
 
     fn prepare_project_candidate(engine: &mut AppEngine) -> Result<(), String> {
         crate::media::structure::classify_authored_items(engine);
+        crate::media::normalize_shader_parameter_folders(engine);
         crate::media::validate_project(engine)?;
         crate::screens::validate_project(engine)
     }
@@ -146,7 +147,7 @@ impl ProjectLifecycle for AppNode {
 pub fn run() -> std::io::Result<()> {
     #[cfg(browser_preview)]
     let browser_previews = golden_core::transport::BrowserPreviews::default();
-    #[cfg(portable_preview)]
+    #[cfg(browser_preview)]
     let headless_previews = browser_previews.clone();
     let config = DesktopHostConfig {
         ui_server: UiServerConfig {
@@ -165,17 +166,21 @@ pub fn run() -> std::io::Result<()> {
     let services = golden_core::app::HostServices::default()
         .with_desktop_plugin(crate::media::shader::library::plugin())
         .with_headless(move |runtime| {
+            #[cfg(native_d3d11)]
+            let web = crate::media::start_headless_web(runtime.clone())?;
             #[cfg(feature = "video-files")]
             let videos = crate::media::video::metadata::Service::start(runtime.clone())?;
-            #[cfg(portable_preview)]
+            #[cfg(browser_preview)]
             let previews = crate::preview::browser::start(runtime.clone(), headless_previews)?;
             let applications = crate::applications::headless::HeadlessApplications::start(runtime)?;
             #[cfg(feature = "video-files")]
             let services = (applications, videos);
             #[cfg(not(feature = "video-files"))]
             let services = applications;
-            #[cfg(portable_preview)]
+            #[cfg(browser_preview)]
             let services = (services, previews);
+            #[cfg(native_d3d11)]
+            let services = (services, web);
             Ok(services)
         });
     #[cfg(native_d3d11)]

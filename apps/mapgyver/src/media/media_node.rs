@@ -27,7 +27,7 @@ use std::sync::OnceLock;
 #[children(
     folder(parameters, label = "Parameters") {
         media_kind: Enum = "SolidColor" (label = "Kind", read_only = true, persist_read_only_value = true,
-            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "SolidColor", "SharedTexture", "Ndi", "Composition", "Matrix"]));
+            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Composition", "Matrix"]));
         resolution: Vec2 = Vec2::new(1920.0, 1080.0) [(1.0, 1.0)..(16384.0, 16384.0)] (
             label = "Resolution", description = "Output width and height in pixels. Disable to use each source's native size.",
             enabled = false, can_be_disabled = true, step = 1.0, constraint_policy = "reject");
@@ -294,7 +294,12 @@ impl MediaNode {
     pub(crate) fn supports_fit_mode(&self) -> bool {
         matches!(
             self.kind(),
-            MediaKind::Picture | MediaKind::Video | MediaKind::SharedTexture | MediaKind::Ndi
+            MediaKind::Picture
+                | MediaKind::Video
+                | MediaKind::Webcam
+                | MediaKind::KinectV2
+                | MediaKind::SharedTexture
+                | MediaKind::Ndi
         )
     }
     pub(crate) fn fit_mode_parameter(&self) -> Option<golden_core::node::NodeId> {
@@ -622,6 +627,9 @@ impl Node for MediaNode {
             "Picture",
             "Video",
             "Shader",
+            "Web",
+            "Webcam",
+            "KinectV2",
             "SolidColor",
             "SharedTexture",
             "Ndi",
@@ -765,6 +773,9 @@ pub(super) fn kind_name(kind: MediaKind) -> &'static str {
         MediaKind::Picture => "Picture",
         MediaKind::Video => "Video",
         MediaKind::Shader => "Shader",
+        MediaKind::Web => "Web",
+        MediaKind::Webcam => "Webcam",
+        MediaKind::KinectV2 => "KinectV2",
         MediaKind::SolidColor => "SolidColor",
         MediaKind::SharedTexture => "SharedTexture",
         MediaKind::Ndi => "Ndi",
@@ -777,6 +788,9 @@ pub(super) fn parse_kind(kind: &str) -> MediaKind {
         "Picture" => MediaKind::Picture,
         "Video" => MediaKind::Video,
         "Shader" => MediaKind::Shader,
+        "Web" => MediaKind::Web,
+        "Webcam" => MediaKind::Webcam,
+        "KinectV2" => MediaKind::KinectV2,
         "SharedTexture" => MediaKind::SharedTexture,
         "Ndi" => MediaKind::Ndi,
         "Composition" => MediaKind::Composition,

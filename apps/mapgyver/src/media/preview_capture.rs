@@ -48,8 +48,14 @@ pub(crate) fn capture_editor_channels(
             instance_guards: vec![],
             matrix: None,
             shader_inputs: Default::default(),
+            #[cfg(web_runtime)]
+            web_texture: None,
             #[cfg(all(windows, feature = "native-video"))]
             shader_uniforms: Default::default(),
+            #[cfg(web_runtime)]
+            web_control: None,
+            #[cfg(kinect_runtime)]
+            kinect_control: None,
         };
         if let Ok(root) = crate::matrix::playback::root(engine, media)
             && let Some(AppNode::MediaChannel(root)) = engine.nodes.get(root)

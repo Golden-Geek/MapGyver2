@@ -1,10 +1,10 @@
 //! A presentation task pins its startup choice; edits request restart without moving devices.
 use crate::{
     app::AppNode,
-    preferences::{AUTOMATIC, native::Catalog},
+    preferences::native::{Catalog, select},
 };
 use golden_core::application::ProductionRuntime;
-use golden_video::native::{AdapterInfo, AdapterPreference, PhysicalAdapterId, select_adapter, select_from};
+use golden_video::native::{AdapterInfo, AdapterPreference, select_from};
 
 #[derive(Default)]
 pub(super) struct Selection {
@@ -31,12 +31,7 @@ impl Selection {
     pub fn adapter(&mut self) -> Result<&AdapterInfo, String> {
         if self.adapter.is_none() {
             let value = self.startup.as_deref().ok_or("GPU Preferences not ready")?;
-            let preference = if value == AUTOMATIC {
-                AdapterPreference::Automatic
-            } else {
-                AdapterPreference::Explicit(PhysicalAdapterId::from_key(value).ok_or("invalid selected GPU identity")?)
-            };
-            self.adapter = Some(select_adapter(preference).map_err(|error| error.to_string())?);
+            self.adapter = Some(select(value)?);
         }
         Ok(self.adapter.as_ref().unwrap())
     }

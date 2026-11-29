@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -17,14 +17,20 @@ import { verifyDisplayRecovery } from '../native_output/display-recovery.mjs';
 import { waylandRecoveryOutput } from '../native_output/wayland-recovery.mjs';
 import { x11RecoveryOutput } from '../native_output/x11-recovery.mjs';
 import { openSpoutOutputObserver } from '../native_output/spout-output.mjs';
+import { createPortableDerivedSources } from './portable-composite-fixture.mjs';
 import { inspectLocalVideoLibraries } from './video-runtime-libraries.mjs';
 
 const onMac = process.platform === 'darwin';
 const onLinux = process.platform === 'linux';
 const testVideo = process.argv.includes('--windows-video');
 const testSpout = process.argv.includes('--windows-spout');
+const testWeb = process.argv.includes('--web') || process.argv.includes('--linux-web');
+const testWebFallback = process.argv.includes('--linux-web-fallback');
 assert(!(testVideo && testSpout), 'Select one Windows output fixture');
 if (testVideo || testSpout) assert.equal(process.platform, 'win32');
+if (testWeb) assert(onMac || (onLinux && process.env.GDK_BACKEND === 'x11'));
+if (testWebFallback) assert(onLinux && process.env.GDK_BACKEND === 'x11');
+assert(!(testWeb && testWebFallback), 'Select live Web output or the GPU fallback');
 const onWayland = onLinux && process.argv.includes('--wayland');
 const onWaylandRecovery = onLinux && process.argv.includes('--wayland-recovery');
 const onX11Recovery = onLinux && process.argv.includes('--x11-recovery');
@@ -314,7 +320,10 @@ async function fullscreenGeometry() {
 async function verifyH264Output(surface, pixels) {
 	const { reference } = await edit('media', { kind: 'CreateMedia', media_kind: 'Video' });
 	const file = fileURLToPath(
-		new URL('../../../../golden/crates/golden_video/src/decode/tests/fixtures/h264.mp4', import.meta.url)
+		new URL(
+			'../../../../golden/crates/golden_video/src/decode/tests/fixtures/h264.mp4',
+			import.meta.url
+		)
 	);
 	await edit('media', { kind: 'ConfigureVideoFile', reference, file });
 	await edit('media', {
@@ -470,6 +479,163 @@ try {
 			console.log(
 				`${onMac ? 'WindowServer' : 'XRandR'} output measured green and blue Fullscreen pixels at the selected display bounds`
 			);
+		}
+		if (testWeb || testWebFallback) {
+			await output(false);
+			await waitForOutput((window) => window === undefined);
+			const { reference: web } = await edit('media', { kind: 'CreateMedia', media_kind: 'Web' });
+			const viewport = (width) =>
+				edit('media', {
+					kind: 'ConfigureMediaResolution',
+					media: web.media,
+					size: { kind: 'Fixed', extent: { width, height: 240 } }
+				});
+			await viewport(320);
+			const file = join(directory, 'screen.html');
+			await writeFile(
+				file,
+				`<!doctype html><meta charset="utf-8"><script>
+				let clicked = false;
+				let held = false;
+				const paint = () => document.documentElement.style.background =
+					held ? 'magenta' : clicked ? (innerWidth === 360 ? 'blue' : 'lime') : 'red';
+				addEventListener('click', ({ clientX, clientY }) => {
+					if (Math.abs(clientX - innerWidth / 2) > 3 || Math.abs(clientY - innerHeight / 2) > 3) return;
+					clicked = true;
+					paint();
+				});
+				addEventListener('keydown', event => {
+					if (event.code !== 'NumpadEnter' || event.key !== 'Enter' || !event.ctrlKey) return;
+					held = true;
+					paint();
+				});
+				addEventListener('keyup', event => {
+					if (event.code !== 'NumpadEnter') return;
+					held = false;
+					paint();
+				});
+				addEventListener('resize', paint);
+				paint();
+			</script>`
+			);
+			await edit('media', {
+				kind: 'ConfigureChannel',
+				reference: web,
+				source: {
+					kind: 'Web',
+					input: { kind: 'LocalHtml', file: { kind: 'absolute', path: file } }
+				}
+			});
+			if (testWebFallback) {
+				await edit('media', {
+					kind: 'ConfigureMediaResolution',
+					media: reference.media,
+					size: { kind: 'Fixed', extent: bounds.extent }
+				});
+			}
+			const { matrix: composed } = await createPortableDerivedSources(
+				(operation) => edit('media', operation),
+				testWebFallback ? [reference, web] : [web],
+				bounds.extent
+			);
+			const route = (source) =>
+				edit('screens', {
+					kind: 'ConfigureSurface',
+					reference: surface,
+					definition: { source }
+				});
+			await route(composed);
+			await output(true);
+			const webWindow = await rectangle(testWebFallback ? [0, 0, 255] : [255, 0, 0]);
+			if (testWeb) {
+				const { nodes } = await post('/api/ui/snapshot', { scope: 'wholeGraph' });
+				const index = new Map(nodes.map((node) => [node.node_id, node]));
+				const channel = nodes.find((node) => node.uuid === web.channel);
+				const parameters = channel.children
+					.map((id) => index.get(id))
+					.find((node) => node.decl_id === 'parameters');
+				const write = async (name, value) => {
+					const node = parameters.children
+						.map((id) => index.get(id))
+						.find((node) => node.decl_id === `parameters/${name}`);
+					const ack = await post('/api/ui/intent', {
+						kind: 'setParam',
+						node: node.node_id,
+						value,
+						behaviour: 'Append'
+					});
+					assert(ack.success, JSON.stringify(ack));
+				};
+				await write('web_mouse_position', { Vec2: [0.5, 0.5] });
+				await write('web_click', { Trigger: [] });
+				assert.equal((await rectangle([0, 255, 0])).id, webWindow.id);
+				await viewport(360);
+				assert.equal((await rectangle([0, 0, 255])).id, webWindow.id);
+				const sender = crypto.randomUUID();
+				const input = async (inputs) => {
+					const ack = await post('/api/ui/intent', {
+						kind: 'invokeAppOperation',
+						namespace: 'mapgyver.media',
+						operation: 'webInput',
+						payload: { reference: web, sender, inputs }
+					});
+					assert(ack.success, JSON.stringify(ack));
+				};
+				await input([
+					{ kind: 'focus', focused: true },
+					{
+						kind: 'key',
+						windows_code: 13,
+						code: 'NumpadEnter',
+						key: 'Enter',
+						modifiers: { control: true, shift: false, alt: false, meta: false },
+						down: true,
+						repeat: false
+					}
+				]);
+				assert.equal((await rectangle([255, 0, 255])).id, webWindow.id);
+				await input([{ kind: 'focus', focused: false }]);
+				assert.equal((await rectangle([0, 0, 255])).id, webWindow.id);
+				await output(false);
+				await waitForOutput((window) => window === undefined);
+				await delay(350);
+				await output(true);
+				const reopened = await rectangle([0, 0, 255]);
+				await route(web);
+				assert.equal((await rectangle([0, 0, 255])).id, reopened.id);
+				console.log(
+					`${onMac ? 'macOS' : 'Linux'} Web pixels reached the Screen through Composition and Matrix, reflowed and kept page state across routes`
+				);
+			} else {
+				const deadline = performance.now() + 8000;
+				for (;;) {
+					const ack = await post('/api/ui/intent', {
+						kind: 'invokeAppOperation',
+						namespace: 'mapgyver.media',
+						operation: 'web-runtime-status',
+						payload: null
+					});
+					assert(ack.success, JSON.stringify(ack));
+					const status = ack.result.value;
+					if (status.kind === 'Unavailable') {
+						assert.match(status.message, /DRM DMA-BUF import/);
+						break;
+					}
+					assert.equal(status.kind, 'Idle');
+					assert(
+						performance.now() < deadline,
+						'Screen demand did not report the missing Web GPU capability'
+					);
+					await delay(50);
+				}
+				await route(web);
+				assert.equal((await rectangle([0, 0, 0])).id, webWindow.id);
+				await route(reference);
+				assert.equal((await rectangle([0, 0, 255])).id, webWindow.id);
+				console.log(
+					'X11 Screen kept the Composition and Matrix output active with Web unavailable and switched routes without reopening'
+				);
+			}
 		}
 	}
 } catch (error) {

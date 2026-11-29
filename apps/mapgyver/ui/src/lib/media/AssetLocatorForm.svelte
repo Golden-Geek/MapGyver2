@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { hasDesktopHost, openDesktopFileDialog } from 'golden_ui/host/desktop';
+	import { hasDesktopHost } from 'golden_ui/host/desktop';
+	import { openProjectAssetDialog } from 'golden_ui/store/project-files.svelte';
 	import type { AssetLocator } from './generated/AssetLocator';
 
 	let {
@@ -25,14 +26,14 @@
 	async function browse() {
 		browsing = true;
 		try {
-			const selected = await openDesktopFileDialog({
+			const selected = await openProjectAssetDialog({
 				title: 'Choose a Picture',
 				allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
 				filterLabel: 'Pictures'
 			});
 			if (selected) {
-				kind = 'absolute';
-				path = selected;
+				kind = selected.kind;
+				path = selected.path;
 			}
 		} finally {
 			browsing = false;

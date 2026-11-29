@@ -9,7 +9,7 @@ import { previewKey } from './identity';
 
 const key = Symbol('mapgyver-preview');
 
-export function providePreview() {
+export function providePreview(thumbnailsEnabled: () => boolean = () => true) {
 	const session = createPreviewSession(createDesktopPreviewTransport());
 	const statuses = new SvelteMap<string, PreviewStatus>();
 	const state = $state({ transparent: false, statusReceivedAt: 0 });
@@ -17,6 +17,7 @@ export function providePreview() {
 		session,
 		statuses,
 		state,
+		thumbnailsEnabled,
 		mount() {
 			let stopped = false;
 			let unlisten: (() => void) | undefined;
