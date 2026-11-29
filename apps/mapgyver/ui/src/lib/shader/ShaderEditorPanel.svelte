@@ -41,9 +41,6 @@
 	const input = $derived(find('shader_input'));
 	const format = $derived(find('shader_format'));
 	const code = $derived(find('shader_code'));
-	const uniforms = $derived(
-		parameters?.children.map(read).find((node) => node?.decl_id === 'parameters/shader_uniforms')
-	);
 	const file = $derived(find('shader_file'));
 	const textures = $derived(
 		(parameters?.children ?? [])
@@ -100,10 +97,7 @@
 			<ShaderUniforms
 				{session}
 				reference={{ media: media.uuid, channel: channel.uuid }}
-				sourceNode={fileMode ? file : code}
-				{fileMode}
-				{format}
-				folder={uniforms} />
+				node={channel} />
 		{/key}
 		<div class="shader-workspace" class:embedded={!fileMode}>
 			{#if !fileMode && code}

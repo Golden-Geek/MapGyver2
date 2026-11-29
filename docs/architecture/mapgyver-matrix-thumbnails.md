@@ -1,5 +1,14 @@
 # Matrix thumbnail presentation
 
+The Matrix viewport requests a still image for each distinct visible source. Repeated Cells
+share the image. The grid retains it while scrolling and refreshes it after a committed edit.
+Thumbnails use the existing browser preview transport on both desktop and browser. One readback
+renderer handles thumbnail sources in sequence and releases their demand after capture. The
+native Matrix playback observer sends metadata only. A live output or editor can still demand the
+same source through its own render graph.
+
+## Native tile qualification before snapshot previews
+
 MapGyver's `ui/src/lib/matrix/cell-previews.ts` owns visible Cell apertures and canonical
 source grouping. Golden Video owns fitting, clipping and drawing those shared textures.
 Thumbnail presentation does not edit media Fit Mode, Cell placement or Matrix output geometry.

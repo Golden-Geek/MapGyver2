@@ -2,8 +2,10 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { observeNativeAdapter } from './native-adapter.mjs';
 
 async function run(executable, args) {
@@ -190,6 +192,60 @@ export async function createPreviewOutputObserver(post, directory, page) {
 		},
 		observations,
 		observePixels: pixels,
+		async observeFrames(phase, marker, action) {
+			assert(adapter, 'Observe initial output pixels before sampling successive frames');
+			const target = path.join(directory, phase);
+			await mkdir(target);
+			const child = spawn(
+				executable,
+				[
+					'--role',
+					'consumer',
+					'--adapter',
+					String(adapter.index),
+					'--name',
+					sender,
+					'--width',
+					'96',
+					'--height',
+					'64',
+					'--instance',
+					randomUUID(),
+					'--directory',
+					target,
+					'--max-seconds',
+					'40',
+					'--max-frames',
+					'4096',
+					'--binary-frame-code',
+					JSON.stringify(marker)
+				],
+				{ windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'], timeout: 45000 }
+			);
+			const closed = once(child, 'close');
+			const lines = createInterface({ input: child.stdout });
+			try {
+				const [ready] = await Promise.race([once(lines, 'line'), closed]);
+				assert.equal(JSON.parse(ready).kind, 'ready');
+				await action();
+			} finally {
+				child.stdin.end('stop\n');
+				const [code] = await closed;
+				lines.close();
+				assert.equal(code, 0);
+			}
+			const rows = (await readFile(path.join(target, 'consumer.jsonl'), 'utf8'))
+				.trim()
+				.split('\n')
+				.map(JSON.parse);
+			const { consumer } = rows.find(({ kind }) => kind === 'consumer_final');
+			const frames = rows.filter(({ kind }) => kind === 'consumer_frame').map(({ frame }) => frame);
+			assert.equal(frames.length, consumer.receive_copies);
+			for (const key of ['absent', 'failed_receives', 'mismatch', 'overflow']) {
+				assert.equal(consumer[key], 0, key);
+			}
+			return frames;
+		},
 		async observePattern(phase, verify) {
 			const colors = await outputColors(phase, sender);
 			verify(colors);

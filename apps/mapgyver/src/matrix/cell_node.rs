@@ -1,4 +1,5 @@
 //! Typed sparse address and selected output; content is an actual owned media child.
+use super::playback::AutoNext;
 use super::protocol::{CellDefinition, CellSettings, ColumnId, TransitionCurve, TransitionDefinition};
 use crate::{
     app::{AppEngine, AppNode},
@@ -21,7 +22,7 @@ pub const CELL_TYPE: &str = "mapgyver.matrix.cell.v5";
     play: ParamValue = ParamValue::Trigger() (label = "Play");
     cut: ParamValue = ParamValue::Trigger() (label = "Cut");
     stop: ParamValue = ParamValue::Trigger() (label = "Stop");
-    auto_next: Enum = "None" (label = "Auto Next", enum_options = crate::parameters::enum_options(&["None", "End of Media", "Specific Time"]), constraint_policy = "reject");
+    auto_next: Enum = "Inherit" (label = "Auto Next", description = "Use the Layer setting or override how this Cell advances.", enum_options = crate::parameters::enum_options(&["Inherit", "None", "End of Media", "Specific Time"]), constraint_policy = "reject");
     auto_next_time_ms: f64 = 1000.0 [1.0..4294967295.0] (label = "Advance After", widget = "time", unit = "ms", step = 1.0, constraint_policy = "reject");
     auto_next_lead: bool = false (label = "Include Transition Time", description = "Start the next Cell early so this media keeps playing during the transition.");
     folder(audio, label = "Audio") {
@@ -71,16 +72,10 @@ pub struct CellNode {
 
 mod audio;
 impl CellNode {
-    pub(super) fn auto_next(&self) -> Option<super::playback::AutoNext> {
-        match self.auto_next.get_ref().as_str() {
-            "Specific Time" => std::time::Duration::try_from_secs_f64(self.auto_next_time_ms.get() / 1000.0)
-                .ok()
-                .map(super::playback::AutoNext::Time),
-            "End of Media" => Some(super::playback::AutoNext::MediaEnd {
-                include_transition: self.auto_next_lead.get(),
-            }),
-            _ => None,
-        }
+    pub(super) fn auto_next(&self) -> Option<AutoNext> {
+        let mode = self.auto_next.get_ref().as_str();
+        (mode != "Inherit")
+            .then(|| AutoNext::from_parameters(mode, self.auto_next_time_ms.get(), self.auto_next_lead.get()))
     }
 
     pub(super) fn geometry_bindings(
@@ -213,9 +208,7 @@ impl CellNode {
             Some(ParamValue::Float(value)) => value,
             _ => self.auto_next_time_ms.get(),
         };
-        if !(1.0..=4294967295.0).contains(&auto_next_time) {
-            return Err("Cell Auto Next time must be in 1..4294967295 ms".into());
-        }
+        AutoNext::validate_time(auto_next_time)?;
         let position = match change.and_then(|change| change.parameter_value(self.position.id())) {
             Some(ParamValue::Vec2(x, y)) => [x as f32, y as f32],
             _ => {

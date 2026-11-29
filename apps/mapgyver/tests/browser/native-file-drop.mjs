@@ -1,4 +1,4 @@
-// Supply disk-backed File objects through CDP to the bundled Windows WebView2.
+// Supply disk-backed File objects through CDP or drag from File Explorer in Windows WebView2.
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -11,8 +11,11 @@ const directory = await mkdtemp(path.join(output, 'run-'));
 const original = path.join(directory, 'Projector café.png');
 const replacement = path.join(directory, 'Replacement.png');
 const unsupported = path.join(directory, 'unsupported.txt');
+const html = path.join(directory, 'Local scene.HTM');
+const unsupportedFile = /This file is not a supported picture, video, shader, or HTML page/;
 for (const file of [original, replacement]) await copyFile('apps/mapgyver/icons/icon.png', file);
 await writeFile(unsupported, 'This is a local unsupported file fixture.\n');
+await writeFile(html, '<!doctype html><title>Local scene</title><p>MapGyver file drop</p>\n');
 const native = await openNativeEditor();
 const { page } = native;
 const errors = [];
@@ -22,6 +25,7 @@ let token, stage, failure, media;
 const editorDrops = process.argv.includes('--editors');
 const matrixDrops = process.argv.includes('--matrix');
 const applicationDrops = process.argv.includes('--matrix-app-control');
+const explorerDrops = process.argv.includes('--explorer');
 const editors = {};
 let matrixResult;
 let applicationResult;
@@ -64,8 +68,20 @@ async function wait(read, accepts, timeout = 5000) {
 }
 
 const manager = page.locator('section[data-panel-id="media-manager"]');
+const explorer = page.locator('section[data-panel-id="file-explorer"]');
 const tab = (name) => page.getByRole('tab').filter({ hasText: new RegExp(`^${name}(?::|$)`) });
 const showMedia = () => tab('Medias').click();
+const channelSource = async (reference) =>
+	(await edit({ kind: 'InspectChannel', reference })).snapshot?.definition.source;
+const readFile = async (reference) => {
+	const source = await channelSource(reference);
+	return (source?.kind === 'Web' ? source.input.file : source?.file)?.path;
+};
+const expectWebFile = async (reference) =>
+	assert.deepEqual(await channelSource(reference), {
+		kind: 'Web',
+		input: { kind: 'LocalHtml', file: { kind: 'absolute', path: html } }
+	});
 
 async function verifyMatrix(drop) {
 	stage = 'open a Matrix with its default sparse grid';
@@ -75,10 +91,7 @@ async function verifyMatrix(drop) {
 	const matrix = async () => (await operation({ kind: 'Inspect' })).snapshot;
 	const filePath = async (cell) => {
 		const source = cell?.definition.source;
-		return source
-			? (await edit({ kind: 'InspectChannel', reference: source })).snapshot.definition.source.file
-					?.path
-			: undefined;
+		return source ? readFile(source) : undefined;
 	};
 	const initial = await matrix();
 	const layer = initial.items[0].id.id;
@@ -93,10 +106,10 @@ async function verifyMatrix(drop) {
 		grid.evaluate((element) => element.scrollTo(element.scrollWidth, 0));
 	await cell.waitFor();
 
-	stage = 'import a disk-backed Picture into an empty Cell';
-	await drop(panel, cell, original, /^(Import into Cell|Import media or set App Control)$/);
+	stage = 'import a local HTML page into an empty Cell';
+	await drop(panel, cell, html, /^(Import into Cell|Import media or set App Control)$/);
 	const first = await wait(async () => (await matrix()).cells[0], Boolean);
-	assert.equal(await filePath(first), original);
+	await expectWebFile(first.definition.source);
 	assert.equal(first.layer, layer);
 	assert.equal(first.definition.column, column);
 	await wait(
@@ -143,7 +156,7 @@ async function verifyMatrix(drop) {
 	await scrollToLastColumn();
 	await fileSlot.waitFor();
 	await drop(panel, fileSlot, unsupported, 'Add Column');
-	await panel.getByRole('alert').filter({ hasText: 'not a supported picture or video' }).waitFor();
+	await panel.getByRole('alert').filter({ hasText: unsupportedFile }).waitFor();
 	assert.deepEqual(await matrix(), expanded);
 
 	stage = 'reload the Matrix with both owned files and their exact addresses';
@@ -199,6 +212,7 @@ async function verifyMatrixApplications(drop) {
 		await copyFile(path.join(process.env.SystemRoot, 'System32', 'whoami.exe'), file);
 		executablePaths[target] = file;
 	}
+	if (explorerDrops) await explorer.getByRole('button', { name: 'Refresh folder' }).click();
 	await control({
 		kind: 'Configure',
 		application: column,
@@ -275,8 +289,6 @@ async function verifyMatrixApplications(drop) {
 async function verifyEditors(drop) {
 	const screenEdit = (payload) => edit(payload, 'mapgyver.screens');
 	const readScreens = async () => (await screenEdit({ kind: 'InspectManager' })).snapshot.screens;
-	const readFile = async (reference) =>
-		(await edit({ kind: 'InspectChannel', reference })).snapshot?.definition.source.file?.path;
 	const readSurface = async (reference) =>
 		(await screenEdit({ kind: 'InspectSurface', reference })).snapshot?.definition;
 
@@ -332,16 +344,37 @@ async function verifyEditors(drop) {
 	await intent({ kind: 'redo' });
 	assert.deepEqual(await readSurface(surface.reference), assigned);
 
-	stage = 'add a Surface and its Media on the Screen background';
-	await drop(warp, mapping, replacement, 'Add Surface from file', [0.77, 0.55]);
+	stage = 'add a Surface and its Web Media on the Screen background';
+	await drop(warp, mapping, html, 'Add Surface from file', [0.77, 0.55]);
 	const newSurface = await wait(async () => (await readScreens())[0].surfaces[1], Boolean);
-	assert.equal(await readFile(newSurface.definition.source), replacement);
+	await expectWebFile(newSurface.definition.source);
 	assert.deepEqual(await readSurface(surface.reference), assigned);
 	await intent({ kind: 'undo' });
 	assert.equal((await readScreens())[0].surfaces.length, 1);
 	assert.equal(await readFile(newSurface.definition.source), undefined);
 	await intent({ kind: 'redo' });
 	assert.deepEqual(await readSurface(newSurface.reference), newSurface.definition);
+
+	stage = 'replace the selected Surface source from the Surface Source canvas';
+	await page
+		.getByRole('region', { name: 'Screens', exact: true })
+		.getByRole('button', { name: surface.label, exact: true })
+		.click();
+	await tab('Surface Source').click();
+	const sourceArea = page
+		.locator(`[data-surface-target="${surface.reference.surface}"][aria-busy="false"]`)
+		.locator('[data-surface-source-drop-target]');
+	await drop(sourceArea, sourceArea, html, `Assign file to ${surface.label}`);
+	const replaced = await wait(
+		() => readSurface(surface.reference),
+		(value) => value?.source?.media !== assigned.source.media && !!value?.source
+	);
+	await expectWebFile(replaced.source);
+	assert.deepEqual(replaced, { ...before, source: replaced.source });
+	assert.equal((await readScreens())[0].surfaces.length, 2);
+	await intent({ kind: 'undo' });
+	assert.deepEqual(await readSurface(surface.reference), assigned);
+	await intent({ kind: 'redo' });
 	editors.screen = { screen: screen.id, assigned: surface.reference, added: newSurface.reference };
 
 	stage = 'prepare a Composition with an existing child';
@@ -371,12 +404,12 @@ async function verifyEditors(drop) {
 	await controls.waitFor();
 
 	stage = 'drop over the existing child and append an independent Media';
-	await drop(compositionArea, controls, original, 'Add Media to Composition', [0.5, 0.5]);
+	await drop(compositionArea, controls, html, 'Add Media to Composition', [0.5, 0.5]);
 	const importedComposition = await wait(readComposition, (value) => value.instances.length === 2);
 	const [existing, created] = importedComposition.instances;
 	assert.deepEqual(existing, originalComposition.instances[0]);
 	assert.equal(created.definition.source.media, created.reference.instance);
-	assert.equal(await readFile(created.definition.source), original);
+	await expectWebFile(created.definition.source);
 	const [x, y] = created.definition.transform.position;
 	assert(Math.abs(x - importedComposition.canvas.width / 2) <= 4, JSON.stringify([x, y]));
 	assert(Math.abs(y - importedComposition.canvas.height / 2) <= 4, JSON.stringify([x, y]));
@@ -392,22 +425,33 @@ async function verifyEditors(drop) {
 	assert((await post('/api/ui/project-save', { path: project })).ok);
 	assert((await post('/api/ui/project-new', {})).ok);
 	await post('/api/ui/project-load', { path: project });
-	assert.deepEqual(await readSurface(surface.reference), assigned);
+	assert.deepEqual(await readSurface(surface.reference), replaced);
 	assert.deepEqual(await readSurface(newSurface.reference), newSurface.definition);
 	assert.deepEqual(await readComposition(), importedComposition);
-	assert.equal(await readFile(created.definition.source), original);
+	await expectWebFile(created.definition.source);
 }
 
 try {
 	token = (await post('/api/ui/session', {})).token;
 	await showMedia();
+	if (explorerDrops) {
+		const project = path.join(directory, 'Explorer drop fixtures.mapgyver');
+		assert((await post('/api/ui/project-save', { path: project })).ok);
+		await post('/api/ui/project-load', { path: project });
+		await tab('File Explorer').click();
+		await explorer.getByRole('button', { name: 'Tree View', exact: true }).click();
+		await wait(
+			() => explorer.locator('[aria-label="Current folder"]').getAttribute('title'),
+			(folder) => folder === directory
+		);
+	}
 	await page.evaluate(() => {
 		window.observedFileDrop = [];
 		document.addEventListener(
 			'dragover',
 			(event) => {
 				const area = event.target.closest(
-					'[data-screen-drop-target], [data-composition-drop-target]'
+					'[data-screen-drop-target], [data-surface-source-drop-target], [data-composition-drop-target]'
 				);
 				if (area)
 					window.observedFileDrop.push({
@@ -436,6 +480,9 @@ try {
 	const cdp = await page.context().newCDPSession(page);
 	async function drop(area, locator, file, label, [x, y] = [0.5, 0.5]) {
 		const active = area.locator('.file-drop-feedback.active');
+		const matches = (text) =>
+			typeof label === 'string' ? text === label : text !== null && label.test(text);
+		const activeLabel = async () => ((await active.count()) ? active.innerText() : null);
 		const box = await wait(() => locator.boundingBox(), Boolean);
 		const target = {
 			x: box.x + box.width * x,
@@ -455,14 +502,30 @@ try {
 			{ x: target.x, y: target.y }
 		);
 		assert(hit.inside, `Drop point misses its editor: ${JSON.stringify({ box, hit })}`);
+		if (explorerDrops) {
+			const row = explorer.locator('[data-explorer-file]').filter({ hasText: path.basename(file) });
+			await row.scrollIntoViewIfNeeded();
+			const source = await row.boundingBox();
+			assert(source);
+			await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+			await page.mouse.down();
+			try {
+				await wait(async () => {
+					await page.mouse.move(target.x - 1, target.y);
+					await page.mouse.move(target.x, target.y);
+					return activeLabel();
+				}, matches);
+			} finally {
+				await page.mouse.up();
+			}
+			await active.waitFor({ state: 'detached' });
+			return;
+		}
 		await cdp.send('Input.dispatchDragEvent', { ...target, type: 'dragEnter' });
-		await wait(
-			async () => {
-				await cdp.send('Input.dispatchDragEvent', { ...target, type: 'dragOver' });
-				return (await active.count()) ? active.innerText() : null;
-			},
-			(text) => (typeof label === 'string' ? text === label : text !== null && label.test(text))
-		);
+		await wait(async () => {
+			await cdp.send('Input.dispatchDragEvent', { ...target, type: 'dragOver' });
+			return activeLabel();
+		}, matches);
 		await cdp.send('Input.dispatchDragEvent', { ...target, type: 'drop' });
 		await active.waitFor({ state: 'detached' });
 	}
@@ -512,9 +575,20 @@ try {
 			(await post('/api/ui/snapshot', { scope: 'wholeGraph' })).history;
 		const history = await readHistory();
 		await drop(manager, row, unsupported, `Replace file in ${label}`);
-		await manager.getByText(/This file is not a supported picture, video, or shader/).waitFor();
+		await manager.getByText(unsupportedFile).waitFor();
 		assert.deepEqual(await readHistory(), history);
 		assert.equal(currentFile(await authored()), replacement);
+
+		stage = 'import HTML into Medias';
+		if (explorerDrops) await explorer.getByRole('button', { name: 'Thumbnail View' }).click();
+		await drop(manager, manager, html, 'Import Media', [0.5, 0.85]);
+		const web = await wait(
+			async () => (await inspect()).media.find((entry) => entry.label === 'Local scene'),
+			Boolean
+		);
+		assert.equal(web.media_kind, 'Web');
+		await expectWebFile(web.channels[0].reference);
+		if (explorerDrops) await explorer.getByRole('button', { name: 'Tree View' }).click();
 		if (editorDrops) await verifyEditors(drop);
 
 		stage = 'save and reload the same path and Media identity';

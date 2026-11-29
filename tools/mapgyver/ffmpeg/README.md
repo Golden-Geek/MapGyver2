@@ -34,10 +34,18 @@ so Windows symlink privileges are unnecessary. A fixed release override prevents
 tags from entering the libraries; source epoch, logical prefix and PE timestamp policy are fixed.
 MSVC consumes generated public import libraries.
 
-The Windows helper sets `FFMPEG_DIR` for Cargo. For direct Cargo or IDE builds on Windows,
-set `FFMPEG_DIR` to the SDK path printed by the helper with no arguments. MapGyver's Windows
-Tauri resource configuration copies the five prepared DLLs and license materials beside the
-Cargo executable. Workspace Cargo configuration supplies the Windows x64 MSVC stack reserve.
+The Windows helper sets `FFMPEG_DIR` for Cargo. The build needs the SDK headers and import
+libraries. To run Cargo directly from the repository root in PowerShell, capture the prepared
+SDK path in the current shell.
+
+```powershell
+$env:FFMPEG_DIR = & ./tools/mapgyver/ffmpeg/with-ffmpeg.ps1
+cargo run --locked
+```
+
+For IDE builds, pass the same `FFMPEG_DIR` to the IDE's Cargo process. MapGyver's Windows Tauri
+resource configuration copies the five prepared DLLs and license materials beside the Cargo
+executable. Workspace Cargo configuration supplies the Windows x64 MSVC stack reserve.
 
 To create the Windows ARM64 SDK, run
 `bash tools/mapgyver/ffmpeg/build-windows-arm64.sh <new-sdk-directory>` on x86_64 Linux

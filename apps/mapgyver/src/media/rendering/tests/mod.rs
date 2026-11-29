@@ -6,6 +6,8 @@ mod cell_editor;
 mod cell_placement;
 mod composition;
 mod exposure;
+#[cfg(kinect_runtime)]
+mod kinect;
 mod matrix;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod ndi;

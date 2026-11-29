@@ -104,9 +104,13 @@ export async function inspectNativeDiagnostics(
 					assert(source.peak_bytes <= source.limit_bytes);
 					assert(source.peak_bytes >= previousSourcePeak);
 					previousSourcePeak = source.peak_bytes;
+					if ('shared_texture_producers' in source) {
+						sourceClasses.shared_texture_producers ??= { allocations: 0, bytes: 0 };
+					}
 					let total = 0;
 					for (const [kind, maximum] of Object.entries(sourceClasses)) {
 						const current = source[kind];
+						if (current === undefined && kind === 'shared_texture_producers') continue;
 						amount(current.allocations);
 						amount(current.bytes);
 						assert.equal(current.allocations === 0, current.bytes === 0);

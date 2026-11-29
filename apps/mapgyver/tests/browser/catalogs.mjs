@@ -18,7 +18,13 @@ export async function verifyCreationCatalogsUi({ base }) {
 		'Reference',
 		'Solid Color',
 		'Picture',
+		'Video',
+		'Shader',
+		'Web',
+		'Webcam',
+		'Kinect v2',
 		'Shared Texture',
+		'NDI',
 		'Composition',
 		'Matrix'
 	];
@@ -49,10 +55,15 @@ export async function verifyCreationCatalogsUi({ base }) {
 		await mediaMenu();
 		await page.getByRole('menuitem', { name: 'Solid Color', exact: true }).click();
 		await tab('Screens').click();
-		await panel('Screens')
-			.getByRole('button', { name: 'Add child item', exact: true })
+		const screens = panel('Screens');
+		const initial = await screens.getByRole('button', { name: 'Screen', exact: true }).count();
+		await screens
+			.getByTitle('Create Screen')
+			.getByRole('button', { name: 'Add child item' })
 			.click();
-		await panel('Screens').getByRole('button', { name: 'Screen', exact: true }).waitFor();
+		await screens
+			.getByRole('button', { name: initial ? 'Screen 2' : 'Screen', exact: true })
+			.waitFor();
 		assert.equal(
 			await page
 				.getByText(/^(Create Screen|Screen Operation|Screen Script|Media Operation|Media Script)$/)

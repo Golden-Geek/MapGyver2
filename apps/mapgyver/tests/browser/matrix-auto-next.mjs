@@ -143,24 +143,25 @@ try {
 	const cell = cells.find((entry) => entry.layer === row && entry.definition.column === first);
 	const nodes = (await graph()).nodes;
 	const byId = new Map(nodes.map((node) => [node.node_id, node]));
-	const parameters = nodes
-		.find((node) => node.uuid === cell.id)
-		.children.map((id) => byId.get(id))
-		.find((node) => node.decl_id === 'parameters');
-	const id = (field) =>
-		parameters.children
-			.map((id) => byId.get(id))
+	const parameter = (owner, field) =>
+		nodes
+			.find((node) => node.uuid === owner)
+			.children.map((id) => byId.get(id))
+			.find((node) => node.decl_id === 'parameters')
+			.children.map((id) => byId.get(id))
 			.find((node) => node.decl_id === `parameters/${field}`).node_id;
-	const inspector = (field) => page.locator(`.parameter-inspector[data-node-id="${id(field)}"]`);
-	const set = (field, value) =>
-		intent({ kind: 'setParam', node: id(field), value, behaviour: 'Append' });
+	const inspector = (field, owner = cell.id) =>
+		page.locator(`.parameter-inspector[data-node-id="${parameter(owner, field)}"]`);
+	const set = (field, value, owner = cell.id) =>
+		intent({ kind: 'setParam', node: parameter(owner, field), value, behaviour: 'Append' });
 	const mode = inspector('auto_next').locator('select');
-	const choose = async (value) => {
-		await mode.selectOption(value);
+	const choose = async (value, owner = cell.id) => {
+		await inspector('auto_next', owner).locator('select').selectOption(value);
 		await wait(
 			graph,
 			({ nodes }) =>
-				nodes.find((node) => node.node_id === id('auto_next')).data.param.value.Enum === value,
+				nodes.find((node) => node.node_id === parameter(owner, 'auto_next')).data.param.value
+					.Enum === value,
 			'authored mode'
 		);
 	};
@@ -173,7 +174,7 @@ try {
 	await tab(/^Matrix(?::|$)/).click();
 	await page.locator(`[data-cell-layer="${row}"][data-cell-column="${first}"]`).click();
 	await mode.waitFor();
-	assert.equal(await mode.inputValue(), 'None');
+	assert.equal(await mode.inputValue(), 'Inherit');
 	assert.equal(await inspector('auto_next_time_ms').count(), 0);
 	assert.equal(await inspector('auto_next_lead').count(), 0);
 	await choose('Specific Time');
@@ -290,6 +291,34 @@ try {
 	checks.push(
 		'Matrix Inspector All Media End applies to toolbar navigation and holds until the crop ends'
 	);
+	await matrix({ kind: 'ClearPlayback' });
+	await page.locator(`[data-cell-layer="${row}"][data-cell-column="${first}"]`).click();
+	await choose('Inherit');
+	await page
+		.locator(`[role="rowheader"][data-row-id="${row}"]`)
+		.getByRole('button', { name: initial.items[0].label, exact: true })
+		.click();
+	const layerMode = inspector('auto_next', row).locator('select');
+	await layerMode.waitFor();
+	assert.equal(await layerMode.inputValue(), 'None');
+	assert.equal(await inspector('auto_next_time_ms', row).count(), 0);
+	await choose('End of Media', row);
+	await inspector('auto_next_lead', row).waitFor();
+	assert.equal((await advance()).position_ms, 1300);
+	await matrix({ kind: 'ClearPlayback' });
+	await choose('Specific Time', row);
+	await inspector('auto_next_time_ms', row).waitFor();
+	assert.equal(await inspector('auto_next_lead', row).count(), 0);
+	await set('auto_next_time_ms', { Float: 400 }, row);
+	await advance();
+	await wait(
+		playback,
+		(state) => state.layers.some((request) => request.layer === row && request.column === first),
+		'Layer Auto Next wraps to the first filled Cell'
+	);
+	assert.equal((await playback()).desired_column, first);
+	await matrix({ kind: 'ClearPlayback' });
+	checks.push('Layer Inspector Auto Next uses inherited Video end and loops with Specific Time');
 	assert.deepEqual(errors, []);
 } catch (error) {
 	failure = String(error.stack ?? error);

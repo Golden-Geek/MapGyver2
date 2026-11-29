@@ -155,6 +155,15 @@ fn owned_application_configuration_inspection_and_rejection_match_every_public_c
                     executable: Some("relative.exe".into()),
                 },
             },
+            true,
+        ),
+        (
+            MediaEdit::Applications {
+                edit: ApplicationEdit::SetFile {
+                    application: primary,
+                    executable: Some("../escape.exe".into()),
+                },
+            },
             false,
         ),
         (

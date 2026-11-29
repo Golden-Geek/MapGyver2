@@ -17,8 +17,28 @@ use std::{
 
 #[derive(Clone, Copy)]
 pub(in crate::matrix) enum AutoNext {
+    Disabled,
     Time(Duration),
     MediaEnd { include_transition: bool },
+}
+
+impl AutoNext {
+    pub(in crate::matrix) const MODES: &[&str] = &["None", "End of Media", "Specific Time"];
+
+    pub(in crate::matrix) fn from_parameters(mode: &str, time_ms: f64, include_transition: bool) -> Self {
+        match mode {
+            "Specific Time" => Duration::try_from_secs_f64(time_ms / 1000.0).map_or(Self::Disabled, Self::Time),
+            "End of Media" => Self::MediaEnd { include_transition },
+            _ => Self::Disabled,
+        }
+    }
+
+    pub(in crate::matrix) fn validate_time(time_ms: f64) -> Result<(), String> {
+        if !(1.0..=4294967295.0).contains(&time_ms) {
+            return Err("Auto Next time must be in 1..4294967295 ms".into());
+        }
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -192,19 +212,27 @@ impl PlaybackControl {
         let overrides: HashMap<_, _> = snapshot.layers.iter().map(|request| (request.layer, request)).collect();
         let mut live = HashSet::new();
         let mut next = None;
-        for (&(layer, column), &settings) in &config.auto_next {
-            let (active, launch) = overrides
+        for (&layer, policy) in &config.auto_next {
+            let (column, launch) = overrides
                 .get(&layer)
                 .map_or((snapshot.desired_column, snapshot.launch_id), |row| {
                     (row.column, row.launch_id)
                 });
-            let Some(launch) = launch.filter(|_| active == Some(column)) else {
+            let (Some(column), Some(launch)) = (column, launch) else {
                 continue;
             };
-            if !super::super::view::navigation::column_enabled(engine, &view, column)
-                || !engine
-                    .nodes
-                    .get(config.cell_nodes[&(layer, column)])
+            let Some(settings) = policy.cells.get(&column).copied().or(policy.default) else {
+                continue;
+            };
+            let looping = policy.default.is_some();
+            if matches!(settings, AutoNext::Disabled) || (looping && !config.playable.contains(&(layer, column))) {
+                continue;
+            }
+            if !navigation::column_enabled(engine, &view, column)
+                || !config
+                    .cell_nodes
+                    .get(&(layer, column))
+                    .and_then(|id| engine.nodes.get(*id))
                     .is_some_and(|cell| crate::media::routing_enabled(engine, cell))
             {
                 continue;
@@ -213,17 +241,19 @@ impl PlaybackControl {
             if state.auto_next.fired.contains(&(layer, launch)) {
                 continue;
             }
-            let Some(target) = super::super::view::navigation::layer_cell_target(
+            let Some(target) = navigation::layer_cell_target(
                 engine,
                 &view,
                 &config,
                 layer,
                 Some(column),
                 MatrixNavigationDirection::Next,
+                looping,
             ) else {
                 continue;
             };
             let deadline = match settings {
+                AutoNext::Disabled => None,
                 AutoNext::Time(delay) => state
                     .auto_next
                     .launched

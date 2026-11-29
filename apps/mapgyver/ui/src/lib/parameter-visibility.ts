@@ -53,7 +53,10 @@ function visible(child: UiNodeDto) {
 		return true;
 	}
 	if (owner.node_type === ASSET_NODE_TYPE) return field === 'file';
-	if (owner.node_type === 'mapgyver.matrix.cell.v5') {
+	if (
+		owner.node_type === 'mapgyver.matrix.layer.v4' ||
+		owner.node_type === 'mapgyver.matrix.cell.v5'
+	) {
 		if (field === 'auto_next_time_ms') return choice('auto_next') === 'Specific Time';
 		if (field === 'auto_next_lead') return choice('auto_next') === 'End of Media';
 	}
@@ -96,11 +99,33 @@ function visible(child: UiNodeDto) {
 	if (source === 'SolidColor') return field === 'rgba';
 	if (source === 'Shader')
 		return (
+			field === 'shader_uniforms' ||
 			field === 'shader_format' ||
 			field === 'shader_input' ||
 			field?.startsWith('shader_texture_') === true ||
 			field === (choice('shader_input') === 'File' ? 'shader_file' : 'shader_code')
 		);
+	if (source === 'KinectV2') {
+		if (field === 'kinect_mode') return true;
+		switch (choice('kinect_mode')) {
+			case 'RGB':
+				return ['kinect_brightness', 'kinect_contrast', 'kinect_saturation'].includes(field ?? '');
+			case 'Depth':
+				return ['kinect_min_depth_mm', 'kinect_max_depth_mm', 'kinect_gradient'].includes(
+					field ?? ''
+				);
+			case 'User Masks':
+				return field === 'kinect_mask';
+			default:
+				return false;
+		}
+	}
+	if (source === 'Web') {
+		if (child.decl_id.startsWith('parameters/web_page/')) return true;
+		if (field === 'web_url' || field === 'web_file')
+			return field === (choice('web_input') === 'Local HTML' ? 'web_file' : 'web_url');
+		return field?.startsWith('web_') === true;
+	}
 	if (source === 'Picture') return field === 'file';
 	if (source === 'Video')
 		return (

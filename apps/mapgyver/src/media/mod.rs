@@ -11,6 +11,7 @@ pub(crate) mod creation;
 pub(crate) mod dependencies;
 pub(crate) mod folders;
 pub(crate) mod importing;
+mod kinect;
 mod media_node;
 mod nodes;
 mod persistence;
@@ -18,6 +19,7 @@ pub mod picture;
 mod picture_file;
 mod preview_capture;
 mod preview_selection;
+mod webcam;
 pub(crate) use preview_capture::capture_editor_channels;
 pub mod protocol;
 mod queries;
@@ -32,12 +34,22 @@ pub(crate) mod shader;
 mod source_api;
 mod source_identity;
 mod source_node;
+mod source_parameters;
 pub mod spatial;
 pub(crate) mod structure;
 mod target_picker;
 pub(crate) mod targeting;
 pub mod video;
 mod visibility;
+mod web;
+#[cfg(portable_web)]
+pub(crate) use web::runtime::Adapter as WebAdapter;
+#[cfg(web_runtime)]
+pub(crate) use web::runtime::{MAX_PAGES as WEB_TEXTURE_SLOTS, Project as WebProject, texture_project};
+#[cfg(web_runtime)]
+pub(crate) use web::service::InputService as WebInputService;
+#[cfg(all(windows, feature = "native-video"))]
+pub(crate) use web::service::start_headless as start_headless_web;
 
 pub use assets::{AssetNode, asset};
 pub(crate) use assets::{locator_path, parse_file};
@@ -52,6 +64,7 @@ pub(crate) use persistence::validate_project_file;
 pub(crate) use queries::query_operation;
 pub use reference::ReferenceNode;
 pub use reference::ReferenceOutputNode;
+pub(crate) use shader::uniforms::normalize_folder_labels as normalize_shader_parameter_folders;
 pub(crate) use source_identity::SourceIdentity;
 pub use source_node::resolve_source_node;
 pub(crate) use source_node::{MediaSource, VideoRoute, routing_enabled, source_selection};

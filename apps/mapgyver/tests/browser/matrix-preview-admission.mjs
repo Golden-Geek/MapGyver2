@@ -90,6 +90,10 @@ export async function verifyMatrixPreviewAdmission({ page, edit, post, nativePid
 		while (true) {
 			if (
 				(await sourceCount()) === 9 &&
+				(await surface
+					.locator('img')
+					.evaluateAll((images) => images.filter((image) => image.naturalWidth > 0).length)) ===
+					12 &&
 				(await views.count()) === 1 &&
 				(await views.evaluateAll((views) =>
 					views.every(
@@ -103,7 +107,7 @@ export async function verifyMatrixPreviewAdmission({ page, edit, post, nativePid
 				return;
 			assert(
 				Date.now() < deadline,
-				'nine logical preview sources must install within retained native budgets'
+				'nine sources must finish capturing twelve snapshots within the existing budgets'
 			);
 			await delay(50);
 		}

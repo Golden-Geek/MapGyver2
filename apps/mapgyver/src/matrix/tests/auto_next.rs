@@ -1,17 +1,19 @@
 use super::{
-    controls::{current, parameter},
+    column_enabled::enabled,
+    controls::{current, parameter, pulse},
     video::{assign, clock, configured, cut, policy, tick},
     *,
 };
 use crate::media::video::protocol::VideoEdit;
 use golden_core::{
     application::service_script_app_operations,
+    node::NodeUuid,
     parameter::{ParamValue, ParameterEventBehaviour},
 };
 use std::time::{Duration, Instant};
 
-fn setting(engine: &mut AppEngine, cell: CellId, field: &str, value: ParamValue) {
-    let node = parameter(engine, cell.0, field);
+fn setting(engine: &mut AppEngine, owner: NodeUuid, field: &str, value: ParamValue) {
+    let node = parameter(engine, owner, field);
     let result = apply_project_intent(
         engine,
         UiEditIntent::SetParam {
@@ -70,13 +72,18 @@ fn has_cell(engine: &AppEngine, media: MediaId, row: LayerId, column: ColumnId) 
 #[test]
 fn auto_next_timed_respects_disabled_mode_and_stop_without_authoring_history() {
     let (mut engine, media, _, row, [first, next], cell) = fixture_with_cells(MediaKind::SolidColor);
-    setting(&mut engine, cell, "auto_next_time_ms", ParamValue::Float(30.0));
+    setting(&mut engine, cell.0, "auto_next_time_ms", ParamValue::Float(30.0));
     cut(&mut engine, media, first);
     assert!(!wait_for(&mut engine, Duration::from_millis(80), |engine| has_cell(
         engine, media, row, next
     )));
 
-    setting(&mut engine, cell, "auto_next", ParamValue::Enum("Specific Time".into()));
+    setting(
+        &mut engine,
+        cell.0,
+        "auto_next",
+        ParamValue::Enum("Specific Time".into()),
+    );
     let history = engine.undo_len();
     assert!(wait_for(&mut engine, Duration::from_secs(2), |engine| has_cell(
         engine, media, row, next
@@ -84,7 +91,7 @@ fn auto_next_timed_respects_disabled_mode_and_stop_without_authoring_history() {
     assert_eq!(current(&engine, media).desired_column, Some(first));
     assert_eq!(engine.undo_len(), history);
 
-    setting(&mut engine, cell, "auto_next_time_ms", ParamValue::Float(250.0));
+    setting(&mut engine, cell.0, "auto_next_time_ms", ParamValue::Float(250.0));
     cut(&mut engine, media, first);
     settle(&mut engine);
     edit(&mut engine, media, MatrixEdit::ClearPlayback);
@@ -92,6 +99,93 @@ fn auto_next_timed_respects_disabled_mode_and_stop_without_authoring_history() {
         engine, media, row, next
     )));
     assert!(current(&engine, media).desired_column.is_none());
+}
+
+#[test]
+fn layer_auto_next_wraps_playable_cells_and_respects_persisted_cell_overrides() {
+    let (mut engine, media, source, row, [first, disabled], first_cell) = fixture_with_cells(MediaKind::SolidColor);
+    let [empty, last]: [ColumnId; 2] = columns(&mut engine, media, 2).try_into().unwrap();
+    enabled(&mut engine, disabled.0, false);
+    edit(
+        &mut engine,
+        media,
+        MatrixEdit::EnsureCell {
+            layer: row,
+            column: empty,
+        },
+    );
+    assign(&mut engine, media, row, last, source);
+    let last_cell = inspect(&mut engine, media)
+        .cells
+        .into_iter()
+        .find(|cell| cell.definition.column == last)
+        .unwrap()
+        .id;
+    setting(
+        &mut engine,
+        row.0,
+        "auto_next",
+        ParamValue::Enum("Specific Time".into()),
+    );
+    setting(&mut engine, row.0, "auto_next_time_ms", ParamValue::Float(100.0));
+    setting(&mut engine, last_cell.0, "auto_next", ParamValue::Enum("None".into()));
+
+    let authored = to_sparse_project_json_pretty(&engine).unwrap();
+    let mut engine = from_sparse_project_json::<AppNode>(&authored).unwrap();
+    golden_core::app::prepare_engine_for_runtime(&mut engine).unwrap();
+    assert_eq!(current(&engine, media), MatrixPlaybackSnapshot::default());
+    let history = engine.undo_len();
+    cut(&mut engine, media, first);
+    assert!(wait_for(&mut engine, Duration::from_secs(2), |engine| has_cell(
+        engine, media, row, last
+    )));
+    let at_last = current(&engine, media);
+    assert!(!wait_for(&mut engine, Duration::from_millis(180), |engine| current(
+        &engine, media
+    )
+        != at_last));
+    assert_eq!(engine.undo_len(), history);
+
+    setting(
+        &mut engine,
+        last_cell.0,
+        "auto_next",
+        ParamValue::Enum("Inherit".into()),
+    );
+    assert!(wait_for(&mut engine, Duration::from_secs(2), |engine| has_cell(
+        engine, media, row, first
+    )));
+    assert_eq!(current(&engine, media).desired_column, Some(first));
+    assert!(wait_for(&mut engine, Duration::from_secs(2), |engine| has_cell(
+        engine, media, row, last
+    )));
+
+    setting(&mut engine, row.0, "auto_next_time_ms", ParamValue::Float(10_000.0));
+    setting(&mut engine, first_cell.0, "auto_next_time_ms", ParamValue::Float(30.0));
+    setting(
+        &mut engine,
+        first_cell.0,
+        "auto_next",
+        ParamValue::Enum("Specific Time".into()),
+    );
+    cut(&mut engine, media, first);
+    assert!(wait_for(&mut engine, Duration::from_secs(2), |engine| has_cell(
+        engine, media, row, last
+    )));
+    setting(&mut engine, row.0, "auto_next_time_ms", ParamValue::Float(100.0));
+    pulse(&mut engine, row.0, "stop");
+    assert_eq!(current(&engine, media).layers[0].column, None);
+    assert!(!wait_for(&mut engine, Duration::from_millis(180), |engine| has_cell(
+        engine, media, row, first
+    )));
+
+    enabled(&mut engine, last.0, false);
+    cut(&mut engine, media, first);
+    let only_cell = current(&engine, media);
+    assert!(!wait_for(&mut engine, Duration::from_millis(100), |engine| current(
+        &engine, media
+    )
+        != only_cell));
 }
 
 #[test]
@@ -110,10 +204,15 @@ fn auto_next_crop_endpoint_and_transition_lead_use_the_live_video_clock() {
         );
         policy(&mut engine, video, VideoEdit::Speed { speed: 0.0 });
         configured(&mut engine, media, next, 1200);
-        setting(&mut engine, cell, "auto_next", ParamValue::Enum("End of Media".into()));
         setting(
             &mut engine,
-            cell,
+            cell.0,
+            "auto_next",
+            ParamValue::Enum("End of Media".into()),
+        );
+        setting(
+            &mut engine,
+            cell.0,
             "auto_next_lead",
             ParamValue::Bool(include_transition),
         );

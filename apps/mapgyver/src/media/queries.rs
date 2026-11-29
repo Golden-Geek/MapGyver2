@@ -18,6 +18,9 @@ pub(super) fn inspect_channel(
 }
 
 pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Value) -> Option<Result<Value, String>> {
+    if operation == WEB_RUNTIME_STATUS_OPERATION {
+        return Some(serde_json::to_value(super::web::runtime_status()).map_err(|error| error.to_string()));
+    }
     if operation != MEDIA_OPERATION {
         return None;
     }
@@ -33,6 +36,8 @@ pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Val
         edit => edit,
     };
     let result = match edit {
+        MediaEdit::InspectWebcam { reference, refresh } => super::webcam::inspect(engine, reference, refresh),
+        MediaEdit::InspectWebControls { reference } => super::web::inspect_controls(engine, reference),
         MediaEdit::InspectShaderUniforms { reference } => super::shader::uniforms::inspect(engine, reference),
         MediaEdit::Matrix {
             media,

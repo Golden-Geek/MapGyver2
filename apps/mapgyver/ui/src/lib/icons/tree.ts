@@ -24,6 +24,9 @@ export const mediaIcons = {
 	Matrix: matrix,
 	Video: video,
 	Shader: media,
+	Web: media,
+	KinectV2: video,
+	Webcam: video,
 	Media: media
 };
 export const panelIcons = { media, screen, surface, composition, matrix };
@@ -37,6 +40,9 @@ export const treeIcons: NodeIconSet = {
 		'mapgyver.media.picture': mediaIcons.Picture,
 		'mapgyver.media.video': mediaIcons.Video,
 		'mapgyver.media.shader': mediaIcons.Shader,
+		'mapgyver.media.web': mediaIcons.Web,
+		'mapgyver.media.kinect_v2': mediaIcons.KinectV2,
+		'mapgyver.media.webcam': mediaIcons.Webcam,
 		'mapgyver.media.shared_texture': mediaIcons.SharedTexture,
 		'mapgyver.media.ndi': mediaIcons.Ndi,
 		'mapgyver.media.composition': mediaIcons.Composition,

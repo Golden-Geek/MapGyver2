@@ -1817,8 +1817,10 @@ cadence and retain full acceptance in the ledger until verified.
    Previous/Next steps among its direct children in document order, handling both Columns
    and nested Groups as one step each. Verify mixed and nested child order, empty Groups and
    trigger behavior after reorder.
-10. **Cell Auto Next.** Add a typed mode with **None**, **End of Media** and **Specific Time**,
-    plus a time setting for Specific Time. End of Media initially uses Video's effective
+10. **Layer and Cell Auto Next.** Add a typed Layer default with **None**, **End of Media**
+    and **Specific Time**. Cells inherit the default or override the mode and settings. When
+    Layer Auto Next is enabled, advance through playable Cells in column order and wrap at the
+    end. End of Media initially uses Video's effective
     playback range. Offer an option to start the next Cell one effective transition duration
     before the Video ends so the outgoing Video keeps playing during the transition. Keep the
     end signal extensible to other finite media and audio-only Cells. Verify disabled, timed,
@@ -1944,9 +1946,10 @@ Deliver in order, with one acceptance gate and one reviewable task per feedback 
    owns the target-specific import and assignment intents. Dropping on the Medias panel
    background creates and configures a compatible Media. Dropping on an existing compatible
    Media updates its file. A drop in Screen Warping creates a Media and assigns it to the
-   targeted Surface or to a new Surface on a background drop. Composition adds a child
-   Media alongside existing children. A Matrix Cell adds or replaces its Media, and a
-   drop in the open area to the right of the Cells adds a Column. Dropping an `.exe` on a
+   targeted Surface or to a new Surface on a background drop. A drop in Surface Source
+   sets the selected Surface's source. Composition adds a child Media alongside existing
+   children. HTML and HTM files create local Web Media. A Matrix Cell adds or replaces its
+   Media, and a drop in the open area to the right of the Cells adds a Column. Dropping an `.exe` on a
    Column, Group or Cell configures App Control for that object. Show the intended action and
    target through clear icons and smoothly animated highlights, with reduced-motion support.
    Verify each target with real OS drops, including unsupported files, Undo and project reload.
@@ -1957,14 +1960,16 @@ Deliver in order, with one acceptance gate and one reviewable task per feedback 
    retaining app-wide Preferences.
 3. **File Explorer panel.** Golden owns the reusable workbench panel. Default the project
    folder to the directory containing the project file. Allow an override through Project
-   Settings and a folder-picker icon in the panel. Provide Tree View and Thumbnail View.
+   Settings and a folder-picker icon in the panel. Provide an icon-led Tree View with
+   Outliner keyboard navigation and a Thumbnail View with folder breadcrumbs.
    Drag files from the panel into MapGyver using the same import intents as OS drops. Verify
    both views, the default and custom folder after project reload, and a drag into a Media target.
 4. **Shader Media.** MapGyver owns the Media type, typed settings, Shader Editor and Shader
    Library panels. Golden owns reusable GPU shader execution. Support GLSL, ShaderToy and ISF,
    including multipass shaders. Allow embedded code edited in the Shader Editor or an external
-   file that reloads automatically when changed. Detect shader parameters and expose them as
-   typed Media Parameters. For GLSL and ShaderToy, list declared uniforms with individual Add
+   file that reloads automatically when changed. Detect shader parameters and expose them as typed
+   Golden Parameters in the Channel Inspector's **Shader Parameters** folder. For GLSL and
+   ShaderToy, list declared uniforms with individual Add
    and Add All actions and honor FragCoord.XYZ metadata such as
    `uniform float u_value1; //0.5 [0, 1]`. Allow other Medias as input textures. The Shader
    Library supports browsing and drag-and-drop from ShaderToy, ISF, FragCoord.XYZ and a local
@@ -2006,6 +2011,70 @@ GPU-work/window-timing proposal becomes operative through this merge.
 
 A reviewable packaged artifact, onboarding and reproducible app-specific run/package commands
 are required. Release/signing/publication need a separate instruction.
+
+### Web Media
+
+Add Web as a Media type with HTTP(S) and local HTML sources, a custom viewport
+resolution, Golden pointer parameters, and a dockable Web Interaction panel. Screens,
+Composition, Matrix, and previews share each Channel's page. Pause frames without discarding
+page state when visual demand ends. Store browser profiles per project and Channel on this
+machine. Keep browser hosting and GPU interop in Golden Core, with source authoring and panel
+behavior in MapGyver.
+
+Use the shared Golden file chooser for local HTML. Save files inside the saved project's
+directory as relative paths and files elsewhere as absolute paths. Serve each page and its
+sibling assets from the Channel's secure origin.
+
+Pass the physical DOM key and logical key through the Web Interaction panel. Translate
+the physical key for the helper's platform and release held keys when interaction loses focus.
+Keep committed text and IME input on the separate text path.
+
+Let a page declare typed controls with stable IDs, labels, defaults, and value constraints.
+Show the declared controls in the workbench and let authors add selected controls as Golden
+Parameters on the Web Media Channel. Apply Inspector edits and Golden automation to the
+running page using each control's type and constraints. Persist authored values, restore
+them when the page exposes matching controls, and bind updates to the Channel's current page.
+[Page author API](../web-media-controls.md)
+
+Allow a Web Channel to reference a Media or Channel as a live texture input. Deliver a bounded
+low-resolution frame to the configured page's main document while it has visual demand.
+Check live source edits, project round-trip, and direct and derived feedback routes.
+
+Deliver the sandboxed CEF helper as a verified first-use download on Windows, macOS, and Linux
+x64 and ARM64. Use D3D11 shared textures, IOSurface, and DMA-BUF for GPU frame transfer. Leave
+playback muted and reserve per-Channel identity for future Golden Audio routing. Keep Web
+projects editable on Linux armhf and show the runtime availability in the source status.
+
+The Linux x64 archive passed installation and helper startup under WSL and Xvfb. MapGyver's
+portable Screen and headless input path reported missing DMA-BUF capability on Mesa llvmpipe.
+The Screen kept the healthy sibling of a Web source visible through Composition and Matrix,
+and browser previews followed live edits to the same derived graph. Native Linux DMA-BUF pixel
+and cadence checks remain pending on a DRM-capable Vulkan adapter.
+[Linux evidence](../progress/mapgyver-ledger.md)
+
+The macOS helper copies CEF paint buffers into owned IOSurfaces before the paint callback
+returns. Golden's Mach receiver verifies the sender and the surface layout. Golden imports each
+surface on the portable renderer's Metal device and waits for GPU completion before releasing
+the slot. MapGyver connects this stream to Screens, Composition, Matrix, and previews. The
+stager assembles the CEF framework and its sandboxed subprocess bundles for each Mac
+architecture. Native startup, pixel, and cadence checks are pending.
+
+Verify WebGL and WebGPU fixture pixels on a Screen through the ordinary startup and automation
+paths. Cover pointer and keyboard input, resize, hidden panel and page-state retention, profile
+isolation, first-use download and offline reuse, and helper recovery. After software and package
+checks, measure frame-numbered 1080p60 Screen delivery with the editor closed using the cadence
+and latency budgets in the [qualification contract](../progress/mapgyver-qualification-contract.md).
+The Windows development fixture pairs the page's numbered WebGL and WebGPU draws with exact
+versioned frames copied by an independent Spout receiver. It closes the preview editors and
+checks that the workbench is minimized. The Windows Web GPU stream retains one previous frame
+and can sample it up to 35 ms after ingress to recover a single gap. A new renderer, a renderer that
+has not sampled within 25 ms, or a renderer that has fallen further behind takes the latest
+image. This adds one slot to the existing Web texture budget. Use the frame-ID results when
+qualifying the installed app and physical presentation.
+[Windows Screen fixture](../../apps/mapgyver/tests/browser/native-web-cadence.mjs)
+Verify that an exposed page control can be added in the workbench, changes Screen pixels from
+the Inspector and Golden automation, and restores its authored value after reload or reopening.
+Verify that updates addressed to the previous page are discarded after a source change.
 
 ## Verification and status maintenance
 

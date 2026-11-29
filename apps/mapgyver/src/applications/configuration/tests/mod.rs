@@ -126,6 +126,26 @@ fn malformed_configuration_cannot_construct_a_runtime_key() {
     }
 }
 
+#[test]
+fn project_relative_application_paths_resolve_before_launch() {
+    let directory = tempfile::tempdir().unwrap();
+    let authored = ApplicationDefinition {
+        executable: Some("Bin/Tool.exe".into()),
+        directory: Some("Workspace".into()),
+        ..definition()
+    };
+    authored.validate().unwrap();
+    let resolved = authored.in_project_directory(Some(directory.path())).unwrap();
+    let key = ApplicationRuntimeKey::new(&resolved).unwrap();
+    let spec = key.process_spec().unwrap().unwrap();
+    assert_eq!(spec.executable, directory.path().join("Bin/Tool.exe"));
+    assert_eq!(
+        spec.directory.as_deref(),
+        Some(directory.path().join("Workspace").as_path())
+    );
+    assert_eq!(authored.executable.as_deref(), Some("Bin/Tool.exe"));
+}
+
 #[cfg(windows)]
 #[test]
 fn windows_absolute_spelling_is_normalized_without_resolving_files_or_verbatim_paths() {

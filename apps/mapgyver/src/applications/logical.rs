@@ -31,6 +31,7 @@ pub fn capture_logical_applications(engine: &AppEngine) -> Result<LogicalApplica
         manager.project_guard(),
         manager.membership_guard(),
         revision.guard_at(revision.current()),
+        engine.project_directory_guard(),
     ];
     let mut matrices = Vec::new();
     let mut columns_left = DemandLimits::default().columns;

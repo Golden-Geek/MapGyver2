@@ -3,8 +3,11 @@ import type { AssetLocator } from "./AssetLocator";
 import type { ChannelReference } from "./ChannelReference";
 import type { Extent2D } from "./Extent2D";
 import type { FragmentFormat } from "./FragmentFormat";
+import type { KinectSettings } from "./KinectSettings";
 import type { MatrixOutput } from "./MatrixOutput";
 import type { NodeUuid } from "./NodeUuid";
 import type { ShaderInput } from "./ShaderInput";
+import type { WebSource } from "./WebSource";
+import type { WebcamSettings } from "./WebcamSettings";
 
-export type ChannelSource = { "kind": "Reference", target: ChannelReference | null, } | { "kind": "Matrix", output: MatrixOutput, } | { "kind": "Composition", canvas: Extent2D, } | { "kind": "Picture", file: AssetLocator | null, } | { "kind": "Video", file: AssetLocator | null, } | { "kind": "Shader", format: FragmentFormat, input: ShaderInput, textures: [NodeUuid | null, NodeUuid | null, NodeUuid | null, NodeUuid | null], } | { "kind": "SolidColor", rgba: [number, number, number, number], } | { "kind": "Spout", sender: string | null, } | { "kind": "Ndi", sender: string | null, };
+export type ChannelSource = { "kind": "Reference", target: ChannelReference | null, } | { "kind": "Matrix", output: MatrixOutput, } | { "kind": "Composition", canvas: Extent2D, } | { "kind": "Picture", file: AssetLocator | null, } | { "kind": "Video", file: AssetLocator | null, } | { "kind": "KinectV2", settings: KinectSettings, } | { "kind": "Webcam", settings: WebcamSettings, } | { "kind": "Web", input: WebSource, texture?: NodeUuid | null, } | { "kind": "Shader", format: FragmentFormat, input: ShaderInput, textures: [NodeUuid | null, NodeUuid | null, NodeUuid | null, NodeUuid | null], } | { "kind": "SolidColor", rgba: [number, number, number, number], } | { "kind": "Spout", sender: string | null, } | { "kind": "Ndi", sender: string | null, };

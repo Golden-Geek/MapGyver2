@@ -41,8 +41,10 @@ import type { VideoSourceStatus } from "./VideoSourceStatus";
 import type { VideoSubtitleSettings } from "./VideoSubtitleSettings";
 import type { VideoSubtitleTrackInfo } from "./VideoSubtitleTrackInfo";
 import type { VideoTransportSnapshot } from "./VideoTransportSnapshot";
+import type { WebControlRow } from "./WebControlRow";
+import type { WebcamCatalog } from "./WebcamCatalog";
 
-export type MediaEditResult = { "kind": "ShaderUniforms", rows: Array<ShaderUniformRow>, revision: string | null, } | { "kind": "MatrixPresetMembers", page: MatrixPresetMembers, } | { "kind": "MatrixPresetCreated", preset: string, } | { "kind": "Video", snapshot: VideoTransportSnapshot, } | { "kind": "VideoFrame", frame: VideoFrameState | null, } | { "kind": "VideoSource",
+export type MediaEditResult = { "kind": "WebcamCatalog", catalog: WebcamCatalog, } | { "kind": "WebControls", document: string | null, rows: Array<WebControlRow>, } | { "kind": "ShaderUniforms", rows: Array<ShaderUniformRow>, revision: string | null, } | { "kind": "MatrixPresetMembers", page: MatrixPresetMembers, } | { "kind": "MatrixPresetCreated", preset: string, } | { "kind": "Video", snapshot: VideoTransportSnapshot, } | { "kind": "VideoFrame", frame: VideoFrameState | null, } | { "kind": "VideoSource",
 /**
  * None when the authored media/channel has retired before this bounded read.
  */

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { VideoPreview, type OverlayPrimitive } from 'golden_video_ui';
 	import { appState, type UiBrowserPreviewDependency } from 'golden_ui';
 	import type { ChannelSnapshot } from './generated/ChannelSnapshot';
@@ -15,7 +16,8 @@
 		overlays,
 		overlayCapacity = 0,
 		onpresentationchange,
-		extent: explicitExtent
+		extent: explicitExtent,
+		interaction
 	}: {
 		channel: Pick<ChannelSnapshot, 'label' | 'reference'>;
 		fill?: boolean;
@@ -26,6 +28,7 @@
 		overlayCapacity?: number;
 		onpresentationchange?(nativeOverlays: boolean): void;
 		extent?: { width: number; height: number };
+		interaction?: Snippet;
 	} = $props();
 	const owner = usePreview();
 	const identity = $derived<PreviewSource>(
@@ -55,6 +58,7 @@
 			label={`Preview of ${label ?? channel.label}`}>
 			{#if message}<PreviewMessage {message} />{/if}
 		</VideoPreview>
+		{@render interaction?.()}
 	</div>
 </section>
 
@@ -74,6 +78,7 @@
 		height: min(100cqh, calc(100cqw / var(--preview-aspect)));
 	}
 	.surface {
+		position: relative;
 		width: min(100%, calc(10rem * var(--preview-aspect)));
 		margin: auto;
 		background: transparent;

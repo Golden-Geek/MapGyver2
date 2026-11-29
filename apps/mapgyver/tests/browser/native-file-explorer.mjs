@@ -128,8 +128,8 @@ const file = (name) => explorer.locator('[data-explorer-file]').filter({ hasText
 
 async function expectFolder(folder) {
 	await wait(
-		() => folderLabel.textContent(),
-		(text) => text?.trim() === folder
+		() => folderLabel.getAttribute('title'),
+		(path) => path === folder
 	);
 }
 
@@ -159,15 +159,36 @@ try {
 	await loadProject();
 	await expectFolder(projectFolder);
 
-	stage = 'expand a nested folder in Tree View';
+	stage = 'navigate a nested folder with Outliner keys in Tree View';
 	await explorer.getByRole('button', { name: 'Tree View', exact: true }).click();
 	const branch = explorer.getByRole('button', { name: 'Still images', exact: true });
-	await branch.click();
+	await branch.focus();
+	await branch.press('ArrowRight');
 	await file('Project still.png').waitFor();
 	assert.equal(await branch.getAttribute('aria-expanded'), 'true');
 	assert.equal(await file('Project still.png').getAttribute('data-explorer-file'), treeImage);
+	const labelLeft = (row) =>
+		row.locator('.name').evaluate((label) => label.getBoundingClientRect().left);
+	const [folderLeft, siblingLeft, childLeft] = await Promise.all([
+		labelLeft(branch),
+		labelLeft(file('Explorer project.mapgyver')),
+		labelLeft(file('Project still.png'))
+	]);
+	assert(Math.abs(folderLeft - siblingLeft) < 1, 'Sibling labels must share the same left edge');
+	assert(childLeft > folderLeft, 'Only the child label should be indented');
+	await page.keyboard.press('ArrowRight');
+	assert(await file('Project still.png').evaluate((row) => row === document.activeElement));
+	assert.match(
+		await file('Project still.png')
+			.locator('.entry-icon')
+			.evaluate((icon) => getComputedStyle(icon).maskImage),
+		/^url\(/
+	);
+	await explorer.screenshot({ path: path.join(directory, 'tree-view.png') });
+	await page.keyboard.press('ArrowLeft');
+	assert(await branch.evaluate((row) => row === document.activeElement));
 	observations.push(
-		'Opening a saved project uses its containing folder and lists nested files on expansion'
+		'Opening a saved project uses its containing folder, with arrow keys to expand and navigate'
 	);
 
 	stage = 'browse the same subfolder in Thumbnail View and decode its PNG';
@@ -176,10 +197,20 @@ try {
 	await expectFolder(treeFolder);
 	const preview = file('Project still.png').locator('[data-image-thumbnail] img');
 	await preview.waitFor();
+	assert.equal(
+		await file('Project still.png')
+			.locator('.name')
+			.evaluate((label) => getComputedStyle(label).textAlign),
+		'start'
+	);
 	await wait(
 		() => preview.evaluate((image) => image.naturalWidth),
 		(width) => width > 0 && width <= 144
 	);
+	await explorer.screenshot({ path: path.join(directory, 'thumbnail-view.png') });
+	await explorer.getByRole('navigation', { name: 'Folder path' }).getByRole('button').click();
+	await expectFolder(projectFolder);
+	await explorer.getByRole('button', { name: 'Still images', exact: true }).click();
 	await explorer.getByRole('button', { name: 'Up one folder', exact: true }).click();
 	await expectFolder(projectFolder);
 	observations.push(

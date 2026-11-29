@@ -49,6 +49,8 @@ export async function createGestureQualification({
 				const views = surface?.querySelectorAll('.native-preview');
 				return (
 					surface?.getAttribute('data-matrix-preview-source-count') === '9' &&
+					[...surface.querySelectorAll('img')].filter((image) => image.naturalWidth > 0).length ===
+						9 &&
 					views.length === 1 &&
 					[...views].every(
 						(view) =>

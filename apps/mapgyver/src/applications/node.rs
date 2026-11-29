@@ -19,7 +19,7 @@ use std::sync::{
     app_file: File = File::default() (
         label = "App file", file_allowed_extensions = vec!["exe".into()]
     );
-    directory: File = File::default() (label = "Working directory");
+    directory: File = File::default() (label = "Working directory", widget = "directory");
     window: Enum = "Normal" (
         label = "Window", enum_options = crate::parameters::enum_options(&["Normal", "Hidden"])
     );

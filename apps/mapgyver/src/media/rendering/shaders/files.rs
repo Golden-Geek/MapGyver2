@@ -1,19 +1,20 @@
 //! Watch demanded shader files and prepare bounded UTF-8 snapshots outside the renderer.
 
 use std::collections::{HashMap, HashSet};
-use std::io::Read;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use golden_assets::{
-    AssetBinding, AssetDecoder, AssetId, AssetInput, AssetLocator, AssetPreparer, AssetRecord, AssetRequestId,
-    AssetScope, MAX_ASSET_PATH_BYTES, PreparationAdmissionError, PreparationFailure, PreparationLimits,
+    AssetBinding, AssetId, AssetLocator, AssetPreparer, AssetRecord, AssetRequestId, AssetScope, MAX_ASSET_PATH_BYTES,
+    PreparationAdmissionError, PreparationFailure,
 };
+use golden_core::logger::LogLevel;
 use golden_io::{DelayedNotifier, WorkerNotifier};
-use golden_video::shader::MAX_SOURCE_BYTES;
 use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
+
+use crate::media::shader::source::{ReadSource, limits};
 
 const WRITE_SETTLE: Duration = Duration::from_millis(100);
 const RETRY: Duration = Duration::from_secs(1);
@@ -97,20 +98,15 @@ impl Files {
         let watcher = match watcher {
             Ok(watcher) => Some(watcher),
             Err(error) => {
-                eprintln!("[mapgyver-shader] File watch unavailable. Using periodic reload checks. {error}");
+                super::log_shader(
+                    LogLevel::Warning,
+                    format!("Shader file watch unavailable. Using periodic reload checks. {error}"),
+                );
                 None
             }
         };
-        let preparer = AssetPreparer::new_notified(
-            ReadSource,
-            PreparationLimits {
-                max_source_bytes: MAX_SOURCE_BYTES as u64,
-                max_decode_bytes: NonZeroUsize::new(MAX_SOURCE_BYTES * 3).unwrap(),
-                ..Default::default()
-            },
-            notify.clone(),
-        )
-        .map_err(|error| error.to_string())?;
+        let preparer =
+            AssetPreparer::new_notified(ReadSource, limits(), notify.clone()).map_err(|error| error.to_string())?;
         Ok(Self {
             project: None,
             root: root.to_path_buf(),
@@ -218,7 +214,24 @@ impl Files {
                     .then(|| value.value().clone())
                     .ok_or(PreparationFailure::Stale)
             });
-            changed |= entry.result.as_ref() != Some(&result);
+            if entry.result.as_ref() != Some(&result) {
+                changed = true;
+                if let Err(error) = &result {
+                    let level = match error {
+                        PreparationFailure::Missing | PreparationFailure::Io(_) => Some(LogLevel::Warning),
+                        PreparationFailure::Cancelled
+                        | PreparationFailure::Stale
+                        | PreparationFailure::SourceChanged => None,
+                        _ => Some(LogLevel::Error),
+                    };
+                    if let Some(level) = level {
+                        super::log_shader(
+                            level,
+                            format!("Could not read shader {}\n{error}", entry.path.display()),
+                        );
+                    }
+                }
+            }
             entry.due = match result {
                 Err(
                     PreparationFailure::Missing
@@ -289,26 +302,4 @@ fn same_path(left: &Path, right: &Path) -> bool {
             .as_os_str()
             .to_string_lossy()
             .eq_ignore_ascii_case(&right.as_os_str().to_string_lossy())
-}
-
-struct ReadSource;
-
-impl AssetDecoder for ReadSource {
-    type Output = Arc<str>;
-
-    fn decode(&mut self, input: &mut AssetInput, maximum_bytes: usize) -> Result<Self::Output, PreparationFailure> {
-        let length = input.length() as usize;
-        if length.saturating_mul(2) > maximum_bytes {
-            return Err(PreparationFailure::SourceTooLarge);
-        }
-        let mut bytes = vec![0; length];
-        input.read_exact(&mut bytes).map_err(PreparationFailure::from)?;
-        let text = String::from_utf8(bytes).map_err(|_| PreparationFailure::Decode)?;
-        crate::media::shader::validate_code(&text).map_err(|_| PreparationFailure::Decode)?;
-        Ok(Arc::from(text))
-    }
-
-    fn retained_bytes(&self, value: &Self::Output) -> usize {
-        value.len()
-    }
 }

@@ -54,8 +54,9 @@ finite numbers when disabled. Resolution and Fit Mode apply to all channels; nam
 methods configure only the selected variant. Import queues detached asset/media creation;
 file access and decoding remain on workers. Picture Files accept still SDR PNG, JPEG and
 WebP. The Picture worker uses the pinned WebP decoder under the existing asset admission,
-honors EXIF orientation, preserves straight alpha and treats untagged input as sRGB. It rejects
-embedded color profiles and animated WebP in the still-image path.
+honors EXIF orientation, preserves straight alpha and treats untagged input as sRGB.
+PNG and JPEG images with embedded RGB matrix and tone-curve ICC profiles are converted to sRGB.
+Animated WebP remains outside the still-image path.
 Fit Mode applies only at forced Resolution; Auto retains its choice and preserves intrinsic
 source dimensions. The intent and named script method edit the same typed media Parameter.
 Solid Color and authored Composition/Matrix canvases reject this operation without mutation.

@@ -138,7 +138,14 @@ export async function verifyMatrixCellPreviews({ page, edit, post, nativePid }) 
 	}
 	async function installed(count) {
 		await wait(sourceCount, (value) => value === count);
-		if (count)
+		if (count) {
+			await wait(
+				() =>
+					surface
+						.locator('img')
+						.evaluateAll((images) => images.filter((image) => image.naturalWidth > 0).length),
+				(value) => value === (count === 1 ? 2 : 4)
+			);
 			await wait(
 				() =>
 					views.evaluateAll((views) =>
@@ -151,6 +158,7 @@ export async function verifyMatrixCellPreviews({ page, edit, post, nativePid }) 
 					),
 				Boolean
 			);
+		}
 	}
 	const cell = (row, column) =>
 		panel.locator(`.row[data-row-id="${items[row].id}"]`).getByRole('gridcell').nth(column);
@@ -181,14 +189,22 @@ export async function verifyMatrixCellPreviews({ page, edit, post, nativePid }) 
 		null,
 		'thumbnail visibility and selection do not launch playback'
 	);
+	const imageUrls = () =>
+		surface.locator('img').evaluateAll((images) => images.map((image) => image.src));
+	const initialImages = await imageUrls();
 	await edit({
 		kind: 'ConfigureChannel',
 		reference: red,
 		source: { kind: 'SolidColor', rgba: [0, 1, 0, 1] }
 	});
 	await installed(2);
-	await delay(150);
-	observations.push(await pixels('live-edit', [0, 255, 0]));
+	await wait(
+		imageUrls,
+		(urls) =>
+			urls.length === initialImages.length && urls.every((url) => !initialImages.includes(url))
+	);
+	await installed(2);
+	observations.push(await pixels('authored-edit', [0, 255, 0]));
 	await edit({ kind: 'RemoveMedia', media: red.media });
 	await installed(1);
 	await wait(

@@ -1,6 +1,6 @@
 [package]
 name = "MapGyver"
-version = "1.0.0-beta.4"
+version = "1.0.0-beta.5"
 edition.workspace = true
 license.workspace = true
 default-run = "MapGyver"
@@ -13,7 +13,7 @@ application-process-fixture = ["dep:windows"]
 default = ["native-video", "video-files"]
 video-files = ["golden_video/ffmpeg"]
 wgpu-preview = ["golden_video/wgpu-backend", "golden_video/browser-preview"]
-native-video = ["golden_video/d3d11", "golden_video/browser-preview", "dep:windows", "dep:notify"]
+native-video = ["golden_video/d3d11", "golden_video/browser-preview", "dep:windows", "dep:windows-core", "dep:notify"]
 native-presentation-smoke = ["dep:windows"]
 native-video-smoke = ["native-video", "dep:windows"]
 native-preview-smoke = ["native-video-smoke"]
@@ -25,15 +25,17 @@ golden_assets.workspace = true
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
 image-webp = "=0.2.4"
 png = "=0.18.1"
+qcms = { version = "=0.3.0", default-features = false }
 golden_core.workspace = true
 golden_audio.workspace = true
 golden_io.workspace = true
 uuid.workspace = true
-golden_video = { workspace = true, features = ["ndi"] }
+golden_video = { workspace = true, features = ["ndi", "web-install"] }
 golden_time.workspace = true
 serde_json.workspace = true
 serde.workspace = true
-reqwest = "0.13"
+sha2 = "0.10"
+reqwest = { version = "0.13", features = ["blocking"] }
 ts-rs.workspace = true
 tauri = { version = "2", features = [] }
 
@@ -45,12 +47,22 @@ tauri-build = { version = "2", features = [] }
 [dev-dependencies]
 tempfile.workspace = true
 
+[target.'cfg(all(windows, target_arch = "x86_64"))'.dependencies]
+libloading = "0.8.9"
+
 [target.'cfg(windows)'.dependencies]
 notify = { version = "=8.2.0", optional = true }
-windows = { version = "=0.61.3", optional = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Threading", "Win32_System_Performance", "Win32_System_Power", "Win32_UI_WindowsAndMessaging"] }
+windows-core = { version = "=0.61.2", optional = true }
+windows = { version = "=0.61.3", optional = true, features = ["Win32_Foundation", "Win32_Media_KernelStreaming", "Win32_Media_MediaFoundation", "Win32_Security", "Win32_System_Com", "Win32_System_Threading", "Win32_System_Performance", "Win32_System_Power", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
 golden_video = { workspace = true, features = ["wgpu-backend", "browser-preview"] }
+
+[target.'cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))'.dependencies]
+golden_video = { workspace = true, features = ["web-linux-import"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+golden_video = { workspace = true, features = ["web-macos-import"] }
 
 [[bin]]
 name = "native_presentation_smoke"

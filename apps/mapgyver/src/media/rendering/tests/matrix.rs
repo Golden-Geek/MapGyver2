@@ -3,6 +3,77 @@ use crate::matrix::protocol::*;
 use golden_video::plan::{BlendMode, LayerSource, RenderOperation};
 
 #[test]
+fn shader_and_web_are_demanded_through_the_full_matrix_crossfade() {
+    let mut engine = engine();
+    let shader = create(&mut engine, MediaKind::Shader);
+    let web = create(&mut engine, MediaKind::Web);
+    let matrix = create(&mut engine, MediaKind::Matrix);
+    matrix_edit(
+        &mut engine,
+        matrix.media,
+        MatrixEdit::AddLayers { parent: None, count: 1 },
+    );
+    matrix_edit(
+        &mut engine,
+        matrix.media,
+        MatrixEdit::AddColumns { parent: None, count: 2 },
+    );
+    let authored = inspect(&mut engine, matrix.media);
+    let MatrixItemId::Layer { id: layer } = authored.items[0].id else {
+        panic!("expected a Layer");
+    };
+    let columns = [authored.columns[0].id, authored.columns[1].id];
+    matrix_edit(
+        &mut engine,
+        matrix.media,
+        MatrixEdit::SetCells {
+            assignments: columns
+                .into_iter()
+                .zip([shader, web])
+                .map(|(column, source)| CellAssignment {
+                    layer,
+                    column,
+                    source: Some(source),
+                })
+                .collect(),
+        },
+    );
+    let renderer = renderer();
+    let clock = renderer.read_time().unwrap();
+    let at = |millis| {
+        clock
+            .at_monotonic(clock.monotonic().checked_add(Duration::from_millis(millis)).unwrap())
+            .unwrap()
+    };
+    let launch = |engine: &mut AppEngine, column, mode| {
+        matrix_edit(engine, matrix.media, MatrixEdit::LaunchColumn { column, mode });
+    };
+    let demand = |capture: &CapturedChannels| {
+        let (ordered, rejected) = super::super::derived::ordered(capture, &[matrix], 128, 128, 24, |_| (0, 0)).unwrap();
+        assert!(rejected.is_empty());
+        (ordered.contains(&shader), ordered.contains(&web))
+    };
+    launch(&mut engine, columns[0], LaunchMode::Cut);
+    let capture = crate::media::capture_channels_at(&engine, &[matrix], 24, at(0)).unwrap();
+    assert_eq!(demand(&capture), (true, false));
+    launch(&mut engine, columns[1], LaunchMode::Configured);
+    let mut capture = crate::media::capture_channels_at(&engine, &[matrix], 24, at(100)).unwrap();
+    assert_eq!(demand(&capture), (true, true), "prepare incoming Web at zero weight");
+    capture.settle_transitions(at(101)).unwrap();
+    assert_eq!(demand(&capture), (true, true), "retain outgoing Shader during the fade");
+    capture.settle_transitions(at(1000)).unwrap();
+    assert_eq!(demand(&capture), (false, true));
+    launch(&mut engine, columns[0], LaunchMode::Configured);
+    let mut capture = crate::media::capture_channels_at(&engine, &[matrix], 24, at(1100)).unwrap();
+    assert_eq!(demand(&capture), (true, true), "prepare incoming Shader at zero weight");
+    capture.settle_transitions(at(1101)).unwrap();
+    assert_eq!(demand(&capture), (true, true), "retain outgoing Web during the fade");
+    capture.settle_transitions(at(2000)).unwrap();
+    assert_eq!(demand(&capture), (true, false));
+    close(renderer);
+}
+
+#[test]
 fn layer_canvas_and_position_map_native_sized_cells_and_survive_output_resolution_override() {
     let mut engine = engine();
     let source = create(&mut engine, MediaKind::SolidColor);

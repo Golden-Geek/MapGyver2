@@ -506,7 +506,7 @@ fn sparse_cell_app_control_creation_configuration_and_rejection_match_every_publ
                 layer: row,
                 column,
                 definition: crate::applications::protocol::ApplicationDefinition {
-                    executable: Some("relative.exe".into()),
+                    executable: Some("../escape.exe".into()),
                     ..Default::default()
                 },
                 pre: 0,
@@ -514,8 +514,8 @@ fn sparse_cell_app_control_creation_configuration_and_rejection_match_every_publ
             },
         ] {
             let mut engine = from_sparse_project_json::<AppNode>(&scene.document).unwrap();
-            let configured = matches!(&operation, MatrixEdit::ConfigureCellApplication { definition, .. } if definition.executable.as_deref() != Some("relative.exe"));
-            let rejected = matches!(&operation, MatrixEdit::ConfigureCellApplication { definition, .. } if definition.executable.as_deref() == Some("relative.exe"));
+            let configured = matches!(&operation, MatrixEdit::ConfigureCellApplication { definition, .. } if definition.executable.as_deref() != Some("../escape.exe"));
+            let rejected = matches!(&operation, MatrixEdit::ConfigureCellApplication { definition, .. } if definition.executable.as_deref() == Some("../escape.exe"));
             let result = run(
                 &mut engine,
                 caller,

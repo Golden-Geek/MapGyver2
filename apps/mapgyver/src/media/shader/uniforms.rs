@@ -1,4 +1,4 @@
-use golden_core::node::NodeId;
+use golden_core::node::{Node, NodeId};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -6,7 +6,7 @@ use crate::app::AppEngine;
 #[cfg(all(windows, feature = "native-video"))]
 use {
     crate::app::AppNode,
-    golden_core::{node::Node, parameter::ParamValue},
+    golden_core::parameter::ParamValue,
     std::{collections::BTreeMap, sync::Arc},
 };
 
@@ -38,7 +38,12 @@ pub(crate) fn add(
     Err("Shader uniforms require the Windows native video runtime".into())
 }
 
-const FOLDER: &str = "parameters/shader_uniforms";
+use crate::media::source_parameters::children;
+#[cfg(all(windows, feature = "native-video"))]
+use crate::media::source_parameters::parameters;
+
+pub(in crate::media) const FOLDER: &str = "parameters/shader_uniforms";
+const FOLDER_LABEL: &str = "Shader Parameters";
 const PREFIX: &str = "parameters/shader_uniforms/";
 #[cfg(all(windows, feature = "native-video"))]
 const LIMIT: usize = 64;
@@ -55,24 +60,7 @@ pub struct ShaderUniformRow {
 #[cfg(all(windows, feature = "native-video"))]
 pub(in crate::media) type Values = Arc<BTreeMap<String, ParamValue>>;
 
-#[cfg(all(windows, feature = "native-video"))]
-fn children(engine: &AppEngine, parent: NodeId) -> impl Iterator<Item = &AppNode> {
-    std::iter::successors(
-        engine.nodes.get(parent).and_then(|node| node.node_data().first_child),
-        |&id| engine.nodes.get(id).and_then(|node| node.node_data().next_sibling),
-    )
-    .filter_map(|id| engine.nodes.get(id))
-}
-
-#[cfg(all(windows, feature = "native-video"))]
-fn parameters(engine: &AppEngine, channel: NodeId) -> Option<NodeId> {
-    children(engine, channel)
-        .find(|node| crate::parameters::is_parameter_folder(*node))
-        .map(|node| node.node_data().id)
-}
-
-#[cfg(all(windows, feature = "native-video"))]
-fn folder(engine: &AppEngine, parameters: NodeId) -> Option<NodeId> {
+pub(in crate::media) fn folder(engine: &AppEngine, parameters: NodeId) -> Option<NodeId> {
     children(engine, parameters)
         .find(|node| node.get_type() == "folder" && node.node_data().meta.decl_id.0 == FOLDER)
         .map(|node| node.node_data().id)
@@ -99,6 +87,20 @@ pub(in crate::media) fn capture(engine: &AppEngine, channel: NodeId) -> Values {
 
 pub(in crate::media) fn is_uniform(decl_id: &str) -> bool {
     decl_id.starts_with(PREFIX) || decl_id == FOLDER
+}
+
+pub(crate) fn normalize_folder_labels(engine: &mut AppEngine) {
+    let folders = engine
+        .nodes
+        .iter()
+        .filter_map(|(id, node)| {
+            let meta = &node.node_data().meta;
+            (node.get_type() == "folder" && meta.decl_id.0 == FOLDER && meta.label == "Uniforms").then_some(id)
+        })
+        .collect::<Vec<_>>();
+    for id in folders {
+        engine.nodes.get_mut(id).unwrap().node_data_mut().meta.label = FOLDER_LABEL.into();
+    }
 }
 
 #[cfg(all(windows, feature = "native-video"))]

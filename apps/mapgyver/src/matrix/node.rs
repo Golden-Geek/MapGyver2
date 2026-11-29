@@ -1,5 +1,6 @@
 //! Layer/Group settings are authored Parameters; definitions are read projections only.
 use super::controls::Action;
+use super::playback::AutoNext;
 use super::protocol::*;
 use golden_core::{
     edit::Edit,
@@ -29,6 +30,9 @@ enum Kind {
     previous_cell: ParamValue = ParamValue::Trigger() (label = "Previous Cell", dependency = |node: &Self| node.is_layer());
     next_cell: ParamValue = ParamValue::Trigger() (label = "Next Cell", dependency = |node: &Self| node.is_layer());
     navigation_wait: Enum = "Direct" (label = "Previous/Next Wait", enum_options = crate::parameters::enum_options(super::controls::WAIT_MODES), constraint_policy = "reject", dependency = |node: &Self| node.is_layer());
+    auto_next: Enum = "None" (label = "Auto Next", description = "Loop through this Layer's playable Cells after playback starts.", enum_options = crate::parameters::enum_options(AutoNext::MODES), constraint_policy = "reject", dependency = |node: &Self| node.is_layer());
+    auto_next_time_ms: f64 = 1000.0 [1.0..4294967295.0] (label = "Advance After", widget = "time", unit = "ms", step = 1.0, constraint_policy = "reject", dependency = |node: &Self| node.is_layer());
+    auto_next_lead: bool = false (label = "Include Transition Time", description = "Start the next Cell early so this media keeps playing during the transition.", dependency = |node: &Self| node.is_layer());
     opacity: f64 = 1.0 [0.0..1.0] (label = "Opacity", constraint_policy = "reject");
     blend: Enum = "Normal" (label = "Blend Mode", enum_options = crate::parameters::enum_options(&["Normal", "Add", "Multiply", "Screen"]));
     expose_channel: bool = false (label = "Expose Channel");
@@ -111,6 +115,17 @@ impl ElementNode {
     }
     pub(super) fn is_layer(&self) -> bool {
         matches!(self.kind, Kind::Layer)
+    }
+    pub(super) fn auto_next(&self) -> Option<AutoNext> {
+        if !self.is_layer() {
+            return None;
+        }
+        let settings = AutoNext::from_parameters(
+            self.auto_next.get_ref().as_str(),
+            self.auto_next_time_ms.get(),
+            self.auto_next_lead.get(),
+        );
+        (!matches!(settings, AutoNext::Disabled)).then_some(settings)
     }
     pub(crate) fn with_layer_settings(mut self, settings: LayerSettings) -> Self {
         self.position = ParameterHandle::new(Vec2::new(
@@ -249,6 +264,13 @@ impl ElementNode {
     }
     fn validate(&self, change: Option<&ParameterValidationContext<'_>>) -> Result<(), String> {
         self.validate_spatial(change)?;
+        if self.is_layer() {
+            let time = match change.and_then(|change| change.parameter_value(self.auto_next_time_ms.id())) {
+                Some(ParamValue::Float(value)) => value,
+                _ => self.auto_next_time_ms.get(),
+            };
+            AutoNext::validate_time(time)?;
+        }
         let opacity = match change.and_then(|change| change.parameter_value(self.opacity.id())) {
             Some(ParamValue::Float(value)) => value,
             _ => self.opacity.get(),
@@ -363,6 +385,19 @@ impl Node for ElementNode {
                 .find(|(_, id)| *id == parameter)
         {
             self.pulses.invoke(ctx, &self.node_data, action);
+            return;
+        }
+        if self.is_layer()
+            && [
+                self.auto_next.id(),
+                self.auto_next_time_ms.id(),
+                self.auto_next_lead.id(),
+            ]
+            .contains(&parameter)
+        {
+            if let Some(binding) = self.runtime.get() {
+                binding.invalidate_auto_next();
+            }
             return;
         }
         self.invalidate();

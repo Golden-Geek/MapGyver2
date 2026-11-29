@@ -11,11 +11,29 @@ pub const MEDIA_NAMESPACE: &str = "mapgyver.media";
 pub const MATRIX_PLAYBACK_EVENT: &str = "mapgyver.matrix.playback";
 pub const APPLICATION_RUNTIME_EVENT: &str = "mapgyver-applications-runtime";
 pub const MEDIA_OPERATION: &str = "edit";
+pub const WEB_RUNTIME_STATUS_OPERATION: &str = "web-runtime-status";
 pub const ASSET_NODE_TYPE: &str = "mapgyver.media.asset.v2";
 pub const SENDER_DISCOVERY_EVENT: &str = "mapgyver-sender-discovery";
 
 pub use super::commands::{MediaCommandCatalogItem, MediaCommandKind};
+pub use super::kinect::{KinectGradient, KinectMask, KinectMode, KinectSettings};
 pub use super::target_picker::protocol::*;
+pub use super::webcam::{WebcamCatalog, WebcamSettings};
+
+#[derive(Clone, Debug, Default, Serialize, TS)]
+#[serde(tag = "kind")]
+pub enum WebRuntimeStatus {
+    #[default]
+    Idle,
+    Downloading {
+        received: u64,
+        total: u64,
+    },
+    Installing,
+    Unavailable {
+        message: String,
+    },
+}
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
@@ -79,6 +97,9 @@ pub enum MediaKind {
     Picture,
     Video,
     Shader,
+    Web,
+    KinectV2,
+    Webcam,
     SolidColor,
     SharedTexture,
     Ndi,
@@ -99,6 +120,9 @@ impl MediaKind {
             Self::Picture => "Picture",
             Self::Video => "Video",
             Self::Shader => "Shader",
+            Self::Web => "Web",
+            Self::KinectV2 => "Kinect v2",
+            Self::Webcam => "Webcam",
             Self::SolidColor => "Solid Color",
             Self::SharedTexture => "Shared Texture",
             Self::Ndi => "NDI",
@@ -110,7 +134,15 @@ impl MediaKind {
     pub(crate) fn has_authored_channel_variants(self) -> bool {
         matches!(
             self,
-            Self::Picture | Self::Video | Self::Shader | Self::SolidColor | Self::SharedTexture | Self::Ndi
+            Self::Picture
+                | Self::Video
+                | Self::Shader
+                | Self::Web
+                | Self::KinectV2
+                | Self::Webcam
+                | Self::SolidColor
+                | Self::SharedTexture
+                | Self::Ndi
         )
     }
 
@@ -208,6 +240,13 @@ pub enum ShaderInput {
     },
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", deny_unknown_fields)]
+pub enum WebSource {
+    Url { url: String },
+    LocalHtml { file: Option<AssetLocator> },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct ShaderLibraryEntry {
     pub id: String,
@@ -247,6 +286,17 @@ pub enum ChannelSource {
     },
     Video {
         file: Option<AssetLocator>,
+    },
+    KinectV2 {
+        settings: KinectSettings,
+    },
+    Webcam {
+        settings: WebcamSettings,
+    },
+    Web {
+        input: WebSource,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        texture: Option<NodeUuid>,
     },
     Shader {
         format: FragmentFormat,
@@ -307,6 +357,21 @@ impl MediaFitMode {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum MediaEdit {
+    InspectWebcam {
+        reference: ChannelReference,
+        refresh: bool,
+    },
+    InspectWebControls {
+        reference: ChannelReference,
+    },
+    DiscoverWebControls {
+        reference: ChannelReference,
+    },
+    AddWebControl {
+        reference: ChannelReference,
+        document: uuid::Uuid,
+        id: Option<String>,
+    },
     InspectShaderUniforms {
         reference: ChannelReference,
     },
@@ -315,6 +380,10 @@ pub enum MediaEdit {
         name: Option<String>,
         #[ts(type = "string | null")]
         revision: Option<uuid::Uuid>,
+    },
+    RemoveSourceParameters {
+        reference: ChannelReference,
+        parameter: Option<NodeUuid>,
     },
     Video {
         media: MediaId,
@@ -578,6 +647,13 @@ pub struct PictureFileBinding {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum MediaEditResult {
+    WebcamCatalog {
+        catalog: WebcamCatalog,
+    },
+    WebControls {
+        document: Option<uuid::Uuid>,
+        rows: Vec<WebControlRow>,
+    },
     ShaderUniforms {
         rows: Vec<super::shader::uniforms::ShaderUniformRow>,
         #[ts(type = "string | null")]
@@ -746,6 +822,13 @@ pub enum MediaEditResult {
     },
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+pub struct WebControlRow {
+    pub id: String,
+    pub label: String,
+    pub added: bool,
+}
+
 pub fn export_typescript(directory: impl AsRef<std::path::Path>) -> Result<(), Box<dyn std::error::Error>> {
     let directory = directory.as_ref();
     if directory.is_dir() {
@@ -779,6 +862,7 @@ pub fn export_typescript(directory: impl AsRef<std::path::Path>) -> Result<(), B
     crate::applications::protocol::ApplicationLifecycleEvent::export_all(&config)?;
     MediaNativeRequest::export_all(&config)?;
     SenderDiscoverySnapshot::export_all(&config)?;
+    WebRuntimeStatus::export_all(&config)?;
     super::resolution::ChannelResolution::export_all(&config)?;
     let shader_suffixes = super::shader::FILE_FORMATS
         .iter()
@@ -788,7 +872,7 @@ pub fn export_typescript(directory: impl AsRef<std::path::Path>) -> Result<(), B
     std::fs::write(
         directory.join("constants.ts"),
         format!(
-            "// Generated by generate_media_protocol; do not edit.\nexport const MEDIA_NAMESPACE = {MEDIA_NAMESPACE:?};\nexport const MEDIA_OPERATION = {MEDIA_OPERATION:?};\nexport const ASSET_NODE_TYPE = {ASSET_NODE_TYPE:?};\nexport const SENDER_DISCOVERY_EVENT = {SENDER_DISCOVERY_EVENT:?};\nexport const MATRIX_PLAYBACK_EVENT = {MATRIX_PLAYBACK_EVENT:?};\nexport const APPLICATION_RUNTIME_EVENT = {APPLICATION_RUNTIME_EVENT:?};\nexport const SHADER_LIBRARY_SUFFIXES = {shader_suffixes} as const;\n"
+            "// Generated by generate_media_protocol; do not edit.\nexport const MEDIA_NAMESPACE = {MEDIA_NAMESPACE:?};\nexport const MEDIA_OPERATION = {MEDIA_OPERATION:?};\nexport const WEB_RUNTIME_STATUS_OPERATION = {WEB_RUNTIME_STATUS_OPERATION:?};\nexport const ASSET_NODE_TYPE = {ASSET_NODE_TYPE:?};\nexport const SENDER_DISCOVERY_EVENT = {SENDER_DISCOVERY_EVENT:?};\nexport const MATRIX_PLAYBACK_EVENT = {MATRIX_PLAYBACK_EVENT:?};\nexport const APPLICATION_RUNTIME_EVENT = {APPLICATION_RUNTIME_EVENT:?};\nexport const SHADER_LIBRARY_SUFFIXES = {shader_suffixes} as const;\n"
         ),
     )?;
     // ts-rs leaves trailing spaces around embedded field documentation.

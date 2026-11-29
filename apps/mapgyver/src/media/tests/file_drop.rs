@@ -68,6 +68,57 @@ fn file_drop_creates_and_replaces_the_primary_source_with_independent_history() 
 }
 
 #[test]
+fn html_file_drop_creates_web_media_and_replaces_its_page_without_clearing_texture_input() {
+    let mut engine = fixture();
+    let directory = tempfile::tempdir().unwrap();
+    let path =
+        |name: &str| AbsoluteAssetPath::try_from(directory.path().join(name).to_string_lossy().into_owned()).unwrap();
+    let drop_file = |path, target| MediaEdit::DropMediaFile { path, target };
+    let MediaEditResult::Created { reference: input } = apply(
+        &mut engine,
+        MediaEdit::CreateMedia {
+            media_kind: MediaKind::SolidColor,
+            label: None,
+        },
+    ) else {
+        panic!("expected texture input");
+    };
+    let original = path("Local page.HTML");
+    let MediaEditResult::Created { reference } = apply(&mut engine, drop_file(original.clone(), None)) else {
+        panic!("expected Web Media");
+    };
+    let expected = |path, texture| ChannelSource::Web {
+        input: WebSource::LocalHtml {
+            file: Some(AssetLocator::Absolute { path }),
+        },
+        texture,
+    };
+    assert_eq!(
+        channel(&engine, reference).unwrap().definition.source,
+        expected(original.clone(), None)
+    );
+    let texture = Some(input.media.0);
+    apply(
+        &mut engine,
+        MediaEdit::ConfigureChannel {
+            reference,
+            source: expected(original.clone(), texture),
+        },
+    );
+    let replacement = path("Next page.htm");
+    apply(&mut engine, drop_file(replacement.clone(), Some(reference.media.0)));
+    assert_eq!(
+        channel(&engine, reference).unwrap().definition.source,
+        expected(replacement, texture)
+    );
+    assert!(engine.undo().unwrap());
+    assert_eq!(
+        channel(&engine, reference).unwrap().definition.source,
+        expected(original, texture)
+    );
+}
+
+#[test]
 fn shader_file_drop_sets_the_format_and_keeps_plain_json_unclassified() {
     use golden_video::shader::FragmentFormat;
 

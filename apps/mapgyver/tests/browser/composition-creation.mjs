@@ -98,7 +98,12 @@ export async function verifyCompositionCreation({
 				'SolidColor',
 				'Picture',
 				'Video',
+				'Shader',
+				'Web',
+				'Webcam',
+				'KinectV2',
 				'SharedTexture',
+				'Ndi',
 				'Composition',
 				'Matrix'
 			])

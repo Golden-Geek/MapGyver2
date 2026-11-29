@@ -9,6 +9,8 @@ mod webp;
 
 const MAX_DIMENSION: u32 = 16_384;
 const FIXED_WORKSPACE: usize = 64 * 1024;
+const MAX_ICC_BYTES: usize = 512 * 1024;
+const ICC_WORKSPACE: usize = 1024 * 1024;
 
 /// Static SDR Picture preparation. Untagged input uses the app's sRGB convention; explicit
 /// unsupported color descriptions fail rather than being silently relabelled. CPU codec work
@@ -106,13 +108,14 @@ fn decode_png(input: &mut AssetInput, maximum_bytes: usize) -> Result<Decoded, P
     }
     let mut reader = decoder.read_info().map_err(png_failure)?;
     let info = reader.info();
-    // These accessors reflect parsed gAMA/cHRM; source_* are encoder convenience fields.
+    // gAMA and cHRM can accompany an ICC profile as fallback metadata for other readers.
     if info.animation_control.is_some()
-        || info.icc_profile.is_some()
         || info.coding_independent_code_points.is_some()
         || info.mastering_display_color_volume.is_some()
         || info.content_light_level.is_some()
-        || (info.srgb.is_none() && (info.gamma().is_some() || info.chromaticities().is_some()))
+        || (info.icc_profile.is_none()
+            && info.srgb.is_none()
+            && (info.gamma().is_some() || info.chromaticities().is_some()))
     {
         return Err(PreparationFailure::Decode);
     }
@@ -122,6 +125,16 @@ fn decode_png(input: &mut AssetInput, maximum_bytes: usize) -> Result<Decoded, P
         .and_then(|bytes| Orientation::from_exif_chunk(bytes))
         .unwrap_or(Orientation::NoTransforms);
     let (width, height) = (info.width, info.height);
+    let profile = info.icc_profile.as_deref();
+    if let Some(profile) = profile {
+        if profile.len() > MAX_ICC_BYTES {
+            return Err(PreparationFailure::Decode);
+        }
+        if raw_work + profile.len() > available - codec_bytes || conversion_work + profile.len() > available {
+            return Err(PreparationFailure::ResourcePressure);
+        }
+    }
+    let profile = profile.map(<[u8]>::to_vec);
     let raw_bytes = reader
         .output_buffer_size()
         .ok_or(PreparationFailure::ResourcePressure)?;
@@ -142,7 +155,9 @@ fn decode_png(input: &mut AssetInput, maximum_bytes: usize) -> Result<Decoded, P
     };
     drop(reader);
     input.check()?;
-    Ok((width, height, rgba(raw, color, pixels, input)?, orientation))
+    let mut rgba = rgba(raw, color, pixels, input)?;
+    apply_profile(&mut rgba, color, profile.as_deref(), maximum_bytes, input)?;
+    Ok((width, height, rgba, orientation))
 }
 
 fn decode_jpeg(input: &mut AssetInput, maximum_bytes: usize) -> Result<Decoded, PreparationFailure> {
@@ -159,13 +174,19 @@ fn decode_jpeg(input: &mut AssetInput, maximum_bytes: usize) -> Result<Decoded, 
     let mut decoder = image::codecs::jpeg::JpegDecoder::new(BufReader::new(&mut *input)).map_err(image_failure)?;
     let (width, height) = decoder.dimensions();
     let pixels = pixel_count(width, height)?;
-    // The pinned zune backend has no strict total-allocation limit. This conservative padded
-    // charge includes progressive coefficients, component/row scratch, raw/RGBA and orientation.
-    // It is declared codec admission, not an allocator/OS-memory guarantee.
-    let padded_pixels = usize::try_from(u64::from(width.div_ceil(16) * 16) * u64::from(height.div_ceil(16) * 16))
-        .map_err(|_| PreparationFailure::ResourcePressure)?;
+    // Zune can retain full-frame i16 coefficients for four components in progressive or
+    // split-scan images. Its sampling factors are at most four 8x8 blocks per axis, so
+    // up to three extra blocks may be needed beyond the ordinary 8-pixel padding.
+    let padded_width = width.next_multiple_of(8) as usize + 24;
+    let padded_height = height.next_multiple_of(8) as usize + 24;
+    let padded_pixels = padded_width
+        .checked_mul(padded_height)
+        .ok_or(PreparationFailure::ResourcePressure)?;
+    // Charge coefficients, up to RGBA output, and per-MCU-row scratch. This also exceeds
+    // the separate raw-to-RGBA and orientation peaks (at most eight bytes per pixel).
     let pixel_work = padded_pixels
-        .checked_mul(64)
+        .checked_mul(12)
+        .and_then(|bytes| bytes.checked_add(padded_width * 2048))
         .ok_or(PreparationFailure::ResourcePressure)?;
     if pixel_work > maximum_bytes - source_work {
         return Err(PreparationFailure::ResourcePressure);
@@ -175,9 +196,7 @@ fn decode_jpeg(input: &mut AssetInput, maximum_bytes: usize) -> Result<Decoded, 
     limits.max_image_height = Some(MAX_DIMENSION);
     limits.max_alloc = Some((maximum_bytes - source_work) as u64);
     decoder.set_limits(limits).map_err(image_failure)?;
-    if decoder.icc_profile().map_err(image_failure)?.is_some() {
-        return Err(PreparationFailure::Decode);
-    }
+    let profile = decoder.icc_profile().map_err(image_failure)?;
     let orientation = decoder.orientation().map_err(image_failure)?;
     let color = decoder.color_type();
     if !matches!(
@@ -193,7 +212,45 @@ fn decode_jpeg(input: &mut AssetInput, maximum_bytes: usize) -> Result<Decoded, 
     let mut raw = allocate(raw_bytes)?;
     decoder.read_image(&mut raw).map_err(image_failure)?;
     input.check()?;
-    Ok((width, height, rgba(raw, color, pixels, input)?, orientation))
+    let mut rgba = rgba(raw, color, pixels, input)?;
+    apply_profile(&mut rgba, color, profile.as_deref(), maximum_bytes, input)?;
+    Ok((width, height, rgba, orientation))
+}
+
+fn apply_profile(
+    rgba: &mut [u8],
+    color: ColorType,
+    profile: Option<&[u8]>,
+    maximum_bytes: usize,
+    input: &AssetInput,
+) -> Result<(), PreparationFailure> {
+    let Some(profile) = profile else {
+        return Ok(());
+    };
+    if !matches!(color, ColorType::Rgb8 | ColorType::Rgba8)
+        || profile.len() > MAX_ICC_BYTES
+        || profile.get(16..24) != Some(b"RGB XYZ ")
+    {
+        return Err(PreparationFailure::Decode);
+    }
+    if rgba.len().saturating_add(ICC_WORKSPACE) > maximum_bytes {
+        return Err(PreparationFailure::ResourcePressure);
+    }
+    // Restrict preparation to matrix and tone curves, which have bounded lookup storage.
+    let profile = qcms::Profile::new_from_slice(profile, true).ok_or(PreparationFailure::Decode)?;
+    let destination = qcms::Profile::new_sRGB();
+    let transform = qcms::Transform::new(
+        &profile,
+        &destination,
+        qcms::DataType::RGBA8,
+        qcms::Intent::RelativeColorimetric,
+    )
+    .ok_or(PreparationFailure::Decode)?;
+    for block in rgba.chunks_mut(4096 * 4) {
+        input.check()?;
+        transform.apply(block);
+    }
+    Ok(())
 }
 
 fn rgba(raw: Vec<u8>, color: ColorType, pixels: usize, input: &AssetInput) -> Result<Vec<u8>, PreparationFailure> {

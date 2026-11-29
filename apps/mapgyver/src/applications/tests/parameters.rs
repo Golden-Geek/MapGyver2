@@ -280,7 +280,7 @@ fn direct_parameter_writes_validate_deadlines_paths_and_environment_without_auth
     for (node, value) in [
         (
             parameter(&engine, owner, "app_file"),
-            ParamValue::File("relative.exe".into()),
+            ParamValue::File("../escape.exe".into()),
         ),
         (parameter(&engine, owner, "initial_ms"), ParamValue::Float(50000.0)),
         (parameter(&engine, env, "name"), ParamValue::Str("bad=name".into())),

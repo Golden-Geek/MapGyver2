@@ -21,6 +21,8 @@ export function mediaOperationActivity(edit: MediaEdit): 'background' | 'user' {
 			: 'user';
 	if (edit.kind === 'Composition') return edit.edit.kind === 'Inspect' ? 'background' : 'user';
 	return [
+		'InspectWebControls',
+		'InspectWebcam',
 		'InspectVideo',
 		'InspectShaderUniforms',
 		'InspectVideoFrame',

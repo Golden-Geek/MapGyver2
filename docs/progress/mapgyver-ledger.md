@@ -13,6 +13,222 @@ NVIDIA 1080p within the same budget. [Checks](mapgyver-m14-antialiasing.md#direc
 
 Internal execution/evidence ledger. The user-facing checklist is `mapgyver-status.md`.
 
+**Kinect v2 Media (26 November).** One Windows x64 sensor session supplies the demanded
+RGB, depth, infrared and body index streams to Screen rendering and Media Preview. The ordinary
+Medias creation menu and channel Inspector passed in the browser workbench. The native ABI
+fixture acquired all four stream types on the connected Xbox NUI Sensor. Browser preview
+readback also confirmed live RGB grading changes. Synthetic pixel checks cover RGB adjustments,
+the five clipping gradients, grayscale IR and both mask palettes. The 153 media authoring
+regression tests passed, including save and reload. Composition creation and project reload
+passed through the browser workbench. Live grading, clipping and palette edits now update
+the capture worker without invalidating the render plan. The worker reprocesses the most
+recent raw frame while the sensor and reader stay open. In a 20-second preview observation
+and eight subsequent RGB edits, all sampled pixels showed the expected grade before or after
+the edit. The slowest decoded preview update in that run took 630 ms. The final Windows
+installer rebuild stopped at missing capture and Windows modules in the in-progress Webcam
+source. Rerun the installer smoke when those modules are available.
+
+**Web Media development check (26 November).** The Windows x64 CEF helper on the NVIDIA
+GeForce RTX 5080 Laptop GPU transferred WebGL and WebGPU frames through D3D11. Independent
+Spout pixel captures verified Golden clicks, viewport reflow, desktop panel input, browser
+workbench input at 2× pixel ratio, and page continuity after panel closure. The local WebGPU
+fixture verified assets inside and outside the project, blocked requests beyond the mounted
+directory, and checked storage isolation across duplicate Channels and project reopen. Using
+the helper at the standard per-user path, MapGyver loaded the three URLs reported by the user
+and received GPU textures for each. Installed 1080p60 and cross-platform qualification remain
+open.
+Windows input-only demand opened the page in desktop and headless startup. Headless reload
+followed by a queued click reached the new document in order. Independent Screen pixels
+verified that adding, removing, and restoring visual demand reused the live page.
+[Screen fixtures](../../apps/mapgyver/tests/browser/native-web-media.mjs)
+[Local HTML and storage fixture](../../apps/mapgyver/tests/browser/native-local-web-media.mjs)
+
+**Windows Web runtime provisioning (26 November).** With a clean cache, the normal headless
+host downloaded the staged Windows x64 CEF helper on first interaction. The browser workbench
+showed progress after an interrupted transfer and retry. The app restarted the installed helper
+after forced termination, and a fresh process delivered a page click with the distribution
+server offline. Golden installer tests rejected altered and truncated packages and verified
+that concurrent consumers shared one installation. Both native Web Screen tests and the
+Workbench type check passed. All 150 Media tests passed serially after a parallel run
+exhausted the shared script app-operation pool. The release catalog awaits published helper archives.
+[First-use fixture](../../apps/mapgyver/tests/headless/web-runtime-provisioning.mjs)
+
+**Web page controls (26 November).** The protocol 3 helper scoped declarations and authored
+updates to the loaded main document. The Windows fixture added three typed controls through
+the workbench and observed independent Spout Screen pixels after an Inspector toggle and a
+Golden automation write. It checked numeric bounds, text length, reload and project reopening,
+late declaration by a replacement, rejection of stale Add, and rebinding after returning to
+the original source. The native CEF smoke separately rejected a stale write after reload.
+The versioned helper in the standard per-user development cache passed the URL, local HTML,
+and headless input fixtures. The protocol 3 archive passed first-use and offline reuse again.
+All 150 Media tests passed serially, and the workbench type check passed.
+[Screen fixture](../../apps/mapgyver/tests/browser/native-web-controls.mjs)
+
+**Web page point controls (27 November).** The staged Windows CEF helper accepted normalized
+`point2d` arrays with per-axis bounds. The workbench added both declarations as Vec2 Parameters.
+Independent Spout captures changed from the base color to cyan after the left hand update, then
+to magenta after the right hand update. Reload and project reopening restored both points and
+the final color. Golden control validation and the MapGyver workbench type check passed.
+[Screen fixture](../../apps/mapgyver/tests/browser/native-web-controls.mjs)
+
+**Web texture input (27 November).** An independent Windows Spout receiver verified a bound
+solid source, a live color edit, project reopening, direct and Reference feedback rejection,
+and input removal. The CEF helper advertises the live input capability in its compatibility
+handshake. The Windows development helper and browser workbench checks passed. Tiny's shared
+projection script accepted a simulated live image in each of its 17 pages. The eight existing
+Tiny Web Channels were bound to the project's Kinect Depth channel. A locked Windows Cargo run
+reopened those bindings and loaded a Tiny page with the default staged helper.
+[Screen fixture](../../apps/mapgyver/tests/browser/native-web-texture.mjs)
+
+**Windows Web frame delivery (26 November).** The 1920 × 1080 fixture ran with its preview
+editors closed and the workbench minimized. It joined the page draw clock to Windows QPC
+with bracketed loopback samples and decoded the page IDs from exact Spout image versions.
+Windows x64 build 26300, NVIDIA GeForce RTX 5080 Laptop GPU (`dxgi:00000000:000155d6`,
+driver `32.0.15.9201`), CEF 156.0.31 staged helper. The app and observer were locked debug
+builds from the local worktree. The observer verified the 1080p buffers on the same adapter.
+
+| Engine | Warmup / sample | Page frames | Distinct Screen frames | Delivery miss rate | Whole-cohort p95 upper age to Spout |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| WebGL | 2 s / 6 s | 360 | 357 | 0.83% | 26.85 ms |
+| WebGL | 30 s / 120 s | 7201 | 6163 | 14.41% | Unbounded |
+| WebGPU | 30 s / 120 s | 7200 | 6967 | 3.24% | 25.37 ms |
+
+All runs exceeded the 0.1% delivery threshold. The receiver accounted for every Spout
+version within each measured interval. WebGPU repeated 230 page IDs within the captured
+source cohort, so a roughly 60 Hz Spout publication stream can hide missing page frames.
+The two-minute WebGL and WebGPU samples' median receive intervals were both 16.67 ms,
+with maxima of 33.11 and 34.05 ms. WebGL's observed-only p95 age upper bound was 31.62 ms.
+Missing frames through the whole-cohort p95 rank leave its upper bound unbounded.
+This measured the shared Screen output. Installed-app and physical-presentation qualification
+remain open. Raw source and receiver rows are in `target/mapgyver-web-cadence` under
+`webgl-xPfCIx`, `webgl-qC925E`, and `webgpu-TPoNWH`.
+
+A separate 20-second WebGL diagnostic joined 1199 received frames to the native output batch
+by exact Spout handle and version. Every batch used the source sequence it requested. All 194
+observed two-ID gaps matched two-step increments in the committed Web GPU stream. The 194
+repeated frame IDs matched unchanged stream sequences. This locates those gaps at the
+renderer sampling boundary. The native capture drained 9445 events with zero recorder drops.
+Raw evidence is under `webgl-umc6iL` and `native-trace-91536b020d4e4677acd49e5b514cfc48`.
+[Windows Screen fixture](../../apps/mapgyver/tests/browser/native-web-cadence.mjs)
+
+**Windows Web frame retention (26 November).** The D3D11 Web ingress retains one recent
+completed frame beside the latest. A renderer can recover its immediate successor when two
+publications landed between consecutive draws. The prior frame and the previous sampling
+instant must be within 35 ms and 25 ms respectively. Newly installed plans and slower renderers
+use the latest frame. Both images share the existing per-project GPU budget. The fourth ingress
+slot covers retiring readers while a new copy completes. The browser helper continues to export its
+latest completed frame. A withdrawal releases the frame history and lets in-flight copies
+retire normally. The locked Golden suite passed 305 software tests. Two native D3D11 tests
+passed for retention, expiry, storage admission, and withdrawal.
+
+With a first 25 ms age limit, the 20-second WebGL check delivered all 1200 frames and had
+a 28.44 ms whole-cohort p95 age upper bound. The 120-second WebGL sample delivered 7192 of
+7200 frames (0.111% missed) with a 34.03 ms p95 upper bound. Six of the eight missing frames
+were isolated single-frame gaps near the end of the window. The number skipped was one
+above the delivery budget. Raw evidence is under `webgl-XfoAtb` and `webgl-bwXXRh`.
+
+**Linux browser frame producer (26 November).** The helper imports CEF's borrowed planes through
+EGL and copies the visible region into a leased GBM buffer before returning from the paint callback.
+The private Unix socket carries the copy's layout and its descriptors together. Locked WSL tests
+checked four-plane EGL attributes, descriptor inheritance and ownership, bounded packet handling,
+and the existing installer and page-control contracts. The Windows helper GPU smoke passed again.
+The locked Linux x64 helper built against CEF 156.0.31. Its staged ELF resolved the colocated
+`libcef.so`. The installer verified the actual archive's size and SHA-256, reused the installed
+files without downloading again, and launched the installed helper through Golden's standard
+launcher under Xvfb. The isolated WSL test environment supplied NSS and NSPR.
+[Linux startup fixture](../../golden/tools/web-runtime/tests/linux_smoke.rs) ·
+[Archive installation fixture](../../golden/crates/golden_video/tests/web_install.rs)
+
+**Linux browser frame import (26 November).** Golden Video uses the selected Vulkan adapter's
+DRM render node and checks the texture format and modifier before importing the DMA-BUF. The
+GPU acquires foreign ownership before sampling into linear compositing storage and returns it
+before the completion callback releases the helper slot. The stream binds to the renderer's
+device generation. The locked WSL suite passed 185 Video unit tests, two descriptor transport
+tests and the portable renderer's empty-source readback on Mesa llvmpipe under Xvfb. The live
+helper color, orientation and slot-reuse test reached the adapter capability check. WSL has no
+DRM render node, so that test needs native hardware.
+[Native browser renderer fixture](../../golden/crates/golden_video/tests/web_renderer.rs)
+
+**macOS browser frame producer (26 November).** The helper blits the visible CEF paint into
+an owned IOSurface on the host's selected Metal device. It waits for completion before sending
+the surface right and frame metadata in one Mach message. Golden admits offers from the exact
+helper process using the kernel's audit token. Locked Golden Video and CEF helper type checks
+passed for Apple silicon and Intel. The CEF checks used its bindings-only build, so native bundle
+linking, launchd handoff, and pixel checks still need macOS. All 179 Golden Video unit tests in
+the Windows `web-install` build passed.
+[IOSurface fixture](../../golden/crates/golden_video/tests/web_io_surface/transport.rs)
+
+**macOS browser frame import (26 November).** The portable renderer imports each authenticated
+IOSurface on the selected Metal device, converts the Web source to linear compositing color, and
+retains the producer's lease through GPU completion. MapGyver wires the same page to native
+Screens, Composition, Matrix, and previews. Locked Golden Video type checks passed for Apple
+silicon and Intel. The Windows host's cross-build of MapGyver stopped in native dependencies
+that require the macOS SDK. WSL passed 190 Golden Video unit, transport, control, and installer
+tests plus three GPU readback tests on Mesa llvmpipe. The locked default Linux build passed.
+Its headless input fixture reported the unavailable adapter, and an X11 Screen kept the live
+Composition and Matrix route while Web was unavailable. The Windows native qualification build
+check and pinned Svelte check passed. The linked CEF app bundle and native macOS GPU output still
+need a Mac.
+[Native browser renderer fixture](../../golden/crates/golden_video/tests/web_renderer.rs) ·
+[MapGyver Screen fixture](../../apps/mapgyver/tests/browser/portable-rectangle.mjs)
+
+**macOS CEF packaging (26 November).** The launcher initializes the AppKit subclass in the
+browser process and enters CEF's sandbox in each subprocess before loading the framework.
+The stager preserves the framework layout and builds all five helpers with distinct bundle
+IDs. Both Mac helper targets passed locked bindings-only type checks. The pinned Apple silicon
+and Intel CEF frameworks passed staging, packing, verified installation, and offline cache reuse
+under WSL with matching Mach-O test executables. The installer tests accepted internal framework
+links and rejected escaping and conflicting links. The staged Linux x64 package launched through
+the same installer under Xvfb. The rebuilt Windows x64 helper passed native GPU transport and
+input on the RTX 5080 Laptop GPU. Its new archive passed the portable first-use fixture on
+Windows, including interrupted download, recovery, and offline reuse. Native macOS linking and
+launch remain open.
+[Runtime build and smoke checks](../../golden/tools/web-runtime/README.md)
+
+**Portable Web keyboard input (26 November).** The panel sends physical DOM codes and
+logical keys. Golden translates the physical key for CEF on Windows, macOS, and Linux.
+The helper tracks individual held keys and releases them on focus loss. The Windows
+Screen fixture distinguished Control+keypad Enter in both workbenches, preserved accented
+text entry, and observed Right Shift release when the browser panel closed. A failed
+Screen run exposed the Windows adapter launch argument's reversed LUID words. With
+the corrected order, the Screen and the helper GPU smoke passed using the same launcher
+arguments. The locked Windows and Linux helper tests and macOS bindings-only checks passed.
+Windows also passed the local HTML and page-control Screen fixtures with the rebuilt helper.
+The rebuilt Linux helper started under Xvfb. Native macOS and Linux keyboard-to-Screen
+checks remain open.
+[Keyboard and Screen fixture](../../apps/mapgyver/tests/browser/native-web-media.mjs)
+
+**Linux Web host wiring (26 November).** MapGyver combines desktop Screen, channel preview and
+Golden input demand in the project browser worker. It retires frame leases on source or viewport
+changes, keeps hidden pages alive, and restarts the helper when Vulkan's device generation changes.
+The Linux desktop renderer uses the 60 Hz content clock. The x64 default build passed in WSL,
+using the private libclang 21 library and its resource headers. On Mesa llvmpipe under Xvfb,
+normal headless startup and automation reported the missing DRM capability on first Golden input
+without launching a helper. The X11 Rectangle fixture showed the Web fallback and resumed a solid
+color in the same window. The portable browser preview regression passed with private NSS and
+NSPR libraries available to Playwright. Cargo's target feature graph admitted the importer on
+Linux ARM64 and excluded it on armhf. Windows passed the locked native qualification build check
+and repeated the headless input, independent Spout interaction, and page-control fixtures. The
+broader Linux Media suite encountered eight App Control tests that expect Windows process support.
+The X11 Screen fixture also has a `--linux-web` mode for live input, resize and page-state retention
+with a staged helper on native DRM hardware. Native Linux browser pixels and the physical 1080p60
+measurement remain open.
+[Headless fixture](../../apps/mapgyver/tests/headless/web-input-demand.mjs) ·
+[X11 Screen fixture](../../apps/mapgyver/tests/browser/portable-rectangle.mjs)
+
+**Portable Composition and Matrix (26 November).** Golden Video evaluates layer opacity on each
+submission and renders all four texture blend modes. Normal, Screen, and RGBA8 Add use attachment
+blending. Multiply and floating-point Add use one charged scratch texture, with Add saturating
+color and coverage. Mesa llvmpipe and Windows DX12 passed pixel checks in both target formats and
+verified an additive crossfade across frames of the same plan. The Linux x64 default build and
+Windows portable and native qualification build checks passed. MapGyver's
+X11 fixture sent a Web source through Composition and Matrix to a Screen and verified the missing
+GPU status, its healthy sibling's pixels, and route changes in the same window. Browser preview
+tests observed live source edits through Composition and Matrix. Live Linux Web pixels still
+require a DRM-capable Vulkan adapter.
+[GPU readback fixture](../../golden/crates/golden_video/tests/wgpu_composite.rs) ·
+[Browser preview fixture](../../apps/mapgyver/tests/browser/portable-preview.mjs)
+
 **M19/1 Accepted.** Apple Silicon built the default app with native FFmpeg, verified authoring,
 Undo/Redo and Save/New/Load for three sources and six channels, and passed strict desktop
 startup, workbench connection and shutdown. The initial HTML now declares the existing PNG icon.

@@ -179,21 +179,29 @@
 		return screen && point ? pickSurfaceSource(point, screen.surfaces) : null;
 	}
 	function fileDestination(area: HTMLDivElement, event: DragEvent) {
-		const point = screenPoint(area, event);
-		if (!screen || !point) return null;
+		if (!screen) return null;
+		const sourceEditor = editor === 'source';
+		const surfaceId = sourceEditor ? surface?.reference.surface : undefined;
+		if (sourceEditor && !surfaceId) return null;
+		// Surface Source always supplies an explicit target. Only Screen Warping hit-tests a point.
+		const point = sourceEditor ? { x: 0, y: 0 } : screenPoint(area, event);
+		if (!point) return null;
 		const screenId = screen.id;
 		const handle =
-			event.target instanceof Element
+			!sourceEditor && event.target instanceof Element
 				? event.target.closest('button[data-source-drop-object]')
 				: null;
-		const explicit = handle?.getAttribute('data-source-drop-object') ?? null;
+		const explicit = surfaceId ?? handle?.getAttribute('data-source-drop-object') ?? null;
 		const target = explicit ?? pickSurfaceSource(point, screen.surfaces);
-		const label = screen.surfaces.find((surface) => surface.reference.surface === target)?.label;
-		const bounds = target
-			? (area.querySelector(`polygon[data-source-drop-object="${CSS.escape(target)}"]`) ??
-				handle ??
-				area)
-			: area;
+		const label = sourceEditor
+			? surface?.label
+			: screen.surfaces.find((surface) => surface.reference.surface === target)?.label;
+		const bounds =
+			target && !sourceEditor
+				? (area.querySelector(`polygon[data-source-drop-object="${CSS.escape(target)}"]`) ??
+					handle ??
+					area)
+				: area;
 		return mediaFileDrop(
 			{
 				bounds,
@@ -201,7 +209,8 @@
 				action: target ? 'replace' : 'add'
 			},
 			async (path) => {
-				if (screen?.id !== screenId) return;
+				if (screen?.id !== screenId || (sourceEditor && surface?.reference.surface !== surfaceId))
+					return;
 				const selectDropped = selection.capture();
 				const result = await controller.edit({
 					kind: 'DropMediaFile',
@@ -304,10 +313,11 @@
 	<SourceDropZone
 		class="editor-canvas"
 		data-screen-drop-target={editor === 'screen' ? '' : undefined}
+		data-surface-source-drop-target={editor === 'source' ? '' : undefined}
 		addLabel="Add Surface"
 		replaceOnly={editor === 'source' ? surface?.reference.surface : null}
 		hitTest={editor === 'screen' ? pickDropTarget : undefined}
-		fileDestination={editor === 'screen' ? fileDestination : undefined}
+		{fileDestination}
 		disabled={controller.busy ||
 			gestureState.active ||
 			!screen ||

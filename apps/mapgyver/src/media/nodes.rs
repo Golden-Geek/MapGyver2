@@ -14,6 +14,8 @@ pub struct MediaManagerNode {
     pub(crate) resolutions: Arc<super::resolution::RuntimeResolutions>,
     #[cfg(all(windows, feature = "native-video"))]
     pub(crate) shader_files: Arc<super::shader::uniforms::files::Catalog>,
+    #[cfg(web_runtime)]
+    pub(super) web: Arc<super::web::runtime::Project>,
     pub(crate) applications: crate::applications::runtime::RuntimeView,
     pub(crate) application_revision: Arc<RevisionSource>,
     pub(crate) application_definition_revision: Arc<RevisionSource>,
@@ -41,6 +43,8 @@ impl MediaManagerNode {
             resolutions: Default::default(),
             #[cfg(all(windows, feature = "native-video"))]
             shader_files: Default::default(),
+            #[cfg(web_runtime)]
+            web: Default::default(),
             applications: Default::default(),
             application_revision: Default::default(),
             application_definition_revision: Default::default(),
@@ -100,11 +104,19 @@ impl Node for MediaManagerNode {
         {
             self.ndi_inputs = Default::default();
         }
+        #[cfg(web_runtime)]
+        {
+            self.web = Default::default();
+        }
         self.project.advance();
         self.membership.advance();
         self.instance = uuid::Uuid::new_v4();
         self.sources = Default::default();
         self.resolutions = Default::default();
+        #[cfg(all(windows, feature = "native-video"))]
+        {
+            self.shader_files = Default::default();
+        }
         self.applications = Default::default();
         self.application_revision.advance();
         self.application_definition_revision.advance();

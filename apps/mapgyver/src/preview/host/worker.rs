@@ -188,6 +188,11 @@ fn create(
         .map_err(io::Error::other)?;
     #[cfg(target_arch = "x86_64")]
     owner.renderer.enable_ndi(Some(notifier.clone()));
+    #[cfg(webcam_runtime)]
+    owner.renderer.enable_webcam(notifier.clone());
+    #[cfg(kinect_runtime)]
+    owner.renderer.enable_kinect(notifier.clone());
+    owner.renderer.enable_web(adapter.id, notifier.clone());
     owner
         .renderer
         .enable_shaders(&std::env::current_dir()?, notifier.clone())
@@ -225,6 +230,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
     // Pin even automatic selection for this presentation task. Recreating outputs must not
     // silently reconnect existing shared textures on a different GPU.
     let mut adapter = super::adapters::Selection::default();
+    let mut web_inputs = crate::media::WebInputService::default();
     let mut status_sampler = crate::preview::runtime_status::StatusSampler::default();
     let mut output_sampler = super::output_status::OutputSampler::default();
     let mut native: Option<D3d11Control> = None;
@@ -267,6 +273,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
     while !input.stop.is_requested() {
         input.receiver.set_host_suspended(input.stop.is_ui_suspended());
         adapter.service(&input.runtime);
+        web_inputs.service(&input.runtime, &input.notifier, || Ok(adapter.adapter()?.id));
         sender_catalog.service(&input.runtime);
         #[cfg(target_arch = "x86_64")]
         ndi_catalog.service(&input.runtime);

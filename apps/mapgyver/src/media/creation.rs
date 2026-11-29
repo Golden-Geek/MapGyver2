@@ -10,11 +10,14 @@ use golden_core::{
     node::{Node, UserCreatableItem, UserItemCreationContext},
 };
 
-const SOURCES: [(&str, MediaKind); 8] = [
+const SOURCES: [(&str, MediaKind); 11] = [
     ("mapgyver.media.solid_color", MediaKind::SolidColor),
     ("mapgyver.media.picture", MediaKind::Picture),
     ("mapgyver.media.video", MediaKind::Video),
     ("mapgyver.media.shader", MediaKind::Shader),
+    ("mapgyver.media.web", MediaKind::Web),
+    ("mapgyver.media.webcam", MediaKind::Webcam),
+    ("mapgyver.media.kinect_v2", MediaKind::KinectV2),
     ("mapgyver.media.shared_texture", MediaKind::SharedTexture),
     ("mapgyver.media.ndi", MediaKind::Ndi),
     ("mapgyver.media.composition", MediaKind::Composition),

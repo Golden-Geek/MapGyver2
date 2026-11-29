@@ -1,18 +1,137 @@
 # MapGyver status
 
-**Updated 25 November 2026 · `█████████░` 86% accepted (130/151 checks, 9/20 phases complete)**
+**Updated 26 November 2026 · `█████████░` 86% accepted (130/151 checks, 9/20 phases complete)**
 
 **Latest delivered:** Windows 4× anti-aliasing saves 126.6 MiB per tested 1080p or 4K Screen
 generation. Pixel, allocation and retirement checks passed on Intel and NVIDIA.
 [Checks](mapgyver-m14-antialiasing.md#direct-source-over-compositing--2026-11-25)
 
-**Now:** NVIDIA 1080p still meets the timing budget. NVIDIA 4K and both Intel sizes improved
-and still exceed it. Further rendering optimization and physical recovery verification remain.
+**Now:** For 4× anti-aliasing, NVIDIA 1080p still meets the timing budget. NVIDIA 4K and both
+Intel sizes improved and still exceed it. Further rendering optimization and physical recovery
+verification remain.
 [Timing](mapgyver-m14-antialiasing.md#sustained-comparison--2026-11-25)
 
 **Manual action needed now:** None.
 
 [Implementation plan](../plan/MapGyver_Implementation_Plan.md) · [Detailed progress and evidence](mapgyver-ledger.md)
+
+## Webcam Media
+
+Webcam channels use Windows Media Foundation on native Windows builds. Select a camera
+and a device-reported mode by resolution, frame rate and format. The Inspector exposes
+the driver's writable camera controls with their ranges and available automatic modes.
+The Media's Resolution and Fit Mode also work with cameras that offer a single capture mode.
+Project files retain the device, mode and control overrides.
+Windows browser automation verified live preview from the integrated camera at 2560 × 1440,
+a 640 × 480 media output, live brightness changes, and project reload.
+[Checks](../../apps/mapgyver/tests/browser/webcam.mjs)
+
+## Kinect v2 Media
+
+Windows x64 Kinect v2 channels can show RGB, Depth, IR, or User Masks. RGB has brightness,
+contrast, and saturation. Depth has near and far clipping in millimeters and five gradients.
+User masks have colored and white modes with a transparent background. Channel settings are
+independent and persist with the project. Live capture uses Kinect for Windows Runtime 2.0.
+Grading, clipping, and palette edits use the current frame and retain the active sensor session.
+
+## Web Media in development
+
+The WebGL and WebGPU fixtures render changing frame numbers and respond visibly to pointer and
+keyboard input in standalone Edge. Golden's sandboxed Windows CEF helper rendered WebGL and
+WebGPU on an NVIDIA GeForce RTX 5080 Laptop GPU. The smoke test copied browser textures across
+processes through D3D11, clicked and entered Unicode text, resized the viewport, and closed the
+page and helper. A separate D3D11 test checked exact copied pixels and bounded storage.
+
+MapGyver can author Web channels on Windows and render HTTP(S) pages in its existing Screen
+and preview pipeline with a staged helper. An independent Spout receiver verified the original
+viewport, a Golden Click at a normalized pointer position, and reflow at a new resolution.
+The same Screen test opened the dockable Web Interaction panel in the Windows workbench
+and verified dragging, wheel input, double-clicks, Unicode text with a keyboard shortcut, and
+retention of the page's state after the panel closed.
+The browser workbench also drove the same Screen at 2× device pixel ratio with pointer
+input and a keyboard shortcut.
+
+The first Golden click now opens a configured page before it has a visual consumer.
+Windows desktop and headless tests verified that the page received the input while frame
+publication was paused. The desktop Screen picked up the same page and showed its updated
+pixels. After the last visual consumer closed, the page still accepted input and resumed
+from the same state when a Screen requested it again.
+
+On Windows, the independent Screen receiver also verified local HTML playback from inside
+and outside the project, with WebGPU and sibling assets served from the channel's HTTPS origin.
+The fixture checked that requests outside the mounted directory were rejected, including through a
+junction. Reload preserved the live tab's session storage. Reopening the project restored only
+the original channel's cookie and local storage, and the duplicate kept its own profile.
+
+The development machine has a verified helper in the normal per-user runtime directory.
+MapGyver loaded the Golden Geek particle page, Google France, and the Golden Geek home page
+through that runtime and received GPU textures for each.
+
+Windows x64 first-use provisioning passed with the staged 189 MB CEF archive and a test pin.
+An unused Web channel stayed idle. First interaction triggered the download. An interrupted
+transfer left no installed package, the retry showed percentage progress in the browser
+workbench, and the installed helper recovered from forced termination without another download.
+A fresh MapGyver process opened the cached runtime with the archive server offline.
+[First-use fixture](../../apps/mapgyver/tests/headless/web-runtime-provisioning.mjs)
+
+On Windows, a page can opt in to typed controls that authors add as Golden Parameters from
+the Web Interaction panel. Independent Screen pixels verified Inspector edits, automation,
+and restoration after reload and project reopening. A replacement page declaring the same
+IDs started with its own values, and an Add addressed to the previous document was rejected.
+Dragging an exposed numeric parameter updates the running page while its Screen output continues.
+[Page author API](../web-media-controls.md)
+[Screen fixture](../../apps/mapgyver/tests/browser/native-web-controls.mjs)
+
+Web pages can also declare a `point2d` control as a Golden Vec2 Parameter. The Windows
+development build added two independent hand positions from the Web Interaction panel. Golden
+automation changed Screen pixels for each hand, and the authored positions survived reload and
+project reopening. [Screen fixture](../../apps/mapgyver/tests/browser/native-web-controls.mjs)
+
+Web Channels have a **Texture Input** picker for a Media or another Channel. The embedded page
+receives a live 96 × 64 image. An independent Windows Screen capture verified live source edits,
+project reopening, and clearing the input after removing the binding or selecting a feedback
+route. The updated Windows helper is staged in the default development runtime.
+[Page API](../web-media-controls.md#live-texture-input)
+[Screen fixture](../../apps/mapgyver/tests/browser/native-web-texture.mjs)
+
+The Web Interaction panel forwards physical key positions alongside logical keys. The helper
+uses the platform's native codes and releases held keys when the panel loses focus.
+Committed text uses a separate text input path. Windows Screen pixels verified the keypad
+shortcut from both workbenches, and the page observed Right Shift release on panel close.
+
+On the Windows x64 NVIDIA GeForce RTX 5080 Laptop GPU, two-minute 1080p60 development
+samples with the preview editors closed missed 14.41% of WebGL and 3.24% of WebGPU page
+frames at the independent Spout Screen receiver. Both exceeded the 0.1% delivery budget.
+WebGPU's whole-cohort source-to-receiver p95 upper bound was 25.37 ms, within the 50 ms
+budget. WebGL dropped too many frames to bound its whole-cohort p95. Installed-app and
+physical-output timing remain open. The renderer trace showed that its 60 Hz sampling could
+repeat one page frame and skip the next even when both reached the GPU stream.
+[Measurement details](mapgyver-ledger.md)
+
+Golden's Linux helper now has an EGL/GBM copy path and a private socket for handing off owned
+DMA-BUFs. WSL tests verified plane metadata, descriptor ownership across a child process, and
+backpressure. The verified Linux x64 archive launched under Xvfb with the distro's NSS and NSPR
+libraries. Golden's portable renderer now admits leased DMA-BUF sources and binds them to its
+Vulkan device generation. MapGyver connects the Linux x64 and ARM64 Web worker to the portable
+Screen and channel preview renderer, including routes through Composition and Matrix. On Mesa
+llvmpipe in WSL, headless input reported the missing GPU capability, the X11 Screen kept a healthy
+layer visible through the derived route, and browser previews followed live edits. Golden Video
+passed pixel checks for all four blend modes and a timed Matrix-style crossfade. Live Web pixels
+and the 1080p60 timing measurement still need a Linux DRM render node.
+
+The macOS helper and Golden receiver now have an IOSurface handoff. The helper copies each
+CEF paint into its own Metal-backed surface and waits for the copy to complete. The receiver
+checks the helper process ID with the kernel's audit token. The Metal renderer imports the
+surface and keeps its slot leased through GPU completion. MapGyver routes the source to Screens,
+Composition, Matrix, and previews. Golden's importer and tests type-check for Apple silicon
+and Intel. The macOS runtime now has a bundle stager and separate sandbox startup for CEF
+subprocesses. The Apple silicon and Intel frameworks passed archive installation and offline
+reuse with test executables. Native startup and pixel checks remain open.
+[Native browser renderer fixture](../../golden/crates/golden_video/tests/web_renderer.rs)
+
+Project round-trip tests verified that the source settings and resolution persist and pointer
+state resets. Published runtime packages and release pins, macOS playback, Linux playback,
+and installed 1080p60 qualification remain open.
 
 ## Cross-platform progress
 
@@ -70,7 +189,7 @@ remain open.
 - **Browser Media Preview.** Standalone Chromium showed moving textures and stopped the renderer when the panel was hidden. [Checks](evidence/mapgyver-m18-browser-media-preview-2026-11-20.json)
 - **Browser preview quality.** Disabled, Auto, Forced Low Quality and Forced High Quality passed in Media Preview. Auto switched down on a constrained connection and switched back when bandwidth returned. [Checks](evidence/mapgyver-m18-browser-quality-2026-11-20.json)
 - **Browser Screen editors.** Screen Warping shows live warped imagery and respects the calibration crop. Surface Source shows the full image with aligned crop controls. [Checks](evidence/mapgyver-m18-browser-screen-editors-2026-11-20.json)
-- **Browser Composition and Matrix.** Composition follows a held drag. Matrix loads moving thumbnails for visible Cells and shows the selected Cell in its editor. Closing the tab releases the renderer. [Checks](evidence/mapgyver-m18-browser-spatial-2026-11-20.json)
+- **Browser Composition and Matrix.** Composition follows a held drag. Matrix loads still thumbnails for visible Cells and shows the selected Cell live in its editor. Closing the tab releases preview demand. [Original browser checks](evidence/mapgyver-m18-browser-spatial-2026-11-20.json)
 - **Startup display.** Fresh projects prefer the lowest available external Windows display
   number. The current build selected RTK FHD HDR with the Optoma projector also active.
   The installed Start menu beta `1.0.0b7` predates this fix. Saved projects retain their
@@ -99,12 +218,15 @@ remain open.
 - **ShaderToy Buffer passes.** Saved JSON effects run Common, Buffer and Image code with live
   Media inputs and previous-frame feedback. Project reopen and file reload passed.
   [Checks](evidence/mapgyver-m18-shadertoy-buffers-2026-11-19.json)
-- **Embedded ISF uniforms.** Add typed inputs from the Shader Editor. Live edits, Undo/Redo
+- **Embedded ISF uniforms.** Add typed inputs from the Channel Inspector or Shader Editor.
+  Exposed inputs appear as Golden Parameters in the channel's **Shader Parameters** folder.
+  Live edits, Undo/Redo
   and project reopen passed. [Checks](evidence/mapgyver-m18-isf-uniforms-2026-11-19.json)
 - **GLSL and ShaderToy uniforms.** Add individual declarations or choose Add All. FragCoord
   defaults and ranges, live edits, shared ShaderToy Common values and project reopen passed.
   [Checks](evidence/mapgyver-m18-glsl-uniforms-2026-11-20.json)
-- **File-mode uniforms.** Replacing an external shader refreshes the controls in place.
+- **File-mode uniforms.** Discover inputs in the Channel Inspector without opening a preview.
+  Replacing an external shader refreshes the discovered inputs.
   Matching values survive the change and project reopen.
   [Checks](evidence/mapgyver-m18-file-uniforms-2026-11-20.json)
 - **Local Shader Library.** Browse the project folder and drag GLSL, ISF or ShaderToy files
@@ -119,17 +241,16 @@ remain open.
 - **Inspector selection.** Adding a Channel keeps the parent Media inspected. Adding or
   dropping Media into a Matrix Cell inspects the Cell. You can still inspect either child
   from its context menu. [Checks](evidence/mapgyver-m18-creation-selection-2026-11-20.json)
-- **File Explorer.** Browse the project folder or a saved override in Tree View or
-  Thumbnail View. A Windows app test dragged a local picture into Medias and undid the import.
-  [Checks](evidence/mapgyver-m18-file-explorer-2026-11-19.json)
+- **File Explorer.** Browse the project folder or a saved override with file-type icons.
+  Tree View shares Outliner keyboard navigation. Thumbnail View has folder breadcrumbs
+  and image previews. [Checks](../../apps/mapgyver/tests/browser/native-file-explorer.mjs)
 - **Project Settings.** Open from File or the top bar. The Project Folder is saved
   with each project. The separate Preferences button opens app-wide settings. Switching
   projects and restarting MapGyver passed. [Checks](evidence/mapgyver-m18-project-settings-2026-11-19.json)
-- **File drops.** Import into Medias, Screen Warping, Composition and Matrix. Drop an
-  `.exe` onto a Matrix Column, Column Group or Cell to set its App Control file. Windows WebView2
-  checks covered these targets. [Medias](evidence/mapgyver-m18-medias-file-drop-2026-11-19.json) ·
-  [Editors](evidence/mapgyver-m18-editor-file-drop-2026-11-19.json) ·
-  [Matrix App Control](evidence/mapgyver-m18-matrix-app-drop-2026-11-19.json)
+- **File drops.** Import into Medias, Screen Warping, Surface Source, Composition and Matrix.
+  HTML and HTM files create local Web Media. Drop an `.exe` onto a Matrix Column,
+  Column Group or Cell to set its App Control file.
+  [Windows workbench checks](../../apps/mapgyver/tests/browser/native-file-drop.mjs)
 - **Workbench and projects.** Save/load, Undo/Redo, copies, managers and folders, shared
   selection and Inspector, editor targeting/locking, safe parameter controls, custom colors,
   and reusable Gradients with Color animation.
@@ -138,8 +259,8 @@ remain open.
   Composition media, transforms and stacking, and display reconnect and rearrangement in
   the tested setups.
 - **Matrix.** Layers, Columns, Cells and Groups, media drops and References, crossfades and mix
-  indicators, navigation and Stop, Auto Next and wait modes, presets, compact controls, and
-  nested Group and selection styling.
+  indicators, navigation and Stop, Layer Auto Next loops with Cell overrides, wait modes, presets,
+  compact controls, and nested Group and selection styling.
 - **Media.** Picture (including WebP), Solid Color, Shared Texture with reconnect and seamless
   preview switching, and Video playback, seeking, cropping and smooth or separate-file loops.
   Local Video checks include common H.264, HEVC, ProRes and HAP, plus tested DXV and MKV

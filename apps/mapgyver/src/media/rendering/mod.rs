@@ -15,8 +15,12 @@ pub use crate::preview::layout::PreviewLayout;
 use crate::preview::layout::{PreviewImages, PreviewOutputs};
 
 use super::capture::CapturedChannels;
+#[cfg(kinect_runtime)]
+use super::kinect::capture as kinect;
 use super::protocol::{ChannelReference, ChannelSource};
 use super::resolution::ChannelResolution;
+#[cfg(webcam_runtime)]
+use super::webcam::capture as webcam;
 use crate::screens::protocol::ScreenId;
 pub use crate::screens::rendering::ScreenRoute;
 use golden_video::plan::PlanLimits;
@@ -44,22 +48,43 @@ pub struct PreparedChannel {
 
 #[cfg(portable_preview)]
 pub(crate) fn portable_channels(channels: &CapturedChannels) -> std::collections::HashSet<ChannelReference> {
-    channels
-        .channels
-        .iter()
-        .filter(|channel| {
-            !channel.enabled
-                || channel
-                    .definition
-                    .as_ref()
-                    .is_none_or(|definition| match definition.source {
-                        ChannelSource::SolidColor { .. } | ChannelSource::Picture { .. } => true,
-                        ChannelSource::Video { .. } => cfg!(feature = "video-files"),
-                        _ => false,
-                    })
-        })
-        .map(|channel| channel.reference)
-        .collect()
+    let mut supported = std::collections::HashSet::new();
+    let mut consumers = HashMap::<ChannelReference, Vec<ChannelReference>>::new();
+    for channel in &channels.channels {
+        let definition = channel.definition.as_ref().filter(|_| channel.enabled);
+        let supported_kind = match definition.map(|definition| &definition.source) {
+            None => true,
+            Some(ChannelSource::SolidColor { .. } | ChannelSource::Picture { .. } | ChannelSource::KinectV2 { .. }) => {
+                true
+            }
+            Some(ChannelSource::Video { .. }) => cfg!(feature = "video-files"),
+            Some(ChannelSource::Web { .. }) => cfg!(portable_web),
+            Some(
+                ChannelSource::Reference { .. } | ChannelSource::Composition { .. } | ChannelSource::Matrix { .. },
+            ) => {
+                for source in channel.dependencies() {
+                    consumers.entry(source).or_default().push(channel.reference);
+                }
+                true
+            }
+            _ => false,
+        };
+        if supported_kind {
+            supported.insert(channel.reference);
+        }
+    }
+    // Reject an unsupported leaf before plan preparation so it cannot unbind unrelated outputs.
+    let mut unsupported: Vec<_> = consumers
+        .keys()
+        .filter(|key| !supported.contains(*key))
+        .copied()
+        .collect();
+    while let Some(source) = unsupported.pop() {
+        if let Some(next) = consumers.remove(&source) {
+            unsupported.extend(next.into_iter().filter(|consumer| supported.remove(consumer)));
+        }
+    }
+    supported
 }
 
 #[cfg(portable_preview)]
@@ -108,8 +133,14 @@ pub struct ChannelRenderer {
     pictures: Option<super::picture::Pictures>,
     #[cfg(all(windows, feature = "native-video"))]
     shaders: Option<shaders::Shaders>,
+    #[cfg(web_runtime)]
+    web: Option<super::web::runtime::Consumer>,
     #[cfg(all(windows, target_arch = "x86_64"))]
     ndi: Option<ndi::Receivers>,
+    #[cfg(kinect_runtime)]
+    kinect: Option<kinect::Consumer>,
+    #[cfg(webcam_runtime)]
+    webcam: Option<webcam::Consumer>,
     #[cfg(feature = "video-files")]
     videos: Option<super::video::files::Files>,
     calibration_assets: crate::screens::CalibrationAssets,
@@ -145,8 +176,14 @@ impl ChannelRenderer {
             pictures: None,
             #[cfg(all(windows, feature = "native-video"))]
             shaders: None,
+            #[cfg(web_runtime)]
+            web: None,
             #[cfg(all(windows, target_arch = "x86_64"))]
             ndi: None,
+            #[cfg(kinect_runtime)]
+            kinect: None,
+            #[cfg(webcam_runtime)]
+            webcam: None,
             #[cfg(feature = "video-files")]
             videos: None,
             calibration_assets: Default::default(),
@@ -226,6 +263,15 @@ impl ChannelRenderer {
     pub fn enable_ndi(&mut self, notifier: Option<golden_io::WorkerNotifier>) {
         self.ndi = Some(ndi::Receivers::new(notifier));
     }
+    #[cfg(webcam_runtime)]
+    pub(crate) fn enable_webcam(&mut self, notifier: golden_io::WorkerNotifier) {
+        self.webcam = Some(webcam::Consumer::new(notifier));
+    }
+
+    #[cfg(kinect_runtime)]
+    pub(crate) fn enable_kinect(&mut self, notifier: golden_io::WorkerNotifier) {
+        self.kinect = Some(kinect::Consumer::new(notifier));
+    }
     /// Install the shader preparation worker on the native renderer's notification path.
     #[cfg(all(windows, feature = "native-video"))]
     pub(crate) fn enable_shaders(
@@ -235,6 +281,17 @@ impl ChannelRenderer {
     ) -> Result<(), String> {
         self.shaders = Some(shaders::Shaders::new(root, notifier)?);
         Ok(())
+    }
+    #[cfg(web_runtime)]
+    pub(crate) fn enable_web(&mut self, adapter: super::web::runtime::Adapter, notifier: golden_io::WorkerNotifier) {
+        self.web = Some(super::web::runtime::Consumer::new(adapter, notifier));
+    }
+
+    #[cfg(portable_web)]
+    pub(crate) fn retains_web_pages(&self) -> bool {
+        self.web
+            .as_ref()
+            .is_some_and(super::web::runtime::Consumer::retains_pages)
     }
     pub fn retry_pictures(&mut self) -> Result<(), String> {
         self.pictures
@@ -270,6 +327,10 @@ impl ChannelRenderer {
 
     /// Rebase relative source preparation after save-as/project relocation on the owner worker.
     pub fn set_file_root(&mut self, root: &std::path::Path) -> Result<bool, String> {
+        #[cfg(web_runtime)]
+        let web_changed = self.web.as_mut().is_some_and(|web| web.set_root(root));
+        #[cfg(not(web_runtime))]
+        let web_changed = false;
         #[cfg(all(windows, feature = "native-video"))]
         let shaders_changed = self
             .shaders
@@ -289,7 +350,7 @@ impl ChannelRenderer {
             .map(|pictures| pictures.set_root(root))
             .transpose()
             .map(|changed| changed.unwrap_or(false))?;
-        let changed = changed || videos_changed || shaders_changed;
+        let changed = changed || videos_changed || shaders_changed || web_changed;
         if changed {
             self.resolution_owner = Default::default();
         }
@@ -300,10 +361,22 @@ impl ChannelRenderer {
     pub fn source_observations(&self) -> SourceObservations {
         sources::capture(
             &self.runtime,
+            #[cfg(webcam_runtime)]
+            self.webcam
+                .as_ref()
+                .map_or_else(HashMap::new, webcam::Consumer::observations),
+            #[cfg(kinect_runtime)]
+            self.kinect
+                .as_ref()
+                .map_or_else(HashMap::new, kinect::Consumer::observations),
             #[cfg(all(windows, target_arch = "x86_64"))]
             self.ndi
                 .as_ref()
                 .map_or_else(HashMap::new, ndi::Receivers::observations),
+            #[cfg(web_runtime)]
+            self.web
+                .as_ref()
+                .map_or_else(HashMap::new, super::web::runtime::Consumer::observations),
         )
     }
     /// Read-only observation of the video runtime's shared monotonic authority.
@@ -356,7 +429,10 @@ impl ChannelRenderer {
             let routes = routes
                 .into_iter()
                 .filter(|route| match route.source {
-                    PreviewSource::Channel { reference } => supported.contains(&reference),
+                    PreviewSource::Channel { .. } | PreviewSource::MatrixCell { .. } => route
+                        .source
+                        .reference()
+                        .is_some_and(|reference| supported.contains(&reference)),
                     PreviewSource::Screen { screen } => screens.iter().any(|route| route.screen.id() == screen),
                     _ => false,
                 })
@@ -384,9 +460,21 @@ impl ChannelRenderer {
         self.validate_screens(&capture, &screens)?;
         if self.project.is_some_and(|project| project != capture.project) {
             self.runtime.replace_project().map_err(|error| error.to_string())?;
+            #[cfg(webcam_runtime)]
+            if let Some(webcam) = &mut self.webcam {
+                webcam.clear();
+            }
+            #[cfg(kinect_runtime)]
+            if let Some(kinect) = &mut self.kinect {
+                kinect.clear();
+            }
             #[cfg(all(windows, target_arch = "x86_64"))]
             if let Some(ndi) = &mut self.ndi {
                 ndi.clear();
+            }
+            #[cfg(web_runtime)]
+            if let Some(web) = &mut self.web {
+                web.clear();
             }
             self.entries.clear();
             self.screen_entries.clear();
@@ -445,7 +533,26 @@ impl ChannelRenderer {
         let prepares_shaders = self.shaders.is_some();
         #[cfg(not(all(windows, feature = "native-video")))]
         let prepares_shaders = false;
-        if self.pictures.is_some() || prepares_video || prepares_ndi || prepares_shaders {
+        #[cfg(web_runtime)]
+        let prepares_web = self.web.is_some();
+        #[cfg(not(web_runtime))]
+        let prepares_web = false;
+        #[cfg(webcam_runtime)]
+        let prepares_webcam = self.webcam.is_some();
+        #[cfg(not(webcam_runtime))]
+        let prepares_webcam = false;
+        #[cfg(kinect_runtime)]
+        let prepares_kinect = self.kinect.is_some();
+        #[cfg(not(kinect_runtime))]
+        let prepares_kinect = false;
+        if self.pictures.is_some()
+            || prepares_video
+            || prepares_ndi
+            || prepares_kinect
+            || prepares_webcam
+            || prepares_shaders
+            || prepares_web
+        {
             let mut demanded = routes.iter().map(|route| route.channel).collect::<Vec<_>>();
             let inspected = preview
                 .as_ref()
@@ -465,6 +572,14 @@ impl ChannelRenderer {
                 |_| (0, 0),
             )?
             .0;
+            #[cfg(webcam_runtime)]
+            if let Some(webcam) = &mut self.webcam {
+                webcam.sync(&capture, &demanded, self.limits.max_external_textures)?;
+            }
+            #[cfg(kinect_runtime)]
+            if let Some(kinect) = &mut self.kinect {
+                kinect.sync(&capture, &demanded, self.limits.max_external_textures)?;
+            }
             if let Some(pictures) = &mut self.pictures {
                 pictures.sync(&capture, &demanded, self.limits.max_external_textures)?;
             }
@@ -479,6 +594,10 @@ impl ChannelRenderer {
             #[cfg(all(windows, target_arch = "x86_64"))]
             if let Some(ndi) = &mut self.ndi {
                 ndi.sync(&capture, &demanded)?;
+            }
+            #[cfg(web_runtime)]
+            if let Some(web) = &mut self.web {
+                web.sync(&capture, &demanded)?;
             }
         }
         let mut prepared = plan::build(
@@ -694,6 +813,12 @@ impl ChannelRenderer {
         self.videos.take();
         #[cfg(all(windows, target_arch = "x86_64"))]
         self.ndi.take();
+        #[cfg(kinect_runtime)]
+        self.kinect.take();
+        #[cfg(webcam_runtime)]
+        self.webcam.take();
+        #[cfg(web_runtime)]
+        self.web.take();
     }
 
     #[cfg(all(windows, feature = "native-video"))]

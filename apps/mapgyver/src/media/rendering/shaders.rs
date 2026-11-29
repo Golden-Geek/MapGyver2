@@ -5,35 +5,39 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use golden_core::logger::{LogLevel, log_message};
 use golden_io::{BoundedWorker, RetirementPool, WorkerLimits, WorkerNotifier};
 use golden_video::shader::{CompileError, FragmentEffect, FragmentFormat};
 
 use crate::media::capture::CapturedChannels;
 use crate::media::protocol::{ChannelReference, ChannelSource, ShaderInput};
 use crate::media::resolution::ChannelAvailability;
-use crate::media::shader::uniforms::files::{Catalog, PreparedFile};
 
 mod files;
 pub(super) mod passes;
 
 type Compiled = Result<FragmentEffect, CompileError>;
-type Outcome = (ProgramSource, Compiled);
+type Outcome = (ProgramSource, FragmentFormat, Compiled);
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct ProgramSource {
     format: FragmentFormat,
     code: Arc<str>,
+    file: bool,
+}
+
+struct ProgramEntry {
+    location: String,
+    result: Option<Compiled>,
 }
 
 pub(super) struct Shaders {
     worker: BoundedWorker<ProgramSource, Outcome>,
-    entries: HashMap<ProgramSource, Option<Compiled>>,
+    entries: HashMap<ProgramSource, ProgramEntry>,
     running: bool,
     root: PathBuf,
     notify: WorkerNotifier,
     files: Option<files::Files>,
-    catalog: Option<Arc<Catalog>>,
-    catalog_owner: Arc<()>,
 }
 
 impl Shaders {
@@ -52,8 +56,13 @@ impl Shaders {
             notify.clone(),
             |worker| {
                 while let Some(source) = worker.receive() {
-                    let program = FragmentEffect::compile(source.format, &source.code);
-                    if worker.publish_weighted((source, program), 1).is_err() {
+                    let format = if source.file {
+                        crate::media::shader::declared_file_format(source.format, &source.code)
+                    } else {
+                        source.format
+                    };
+                    let program = FragmentEffect::compile(format, &source.code);
+                    if worker.publish_weighted((source, format, program), 1).is_err() {
                         break;
                     }
                 }
@@ -67,8 +76,6 @@ impl Shaders {
             root: root.to_path_buf(),
             notify,
             files: None,
-            catalog: None,
-            catalog_owner: Arc::new(()),
         })
     }
 
@@ -78,9 +85,6 @@ impl Shaders {
         }
         if let Some(files) = &mut self.files {
             files.set_root(root)?;
-        }
-        if let Some(catalog) = &self.catalog {
-            catalog.clear(&self.catalog_owner);
         }
         self.root = root.to_path_buf();
         Ok(true)
@@ -101,13 +105,13 @@ impl Shaders {
                 (channel.enabled && references.contains(&channel.reference)) || inspected.contains(&channel.reference)
             })
             .filter_map(|channel| match &channel.definition.as_ref()?.source {
-                ChannelSource::Shader { format, input, .. } => Some((channel.reference, *format, input)),
+                ChannelSource::Shader { format, input, .. } => Some((*format, input)),
                 _ => None,
             })
             .collect::<Vec<_>>();
         let external = inputs
             .iter()
-            .filter_map(|(_, _, input)| match input {
+            .filter_map(|(_, input)| match input {
                 ShaderInput::File { file: Some(file) } => Some(file.clone()),
                 _ => None,
             })
@@ -121,41 +125,35 @@ impl Shaders {
         }
         let wanted = inputs
             .iter()
-            .filter_map(|(_, format, input)| {
+            .filter_map(|(format, input)| {
                 self.code(input)
                     .ok()
                     .flatten()
                     .cloned()
-                    .map(|code| ProgramSource { format: *format, code })
+                    .filter(|code| !code.trim().is_empty())
+                    .map(|code| {
+                        (
+                            ProgramSource {
+                                format: *format,
+                                code,
+                                file: matches!(input, ShaderInput::File { .. }),
+                            },
+                            input,
+                        )
+                    })
             })
-            .filter(|source| !source.code.trim().is_empty())
-            .collect::<HashSet<_>>();
-        self.entries.retain(|source, _| wanted.contains(source));
-        for source in wanted {
-            self.entries.entry(source).or_insert(None);
+            .collect::<HashMap<_, _>>();
+        self.entries.retain(|source, _| wanted.contains_key(source));
+        for (source, input) in wanted {
+            self.entries.entry(source).or_insert_with(|| ProgramEntry {
+                result: None,
+                location: match input {
+                    ShaderInput::File { file: Some(file) } => file.resolve(&self.root).display().to_string(),
+                    _ => "Embedded shader".into(),
+                },
+            });
         }
         self.service_programs();
-        if let Some(old) = self.catalog.replace(capture.shader_files.clone())
-            && !Arc::ptr_eq(&old, &capture.shader_files)
-        {
-            old.clear(&self.catalog_owner);
-        }
-        let layouts = inputs
-            .into_iter()
-            .filter_map(|(reference, format, input)| {
-                let ShaderInput::File { file: Some(file) } = input else {
-                    return None;
-                };
-                let program = self.program(format, input).ok().flatten()?;
-                Some(PreparedFile {
-                    reference,
-                    format,
-                    file: file.clone(),
-                    uniforms: program.uniform_layout(),
-                })
-            })
-            .collect();
-        capture.shader_files.publish(&self.catalog_owner, layouts);
         Ok(())
     }
 
@@ -171,18 +169,32 @@ impl Shaders {
         let mut outcomes = Vec::new();
         self.worker.drain_events(&mut outcomes, NonZeroUsize::MIN);
         let mut changed = false;
-        for (source, outcome) in outcomes {
+        for (source, format, outcome) in outcomes {
             self.running = false;
             if let Some(entry) = self.entries.get_mut(&source) {
-                if let Err(error) = &outcome {
-                    eprintln!("[mapgyver-shader] {error}");
+                if format != source.format {
+                    log_shader(
+                        LogLevel::Warning,
+                        format!(
+                            "{} declares {}. Set Format to {} to match the file.",
+                            entry.location,
+                            format.name(),
+                            format.name()
+                        ),
+                    );
                 }
-                *entry = Some(outcome);
+                if let Err(error) = &outcome {
+                    log_shader(
+                        LogLevel::Error,
+                        format!("{} ({})\n{error}", entry.location, format.name()),
+                    );
+                }
+                entry.result = Some(outcome);
                 changed = true;
             }
         }
         if !self.running
-            && let Some((source, _)) = self.entries.iter().find(|(_, entry)| entry.is_none())
+            && let Some((source, _)) = self.entries.iter().find(|(_, entry)| entry.result.is_none())
         {
             self.running = self.worker.send_weighted(source.clone(), 1).is_ok();
         }
@@ -214,11 +226,16 @@ impl Shaders {
         let source = ProgramSource {
             format,
             code: code.clone(),
+            file: matches!(input, ShaderInput::File { .. }),
         };
-        match self.entries.get(&source).and_then(Option::as_ref) {
+        match self.entries.get(&source).and_then(|entry| entry.result.as_ref()) {
             Some(Ok(program)) => Ok(Some(program)),
             Some(Err(_)) => Err(ChannelAvailability::Incompatible),
             None => Ok(None),
         }
     }
+}
+
+fn log_shader(level: LogLevel, message: String) {
+    log_message(level, "mapgyver.shader".into(), None, message);
 }

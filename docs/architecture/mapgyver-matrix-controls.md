@@ -100,14 +100,20 @@ Column navigation scope. Stops and playback replacements cancel waits whose orig
 are no longer active. The deadline service checks the original destination again before launch,
 so a reorder cannot send a pending request to a different Cell or Column.
 
-Cells expose Auto Next in the Inspector. **Specific Time** counts wall time from the committed
-Cell launch, including when the Matrix launches a whole Column. **End of Media** follows the
-active Video's crop-relative transport and speed. Paused, zero-speed and looping transport
-does not supply a finite deadline. **Include Transition Time** subtracts the next Cell's
+Set **Auto Next** in the Layer Inspector and start playback on a filled Cell. The Layer advances
+through enabled, playable Cells in column order and wraps to the first. A Layer with a single
+playable Cell keeps it active. Cells use **Inherit** by default and can override the Layer's mode
+and timing or select **None** to stop advancing at that Cell. A Cell with its own timing can
+still advance on a Layer whose Auto Next is **None**, up to the last eligible Cell.
+
+**Specific Time** counts wall time from the committed Cell launch, including when the Matrix
+launches a whole Column. **End of Media** follows the active Video's crop-relative transport
+and speed. Paused, zero-speed and looping transport does not supply a finite deadline.
+**Include Transition Time** subtracts the next Cell's
 effective transition from the remaining time, with a floor of zero. The outgoing Video keeps
 its ordinary transition lease and transport policy until the fade finishes.
 
-Auto Next uses the same eligible successor and per-Layer launch as manual Next Cell. Runtime
+Auto Next uses the same Cell eligibility and per-Layer launch as manual Next Cell. Runtime
 requests carry committed launch identities and use Matrix's shared deadline and actor service.
 Authoring changes, Video clock revisions and committed replacements cause reevaluation. Stop
 or removal cancels the former launch, and an advance leaves the Column anchor, peer Layer

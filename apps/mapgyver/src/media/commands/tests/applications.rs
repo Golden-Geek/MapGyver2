@@ -63,7 +63,7 @@ fn app_file_command_preserves_other_typed_settings_and_has_atomic_rejection_and_
         &mut engine,
         command,
         "application_file",
-        ParamValue::File("relative.exe".into()),
+        ParamValue::File("../escape.exe".into()),
     );
     let before = to_sparse_project_json_pretty(&engine).unwrap();
     let history = engine.undo_len();

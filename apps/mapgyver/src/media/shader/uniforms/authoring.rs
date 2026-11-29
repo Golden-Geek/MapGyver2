@@ -15,7 +15,7 @@ use crate::{
     },
 };
 
-use super::{FOLDER, LIMIT, PREFIX, ShaderUniformRow, children, folder, parameters, value};
+use super::{FOLDER, FOLDER_LABEL, LIMIT, PREFIX, ShaderUniformRow, children, folder, parameters, value};
 
 struct Definitions {
     parent: NodeId,
@@ -45,7 +45,15 @@ fn definitions(engine: &AppEngine, reference: ChannelReference) -> Result<Defini
             let Some(AppNode::MediaManager(manager)) = engine.nodes.get(manager) else {
                 return Err("Medias is missing".into());
             };
-            manager.shader_files.get(reference, format, &file).map_or_else(
+            let fallback;
+            let root = match engine.project_directory() {
+                Some(root) => root,
+                None => {
+                    fallback = std::env::current_dir().map_err(|error| error.to_string())?;
+                    &fallback
+                }
+            };
+            manager.shader_files.get(root, reference, format, &file)?.map_or_else(
                 || (Arc::default(), None),
                 |(revision, uniforms)| (uniforms, Some(revision)),
             )
@@ -171,7 +179,7 @@ pub(crate) fn add(
             });
         }
     } else {
-        let mut folder = Folder::new_schema_owned("Uniforms");
+        let mut folder = Folder::new_schema_owned(FOLDER_LABEL);
         folder.node_data_mut().meta.decl_id = DeclId(FOLDER.into());
         let mut tree = NodeTree::new(folder);
         tree.children.extend(additions.into_iter().map(|(tree, _)| tree));

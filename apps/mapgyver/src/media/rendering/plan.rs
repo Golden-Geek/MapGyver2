@@ -231,17 +231,74 @@ pub(super) fn build(
                 .filter(|_| channel.enabled)
                 .map(|definition| &definition.source);
             match source {
-                Some(configured @ ChannelSource::Ndi { sender: _sender }) => {
+                Some(configured @ ChannelSource::Web { input: _input, .. }) => {
                     entry.source = None;
                     let definition = channel.definition.as_ref().unwrap();
-                    #[cfg(all(windows, target_arch = "x86_64"))]
+                    #[cfg(web_runtime)]
                     let stream = observations
-                        .ndi
+                        .web
                         .get(&reference)
-                        .filter(|observed| _sender.as_deref() == Some(observed.sender.as_ref()))
-                        .map(|observed| &observed.stream);
-                    #[cfg(not(all(windows, target_arch = "x86_64")))]
-                    let stream: Option<&golden_video::image::ImageStream> = None;
+                        .filter(|source| source.matches(_input))
+                        .map(|source| source.external_source());
+                    #[cfg(not(web_runtime))]
+                    let stream: Option<(TextureDescriptor, golden_video::plan::ExternalSource)> = None;
+                    resolution = resolution::resolve(
+                        definition,
+                        stream
+                            .as_ref()
+                            .map_or(SourceObservation::Unavailable, |(descriptor, _)| {
+                                SourceObservation::Available(*descriptor)
+                            }),
+                    )?;
+                    if resolution.availability == ChannelAvailability::Ready
+                        && let Some((descriptor, source)) = stream
+                    {
+                        let id = match previous
+                            .channels
+                            .get(&reference)
+                            .and_then(|entry| entry.source.as_ref())
+                        {
+                            Some((id, old)) if old == configured => *id,
+                            _ => allocate(next)?,
+                        };
+                        submission.plan.external_textures.push(ExternalTexture {
+                            id,
+                            descriptor,
+                            source: Some(source),
+                        });
+                        entry.source = Some((id, configured.clone()));
+                        operation =
+                            super::fit::operation(id, descriptor.extent, descriptor.extent, definition.fit_mode, None)?;
+                    }
+                }
+                Some(
+                    configured @ (ChannelSource::Webcam { .. }
+                    | ChannelSource::KinectV2 { .. }
+                    | ChannelSource::Ndi { .. }),
+                ) => {
+                    entry.source = None;
+                    let definition = channel.definition.as_ref().unwrap();
+                    let stream: Option<&golden_video::image::ImageStream> = match configured {
+                        #[cfg(all(windows, target_arch = "x86_64"))]
+                        ChannelSource::Ndi { sender } => observations
+                            .ndi
+                            .get(&reference)
+                            .filter(|observed| sender.as_deref() == Some(observed.sender.as_ref()))
+                            .map(|observed| &observed.stream),
+                        #[cfg(webcam_runtime)]
+                        ChannelSource::Webcam { settings } => observations
+                            .webcam
+                            .get(&reference)
+                            .filter(|observed| observed.settings.as_ref() == settings)
+                            .map(|observed| &observed.stream),
+                        #[cfg(kinect_runtime)]
+                        ChannelSource::KinectV2 { settings } => observations
+                            .kinect
+                            .get(&reference)
+                            .filter(|observed| settings.mode == observed.mode)
+                            .map(|observed| &observed.stream),
+                        _ => None,
+                    };
                     let actual = stream.map(golden_video::image::ImageStream::descriptor);
                     resolution = resolution::resolve(
                         definition,
@@ -262,6 +319,9 @@ pub(super) fn build(
                             .get(&reference)
                             .and_then(|entry| entry.source.as_ref())
                         {
+                            Some((id, ChannelSource::KinectV2 { settings: previous })) if matches!(configured, ChannelSource::KinectV2 { settings } if settings.mode == previous.mode) => {
+                                *id
+                            }
                             Some((id, old)) if old == configured => *id,
                             _ => allocate(next)?,
                         };
@@ -274,7 +334,7 @@ pub(super) fn build(
                         operation = super::fit::operation(
                             id,
                             descriptor.extent,
-                            resolution.extent.expect("ready NDI extent"),
+                            resolution.extent.expect("ready frame stream extent"),
                             definition.fit_mode,
                             None,
                         )?;
