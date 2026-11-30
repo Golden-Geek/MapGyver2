@@ -58,7 +58,10 @@ pub fn capture_logical_applications(engine: &AppEngine) -> Result<LogicalApplica
         if !root.node_data().effective_enabled {
             continue;
         }
-        if playback.launch_id.is_none() && playback.layers.is_empty() {
+        let osc_holds = manager
+            .osc_playback
+            .holds(crate::media::protocol::MediaId(media.node_data().meta.uuid));
+        if playback.launch_id.is_none() && playback.layers.is_empty() && osc_holds.is_empty() {
             continue;
         }
         if matrices.len() == 128 {
@@ -125,6 +128,7 @@ pub fn capture_logical_applications(engine: &AppEngine) -> Result<LogicalApplica
                     reason: DemandReason::Outgoing,
                 }),
         );
+        holds.extend(osc_holds);
         matrices.push((axis, cursors, holds));
     }
     let inputs = matrices

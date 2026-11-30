@@ -277,6 +277,11 @@ remain open.
 - **Audio, App Control and OSCQuery.** Virtual audio outputs, Video and Matrix Cell routing,
   ordinary 64-bit App Control, and OSCQuery browsing, edits, LAN discovery, feedback and
   address copying.
+- **Matrix OSCQuery App Control.** Column and Cell actions and automatic Column Group
+  state passed packet checks through desktop and headless startup. The Windows managed-process
+  fixture verified late startup, reload, the terminal state and process retirement.
+  The Matrix and OSCQuery Rust run passed 190 tests. The App Control suite passed 27 tests.
+  [Playback contract](../architecture/mapgyver-matrix-controls.md#oscquery-app-control)
 - **NDI with audio.** Available from first launch in the Windows x64 package, with the NDI
   runtime included. If the bundled DLL fails, MapGyver tries a compatible configured or installed
   runtime automatically. Media picture, gain and reconnect passed using the fallback. Saved
@@ -333,6 +338,10 @@ remain open.
   [Qualification queue](mapgyver-ledger.md#execution-board-and-return-queue)
 - **32-bit App Control.** Fix and verify the remaining WOW64 retirement case.
   [Retirement checks](mapgyver-m08-retirement.md)
+- **Matrix OSCQuery Windows x64 installer.** The unsigned local NSIS bundle was built without
+  bundled NDI. The extracted executable passed the desktop Inspector, headless transport, and
+  Windows managed-process fixtures, and all five FFmpeg DLLs matched their pins. The silent
+  install and uninstall check awaits a Windows profile without an existing MapGyver installation.
 - **Final Windows app and installer.** After the retained checks, fix the known parallel Video
   and older Matrix/tool-fixture failures, then run the full app and installer regression.
   [Final qualification](../plan/MapGyver_Implementation_Plan.md#m09--qualify-the-actual-app-and-windows-artifact)

@@ -2,6 +2,7 @@
 import { appState, registerNodeInspectorMatcher, type UiNodeDto } from 'golden_ui';
 import { COMMAND_PARAMETER_FIELDS } from './media/generated/command-fields';
 import { ASSET_NODE_TYPE } from './media/generated/constants';
+import OscQuerySettings from './applications/OscQuerySettings.svelte';
 
 function parent(node: UiNodeDto) {
 	const session = appState.session;
@@ -158,6 +159,11 @@ function visible(child: UiNodeDto) {
 }
 
 export function registerParameterVisibility() {
+	registerNodeInspectorMatcher(
+		'mapgyver.oscquery-settings',
+		(node) => node.node_type === 'folder' && node.decl_id === 'parameters/oscquery',
+		{ component: OscQuerySettings }
+	);
 	registerNodeInspectorMatcher(
 		'mapgyver.channel-parameters',
 		(node) =>

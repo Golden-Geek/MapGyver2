@@ -116,6 +116,7 @@ impl PlaybackControl {
             version: state.version,
             stop: None,
             refresh: true,
+            osc_playback: None,
         });
         if let Some(waker) = &state.waker {
             let _ = waker.wake();

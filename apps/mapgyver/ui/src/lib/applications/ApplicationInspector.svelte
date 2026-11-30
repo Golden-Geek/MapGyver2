@@ -30,6 +30,11 @@
 
 {@render defaultHeader?.()}
 {#snippet content()}
-	{@render defaultChildren?.('', (child) => child.decl_id === 'parameters' || configured)}
+	{@render defaultChildren?.(
+		'',
+		(child) =>
+			child.decl_id === 'parameters' ||
+			(configured && child.node_type !== 'mapgyver.app_control.osc_action.v1')
+	)}
 {/snippet}
 {@render defaultContent?.(content)}

@@ -92,6 +92,9 @@ pub(crate) fn apply(engine: &mut AppEngine, edit: ApplicationEdit) -> Result<Med
 }
 pub(crate) fn validate_project(engine: &AppEngine) -> Result<(), String> {
     for (_, node) in engine.nodes.iter() {
+        if let AppNode::OscQueryAction(node) = node {
+            crate::matrix::oscquery_actions::validate_project_node(engine, node)?;
+        }
         if let AppNode::Application(settings) = node {
             let valid = match settings.node_data().parent.and_then(|id| engine.nodes.get(id)) {
                 Some(AppNode::MatrixCell(owner)) => owner.application_node() == Some(settings.id()),
@@ -120,7 +123,12 @@ pub(crate) fn validate_project(engine: &AppEngine) -> Result<(), String> {
     Ok(())
 }
 pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> Result<(), String> {
-    let root = |id| matches!(engine.nodes.get(id), Some(AppNode::Application(_)));
+    let root = |id| {
+        matches!(
+            engine.nodes.get(id),
+            Some(AppNode::Application(_) | AppNode::OscQueryAction(_))
+        )
+    };
     let protected = match intent {
         UiEditIntent::RemoveNode { node } | UiEditIntent::MoveNode { node, .. } => root(*node),
         UiEditIntent::RemoveNodes { nodes } => nodes.iter().any(|node| root(*node)),

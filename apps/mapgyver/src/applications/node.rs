@@ -47,6 +47,13 @@ use std::sync::{
     );
     pre: i32 = 0 [0..65535] (label = "Preload columns before", constraint_policy = "reject");
     post: i32 = 0 [0..65535] (label = "Keep columns after", constraint_policy = "reject");
+    folder(oscquery, label = "OSCQuery", can_be_disabled = false) {
+        oscquery_mode: Enum = "Auto" (
+            label = "Connection", enum_options = super::oscquery::connection_options()
+        );
+        oscquery_service: String = String::new() (label = "Server");
+        oscquery_port: i32 = 0 [0..65535] (label = "Local port", constraint_policy = "reject");
+    }
 })]
 pub struct AppControlNode {
     #[state(default = RevisionSource::default())]
@@ -95,6 +102,19 @@ impl AppControlNode {
     }
     pub(crate) fn configured(&self) -> bool {
         !self.app_file.get_ref().as_str().is_empty()
+    }
+    /// Authored OSCQuery target for this App Control, independent of its process launch key.
+    pub fn oscquery_connection(&self) -> Result<Option<super::oscquery::Connection>, String> {
+        if !self.configured() {
+            return Ok(None);
+        }
+        super::oscquery::Connection::from_parameters(
+            self.app_file.get_ref().as_str(),
+            self.oscquery_mode.get_ref().as_str(),
+            self.oscquery_service.get_ref(),
+            self.oscquery_port.get(),
+        )
+        .map(Some)
     }
     pub(super) fn set_file_edit(&self, executable: Option<String>) -> Edit {
         Edit::SetParam {
@@ -152,6 +172,11 @@ impl AppControlNode {
         if (configured || previous)
             && let Some(notify) = self.invalidation.get()
         {
+            notify();
+        }
+    }
+    pub(crate) fn invalidate_osc_actions(&self) {
+        if let Some(notify) = self.invalidation.get() {
             notify();
         }
     }
@@ -256,7 +281,9 @@ impl AppControlNode {
         while let Some(id) = next {
             let child = lookup(id).ok_or("app-control child is missing")?;
             next = child.node_data().next_sibling;
-            if crate::parameters::is_parameter_folder(child) {
+            if crate::parameters::is_parameter_folder(child)
+                || child.get_type() == crate::matrix::oscquery_actions::ACTION_TYPE
+            {
                 continue;
             }
             count += 1;
@@ -289,7 +316,7 @@ impl AppControlNode {
     }
 }
 
-pub(super) fn read<T: ParameterValueType + PartialEq>(
+pub(crate) fn read<T: ParameterValueType + PartialEq>(
     handle: &ParameterHandle<T>,
     change: Option<&ParameterValidationContext<'_>>,
 ) -> Result<T, String> {
@@ -400,6 +427,7 @@ impl Node for AppControlNode {
         Some(golden_core::node::UserContainerRules::new(&[
             super::entries::ARGUMENT_TYPE,
             super::entries::ENVIRONMENT_TYPE,
+            crate::matrix::oscquery_actions::ACTION_TYPE,
         ]))
     }
 }

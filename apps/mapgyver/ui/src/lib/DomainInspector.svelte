@@ -4,6 +4,7 @@
 	import MediaInspector from './media/MediaInspector.svelte';
 	import ScreenInspector from './screens/ScreenInspector.svelte';
 	import ApplicationInspector from './applications/ApplicationInspector.svelte';
+	import OscActionsInspector from './applications/OscActionsInspector.svelte';
 	import type { NodeInspectorChildFilter } from 'golden_ui';
 	let {
 		node,
@@ -30,4 +31,6 @@
 		{defaultHeader}
 		{defaultContent}
 		{defaultChildren} />
+{:else if node.node_type === 'mapgyver.matrix.column.v3' || node.node_type === 'mapgyver.matrix.cell.v5'}
+	<OscActionsInspector {node} {collapsed} {defaultHeader} {defaultContent} {defaultChildren} />
 {:else}<MediaInspector {node} {collapsed} {defaultHeader} {defaultContent} {defaultChildren} />{/if}

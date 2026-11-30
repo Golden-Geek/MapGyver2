@@ -196,3 +196,23 @@ Group. Correcting the app's classification restores nested grouping after reload
 changing Golden admission or insertion order. The [ownership regression and bundled native
 fixture](../progress/evidence/mapgyver-m13-intrinsic-controls-2026-11-07.json) now pass; earlier
 native failures remain preserved in the preceding scoped-stop evidence.
+
+## OSCQuery App Control
+
+App Control can match the executable name to a discovered OSCQuery server, select a
+specific advertised service, or query a local port. Its Inspector browses the remote hierarchy.
+Columns and Cells store ordered Set, Trigger and Animate actions. A Cell can address its own
+effective App Control, its Column, or any ancestor Column Group. A Column can address its own
+App Control or any ancestor Column Group. Separate Layer launches can run these actions while
+preserving the Matrix's current Column. A Cut still uses each action's authored duration.
+
+For Column and Column Group apps, a root `AppControl` or `appControl` container activates
+each compatible automatic field independently. `currentState` and `previousState` use Column
+labels and Group-relative paths such as `Child Group.Column`. The corresponding weights follow
+the committed Matrix transition. `status` moves from `loading` to `idle`, and a relaunch of a
+settled Column fires `reloadState`. The app can provide any subset of these parameters.
+
+The Matrix publishes OSC work after its normal playback edit commits. Project-scoped host
+workers handle discovery, writes and retries for both desktop and headless. A late endpoint
+receives the current state and the actions of a launch that is still active. Outgoing apps
+with a compatible state stream stay available through the terminal update.

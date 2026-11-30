@@ -1045,6 +1045,9 @@ impl Node for ChannelNode {
         }
         if let Some(control) = self.matrix_playback() {
             control.video_enabled(enabled);
+            if !enabled {
+                control.cancel_osc_playback();
+            }
         }
     }
     fn destroy(&mut self, ctx: &mut ProcessCtx) {

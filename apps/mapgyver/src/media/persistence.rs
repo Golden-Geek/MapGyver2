@@ -122,6 +122,7 @@ pub(crate) fn validate_project_file(project: &ProjectFile) -> Result<(), String>
                     "mapgyver.app_control.v1",
                     "mapgyver.app_control.argument.v1",
                     "mapgyver.app_control.environment.v1",
+                    crate::matrix::oscquery_actions::ACTION_TYPE,
                 ]
                 .contains(&record.node_type.as_str()))
         {
