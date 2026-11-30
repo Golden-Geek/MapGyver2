@@ -20,8 +20,8 @@ verification remain.
 MapGyver checks for newer releases in the background. **Update available** opens the changelog,
 and **File → Check for Updates** checks on demand. The Windows workbench passed tests for
 download progress, cancellation, retry, browser fallback and protecting unsaved work.
-Windows and macOS signed installation still needs release signing credentials and an installed
-upgrade check. Debian packages use the browser download.
+Release signing is configured for beta 7. Windows and macOS still need an installed
+upgrade check between signed releases. Debian packages use the browser download.
 [Release signing setup](../../apps/mapgyver/README.md#desktop-update-signing)
 
 ## Matrix Column Group navigation

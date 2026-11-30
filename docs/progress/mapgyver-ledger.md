@@ -18,8 +18,9 @@ download progress and the shared dialog. MapGyver supplies the GitHub feed and p
 The normal Windows workbench checked the live feed and exercised update states with IPC fixtures,
 including cancelling a save before installation. Headless project authoring, history and
 Save/New/Load passed. Release-manifest generation verified four locally signed fixtures and
-rejected a modified installer. Production signing credentials and signed installed-upgrade
-qualification for Windows and macOS remain open. No existing acceptance gate closed.
+rejected a modified installer. Production signing credentials are configured for beta 7.
+Signed installed-upgrade qualification for Windows and macOS remains open. No existing
+acceptance gate closed.
 [Workbench check](../../apps/mapgyver/tests/browser/desktop-updates.mjs)
 
 **Matrix Column Group navigation (30 November).** Previous/Next Column Group now steps through
