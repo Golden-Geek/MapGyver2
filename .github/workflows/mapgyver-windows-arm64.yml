@@ -117,6 +117,7 @@ jobs:
         env:
           MAPGYVER_FFMPEG_ARM64_SDK: ${{ runner.temp }}/mapgyver-ffmpeg-arm64
           GC_UI_ASSUME_BUILT: '1'
+          MAPGYVER_UPDATE_PUBLIC_KEY: ${{ github.ref_type == 'tag' && vars.MAPGYVER_UPDATE_PUBLIC_KEY || '' }}
         run: |
           npm ci
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

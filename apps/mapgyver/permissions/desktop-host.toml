@@ -15,4 +15,9 @@ commands.allow = [
   "save_file_dialog",
   "write_app_data_file",
   "write_file_in_directory",
+  "check_app_update",
+  "download_app_update",
+  "cancel_app_update_download",
+  "install_app_update",
+  "open_app_update_download",
 ]
