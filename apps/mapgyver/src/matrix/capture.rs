@@ -245,15 +245,12 @@ pub(crate) fn capture(
                     unreachable!()
                 };
                 for entry in &local.clips {
-                    let candidate = index
-                        .cells
-                        .get(&entry.clip.column)
-                        .and_then(|cells| cells.get(&index.items[&item.unwrap()].order));
+                    let candidate = index.cell(layer, entry.clip.column, index.items[&item.unwrap()].order);
                     let source = match timeline.bindings.resolve(
                         entry.clip,
                         layer,
                         reference,
-                        candidate,
+                        candidate.as_ref(),
                         index.column_enabled.get(&entry.clip.column).copied(),
                     ) {
                         Ok(Some(source)) => source,
@@ -321,16 +318,14 @@ pub(crate) fn capture(
                     }
                 }
                 for entry in &frame.clips {
-                    let Some(cells) = index.cells.get(&entry.clip.column) else {
-                        continue;
-                    };
                     let mut next = range.start;
-                    while let Some((&order, cell)) = cells.range(next..range.end).next() {
+                    while let Some((order, cell)) = index.next_cell(entry.clip.column, next..range.end) {
                         if *budget == 0 {
                             return Ok(None);
                         }
                         *budget -= 1;
                         next = order + 1;
+                        let Some(cell) = cell else { continue };
                         if frame.layers.contains_key(&cell.layer) {
                             continue;
                         }
@@ -340,7 +335,7 @@ pub(crate) fn capture(
                             entry.clip,
                             cell.layer,
                             owner,
-                            Some(cell),
+                            Some(&cell),
                             index.column_enabled.get(&entry.clip.column).copied(),
                         ) {
                             Ok(Some(_)) => {
@@ -363,15 +358,12 @@ pub(crate) fn capture(
                             return Ok(None);
                         }
                         *budget -= 1;
-                        let candidate = index
-                            .cells
-                            .get(&entry.clip.column)
-                            .and_then(|cells| cells.get(&item.order));
+                        let candidate = index.cell(*layer, entry.clip.column, item.order);
                         match timeline.bindings.resolve(
                             entry.clip,
                             *layer,
                             item.channel,
-                            candidate,
+                            candidate.as_ref(),
                             index.column_enabled.get(&entry.clip.column).copied(),
                         ) {
                             Ok(Some(_)) => {

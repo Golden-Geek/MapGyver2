@@ -200,6 +200,9 @@ pub(super) fn launch_cell(
     if let Some(cell) = index.cell_nodes.get(&(layer, column)) {
         return pulse(engine, *cell, launch_action(mode));
     }
+    if index.media_column(layer, column).is_some() {
+        return super::playback::launch_cell(engine, media, layer, column, mode);
+    }
     let document = super::document::Document::load(engine, media)?;
     let cell = super::cells::ensure(engine, &document, layer, column)?;
     pulse(engine, cell, launch_action(mode))

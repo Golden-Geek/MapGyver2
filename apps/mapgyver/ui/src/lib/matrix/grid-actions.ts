@@ -85,6 +85,9 @@ export function gridActions(
 		];
 	if (row?.item.id.kind === 'Layer' && column) {
 		const layer = row.item.id.id;
+		const extension = owner.matrixWindow?.cell_extensions.find(
+			(extension) => extension.layer === layer && extension.column === column.id
+		);
 		const cell = owner.matrixWindow?.cells.find(
 			(cell) => cell.cell.layer === layer && cell.cell.definition.column === column.id
 		)?.cell;
@@ -108,6 +111,16 @@ export function gridActions(
 		if (creationOnly) return create;
 		return [
 			inspect,
+			...(extension
+				? [
+						{
+							label: 'Inspect original Cell',
+							action: () => {
+								if (current()) selection.select(extension.origin);
+							}
+						}
+					]
+				: []),
 			...colors({ layer, column: column.id }),
 			...(transfers
 				? [

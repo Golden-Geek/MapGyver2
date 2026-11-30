@@ -10,4 +10,8 @@ position: [number, number],
 /**
  * None follows the source extent; authored placement never changes media Resolution.
  */
-size: Extent2D | null, fit_mode: MediaFitMode, opacity: number, enabled: boolean, };
+size: Extent2D | null, fit_mode: MediaFitMode, opacity: number, enabled: boolean,
+/**
+ * Number of following Cells on the same Layer that can inherit this media.
+ */
+extend: number, };

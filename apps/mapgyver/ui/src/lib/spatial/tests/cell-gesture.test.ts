@@ -9,7 +9,14 @@ const result = {
 	kind: 'MatrixCellGeometryChanged',
 	media: 'matrix',
 	cell: 'cell',
-	settings: { position: [3, 4], size: null, fit_mode: 'Fit', opacity: 0.5, enabled: false }
+	settings: {
+		position: [3, 4],
+		size: null,
+		fit_mode: 'Fit',
+		opacity: 0.5,
+		enabled: false,
+		extend: 0
+	}
 } satisfies MediaEditResult;
 
 test('Cell translation and resize keep immutable typed bases with one active/latest sample and one history group', async () => {

@@ -1,5 +1,5 @@
 //! Cached authored addresses/control policy, independent of render/source demand.
-use super::{document::Document, playback::AutoNext, protocol::*};
+use super::{document::Document, extensions::Extensions, playback::AutoNext, protocol::*};
 use crate::app::{AppEngine, AppNode};
 use golden_core::node::{Node, NodeId};
 use std::{
@@ -9,6 +9,8 @@ use std::{
 pub(crate) struct Configuration {
     pub layers: HashSet<LayerId>,
     pub cell_nodes: HashMap<(LayerId, ColumnId), NodeId>,
+    extensions: Extensions,
+    media_cells: HashSet<(LayerId, ColumnId)>,
     pub disabled: HashMap<ColumnId, Vec<LayerId>>,
     pub overrides: HashMap<ColumnId, HashMap<LayerId, TransitionDefinition>>,
     pub transitions: HashMap<ColumnId, Option<TransitionDefinition>>,
@@ -26,6 +28,14 @@ pub(super) struct LayerAutoNext {
     pub cells: HashMap<ColumnId, AutoNext>,
 }
 impl Configuration {
+    pub(super) fn media_column(&self, layer: LayerId, column: ColumnId) -> Option<ColumnId> {
+        if self.media_cells.contains(&(layer, column)) {
+            Some(column)
+        } else {
+            self.extensions.at(layer, column).map(|origin| origin.column)
+        }
+    }
+
     pub(super) fn transition_for(&self, layer: LayerId, column: Option<ColumnId>) -> TransitionDefinition {
         column
             .and_then(|column| self.overrides.get(&column).and_then(|rows| rows.get(&layer)).copied())
@@ -125,6 +135,14 @@ pub(crate) fn index(
         .collect();
     let index = Arc::new(Configuration {
         playable,
+        extensions: Extensions::build(&document),
+        media_cells: document
+            .snapshot
+            .cells
+            .iter()
+            .filter(|cell| cell.media.is_some())
+            .map(|cell| (cell.layer, cell.definition.column))
+            .collect(),
         #[cfg(feature = "video-files")]
         audio_columns: document
             .columns

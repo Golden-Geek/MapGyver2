@@ -20,7 +20,7 @@ const cell = (
 				transition: null,
 				column: 'column',
 				source: null,
-				settings: { position: [0, 0], size, fit_mode: 'Fit', opacity: 1, enabled: false }
+				settings: { position: [0, 0], size, fit_mode: 'Fit', opacity: 1, enabled: false, extend: 0 }
 			}
 		},
 		source_label: null,

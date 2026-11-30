@@ -1,5 +1,5 @@
 //! Cached address/order indices and bounded viewport DTOs; labels and payloads read live.
-use super::{document::Document, protocol::*};
+use super::{document::Document, extensions::Extensions, protocol::*};
 use crate::{
     app::{AppEngine, AppNode},
     media::protocol::{MediaEditResult, MediaId},
@@ -25,6 +25,7 @@ pub(crate) struct ViewIndex {
     column_nodes: HashMap<ColumnId, NodeId>,
     column_positions: HashMap<ColumnId, usize>,
     cells: HashMap<(LayerId, ColumnId), NodeId>,
+    extensions: Extensions,
     layer_cells: HashMap<LayerId, Vec<NodeId>>,
 }
 struct ViewRow {
@@ -125,6 +126,7 @@ impl ViewIndex {
             }
         }
         Self {
+            extensions: Extensions::build(&document),
             column_positions: document
                 .snapshot
                 .columns
@@ -445,6 +447,7 @@ pub(super) fn inspect(
     let mut rows = Vec::new();
     let mut columns = Vec::new();
     let mut cells = Vec::new();
+    let mut cell_extensions = Vec::new();
     let mut group_ids = std::collections::HashSet::new();
     for item in index
         .axis
@@ -524,10 +527,25 @@ pub(super) fn inspect(
             continue;
         };
         for column in &columns {
-            let Some(cell_id) = index.cells.get(&(layer, column.id)) else {
-                continue;
-            };
-            cells.push(cell_snapshot(engine, layer, *cell_id)?);
+            if let Some(cell_id) = index.cells.get(&(layer, column.id)) {
+                cells.push(cell_snapshot(engine, layer, *cell_id)?);
+            }
+            if let Some(origin) = index.extensions.at(layer, column.id) {
+                let origin_label = engine
+                    .nodes
+                    .get(index.column_nodes[&origin.column])
+                    .ok_or("Extension source Column changed")?
+                    .node_data()
+                    .meta
+                    .label
+                    .clone();
+                cell_extensions.push(MatrixCellExtension {
+                    layer,
+                    column: column.id,
+                    origin: origin.cell,
+                    origin_label,
+                });
+            }
         }
     }
     let row_groups = group_spans::visible(&index, &rows);
@@ -566,6 +584,7 @@ pub(super) fn inspect(
             column_groups,
             requested_column_groups,
             cells,
+            cell_extensions,
             selected: selection
                 .map(|selection| selected_snapshot(engine, &index, selection))
                 .transpose()?

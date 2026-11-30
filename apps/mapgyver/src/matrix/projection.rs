@@ -1,11 +1,14 @@
 //! Immutable sparse lookup index, rebuilt on edits rather than on launches or frames.
-use super::{document::Document, protocol::*};
+use super::{document::Document, extensions::Extensions, protocol::*};
 use crate::{
     app::{AppEngine, AppNode},
     media::{MediaSource, protocol::ChannelReference},
 };
 use golden_core::node::Node;
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    ops::Range,
+};
 pub(crate) struct RenderItem {
     pub channel: ChannelReference,
     pub parent: Option<GroupId>,
@@ -18,9 +21,12 @@ pub(crate) struct RenderItem {
 pub(crate) struct RenderIndex {
     pub applications: std::sync::Arc<super::application_axis::ApplicationAxis>,
     pub items: HashMap<MatrixItemId, RenderItem>,
-    pub cells: HashMap<ColumnId, BTreeMap<usize, CellSource>>,
+    cells: HashMap<ColumnId, BTreeMap<usize, CellSource>>,
+    extensions: Extensions,
+    disabled_cells: HashSet<(LayerId, ColumnId)>,
     pub column_enabled: HashMap<ColumnId, bool>,
 }
+#[derive(Clone, Copy)]
 pub(crate) struct CellSource {
     pub layer: LayerId,
     pub source: MediaSource,
@@ -95,6 +101,14 @@ impl RenderIndex {
             }
         }
         Ok(Self {
+            extensions: Extensions::build(document),
+            disabled_cells: document
+                .snapshot
+                .cells
+                .iter()
+                .filter(|cell| !cell.definition.settings.enabled)
+                .map(|cell| (cell.layer, cell.definition.column))
+                .collect(),
             column_enabled: document
                 .columns
                 .iter()
@@ -114,6 +128,34 @@ impl RenderIndex {
             items,
             cells,
         })
+    }
+
+    pub(super) fn cell(&self, layer: LayerId, column: ColumnId, order: usize) -> Option<CellSource> {
+        if let Some(cell) = self.cells.get(&column).and_then(|cells| cells.get(&order)) {
+            return Some(*cell);
+        }
+        let origin = self.extensions.at(layer, column)?;
+        self.extended_cell(column, origin.column, order)
+    }
+
+    fn extended_cell(&self, column: ColumnId, origin: ColumnId, order: usize) -> Option<CellSource> {
+        let mut cell = *self.cells.get(&origin)?.get(&order)?;
+        cell.settings.enabled &= !self.disabled_cells.contains(&(cell.layer, column));
+        Some(cell)
+    }
+
+    pub(super) fn next_cell(&self, column: ColumnId, orders: Range<usize>) -> Option<(usize, Option<CellSource>)> {
+        let exact = self
+            .cells
+            .get(&column)
+            .and_then(|cells| cells.range(orders.clone()).next());
+        match (exact, self.extensions.next(column, orders)) {
+            (Some((&order, cell)), extension) if extension.is_none_or(|(next, _)| order <= next) => {
+                Some((order, Some(*cell)))
+            }
+            (_, Some((order, origin))) => Some((order, self.extended_cell(column, origin.column, order))),
+            _ => None,
+        }
     }
 }
 

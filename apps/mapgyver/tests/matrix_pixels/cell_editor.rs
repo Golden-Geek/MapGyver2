@@ -122,6 +122,7 @@ fn native_cell_editor_previews_inactive_placement_without_playback_on_each_adapt
                         fit_mode: mode,
                         opacity: 0.5,
                         enabled: false,
+                        extend: 0,
                     },
                 },
             );

@@ -652,6 +652,7 @@ fn matrix_authoring_inspection_and_atomic_rejection_match_all_public_callers() {
                 fit_mode: MediaFitMode::Fill,
                 opacity: 0.25,
                 enabled: false,
+                extend: 0,
             },
         },
         MatrixEdit::Inspect,
