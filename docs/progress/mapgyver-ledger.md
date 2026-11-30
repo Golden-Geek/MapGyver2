@@ -13,6 +13,15 @@ NVIDIA 1080p within the same budget. [Checks](mapgyver-m14-antialiasing.md#direc
 
 Internal execution/evidence ledger. The user-facing checklist is `mapgyver-status.md`.
 
+**Desktop updates (30 November).** Golden Core owns release selection, native verification,
+download progress and the shared dialog. MapGyver supplies the GitHub feed and package suffixes.
+The normal Windows workbench checked the live feed and exercised update states with IPC fixtures,
+including cancelling a save before installation. Headless project authoring, history and
+Save/New/Load passed. Release-manifest generation verified four locally signed fixtures and
+rejected a modified installer. Production signing credentials and signed installed-upgrade
+qualification for Windows and macOS remain open. No existing acceptance gate closed.
+[Workbench check](../../apps/mapgyver/tests/browser/desktop-updates.mjs)
+
 **Matrix Column Group navigation (30 November).** Previous/Next Column Group now steps through
 the ordered top-level Columns and Groups. Playback within a Group anchors to the whole Group.
 The bundled Windows workbench verified the mixed sequence in both directions through the toolbar.

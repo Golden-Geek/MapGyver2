@@ -1,6 +1,7 @@
 use golden_core::app::{DesktopHostConfig, FrontendDevServerConfig, ProjectFileSpec, ProjectLifecycle, UiServerConfig};
 
 pub(crate) mod labels;
+mod updates;
 
 golden_core::define_node_enum!(
     pub enum AppNode {
@@ -172,7 +173,7 @@ pub fn run() -> std::io::Result<()> {
             url: "http://127.0.0.1:5174",
         }),
     };
-    let services = golden_core::app::HostServices::default()
+    let mut services = golden_core::app::HostServices::default()
         .with_desktop_plugin(crate::media::shader::library::plugin())
         .with_headless(move |runtime| {
             #[cfg(native_d3d11)]
@@ -192,6 +193,9 @@ pub fn run() -> std::io::Result<()> {
             let services = (services, web);
             Ok(services)
         });
+    if let Some(updates) = updates::config() {
+        services = services.with_desktop_updates(updates);
+    }
     #[cfg(native_d3d11)]
     let services = services.with_background(move |runtime| {
         let oscquery = crate::applications::oscquery::start(runtime.clone())?;

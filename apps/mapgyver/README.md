@@ -566,6 +566,17 @@ The [MapGyver 2 beta workflow](../../.github/workflows/mapgyver-release.yml) use
 tags. Match the tagged app version to `1.0.0-beta.N` and add the notes under `releases/`.
 The workflow publishes a prerelease after the macOS, Windows and Linux package jobs pass.
 
+### Desktop update signing
+
+For signed in-app updates, set the repository variable `MAPGYVER_UPDATE_PUBLIC_KEY` to the
+contents of the Tauri updater `.pub` file. Store the matching private key in the
+`MAPGYVER_UPDATE_PRIVATE_KEY` Actions secret and its password, if set, in
+`MAPGYVER_UPDATE_PRIVATE_KEY_PASSWORD`. Keep the signing key across releases so installed
+versions can verify the next package. The workflow embeds the public key in the Windows and
+macOS packages, verifies every updater signature, and publishes the manifest with the release.
+With no signing configuration, the workbench offers the matching installer in the browser.
+Debian packages use the browser download and the system package installer.
+
 `build.rs` selects the `mapgyver-ui` npm workspace through
 `golden_codegen_support::ui_bundle`; it embeds the resulting assets into the
 app's Cargo output directory. The frontend discovers and validates the backend's

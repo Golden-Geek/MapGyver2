@@ -72,6 +72,8 @@ jobs:
 
       - name: Build the native app and its pinned FFmpeg libraries
         shell: bash
+        env:
+          MAPGYVER_UPDATE_PUBLIC_KEY: ${{ github.ref_type == 'tag' && vars.MAPGYVER_UPDATE_PUBLIC_KEY || '' }}
         run: |
           args=()
           if [[ "$MAPGYVER_PROFILE" == debug ]]; then args=(-- --debug); fi
@@ -117,18 +119,25 @@ jobs:
 
       - name: Archive the release app bundle
         if: env.MAPGYVER_PROFILE == 'release'
-        env:
-          ARCHITECTURE: ${{ matrix.architecture }}
         run: |
           ditto -c -k --sequesterRsrc --keepParent \
             'target/release/bundle/macos/MapGyver 2.app' \
             "target/MapGyver2-$MAPGYVER_PACKAGE_ID-macos-$ARCHITECTURE.zip"
+          if [[ -n "$MAPGYVER_UPDATE_PUBLIC_KEY" ]]; then
+            COPYFILE_DISABLE=1 tar -czf "target/MapGyver2-$MAPGYVER_PACKAGE_ID-macos-$ARCHITECTURE.app.tar.gz" \
+              -C target/release/bundle/macos 'MapGyver 2.app'
+          fi
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+          MAPGYVER_UPDATE_PUBLIC_KEY: ${{ github.ref_type == 'tag' && vars.MAPGYVER_UPDATE_PUBLIC_KEY || '' }}
 
       - uses: actions/upload-artifact@v7
         if: env.MAPGYVER_PROFILE == 'release'
         with:
           name: mapgyver2-macos-${{ matrix.architecture }}-release
-          path: target/MapGyver2-*-macos-${{ matrix.architecture }}.zip
+          path: |
+            target/MapGyver2-*-macos-${{ matrix.architecture }}.zip
+            target/MapGyver2-*-macos-${{ matrix.architecture }}.app.tar.gz
           if-no-files-found: error
 
   linux-workbench:
@@ -218,6 +227,7 @@ jobs:
         shell: pwsh
         env:
           GC_UI_ASSUME_BUILT: '1'
+          MAPGYVER_UPDATE_PUBLIC_KEY: ${{ github.ref_type == 'tag' && vars.MAPGYVER_UPDATE_PUBLIC_KEY || '' }}
         run: |
           npm ci
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
