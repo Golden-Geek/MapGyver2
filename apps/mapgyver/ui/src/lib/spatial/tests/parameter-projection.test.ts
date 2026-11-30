@@ -50,7 +50,14 @@ function fixture() {
 				id: 'cell',
 				definition: {
 					source: { media: 'source', channel: 'output' },
-					settings: { position: [3, 4], size: null, opacity: 0.4, enabled: true, fit_mode: 'Fill' }
+					settings: {
+						position: [3, 4],
+						size: null,
+						opacity: 0.4,
+						enabled: true,
+						fit_mode: 'Fill',
+						extend: 0
+					}
 				}
 			}
 		}

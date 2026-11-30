@@ -79,6 +79,7 @@ fn inactive_cell_editor_preview_is_transient_placed_bounded_and_does_not_launch_
                 fit_mode: MediaFitMode::Fill,
                 opacity: 0.5,
                 enabled: false,
+                extend: 0,
             },
         },
     );

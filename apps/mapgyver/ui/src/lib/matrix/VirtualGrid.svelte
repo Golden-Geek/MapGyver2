@@ -13,6 +13,7 @@
 	import playIcon from 'golden_ui/style/icons/play.svg';
 	import addIcon from 'golden_ui/style/icons/node/add.svg';
 	import deleteIcon from 'golden_ui/style/icons/panels/close.svg';
+	import warningIcon from 'golden_ui/style/icons/warning.svg';
 	import emptyIcon from '../icons/empty-cell.svg';
 	import { onMount, untrack } from 'svelte';
 	import type { MatrixViewportSnapshot } from '../media/generated/MatrixViewportSnapshot';
@@ -140,6 +141,14 @@
 	const cells = $derived(
 		new Map(
 			snapshot.cells.map((value) => [`${value.cell.layer}:${value.cell.definition.column}`, value])
+		)
+	);
+	const extensions = $derived(
+		new Map(
+			snapshot.cell_extensions.map((extension) => [
+				`${extension.layer}:${extension.column}`,
+				extension
+			])
 		)
 	);
 	let element: HTMLDivElement;
@@ -628,9 +637,13 @@
 							startDrag={(event) => startDrag(event, { kind: 'Item', item: row.item.id })} />
 						{#each snapshot.columns as column, columnIndex (column.id)}
 							{@const cell = cells.get(`${row.item.id.id}:${column.id}`)}
-							{@const emptyCell = row.item.id.kind === 'Layer' && !cell?.cell.media}
+							{@const extension = extensions.get(`${row.item.id.id}:${column.id}`)}
+							{@const original = cell?.cell.media ? cell.cell.definition.settings.extend : 0}
+							{@const conflict = extension && cell?.cell.media}
+							{@const extending = extension && !conflict}
+							{@const emptyCell = row.item.id.kind === 'Layer' && !cell?.cell.media && !extending}
 							{@const lines =
-								cell && isEnabled(row.item.id.id)
+								(cell || extending) && isEnabled(row.item.id.id)
 									? weights.cell(row.item.id.id, column.id)
 									: undefined}
 							<SourceDropZone
@@ -652,6 +665,7 @@
 									}}
 									class:has-preview={cell?.source_preview != null && !cell?.source_missing}
 									class:empty-cell={emptyCell}
+									class:extending={Boolean(extending)}
 									class:group-cell={row.item.id.kind === 'Group'}
 									role="gridcell"
 									{disabled}
@@ -660,7 +674,7 @@
 									class:custom-color={itemColor(cell?.cell.id) != null}
 									aria-colindex={column.axis_index + 2}
 									use:selectOnPress={{
-										disabled: disabled || (emptyCell && !cell),
+										disabled: disabled || (!cell && !extending && row.item.id.kind === 'Layer'),
 										select: (event) => select(row, column, event)
 									}}
 									use:viewportContour={{
@@ -683,12 +697,37 @@
 											aria-hidden="true"
 											style:mask-image={`url("${emptyIcon}")`}></span
 										>{/if}
+									{#if conflict}
+										<span
+											class="extension-tag extension-warning"
+											title={`Media set here overrides the extension from ${extension.origin_label}.`}>
+											<span
+												class="warning-icon"
+												aria-hidden="true"
+												style:mask-image={`url("${warningIcon}")`}></span>
+											Media override
+										</span>
+									{/if}
 									<span class="source-label" title={cell?.source_label ?? undefined}
 										>{row.item.id.kind === 'Group'
 											? ''
 											: cell?.source_missing
 												? 'Missing source'
 												: (cell?.source_label ?? '')}</span>
+									{#if extending}
+										<span
+											class="extension-tag"
+											title={`Extends the Cell in ${extension.origin_label}`}>
+											From {extension.origin_label}
+										</span>
+									{:else if original > 0}
+										<span
+											class="extension-tag extension-origin"
+											class:with-warning={Boolean(conflict)}
+											title={`Original Cell, extends by ${original}`}>
+											Extend +{original}
+										</span>
+									{/if}
 									{#if lines}<PlaybackLine {lines} {time} />{/if}
 								</button>
 								{#if cell}
@@ -704,6 +743,14 @@
 											field="stop"
 											label={`Stop ${row.item.label} / ${column.label}`}
 											{disabled} />
+									</span>
+								{:else if extending}
+									<span class="cell-controls">
+										<IconButton
+											icon={playIcon}
+											label={`Play ${row.item.label} / ${column.label}`}
+											{disabled}
+											onclick={() => trigger(row, column)} />
 									</span>
 								{/if}
 								{#if row.item.id.kind === 'Layer'}
@@ -899,6 +946,42 @@
 	}
 	.cell.has-preview {
 		background: transparent;
+	}
+	.cell.extending {
+		border-inline-start: 0.15rem solid var(--gc-color-focus);
+		background: color-mix(in srgb, var(--gc-color-focus) 10%, var(--gc-color-panel));
+	}
+	.extension-tag {
+		position: absolute;
+		inset: 1.55rem 0.25rem auto;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 0.75em;
+		font-weight: 600;
+	}
+	.extension-origin,
+	.extension-warning {
+		width: fit-content;
+		max-width: calc(100% - 0.5rem);
+		margin-inline: auto;
+		padding-inline: 0.3rem;
+		border-radius: 0.2rem;
+		background: var(--gc-color-panel);
+	}
+	.extension-origin.with-warning {
+		top: 2.55rem;
+	}
+	.extension-warning {
+		color: var(--gc-color-warning);
+	}
+	.warning-icon {
+		display: inline-block;
+		width: 0.85em;
+		height: 0.85em;
+		background: currentColor;
+		mask-size: contain;
+		mask-repeat: no-repeat;
 	}
 	.source-label {
 		position: absolute;

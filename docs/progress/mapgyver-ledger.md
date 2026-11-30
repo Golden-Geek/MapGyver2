@@ -1,6 +1,6 @@
 # MapGyver agent ledger
 
-**Updated: 2026-11-25 · Overall: `█████████░` 86% · 9/20 phases complete**
+**Updated: 2026-11-30 · Overall: `█████████░` 86% · 9/20 phases complete**
 
 **Accepted: 130/151 gates. Phase completion: 9/20 (45%). M14/8 4× anti-aliasing is Active. The current 4× renderer preserves pixels and saves 126.6 MiB per tested generation.**
 
@@ -12,6 +12,16 @@ gate closed. Next, reduce supersampled render work at the over-budget sizes and 
 NVIDIA 1080p within the same budget. [Checks](mapgyver-m14-antialiasing.md#direct-source-over-compositing--2026-11-25)
 
 Internal execution/evidence ledger. The user-facing checklist is `mapgyver-status.md`.
+
+**Matrix Cell Extend (30 November).** The Cell parameter follows the current Column order
+on its Layer. Continuations use the original media and placement. The nearest preceding
+original covers a Cell where spans overlap, and a directly assigned Cell takes precedence.
+The viewport reports the original even when it is scrolled out of view.
+The normal Windows host passed the browser workbench smoke, project reopen and the Matrix
+parameter regression. Rust checks verified render routing, override precedence, Column reordering,
+Video clock continuity and the generated UI contract.
+[Workbench check](../../apps/mapgyver/tests/browser/matrix-cell-extend.mjs)
+· [Playback and project checks](../../apps/mapgyver/src/matrix/tests/cell_extensions.rs)
 
 **Kinect v2 Media (26 November).** One Windows x64 sensor session supplies the demanded
 RGB, depth, infrared and body index streams to Screen rendering and Media Preview. The ordinary

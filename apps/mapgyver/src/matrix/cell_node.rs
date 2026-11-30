@@ -22,6 +22,7 @@ pub const CELL_TYPE: &str = "mapgyver.matrix.cell.v5";
     play: ParamValue = ParamValue::Trigger() (label = "Play");
     cut: ParamValue = ParamValue::Trigger() (label = "Cut");
     stop: ParamValue = ParamValue::Trigger() (label = "Stop");
+    extend: i32 = 0 [0..100000] (label = "Extend", description = "Number of following Cells on this Layer that inherit this media. A Cell with its own media takes precedence.", step = 1.0, constraint_policy = "reject");
     auto_next: Enum = "Inherit" (label = "Auto Next", description = "Use the Layer setting or override how this Cell advances.", enum_options = crate::parameters::enum_options(&["Inherit", "None", "End of Media", "Specific Time"]), constraint_policy = "reject");
     auto_next_time_ms: f64 = 1000.0 [1.0..4294967295.0] (label = "Advance After", widget = "time", unit = "ms", step = 1.0, constraint_policy = "reject");
     auto_next_lead: bool = false (label = "Include Transition Time", description = "Start the next Cell early so this media keeps playing during the transition.");
@@ -151,6 +152,7 @@ impl CellNode {
             fit_mode: MediaFitMode::parse(self.fit_mode.get_ref().as_str()).expect("validated Cell Fit Mode"),
             opacity: self.opacity.get() as f32,
             enabled: self.node_data().meta.enabled,
+            extend: self.extend.get() as u32,
         }
     }
     pub(crate) fn with_settings(mut self, settings: CellSettings) -> Self {
@@ -164,6 +166,7 @@ impl CellNode {
             f64::from(settings.position[1]),
         ));
         self.opacity = ParameterHandle::new(f64::from(settings.opacity));
+        self.extend = ParameterHandle::new(settings.extend as i32);
         self.node_data_mut().meta.enabled = settings.enabled;
         self
     }
@@ -175,6 +178,7 @@ impl CellNode {
             ),
             (self.opacity.id(), ParamValue::Float(f64::from(settings.opacity))),
             (self.fit_mode.id(), ParamValue::Enum(settings.fit_mode.name().into())),
+            (self.extend.id(), ParamValue::Int(settings.extend as i32)),
         ];
         if let Some(size) = settings.size {
             values.push((
@@ -237,12 +241,17 @@ impl CellNode {
             Some(ParamValue::Enum(value)) => value,
             _ => self.fit_mode.get_ref().as_str().into(),
         };
+        let extend = match change.and_then(|change| change.parameter_value(self.extend.id())) {
+            Some(ParamValue::Int(value)) => value,
+            _ => self.extend.get(),
+        };
         CellSettings {
             position,
             size: None,
             fit_mode: MediaFitMode::parse(&fit)?,
             opacity: opacity as f32,
             enabled: self.node_data().meta.enabled,
+            extend: extend as u32,
         }
         .validate()
     }
@@ -471,6 +480,7 @@ impl Node for CellNode {
             self.size.id(),
             self.fit_mode.id(),
             self.opacity.id(),
+            self.extend.id(),
         ]
         .contains(&parameter)
         {

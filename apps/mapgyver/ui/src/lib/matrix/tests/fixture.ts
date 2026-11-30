@@ -40,6 +40,7 @@ export function viewportResult(media: string, row = 0): MediaEditResult {
 			row_groups: [],
 			columns: [],
 			cells: [],
+			cell_extensions: [],
 			selected: null,
 			playback: {
 				request_id: null,

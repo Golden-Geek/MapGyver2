@@ -43,6 +43,10 @@ pub(super) struct Row {
     #[cfg(feature = "video-files")]
     pub(super) audio: Option<Arc<super::audio::CellBinding>>,
     #[cfg(feature = "video-files")]
+    pub(super) audio_media_only: bool,
+    #[cfg(feature = "video-files")]
+    pub(super) audio_origin: Option<Arc<super::audio::CellBinding>>,
+    #[cfg(feature = "video-files")]
     pub(super) audio_column: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -131,17 +135,27 @@ impl Prepared {
                         .key
                         .is_some_and(|key| Some(key.column) == column && key.individual == individual)
             });
-            let cell = column
-                .and_then(|column| index.cell_nodes.get(&(layer, column)))
-                .and_then(|id| match engine.nodes.get(*id) {
-                    Some(AppNode::MatrixCell(cell)) => Some(cell),
-                    _ => None,
-                });
+            let cell_at = |column| {
+                index
+                    .cell_nodes
+                    .get(&(layer, column))
+                    .and_then(|id| match engine.nodes.get(*id) {
+                        Some(AppNode::MatrixCell(cell)) => Some(cell),
+                        _ => None,
+                    })
+            };
+            let cell = column.and_then(cell_at);
+            let media_column = column.and_then(|column| index.media_column(layer, column));
+            let media_cell = media_column.and_then(cell_at);
             let source = if let Some(frozen) = frozen {
                 frozen.selection
             } else {
-                match cell {
-                    Some(cell) if cell.node_data().meta.enabled => cell.selection(engine)?,
+                match media_cell {
+                    Some(source)
+                        if source.node_data().meta.enabled && cell.is_none_or(|cell| cell.node_data().meta.enabled) =>
+                    {
+                        source.selection(engine)?
+                    }
                     _ => None,
                 }
             };
@@ -164,7 +178,21 @@ impl Prepared {
                     selection,
                     available: true,
                     #[cfg(feature = "video-files")]
-                    audio: frozen.map_or_else(|| cell.map(|cell| cell.audio_binding()), |row| row.audio.clone()),
+                    audio: frozen.map_or_else(
+                        || cell.or(media_cell).map(|cell| cell.audio_binding()),
+                        |row| row.audio.clone(),
+                    ),
+                    #[cfg(feature = "video-files")]
+                    audio_media_only: frozen.map_or(cell.is_none(), |row| row.audio_media_only),
+                    #[cfg(feature = "video-files")]
+                    audio_origin: frozen.map_or_else(
+                        || {
+                            media_cell
+                                .filter(|_| cell.is_some() && media_column != column)
+                                .map(|cell| cell.audio_binding())
+                        },
+                        |row| row.audio_origin.clone(),
+                    ),
                     #[cfg(feature = "video-files")]
                     audio_column: column.and_then(|column| index.audio_columns.get(&column).cloned()),
                 },
@@ -303,6 +331,20 @@ impl Playback {
                 continue;
             }
             if let (Some(identity), Some(key), Some(source)) = (row.identity, row.key, row.source.as_ref()) {
+                // Only a span can route the same owned Media through two columns of one Layer.
+                if let Some(existing) = self.active.get(&layer)
+                    && existing.key.column != key.column
+                    && row.selection == Some(existing.selection)
+                    && Arc::ptr_eq(&source.1, &existing.source.1)
+                    && existing.lease.is_current()
+                {
+                    let mut active = self.active.remove(&layer).unwrap();
+                    active.identity = identity;
+                    active.key = key;
+                    active.order = order;
+                    incoming.insert(layer, active);
+                    continue;
+                }
                 match source.1.activate_for_matrix(identity) {
                     Ok(lease) => {
                         incoming.insert(

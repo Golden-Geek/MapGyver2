@@ -90,7 +90,14 @@
 						source: null,
 						application: 'cell-app',
 						transition: null,
-						settings: { position: [0, 0], size: null, fit_mode: 'Fit', opacity: 1, enabled: true }
+						settings: {
+							position: [0, 0],
+							size: null,
+							fit_mode: 'Fit',
+							opacity: 1,
+							enabled: true,
+							extend: 0
+						}
 					}
 				},
 				source_label: null,

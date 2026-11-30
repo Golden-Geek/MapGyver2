@@ -83,6 +83,7 @@ const withUi = [
 	'--matrix-ui',
 	'--matrix-layout-selection-ui',
 	'--matrix-parameters-ui',
+	'--matrix-cell-extend-ui',
 	'--matrix-defaults-ui',
 	'--matrix-grid-ui',
 	'--matrix-drag-ui',
@@ -484,6 +485,10 @@ try {
 	if (process.argv.includes('--matrix-parameters-ui')) {
 		const { verifyMatrixParametersUi } = await import('../browser/matrix-parameters.mjs');
 		await verifyMatrixParametersUi({ base, edit });
+	}
+	if (process.argv.includes('--matrix-cell-extend-ui')) {
+		const { verifyMatrixCellExtend } = await import('../browser/matrix-cell-extend.mjs');
+		await verifyMatrixCellExtend({ base, edit, post, directory });
 	}
 	if (process.argv.includes('--matrix-defaults-ui')) {
 		const { verifyMatrixDefaultsUi } = await import('../browser/matrix-defaults.mjs');

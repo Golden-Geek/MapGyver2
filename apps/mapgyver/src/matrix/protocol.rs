@@ -170,6 +170,8 @@ pub struct CellSettings {
     pub fit_mode: MediaFitMode,
     pub opacity: f32,
     pub enabled: bool,
+    /// Number of following Cells on the same Layer that can inherit this media.
+    pub extend: u32,
 }
 impl Default for CellSettings {
     fn default() -> Self {
@@ -179,11 +181,15 @@ impl Default for CellSettings {
             fit_mode: MediaFitMode::Fit,
             opacity: 1.0,
             enabled: true,
+            extend: 0,
         }
     }
 }
 impl CellSettings {
     pub fn validate(&self) -> Result<(), String> {
+        if self.extend as usize > super::document::MAX_ELEMENTS {
+            return Err("Cell Extend must be in 0..100000".into());
+        }
         if self
             .size
             .is_some_and(|size| size.width() > 16384 || size.height() > 16384)
@@ -342,6 +348,13 @@ pub struct MatrixViewCell {
     pub source_preview: Option<crate::media::protocol::ChannelReference>,
     pub source_missing: bool,
 }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct MatrixCellExtension {
+    pub layer: LayerId,
+    pub column: ColumnId,
+    pub origin: CellId,
+    pub origin_label: String,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct MatrixSelection {
     pub item: Option<MatrixItemId>,
@@ -444,6 +457,7 @@ pub struct MatrixViewportSnapshot {
     pub columns: Vec<ColumnSnapshot>,
     pub column_groups: Vec<ColumnGroupSnapshot>,
     pub cells: Vec<MatrixViewCell>,
+    pub cell_extensions: Vec<MatrixCellExtension>,
     pub requested_column_groups: Vec<ColumnGroupId>,
     /// Inspector data is bounded independently of the virtualized grid window.
     pub selected: Option<Box<MatrixSelectionSnapshot>>,

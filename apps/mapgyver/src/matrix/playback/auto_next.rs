@@ -225,13 +225,17 @@ impl PlaybackControl {
                 continue;
             };
             let looping = policy.default.is_some();
-            if matches!(settings, AutoNext::Disabled) || (looping && !config.playable.contains(&(layer, column))) {
+            let media_column = config.media_column(layer, column);
+            if matches!(settings, AutoNext::Disabled)
+                || (looping && media_column.is_none() && !config.playable.contains(&(layer, column)))
+            {
                 continue;
             }
             if !navigation::column_enabled(engine, &view, column)
                 || !config
                     .cell_nodes
                     .get(&(layer, column))
+                    .or_else(|| media_column.and_then(|origin| config.cell_nodes.get(&(layer, origin))))
                     .and_then(|id| engine.nodes.get(*id))
                     .is_some_and(|cell| crate::media::routing_enabled(engine, cell))
             {

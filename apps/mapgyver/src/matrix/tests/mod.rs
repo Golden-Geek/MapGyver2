@@ -20,6 +20,7 @@ mod cell_creation;
 mod cell_drops;
 mod cell_duplicate_lifetime;
 mod cell_duplicates;
+mod cell_extensions;
 mod cell_geometry;
 mod cell_layout;
 mod cell_playback;

@@ -49,7 +49,14 @@ test('held Cell geometry patches bounded and independent selection while queries
 					source: null,
 					application: id,
 					transition: null,
-					settings: { position: [0, 0], size: null, fit_mode: 'Fit', opacity: 1, enabled: false }
+					settings: {
+						position: [0, 0],
+						size: null,
+						fit_mode: 'Fit',
+						opacity: 1,
+						enabled: false,
+						extend: 0
+					}
 				}
 			}
 		}
@@ -79,7 +86,8 @@ test('held Cell geometry patches bounded and independent selection while queries
 		size: null,
 		fit_mode: 'Fill' as const,
 		opacity: 0.5,
-		enabled: false
+		enabled: false,
+		extend: 0
 	};
 	for (const id of ['visible', 'offpage'])
 		reader.acceptCell({ kind: 'MatrixCellGeometryChanged', media: 'matrix', cell: id, settings });

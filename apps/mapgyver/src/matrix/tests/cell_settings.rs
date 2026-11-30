@@ -125,6 +125,7 @@ fn cell_settings_materialize_only_the_address_and_preserve_atomic_values_history
         fit_mode: MediaFitMode::Fill,
         opacity: 0.25,
         enabled: false,
+        extend: 0,
     };
     let before = to_sparse_project_json_pretty(&engine).unwrap();
     let history = engine.undo_len();

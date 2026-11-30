@@ -104,6 +104,7 @@ fn copy_and_reference_preserve_exact_parameters_with_independent_or_linked_owner
                 fit_mode: MediaFitMode::Fill,
                 opacity: 0.25,
                 enabled: false,
+                extend: 0,
             },
         },
     );

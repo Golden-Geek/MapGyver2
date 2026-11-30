@@ -1,6 +1,6 @@
 # MapGyver status
 
-**Updated 26 November 2026 · `█████████░` 86% accepted (130/151 checks, 9/20 phases complete)**
+**Updated 30 November 2026 · `█████████░` 86% accepted (130/151 checks, 9/20 phases complete)**
 
 **Latest delivered:** Windows 4× anti-aliasing saves 126.6 MiB per tested 1080p or 4K Screen
 generation. Pixel, allocation and retirement checks passed on Intel and NVIDIA.
@@ -14,6 +14,15 @@ verification remain.
 **Manual action needed now:** None.
 
 [Implementation plan](../plan/MapGyver_Implementation_Plan.md) · [Detailed progress and evidence](mapgyver-ledger.md)
+
+## Matrix Cell extensions
+
+Set **Extend** in a Cell's Inspector to cover that many following Columns on the same Layer.
+The grid identifies the original and its continuations. A covered Cell with its own media
+shows a warning and plays its own media. The span still applies to later unoccupied Cells.
+Browser automation verified the Inspector, grid indicators, Undo/Redo, continuation Play and
+project reopen.
+[Workbench check](../../apps/mapgyver/tests/browser/matrix-cell-extend.mjs)
 
 ## Webcam Media
 

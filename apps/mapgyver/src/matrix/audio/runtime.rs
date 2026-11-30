@@ -131,6 +131,8 @@ struct Launch {
     channel: Option<ChannelId>,
     selection: Option<MediaSource>,
     binding: Arc<CellBinding>,
+    media_only: bool,
+    origin: Option<Arc<CellBinding>>,
     enabled: Option<Arc<AtomicBool>>,
 }
 
@@ -152,7 +154,9 @@ impl Takes {
             let (Some(key), Some(id), Some(binding)) = (row.key, row.identity, &row.audio) else {
                 continue;
             };
-            if row.source.is_none() && !binding.snapshot().is_some_and(|settings| settings.override_media) {
+            if row.source.is_none()
+                && (row.audio_media_only || !binding.snapshot().is_some_and(|settings| settings.override_media))
+            {
                 continue;
             }
             let start = self
@@ -168,6 +172,8 @@ impl Takes {
                     channel: row.source.as_ref().map(|(reference, _)| reference.channel),
                     selection: row.selection,
                     binding: binding.clone(),
+                    media_only: row.audio_media_only,
+                    origin: row.audio_origin.clone(),
                     enabled: row.audio_column.clone(),
                 },
             );
@@ -203,7 +209,7 @@ impl Takes {
                 now,
                 time,
             };
-            if settings.override_media {
+            if settings.override_media && !take.media_only {
                 if let Some(file) = settings.file {
                     mix.files.push(FileUse {
                         id: (layer, take.id),
@@ -213,7 +219,12 @@ impl Takes {
                         routing: settings.routing,
                     });
                 }
-            } else if let Some(inherit) = inherit {
+            } else if let Some(inherit) = inherit
+                && take
+                    .origin
+                    .as_ref()
+                    .is_none_or(|origin| origin.snapshot().is_some_and(|settings| settings.enabled))
+            {
                 inherit.push(weight);
             }
             true
