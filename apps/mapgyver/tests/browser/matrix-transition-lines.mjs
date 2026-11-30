@@ -295,6 +295,80 @@ try {
 	checks.push(
 		'the corresponding submitted Final plan drives the lines with an active Spout output'
 	);
+
+	const inspectorGroup = tab(/^Inspector(?:$|:)/).locator(
+		'xpath=ancestor::*[contains(@class,"dv-groupview")][1]'
+	);
+	await inspectorGroup
+		.getByRole('button', { name: 'Add panel in this group', exact: true })
+		.click();
+	await page
+		.getByRole('menuitem')
+		.filter({ has: page.getByText('Media Preview', { exact: true }) })
+		.click();
+	const preview = page.locator('.media-preview-panel .native-preview');
+	await wait(
+		() =>
+			preview.evaluate(
+				(view) => view.dataset.previewInstalled === 'true' && !view.querySelector('.unavailable')
+			),
+		Boolean,
+		'Final Media Preview is presented before the long fade'
+	);
+	await preview.evaluate((view) => {
+		const session = view.dataset.previewSession;
+		const originalRegistration = view.dataset.previewView;
+		let interruptedFrames = 0;
+		let firstInterruption = null;
+		let frames = 0;
+		let animation;
+		const sample = () => {
+			if (
+				!view.isConnected ||
+				view.dataset.previewSession !== session ||
+				view.dataset.previewView !== originalRegistration ||
+				view.dataset.previewState !== 'available' ||
+				view.querySelector('.unavailable')
+			) {
+				interruptedFrames++;
+				firstInterruption ??= { at: performance.now(), state: view.dataset.previewState };
+			}
+		};
+		const captureFrame = () => {
+			frames++;
+			sample();
+			animation = requestAnimationFrame(captureFrame);
+		};
+		animation = requestAnimationFrame(captureFrame);
+		window.stopMatrixPreviewObservation = () => {
+			cancelAnimationFrame(animation);
+			return { frames, interruptedFrames, firstInterruption };
+		};
+	});
+	await grid.getByRole('button', { name: 'Launch Column 3', exact: true }).click();
+	await wait(
+		() => read(far),
+		(value) =>
+			value.final === c && value.headers[2]?.incoming > 0.1 && value.headers[2]?.incoming < 0.9,
+		'long submitted fade is running'
+	);
+	await wait(
+		() => read(far),
+		(value) =>
+			value.final === c && value.headers[2]?.incoming > 0.99 && value.headers[1]?.outgoing < 0.01,
+		'long submitted fade finishes'
+	);
+	// Observe a heartbeat after the animation ends. An expired session may only be reported
+	// when the first Layout request arrives after the animation stops.
+	await delay(1500);
+	samples.previewContinuity = await page.evaluate(() => window.stopMatrixPreviewObservation());
+	assert(samples.previewContinuity.frames > 60);
+	assert.equal(
+		samples.previewContinuity.interruptedFrames,
+		0,
+		JSON.stringify(samples.previewContinuity)
+	);
+	checks.push('Final Media Preview stays visible across the long B-to-C fade');
 	assert.deepEqual(errors, []);
 } catch (error) {
 	failure = String(error.stack ?? error);

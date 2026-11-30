@@ -2233,6 +2233,7 @@ dependencies = [
  "httparse",
  "if-addrs",
  "mdns-sd",
+ "reqwest",
  "rosc",
  "serde",
  "serde_json",
