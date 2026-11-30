@@ -1806,9 +1806,10 @@ cadence and retain full acceptance in the ledger until verified.
 #### Matrix transport and UI (M16/7–14)
 
 7. **Matrix-level transport.** Add Previous/Next Column for Matrix-wide column launches and
-   separate Previous/Next triggers for top-level Column Groups. Expose the Matrix-level
-   triggers, including Stop, as accessible icon actions in the editor's top-left area.
-   Verify ordinary and grouped columns, top-level group navigation with nested groups present,
+   separate Previous/Next Group triggers that step through top-level Columns and Groups.
+   Expose the Matrix-level triggers, including Stop, as accessible icon actions in the editor's
+   top-left area.
+   Verify ordinary and grouped columns, mixed top-level order with nested groups present,
    Stop, and parity across editor, script and transport calls.
 8. **Layer-level transport.** Add Previous/Next Cell on each Layer. Step within that Layer
    and preserve the Matrix's column anchor and playback on other Layers. Verify independent

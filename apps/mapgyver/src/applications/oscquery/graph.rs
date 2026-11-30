@@ -1,0 +1,421 @@
+//! Project the OSCQuery namespace as ordinary Golden folders and parameters.
+use super::{
+    BuiltIns, Connection, Directory,
+    discovery::{Discovered, Observation},
+};
+use crate::app::{AppEngine, AppNode};
+use golden_core::{
+    edit::{Edit, NodeTree},
+    node::{DeclId, Folder, Node, NodeId, NodeUuid},
+    parameter::{
+        ParamValue, Parameter, ParameterChangeCheck, ParameterConstraintPolicy, ParameterEnumOption,
+        ParameterEnumOptions, ParameterEventBehaviour, RangeConstraint,
+    },
+    process_ctx::{ProcessCtx, ProcessTreeSnapshot},
+    transport::oscquery::{Catalog, Parameter as RemoteParameter},
+};
+use golden_io::RevisionGuard;
+use serde_json::{Value, json};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
+
+pub(crate) const REMOTE_DECL: &str = "parameters/oscquery/remote";
+const PREFIX: &str = "oscquery:";
+const WARNING: &str = "oscquery-connection";
+pub(crate) const WRITABLE: &str = "OSCQuery writable";
+
+pub(crate) fn endpoint_parameter(decl: &str) -> Option<(&str, &str)> {
+    let (tags, path) = decl.strip_prefix(PREFIX)?.split_once(':')?;
+    Some((path, tags))
+}
+
+pub(super) struct Binding {
+    control: NodeId,
+    root: NodeId,
+    server: NodeId,
+    server_uuid: NodeUuid,
+    selected: String,
+    saved: String,
+    automatic: bool,
+    pub(super) connection: Result<Option<Connection>, String>,
+    pub(super) guard: RevisionGuard,
+    previous: Option<View>,
+}
+
+struct View {
+    catalog: Option<Arc<Catalog>>,
+    warning: Option<String>,
+    services: ParameterEnumOptions,
+}
+
+pub(super) struct Update {
+    control: NodeId,
+    root: NodeId,
+    server: NodeId,
+    server_uuid: NodeUuid,
+    selected: String,
+    guard: RevisionGuard,
+    tree: Option<Branch>,
+    warning: Option<String>,
+    services: ParameterEnumOptions,
+}
+
+impl Binding {
+    pub(super) fn replace(current: &mut Vec<Self>, captured: Vec<Self>) {
+        let mut old = std::mem::take(current)
+            .into_iter()
+            .filter(|binding| binding.guard.is_current())
+            .map(|binding| ((binding.control, binding.root), binding))
+            .collect::<HashMap<_, _>>();
+        *current = captured
+            .into_iter()
+            .map(|binding| old.remove(&(binding.control, binding.root)).unwrap_or(binding))
+            .collect();
+    }
+    pub(super) fn capture(engine: &AppEngine) -> Vec<Self> {
+        fn child(engine: &AppEngine, parent: NodeId, decl: &str) -> Option<NodeId> {
+            let mut next = engine.nodes.get(parent)?.node_data().first_child;
+            while let Some(id) = next {
+                let node = engine.nodes.get(id)?.node_data();
+                if node.meta.decl_id.0 == decl {
+                    return Some(id);
+                }
+                next = node.next_sibling;
+            }
+            None
+        }
+        engine
+            .nodes
+            .iter()
+            .filter_map(|(id, node)| {
+                let AppNode::Application(control) = node else {
+                    return None;
+                };
+                if !control.configured() {
+                    return None;
+                }
+                let group = child(engine, child(engine, id, "parameters")?, "parameters/oscquery")?;
+                let root = child(engine, group, REMOTE_DECL)?;
+                let (server, selected, saved) = control.osc_service();
+                let server_uuid = engine.nodes.get(server)?.node_data().meta.uuid;
+                let automatic = control
+                    .node_data()
+                    .parent
+                    .and_then(|parent| engine.nodes.get(parent))
+                    .is_some_and(|parent| matches!(parent, AppNode::MatrixColumn(_) | AppNode::MatrixColumnGroup(_)));
+                Some(Self {
+                    control: id,
+                    root,
+                    server,
+                    server_uuid,
+                    selected: selected.into(),
+                    saved: saved.into(),
+                    automatic,
+                    connection: control.oscquery_connection(),
+                    guard: control.guard(),
+                    previous: None,
+                })
+            })
+            .collect()
+    }
+
+    pub(super) fn update(&mut self, directory: &Directory) -> Option<Update> {
+        if !self.guard.is_current() {
+            return None;
+        }
+        let (services, observed) = directory.observe(self.connection.as_ref().ok().and_then(Option::as_ref), false);
+        let choices = service_choices(&services, &self.selected, &self.saved);
+        let (catalog, warning) = match observed {
+            Observation::Ready(endpoint) => (Some(endpoint.catalog), None),
+            Observation::Error(error) => (None, Some(error)),
+            Observation::Ambiguous => (
+                None,
+                Some("Several OSCQuery servers match. Choose a server to connect.".into()),
+            ),
+            Observation::Waiting => (None, self.connection.as_ref().err().cloned()),
+        };
+        let view = View {
+            catalog,
+            warning,
+            services: choices,
+        };
+        let catalog_changed = self
+            .previous
+            .as_ref()
+            .is_none_or(|previous| match (&previous.catalog, &view.catalog) {
+                (Some(a), Some(b)) => !Arc::ptr_eq(a, b),
+                (None, None) => false,
+                _ => true,
+            });
+        if !catalog_changed
+            && self
+                .previous
+                .as_ref()
+                .is_some_and(|old| old.warning == view.warning && old.services == view.services)
+        {
+            return None;
+        }
+        let tree = view
+            .catalog
+            .as_ref()
+            .filter(|_| catalog_changed)
+            .map(|catalog| Branch::from_catalog(catalog, self.automatic));
+        let update = Update {
+            control: self.control,
+            root: self.root,
+            server: self.server,
+            server_uuid: self.server_uuid,
+            selected: self.selected.clone(),
+            guard: self.guard.clone(),
+            tree,
+            warning: view.warning.clone(),
+            services: view.services.clone(),
+        };
+        self.previous = Some(view);
+        Some(update)
+    }
+}
+
+fn service_choices(services: &[Discovered], selected: &str, saved: &str) -> ParameterEnumOptions {
+    let mut options = crate::parameters::enum_options(&[""]);
+    options[0].label = "Choose a server".into();
+    for service in services {
+        let id = &service.service.id;
+        options.push(ParameterEnumOption {
+            variant_id: id.clone(),
+            value: ParamValue::Enum(id.clone()),
+            label: service.name.as_ref().unwrap_or(&service.service.label).clone(),
+            tags: vec![],
+            ordering: None,
+        });
+    }
+    for id in [selected, saved] {
+        if !options.iter().any(|option| option.variant_id == id) {
+            options.push(ParameterEnumOption {
+                variant_id: id.into(),
+                value: ParamValue::Enum(id.into()),
+                label: format!("{id} (unavailable)"),
+                tags: vec![],
+                ordering: None,
+            });
+        }
+    }
+    options.into()
+}
+
+impl Update {
+    pub(super) fn control(&self) -> NodeId {
+        self.control
+    }
+
+    pub(super) fn keep_pending_catalog(&mut self, previous: Self) {
+        if self.tree.is_none() && self.root == previous.root && previous.guard.is_current() {
+            self.tree = previous.tree;
+        }
+    }
+
+    pub(super) fn apply(self, ctx: &mut ProcessCtx, directory: &Directory, source: NodeId) {
+        if !self.guard.is_current() {
+            return;
+        }
+        let binding = directory.clone();
+        ctx.call_node_mutation_without_snapshot(self.control, move |node, _| {
+            node.as_any_mut()
+                .downcast_mut::<crate::applications::AppControlNode>()
+                .ok_or("App Control is missing")?
+                .bind_osc_directory(binding);
+            Ok(())
+        });
+        if let Some(warning) = self.warning.as_deref() {
+            ctx.set_node_warning_with(self.control, Some(WARNING), warning, None);
+        } else {
+            ctx.clear_node_warning(self.control, Some(WARNING));
+        }
+        ctx.edits.push(Edit::SetParamEnumOptions {
+            node: self.server,
+            expected_uuid: self.server_uuid,
+            expected_value: ParamValue::Enum(self.selected),
+            selected_value: None,
+            options: self.services,
+        });
+        if let Some(branch) = self.tree
+            && let Some(tree) = ctx.tree_snapshot_arc()
+        {
+            branch.apply(ctx, &tree, self.root, source);
+        }
+    }
+}
+
+#[derive(Default)]
+struct Branch {
+    folders: BTreeMap<String, Branch>,
+    parameters: BTreeMap<String, (Parameter, bool)>,
+}
+
+impl Branch {
+    fn from_catalog(catalog: &Catalog, automatic: bool) -> Self {
+        let mut tree = Self::default();
+        let builtins = automatic.then(|| BuiltIns::detect(catalog));
+        for remote in catalog.parameters() {
+            let (parent, name) = remote.path()[1..].rsplit_once('/').unwrap_or(("", &remote.path()[1..]));
+            let mut branch = &mut tree;
+            for segment in parent.split('/').filter(|segment| !segment.is_empty()) {
+                branch = branch.folders.entry(segment.into()).or_default();
+            }
+            let tags = remote.type_tag.as_deref().unwrap_or_default();
+            let decl = format!("{PREFIX}{tags}:{}", remote.path());
+            let writable =
+                remote.supports_write() && !builtins.as_ref().is_some_and(|fields| fields.reserves(remote.path()));
+            let mut parameter = Parameter::new(name, value(remote), ParameterChangeCheck::None);
+            let meta = &mut parameter.node_data_mut().meta;
+            meta.decl_id = DeclId(decl.clone());
+            meta.description = remote.description.clone();
+            if writable {
+                meta.tags.push(WRITABLE.into());
+            }
+            parameter.read_only = !writable;
+            parameter.transient_value = writable;
+            parameter.control_modes_enabled = false;
+            parameter.constraints.policy = ParameterConstraintPolicy::Reject;
+            let range = |index: usize| remote.ranges.get(index).and_then(Option::as_ref);
+            if matches!(parameter.value, ParamValue::Int(_) | ParamValue::Float(_))
+                && let Some(range) = range(0)
+            {
+                parameter.constraints.range = RangeConstraint::uniform(
+                    range.min.as_ref().and_then(Value::as_f64),
+                    range.max.as_ref().and_then(Value::as_f64),
+                );
+            }
+            if matches!(parameter.value, ParamValue::Enum(_))
+                && let Some(range) = range(0)
+            {
+                parameter.constraints.enum_options =
+                    crate::parameters::enum_options(&range.values.iter().filter_map(Value::as_str).collect::<Vec<_>>())
+                        .into();
+            }
+            branch.parameters.insert(decl, (parameter, remote.value.is_some()));
+        }
+        tree
+    }
+
+    fn apply(mut self, ctx: &mut ProcessCtx, tree: &ProcessTreeSnapshot, parent: NodeId, source: NodeId) {
+        for child in tree.child_ids_slice(parent).iter().filter_map(|id| tree.node(*id)) {
+            if let Some(folder) = self.folders.remove(&child.decl_id) {
+                folder.apply(ctx, tree, child.id, source);
+            } else if let Some((mut parameter, sampled)) = self.parameters.remove(&child.decl_id) {
+                if child
+                    .param_value
+                    .as_ref()
+                    .is_some_and(|value| std::mem::discriminant(value) == std::mem::discriminant(&parameter.value))
+                    && child.param_constraints.as_ref() == Some(&parameter.constraints)
+                    && child.tags == parameter.node_data().meta.tags
+                {
+                    if sampled
+                        && child.param_value.as_ref() != Some(&parameter.value)
+                        && !matches!(parameter.value, ParamValue::Trigger())
+                        && let Ok(value) = parameter.engine_prepare_param_value(parameter.value.clone())
+                    {
+                        ctx.set_param_from(source, child.id, value, ParameterEventBehaviour::Coalesce);
+                    }
+                    continue;
+                }
+                parameter.node_data_mut().meta.uuid = child.uuid;
+                self.parameters.insert(child.decl_id.clone(), (parameter, sampled));
+                ctx.edits.push(Edit::RemoveNode { node: child.id });
+            } else {
+                ctx.edits.push(Edit::RemoveNode { node: child.id });
+            }
+        }
+        for tree in self.trees() {
+            ctx.edits.push(Edit::AddNodeTree {
+                parent,
+                prev_sibling: None,
+                tree,
+            });
+        }
+    }
+
+    fn trees(self) -> Vec<NodeTree> {
+        self.folders
+            .into_iter()
+            .map(|(label, branch)| {
+                let mut folder = Folder::new_schema_owned(&label);
+                folder.node_data_mut().meta.decl_id = DeclId(label);
+                let mut tree = NodeTree::new(folder);
+                for child in branch.trees() {
+                    tree.push_child(child);
+                }
+                tree
+            })
+            .chain(
+                self.parameters
+                    .into_values()
+                    .map(|(parameter, _)| NodeTree::new(parameter)),
+            )
+            .collect()
+    }
+}
+
+fn value(remote: &RemoteParameter) -> ParamValue {
+    let values = remote.value.as_deref().unwrap_or_default();
+    let first = values.first().unwrap_or(&Value::Null);
+    let component = |index| values.get(index).and_then(Value::as_f64).unwrap_or(0.0);
+    match remote.type_tag.as_deref() {
+        _ if remote.is_trigger() => ParamValue::Trigger(),
+        Some("i") => ParamValue::Int(first.as_i64().and_then(|n| i32::try_from(n).ok()).unwrap_or_default()),
+        Some("f" | "d") => ParamValue::Float(component(0)),
+        Some("s") => match remote
+            .ranges
+            .first()
+            .and_then(Option::as_ref)
+            .and_then(|range| range.values.first())
+            .and_then(Value::as_str)
+        {
+            Some(default) => ParamValue::Enum(first.as_str().unwrap_or(default).into()),
+            None => ParamValue::Str(first.as_str().unwrap_or_default().into()),
+        },
+        Some("c") => ParamValue::Str(first.as_str().unwrap_or_default().into()),
+        Some("T" | "F") => ParamValue::Bool(first.as_bool().unwrap_or(remote.type_tag.as_deref() == Some("T"))),
+        Some(tags) if remote.is_numeric() && !tags.contains('h') && tags.len() == 2 => {
+            ParamValue::Vec2(component(0), component(1))
+        }
+        Some(tags) if remote.is_numeric() && !tags.contains('h') && tags.len() == 3 => {
+            ParamValue::Vec3(component(0), component(1), component(2))
+        }
+        _ => ParamValue::Str(serde_json::to_string(values).unwrap_or_default()),
+    }
+}
+
+pub(crate) fn arguments(tags: &str, value: &ParamValue) -> Option<Vec<Value>> {
+    Some(match value {
+        ParamValue::Trigger() => vec![],
+        ParamValue::Int(value) => vec![json!(value)],
+        ParamValue::Float(value) => vec![json!(value)],
+        ParamValue::Enum(value) => vec![json!(value)],
+        ParamValue::Str(value) if matches!(tags, "s" | "c") => vec![json!(value)],
+        ParamValue::Bool(value) => vec![json!(value)],
+        ParamValue::Vec2(x, y) => return numeric_arguments(tags, &[*x, *y]),
+        ParamValue::Vec3(x, y, z) => return numeric_arguments(tags, &[*x, *y, *z]),
+        ParamValue::Str(value) => serde_json::from_str(value).ok()?,
+        _ => return None,
+    })
+}
+
+fn numeric_arguments(tags: &str, values: &[f64]) -> Option<Vec<Value>> {
+    if tags.len() != values.len() {
+        return None;
+    }
+    tags.bytes()
+        .zip(values)
+        .map(|(tag, &value)| {
+            if tag == b'i' {
+                (value.fract() == 0.0 && (f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&value))
+                    .then(|| json!(value as i32))
+            } else {
+                value.is_finite().then(|| json!(value))
+            }
+        })
+        .collect()
+}

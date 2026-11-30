@@ -355,6 +355,15 @@ pub struct MatrixCellExtension {
     pub origin: CellId,
     pub origin_label: String,
 }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct MatrixCellSpanEnd {
+    pub layer: LayerId,
+    pub column: ColumnId,
+    pub origin: CellId,
+    pub origin_label: String,
+    pub origin_index: u32,
+    pub origin_axis: u32,
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct MatrixSelection {
     pub item: Option<MatrixItemId>,
@@ -452,12 +461,15 @@ pub struct MatrixViewportSnapshot {
     pub axis_depth: u8,
     pub row_start: u32,
     pub axis_start: u32,
+    /// Number of actual Columns before the viewport, excluding empty Column Group slots.
+    pub column_start: u32,
     pub rows: Vec<MatrixViewRow>,
     pub row_groups: Vec<MatrixGroupSpan>,
     pub columns: Vec<ColumnSnapshot>,
     pub column_groups: Vec<ColumnGroupSnapshot>,
     pub cells: Vec<MatrixViewCell>,
     pub cell_extensions: Vec<MatrixCellExtension>,
+    pub cell_span_ends: Vec<MatrixCellSpanEnd>,
     pub requested_column_groups: Vec<ColumnGroupId>,
     /// Inspector data is bounded independently of the virtualized grid window.
     pub selected: Option<Box<MatrixSelectionSnapshot>>,

@@ -36,11 +36,13 @@ export function viewportResult(media: string, row = 0): MediaEditResult {
 			requested_column_groups: [],
 			row_start: row,
 			axis_start: 0,
+			column_start: 0,
 			rows: [],
 			row_groups: [],
 			columns: [],
 			cells: [],
 			cell_extensions: [],
+			cell_span_ends: [],
 			selected: null,
 			playback: {
 				request_id: null,

@@ -30,7 +30,7 @@ Matrix provides these intrinsic Trigger Parameters:
 | Column                | `parameters/play`, `parameters/cut` | Configured transition or immediate launch of that Column.                                        |
 | Cell                  | `parameters/play`, `parameters/cut` | Independent launch on its Layer, preserving the Column anchor and other Layers.                  |
 | Matrix media          | `parameters/stop_all`               | Immediate Cut to empty across the base Column and every independent Layer request.               |
-| Matrix media          | Previous/Next Column and Previous/Next Column Group | Configured launch in document order, scoped to Columns or top-level Column Groups. |
+| Matrix media          | Previous/Next Column and Previous/Next Column Group | Configured launch in document order, stepping through all Columns or through top-level Columns and Groups. |
 | Layer                 | `parameters/stop`                   | Fade the complete current mix using resolved Cell → Column → Layer duration/curve; zero cuts.     |
 | Layer                 | `parameters/previous_cell`, `parameters/next_cell` | Step between playable Cells on that Layer with the configured transition. |
 | Layer Group           | `parameters/stop`                   | Cut every playing clip on its current descendant Layers.                                         |
@@ -62,11 +62,14 @@ Layer's typed Parameters and Golden's ordinary edit sessions. Groups expose thos
 in the Inspector.
 
 Column navigation follows the document order through nested Column Groups. Group navigation
-steps among top-level Column Groups, skipping Groups without an enabled Column. A Group
-launches its first enabled descendant Column with the configured transition. The Matrix's
-last requested Column anchors both controls. An ungrouped Column anchors Group navigation at
-its own position in the axis. After Stop All, Next starts from the beginning and Previous
-starts from the end. Navigation at a boundary holds the current playback.
+steps through top-level Columns and Groups in document order. It skips disabled Columns and
+Groups without an enabled Column. A Group launches its first enabled descendant Column with the
+configured transition. The Matrix's last requested Column anchors both controls. For Group
+navigation, a playing descendant anchors to its entire top-level Group. After Stop All, Next
+starts from the beginning and Previous starts from the end. Navigation at a boundary holds the
+current playback.
+Column Group headers highlight when playback is requested for a descendant Column, including
+through nested Groups.
 
 Each Layer row header also exposes Previous/Next Cell. These controls start from the Layer’s
 requested Cell, or the Matrix Column if the Layer inherits playback. An explicitly stopped Layer
@@ -200,9 +203,14 @@ native failures remain preserved in the preceding scoped-stop evidence.
 ## OSCQuery App Control
 
 App Control can match the executable name to a discovered OSCQuery server, select a
-specific advertised service, or query a local port. Its Inspector browses the remote hierarchy.
-Columns and Cells store ordered Set, Trigger and Animate actions. A Cell can address its own
-effective App Control, its Column, or any ancestor Column Group. A Column can address its own
+specific advertised service, or query a local port. The remote hierarchy appears under
+**OSCQuery → Remote Parameters** as Golden folders and parameters.
+Columns and Cells store ordered **Parameter Control** nodes for Set, Trigger and Animate.
+**Target App** lists configured App Controls within the owner's Matrix scope. After choosing an
+app, **Target Parameter** opens at its **Remote Parameters** folder and shows its writable
+remote parameters.
+Changing the app clears the previous parameter selection. A Cell can address its own effective
+App Control, its Column, or any ancestor Column Group. A Column can address its own
 App Control or any ancestor Column Group. Separate Layer launches can run these actions while
 preserving the Matrix's current Column. A Cut still uses each action's authored duration.
 

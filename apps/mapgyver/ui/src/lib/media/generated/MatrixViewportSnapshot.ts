@@ -4,6 +4,7 @@ import type { ColumnGroupId } from "./ColumnGroupId";
 import type { ColumnGroupSnapshot } from "./ColumnGroupSnapshot";
 import type { ColumnSnapshot } from "./ColumnSnapshot";
 import type { MatrixCellExtension } from "./MatrixCellExtension";
+import type { MatrixCellSpanEnd } from "./MatrixCellSpanEnd";
 import type { MatrixGroupSpan } from "./MatrixGroupSpan";
 import type { MatrixPlaybackSnapshot } from "./MatrixPlaybackSnapshot";
 import type { MatrixPresetSummary } from "./MatrixPresetSummary";
@@ -17,7 +18,11 @@ export type MatrixViewportSnapshot = { presets: Array<MatrixPresetSummary>, labe
 /**
  * Ephemeral media-manager instance; persisted IDs alone cannot fence project reloads.
  */
-project: string, media: MediaId, final_output: ChannelSnapshot, revision: number, row_total: number, group_total: number, column_total: number, axis_total: number, axis_depth: number, row_start: number, axis_start: number, rows: Array<MatrixViewRow>, row_groups: Array<MatrixGroupSpan>, columns: Array<ColumnSnapshot>, column_groups: Array<ColumnGroupSnapshot>, cells: Array<MatrixViewCell>, cell_extensions: Array<MatrixCellExtension>, requested_column_groups: Array<ColumnGroupId>,
+project: string, media: MediaId, final_output: ChannelSnapshot, revision: number, row_total: number, group_total: number, column_total: number, axis_total: number, axis_depth: number, row_start: number, axis_start: number,
+/**
+ * Number of actual Columns before the viewport, excluding empty Column Group slots.
+ */
+column_start: number, rows: Array<MatrixViewRow>, row_groups: Array<MatrixGroupSpan>, columns: Array<ColumnSnapshot>, column_groups: Array<ColumnGroupSnapshot>, cells: Array<MatrixViewCell>, cell_extensions: Array<MatrixCellExtension>, cell_span_ends: Array<MatrixCellSpanEnd>, requested_column_groups: Array<ColumnGroupId>,
 /**
  * Inspector data is bounded independently of the virtualized grid window.
  */

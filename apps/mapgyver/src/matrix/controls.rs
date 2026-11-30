@@ -313,13 +313,7 @@ pub(crate) fn apply(
             navigation::step(engine, media, StepScope::Column, direction, owner.navigation_wait())?
         }
         (AppNode::Media(owner), Action::NavigateColumnGroup(direction)) if owner.kind() == MediaKind::Matrix => {
-            navigation::step(
-                engine,
-                media,
-                StepScope::TopLevelGroup,
-                direction,
-                owner.navigation_wait(),
-            )?
+            navigation::step(engine, media, StepScope::TopLevel, direction, owner.navigation_wait())?
         }
         (AppNode::MatrixElement(owner), Action::NavigateCell(direction)) if owner.is_layer() => navigation::step(
             engine,

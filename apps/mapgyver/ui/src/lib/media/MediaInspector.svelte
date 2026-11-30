@@ -34,6 +34,7 @@
 	const selection = useDocumentSelection();
 	const parametersOnly = (child: UiNodeDto) =>
 		child.decl_id === 'parameters' ||
+		child.decl_id === 'app_control' ||
 		['mapgyver.composition.placement.v3', 'mapgyver.ndi.audio_route'].includes(child.node_type);
 	const session = $derived(appState.session);
 	let snapshot = $state<ChannelSnapshot | null>(null),

@@ -23,15 +23,17 @@
 			]
 		},
 		{
-			label: 'Top-level Column Groups',
+			label: 'Top-level Columns and Groups',
 			buttons: [
 				{
 					label: 'Previous Column Group',
+					title: 'Previous top-level Column or Group',
 					icon: previousGroupIcon,
 					field: 'previous_column_group'
 				},
 				{
 					label: 'Next Column Group',
+					title: 'Next top-level Column or Group',
 					icon: nextGroupIcon,
 					field: 'next_column_group'
 				}

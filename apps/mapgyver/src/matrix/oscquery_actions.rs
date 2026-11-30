@@ -1,28 +1,29 @@
 //! Matrix OSC actions are authored children of a Column or Cell's intrinsic App Control.
 use crate::app::{AppEngine, AppNode};
+use crate::applications::oscquery::graph::REMOTE_DECL;
 use crate::applications::protocol::ApplicationId;
 use golden_core::{
-    edit::{Edit, NodeTree, UserItemTreeInsertion},
+    edit::Edit,
     node,
-    node::{Node, NodeId, NodeReference, NodeUuid, ParameterHandle, ParameterValidationContext},
-    parameter::{Enum, ParamValue, ParameterEventBehaviour},
+    node::{Node, NodeId, NodeReference, NodeUuid, ParameterValidationContext},
+    parameter::{Enum, ParamValue, ParameterEnumOption, ParameterEnumOptions, ReferenceRoot},
     process_ctx::ProcessCtx,
 };
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub(crate) const ACTION_TYPE: &str = "mapgyver.app_control.osc_action.v1";
+pub(crate) const OWNER_TYPES: &[&str] = &["mapgyver.matrix.column.v3", "mapgyver.matrix.cell.v5"];
+pub(crate) const TARGET_FILTER: &str = "mapgyver.parameter-control-target";
 const MAX_ACTIONS: usize = 128;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Target {
     Own,
     Column,
     Group { group: NodeUuid },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Easing {
     Linear,
     EaseIn,
@@ -30,19 +31,7 @@ pub(crate) enum Easing {
     EaseInOut,
 }
 
-impl Easing {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Linear => "Linear",
-            Self::EaseIn => "EaseIn",
-            Self::EaseOut => "EaseOut",
-            Self::EaseInOut => "EaseInOut",
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind")]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Operation {
     Set {
         values: Vec<Value>,
@@ -55,7 +44,7 @@ pub(crate) enum Operation {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Definition {
     pub target: Target,
     pub path: String,
@@ -98,82 +87,55 @@ impl Definition {
     }
 }
 
-#[node("mapgyver.app_control.osc_action.v1", label = "OSC Action", can_be_disabled = false)]
+#[node("mapgyver.app_control.osc_action.v1", label = "Parameter Control", can_be_disabled = false,
+    user_permissions = golden_core::node::NodeUserPermissions {
+        can_edit_name: true, can_remove_and_duplicate: true, ..Default::default()
+    }
+)]
 #[children(folder(parameters, label = "Parameters", can_be_disabled = false) {
-    target: Enum = "Own" (label = "Target", enum_options = crate::parameters::enum_options(&["Own", "Column", "Group"]));
-    group: NodeReference = NodeReference::empty() (label = "Column Group");
-    path: String = "" (label = "OSC path");
-    tags: String = "" (label = "OSC type tags");
+    target_app: Enum = "" (label = "Target App", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open);
+    app_reference: NodeReference = NodeReference::empty() (show_in_inspector_content = false);
+    target_parameter: NodeReference = NodeReference::empty() (label = "Target Parameter",
+        reference_target_kind = golden_core::parameter::ReferenceTargetKind::ParameterOnly,
+        reference_allow_projections = false, reference_custom_filter_key = Some(TARGET_FILTER.into()));
+    target: Enum = "Own" (show_in_inspector_content = false, enum_options = crate::parameters::enum_options(&["Own", "Column", "Group"]));
+    group: NodeReference = NodeReference::empty() (show_in_inspector_content = false);
+    path: String = "" (show_in_inspector_content = false);
+    tags: String = "" (show_in_inspector_content = false);
     operation: Enum = "Set" (label = "Action", enum_options = crate::parameters::enum_options(&["Set", "Trigger", "Animate"]));
-    values: String = "[]" (label = "OSC arguments");
-    duration: f64 = 250.0 [1.0..4294967295.0] (label = "Duration", widget = "time", unit = "ms", step = 1.0, constraint_policy = "reject");
-    easing: Enum = "Linear" (label = "Easing", enum_options = crate::parameters::enum_options(&["Linear", "EaseIn", "EaseOut", "EaseInOut"]));
+    values: String = "[]" (show_in_inspector_content = false);
+    argument_values: String = "[]" (label = "Values", description = "JSON array of parameter values", dependency = |node: &Self| node.shows_value("arguments"));
+    value_kind: String = "arguments" (show_in_inspector_content = false);
+    float_value: f64 = 0.0 (label = "Value", dependency = |node: &Self| node.shows_value("float"));
+    int_value: i32 = 0 (label = "Value", dependency = |node: &Self| node.shows_value("int"));
+    bool_value: bool = false (label = "Value", dependency = |node: &Self| node.shows_value("bool"));
+    text_value: String = "" (label = "Value", dependency = |node: &Self| node.shows_value("text"));
+    vec2_value: ParamValue = ParamValue::Vec2(0.0, 0.0) (label = "Value", dependency = |node: &Self| node.shows_value("vec2"));
+    vec3_value: ParamValue = ParamValue::Vec3(0.0, 0.0, 0.0) (label = "Value", dependency = |node: &Self| node.shows_value("vec3"));
+    duration: f64 = 250.0 [1.0..4294967295.0] (label = "Duration", widget = "time", unit = "ms", step = 1.0, constraint_policy = "reject", dependency = |node: &Self| node.operation.get_ref().as_str() == "Animate");
+    easing: Enum = "Linear" (label = "Easing", enum_options = crate::parameters::enum_options(&["Linear", "EaseIn", "EaseOut", "EaseInOut"]), dependency = |node: &Self| node.operation.get_ref().as_str() == "Animate");
 })]
 pub struct ActionNode {}
 
-struct Values {
-    target: &'static str,
-    group: NodeReference,
-    operation: &'static str,
-    values: String,
-    duration: f64,
-    easing: &'static str,
-}
-
-impl Values {
-    fn from_definition(definition: &Definition) -> Self {
-        let (target, group) = match definition.target {
-            Target::Own => ("Own", NodeReference::empty()),
-            Target::Column => ("Column", NodeReference::empty()),
-            Target::Group { group } => ("Group", NodeReference::new(group)),
-        };
-        let (operation, values, duration, easing) = match &definition.operation {
-            Operation::Set { values } => ("Set", values.as_slice(), 250, Easing::Linear),
-            Operation::Trigger => ("Trigger", &[][..], 250, Easing::Linear),
-            Operation::Animate {
-                values,
-                duration_ms,
-                easing,
-            } => ("Animate", values.as_slice(), *duration_ms, *easing),
-        };
-        Self {
-            target,
-            group,
-            operation,
-            values: serde_json::to_string(values).unwrap(),
-            duration: f64::from(duration),
-            easing: easing.name(),
-        }
-    }
-}
-
 impl ActionNode {
-    fn from_definition(definition: Definition) -> Self {
-        let values = Values::from_definition(&definition);
-        let mut node = Self::new();
-        node.target = ParameterHandle::new(Enum::new(values.target));
-        node.group = ParameterHandle::new(values.group);
-        node.path = ParameterHandle::new(definition.path);
-        node.tags = ParameterHandle::new(definition.type_tag);
-        node.operation = ParameterHandle::new(Enum::new(values.operation));
-        node.values = ParameterHandle::new(values.values);
-        node.duration = ParameterHandle::new(values.duration);
-        node.easing = ParameterHandle::new(Enum::new(values.easing));
-        node
+    fn shows_value(&self, kind: &str) -> bool {
+        self.operation.get_ref().as_str() != "Trigger"
+            && self.value_kind.get_ref() == kind
+            && (!self.target_parameter.get_ref().is_empty() || !self.path.get_ref().is_empty())
     }
 
-    fn parameter_values(&self, definition: Definition) -> Vec<(NodeId, ParamValue)> {
-        let values = Values::from_definition(&definition);
-        vec![
-            (self.target.id(), ParamValue::Enum(values.target.into())),
-            (self.group.id(), ParamValue::Reference(values.group)),
-            (self.path.id(), ParamValue::Str(definition.path)),
-            (self.tags.id(), ParamValue::Str(definition.type_tag)),
-            (self.operation.id(), ParamValue::Enum(values.operation.into())),
-            (self.values.id(), ParamValue::Str(values.values)),
-            (self.duration.id(), ParamValue::Float(values.duration)),
-            (self.easing.id(), ParamValue::Enum(values.easing.into())),
-        ]
+    fn arguments(&self, tags: &str) -> Option<Vec<Value>> {
+        use crate::applications::oscquery::graph::arguments;
+        let value = match self.value_kind.get_ref().as_str() {
+            "float" => ParamValue::Float(self.float_value.get()),
+            "int" => ParamValue::Int(self.int_value.get()),
+            "bool" => ParamValue::Bool(self.bool_value.get()),
+            "text" => ParamValue::Str(self.text_value.get_ref().clone()),
+            "vec2" => self.vec2_value.get_ref().clone(),
+            "vec3" => self.vec3_value.get_ref().clone(),
+            _ => return serde_json::from_str(self.argument_values.get_ref()).ok(),
+        };
+        arguments(tags, &value)
     }
 
     pub(crate) fn definition(&self) -> Result<Definition, String> {
@@ -220,7 +182,6 @@ impl ActionNode {
             type_tag: read(&self.tags, change)?,
             operation,
         };
-        definition.validate()?;
         Ok(definition)
     }
 }
@@ -233,17 +194,144 @@ impl Node for ActionNode {
     fn execution_rule(&self) -> golden_core::engine::NodeExecutionRule {
         golden_core::engine::NodeExecutionRule::passive()
     }
-    fn on_param_change(&mut self, ctx: &mut ProcessCtx, _: NodeId, _: ParamValue) {
-        self.invalidate_owner(ctx);
+    fn on_param_change(&mut self, ctx: &mut ProcessCtx, parameter: NodeId, _: ParamValue) {
+        if parameter == self.target_app.id() || parameter == self.app_reference.id() {
+            self.update_target_root(ctx);
+        }
+        self.note_legacy_target(ctx);
+        // The catalog can repair the displayed choice after load or duplication. Explicit
+        // retargeting also changes the authored reference or clears the old target.
+        if parameter != self.target_app.id() {
+            self.invalidate_owner(ctx);
+        }
     }
     fn on_node_ready(&mut self, ctx: &mut ProcessCtx, _: golden_core::node::NodeCreationContext) {
+        self.update_target_root(ctx);
+        self.note_legacy_target(ctx);
         self.invalidate_owner(ctx);
     }
     fn destroy(&mut self, ctx: &mut ProcessCtx) {
         self.invalidate_owner(ctx);
     }
     fn validate_parameter_change(&self, change: &ParameterValidationContext<'_>) -> Result<(), String> {
-        self.read(Some(change)).map(|_| ())
+        if change.parameter == self.operation.id() {
+            let reference = crate::applications::read_parameter(&self.target_parameter, Some(change))?;
+            if let Some(selected) = change.resolve(reference.uuid).and_then(|id| change.node(id))
+                && let Some((_, tags)) =
+                    crate::applications::oscquery::graph::endpoint_parameter(&selected.node_data().meta.decl_id.0)
+            {
+                let trigger = tags.is_empty() || tags == "I";
+                let compatible = match change.value {
+                    ParamValue::Enum(action) => match action.as_str() {
+                        "Set" => !trigger,
+                        "Trigger" => trigger,
+                        "Animate" => !trigger && tags.bytes().all(|tag| b"ifhd".contains(&tag)),
+                        _ => false,
+                    },
+                    _ => false,
+                };
+                if !compatible {
+                    return Err("This operation is incompatible with the Target Parameter".into());
+                }
+            }
+        }
+        if change.parameter == self.values.id() || change.parameter == self.argument_values.id() {
+            let ParamValue::Str(value) = change.value else {
+                return Err("Expected a JSON array".into());
+            };
+            if value.len() > 64 * 1024 || serde_json::from_str::<Vec<Value>>(value).is_err() {
+                return Err("Values must be a JSON array".into());
+            }
+        }
+        Ok(())
+    }
+    fn parameter_companion_changes(
+        &self,
+        change: &ParameterValidationContext<'_>,
+    ) -> Result<Vec<(NodeId, ParamValue)>, String> {
+        if change.parameter == self.target_app.id() {
+            let ParamValue::Enum(selection) = change.value else {
+                return Ok(Vec::new());
+            };
+            let current = self.target_app.get_ref().as_str();
+            if selection == current {
+                return Ok(Vec::new());
+            }
+            let app = if selection.is_empty() {
+                NodeReference::empty()
+            } else {
+                let allowed = change
+                    .node(self.target_app.id())
+                    .and_then(|node| node.engine_param_snapshot())
+                    .is_some_and(|parameter| {
+                        parameter.constraints.enum_options.iter().any(|option| {
+                            option.variant_id == *selection && !option.tags.iter().any(|tag| tag == "unavailable")
+                        })
+                    });
+                let uuid = uuid::Uuid::parse_str(selection)
+                    .map(NodeUuid)
+                    .map_err(|_| "Choose an available Target App")?;
+                if !allowed
+                    || change
+                        .resolve(uuid)
+                        .and_then(|id| change.node(id))
+                        .is_none_or(|node| node.get_type() != "mapgyver.app_control.v1")
+                {
+                    return Err("Choose an available Target App".into());
+                }
+                NodeReference::new(uuid)
+            };
+            return Ok(vec![
+                (self.app_reference.id(), ParamValue::Reference(app)),
+                (
+                    self.target_parameter.id(),
+                    ParamValue::Reference(NodeReference::empty()),
+                ),
+                (self.path.id(), ParamValue::Str(String::new())),
+            ]);
+        }
+        if change.parameter != self.target_parameter.id() {
+            return Ok(Vec::new());
+        }
+        let ParamValue::Reference(reference) = change.value else {
+            return Ok(Vec::new());
+        };
+        let selected = change.resolve(reference.uuid).and_then(|id| change.node(id));
+        let mut companions = vec![(self.path.id(), ParamValue::Str(String::new()))];
+        let Some(selected) = selected else {
+            return Ok(companions);
+        };
+        let Some((_, tags)) =
+            crate::applications::oscquery::graph::endpoint_parameter(&selected.node_data().meta.decl_id.0)
+        else {
+            return Ok(companions);
+        };
+        let Some(parameter) = selected.engine_param_snapshot() else {
+            return Ok(companions);
+        };
+        let kind = match parameter.value {
+            ParamValue::Float(_) => "float",
+            ParamValue::Int(_) => "int",
+            ParamValue::Bool(_) => "bool",
+            ParamValue::Vec2(..) => "vec2",
+            ParamValue::Vec3(..) => "vec3",
+            ParamValue::Str(_) if matches!(tags, "s" | "c") => "text",
+            ParamValue::Enum(_) => "text",
+            _ => "arguments",
+        };
+        let operation = self.operation.get_ref().as_str();
+        let next = if tags.is_empty() || tags == "I" {
+            "Trigger"
+        } else if operation == "Trigger" || operation == "Animate" && !tags.bytes().all(|tag| b"ifhd".contains(&tag)) {
+            "Set"
+        } else {
+            operation
+        };
+        if next != operation {
+            companions.push((self.operation.id(), ParamValue::Enum(next.into())));
+        }
+        companions.push((self.value_kind.id(), ParamValue::Str(kind.into())));
+        Ok(companions)
     }
     fn project_decode_data(&mut self, data: &Value) -> Result<(), String> {
         crate::parameters::reject_opaque(data)
@@ -251,6 +339,55 @@ impl Node for ActionNode {
 }
 
 impl ActionNode {
+    fn selected_app(&self) -> Option<NodeUuid> {
+        let binding = self.app_reference.get_ref();
+        if !binding.is_empty() {
+            return Some(binding.uuid);
+        }
+        uuid::Uuid::parse_str(self.target_app.get_ref().as_str())
+            .ok()
+            .map(NodeUuid)
+    }
+
+    fn update_target_root(&self, ctx: &mut ProcessCtx) {
+        let id = self.target_parameter.id();
+        let Some(tree) = ctx.tree_snapshot() else {
+            return;
+        };
+        let Some(mut constraints) = tree.node(id).and_then(|node| node.param_constraints.clone()) else {
+            return;
+        };
+        let root = self
+            .selected_app()
+            .and_then(|uuid| tree.node_id_by_uuid(uuid))
+            .and_then(|app| tree.find_child_by_decl_id(app, "parameters"))
+            .and_then(|parameters| tree.find_child_by_decl_id(parameters, "parameters/oscquery"))
+            .and_then(|oscquery| tree.find_child_by_decl_id(oscquery, REMOTE_DECL))
+            .and_then(|remote| tree.node(remote))
+            .map_or_else(ReferenceRoot::default, |remote| ReferenceRoot::Uuid(remote.uuid));
+        if constraints.reference.root != root {
+            constraints.reference.root = root;
+            ctx.edits.push(Edit::SetParamConstraints { node: id, constraints });
+        }
+    }
+
+    fn note_legacy_target(&self, ctx: &mut ProcessCtx) {
+        const WARNING: &str = "legacy-parameter-target";
+        if self.target_parameter.get_ref().is_empty() && !self.path.get_ref().is_empty() {
+            ctx.set_node_warning_with(
+                self.id(),
+                Some(WARNING),
+                &format!(
+                    "Saved target {}. Use Target Parameter to change it.",
+                    self.path.get_ref()
+                ),
+                None,
+            );
+        } else {
+            ctx.clear_node_warning(self.id(), Some(WARNING));
+        }
+    }
+
     fn invalidate_owner(&self, ctx: &mut ProcessCtx) {
         if let Some(parent) = self.node_data().parent {
             ctx.call_node_mutation_without_snapshot(parent, |node, _| {
@@ -264,33 +401,6 @@ impl ActionNode {
     }
 }
 
-#[derive(Deserialize)]
-struct Inspect {
-    owner: NodeUuid,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "kind")]
-enum ActionEdit {
-    Add { definition: Definition },
-    Update { action: NodeUuid, definition: Definition },
-    Remove { action: NodeUuid },
-    Move { action: NodeUuid, after: Option<NodeUuid> },
-}
-
-#[derive(Deserialize)]
-struct EditRequest {
-    owner: NodeUuid,
-    edit: ActionEdit,
-}
-
-#[derive(Serialize)]
-struct Choice {
-    target: Target,
-    label: String,
-    control: Option<NodeUuid>,
-}
-
 struct Owner {
     control: NodeId,
     own: ApplicationId,
@@ -299,6 +409,12 @@ struct Owner {
 }
 
 impl Owner {
+    fn of_action(engine: &AppEngine, action: &ActionNode) -> Option<Self> {
+        let control = engine.nodes.get(action.node_data().parent?)?;
+        let owner = engine.nodes.get(control.node_data().parent?)?;
+        Self::resolve(engine, owner.node_data().meta.uuid).ok()
+    }
+
     fn resolve(engine: &AppEngine, owner: NodeUuid) -> Result<Self, String> {
         let id = engine.node_id_by_uuid(owner).ok_or("OSC action owner is missing")?;
         let (control, own, column, is_cell) = match engine.nodes.get(id) {
@@ -342,23 +458,111 @@ impl Owner {
         }
     }
 
-    fn choices(&self, engine: &AppEngine) -> Vec<Choice> {
-        std::iter::once((Target::Own, self.own, Some("Own App Control")))
-            .chain(self.column.map(|id| (Target::Column, id, Some("Column App Control"))))
-            .chain(self.groups.iter().map(|&id| (Target::Group { group: id.0 }, id, None)))
-            .filter_map(|(target, application, label)| {
-                let owner = engine
-                    .node_id_by_uuid(application.0)
-                    .and_then(|id| engine.nodes.get(id))?;
-                Some(Choice {
-                    target,
-                    label: label.unwrap_or(&owner.node_data().meta.label).to_owned(),
-                    control: crate::applications::control_node(engine, application)
-                        .map(|node| node.node_data().meta.uuid),
-                })
-            })
-            .collect()
+    fn target_for(&self, app: ApplicationId) -> Option<Target> {
+        if app == self.own {
+            Some(Target::Own)
+        } else if Some(app) == self.column {
+            Some(Target::Column)
+        } else if self.groups.contains(&app) {
+            Some(Target::Group { group: app.0 })
+        } else {
+            None
+        }
     }
+
+    fn available_apps(&self, engine: &AppEngine) -> Vec<ParameterEnumOption> {
+        let mut options = crate::parameters::enum_options(&[""]);
+        options[0].label = "Choose an app".into();
+        for app in std::iter::once(self.own)
+            .chain(self.column)
+            .chain(self.groups.iter().copied())
+        {
+            let Some(control) = crate::applications::control_node(engine, app).filter(|control| control.configured())
+            else {
+                continue;
+            };
+            let Some(owner) = control.node_data().parent.and_then(|id| engine.nodes.get(id)) else {
+                continue;
+            };
+            let value = control.node_data().meta.uuid.0.to_string();
+            if options.iter().any(|option| option.variant_id == value) {
+                continue;
+            }
+            options.push(app_option(value, owner.node_data().meta.label.clone()));
+        }
+        options
+    }
+}
+
+fn app_option(value: String, label: String) -> ParameterEnumOption {
+    ParameterEnumOption {
+        variant_id: value.clone(),
+        value: ParamValue::Enum(value),
+        label,
+        tags: Vec::new(),
+        ordering: None,
+    }
+}
+
+pub(crate) fn target_menu_updates(engine: &AppEngine, actions: &[NodeId]) -> Vec<(NodeId, Edit)> {
+    actions
+        .iter()
+        .filter_map(|id| {
+            let AppNode::OscQueryAction(action) = engine.nodes.get(*id)? else {
+                return None;
+            };
+            let owner = Owner::of_action(engine, action)?;
+            let id = action.target_app.id();
+            let field = engine.nodes.get(id)?;
+            let current = field.engine_param_snapshot()?;
+            let ParamValue::Enum(selected) = &current.value else {
+                return None;
+            };
+            let mut choices = owner.available_apps(engine);
+            // Golden remaps references on duplication. Refresh the matching Enum choice from the
+            // remapped reference, and infer a choice for projects saved before Target App existed.
+            let bound = action.app_reference.get_ref();
+            let preferred = if bound.is_empty() {
+                let parameter = engine
+                    .node_id_by_uuid(action.target_parameter.get_ref().uuid)
+                    .and_then(|id| parameter_target(engine, id));
+                let target = parameter.map(|(app, ..)| app).or_else(|| {
+                    (!action.path.get_ref().is_empty())
+                        .then(|| action.definition().ok())
+                        .flatten()
+                        .and_then(|definition| owner.target(definition.target))
+                });
+                target
+                    .filter(|&app| owner.target_for(app).is_some())
+                    .and_then(|app| crate::applications::control_node(engine, app))
+                    .map(|control| control.node_data().meta.uuid.0.to_string())
+                    .filter(|value| choices.iter().any(|option| option.variant_id == *value))
+                    .unwrap_or_else(|| selected.clone())
+            } else {
+                bound.uuid.0.to_string()
+            };
+            if !choices.iter().any(|option| option.variant_id == preferred) {
+                let mut unavailable = app_option(preferred.clone(), "Unavailable app".into());
+                unavailable.tags.push("unavailable".into());
+                choices.push(unavailable);
+            }
+            let options: ParameterEnumOptions = choices.into();
+            let selected_value = (preferred != *selected).then_some(ParamValue::Enum(preferred));
+            if selected_value.is_none() && options == current.constraints.enum_options {
+                return None;
+            }
+            Some((
+                id,
+                Edit::SetParamEnumOptions {
+                    node: id,
+                    expected_uuid: field.node_data().meta.uuid,
+                    expected_value: current.value,
+                    selected_value,
+                    options,
+                },
+            ))
+        })
+        .collect()
 }
 
 pub(crate) fn children(engine: &AppEngine, control: NodeId) -> impl Iterator<Item = &ActionNode> {
@@ -377,7 +581,7 @@ pub(crate) fn children(engine: &AppEngine, control: NodeId) -> impl Iterator<Ite
         })
 }
 
-pub(super) fn for_playback(engine: &AppEngine, owner: NodeUuid) -> Vec<(NodeUuid, ApplicationId, Definition)> {
+pub(crate) fn for_playback(engine: &AppEngine, owner: NodeUuid) -> Vec<(NodeUuid, ApplicationId, Definition)> {
     let control = match engine.node_id_by_uuid(owner).and_then(|id| engine.nodes.get(id)) {
         Some(AppNode::MatrixColumn(node)) => node.application_node(),
         Some(AppNode::MatrixCell(node)) => node.application_node(),
@@ -391,95 +595,75 @@ pub(super) fn for_playback(engine: &AppEngine, owner: NodeUuid) -> Vec<(NodeUuid
     };
     children(engine, owner.control)
         .filter_map(|action| {
-            let definition = action.definition().ok()?;
-            let target = owner.target(definition.target)?;
+            let mut definition = action.definition().ok()?;
+            let reference = action.target_parameter.get_ref();
+            let target = if reference.is_empty() {
+                owner.target(definition.target)?
+            } else {
+                let parameter = engine.node_id_by_uuid(reference.uuid)?;
+                let (application, path, tags) = parameter_target(engine, parameter)?;
+                if action.selected_app().is_some_and(|id| {
+                    crate::applications::control_node(engine, application)
+                        .is_none_or(|control| control.node_data().meta.uuid != id)
+                }) {
+                    return None;
+                }
+                definition.target = owner.target_for(application)?;
+                definition.path = path.into();
+                definition.type_tag = tags.into();
+                if let Operation::Set { values } | Operation::Animate { values, .. } = &mut definition.operation {
+                    *values = action.arguments(tags)?;
+                }
+                application
+            };
+            definition.validate().ok()?;
             Some((action.node_data().meta.uuid, target, definition))
         })
         .collect()
 }
 
-pub(crate) fn inspect(engine: &AppEngine, payload: &Value) -> Result<Value, String> {
-    let request = Inspect::deserialize(payload).map_err(|error| error.to_string())?;
-    let owner = Owner::resolve(engine, request.owner)?;
-    let hub = crate::media::authoring::manager(engine)
-        .ok()
-        .and_then(|id| engine.nodes.get(id))
-        .and_then(|node| match node {
-            AppNode::MediaManager(manager) => Some(&manager.osc_playback),
-            _ => None,
-        });
-    let actions = children(engine, owner.control)
-        .map(|node| {
-            let definition = node.definition()?;
-            Ok(serde_json::json!({
-                "id": node.node_data().meta.uuid,
-                "target_valid": owner.target(definition.target).is_some(),
-                "warning": hub.and_then(|hub| hub.warning(node.node_data().meta.uuid)),
-                "definition": definition,
-            }))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
-    Ok(serde_json::json!({ "targets": owner.choices(engine), "actions": actions }))
+fn parameter_target(engine: &AppEngine, id: NodeId) -> Option<(ApplicationId, &str, &str)> {
+    let AppNode::Parameter(parameter) = engine.nodes.get(id)? else {
+        return None;
+    };
+    if parameter.read_only {
+        return None;
+    }
+    let (path, tags) = crate::applications::oscquery::graph::endpoint_parameter(&parameter.node_data().meta.decl_id.0)?;
+    let mut parent = parameter.node_data().parent;
+    let mut remote = false;
+    while let Some(id) = parent {
+        let node = engine.nodes.get(id)?;
+        parent = node.node_data().parent;
+        match node {
+            AppNode::Folder(folder) => remote |= folder.node_data().meta.decl_id.0 == REMOTE_DECL,
+            AppNode::Application(control) if remote && control.configured() => {
+                let owner = engine.nodes.get(parent?)?;
+                return Some((ApplicationId(owner.node_data().meta.uuid), path, tags));
+            }
+            _ => return None,
+        }
+    }
+    None
 }
 
-pub(crate) fn apply(engine: &mut AppEngine, payload: Value) -> Result<Value, String> {
-    let request: EditRequest = serde_json::from_value(payload).map_err(|error| error.to_string())?;
-    let owner = Owner::resolve(engine, request.owner)?;
-    let validate = |definition: &Definition| {
-        definition.validate()?;
-        if owner.target(definition.target).is_none() {
-            return Err("OSC action target is outside the owning Column's hierarchy".into());
-        }
-        Ok::<_, String>(())
+pub(crate) fn filter_target(engine: &AppEngine, parameter: NodeId, _: NodeId, candidate: NodeId) -> bool {
+    let Some((application, ..)) = parameter_target(engine, candidate) else {
+        return false;
     };
-    let action_node = |uuid| {
-        children(engine, owner.control)
-            .find(|node| node.node_data().meta.uuid == uuid)
-            .ok_or("OSC action is missing")
+    let Some(action) = (|| {
+        let folder = engine.nodes.get(engine.nodes.get(parameter)?.node_data().parent?)?;
+        let AppNode::OscQueryAction(action) = engine.nodes.get(folder.node_data().parent?)? else {
+            return None;
+        };
+        Some(action)
+    })() else {
+        return false;
     };
-    let edit = match request.edit {
-        ActionEdit::Add { definition } => {
-            validate(&definition)?;
-            if children(engine, owner.control).count() >= MAX_ACTIONS {
-                return Err("OSC action capacity reached".into());
-            }
-            Edit::AddUserItemTrees {
-                items: vec![UserItemTreeInsertion::new(
-                    owner.control,
-                    NodeTree::new(ActionNode::from_definition(definition)),
-                )],
-            }
-        }
-        ActionEdit::Update { action, definition } => {
-            validate(&definition)?;
-            Edit::SetParamsAtomic {
-                values: action_node(action)?.parameter_values(definition),
-                behaviour: ParameterEventBehaviour::Append,
-            }
-        }
-        ActionEdit::Remove { action } => Edit::RemoveNode {
-            node: action_node(action)?.id(),
-        },
-        ActionEdit::Move { action, after } => {
-            let node = action_node(action)?.id();
-            if after == Some(action) {
-                return Ok(Value::Null);
-            }
-            let previous = match after {
-                Some(after) => Some(action_node(after)?.id()),
-                None => children(engine, owner.control)
-                    .next()
-                    .and_then(|action| action.node_data().prev_sibling),
-            };
-            Edit::MoveNode {
-                node,
-                new_parent: owner.control,
-                new_prev_sibling: previous,
-            }
-        }
-    };
-    engine.edits.push(edit);
-    Ok(Value::Null)
+    action.selected_app().is_some_and(|id| {
+        crate::applications::control_node(engine, application)
+            .is_some_and(|control| control.node_data().meta.uuid == id)
+    }) && Owner::of_action(engine, action).is_some_and(|owner| owner.target_for(application).is_some())
 }
 
 pub(crate) fn validate_project_node(engine: &AppEngine, node: &ActionNode) -> Result<(), String> {
@@ -496,5 +680,5 @@ pub(crate) fn validate_project_node(engine: &AppEngine, node: &ActionNode) -> Re
     {
         return Err("Invalid Matrix OSC action ownership".into());
     }
-    node.definition().map(|_| ())
+    Ok(())
 }

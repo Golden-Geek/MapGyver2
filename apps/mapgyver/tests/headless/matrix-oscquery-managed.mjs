@@ -5,6 +5,7 @@ import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openInitialScreenHeadless } from './initial-screen-host.mjs';
+import { legacyControl } from './parameter-control.mjs';
 
 const directory = path.resolve(process.argv[2]);
 await mkdir(directory, { recursive: true });
@@ -115,18 +116,7 @@ try {
 			behaviour: 'Append'
 		});
 	}
-	await invoke('mapgyver.oscquery', 'edit-actions', {
-		owner: column,
-		edit: {
-			kind: 'Add',
-			definition: {
-				target: { kind: 'Own' },
-				path: '/fire',
-				type_tag: 'I',
-				operation: { kind: 'Trigger' }
-			}
-		}
-	});
+	await legacyControl(intent, nodes, column, { kind: 'Own' }, '/fire', 'I', { kind: 'Trigger' });
 	assert.equal((await events()).length, 0);
 	const play = () => matrix({ kind: 'LaunchColumn', column, mode: 'Cut' });
 	const state = async () =>

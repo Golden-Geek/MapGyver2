@@ -15,13 +15,24 @@ verification remain.
 
 [Implementation plan](../plan/MapGyver_Implementation_Plan.md) · [Detailed progress and evidence](mapgyver-ledger.md)
 
+## Matrix Column Group navigation
+
+**Previous/Next Column Group** steps through top-level Columns and Groups in document order.
+Each Group counts as one step and launches its first enabled Column.
+Group headers highlight while a descendant Column is active. The Windows workbench verified both
+navigation directions and that the highlight follows playback through nested Groups.
+[Transport check](../../apps/mapgyver/tests/browser/matrix-triggers.mjs)
+
 ## Matrix Cell extensions
 
-Set **Extend** in a Cell's Inspector to cover that many following Columns on the same Layer.
+Hover over a media Cell to reveal its resize arrow. Once extended, the arrow moves to the last
+Cell of the span. Drag it to preview a new endpoint and any occupied Cells along the way.
+The grid scrolls as you drag near an edge. Escape cancels, and the arrow keys adjust the span
+while the handle has focus. You can also set **Extend** in the Cell's Inspector.
 The grid identifies the original and its continuations. A covered Cell with its own media
 shows a warning and plays its own media. The span still applies to later unoccupied Cells.
-Browser automation verified the Inspector, grid indicators, Undo/Redo, continuation Play and
-project reopen.
+Browser automation verified hover visibility, following the preview endpoint, resizing from
+the last Cell with the original offscreen, conflict warnings, keyboard focus and Undo/Redo.
 [Workbench check](../../apps/mapgyver/tests/browser/matrix-cell-extend.mjs)
 
 ## Webcam Media

@@ -13,6 +13,15 @@ NVIDIA 1080p within the same budget. [Checks](mapgyver-m14-antialiasing.md#direc
 
 Internal execution/evidence ledger. The user-facing checklist is `mapgyver-status.md`.
 
+**Matrix Column Group navigation (30 November).** Previous/Next Column Group now steps through
+the ordered top-level Columns and Groups. Playback within a Group anchors to the whole Group.
+The bundled Windows workbench verified the mixed sequence in both directions through the toolbar.
+All 186 Matrix Rust tests passed, including disabled targets, nested playback and boundaries.
+The Windows workbench also verified that the header highlight follows active Columns through
+nested Groups and clears after launching a standalone Column or using Stop All.
+[Transport check](../../apps/mapgyver/tests/browser/matrix-triggers.mjs) ·
+[Rust regression](../../apps/mapgyver/src/matrix/tests/navigation.rs)
+
 **Matrix Cell Extend (30 November).** The Cell parameter follows the current Column order
 on its Layer. Continuations use the original media and placement. The nearest preceding
 original covers a Cell where spans overlap, and a directly assigned Cell takes precedence.
@@ -20,6 +29,12 @@ The viewport reports the original even when it is scrolled out of view.
 The normal Windows host passed the browser workbench smoke, project reopen and the Matrix
 parameter regression. Rust checks verified render routing, override precedence, Column reordering,
 Video clock continuity and the generated UI contract.
+The grid's Cell grip previews the span while dragging and commits through the existing Extend
+Parameter on release. The normal Windows host passed drag, shrink, Escape, keyboard adjustment,
+Undo/Redo and edge scrolling through the virtualized grid across an empty Column Group.
+The resize arrow appears on hover or keyboard focus and sits at the last Cell of each span.
+The drag preview moves the arrow and shows the proposed count, additions, removals and occupied
+Cells. The Windows host verified resize from an offscreen origin and keyboard focus at the new end.
 [Workbench check](../../apps/mapgyver/tests/browser/matrix-cell-extend.mjs)
 · [Playback and project checks](../../apps/mapgyver/src/matrix/tests/cell_extensions.rs)
 

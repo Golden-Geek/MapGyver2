@@ -20,12 +20,14 @@ pub(crate) struct ViewIndex {
     columns: Vec<(ColumnId, NodeId)>,
     axis: Vec<ColumnItemId>,
     groups: HashMap<ColumnGroupId, (ColumnGroupSnapshot, NodeId)>,
-    top_level_groups: Vec<ColumnGroupId>,
+    // Exclusive end of each top-level item's span on the flattened axis.
+    top_level_items: Vec<(usize, ColumnItemId)>,
     axis_depth: u8,
     column_nodes: HashMap<ColumnId, NodeId>,
     column_positions: HashMap<ColumnId, usize>,
     cells: HashMap<(LayerId, ColumnId), NodeId>,
     extensions: Extensions,
+    span_ends: HashMap<(LayerId, ColumnId), Vec<(usize, CellId)>>,
     layer_cells: HashMap<LayerId, Vec<NodeId>>,
 }
 struct ViewRow {
@@ -116,6 +118,25 @@ impl ViewIndex {
             .iter()
             .map(|column| (column.id, document.columns[&column.id]))
             .collect();
+        let mut span_ends = HashMap::<_, Vec<_>>::new();
+        for cell in &document.snapshot.cells {
+            if cell.media.is_none() || cell.definition.settings.extend == 0 {
+                continue;
+            }
+            let origin = columns
+                .binary_search_by_key(&positions[&cell.definition.column], |(id, _)| positions[id])
+                .expect("validated Cell Column");
+            let end = (origin + cell.definition.settings.extend as usize).min(columns.len() - 1);
+            if end > origin {
+                span_ends
+                    .entry((cell.layer, columns[end].0))
+                    .or_default()
+                    .push((origin, cell.id));
+            }
+        }
+        for origins in span_ends.values_mut() {
+            origins.sort_unstable_by_key(|&(index, _)| index);
+        }
         let mut axis = vec![None; columns.len() + document.snapshot.column_groups.iter().filter(|g| g.empty).count()];
         for column in &document.snapshot.columns {
             axis[column.axis_index as usize] = Some(ColumnItemId::Column { id: column.id });
@@ -125,8 +146,30 @@ impl ViewIndex {
                 axis[group.axis_start as usize] = Some(ColumnItemId::Group { id: group.id });
             }
         }
+        let mut top_level_items: Vec<_> = document
+            .snapshot
+            .columns
+            .iter()
+            .filter(|column| column.parent.is_none())
+            .map(|column| (column.axis_index as usize + 1, ColumnItemId::Column { id: column.id }))
+            .chain(
+                document
+                    .snapshot
+                    .column_groups
+                    .iter()
+                    .filter(|group| group.parent.is_none())
+                    .map(|group| {
+                        (
+                            (group.axis_start + group.axis_count) as usize,
+                            ColumnItemId::Group { id: group.id },
+                        )
+                    }),
+            )
+            .collect();
+        top_level_items.sort_unstable_by_key(|&(end, _)| end);
         Self {
             extensions: Extensions::build(&document),
+            span_ends,
             column_positions: document
                 .snapshot
                 .columns
@@ -141,13 +184,7 @@ impl ViewIndex {
                 .map(|g| g.depth + 1)
                 .max()
                 .unwrap_or(0),
-            top_level_groups: document
-                .snapshot
-                .column_groups
-                .iter()
-                .filter(|group| group.parent.is_none())
-                .map(|group| group.id)
-                .collect(),
+            top_level_items,
             groups: document
                 .snapshot
                 .column_groups
@@ -448,6 +485,7 @@ pub(super) fn inspect(
     let mut columns = Vec::new();
     let mut cells = Vec::new();
     let mut cell_extensions = Vec::new();
+    let mut cell_span_ends = Vec::new();
     let mut group_ids = std::collections::HashSet::new();
     for item in index
         .axis
@@ -546,6 +584,25 @@ pub(super) fn inspect(
                     origin_label,
                 });
             }
+            for &(origin_index, origin) in index.span_ends.get(&(layer, column.id)).into_iter().flatten() {
+                let (origin_column, origin_node) = index.columns[origin_index];
+                let origin_label = engine
+                    .nodes
+                    .get(origin_node)
+                    .ok_or("Span origin Column changed")?
+                    .node_data()
+                    .meta
+                    .label
+                    .clone();
+                cell_span_ends.push(MatrixCellSpanEnd {
+                    layer,
+                    column: column.id,
+                    origin,
+                    origin_label,
+                    origin_index: origin_index as u32,
+                    origin_axis: index.column_positions[&origin_column] as u32,
+                });
+            }
         }
     }
     let row_groups = group_spans::visible(&index, &rows);
@@ -578,6 +635,9 @@ pub(super) fn inspect(
             axis_depth: index.axis_depth,
             row_start: row_start as u32,
             axis_start: axis_start as u32,
+            column_start: index
+                .columns
+                .partition_point(|(id, _)| index.column_positions[id] < axis_start) as u32,
             rows,
             row_groups,
             columns,
@@ -585,6 +645,7 @@ pub(super) fn inspect(
             requested_column_groups,
             cells,
             cell_extensions,
+            cell_span_ends,
             selected: selection
                 .map(|selection| selected_snapshot(engine, &index, selection))
                 .transpose()?

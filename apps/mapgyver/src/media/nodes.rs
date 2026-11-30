@@ -156,10 +156,17 @@ impl Node for MediaManagerNode {
                 ctx.set_node_warning(self.id(), error);
             }
         }
+        if let Err(error) = self.oscquery.register_graph(ctx) {
+            ctx.set_node_warning(self.id(), error);
+        }
     }
     fn on_worker_wake(&mut self, ctx: &mut ProcessCtx) {
         self.sender_catalog.apply(ctx);
         self.ndi_catalog.apply(ctx);
+        self.oscquery.apply_graph(ctx, self.id());
+    }
+    fn worker_wake_requires_tree_snapshot(&self) -> bool {
+        self.oscquery.graph_needs_snapshot()
     }
     fn worker_wake_when_disabled(&self) -> bool {
         true

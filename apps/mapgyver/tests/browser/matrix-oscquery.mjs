@@ -11,6 +11,8 @@ import {
 	openInitialScreenHeadless
 } from '../headless/initial-screen-host.mjs';
 
+import { createParameterControl, parameterControlType } from '../headless/parameter-control.mjs';
+
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 const directory = path.resolve(process.argv[2]);
 await mkdir(directory, { recursive: true });
@@ -24,6 +26,8 @@ let root = {
 		Mixer: {
 			CONTENTS: {
 				Gain: { TYPE: 'f', VALUE: [0.5], RANGE: [{ MIN: 0, MAX: 1 }], ACCESS: 3 },
+				Scale: { TYPE: 'f', VALUE: [0], RANGE: [{ MIN: 0.1, MAX: 10 }], ACCESS: 3 },
+				RejectScale: { TYPE: 'f', VALUE: [1], RANGE: [{ MIN: 0.1, MAX: 10 }], ACCESS: 3 },
 				Meter: { TYPE: 'f', VALUE: [0.25], ACCESS: 1 },
 				Custom: { TYPE: '[s]', ACCESS: 2 },
 				NoSample: { TYPE: 'f', ACCESS: 2 },
@@ -99,7 +103,9 @@ async function startServer(port = 0) {
 		const content =
 			request.url === '/?HOST_INFO'
 				? { NAME: 'Fixture OSCQuery', OSC_PORT: udp.address().port }
-				: request.url.startsWith('/Mixer/') && request.url.endsWith('?VALUE')
+				: request.url !== '/Mixer/Scale?VALUE' &&
+					  request.url.startsWith('/Mixer/') &&
+					  request.url.endsWith('?VALUE')
 					? { VALUE: root.CONTENTS.Mixer?.CONTENTS[request.url.slice(7, -6)]?.VALUE }
 					: root;
 		response.end(JSON.stringify(content));
@@ -163,6 +169,18 @@ try {
 		edit: { kind: 'AddColumns', count: 1 }
 	});
 	const column = columns[0];
+	const matrix = (operation) => edit({ kind: 'Matrix', media: reference.media, edit: operation });
+	const { group } = await matrix({ kind: 'AddColumnGroup', parent: null, label: 'Scope Group' });
+	await matrix({
+		kind: 'MoveColumnItem',
+		item: { kind: 'Column', id: column },
+		parent: group,
+		after: null
+	});
+	await edit({
+		kind: 'Applications',
+		edit: { kind: 'SetFile', application: group, executable: 'Group Fixture.exe' }
+	});
 	await edit({
 		kind: 'Matrix',
 		media: reference.media,
@@ -179,7 +197,12 @@ try {
 			.map((id) => nodes.find((candidate) => candidate.node_id === id))
 			.find((candidate) => candidate?.decl_id === declaration);
 	const control = child(owner, 'app_control');
+	assert.deepEqual(
+		control.creatable_user_items.map(({ label }) => label),
+		['Parameter Control']
+	);
 	const folder = child(child(control, 'parameters'), 'parameters/oscquery');
+	const remoteRoot = child(folder, 'parameters/oscquery/remote');
 	const mode = child(folder, 'parameters/oscquery/oscquery_mode');
 	const portParameter = child(folder, 'parameters/oscquery/oscquery_port');
 	for (const [node, value] of [
@@ -189,41 +212,31 @@ try {
 		await invoke({ kind: 'setParam', node: node.node_id, value, behaviour: 'Append' });
 	}
 
-	const inspected = () =>
-		invoke({
-			kind: 'invokeAppOperation',
-			namespace: 'mapgyver.oscquery',
-			operation: 'inspect',
-			payload: { control: control.uuid }
-		});
-	let catalog;
-	const deadline = Date.now() + 10000;
-	do {
-		catalog = await inspected();
-		if (catalog.status === 'Connected') break;
-		assert(Date.now() < deadline, JSON.stringify(catalog));
-		await delay(100);
-	} while (true);
-	assert.deepEqual(
-		catalog.parameters.map((parameter) => parameter.path),
-		[
-			'/AppControl/currentState',
-			'/AppControl/currentStateWeight',
-			'/AppControl/previousState',
-			'/AppControl/previousStateWeight',
-			'/AppControl/reloadState',
-			'/AppControl/status',
-			'/Mixer/Custom',
-			'/Mixer/Gain',
-			'/Mixer/Meter',
-			'/Mixer/NoSample',
-			'/Mixer/Point'
-		]
-	);
-	const gain = catalog.parameters.find((parameter) => parameter.path === '/Mixer/Gain');
-	assert.equal(gain.numeric, true);
-	assert.deepEqual(gain.ranges, [{ min: 0, max: 1, values: [] }]);
-	assert.equal(catalog.parameters.find((parameter) => parameter.trigger).automatic, true);
+	const graph = async () => (await post('/api/ui/snapshot', { scope: 'wholeGraph' })).nodes;
+	const remote = (nodes, tags, path) =>
+		nodes.find((node) => node.decl_id === `oscquery:${tags}:${path}`);
+	async function waitFor(read) {
+		const deadline = Date.now() + 12000;
+		for (;;) {
+			const value = await read();
+			if (value) return value;
+			assert(Date.now() < deadline, 'Timed out waiting for the Golden graph');
+			await delay(50);
+		}
+	}
+	const gain = await waitFor(async () => remote(await graph(), 'f', '/Mixer/Gain'));
+	const projected = await graph();
+	assert.equal(gain.data.kind, 'parameter');
+	assert.deepEqual(gain.data.param.value, { Float: 0.5 });
+	assert.equal(remote(projected, 'f', '/Mixer/Meter').data.param.read_only, true);
+	assert.equal(remote(projected, '[s]', '/Mixer/Custom').data.param.read_only, true);
+	assert.equal(remote(projected, 'I', '/AppControl/reloadState').data.param.read_only, true);
+	const write = (node, value) =>
+		invoke({ kind: 'setParam', node: node.node_id, value, behaviour: 'Append' });
+	await write(gain, { Float: 0.625 });
+	await waitForPacket(({ path, args }) => path === '/Mixer/Gain' && args[0] === 0.625);
+	await write(gain, { Float: 0.5 });
+	await waitForPacket(({ path, args }) => path === '/Mixer/Gain' && args[0] === 0.5);
 
 	browser = await chromium.launch({ headless: true });
 	const page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
@@ -239,38 +252,84 @@ try {
 		.getByRole('button', { name: owner.meta.label, exact: true })
 		.click();
 	const inspector = page.locator('.inspector[data-panel-id="inspector"]');
-	const settings = inspector.locator(`.node-inspector[data-node-id="${folder.node_id}"]`);
-	const refresh = settings.getByRole('button', { name: 'Refresh OSCQuery catalog' });
-	if (!(await refresh.isVisible())) await settings.locator('.node-title').click();
-	await settings.getByText('Fixture OSCQuery', { exact: true }).waitFor();
-	await settings.getByText('Meter', { exact: true }).waitFor();
-	await settings.getByText('f · Read only', { exact: true }).waitFor();
-	await settings.getByText('[s] · Unsupported', { exact: true }).waitFor();
-	await settings.getByText('reloadState', { exact: true }).waitFor();
+	const app = inspector.locator(`.node-inspector[data-node-id="${control.node_id}"]`);
+	const add = app
+		.locator('.node-add-button-wrapper')
+		.first()
+		.getByRole('button', { name: 'Add child item' });
+	await add.click();
+	const action = await waitFor(async () =>
+		(await graph()).find((node) => node.node_type === parameterControlType)
+	);
+	const parameter = (nodes, action, name) => {
+		const group = nodes.find(
+			(node) => action.children.includes(node.node_id) && node.decl_id === 'parameters'
+		);
+		return nodes.find(
+			(node) => group.children.includes(node.node_id) && node.decl_id === `parameters/${name}`
+		);
+	};
+	const fields = await graph();
+	const appField = parameter(fields, action, 'target_app');
+	const target = parameter(fields, action, 'target_parameter');
+	const targetPicker = inspector.locator(
+		`.parameter-inspector[data-node-id="${target.node_id}"] .picker-trigger`
+	);
+	const row = app.locator(`.node-inspector[data-node-id="${action.node_id}"]`);
+	for (const title of [app.locator('.node-title').first(), row.locator('.node-title').first()]) {
+		if ((await title.getAttribute('aria-checked')) === 'false') await title.press('Enter');
+	}
+	await targetPicker.waitFor({ state: 'hidden' });
+	const appSelect = inspector.locator(
+		`.parameter-inspector[data-node-id="${appField.node_id}"] select`
+	);
+	await appSelect
+		.getByRole('option', { name: 'Scope Group', exact: true })
+		.waitFor({ state: 'attached' });
+	assert.deepEqual(await appSelect.locator('option').allTextContents(), [
+		'Choose an app',
+		'OSCQuery Column',
+		'Scope Group'
+	]);
+	await appSelect.selectOption(control.uuid);
+	await waitFor(
+		async () =>
+			parameter(await graph(), action, 'target_parameter').data.param.constraints?.reference?.root
+				?.Uuid === remoteRoot.uuid
+	);
+	const choices = await post('/api/ui/reference-targets', { param: target.node_id });
+	assert(choices.allowed_targets?.includes(gain.node_id), JSON.stringify(choices));
+	assert(!choices.allowed_targets.includes(remote(projected, 'f', '/Mixer/Meter').node_id));
+	await targetPicker.press('Enter');
+	const picker = page.getByRole('dialog', { name: 'Select reference target' });
+	await picker.getByRole('treeitem', { name: 'Remote Parameters', exact: true }).waitFor();
+	await picker.getByRole('treeitem', { name: 'Mixer', exact: true }).waitFor();
+	assert.equal(await picker.getByRole('treeitem', { name: 'App control', exact: true }).count(), 0);
+	await picker.getByRole('searchbox').fill('Meter');
+	await picker
+		.getByText('No matching nodes', { exact: false })
+		.waitFor({ timeout: 2500 })
+		.catch(() => {});
+	assert.equal(await picker.getByRole('button', { name: 'Meter', exact: true }).count(), 0);
+	await picker.getByRole('searchbox').fill('Gain');
+	for (const name of ['Remote Parameters', 'Mixer']) {
+		const ancestor = picker.getByRole('treeitem', { name, exact: true });
+		if ((await ancestor.getAttribute('aria-expanded')) === 'false')
+			await ancestor.press('ArrowRight');
+	}
+	await picker.getByRole('treeitem', { name: 'Gain', exact: true }).press('Enter');
+	await picker.getByRole('button', { name: 'Select', exact: true }).click();
+	await waitFor(
+		async () =>
+			(await graph()).find((node) => node.uuid === target.uuid)?.data.param.value.Reference
+				?.uuid === gain.uuid
+	);
+	await write(parameter(await graph(), action, 'operation'), { Enum: 'Animate' });
+	const actionFields = await graph();
+	await write(parameter(actionFields, action, 'float_value'), { Float: 0.75 });
+	await write(parameter(actionFields, action, 'duration'), { Float: 400 });
+	await write(parameter(actionFields, action, 'easing'), { Enum: 'EaseOut' });
 
-	const actionList = inspector.getByRole('region', { name: 'OSC Actions' });
-	await actionList.getByRole('button', { name: 'Add Action' }).click();
-	await actionList.getByRole('combobox', { name: 'Parameter' }).selectOption('/Mixer/Gain');
-	await actionList.getByRole('combobox', { name: 'Action', exact: true }).selectOption('Animate');
-	await actionList.getByRole('spinbutton', { name: 'Value', exact: true }).fill('0.75');
-	await actionList.getByRole('spinbutton', { name: 'Duration (ms)' }).fill('400');
-	await actionList.getByRole('combobox', { name: 'Transition' }).selectOption('EaseOut');
-	await actionList.getByRole('button', { name: 'Add', exact: true }).click();
-	await actionList.getByText('/Mixer/Gain', { exact: true }).waitFor();
-	const authored = await invoke({
-		kind: 'invokeAppOperation',
-		namespace: 'mapgyver.oscquery',
-		operation: 'actions',
-		payload: { owner: column }
-	});
-	assert.deepEqual(authored.actions[0].definition, {
-		target: { kind: 'Own' },
-		path: '/Mixer/Gain',
-		type_tag: 'f',
-		operation: { kind: 'Animate', values: [0.75], duration_ms: 400, easing: 'EaseOut' }
-	});
-
-	const matrix = (operation) => edit({ kind: 'Matrix', media: reference.media, edit: operation });
 	const { snapshot } = await matrix({ kind: 'Inspect' });
 	const layer = snapshot.items.find(({ id }) => id.kind === 'Layer').id.id;
 	const {
@@ -302,27 +361,58 @@ try {
 		});
 	}
 	const { cell } = await matrix({ kind: 'EnsureCell', layer, column: cellColumn });
-	const animate = (owner, target, name, type_tag, values, duration_ms) =>
-		invoke({
-			kind: 'invokeAppOperation',
-			namespace: 'mapgyver.oscquery',
-			operation: 'edit-actions',
-			payload: {
-				owner,
-				edit: {
-					kind: 'Add',
-					definition: {
-						target,
-						path: '/Mixer/' + name,
-						type_tag,
-						operation: { kind: 'Animate', values, duration_ms, easing: 'Linear' }
-					}
-				}
-			}
+	const animate = async (owner, name, tags, values, duration) => {
+		const nodes = await graph();
+		const point = nodes.find(
+			(node) =>
+				node.decl_id === `oscquery:${tags}:/Mixer/${name}` &&
+				(owner === column
+					? node.uuid === remote(projected, tags, '/Mixer/' + name).uuid
+					: node.uuid !== remote(projected, tags, '/Mixer/' + name).uuid)
+		);
+		assert(point, name);
+		await createParameterControl(invoke, nodes, owner);
+		const updated = await graph();
+		const ownerNode = updated.find((node) => node.uuid === owner);
+		const app = updated.find(
+			(node) => ownerNode.children.includes(node.node_id) && node.decl_id === 'app_control'
+		);
+		const row = updated
+			.filter(
+				(node) => app.children.includes(node.node_id) && node.node_type === parameterControlType
+			)
+			.at(-1);
+		const appField = parameter(updated, row, 'target_app');
+		const appUuid = owner === column ? control.uuid : cellControl.uuid;
+		await waitFor(async () => {
+			const ack = await post('/api/ui/intent', {
+				kind: 'setParam',
+				node: appField.node_id,
+				value: { Enum: appUuid },
+				behaviour: 'Append'
+			});
+			return ack.success;
 		});
-	await animate(column, { kind: 'Own' }, 'Point', 'ff', [1, 0], 1800);
-	await animate(column, { kind: 'Own' }, 'NoSample', 'f', [0.5], 250);
-	await animate(cell, { kind: 'Column' }, 'Point', 'ff', [0, 1], 400);
+		await write(parameter(updated, row, 'target_parameter'), { Reference: { uuid: point.uuid } });
+		await write(parameter(await graph(), row, 'operation'), { Enum: 'Animate' });
+		const fields = await graph();
+		await write(
+			parameter(fields, row, tags === 'ff' ? 'vec2_value' : 'float_value'),
+			tags === 'ff' ? { Vec2: values } : { Float: values[0] }
+		);
+		await write(parameter(fields, row, 'duration'), { Float: duration });
+		return row;
+	};
+	await waitFor(
+		async () =>
+			(await graph()).filter((node) => node.decl_id === 'oscquery:ff:/Mixer/Point').length === 2
+	);
+	await animate(column, 'Point', 'ff', [1, 0], 1800);
+	await animate(column, 'NoSample', 'f', [0.5], 250);
+	await animate(column, 'Scale', 'f', [2], 250);
+	const rejected = await animate(column, 'RejectScale', 'f', [12], 250);
+	await animate(cell, 'Point', 'ff', [0, 1], 400);
+	const launchAt = packets.length;
 	await matrix({ kind: 'LaunchColumn', mode: 'Cut', column });
 	await waitForPacket(
 		({ path, args }) => path === '/AppControl/currentState' && args[0] === 'OSCQuery Column'
@@ -331,7 +421,10 @@ try {
 		({ path, args }) => path === '/AppControl/currentStateWeight' && args[0] === 1
 	);
 	await waitForPacket(({ path, args }) => path === '/AppControl/status' && args[0] === 'idle');
-	const first = await waitForPacket(({ path, args }) => path === '/Mixer/Gain' && args[0] === 0.5);
+	const first = await waitForPacket(
+		({ path, args }) => path === '/Mixer/Gain' && args[0] === 0.5,
+		launchAt
+	);
 	const last = await waitForPacket(({ path, args }) => path === '/Mixer/Gain' && args[0] === 0.75);
 	assert(last.time - first.time >= 325);
 	assert(
@@ -354,8 +447,22 @@ try {
 		takeoverAt
 	);
 	assert.equal(requests.filter((url) => url === '/Mixer/Point?VALUE').length, 1);
-	await actionList.getByText('Cannot read the animation start value', { exact: false }).waitFor();
 	assert.equal(packets.filter(({ path }) => path === '/Mixer/NoSample').length, 0);
+	const scaleStart = await waitForPacket(({ path }) => path === '/Mixer/Scale', launchAt);
+	assert.equal(scaleStart.args[0], Math.fround(0.1));
+	await waitForPacket(({ path, args }) => path === '/Mixer/Scale' && args[0] === 2, launchAt);
+	const endpointWarning = await waitFor(
+		async () =>
+			(await graph())
+				.find((node) => node.uuid === rejected.uuid)
+				?.meta.presentation?.warnings?.find(({ message }) => message.includes('Animation end'))
+				?.message
+	);
+	assert.match(endpointWarning, /\/Mixer\/RejectScale.*12.*0\.1.*10/);
+	assert.equal(
+		packets.some(({ path }) => path === '/Mixer/RejectScale'),
+		false
+	);
 
 	await matrix({ kind: 'LaunchColumn', mode: 'Cut', column });
 	await waitForPacket(({ path }) => path === '/AppControl/reloadState');
@@ -372,17 +479,44 @@ try {
 	);
 
 	root.CONTENTS.Mixer.CONTENTS.Fresh = { TYPE: 's', ACCESS: 3, VALUE: ['new'] };
-	await refresh.click();
-	await settings.getByText('Fresh', { exact: true }).waitFor();
+	root.CONTENTS.Mixer.CONTENTS.Gain.VALUE = [0.25];
+	const refreshAt = packets.length;
+	const current = await graph();
+	await write(
+		current.find(
+			(node) =>
+				folder.children.includes(node.node_id) &&
+				node.decl_id === 'parameters/oscquery/oscquery_refresh'
+		),
+		{ Trigger: [] }
+	);
+	await waitFor(async () => remote(await graph(), 's', '/Mixer/Fresh'));
+	assert.equal(
+		(await graph()).find((node) => node.uuid === gain.uuid).data.param.value.Float,
+		0.25
+	);
+	assert.equal(
+		packets.slice(refreshAt).some(({ path, args }) => path === '/Mixer/Gain' && args[0] === 0.25),
+		false
+	);
 	await closeServer();
-	await settings
-		.getByRole('status')
-		.filter({ hasText: /connection|error|refused/i })
-		.waitFor();
+	await waitFor(
+		async () =>
+			(await graph()).find((node) => node.uuid === control.uuid)?.meta?.presentation?.warnings
+				?.length
+	);
 	root = { CONTENTS: { Reconnected: { TYPE: 'i', ACCESS: 3, VALUE: [1] } } };
 	server = await startServer(port);
-	await settings.getByText('Reconnected', { exact: true }).waitFor();
-	await actionList.getByText('/Mixer/Gain', { exact: true }).waitFor();
+	await waitFor(async () => remote(await graph(), 'i', '/Reconnected'));
+	const reconnected = await graph();
+	assert.equal(
+		reconnected.some((node) => node.uuid === gain.uuid),
+		false
+	);
+	assert.equal(
+		reconnected.find((node) => node.uuid === target.uuid).data.param.value.Reference.uuid,
+		gain.uuid
+	);
 	assert(requests.filter((url) => url === '/').length >= 3);
 	assert.deepEqual(errors, []);
 	console.log('OSCQuery discovery, authoring, playback packets and reconnect passed');
