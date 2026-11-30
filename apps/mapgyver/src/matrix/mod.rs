@@ -26,6 +26,8 @@ mod extensions;
 mod file_drop;
 mod geometry;
 pub(crate) mod node;
+pub(crate) mod oscquery_actions;
+mod oscquery_playback;
 pub(crate) mod outputs;
 mod placement;
 pub(crate) mod playback;

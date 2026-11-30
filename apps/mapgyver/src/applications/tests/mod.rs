@@ -16,6 +16,7 @@ mod demand;
 mod headless;
 mod inspection;
 mod logical;
+mod oscquery;
 mod parameters;
 
 pub(crate) fn fixture() -> AppEngine {

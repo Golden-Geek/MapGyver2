@@ -62,6 +62,8 @@
 		'mapgyver.media.folder',
 		'mapgyver.screen',
 		'mapgyver.surface',
+		'mapgyver.matrix.column.v3',
+		'mapgyver.matrix.cell.v5',
 		'mapgyver.app_control.v1'
 	])
 		registerNodeInspector(type, { component: DomainInspector });

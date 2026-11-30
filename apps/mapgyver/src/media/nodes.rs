@@ -17,6 +17,8 @@ pub struct MediaManagerNode {
     #[cfg(web_runtime)]
     pub(super) web: Arc<super::web::runtime::Project>,
     pub(crate) applications: crate::applications::runtime::RuntimeView,
+    pub(crate) oscquery: crate::applications::oscquery::Directory,
+    pub(crate) osc_playback: crate::applications::oscquery::playback::Hub,
     pub(crate) application_revision: Arc<RevisionSource>,
     pub(crate) application_definition_revision: Arc<RevisionSource>,
     project: RevisionSource,
@@ -46,6 +48,8 @@ impl MediaManagerNode {
             #[cfg(web_runtime)]
             web: Default::default(),
             applications: Default::default(),
+            oscquery: Default::default(),
+            osc_playback: Default::default(),
             application_revision: Default::default(),
             application_definition_revision: Default::default(),
             project: RevisionSource::default(),
@@ -118,6 +122,8 @@ impl Node for MediaManagerNode {
             self.shader_files = Default::default();
         }
         self.applications = Default::default();
+        self.oscquery = Default::default();
+        self.osc_playback = Default::default();
         self.application_revision.advance();
         self.application_definition_revision.advance();
         self.operation_owner = Arc::new(());

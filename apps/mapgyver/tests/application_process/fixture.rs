@@ -1,9 +1,14 @@
 use std::time::Duration;
 
+mod oscquery;
 #[cfg(windows)]
 mod outcomes;
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--oscquery-fixture") {
+        oscquery::run();
+        return;
+    }
     #[cfg(windows)]
     if outcomes::run() {
         return;

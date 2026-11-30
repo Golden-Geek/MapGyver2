@@ -16,6 +16,7 @@ golden_core::define_node_enum!(
         Application(crate::applications::AppControlNode),
         ApplicationArgument(crate::applications::ArgumentNode),
         ApplicationEnvironment(crate::applications::EnvironmentNode),
+        OscQueryAction(crate::matrix::oscquery_actions::ActionNode),
         CompositionPlacement(crate::media::composition::PlacementNode),
         MatrixElement(crate::matrix::ElementNode),
         MatrixColumn(crate::matrix::ColumnNode),
@@ -108,6 +109,12 @@ impl ProjectLifecycle for AppNode {
             crate::screens::query_operation(engine, operation, payload)
         } else if namespace == crate::audio::NAMESPACE && operation == "inspect-output" {
             Some(crate::audio::inspect(engine))
+        } else if namespace == crate::applications::oscquery::NAMESPACE {
+            if operation == "actions" {
+                Some(crate::matrix::oscquery_actions::inspect(engine, payload))
+            } else {
+                crate::applications::oscquery::inspect(engine, operation, payload)
+            }
         } else {
             None
         }
@@ -125,6 +132,8 @@ impl ProjectLifecycle for AppNode {
             crate::matrix::controls::apply(engine, operation, payload)
         } else if namespace == crate::screens::protocol::SCREEN_NAMESPACE {
             crate::screens::apply_operation(engine, operation, payload)
+        } else if namespace == crate::applications::oscquery::NAMESPACE && operation == "edit-actions" {
+            crate::matrix::oscquery_actions::apply(engine, payload)
         } else {
             Err(format!("unsupported app operation '{namespace}.{operation}'"))
         }
@@ -185,12 +194,16 @@ pub fn run() -> std::io::Result<()> {
         });
     #[cfg(native_d3d11)]
     let services = services.with_background(move |runtime| {
+        let oscquery = crate::applications::oscquery::start(runtime.clone())?;
         let audio = crate::audio::start(runtime.clone())?;
         let previews = crate::preview::browser::start(runtime, browser_previews)?;
-        Ok((audio, previews))
+        Ok((audio, previews, oscquery))
     });
     #[cfg(not(native_d3d11))]
-    let services = services.with_background(crate::audio::start);
+    let services = services.with_background(|runtime| {
+        let oscquery = crate::applications::oscquery::start(runtime.clone())?;
+        Ok((crate::audio::start(runtime)?, oscquery))
+    });
     #[cfg(native_d3d11)]
     let services = services.with_native_presentation(crate::preview::host::presentation);
     #[cfg(portable_preview)]

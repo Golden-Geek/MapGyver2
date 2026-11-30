@@ -36,6 +36,7 @@ struct Control {
     revision: RevisionSource,
     // Runtime launches must not change the authoring epoch used by clip binding admission.
     authored: RevisionSource,
+    osc_lifetime: RevisionSource,
     columns: RevisionSource,
     logical: RevisionSource,
     application_parent: OnceLock<Weak<RevisionSource>>,
@@ -73,6 +74,7 @@ struct State {
     video_owner: Arc<()>,
     configuration: Option<(u64, Arc<super::configuration::Configuration>)>,
     current: MatrixPlaybackSnapshot,
+    osc_playback: Option<crate::applications::oscquery::playback::Link>,
     version: u64,
     epochs: std::collections::HashMap<uuid::Uuid, u64>,
     pending: Option<Pending>,
@@ -92,6 +94,7 @@ struct Pending {
     version: u64,
     stop: Option<super::stops::Scope>,
     refresh: bool,
+    osc_playback: Option<crate::applications::oscquery::playback::Prepared>,
 }
 
 #[derive(Clone)]
@@ -409,6 +412,7 @@ impl PlaybackControl {
                         videos,
                         refresh,
                         layer_stop,
+                        osc_playback,
                         ..
                     } = state.pending.take().unwrap();
                     if refresh {
@@ -462,9 +466,17 @@ impl PlaybackControl {
                         state.epochs.entry(id).or_insert(version);
                         state.launch_orders.entry(id).or_insert(order);
                     }
+                    let committed_at = std::time::Instant::now();
+                    if let Some(prepared) = osc_playback {
+                        prepared
+                            .link
+                            .commit(&desired, prepared.column, prepared.actions, committed_at);
+                        state.osc_playback = Some(prepared.link);
+                    } else if let Some(link) = &state.osc_playback {
+                        link.commit(&desired, None, Vec::new(), committed_at);
+                    }
                     state.current = desired;
                     if let Some(plan) = videos {
-                        let committed_at = std::time::Instant::now();
                         #[cfg(feature = "video-files")]
                         {
                             state.track_audio(&plan, committed_at);
@@ -511,7 +523,7 @@ impl PlaybackControl {
         stop: Option<super::stops::Scope>,
         videos: Option<Arc<super::video::Prepared>>,
     ) {
-        self.stage_request(desired, receipt, stop, videos, None);
+        self.stage_request(desired, receipt, stop, videos, None, None);
     }
     fn stage_request(
         &self,
@@ -520,6 +532,7 @@ impl PlaybackControl {
         stop: Option<super::stops::Scope>,
         videos: Option<Arc<super::video::Prepared>>,
         layer_stop: Option<super::stops::PreparedStop>,
+        osc_playback: Option<crate::applications::oscquery::playback::Prepared>,
     ) {
         // Preserve an earlier committed request even when the next request later fails.
         self.snapshot();
@@ -531,6 +544,7 @@ impl PlaybackControl {
             videos,
             refresh: false,
             layer_stop,
+            osc_playback,
         });
         #[cfg(feature = "video-files")]
         self.0.audio_active.store(true, Ordering::Release);
@@ -594,6 +608,7 @@ impl PlaybackControl {
         reader.guard_at(reader.current())
     }
     pub fn clear(&self) {
+        self.0.osc_lifetime.advance();
         *self.0.state.lock().expect("Matrix playback lock poisoned") = State::default();
         #[cfg(feature = "video-files")]
         self.0.audio_active.store(false, Ordering::Release);
@@ -606,6 +621,27 @@ impl PlaybackControl {
     }
     pub fn invalidate(&self) {
         self.binding().invalidate();
+    }
+    pub(super) fn osc_lifetime(&self) -> RevisionGuard {
+        let reader = self.0.osc_lifetime.reader();
+        reader.guard_at(reader.current())
+    }
+    pub(super) fn osc_authoring(&self) -> RevisionGuard {
+        let reader = self.0.authored.reader();
+        reader.guard_at(reader.current())
+    }
+    pub(super) fn has_osc_playback(&self) -> bool {
+        self.0
+            .state
+            .lock()
+            .expect("Matrix playback lock poisoned")
+            .osc_playback
+            .as_ref()
+            .is_some_and(|link| link.lifetime.is_current())
+    }
+    pub(crate) fn cancel_osc_playback(&self) {
+        self.0.osc_lifetime.advance();
+        self.0.state.lock().expect("Matrix playback lock poisoned").osc_playback = None;
     }
     pub fn binding(&self) -> RuntimeBinding {
         RuntimeBinding(Arc::downgrade(&self.0))
@@ -755,11 +791,12 @@ pub(super) fn launch(
         return Err("Matrix interrupted mix retains 32 runtime clips; use Cut or wait for completion".into());
     }
     let videos = control.prepare_videos(engine, &desired, &index)?;
+    let osc_playback = super::oscquery_playback::column(engine, media, &control, &index, &desired, column, launch);
     let event = CustomEvent::from_latest_payload(MATRIX_PLAYBACK_EVENT, Some(parent), &desired)
         .map_err(|error| error.to_string())?;
     engine.edits.push(Edit::EmitCustomEvent { event });
     let receipt = engine.edits.completion();
-    control.stage(desired.clone(), receipt, Some(videos));
+    control.stage_request(desired.clone(), receipt, None, Some(videos), None, osc_playback);
     Ok(MediaEditResult::MatrixPlayback { snapshot: desired })
 }
 
@@ -824,10 +861,26 @@ pub(super) fn launch_cell(
     desired.layers = layers.into();
     desired.request_id = Some(launch);
     let videos = control.prepare_videos(engine, &desired, &index)?;
+    let osc_playback = super::oscquery_playback::cell(
+        engine,
+        media,
+        &control,
+        index.cell_nodes.get(&(layer, column)).copied(),
+        column,
+        layer,
+        launch,
+    );
     let event = CustomEvent::from_latest_payload(MATRIX_PLAYBACK_EVENT, Some(root_id), &desired)
         .map_err(|error| error.to_string())?;
     engine.edits.push(Edit::EmitCustomEvent { event });
-    control.stage(desired.clone(), engine.edits.completion(), Some(videos));
+    control.stage_request(
+        desired.clone(),
+        engine.edits.completion(),
+        None,
+        Some(videos),
+        None,
+        osc_playback,
+    );
     Ok(MediaEditResult::MatrixPlayback { snapshot: desired })
 }
 

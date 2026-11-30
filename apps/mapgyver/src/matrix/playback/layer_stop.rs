@@ -57,7 +57,7 @@ impl PlaybackControl {
         videos: Arc<super::super::video::Prepared>,
         stop: super::super::stops::PreparedStop,
     ) {
-        self.stage_request(desired, receipt, None, Some(videos), Some(stop));
+        self.stage_request(desired, receipt, None, Some(videos), Some(stop), None);
     }
 }
 

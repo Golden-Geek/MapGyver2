@@ -1,7 +1,7 @@
 //! Cached authored addresses/control policy, independent of render/source demand.
 use super::{document::Document, extensions::Extensions, playback::AutoNext, protocol::*};
 use crate::app::{AppEngine, AppNode};
-use golden_core::node::{Node, NodeId};
+use golden_core::node::{Node, NodeId, NodeUuid};
 use std::{
     collections::{HashMap, HashSet},
     sync::Arc,
@@ -9,6 +9,7 @@ use std::{
 pub(crate) struct Configuration {
     pub layers: HashSet<LayerId>,
     pub cell_nodes: HashMap<(LayerId, ColumnId), NodeId>,
+    pub(super) column_cells: HashMap<ColumnId, Vec<(LayerId, NodeUuid)>>,
     extensions: Extensions,
     media_cells: HashSet<(LayerId, ColumnId)>,
     pub disabled: HashMap<ColumnId, Vec<LayerId>>,
@@ -56,6 +57,7 @@ pub(crate) fn index(
     let mut overrides = HashMap::<_, HashMap<_, _>>::new();
     let mut cell_apps = HashMap::new();
     let mut auto_next = HashMap::<LayerId, LayerAutoNext>::new();
+    let mut column_cells = HashMap::<ColumnId, Vec<(LayerId, NodeUuid)>>::new();
     for id in &document.elements {
         match engine.nodes.get(*id) {
             Some(AppNode::MatrixElement(node)) => {
@@ -78,6 +80,15 @@ pub(crate) fn index(
         else {
             unreachable!()
         };
+        if let Some(AppNode::Application(app)) = node.application_node().and_then(|id| engine.nodes.get(id)) {
+            super::cell_applications::bind(app, control);
+            if super::oscquery_actions::children(engine, app.id()).next().is_some() {
+                column_cells
+                    .entry(cell.definition.column)
+                    .or_default()
+                    .push((cell.layer, cell.id.0));
+            }
+        }
         if !node.node_data().meta.enabled {
             disabled.entry(cell.definition.column).or_default().push(cell.layer);
         }
@@ -128,8 +139,10 @@ pub(crate) fn index(
         .iter()
         .filter(|cell| {
             let address = (cell.layer, cell.definition.column);
-            cell.media.is_some() || cell_apps.contains_key(&address)
-                || matches!(engine.nodes.get(document.cells[&address]), Some(AppNode::MatrixCell(node)) if node.audio_label().is_some())
+            cell.media.is_some()
+                || cell_apps.contains_key(&address)
+                || matches!(engine.nodes.get(document.cells[&address]), Some(AppNode::MatrixCell(node))
+                    if node.audio_label().is_some() || super::oscquery_playback::has_actions(engine, node))
         })
         .map(|cell| (cell.layer, cell.definition.column))
         .collect();
@@ -165,6 +178,7 @@ pub(crate) fn index(
             })
             .collect(),
         cell_nodes: document.cells,
+        column_cells,
         disabled,
         overrides,
         transitions: document

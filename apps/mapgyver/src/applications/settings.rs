@@ -23,6 +23,7 @@ pub(crate) fn configure(
         match engine.nodes.get(id) {
             Some(AppNode::ApplicationArgument(_)) => arguments.push(id),
             Some(AppNode::ApplicationEnvironment(_)) => environments.push(id),
+            Some(AppNode::OscQueryAction(_)) => {}
             _ => return Err("unexpected app-control child".into()),
         }
     }
