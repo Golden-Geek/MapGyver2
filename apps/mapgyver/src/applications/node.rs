@@ -51,8 +51,11 @@ use std::sync::{
         oscquery_mode: Enum = "Auto" (
             label = "Connection", enum_options = super::oscquery::connection_options()
         );
-        oscquery_service: String = String::new() (label = "Server");
+        oscquery_service: String = "" (label = "Legacy server", show_in_inspector_content = false);
+        oscquery_server: Enum = "" (label = "Server", description = "Server in Select Server mode");
         oscquery_port: i32 = 0 [0..65535] (label = "Local port", constraint_policy = "reject");
+        oscquery_refresh: ParamValue = ParamValue::Trigger() (label = "Refresh parameters");
+        folder(remote, label = "Remote Parameters", can_be_disabled = false) {}
     }
 })]
 pub struct AppControlNode {
@@ -64,6 +67,8 @@ pub struct AppControlNode {
     invalidation: OnceLock<Arc<dyn Fn() + Send + Sync>>,
     #[state(default = AtomicBool::new(false))]
     was_configured: AtomicBool,
+    #[state(default = super::oscquery::Directory::default())]
+    osc_directory: super::oscquery::Directory,
 }
 
 impl AppControlNode {
@@ -111,10 +116,28 @@ impl AppControlNode {
         super::oscquery::Connection::from_parameters(
             self.app_file.get_ref().as_str(),
             self.oscquery_mode.get_ref().as_str(),
-            self.oscquery_service.get_ref(),
+            self.osc_service_name(),
             self.oscquery_port.get(),
         )
         .map(Some)
+    }
+    pub(crate) fn osc_service(&self) -> (NodeId, &str, &str) {
+        (
+            self.oscquery_server.id(),
+            self.oscquery_server.get_ref().as_str(),
+            self.osc_service_name(),
+        )
+    }
+
+    fn osc_service_name(&self) -> &str {
+        match self.oscquery_server.get_ref().as_str() {
+            "" => self.oscquery_service.get_ref(),
+            name => name,
+        }
+    }
+
+    pub(crate) fn bind_osc_directory(&mut self, directory: super::oscquery::Directory) {
+        self.osc_directory = directory;
     }
     pub(super) fn set_file_edit(&self, executable: Option<String>) -> Edit {
         Edit::SetParam {
@@ -360,8 +383,42 @@ impl Node for AppControlNode {
     fn on_effective_enabled_changed(&mut self, _: &mut ProcessCtx, _: bool) {
         self.invalidate();
     }
-    fn on_param_change(&mut self, _: &mut ProcessCtx, _: NodeId, _: ParamValue) {
-        self.invalidate();
+    fn child_event_interest_depth(&self, event: &golden_core::events::Event) -> u32 {
+        if matches!(event.kind, golden_core::events::EventKind::ParamChanged { .. }) {
+            u32::MAX
+        } else {
+            1
+        }
+    }
+    fn on_param_change(&mut self, ctx: &mut ProcessCtx, node: NodeId, _: ParamValue) {
+        if node == self.oscquery_refresh.id() {
+            if let Ok(Some(connection)) = self.oscquery_connection() {
+                self.osc_directory.refresh(&connection);
+            }
+        } else if let Some(remote) = ctx.tree_snapshot().and_then(|tree| tree.node(node))
+            && let Some((path, tags)) = super::oscquery::graph::endpoint_parameter(&remote.decl_id)
+        {
+            if remote.tags.iter().any(|tag| tag == super::oscquery::graph::WRITABLE)
+                && let Ok(Some(connection)) = self.oscquery_connection()
+                && let Some(golden_core::events::EventKind::ParamChanged { new_value, source, .. }) =
+                    ctx.current_event().map(|event| &event.kind)
+                && source
+                    .and_then(|source| ctx.tree_snapshot()?.node(source))
+                    .is_none_or(|source| source.node_type != "mapgyver.media.manager")
+            {
+                self.osc_directory
+                    .write(connection, self.guard(), path, tags, new_value.clone());
+            }
+        } else if ctx.tree_snapshot().is_none_or(|tree| {
+            tree.node(node)
+                .and_then(|leaf| leaf.parent)
+                .and_then(|parent| tree.node(parent))
+                .and_then(|folder| folder.parent)
+                .and_then(|owner| tree.node(owner))
+                .is_none_or(|owner| owner.node_type != crate::matrix::oscquery_actions::ACTION_TYPE)
+        }) {
+            self.invalidate();
+        }
     }
     fn on_structure_changed(&mut self, _: &mut ProcessCtx) {
         self.invalidate();
@@ -384,6 +441,9 @@ impl Node for AppControlNode {
         match node_type {
             super::entries::ARGUMENT_TYPE => Some(Box::new(super::ArgumentNode::new())),
             super::entries::ENVIRONMENT_TYPE => Some(Box::new(super::EnvironmentNode::new())),
+            crate::matrix::oscquery_actions::ACTION_TYPE => {
+                Some(Box::new(crate::matrix::oscquery_actions::ActionNode::new()))
+            }
             _ => None,
         }
     }
@@ -395,6 +455,13 @@ impl Node for AppControlNode {
         let limit = match node_type {
             super::entries::ARGUMENT_TYPE => 256,
             super::entries::ENVIRONMENT_TYPE => 128,
+            crate::matrix::oscquery_actions::ACTION_TYPE
+                if context
+                    .node(self.node_data().parent?)
+                    .is_some_and(|node| crate::matrix::oscquery_actions::OWNER_TYPES.contains(&node.get_type())) =>
+            {
+                128
+            }
             _ => return None,
         };
         let mut next = self.node_data().first_child;
@@ -411,17 +478,26 @@ impl Node for AppControlNode {
         }
         self.create_user_item_tree(node_type)
     }
-    fn user_creatable_items(&self) -> Vec<UserCreatableItem> {
-        vec![
-            UserCreatableItem::new(super::entries::ARGUMENT_TYPE, super::entries::ARGUMENT_TYPE, "Argument")
-                .with_select_when_created(false),
-            UserCreatableItem::new(
-                super::entries::ENVIRONMENT_TYPE,
-                super::entries::ENVIRONMENT_TYPE,
-                "Environment",
-            )
-            .with_select_when_created(false),
-        ]
+    fn user_creatable_items_require_tree_snapshot(&self) -> bool {
+        true
+    }
+    fn user_creatable_items_with_context(
+        &self,
+        snapshot: &golden_core::process_ctx::ProcessTreeSnapshot,
+        _: NodeId,
+        _: &dyn Fn(NodeId) -> Vec<UserCreatableItem>,
+    ) -> Vec<UserCreatableItem> {
+        if self
+            .node_data()
+            .parent
+            .and_then(|owner| snapshot.node(owner))
+            .is_some_and(|owner| crate::matrix::oscquery_actions::OWNER_TYPES.contains(&owner.node_type.as_str()))
+        {
+            let kind = crate::matrix::oscquery_actions::ACTION_TYPE;
+            vec![UserCreatableItem::new(kind, kind, "Parameter Control").with_select_when_created(false)]
+        } else {
+            Vec::new()
+        }
     }
     fn user_container_rules(&self) -> Option<golden_core::node::UserContainerRules> {
         Some(golden_core::node::UserContainerRules::new(&[

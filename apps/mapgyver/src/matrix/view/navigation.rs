@@ -14,7 +14,7 @@ use golden_core::node::{Node, NodeId};
 #[derive(Clone, Copy)]
 pub(in crate::matrix) enum StepScope {
     Column,
-    TopLevelGroup,
+    TopLevel,
     Layer(LayerId),
     Children(ColumnGroupId),
 }
@@ -68,7 +68,7 @@ pub(in crate::matrix) fn target(
         .and_then(|column| index.column_positions.get(&column).copied());
     Ok(match scope {
         StepScope::Column => adjacent_column(engine, &index, anchor, direction),
-        StepScope::TopLevelGroup => adjacent_group(engine, &index, anchor, direction),
+        StepScope::TopLevel => adjacent_top_level_item(engine, &index, anchor, direction),
         StepScope::Layer(layer) => {
             let configuration = crate::matrix::configuration::index(engine, media, control)?;
             let anchor = snapshot
@@ -188,9 +188,8 @@ fn group_child(
         (Next, Some(position)) => &children[position + 1..],
         (_, None) => &children,
     };
-    Ok(find_in_direction(candidates, direction, |item| match *item {
-        ColumnItemId::Column { id } => column_enabled(engine, index, id).then_some(id),
-        ColumnItemId::Group { id } => first_enabled_column(engine, index, id),
+    Ok(find_in_direction(candidates, direction, |&item| {
+        item_target(engine, index, item)
     }))
 }
 
@@ -220,26 +219,27 @@ fn adjacent_column(
     })
 }
 
-fn adjacent_group(
+fn adjacent_top_level_item(
     engine: &AppEngine,
     index: &ViewIndex,
     anchor: Option<usize>,
     direction: MatrixNavigationDirection,
 ) -> Option<ColumnId> {
-    let roots = &index.top_level_groups;
-    let groups = match (direction, anchor) {
-        (Previous, Some(index_at)) => {
-            &roots[..roots.partition_point(|id| {
-                let group = &index.groups[id].0;
-                (group.axis_start + group.axis_count) as usize <= index_at
-            })]
-        }
-        (Next, Some(index_at)) => {
-            &roots[roots.partition_point(|id| index.groups[id].0.axis_start as usize <= index_at)..]
-        }
+    let roots = &index.top_level_items;
+    let position = anchor.map(|axis_position| roots.partition_point(|&(end, _)| end <= axis_position));
+    let candidates = match (direction, position) {
+        (Previous, Some(position)) => &roots[..position],
+        (Next, Some(position)) => &roots[position + 1..],
         (_, None) => roots,
     };
-    find_in_direction(groups, direction, |&id| first_enabled_column(engine, index, id))
+    find_in_direction(candidates, direction, |&(_, item)| item_target(engine, index, item))
+}
+
+fn item_target(engine: &AppEngine, index: &ViewIndex, item: ColumnItemId) -> Option<ColumnId> {
+    match item {
+        ColumnItemId::Column { id } => column_enabled(engine, index, id).then_some(id),
+        ColumnItemId::Group { id } => first_enabled_column(engine, index, id),
+    }
 }
 
 fn first_enabled_column(engine: &AppEngine, index: &ViewIndex, group: ColumnGroupId) -> Option<ColumnId> {

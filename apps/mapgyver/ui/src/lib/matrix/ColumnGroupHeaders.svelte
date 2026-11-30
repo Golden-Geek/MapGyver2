@@ -159,7 +159,14 @@
 
 <style>
 	.band.custom-color {
-		background: color-mix(in srgb, var(--matrix-item-color) 18%, var(--gc-color-header));
+		--column-group-background: color-mix(
+			in srgb,
+			var(--matrix-item-color) 18%,
+			var(--gc-color-header)
+		);
+	}
+	.band[data-group-requested='true'] {
+		background: color-mix(in srgb, var(--gc-color-selection) 20%, var(--column-group-background));
 	}
 	.marker {
 		width: 0.35rem;
@@ -190,12 +197,14 @@
 		min-width: 0;
 	}
 	.band {
+		--column-group-background: var(--gc-color-header);
 		position: absolute;
 		height: 1.8rem;
 		display: flex;
 		align-items: center;
 		padding-inline: 0.3rem;
 		box-sizing: border-box;
+		background: var(--column-group-background);
 		border: 0.05rem solid var(--gc-color-border);
 		overflow: hidden;
 	}

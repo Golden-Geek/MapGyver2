@@ -56,32 +56,42 @@ export async function verifyMatrixDragUi({ base, edit }) {
 		const grid = page.getByRole('grid', { name: 'Scrollable Matrix grid', exact: true });
 		const row = (id) => grid.locator(`[data-matrix-drop="Item"][data-row-id="${id}"]`);
 		const column = (id) => grid.locator(`[data-matrix-drop="Column"][data-column-id="${id}"]`);
-		async function drag(source, target, position, predicate) {
-			await wait(
-				() =>
-					page
-						.locator('[data-panel-id="matrix"]')
-						.getByRole('button', { name: 'Add layer', exact: true })
-						.isEnabled(),
-				Boolean
-			);
+		const band = (id) => grid.locator(`[data-column-group-id="${id}"]`);
+		const insertion = grid.locator('xpath=..').locator('[data-matrix-column-insertion]');
+		async function drag(
+			source,
+			target,
+			position,
+			predicate,
+			{ sourceX = 20, sourceY = 30, checkHint } = {}
+		) {
 			const before = await inspect();
 			await page.waitForFunction(
-				(ids) =>
-					JSON.stringify(
-						[...document.querySelectorAll('[data-matrix-drop="Item"]')].map(
-							(element) => element.dataset.rowId
-						)
-					) === JSON.stringify(ids),
-				before.items.map((row) => row.id.id)
+				({ rows, columns }) => {
+					const ids = (kind, key) =>
+						[...document.querySelectorAll(`[data-matrix-drop="${kind}"]`)].map(
+							(element) => element.dataset[key]
+						);
+					return (
+						JSON.stringify(ids('Item', 'rowId')) === JSON.stringify(rows) &&
+						JSON.stringify(ids('Column', 'columnId')) === JSON.stringify(columns)
+					);
+				},
+				{ rows: before.items.map((row) => row.id.id), columns: before.columns.map(({ id }) => id) }
+			);
+			await wait(
+				() => source.getAttribute('draggable'),
+				(value) => value === 'true'
 			);
 			const sourceBounds = await source.boundingBox(),
 				targetBounds = await target.boundingBox();
-			await page.mouse.move(sourceBounds.x + 20, sourceBounds.y + 30);
+			await page.mouse.move(sourceBounds.x + sourceX, sourceBounds.y + sourceY);
 			await page.mouse.down();
 			await page.mouse.move(targetBounds.x + position.x, targetBounds.y + position.y, { steps: 5 });
 			await page.mouse.move(targetBounds.x + position.x, targetBounds.y + position.y);
+			await checkHint?.(target, targetBounds);
 			await page.mouse.up();
+			assert.equal(await insertion.count(), 0, 'Drop clears the insertion guide');
 			const after = await wait(inspect, predicate);
 			assert.notDeepEqual(after, before);
 			assert.deepEqual(
@@ -103,13 +113,13 @@ export async function verifyMatrixDragUi({ base, edit }) {
 		await drag(
 			row(a.id.id),
 			row(group.id),
-			{ x: 40, y: 60 },
+			{ x: 40, y: 16 },
 			(state) => state.items.find((row) => row.id.id === a.id.id).parent === group.id
 		);
 		await drag(
 			row(b.id.id),
 			row(group.id),
-			{ x: 40, y: 60 },
+			{ x: 40, y: 16 },
 			(state) => state.items.find((row) => row.id.id === b.id.id).parent === group.id
 		);
 		await drag(
@@ -122,7 +132,8 @@ export async function verifyMatrixDragUi({ base, edit }) {
 			row(group.id),
 			row(c.id.id),
 			{ x: 40, y: 4 },
-			(state) => state.items[0].id.id === group.id
+			(state) => state.items[0].id.id === group.id,
+			{ sourceX: 64, sourceY: 16 }
 		);
 		await drag(
 			row(a.id.id),
@@ -167,11 +178,118 @@ export async function verifyMatrixDragUi({ base, edit }) {
 			(await matrix({ kind: 'InspectPlayback' })).snapshot.desired_column,
 			playback.desired_column
 		);
+		const [first, second, movingColumn] = initial.columns.map(({ id }) => id);
+		const { group: outer } = await matrix({ kind: 'AddColumnGroup', parent: null, label: 'Show' });
+		const { group: nested } = await matrix({
+			kind: 'AddColumnGroup',
+			parent: outer,
+			label: 'Scenes'
+		});
+		for (const [id, parent] of [
+			[first, outer],
+			[second, nested]
+		]) {
+			await matrix({ kind: 'MoveColumnItem', item: { kind: 'Column', id }, parent, after: null });
+		}
+		const outerBand = band(outer);
+		const nestedBand = band(nested);
+		await nestedBand.waitFor();
+		await wait(
+			() => grid.getAttribute('aria-colcount'),
+			(count) => count === String(initial.columns.length + 2)
+		);
+		const { width: outerWidth } = await outerBand.boundingBox();
+		const near = (actual, expected) => Math.abs(actual - expected) < 2;
+		const checkEdge = (side) => async (target, bounds) => {
+			assert.equal(await target.getAttribute('data-matrix-drop-position'), side);
+			const guide = await insertion.boundingBox();
+			const heading = await column(first).boundingBox();
+			assert(guide && heading);
+			assert(near(guide.x + guide.width / 2, bounds.x + (side === 'right' ? bounds.width : 0)));
+			assert(near(guide.y, bounds.y), 'Guide begins at the target Group level');
+			assert(near(guide.y + guide.height, heading.y + heading.height));
+			assert(guide.height > bounds.height, 'Guide spans the Column header below the Group');
+		};
+		const checkInside = async (target) => {
+			assert.equal(await target.getAttribute('data-matrix-drop-position'), 'inside');
+			assert.equal(await insertion.count(), 0);
+		};
+		const groupFacts = (state) => ({
+			outer: state.column_groups.find((group) => group.id === outer),
+			nested: state.column_groups.find((group) => group.id === nested),
+			moving: state.columns.find((column) => column.id === movingColumn)
+		});
+		await drag(
+			column(movingColumn),
+			outerBand,
+			{ x: outerWidth - 4, y: 12 },
+			(state) => {
+				const { outer, moving } = groupFacts(state);
+				return moving.parent === null && moving.axis_index === outer.axis_start + outer.axis_count;
+			},
+			{
+				sourceY: 12,
+				checkHint: async (target, bounds) => {
+					await checkEdge('right')(target, bounds);
+					await page.screenshot({ path: 'target/matrix-column-group-insertion.png' });
+				}
+			}
+		);
+		await drag(
+			column(movingColumn),
+			outerBand,
+			{ x: 4, y: 12 },
+			(state) => {
+				const { outer, moving } = groupFacts(state);
+				return moving.parent === null && moving.axis_index + 1 === outer.axis_start;
+			},
+			{ sourceY: 12, checkHint: checkEdge('left') }
+		);
+		await drag(
+			column(movingColumn),
+			outerBand,
+			{ x: outerWidth / 4, y: 12 },
+			(state) => groupFacts(state).moving.parent === outer,
+			{ sourceY: 12, checkHint: checkInside }
+		);
+		await drag(
+			column(movingColumn),
+			nestedBand,
+			{ x: 4, y: 12 },
+			(state) => {
+				const { nested, moving } = groupFacts(state);
+				return moving.parent === outer && moving.axis_index + 1 === nested.axis_start;
+			},
+			{ sourceY: 12, checkHint: checkEdge('left') }
+		);
+		const beforeInvalid = await inspect();
+		await outerBand.hover({ position: { x: 20, y: 12 } });
+		await page.mouse.down();
+		await nestedBand.hover();
+		await nestedBand.hover();
+		assert.equal(await nestedBand.getAttribute('data-matrix-drop-position'), null);
+		assert.equal(await insertion.count(), 0);
+		await page.mouse.up();
+		assert.deepEqual(await inspect(), beforeInvalid, 'A Group cannot move into its descendant');
+		await drag(
+			nestedBand,
+			outerBand,
+			{ x: 4, y: 12 },
+			(state) => {
+				const { outer, nested } = groupFacts(state);
+				return (
+					nested.parent === null &&
+					nested.ordinal + 1 === outer.ordinal &&
+					state.columns.find((column) => column.id === second).parent === nested.id
+				);
+			},
+			{ sourceY: 12, checkHint: checkEdge('left') }
+		);
 		const { items: added } = await matrix({ kind: 'AddLayers', parent: null, count: 128 });
 		const beforeLargeDrag = await inspect();
 		await wait(
 			() => grid.getAttribute('aria-rowcount'),
-			(count) => count === String(beforeLargeDrag.items.length + 1)
+			(count) => count === String(beforeLargeDrag.items.length + 2)
 		);
 		const moving = await row(c.id.id).boundingBox();
 		await page.mouse.move(moving.x + 20, moving.y + 30);
@@ -200,6 +318,27 @@ export async function verifyMatrixDragUi({ base, edit }) {
 		await wait(inspect, (state) => isDeepStrictEqual(state, beforeLargeDrag));
 		await page.getByTitle('Ctrl/Cmd+Shift+Z or Ctrl+Y', { exact: true }).click();
 		await wait(inspect, (state) => isDeepStrictEqual(state, reordered));
+
+		await matrix({ kind: 'AddColumns', parent: outer, count: 40 });
+		await wait(
+			() => grid.getAttribute('aria-colcount'),
+			(count) => Number(count) === initial.columns.length + 42
+		);
+		const beforeClippedDrag = await inspect();
+		// The wide Group is cut off by both the viewport and the virtualized axis page.
+		const viewport = await grid.boundingBox();
+		const groupBounds = await outerBand.boundingBox();
+		const edge = await grid.evaluate((element) => element.clientWidth);
+		assert(groupBounds.x + groupBounds.width > viewport.x + edge);
+		await column(second).hover({ position: { x: 30, y: 12 } });
+		await page.mouse.down();
+		await page.mouse.move(viewport.x + edge - 6, groupBounds.y + 12, { steps: 5 });
+		await page.mouse.move(viewport.x + edge - 6, groupBounds.y + 12);
+		await checkInside(outerBand);
+		await page.keyboard.press('Escape');
+		await page.mouse.up();
+		assert.deepEqual(await inspect(), beforeClippedDrag);
+		assert.equal(await grid.locator('[data-matrix-drop-position]').count(), 0);
 		assert.deepEqual(errors, []);
 		assert.deepEqual(rejected, []);
 		await page.screenshot({ path: 'target/m07-drag-ui.png' });
@@ -207,7 +346,7 @@ export async function verifyMatrixDragUi({ base, edit }) {
 			JSON.stringify({
 				result: 'pass',
 				scope:
-					'Actual Layer/Group before/inside/root drags, complete subtree retention, Column before/after sort, exact one-step Undo/Redo, Escape cancellation, no implicit launch, stable active Column identity and bounded dragging after the source row leaves the viewport',
+					'Layer/Group before/inside/root drags, Column and Column Group sibling/inside guides and placement, descendant rejection, subtree retention, exact one-step Undo/Redo, Escape cancellation, stable playback and bounded drag lifetime',
 				browser: browser.version()
 			})
 		);

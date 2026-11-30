@@ -89,7 +89,7 @@ struct Shared {
     revision: u64,
     order: u64,
     matrices: HashMap<MediaId, Matrix>,
-    warnings: HashMap<NodeUuid, String>,
+    warnings: HashMap<NodeUuid, Option<String>>,
     wake: Option<WorkerNotifier>,
 }
 
@@ -203,14 +203,14 @@ impl Link {
             };
             if !active {
                 entry.active.store(false, Ordering::Release);
-                shared.warnings.remove(&action.id);
+                shared.warnings.insert(action.id, None);
                 changed = true;
             }
             active
         });
         for action in actions {
             shared.order = shared.order.wrapping_add(1);
-            shared.warnings.remove(&action.id);
+            shared.warnings.insert(action.id, None);
             matrix.actions.push(Arc::new(TrackedAction {
                 action,
                 order: shared.order,
@@ -444,16 +444,11 @@ impl Hub {
     pub(super) fn warn(&self, action: &TrackedAction, message: String) {
         let mut shared = self.0.lock().expect("OSC playback lock poisoned");
         if action.current() && (shared.warnings.len() < 8192 || shared.warnings.contains_key(&action.action.id)) {
-            shared.warnings.insert(action.action.id, message);
+            shared.warnings.insert(action.action.id, Some(message));
         }
     }
 
-    pub(crate) fn warning(&self, id: NodeUuid) -> Option<String> {
-        self.0
-            .lock()
-            .expect("OSC playback lock poisoned")
-            .warnings
-            .get(&id)
-            .cloned()
+    pub(super) fn take_warnings(&self) -> HashMap<NodeUuid, Option<String>> {
+        std::mem::take(&mut self.0.lock().expect("OSC playback lock poisoned").warnings)
     }
 }

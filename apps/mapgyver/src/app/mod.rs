@@ -91,6 +91,14 @@ impl ProjectLifecycle for AppNode {
         Ok(())
     }
 
+    fn configure_engine(engine: &mut AppEngine) -> Result<(), String> {
+        engine.register_reference_filter(
+            crate::matrix::oscquery_actions::TARGET_FILTER,
+            crate::matrix::oscquery_actions::filter_target,
+        );
+        Ok(())
+    }
+
     fn project_opened(engine: &mut AppEngine) -> Result<(), String> {
         // New candidates may still hold their initialization forest as queued edits.
         engine.apply_edits().map_err(|error| error.to_string())?;
@@ -109,12 +117,6 @@ impl ProjectLifecycle for AppNode {
             crate::screens::query_operation(engine, operation, payload)
         } else if namespace == crate::audio::NAMESPACE && operation == "inspect-output" {
             Some(crate::audio::inspect(engine))
-        } else if namespace == crate::applications::oscquery::NAMESPACE {
-            if operation == "actions" {
-                Some(crate::matrix::oscquery_actions::inspect(engine, payload))
-            } else {
-                crate::applications::oscquery::inspect(engine, operation, payload)
-            }
         } else {
             None
         }
@@ -132,8 +134,6 @@ impl ProjectLifecycle for AppNode {
             crate::matrix::controls::apply(engine, operation, payload)
         } else if namespace == crate::screens::protocol::SCREEN_NAMESPACE {
             crate::screens::apply_operation(engine, operation, payload)
-        } else if namespace == crate::applications::oscquery::NAMESPACE && operation == "edit-actions" {
-            crate::matrix::oscquery_actions::apply(engine, payload)
         } else {
             Err(format!("unsupported app operation '{namespace}.{operation}'"))
         }

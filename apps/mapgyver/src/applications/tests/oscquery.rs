@@ -8,7 +8,6 @@ use golden_core::{
     parameter::{ParamValue, ParameterEventBehaviour},
     transport::oscquery::Service,
 };
-use serde_json::{Value, json};
 use std::net::SocketAddr;
 
 #[test]
@@ -132,38 +131,129 @@ fn column_actions_preserve_order_history_and_stale_ancestor_references() {
         )
     };
     move_to(&mut engine, Some(group));
-    let add = |definition| json!({"owner": owner, "edit": {"kind": "Add", "definition": definition}});
-    let action = |target: Value, path: &str| {
-        json!({
-            "target": target, "path": path, "type_tag": "f",
-            "operation": {"kind": "Animate", "values": [0.75], "duration_ms": 500, "easing": "EaseInOut"}
-        })
-    };
-    for definition in [
-        action(json!({"kind": "Group", "group": group}), "/Outer/Gain"),
-        action(json!({"kind": "Own"}), "/Local/Level"),
-    ] {
-        osc_operation(&mut engine, "edit-actions", add(definition));
+
+    let remote = remote_parameter(&mut engine, ApplicationId(group.0), "/Outer/Gain");
+    let local = remote_parameter(&mut engine, ApplicationId(owner.0), "/Local/Level");
+    let unrelated = remote_parameter(&mut engine, ApplicationId(columns[1].0), "/Other/Gain");
+    let outer_action = add_control(&mut engine, owner, &[]);
+    let local_action = add_control(&mut engine, owner, &[]);
+    for (_, update) in crate::matrix::oscquery_actions::target_menu_updates(&engine, &[outer_action, local_action]) {
+        engine.edits.push(update);
     }
-    let read = |engine: &mut AppEngine| osc_operation(engine, "actions", json!({"owner": owner}));
-    let actions = read(&mut engine);
-    let first = actions["actions"][0]["id"].clone();
-    let second = actions["actions"][1]["id"].clone();
-    assert_eq!(actions["actions"][0]["definition"]["path"], "/Outer/Gain");
-    assert_eq!(actions["actions"][0]["target_valid"], true);
-    assert_eq!(actions["actions"][1]["definition"]["path"], "/Local/Level");
-    osc_operation(
-        &mut engine,
-        "edit-actions",
-        json!({
-            "owner": owner, "edit": {"kind": "Move", "action": second, "after": null}
-        }),
+    engine.apply_edits().unwrap();
+    let app_uuid = |engine: &AppEngine, owner| {
+        control_node(engine, ApplicationId(owner))
+            .unwrap()
+            .node_data()
+            .meta
+            .uuid
+    };
+    let group_app = app_uuid(&engine, group.0);
+    let own_app = app_uuid(&engine, owner.0);
+    let unrelated_app = app_uuid(&engine, columns[1].0);
+    let choose_app = |engine: &mut AppEngine, action, app: golden_core::node::NodeUuid| {
+        let parent = declared_child(engine, action, "parameters");
+        apply_project_intent(
+            engine,
+            UiEditIntent::SetParam {
+                node: declared_child(engine, parent, "parameters/target_app"),
+                value: ParamValue::Enum(app.0.to_string()),
+                behaviour: ParameterEventBehaviour::Append,
+            },
+        )
+    };
+    let reference = |engine: &AppEngine, action| {
+        declared_child(
+            engine,
+            declared_child(engine, action, "parameters"),
+            "parameters/target_parameter",
+        )
+    };
+    let select = |engine: &mut AppEngine, action, uuid| {
+        apply_project_intent(
+            engine,
+            UiEditIntent::SetParam {
+                node: reference(engine, action),
+                value: ParamValue::Reference(golden_core::node::NodeReference::new(uuid)),
+                behaviour: ParameterEventBehaviour::Append,
+            },
+        )
+    };
+    assert!(!choose_app(&mut engine, outer_action, unrelated_app).success);
+    assert!(!select(&mut engine, outer_action, remote).success);
+    let chosen = choose_app(&mut engine, outer_action, group_app);
+    assert!(chosen.success, "{chosen:?}");
+    let chosen = choose_app(&mut engine, local_action, own_app);
+    assert!(chosen.success, "{chosen:?}");
+    let picker_root = |engine: &AppEngine, action| {
+        engine
+            .nodes
+            .get(reference(engine, action))
+            .unwrap()
+            .engine_param_snapshot()
+            .unwrap()
+            .constraints
+            .reference
+            .root
+    };
+    let remote_root = |owner| {
+        golden_core::parameter::ReferenceRoot::Uuid(
+            engine
+                .nodes
+                .get(remote_folder(&engine, ApplicationId(owner)))
+                .unwrap()
+                .node_data()
+                .meta
+                .uuid,
+        )
+    };
+    let group_root = remote_root(group.0);
+    let own_root = remote_root(owner.0);
+    assert_eq!(picker_root(&engine, outer_action), group_root);
+    assert_eq!(picker_root(&engine, local_action), own_root);
+    assert_eq!(
+        engine
+            .ui_reference_targets_for_param(reference(&engine, outer_action))
+            .allowed_targets,
+        [engine.node_id_by_uuid(remote).unwrap()]
     );
-    assert_eq!(read(&mut engine)["actions"][0]["id"], second);
+    assert!(!select(&mut engine, outer_action, unrelated).success);
+    assert!(!select(&mut engine, outer_action, local).success);
+    let allowed = select(&mut engine, outer_action, remote);
+    assert!(allowed.success, "{allowed:?}");
+    let allowed = select(&mut engine, local_action, local);
+    assert!(allowed.success, "{allowed:?}");
+    let paths = |engine: &AppEngine, column: ColumnId| {
+        crate::matrix::oscquery_actions::for_playback(engine, column.0)
+            .into_iter()
+            .map(|(_, _, definition)| definition.path)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(paths(&engine, owner), ["/Outer/Gain", "/Local/Level"]);
+    let chosen = choose_app(&mut engine, outer_action, own_app);
+    assert!(chosen.success, "{chosen:?}");
+    assert_eq!(picker_root(&engine, outer_action), own_root);
+    assert_eq!(paths(&engine, owner), ["/Local/Level"]);
     assert!(engine.undo().unwrap());
-    assert_eq!(read(&mut engine)["actions"][0]["id"], first);
+    assert_eq!(picker_root(&engine, outer_action), group_root);
+    assert_eq!(paths(&engine, owner), ["/Outer/Gain", "/Local/Level"]);
+
+    let control = control_node(&engine, ApplicationId(owner.0)).unwrap().id();
+    assert!(
+        apply_project_intent(
+            &mut engine,
+            UiEditIntent::MoveNode {
+                node: local_action,
+                new_parent: control,
+                new_prev_sibling: None,
+            }
+        )
+        .success
+    );
+    assert_eq!(paths(&engine, owner), ["/Local/Level", "/Outer/Gain"]);
+    assert!(engine.undo().unwrap());
+    assert_eq!(paths(&engine, owner), ["/Outer/Gain", "/Local/Level"]);
     assert!(engine.redo().unwrap());
-    assert_eq!(read(&mut engine)["actions"][0]["id"], second);
 
     let MediaEditResult::MatrixCreated { columns: copies, .. } = edit(
         &mut engine,
@@ -174,37 +264,74 @@ fn column_actions_preserve_order_history_and_stale_ancestor_references() {
     ) else {
         panic!("Column duplication returned an unexpected result")
     };
-    let copied = osc_operation(&mut engine, "actions", json!({"owner": copies[0]}));
-    let original = read(&mut engine);
-    for (copy, original) in copied["actions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .zip(original["actions"].as_array().unwrap())
-    {
-        assert_ne!(copy["id"], original["id"]);
-        assert_eq!(copy["definition"], original["definition"]);
-        assert_eq!(copy["target_valid"], true);
-    }
-
+    assert_eq!(paths(&engine, copies[0]), ["/Local/Level", "/Outer/Gain"]);
     move_to(&mut engine, None);
-    assert_eq!(read(&mut engine)["actions"][1]["target_valid"], false);
+    assert_eq!(paths(&engine, owner), ["/Local/Level"]);
     let saved = to_sparse_project_json_pretty(&engine).unwrap();
-    let mut loaded = from_sparse_project_json::<AppNode>(&saved).unwrap();
-    assert_eq!(read(&mut loaded), read(&mut engine));
+    let loaded = from_sparse_project_json::<AppNode>(&saved).unwrap();
+    assert_eq!(paths(&loaded, owner), ["/Local/Level"]);
 }
 
-fn osc_operation(engine: &mut AppEngine, operation: &str, payload: Value) -> Value {
+fn add_control(engine: &mut AppEngine, owner: ColumnId, fields: &[(&str, ParamValue)]) -> NodeId {
+    use golden_core::{node::DeclId, ui_sync::UiCreateUserItemInitialParam};
+    let parent = control_node(engine, ApplicationId(owner.0)).unwrap().id();
     let ack = apply_project_intent(
         engine,
-        UiEditIntent::InvokeAppOperation {
-            namespace: crate::applications::oscquery::NAMESPACE.into(),
-            operation: operation.into(),
-            payload,
+        UiEditIntent::CreateUserItem {
+            parent,
+            node_type: crate::matrix::oscquery_actions::ACTION_TYPE.into(),
+            label: None,
+            initial_params: fields
+                .iter()
+                .map(|(key, value)| UiCreateUserItemInitialParam {
+                    decl_id: DeclId(format!("parameters/{key}")),
+                    value: value.clone(),
+                })
+                .collect(),
         },
     );
     assert!(ack.success, "{ack:?}");
-    ack.result.unwrap().value
+    ack.created_node.unwrap().node_id
+}
+
+fn remote_folder(engine: &AppEngine, app: ApplicationId) -> NodeId {
+    let control = control_node(engine, app).unwrap().id();
+    let folder = declared_child(
+        engine,
+        declared_child(engine, control, "parameters"),
+        "parameters/oscquery",
+    );
+    declared_child(engine, folder, "parameters/oscquery/remote")
+}
+
+fn remote_parameter(engine: &mut AppEngine, app: ApplicationId, path: &str) -> golden_core::node::NodeUuid {
+    use golden_core::{
+        edit::{Edit, NodeTree},
+        node::DeclId,
+        parameter::{Parameter, ParameterChangeCheck},
+    };
+    app_edit(
+        engine,
+        ApplicationEdit::SetFile {
+            application: app,
+            executable: Some("Fixture.exe".into()),
+        },
+    );
+    let parent = remote_folder(engine, app);
+    let mut param = Parameter::new(
+        path.rsplit('/').next().unwrap(),
+        ParamValue::Float(0.5),
+        ParameterChangeCheck::None,
+    );
+    param.node_data_mut().meta.decl_id = DeclId(format!("oscquery:f:{path}"));
+    let uuid = param.node_data().meta.uuid;
+    engine.edits.push(Edit::AddNodeTree {
+        parent,
+        prev_sibling: None,
+        tree: NodeTree::new(param),
+    });
+    engine.apply_edits().unwrap();
+    uuid
 }
 
 #[test]
@@ -224,12 +351,14 @@ fn hosted_column_method_commits_the_same_osc_action_as_headless_playback() {
             executable: Some("HostedOscFixture.exe".into()),
         },
     );
-    osc_operation(
+    add_control(
         &mut engine,
-        "edit-actions",
-        json!({"owner": column, "edit": {"kind": "Add", "definition": {
-            "target": {"kind": "Own"}, "path": "/fire", "type_tag": "I", "operation": {"kind": "Trigger"},
-        }}}),
+        column,
+        &[
+            ("path", ParamValue::Str("/fire".into())),
+            ("tags", ParamValue::Str("I".into())),
+            ("operation", ParamValue::Enum("Trigger".into())),
+        ],
     );
     let manager = crate::media::authoring::manager(&engine).unwrap();
     let Some(AppNode::MediaManager(manager_node)) = engine.nodes.get(manager) else {

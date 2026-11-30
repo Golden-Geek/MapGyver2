@@ -123,12 +123,7 @@ pub(crate) fn validate_project(engine: &AppEngine) -> Result<(), String> {
     Ok(())
 }
 pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> Result<(), String> {
-    let root = |id| {
-        matches!(
-            engine.nodes.get(id),
-            Some(AppNode::Application(_) | AppNode::OscQueryAction(_))
-        )
-    };
+    let root = |id| matches!(engine.nodes.get(id), Some(AppNode::Application(_)));
     let protected = match intent {
         UiEditIntent::RemoveNode { node } | UiEditIntent::MoveNode { node, .. } => root(*node),
         UiEditIntent::RemoveNodes { nodes } => nodes.iter().any(|node| root(*node)),
@@ -150,6 +145,23 @@ pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> R
         let limit = match node {
             AppNode::ApplicationArgument(_) => 256,
             AppNode::ApplicationEnvironment(_) => 128,
+            AppNode::OscQueryAction(_)
+                if engine.nodes.get(parent).is_some_and(|control| {
+                    matches!(control, AppNode::Application(_))
+                        && control
+                            .node_data()
+                            .parent
+                            .and_then(|id| engine.nodes.get(id))
+                            .is_some_and(|owner| {
+                                crate::matrix::oscquery_actions::OWNER_TYPES.contains(&owner.get_type())
+                            })
+                }) =>
+            {
+                128
+            }
+            AppNode::OscQueryAction(_) => {
+                return Err("Parameter Control belongs to a Column or Cell App Control".into());
+            }
             _ => return Ok(()),
         };
         let count = additions

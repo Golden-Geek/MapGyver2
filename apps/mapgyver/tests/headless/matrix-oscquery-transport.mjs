@@ -7,6 +7,7 @@ import { createServer as createTcpServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openInitialScreenHeadless } from './initial-screen-host.mjs';
+import { legacyControl } from './parameter-control.mjs';
 
 const directory = path.resolve(process.argv[2]);
 await mkdir(directory, { recursive: true });
@@ -187,19 +188,16 @@ async function setApp(owner, endpoint) {
 	}
 }
 
-const addAction = (owner, target, address, operation) =>
-	call('mapgyver.oscquery', 'edit-actions', {
+const addAction = async (owner, target, address, operation) =>
+	legacyControl(
+		intent,
+		(await post('/api/ui/snapshot', { scope: 'wholeGraph' })).nodes,
 		owner,
-		edit: {
-			kind: 'Add',
-			definition: {
-				target,
-				path: address,
-				type_tag: operation.kind === 'Trigger' ? 'I' : 'i',
-				operation
-			}
-		}
-	});
+		target,
+		address,
+		operation.kind === 'Trigger' ? 'I' : 'i',
+		operation
+	);
 
 try {
 	const shared = await receiver('Outer and Inner');

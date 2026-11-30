@@ -1,7 +1,12 @@
-use super::{Advertisement, Connection, Unresolved};
+use super::{Advertisement, Connection, Unresolved, graph};
 use crate::app::{AppEngine, AppNode};
 use golden_core::{
     application::ProductionRuntime,
+    edit::Edit,
+    engine::NodeWaker,
+    node::NodeId,
+    parameter::ParamValue,
+    process_ctx::ProcessCtx,
     transport::oscquery::{Catalog, Client, HostInfo, Service, ServiceBrowser},
 };
 use golden_io::{BoundedWorker, RetirementPool, RevisionGuard, WorkerLimits, WorkerNotifier};
@@ -49,6 +54,20 @@ struct Shared {
     wake: Option<WorkerNotifier>,
     browse_until: Option<Instant>,
     values: VecDeque<ValueRequest>,
+    writer: Option<WorkerNotifier>,
+    writes: VecDeque<Write>,
+    graph_waker: Option<NodeWaker>,
+    graph: HashMap<golden_core::node::NodeId, graph::Update>,
+    target_menus: HashMap<NodeId, Edit>,
+    action_warnings: HashMap<golden_core::node::NodeUuid, Option<String>>,
+}
+
+pub(super) struct Write {
+    pub connection: Connection,
+    pub guard: RevisionGuard,
+    pub path: String,
+    pub tags: String,
+    pub value: ParamValue,
 }
 
 pub(super) type ValueReply = mpsc::Receiver<Result<Vec<serde_json::Value>, String>>;
@@ -71,6 +90,120 @@ struct Interest {
 pub(crate) struct Directory(Arc<Mutex<Shared>>);
 
 impl Directory {
+    pub(crate) fn refresh(&self, connection: &Connection) {
+        self.observe(Some(connection), true);
+    }
+
+    pub(crate) fn register_graph(&self, ctx: &ProcessCtx) -> Result<(), String> {
+        self.0.lock().expect("OSCQuery directory lock poisoned").graph_waker =
+            Some(ctx.node_waker().map_err(|error| error.to_string())?);
+        Ok(())
+    }
+
+    fn publish_graph(&self, updates: Vec<graph::Update>, target_menus: Vec<(NodeId, Edit)>) {
+        if updates.is_empty() && target_menus.is_empty() {
+            return;
+        }
+        let mut state = self.0.lock().expect("OSCQuery directory lock poisoned");
+        state.target_menus.extend(target_menus);
+        for mut update in updates {
+            let node = update.control();
+            if let Some(previous) = state.graph.remove(&node) {
+                update.keep_pending_catalog(previous);
+            }
+            state.graph.insert(node, update);
+        }
+        let waker = state.graph_waker.clone();
+        drop(state);
+        if let Some(waker) = waker {
+            let _ = waker.wake();
+        }
+    }
+
+    pub(crate) fn apply_graph(&self, ctx: &mut ProcessCtx, source: golden_core::node::NodeId) {
+        if ctx.tree_snapshot().is_none() {
+            let state = self.0.lock().expect("OSCQuery directory lock poisoned");
+            if (!state.graph.is_empty() || !state.target_menus.is_empty() || !state.action_warnings.is_empty())
+                && let Some(waker) = &state.graph_waker
+            {
+                let _ = waker.wake();
+            }
+            return;
+        }
+        let mut state = self.0.lock().expect("OSCQuery directory lock poisoned");
+        let updates = std::mem::take(&mut state.graph);
+        let target_menus = std::mem::take(&mut state.target_menus);
+        let warnings = std::mem::take(&mut state.action_warnings);
+        drop(state);
+        for update in updates.into_values() {
+            update.apply(ctx, self, source);
+        }
+        for edit in target_menus.into_values() {
+            ctx.edits.push(edit);
+        }
+        for (id, warning) in warnings {
+            let Some(node) = ctx.tree_snapshot().and_then(|tree| tree.node_id_by_uuid(id)) else {
+                continue;
+            };
+            if let Some(message) = warning {
+                ctx.set_node_warning_with(node, Some("parameter-control"), &message, None);
+            } else {
+                ctx.clear_node_warning(node, Some("parameter-control"));
+            }
+        }
+    }
+
+    pub(crate) fn graph_needs_snapshot(&self) -> bool {
+        let state = self.0.lock().expect("OSCQuery directory lock poisoned");
+        !state.graph.is_empty() || !state.target_menus.is_empty() || !state.action_warnings.is_empty()
+    }
+
+    pub(super) fn publish_action_warnings(&self, hub: &super::playback::Hub) {
+        let updates = hub.take_warnings();
+        if updates.is_empty() {
+            return;
+        }
+        let mut state = self.0.lock().expect("OSCQuery directory lock poisoned");
+        state.action_warnings.extend(updates);
+        let waker = state.graph_waker.clone();
+        drop(state);
+        if let Some(waker) = waker {
+            let _ = waker.wake();
+        }
+    }
+
+    pub(crate) fn write(
+        &self,
+        connection: Connection,
+        guard: RevisionGuard,
+        path: &str,
+        tags: &str,
+        value: ParamValue,
+    ) {
+        let mut state = self.0.lock().expect("OSCQuery directory lock poisoned");
+        if state.writes.len() == MAX_CONNECTIONS {
+            state.writes.pop_front();
+        }
+        state.writes.push_back(Write {
+            connection,
+            guard,
+            path: path.into(),
+            tags: tags.into(),
+            value,
+        });
+        let writer = state.writer.clone();
+        drop(state);
+        if let Some(writer) = writer {
+            writer.notify();
+        }
+    }
+
+    pub(super) fn take_writes(&self, wake: &WorkerNotifier) -> VecDeque<Write> {
+        let mut state = self.0.lock().expect("OSCQuery directory lock poisoned");
+        state.writer = Some(wake.clone());
+        std::mem::take(&mut state.writes)
+    }
+
     pub(super) fn value(&self, address: SocketAddr, path: String) -> Result<ValueReply, String> {
         let mut shared = self.0.lock().expect("OSCQuery directory lock poisoned");
         if shared.values.len() >= MAX_CONNECTIONS {
@@ -212,10 +345,17 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<(BoundedW
             let mut project: Option<Project> = None;
             let mut network = None;
             let wake = worker.wake_notifier();
+            let mut bindings = Vec::<graph::Binding>::new();
+            let mut action_ids: Arc<[NodeId]> = Arc::default();
+            let mut membership = None;
+            let mut next_graph = Instant::now();
             while !worker.cancellation().is_cancelled() {
                 let checkpoint = worker.wake_checkpoint();
                 if project.as_ref().is_none_or(|project| !project.guard.is_current()) {
                     network = None;
+                    membership = None;
+                    bindings.clear();
+                    action_ids = Arc::default();
                     project = runtime.capture_app(Project::capture).ok().and_then(Result::ok);
                     if let Some(project) = &project {
                         project
@@ -228,6 +368,49 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<(BoundedW
                 }
                 let now = Instant::now();
                 let mut delay = IDLE;
+                if let Some(project) = &project
+                    && now >= next_graph
+                {
+                    let stale = bindings.iter().any(|binding| !binding.guard.is_current());
+                    let previous_actions = action_ids.clone();
+                    let mut target_menus = Vec::new();
+                    if let Ok((revision, captured, actions, menus)) = runtime.capture_app(move |engine| {
+                        let revision = engine.nodes.membership_revision();
+                        let changed = membership != Some(revision);
+                        let actions = if changed {
+                            engine
+                                .nodes
+                                .iter()
+                                .filter_map(|(id, node)| matches!(node, AppNode::OscQueryAction(_)).then_some(id))
+                                .collect::<Vec<_>>()
+                                .into()
+                        } else {
+                            previous_actions
+                        };
+                        let menus = crate::matrix::oscquery_actions::target_menu_updates(engine, &actions);
+                        (
+                            revision,
+                            (stale || changed).then(|| graph::Binding::capture(engine)),
+                            actions,
+                            menus,
+                        )
+                    }) {
+                        membership = Some(revision);
+                        action_ids = actions;
+                        target_menus = menus;
+                        if let Some(captured) = captured {
+                            graph::Binding::replace(&mut bindings, captured);
+                        }
+                    }
+                    project.directory.publish_graph(
+                        bindings
+                            .iter_mut()
+                            .filter_map(|binding| binding.update(&project.directory))
+                            .collect(),
+                        target_menus,
+                    );
+                    next_graph = now + POLL;
+                }
                 if let Some(project) = &project
                     && project.directory.browsing(now)
                 {

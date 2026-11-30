@@ -3,12 +3,11 @@
 mod builtins;
 mod delivery;
 mod discovery;
-mod inspector;
+pub(crate) mod graph;
 pub(crate) mod playback;
 
 pub use builtins::{BuiltIns, StateFields};
 pub(crate) use discovery::{Directory, start};
-pub(crate) use inspector::{NAMESPACE, inspect};
 
 use golden_core::{parameter::ParameterEnumOption, transport::oscquery::Service};
 use std::{

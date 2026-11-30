@@ -6,7 +6,8 @@
 		registerCommandHandler,
 		selectOnPress,
 		viewportContour,
-		clearViewportSelection
+		clearViewportSelection,
+		type WorkbenchSession
 	} from 'golden_ui';
 	import SourceDropZone from '../media/SourceDropZone.svelte';
 	import { matrixFileDrop } from './file-drop';
@@ -14,16 +15,21 @@
 	import addIcon from 'golden_ui/style/icons/node/add.svg';
 	import deleteIcon from 'golden_ui/style/icons/panels/close.svg';
 	import warningIcon from 'golden_ui/style/icons/warning.svg';
+	import arrowIcon from 'golden_ui/style/icons/arrow.svg';
 	import emptyIcon from '../icons/empty-cell.svg';
 	import { onMount, untrack } from 'svelte';
 	import type { MatrixViewportSnapshot } from '../media/generated/MatrixViewportSnapshot';
+	import type { MatrixCellSpanEnd } from '../media/generated/MatrixCellSpanEnd';
+	import type { MatrixViewCell } from '../media/generated/MatrixViewCell';
 	import type { MatrixViewport } from '../media/generated/MatrixViewport';
 	import type { MatrixViewRow } from '../media/generated/MatrixViewRow';
 	import type { ColumnSnapshot } from '../media/generated/ColumnSnapshot';
+	import type { ColumnItemId } from '../media/generated/ColumnItemId';
+	import type { ColumnItemDropTarget } from '../media/generated/ColumnItemDropTarget';
 	import type { MatrixEdit } from '../media/generated/MatrixEdit';
 	import type { MatrixFileTarget } from '../media/generated/MatrixFileTarget';
 	import type { MatrixState } from './authoring';
-	import { gridSize, projectGrid, rowOffset } from './viewport';
+	import { columnAtAxis, gridSize, projectGrid, rowOffset } from './viewport';
 	import GridCreationHeaders from './GridCreationHeaders.svelte';
 	import type { MatrixRenderStatus } from '../preview/generated/MatrixRenderStatus';
 	import type { ApplicationRuntimeSnapshot } from '../media/generated/ApplicationRuntimeSnapshot';
@@ -41,6 +47,7 @@
 	import { CELL_DRAG_TYPE, readCellDrag, type CellDrag } from './cell-transfer';
 	import { sameSelection } from './selection';
 	import { getContainerColorForNode } from 'golden_ui/store/node-types';
+	import { canEditParameterValue } from 'golden_ui/store/parameter-value-access';
 	import './grid-appearance.css';
 	type SelectionInput = PointerEvent | MouseEvent | KeyboardEvent;
 	let {
@@ -151,6 +158,16 @@
 			])
 		)
 	);
+	const spanEnds = $derived.by(() => {
+		const ends = new Map<string, MatrixCellSpanEnd[]>();
+		for (const end of snapshot.cell_span_ends) {
+			const address = `${end.layer}:${end.column}`;
+			const existing = ends.get(address);
+			if (existing) existing.push(end);
+			else ends.set(address, [end]);
+		}
+		return ends;
+	});
 	let element: HTMLDivElement;
 	let fileDropArea = $state<HTMLDivElement>();
 	function fileDestination(element: Element, event: DragEvent) {
@@ -166,12 +183,21 @@
 	let dragging = $state<GridDrag | null>(null);
 	let cellDragging = $state(false);
 	let highlighted: HTMLElement | null = null;
+	type ColumnInsertion = { left: number; top: number };
+	type DropHint = {
+		edit: MatrixEdit;
+		element: HTMLElement;
+		position: string;
+		insertion?: ColumnInsertion;
+	};
+	let columnInsertion = $state.raw<ColumnInsertion | null>(null);
 	let dragIdentity = '';
 	const documentIdentity = $derived(JSON.stringify([snapshot.project, snapshot.media]));
 	let dragFromControl = false;
 	function clearDropHint() {
 		highlighted?.removeAttribute('data-matrix-drop-position');
 		highlighted = null;
+		columnInsertion = null;
 	}
 	function endDrag() {
 		clearDropHint();
@@ -223,9 +249,65 @@
 		const target = event.target.closest<HTMLElement>('[data-cell-drop]');
 		return target && element.contains(target) ? target : null;
 	}
-	function dropAt(
-		event: DragEvent
-	): { edit: MatrixEdit; element: HTMLElement; position: string } | null {
+	function columnDropAt(header: HTMLElement, item: ColumnItemId, x: number): DropHint | null {
+		const rect = header.getBoundingClientRect();
+		const viewportRect = element.getBoundingClientRect();
+		const right = viewportRect.left + element.clientWidth;
+		const left = viewportRect.left + gridSize.label * metrics.rem;
+		const groups = snapshot.column_groups;
+		let target: ColumnItemDropTarget;
+		let parent: string | null;
+		let top = viewportRect.top;
+
+		if (header.dataset.matrixDrop === 'ColumnGroup') {
+			const group = groups.find((group) => group.id === header.dataset.columnGroupId);
+			if (!group || group.id === item.id) return null;
+			const sibling: ColumnItemId = { kind: 'Group', id: group.id };
+			// Offer sibling placement only near a real edge, including when the band is clipped.
+			const edge = Math.min(metrics.rem, rect.width / 3);
+			if (group.axis_start >= snapshot.axis_start && rect.left >= left - 1 && x < rect.left + edge)
+				target = { kind: 'Before', item: sibling };
+			else if (
+				group.axis_start + group.axis_count <=
+					snapshot.axis_start + projection.viewport.axis_count &&
+				rect.right <= right + 1 &&
+				x >= rect.right - edge
+			)
+				target = { kind: 'After', item: sibling };
+			else target = { kind: 'Inside', group: group.id };
+			parent = target.kind === 'Inside' ? group.id : group.parent;
+			top = Math.max(top, rect.top);
+		} else {
+			const column = snapshot.columns.find((column) => column.id === header.dataset.columnId);
+			if (!column || column.id === item.id) return null;
+			const before =
+				rect.left >= left - 1 && (rect.right > right || x < rect.left + rect.width / 2);
+			if (!before && rect.right > right + 1) return null;
+			target = {
+				kind: before ? 'Before' : 'After',
+				item: { kind: 'Column', id: column.id }
+			};
+			parent = column.parent;
+			if (parent) top = rect.top;
+		}
+		for (let ancestor = parent; item.kind === 'Group' && ancestor;) {
+			if (ancestor === item.id) return null;
+			ancestor = groups.find((group) => group.id === ancestor)?.parent ?? null;
+		}
+		const edit: MatrixEdit = { kind: 'DropColumnItem', item, target };
+		if (target.kind === 'Inside') return { edit, element: header, position: 'inside' };
+		const before = target.kind === 'Before';
+		return {
+			edit,
+			element: header,
+			position: before ? 'left' : 'right',
+			insertion: {
+				left: Math.min(right, Math.max(left, before ? rect.left : rect.right)) - viewportRect.left,
+				top: top - viewportRect.top
+			}
+		};
+	}
+	function dropAt(event: DragEvent): DropHint | null {
 		if (!element || !dragging || disabled || !(event.target instanceof Element)) return null;
 		const header = event.target.closest<HTMLElement>('[data-matrix-drop]');
 		if (dragging.kind !== 'Item') {
@@ -233,24 +315,8 @@
 				dragging.kind === 'Column'
 					? { kind: 'Column' as const, id: dragging.column }
 					: { kind: 'Group' as const, id: dragging.group };
-			if (header?.dataset.matrixDrop === 'ColumnGroup') {
-				const group = header.dataset.columnGroupId;
-				if (!group || group === item.id) return null;
-				const rect = header.getBoundingClientRect();
-				const fraction = (event.clientX - rect.left) / rect.width;
-				const target =
-					fraction >= 1 / 3 && fraction <= 2 / 3
-						? { kind: 'Inside' as const, group }
-						: {
-								kind: fraction < 0.5 ? ('Before' as const) : ('After' as const),
-								item: { kind: 'Group' as const, id: group }
-							};
-				return {
-					edit: { kind: 'DropColumnItem', item, target },
-					element: header,
-					position: target.kind.toLowerCase()
-				};
-			}
+			if (header?.dataset.matrixDrop === 'ColumnGroup' || header?.dataset.matrixDrop === 'Column')
+				return columnDropAt(header, item, event.clientX);
 			if (
 				header?.dataset.matrixDrop === 'Root' ||
 				event.target === element ||
@@ -261,20 +327,7 @@
 					element: header ?? element,
 					position: 'inside'
 				};
-			if (header?.dataset.matrixDrop !== 'Column') return null;
-			const target = header.dataset.columnId;
-			if (!target || target === item.id) return null;
-			const rect = header.getBoundingClientRect();
-			const before = event.clientX < rect.left + rect.width / 2;
-			return {
-				edit: {
-					kind: 'DropColumnItem',
-					item,
-					target: { kind: before ? 'Before' : 'After', item: { kind: 'Column', id: target } }
-				},
-				element: header,
-				position: before ? 'left' : 'right'
-			};
+			return null;
 		}
 		if (header?.dataset.matrixDrop === 'Item') {
 			const row = snapshot.rows.find((row) => row.item.id.id === header.dataset.rowId);
@@ -311,6 +364,7 @@
 	);
 	function measure() {
 		if (!element) return;
+		clearDropHint();
 		metrics = {
 			top: element.scrollTop,
 			left: element.scrollLeft,
@@ -322,6 +376,236 @@
 			{ top: metrics.top / metrics.rem, left: metrics.left / metrics.rem },
 			snapshot.media
 		);
+	}
+	function extendParameter(cell: string) {
+		if (
+			disabled ||
+			session?.status !== 'connected' ||
+			session.loading.visible ||
+			session.historyBusy ||
+			session.hasActiveEditSession ||
+			session.projectGeneration === null
+		)
+			return null;
+		const graph = session.graph.state;
+		const owner = graph.nodesById.getByUuid(cell);
+		if (!owner) return null;
+		const declared = (parent: number, declaration: string) =>
+			(graph.structuralChildrenById.get(parent) ?? [])
+				.map((id) => graph.nodesById.get(id))
+				.find((node) => node?.decl_id === declaration);
+		const folder = declared(owner.node_id, 'parameters');
+		const node = folder && declared(folder.node_id, 'parameters/extend');
+		if (!canEditParameterValue(node) || node?.data.kind !== 'parameter') return null;
+		const { value, event_behaviour } = node.data.param;
+		return value.kind === 'int' ? { session, node, value: value.value, event_behaviour } : null;
+	}
+	async function extendCell(
+		target: NonNullable<ReturnType<typeof extendParameter>>,
+		count: number
+	) {
+		if (target.value === count) return true;
+		try {
+			await target.session.sendIntent({
+				kind: 'setParam',
+				node: target.node.node_id,
+				value: { kind: 'int', value: count },
+				behaviour: target.event_behaviour
+			});
+			return true;
+		} catch (error) {
+			console.error('Matrix Cell Extend failed', error);
+			return false;
+		}
+	}
+	type ExtendDrag = {
+		pointer: number;
+		cell: string;
+		label: string;
+		layer: string;
+		column: number;
+		axis: number;
+		start: number;
+		session: WorkbenchSession;
+		generation: number;
+		revision: number;
+		document: string;
+	};
+	let extendingCell = $state.raw<ExtendDrag | null>(null);
+	let extendDraft = $state<number | null>(null);
+	let extendX = 0;
+	let extendFrame = 0;
+	function extendHandles(
+		layer: string,
+		column: ColumnSnapshot,
+		ordinal: number,
+		cell?: MatrixViewCell
+	) {
+		const drag = extendingCell;
+		const handles = (spanEnds.get(`${layer}:${column.id}`) ?? []).filter(
+			(end) => end.origin !== drag?.cell || extendDraft === null
+		);
+		if (
+			drag &&
+			extendDraft !== null &&
+			drag.layer === layer &&
+			drag.column + extendDraft === ordinal
+		) {
+			handles.push({
+				layer,
+				column: column.id,
+				origin: drag.cell,
+				origin_label: drag.label,
+				origin_axis: drag.axis,
+				origin_index: drag.column
+			});
+		}
+		const remaining = snapshot.column_total - ordinal - 1;
+		if (cell?.cell.media && (cell.cell.id !== drag?.cell || extendDraft === null)) {
+			const count = cell.cell.definition.settings.extend;
+			if ((remaining > 0 && count === 0) || (remaining === 0 && count > 0))
+				handles.push({
+					layer,
+					column: column.id,
+					origin: cell.cell.id,
+					origin_label: column.label,
+					origin_axis: column.axis_index,
+					origin_index: ordinal
+				});
+		}
+		return handles;
+	}
+	function stopExtending() {
+		const drag = extendingCell;
+		extendingCell = null;
+		extendDraft = null;
+		cancelAnimationFrame(extendFrame);
+		extendFrame = 0;
+		if (drag && element.hasPointerCapture(drag.pointer))
+			element.releasePointerCapture(drag.pointer);
+	}
+	function updateExtend(drag: ExtendDrag, x: number) {
+		if (extendDraft === null && Math.abs(x - drag.start) < 3) return null;
+		const left = element.getBoundingClientRect().left + element.clientLeft;
+		const axis = Math.min(
+			snapshot.axis_total - 1,
+			Math.floor(
+				(x - left + metrics.left - projection.columnOrigin * metrics.rem) /
+					(projection.column * metrics.rem)
+			)
+		);
+		const column = axis <= drag.axis ? drag.column : columnAtAxis(snapshot, axis);
+		if (column === null) return null;
+		const count = Math.max(0, column - drag.column);
+		extendDraft = count;
+		return count;
+	}
+	function trackExtend() {
+		const drag = extendingCell;
+		if (!drag) return;
+		const left = element.getBoundingClientRect().left + element.clientLeft;
+		const right = left + element.clientWidth;
+		const labelEdge = left + Math.min(gridSize.label * metrics.rem, element.clientWidth / 2);
+		if (Math.abs(extendX - drag.start) >= 3 || extendDraft !== null) {
+			const speed = Math.max(0, extendX - right + 28) - Math.max(0, labelEdge + 28 - extendX);
+			if (speed) element.scrollLeft += Math.max(-24, Math.min(24, speed / 2));
+			updateExtend(drag, extendX);
+		}
+		extendFrame = requestAnimationFrame(trackExtend);
+	}
+	function startExtending(event: PointerEvent, end: MatrixCellSpanEnd) {
+		const target = extendParameter(end.origin);
+		if (!target || event.button !== 0 || !event.isPrimary || extendingCell) return;
+		extendFocus = null;
+		event.preventDefault();
+		event.stopPropagation();
+		(event.currentTarget as HTMLElement).focus({ preventScroll: true });
+		element.setPointerCapture(event.pointerId);
+		extendingCell = {
+			pointer: event.pointerId,
+			cell: end.origin,
+			label: end.origin_label,
+			layer: end.layer,
+			axis: end.origin_axis,
+			column: end.origin_index,
+			start: event.clientX,
+			session: target.session,
+			generation: target.session.snapshotGeneration,
+			revision: snapshot.revision,
+			document: documentIdentity
+		};
+		extendX = event.clientX;
+		extendFrame = requestAnimationFrame(trackExtend);
+	}
+	function currentExtend(drag: ExtendDrag) {
+		return (
+			session === drag.session &&
+			session.snapshotGeneration === drag.generation &&
+			snapshot.revision === drag.revision &&
+			documentIdentity === drag.document &&
+			extendParameter(drag.cell)
+		);
+	}
+	function finishExtending(event: PointerEvent, commit: boolean) {
+		const drag = extendingCell;
+		if (!drag || event.pointerId !== drag.pointer) return;
+		const target = commit && currentExtend(drag);
+		const count = target ? updateExtend(drag, event.clientX) : null;
+		stopExtending();
+		if (target && count !== null) void extendCell(target, count);
+	}
+	$effect(() => {
+		const drag = extendingCell;
+		if (drag && !currentExtend(drag)) stopExtending();
+	});
+	let extendFocus = $state.raw<{
+		cell: string;
+		end: number;
+		from: HTMLElement;
+		document: string;
+	} | null>(null);
+	$effect(() => {
+		const focus = extendFocus;
+		void snapshot;
+		void disabled;
+		if (!focus) return;
+		if (focus.document !== documentIdentity) {
+			extendFocus = null;
+			return;
+		}
+		const handle = element.querySelector<HTMLElement>(
+			`[data-extend-owner="${CSS.escape(focus.cell)}"][data-extend-end="${focus.end}"]`
+		);
+		if (!handle) return;
+		if (document.activeElement === focus.from || document.activeElement === document.body)
+			handle.focus();
+		extendFocus = null;
+	});
+	async function extendKey(event: KeyboardEvent, end: MatrixCellSpanEnd, maximum: number) {
+		const target = extendParameter(end.origin);
+		if (!target || extendingCell) return;
+		const values: Record<string, number> = {
+			ArrowLeft: target.value - 1,
+			ArrowDown: target.value - 1,
+			ArrowRight: target.value + 1,
+			ArrowUp: target.value + 1,
+			Home: 0,
+			End: maximum
+		};
+		const count = values[event.key];
+		if (count === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const next = Math.max(0, Math.min(maximum, count));
+		if (next === target.value) return;
+		const focus = {
+			cell: end.origin,
+			end: end.origin_index + next,
+			from: event.currentTarget as HTMLElement,
+			document: documentIdentity
+		};
+		extendFocus = focus;
+		if (!(await extendCell(target, next)) && extendFocus === focus) extendFocus = null;
 	}
 	function transferKey(event: KeyboardEvent) {
 		if (
@@ -361,6 +645,10 @@
 				disabled,
 				clear: clearSelection,
 				cancel: () => {
+					if (extendingCell) {
+						stopExtending();
+						return true;
+					}
 					if (!dragging && !cellDragging) return false;
 					endDrag();
 					return true;
@@ -432,22 +720,40 @@
 		resize.observe(element);
 		measure();
 		return () => {
+			stopExtending();
 			resize.disconnect();
 			for (const dispose of commands) dispose();
 		};
 	});
 </script>
 
-<svelte:window ondragend={endDrag} />
+<svelte:window
+	ondragend={endDrag}
+	onblur={stopExtending}
+	onkeydown={(event) => {
+		if (event.key !== 'Escape' || !extendingCell) return;
+		event.preventDefault();
+		stopExtending();
+	}} />
 
 <div class="matrix-viewport-shell">
 	<div class="viewport-container" bind:this={fileDropArea}>
 		<div
 			class="viewport"
+			class:resizing-extend={extendingCell !== null}
 			data-local-context-menu
 			bind:this={element}
 			onscroll={measure}
+			onscrollcapture={clearDropHint}
 			onkeydown={navigate}
+			onpointermove={(event) => {
+				if (extendingCell?.pointer !== event.pointerId) return;
+				extendX = event.clientX;
+				updateExtend(extendingCell, extendX);
+			}}
+			onpointerup={(event) => finishExtending(event, true)}
+			onpointercancel={(event) => finishExtending(event, false)}
+			onlostpointercapture={(event) => finishExtending(event, false)}
 			onpointerdown={(event) => {
 				dragFromControl =
 					event.target instanceof Element && !!event.target.closest('[data-matrix-row-controls]');
@@ -467,13 +773,17 @@
 					return;
 				}
 				const target = dropAt(event);
-				clearDropHint();
-				if (!target) return;
+				if (!target) {
+					clearDropHint();
+					return;
+				}
 				event.preventDefault();
 				event.stopPropagation();
 				if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+				if (highlighted !== target.element) clearDropHint();
 				highlighted = target.element;
 				highlighted.setAttribute('data-matrix-drop-position', target.position);
+				columnInsertion = target.insertion ?? null;
 			}}
 			ondragleave={(event) => {
 				if (!(event.relatedTarget instanceof Node) || !element?.contains(event.relatedTarget))
@@ -637,8 +947,28 @@
 							startDrag={(event) => startDrag(event, { kind: 'Item', item: row.item.id })} />
 						{#each snapshot.columns as column, columnIndex (column.id)}
 							{@const cell = cells.get(`${row.item.id.id}:${column.id}`)}
-							{@const extension = extensions.get(`${row.item.id.id}:${column.id}`)}
-							{@const original = cell?.cell.media ? cell.cell.definition.settings.extend : 0}
+							{@const ordinal = snapshot.column_start + columnIndex}
+							{@const resizingOrigin = extendingCell && extendingCell.cell === cell?.cell.id}
+							{@const extendPreview =
+								extendDraft !== null &&
+								extendingCell &&
+								row.item.id.id === extendingCell.layer &&
+								ordinal >= extendingCell.column &&
+								ordinal <= extendingCell.column + extendDraft}
+							{@const authoredExtension = extensions.get(`${row.item.id.id}:${column.id}`)}
+							{@const removingExtension =
+								extendDraft !== null &&
+								!extendPreview &&
+								authoredExtension?.origin === extendingCell?.cell}
+							{@const extension = removingExtension
+								? undefined
+								: (authoredExtension ??
+									(extendPreview && extendingCell && !resizingOrigin
+										? { origin_label: extendingCell.label }
+										: undefined))}
+							{@const original =
+								(resizingOrigin ? extendDraft : null) ?? cell?.cell.definition.settings.extend ?? 0}
+							{@const handles = extendHandles(row.item.id.id, column, ordinal, cell)}
 							{@const conflict = extension && cell?.cell.media}
 							{@const extending = extension && !conflict}
 							{@const emptyCell = row.item.id.kind === 'Layer' && !cell?.cell.media && !extending}
@@ -660,6 +990,13 @@
 									class="cell"
 									draggable={cell != null && row.item.id.kind === 'Layer' && !disabled}
 									data-cell-id={cell?.cell.id}
+									data-extend-preview={extendPreview
+										? !resizingOrigin && cell?.cell.media
+											? 'override'
+											: 'span'
+										: removingExtension
+											? 'removed'
+											: undefined}
 									ondragstart={(event) => {
 										if (cell) startCellDrag(event, cell.cell.id);
 									}}
@@ -692,6 +1029,10 @@
 										column.id
 									)}
 									title={`${row.item.label} / ${column.label}`}>
+									{#if extendPreview || removingExtension}<span
+											class="extend-preview-fill"
+											aria-hidden="true"></span
+										>{/if}
 									{#if emptyCell}<span
 											class="empty-icon"
 											aria-hidden="true"
@@ -720,7 +1061,7 @@
 											title={`Extends the Cell in ${extension.origin_label}`}>
 											From {extension.origin_label}
 										</span>
-									{:else if original > 0}
+									{:else if cell?.cell.media && (original > 0 || (resizingOrigin && extendDraft !== null))}
 										<span
 											class="extension-tag extension-origin"
 											class:with-warning={Boolean(conflict)}
@@ -730,6 +1071,41 @@
 									{/if}
 									{#if lines}<PlaybackLine {lines} {time} />{/if}
 								</button>
+								{#if handles.length}
+									<div class="extend-handles">
+										{#each handles as end (end.origin)}
+											{@const target = extendParameter(end.origin)}
+											{@const active = extendingCell?.cell === end.origin}
+											{@const count = (active ? extendDraft : null) ?? target?.value ?? 0}
+											{@const maximum = snapshot.column_total - end.origin_index - 1}
+											{#if target}
+												<div
+													class="extend-handle"
+													class:active
+													data-extend-owner={end.origin}
+													data-extend-end={ordinal}
+													role="slider"
+													tabindex="0"
+													aria-label={`Extend ${row.item.label} / ${end.origin_label}`}
+													aria-valuemin={0}
+													aria-valuemax={Math.max(maximum, count)}
+													aria-valuenow={count}
+													title={`Drag to resize the span from ${end.origin_label}`}
+													onpointerdown={(event) => startExtending(event, end)}
+													onkeydown={(event) => extendKey(event, end, maximum)}>
+													<span
+														class="extend-arrow"
+														style:mask-image={`url("${arrowIcon}")`}
+														aria-hidden="true"></span>
+													{#if active && extendDraft !== null}<span
+															class="extend-count"
+															aria-hidden="true">+{count}</span
+														>{/if}
+												</div>
+											{/if}
+										{/each}
+									</div>
+								{/if}
 								{#if cell}
 									<span class="cell-controls">
 										<ParameterTrigger
@@ -793,6 +1169,16 @@
 			</div>
 		</div>
 		<CellPreviews {snapshot} {metrics} />
+		{#if columnInsertion}
+			<div
+				class="column-drop-guide"
+				data-matrix-column-insertion
+				aria-hidden="true"
+				style:left={`${columnInsertion.left}px`}
+				style:top={`${columnInsertion.top}px`}
+				style:height={`${projection.header * metrics.rem - columnInsertion.top}px`}>
+			</div>
+		{/if}
 		<GroupRails spans={snapshot.row_groups} {projection} {metrics} />
 		{#if dropFile}<FileDropFeedback area={fileDropArea} resolve={fileDestination} />{/if}
 	</div>
@@ -951,6 +1337,76 @@
 		border-inline-start: 0.15rem solid var(--gc-color-focus);
 		background: color-mix(in srgb, var(--gc-color-focus) 10%, var(--gc-color-panel));
 	}
+	.resizing-extend,
+	.resizing-extend .cell,
+	.extend-handle {
+		cursor: ew-resize;
+	}
+	.extend-handles {
+		position: absolute;
+		z-index: 2;
+		inset-inline-end: 0.15rem;
+		inset-block-start: 50%;
+		transform: translateY(-50%);
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
+		pointer-events: none;
+	}
+	.extend-handle {
+		position: relative;
+		width: 1.4rem;
+		height: 1.65rem;
+		display: grid;
+		place-items: center;
+		border-radius: 0.25rem;
+		touch-action: none;
+		background: var(--gc-color-focus);
+		color: var(--gc-color-panel);
+		opacity: 0;
+		transition: opacity 100ms ease;
+	}
+	.extend-arrow {
+		width: 1.25rem;
+		height: 1.25rem;
+		background: currentColor;
+		mask-size: contain;
+	}
+	:global(.source-drop-zone:hover) .extend-handle,
+	.extend-handle:is(:focus-visible, .active) {
+		opacity: 1;
+		pointer-events: auto;
+	}
+	.resizing-extend .extend-handle:not(.active) {
+		opacity: 0;
+		pointer-events: none;
+	}
+	.extend-count {
+		position: absolute;
+		inset-inline-end: calc(100% + 0.2rem);
+		padding: 0.1rem 0.35rem;
+		border-radius: 0.25rem;
+		background: inherit;
+		font-size: 0.8rem;
+		font-weight: 650;
+	}
+	.cell[data-extend-preview] {
+		--extend-preview-color: var(--gc-color-focus);
+		border-block-end: 0.22rem solid var(--extend-preview-color);
+	}
+	.cell[data-extend-preview='override'] {
+		--extend-preview-color: var(--gc-color-warning);
+	}
+	.cell[data-extend-preview='removed'] {
+		--extend-preview-color: var(--gc-color-border);
+		border-block-end-style: dashed;
+	}
+	.extend-preview-fill {
+		position: absolute;
+		inset: 0;
+		background: color-mix(in srgb, var(--extend-preview-color) 20%, transparent);
+		pointer-events: none;
+	}
 	.extension-tag {
 		position: absolute;
 		inset: 1.55rem 0.25rem auto;
@@ -1052,14 +1508,22 @@
 	:global([data-matrix-drop-position='after']) {
 		box-shadow: inset 0 -0.2rem var(--gc-color-focus);
 	}
-	:global([data-matrix-drop-position='left']) {
-		box-shadow: inset 0.2rem 0 var(--gc-color-focus);
-	}
-	:global([data-matrix-drop-position='right']) {
-		box-shadow: inset -0.2rem 0 var(--gc-color-focus);
-	}
 	:global([data-matrix-drop-position='inside']) {
 		outline: 0.15rem solid var(--gc-color-focus);
 		outline-offset: -0.2rem;
+	}
+	:global([data-matrix-drop='ColumnGroup'][data-matrix-drop-position='inside']) {
+		--drop-tint: color-mix(in srgb, var(--gc-color-focus) 18%, transparent);
+		background-image: linear-gradient(var(--drop-tint), var(--drop-tint));
+	}
+	.column-drop-guide {
+		position: absolute;
+		z-index: 6;
+		pointer-events: none;
+		width: 0.2rem;
+		transform: translateX(-50%);
+		border-radius: 0.1rem;
+		background: var(--gc-color-focus);
+		box-shadow: 0 0 0 1px var(--gc-color-panel);
 	}
 </style>

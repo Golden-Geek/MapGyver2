@@ -319,29 +319,13 @@ fn direct_parameter_writes_validate_deadlines_paths_and_environment_without_auth
 }
 
 #[test]
-fn generic_entry_creation_and_collection_limits_use_the_same_backend_ownership_contract() {
+fn launch_entries_use_process_configuration_and_stay_out_of_the_add_menu() {
     let mut engine = fixture();
     let application = create(&mut engine);
     let parent = root(&engine, application);
-    let fence = guard(&engine, application);
-    let ack = apply_project_intent(
-        &mut engine,
-        UiEditIntent::CreateUserItem {
-            parent,
-            node_type: super::super::entries::ARGUMENT_TYPE.into(),
-            label: None,
-            initial_params: vec![],
-        },
-    );
-    assert!(ack.success, "{ack:?}");
-    assert!(!fence.is_current());
-    assert_eq!(
-        crate::applications::inspect(&engine, application)
-            .unwrap()
-            .definition
-            .arguments,
-        vec![String::new()]
-    );
+    let items = engine.catalog_creatable_items(parent);
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].node_type, crate::matrix::oscquery_actions::ACTION_TYPE);
     let definition = ApplicationDefinition {
         arguments: vec!["x".into(); 256],
         environment: Some((0..128).map(|index| (format!("VAR_{index}"), "value".into())).collect()),
@@ -360,16 +344,21 @@ fn generic_entry_creation_and_collection_limits_use_the_same_backend_ownership_c
     );
     let authored = to_sparse_project_json_pretty(&engine).unwrap();
     let history = engine.undo_len();
-    let ack = apply_project_intent(
-        &mut engine,
-        UiEditIntent::CreateUserItem {
-            parent,
-            node_type: super::super::entries::ARGUMENT_TYPE.into(),
-            label: None,
-            initial_params: vec![],
-        },
-    );
-    assert!(!ack.success, "{ack:?}");
+    for kind in [
+        super::super::entries::ARGUMENT_TYPE,
+        super::super::entries::ENVIRONMENT_TYPE,
+    ] {
+        let ack = apply_project_intent(
+            &mut engine,
+            UiEditIntent::CreateUserItem {
+                parent,
+                node_type: kind.into(),
+                label: None,
+                initial_params: vec![],
+            },
+        );
+        assert!(!ack.success, "{ack:?}");
+    }
     assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), authored);
     assert_eq!(engine.undo_len(), history);
 }

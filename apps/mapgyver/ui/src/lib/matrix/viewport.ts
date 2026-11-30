@@ -1,4 +1,5 @@
 import type { MatrixViewport } from '../media/generated/MatrixViewport';
+import type { MatrixViewportSnapshot } from '../media/generated/MatrixViewportSnapshot';
 import type { MatrixViewRow } from '../media/generated/MatrixViewRow';
 /** Persisted state and generated replies may enumerate these fields in different orders. */
 export function sameViewport(left: MatrixViewport, right: MatrixViewport): boolean {
@@ -116,4 +117,17 @@ export function rowOffset(
 		((row.visible_index ?? 0) - row.groups_before) * projection.row +
 		row.groups_before * projection.groupRow
 	);
+}
+
+/** Translate an axis slot to the real Column at or before it. Empty Groups occupy only axis slots. */
+export function columnAtAxis(
+	page: Pick<MatrixViewportSnapshot, 'axis_start' | 'column_start' | 'columns' | 'column_groups'>,
+	axis: number
+): number | null {
+	const lastAxis = Math.max(
+		page.columns.at(-1)?.axis_index ?? -1,
+		...page.column_groups.filter((group) => group.empty).map((group) => group.axis_start)
+	);
+	if (axis < page.axis_start || axis > lastAxis) return null;
+	return page.column_start + page.columns.findLastIndex((column) => column.axis_index <= axis);
 }

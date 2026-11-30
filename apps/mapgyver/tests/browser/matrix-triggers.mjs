@@ -78,6 +78,9 @@ async function verifyMatrixNavigation() {
 	const {
 		columns: [first, second]
 	} = await matrix({ kind: 'AddColumns', parent: nestedGroup, count: 2 });
+	const {
+		columns: [standalone]
+	} = await matrix({ kind: 'AddColumns', parent: null, count: 1 });
 	const { group: secondGroup } = await matrix({
 		kind: 'AddColumnGroup',
 		parent: null,
@@ -110,6 +113,22 @@ async function verifyMatrixNavigation() {
 	const toolbarBox = await toolbar.boundingBox();
 	assert(gridBox && toolbarBox);
 	assert(Math.abs(gridBox.x - toolbarBox.x) < 2 && Math.abs(gridBox.y - toolbarBox.y) < 2);
+	const groupIds = [firstGroup, nestedGroup, secondGroup];
+	const groupColors = () =>
+		Promise.all(
+			groupIds.map((group) =>
+				grid
+					.locator(`[data-column-group-id="${group}"]`)
+					.evaluate((node) => getComputedStyle(node).backgroundColor)
+			)
+		);
+	const idleColors = await groupColors();
+	const highlightedGroups = (...expected) =>
+		wait(groupColors, (colors) =>
+			colors.every(
+				(color, index) => (color !== idleColors[index]) === expected.includes(groupIds[index])
+			)
+		);
 	const playback = async () => (await matrix({ kind: 'InspectPlayback' })).snapshot;
 	const controls = new Map([
 		['Previous Column', 'previous_column'],
@@ -166,14 +185,26 @@ async function verifyMatrixNavigation() {
 	};
 	await matrix({ kind: 'LaunchColumn', column: original, mode: 'Cut' });
 	await step('Next Column', first);
+	await highlightedGroups(firstGroup, nestedGroup);
 	await step('Next Column', second, 'Enter');
+	await highlightedGroups(firstGroup, nestedGroup);
 	await step('Previous Column', first, 'Space');
+	await matrix({ kind: 'LaunchColumn', column: original, mode: 'Cut' });
+	await step('Next Column Group', first);
+	await step('Next Column Group', standalone);
+	await highlightedGroups();
 	await step('Next Column Group', third);
+	await highlightedGroups(secondGroup);
+	await step('Previous Column Group', standalone);
 	await step('Previous Column Group', first, 'Enter');
+	await step('Previous Column Group', original);
+	await step('Next Column Group', first);
+	await highlightedGroups(firstGroup, nestedGroup);
 	await pulse('Trigger Stop All', 'Space');
 	await wait(playback, (state) => state.desired_column === null && state.layers.length === 0);
+	await highlightedGroups();
 	checks.push(
-		'top-left Matrix icon toolbar steps Column and Group order and stops through real Parameters'
+		'top-left Matrix toolbar steps and stops through real Parameters, highlighting active Column Groups and their ancestors'
 	);
 
 	const { reference: source } = await edit({

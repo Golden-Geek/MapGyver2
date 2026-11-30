@@ -5,11 +5,12 @@ use super::{
     playback::{Hub, MatrixView, Recipient, TrackedAction, Transition},
 };
 use crate::matrix::oscquery_actions::{Easing, Operation};
-use golden_core::transport::oscquery::{Destination, Message, Sender};
+use golden_core::transport::oscquery::{Destination, Message, Parameter, Sender};
 use golden_io::{RevisionGuard, WorkerNotifier};
 use serde_json::{Value, json};
 use std::{
     collections::{HashMap, HashSet},
+    net::SocketAddr,
     sync::{Arc, mpsc::TryRecvError},
     time::{Duration, Instant},
 };
@@ -40,9 +41,32 @@ impl Delivery {
         }
         if self.matrices.is_empty() {
             self.output = Output::default();
-            return IDLE;
         }
-        self.output.tick(&self.matrices, hub, directory, project, now)
+        let delay = if self.matrices.is_empty() {
+            IDLE
+        } else {
+            self.output.tick(&self.matrices, hub, directory, project, now)
+        };
+        for write in directory.take_writes(wake) {
+            let (_, observation) = directory.observe(Some(&write.connection), false);
+            if let Observation::Ready(endpoint) = observation
+                && let Some(parameter) = endpoint.catalog.parameter(&write.path)
+                && parameter.type_tag.as_deref() == Some(write.tags.as_str())
+                && let Some(values) = super::graph::arguments(&write.tags, &write.value)
+                && let Ok(message) = parameter.message(&values)
+            {
+                let destination = endpoint.host.destination;
+                self.output.jobs.remove(&Key {
+                    destination,
+                    path: write.path,
+                });
+                let _ = self.output.send(destination, &message, || {
+                    project.is_current() && write.guard.is_current()
+                });
+            }
+        }
+        directory.publish_action_warnings(hub);
+        delay
     }
 }
 
@@ -322,33 +346,27 @@ impl Output {
             let Some(endpoint) = endpoint.filter(|endpoint| {
                 project.is_current()
                     && job.current()
-                    && endpoint.query == job.endpoint.query
+                    && endpoint.query == job.query
                     && endpoint.host.destination == key.destination
             }) else {
                 continue;
             };
-            if !endpoint.catalog.parameter(&key.path).is_some_and(|parameter| {
+            let Some(parameter) = endpoint.catalog.parameter(&key.path).filter(|parameter| {
                 parameter.supports_write()
                     && parameter.is_numeric()
                     && parameter.type_tag.as_deref() == Some(&job.action.action.definition.type_tag)
-            }) {
+            }) else {
                 hub.warn(&job.action, "The animated OSC parameter is no longer compatible".into());
                 continue;
-            }
-            job.endpoint.catalog = endpoint.catalog.clone();
-            match job.sample(now) {
+            };
+            match job.sample(parameter, now) {
                 Ok(Sample::Waiting) => {
                     self.jobs.insert(key, job);
                 }
                 Ok(Sample::Value(values, done)) => {
-                    let parameter = job
-                        .endpoint
-                        .catalog
-                        .parameter(&key.path)
-                        .expect("validated animation parameter");
                     let result = parameter
                         .message(&values)
-                        .map_err(|error| error.to_string())
+                        .map_err(|error| format!("Animation sample: {error}"))
                         .and_then(|message| {
                             self.send(key.destination, &message, || project.is_current() && job.current())
                         });
@@ -464,11 +482,16 @@ impl Output {
                 if !parameter.is_numeric() {
                     return Err("The OSC parameter is not continuously numeric".into());
                 }
-                parameter.message(values).map_err(|error| error.to_string())?;
+                parameter
+                    .message(values)
+                    .map_err(|error| format!("Animation end: {error}"))?;
                 let running = self.jobs.remove(&key).and_then(|job| job.value(now));
                 self.writes.insert(key.clone(), action.order);
                 let state = if let Some(from) = running {
-                    JobState::Running { from, start: now }
+                    JobState::Running {
+                        from: animation_origin(parameter, from)?,
+                        start: now,
+                    }
                 } else {
                     JobState::Waiting(directory.value(endpoint.query, path.to_owned())?)
                 };
@@ -477,7 +500,7 @@ impl Output {
                     Job {
                         action: action.clone(),
                         lifetime: lifetime.clone(),
-                        endpoint: endpoint.clone(),
+                        query: endpoint.query,
                         to: values.clone(),
                         duration: Duration::from_millis(u64::from(*duration_ms)),
                         easing: *easing,
@@ -544,7 +567,7 @@ fn endpoint(endpoints: &mut HashMap<Connection, Option<Endpoint>>, directory: &D
 struct Job {
     action: Arc<TrackedAction>,
     lifetime: RevisionGuard,
-    endpoint: Endpoint,
+    query: SocketAddr,
     to: Vec<Value>,
     duration: Duration,
     easing: Easing,
@@ -566,12 +589,12 @@ impl Job {
         self.lifetime.is_current() && self.action.current()
     }
 
-    fn sample(&mut self, now: Instant) -> Result<Sample, String> {
+    fn sample(&mut self, parameter: &Parameter, now: Instant) -> Result<Sample, String> {
         if let JobState::Waiting(reply) = &self.state {
             match reply.try_recv() {
                 Ok(Ok(values)) if values.len() == self.to.len() && values.iter().all(Value::is_number) => {
                     self.state = JobState::Running {
-                        from: values,
+                        from: animation_origin(parameter, values)?,
                         start: now,
                     };
                 }
@@ -628,4 +651,42 @@ impl Job {
             })
             .collect()
     }
+}
+
+fn animation_origin(parameter: &Parameter, mut values: Vec<Value>) -> Result<Vec<Value>, String> {
+    let tags = parameter.type_tag.as_deref().unwrap_or_default();
+    for (index, (tag, value)) in tags.bytes().zip(&mut values).enumerate() {
+        let Some(Some(range)) = parameter.ranges.get(index) else {
+            continue;
+        };
+        if matches!(tag, b'i' | b'h') {
+            let Some(mut number) = value.as_i64() else {
+                continue;
+            };
+            let bound = |value: &Value, round: fn(f64) -> f64| {
+                value
+                    .as_i64()
+                    .or_else(|| value.as_f64().map(|value| round(value) as i64))
+            };
+            if let Some(min) = range.min.as_ref().and_then(|value| bound(value, f64::ceil)) {
+                number = number.max(min);
+            }
+            if let Some(max) = range.max.as_ref().and_then(|value| bound(value, f64::floor)) {
+                number = number.min(max);
+            }
+            *value = json!(number);
+        } else if let Some(mut number) = value.as_f64() {
+            if let Some(min) = range.min.as_ref().and_then(Value::as_f64) {
+                number = number.max(min);
+            }
+            if let Some(max) = range.max.as_ref().and_then(Value::as_f64) {
+                number = number.min(max);
+            }
+            *value = json!(number);
+        }
+    }
+    parameter
+        .message(&values)
+        .map_err(|error| format!("Animation start: {error}"))?;
+    Ok(values)
 }
