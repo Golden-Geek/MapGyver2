@@ -519,7 +519,7 @@ fn source_drops_use_hosted_manager_methods_with_atomic_history() {
     assert_eq!(results[0]["value"]["kind"], "SurfaceCreated");
     let dropped = crate::screens::inspect(&engine).unwrap();
     assert_eq!(dropped.screens[0].surfaces.len(), 2);
-    assert_eq!(dropped.screens[0].surfaces[1].definition.source, Some(source));
+    assert_eq!(dropped.screens[0].surfaces[0].definition.source, Some(source));
     assert_eq!(engine.undo_len(), history + 1);
     assert!(engine.undo().unwrap());
     assert_eq!(crate::screens::inspect(&engine).unwrap(), original);

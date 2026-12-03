@@ -23,7 +23,7 @@ use std::{
 
 pub(crate) const REMOTE_DECL: &str = "parameters/oscquery/remote";
 const PREFIX: &str = "oscquery:";
-const WARNING: &str = "oscquery-connection";
+pub(crate) const WARNING: &str = "oscquery-connection";
 pub(crate) const WRITABLE: &str = "OSCQuery writable";
 
 pub(crate) fn endpoint_parameter(decl: &str) -> Option<(&str, &str)> {
@@ -36,6 +36,7 @@ pub(super) struct Binding {
     root: NodeId,
     server: NodeId,
     server_uuid: NodeUuid,
+    connected: NodeId,
     selected: String,
     saved: String,
     automatic: bool,
@@ -55,6 +56,8 @@ pub(super) struct Update {
     root: NodeId,
     server: NodeId,
     server_uuid: NodeUuid,
+    connected: NodeId,
+    is_connected: bool,
     selected: String,
     guard: RevisionGuard,
     tree: Option<Branch>,
@@ -63,6 +66,24 @@ pub(super) struct Update {
 }
 
 impl Binding {
+    pub(super) fn feedback_candidate(&self, directory: &Directory) -> Option<super::feedback::Candidate> {
+        if !self.guard.is_current() {
+            return None;
+        }
+        let (_, Observation::Ready(endpoint)) = directory.observe(self.connection.as_ref().ok()?.as_ref(), false)
+        else {
+            return None;
+        };
+        Some(super::feedback::Candidate {
+            address: endpoint.host.listener?,
+            control: self.control,
+            root: self.root,
+            guard: self.guard.clone(),
+            catalog: endpoint.catalog,
+            app_parameters: endpoint.app_parameters,
+        })
+    }
+
     pub(super) fn replace(current: &mut Vec<Self>, captured: Vec<Self>) {
         let mut old = std::mem::take(current)
             .into_iter()
@@ -74,18 +95,7 @@ impl Binding {
             .map(|binding| old.remove(&(binding.control, binding.root)).unwrap_or(binding))
             .collect();
     }
-    pub(super) fn capture(engine: &AppEngine) -> Vec<Self> {
-        fn child(engine: &AppEngine, parent: NodeId, decl: &str) -> Option<NodeId> {
-            let mut next = engine.nodes.get(parent)?.node_data().first_child;
-            while let Some(id) = next {
-                let node = engine.nodes.get(id)?.node_data();
-                if node.meta.decl_id.0 == decl {
-                    return Some(id);
-                }
-                next = node.next_sibling;
-            }
-            None
-        }
+    pub(super) fn capture(engine: &AppEngine, directory: &Directory) -> Vec<Self> {
         engine
             .nodes
             .iter()
@@ -93,6 +103,7 @@ impl Binding {
                 let AppNode::Application(control) = node else {
                     return None;
                 };
+                control.bind_osc_directory(directory);
                 if !control.configured() {
                     return None;
                 }
@@ -110,6 +121,7 @@ impl Binding {
                     root,
                     server,
                     server_uuid,
+                    connected: control.osc_connected_parameter()?,
                     selected: selected.into(),
                     saved: saved.into(),
                     automatic,
@@ -134,7 +146,16 @@ impl Binding {
                 None,
                 Some("Several OSCQuery servers match. Choose a server to connect.".into()),
             ),
-            Observation::Waiting => (None, self.connection.as_ref().err().cloned()),
+            Observation::Waiting => (
+                None,
+                match &self.connection {
+                    Err(error) => Some(error.clone()),
+                    Ok(Some(Connection::Service(_))) => {
+                        Some("Selected OSCQuery server is not currently advertised.".into())
+                    }
+                    _ => None,
+                },
+            ),
         };
         let view = View {
             catalog,
@@ -167,6 +188,8 @@ impl Binding {
             root: self.root,
             server: self.server,
             server_uuid: self.server_uuid,
+            connected: self.connected,
+            is_connected: view.catalog.is_some(),
             selected: self.selected.clone(),
             guard: self.guard.clone(),
             tree,
@@ -176,6 +199,32 @@ impl Binding {
         self.previous = Some(view);
         Some(update)
     }
+}
+
+fn child(engine: &AppEngine, parent: NodeId, decl: &str) -> Option<NodeId> {
+    let mut next = engine.nodes.get(parent)?.node_data().first_child;
+    while let Some(id) = next {
+        let node = engine.nodes.get(id)?.node_data();
+        if node.meta.decl_id.0 == decl {
+            return Some(id);
+        }
+        next = node.next_sibling;
+    }
+    None
+}
+
+pub(super) fn projected_parameter(
+    engine: &AppEngine,
+    mut root: NodeId,
+    remote: &RemoteParameter,
+) -> Option<(NodeId, NodeUuid)> {
+    let (parent, _) = remote.path()[1..].rsplit_once('/').unwrap_or(("", &remote.path()[1..]));
+    for segment in parent.split('/').filter(|segment| !segment.is_empty()) {
+        root = child(engine, root, segment)?;
+    }
+    let tags = remote.type_tag.as_deref().unwrap_or_default();
+    let id = child(engine, root, &format!("{PREFIX}{tags}:{}", remote.path()))?;
+    Some((id, engine.nodes.get(id)?.node_data().meta.uuid))
 }
 
 fn service_choices(services: &[Discovered], selected: &str, saved: &str) -> ParameterEnumOptions {
@@ -216,18 +265,17 @@ impl Update {
         }
     }
 
-    pub(super) fn apply(self, ctx: &mut ProcessCtx, directory: &Directory, source: NodeId) {
+    pub(super) fn apply(self, ctx: &mut ProcessCtx, source: NodeId) {
         if !self.guard.is_current() {
             return;
         }
-        let binding = directory.clone();
-        ctx.call_node_mutation_without_snapshot(self.control, move |node, _| {
-            node.as_any_mut()
-                .downcast_mut::<crate::applications::AppControlNode>()
-                .ok_or("App Control is missing")?
-                .bind_osc_directory(binding);
-            Ok(())
-        });
+        ctx.set_param_feedback_guarded_from(
+            source,
+            self.connected,
+            Some(ParamValue::Bool(self.is_connected)),
+            None,
+            self.guard.clone(),
+        );
         if let Some(warning) = self.warning.as_deref() {
             ctx.set_node_warning_with(self.control, Some(WARNING), warning, None);
         } else {
@@ -359,7 +407,24 @@ impl Branch {
 }
 
 fn value(remote: &RemoteParameter) -> ParamValue {
-    let values = remote.value.as_deref().unwrap_or_default();
+    value_from(remote, remote.value.as_deref().unwrap_or_default())
+}
+
+pub(super) fn feedback_value(remote: &RemoteParameter, values: &[Value]) -> Option<ParamValue> {
+    let tags = remote.type_tag.as_deref()?;
+    let first = values.first()?;
+    let valid = match tags {
+        "i" => first.as_i64().is_some_and(|value| i32::try_from(value).is_ok()),
+        "f" | "d" => first.as_f64().is_some(),
+        "s" | "c" => first.is_string(),
+        "T" | "F" => first.is_boolean() || first.as_i64().is_some_and(|value| matches!(value, 0 | 1)),
+        tags if remote.is_numeric() => values.len() == tags.len() && values.iter().all(Value::is_number),
+        _ => true,
+    };
+    valid.then(|| value_from(remote, values))
+}
+
+fn value_from(remote: &RemoteParameter, values: &[Value]) -> ParamValue {
     let first = values.first().unwrap_or(&Value::Null);
     let component = |index| values.get(index).and_then(Value::as_f64).unwrap_or(0.0);
     match remote.type_tag.as_deref() {
@@ -377,7 +442,12 @@ fn value(remote: &RemoteParameter) -> ParamValue {
             None => ParamValue::Str(first.as_str().unwrap_or_default().into()),
         },
         Some("c") => ParamValue::Str(first.as_str().unwrap_or_default().into()),
-        Some("T" | "F") => ParamValue::Bool(first.as_bool().unwrap_or(remote.type_tag.as_deref() == Some("T"))),
+        Some("T" | "F") => ParamValue::Bool(
+            first
+                .as_bool()
+                .or_else(|| first.as_i64().map(|value| value != 0))
+                .unwrap_or(remote.type_tag.as_deref() == Some("T")),
+        ),
         Some(tags) if remote.is_numeric() && !tags.contains('h') && tags.len() == 2 => {
             ParamValue::Vec2(component(0), component(1))
         }

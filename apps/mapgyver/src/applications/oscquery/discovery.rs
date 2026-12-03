@@ -1,4 +1,4 @@
-use super::{Advertisement, Connection, Unresolved, graph};
+use super::{Advertisement, Connection, Unresolved, feedback, graph};
 use crate::app::{AppEngine, AppNode};
 use golden_core::{
     application::ProductionRuntime,
@@ -30,6 +30,7 @@ pub(super) struct Endpoint {
     pub query: SocketAddr,
     pub host: HostInfo,
     pub catalog: Arc<Catalog>,
+    pub app_parameters: Arc<[String]>,
 }
 
 #[derive(Clone, Default)]
@@ -49,6 +50,7 @@ pub(super) struct Discovered {
 
 #[derive(Default)]
 struct Shared {
+    configuration_revision: u64,
     entries: HashMap<Connection, Interest>,
     services: Arc<[Discovered]>,
     wake: Option<WorkerNotifier>,
@@ -58,6 +60,7 @@ struct Shared {
     writes: VecDeque<Write>,
     graph_waker: Option<NodeWaker>,
     graph: HashMap<golden_core::node::NodeId, graph::Update>,
+    feedback: HashMap<NodeId, feedback::Update>,
     target_menus: HashMap<NodeId, Edit>,
     action_warnings: HashMap<golden_core::node::NodeUuid, Option<String>>,
 }
@@ -90,6 +93,24 @@ struct Interest {
 pub(crate) struct Directory(Arc<Mutex<Shared>>);
 
 impl Directory {
+    /// Also records edits to controls that had no App file when last captured.
+    pub(crate) fn configuration_changed(&self) {
+        let mut state = self.0.lock().expect("OSCQuery directory lock poisoned");
+        state.configuration_revision = state.configuration_revision.wrapping_add(1);
+        let wake = state.wake.clone();
+        drop(state);
+        if let Some(wake) = wake {
+            wake.notify();
+        }
+    }
+
+    fn configuration_revision(&self) -> u64 {
+        self.0
+            .lock()
+            .expect("OSCQuery directory lock poisoned")
+            .configuration_revision
+    }
+
     pub(crate) fn refresh(&self, connection: &Connection) {
         self.observe(Some(connection), true);
     }
@@ -120,10 +141,30 @@ impl Directory {
         }
     }
 
+    fn publish_feedback(&self, updates: HashMap<NodeId, feedback::Update>) {
+        if updates.is_empty() {
+            return;
+        }
+        let mut state = self.0.lock().expect("OSCQuery directory lock poisoned");
+        // One latest sample per projected parameter and one wake for the whole batch.
+        if state.feedback.len() + updates.len() > 4096 {
+            state.feedback.clear();
+        }
+        state.feedback.extend(updates.into_iter().take(4096));
+        let waker = state.graph_waker.clone();
+        drop(state);
+        if let Some(waker) = waker {
+            let _ = waker.wake();
+        }
+    }
+
     pub(crate) fn apply_graph(&self, ctx: &mut ProcessCtx, source: golden_core::node::NodeId) {
         if ctx.tree_snapshot().is_none() {
             let state = self.0.lock().expect("OSCQuery directory lock poisoned");
-            if (!state.graph.is_empty() || !state.target_menus.is_empty() || !state.action_warnings.is_empty())
+            if (!state.graph.is_empty()
+                || !state.feedback.is_empty()
+                || !state.target_menus.is_empty()
+                || !state.action_warnings.is_empty())
                 && let Some(waker) = &state.graph_waker
             {
                 let _ = waker.wake();
@@ -132,11 +173,15 @@ impl Directory {
         }
         let mut state = self.0.lock().expect("OSCQuery directory lock poisoned");
         let updates = std::mem::take(&mut state.graph);
+        let feedback = std::mem::take(&mut state.feedback);
         let target_menus = std::mem::take(&mut state.target_menus);
         let warnings = std::mem::take(&mut state.action_warnings);
         drop(state);
         for update in updates.into_values() {
-            update.apply(ctx, self, source);
+            update.apply(ctx, source);
+        }
+        for update in feedback.into_values() {
+            update.apply(ctx, source);
         }
         for edit in target_menus.into_values() {
             ctx.edits.push(edit);
@@ -155,7 +200,10 @@ impl Directory {
 
     pub(crate) fn graph_needs_snapshot(&self) -> bool {
         let state = self.0.lock().expect("OSCQuery directory lock poisoned");
-        !state.graph.is_empty() || !state.target_menus.is_empty() || !state.action_warnings.is_empty()
+        !state.graph.is_empty()
+            || !state.feedback.is_empty()
+            || !state.target_menus.is_empty()
+            || !state.action_warnings.is_empty()
     }
 
     pub(super) fn publish_action_warnings(&self, hub: &super::playback::Hub) {
@@ -348,14 +396,18 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<(BoundedW
             let mut bindings = Vec::<graph::Binding>::new();
             let mut action_ids: Arc<[NodeId]> = Arc::default();
             let mut membership = None;
+            let mut configuration = None;
+            let mut routes = feedback::Routes::new();
             let mut next_graph = Instant::now();
             while !worker.cancellation().is_cancelled() {
                 let checkpoint = worker.wake_checkpoint();
                 if project.as_ref().is_none_or(|project| !project.guard.is_current()) {
                     network = None;
                     membership = None;
+                    configuration = None;
                     bindings.clear();
                     action_ids = Arc::default();
+                    routes.clear();
                     project = runtime.capture_app(Project::capture).ok().and_then(Result::ok);
                     if let Some(project) = &project {
                         project
@@ -372,9 +424,16 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<(BoundedW
                     && now >= next_graph
                 {
                     let stale = bindings.iter().any(|binding| !binding.guard.is_current());
+                    let directory = project.directory.clone();
+                    let current_configuration = directory.configuration_revision();
+                    let recapture = stale || configuration != Some(current_configuration);
                     let previous_actions = action_ids.clone();
+                    let candidates = bindings
+                        .iter()
+                        .filter_map(|binding| binding.feedback_candidate(&directory))
+                        .collect();
                     let mut target_menus = Vec::new();
-                    if let Ok((revision, captured, actions, menus)) = runtime.capture_app(move |engine| {
+                    if let Ok((revision, captured, actions, menus, feedback)) = runtime.capture_app(move |engine| {
                         let revision = engine.nodes.membership_revision();
                         let changed = membership != Some(revision);
                         let actions = if changed {
@@ -388,16 +447,21 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<(BoundedW
                             previous_actions
                         };
                         let menus = crate::matrix::oscquery_actions::target_menu_updates(engine, &actions);
-                        (
-                            revision,
-                            (stale || changed).then(|| graph::Binding::capture(engine)),
-                            actions,
-                            menus,
-                        )
+                        let captured = (recapture || changed).then(|| graph::Binding::capture(engine, &directory));
+                        let candidates = captured.as_ref().map_or(candidates, |bindings| {
+                            bindings
+                                .iter()
+                                .filter_map(|binding| binding.feedback_candidate(&directory))
+                                .collect()
+                        });
+                        let feedback = feedback::capture(engine, candidates, &actions);
+                        (revision, captured, actions, menus, feedback)
                     }) {
                         membership = Some(revision);
+                        configuration = Some(current_configuration);
                         action_ids = actions;
                         target_menus = menus;
+                        routes = feedback;
                         if let Some(captured) = captured {
                             graph::Binding::replace(&mut bindings, captured);
                         }
@@ -416,7 +480,7 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<(BoundedW
                 {
                     match network.as_mut() {
                         Some(network) => {
-                            network_tick(network, project, now);
+                            network_tick(network, project, &routes, now);
                             delay = POLL;
                         }
                         None => match Network::new(now) {
@@ -487,6 +551,7 @@ struct Network {
     next_browser: Instant,
     services: Vec<Discovered>,
     attempted: HashMap<String, Instant>,
+    streams: feedback::Streams,
 }
 
 impl Network {
@@ -497,6 +562,7 @@ impl Network {
             next_browser: now,
             services: Vec::new(),
             attempted: HashMap::new(),
+            streams: feedback::Streams::default(),
         })
     }
 
@@ -570,21 +636,45 @@ impl Network {
 
     fn read_endpoint(&self, query: SocketAddr, previous: Option<&Endpoint>) -> io::Result<Endpoint> {
         let host = self.http.host_info(query)?;
-        let catalog = match previous.filter(|previous| previous.host == host && previous.query == query) {
-            Some(previous) => previous.catalog.clone(),
-            None => Arc::new(self.http.catalog(query)?),
-        };
-        Ok(Endpoint { query, host, catalog })
+        let (catalog, app_parameters) =
+            match previous.filter(|previous| previous.host == host && previous.query == query) {
+                Some(previous) => (previous.catalog.clone(), previous.app_parameters.clone()),
+                None => {
+                    let catalog = Arc::new(self.http.catalog(query)?);
+                    let parameters = catalog
+                        .parameters()
+                        .filter(|param| {
+                            param.readable
+                                && !param.is_trigger()
+                                && param.path().rsplit_once('/').is_some_and(|(parent, _)| {
+                                    parent
+                                        .split('/')
+                                        .any(|segment| segment.eq_ignore_ascii_case("AppControl"))
+                                })
+                        })
+                        .take(256)
+                        .map(|param| param.path().to_owned())
+                        .collect();
+                    (catalog, parameters)
+                }
+            };
+        Ok(Endpoint {
+            query,
+            host,
+            catalog,
+            app_parameters,
+        })
     }
 }
 
-fn network_tick(network: &mut Network, project: &Project, now: Instant) {
+fn network_tick(network: &mut Network, project: &Project, routes: &feedback::Routes, now: Instant) {
     network.browse(now);
     if let Some(request) = project.directory.next(now) {
         let observation = network.connect(&request);
         project.directory.publish(request, observation, &project.guard);
     }
     if project.guard.is_current() {
+        project.directory.publish_feedback(network.streams.poll(routes, now));
         let request = project
             .directory
             .0

@@ -185,7 +185,7 @@ pub(super) fn build(
         .saturating_sub(image_guards);
     #[cfg(all(windows, feature = "native-video"))]
     let shader_passes = super::shaders::passes::prepare(shaders, capture, limits.max_texture_dimension);
-    let (references, mut rejected) = super::derived::ordered(
+    let ordered = super::derived::ordered(
         capture,
         &roots,
         limits.max_dependencies.saturating_sub(reserved),
@@ -203,7 +203,16 @@ pub(super) fn build(
             (0, 0)
         },
     )?;
-    for reference in references {
+    let mut rejected = ordered.rejected;
+    #[cfg(all(windows, feature = "native-video"))]
+    let mut fx = super::shaders::passes::Chain {
+        shaders,
+        dimension_limit: limits.max_texture_dimension,
+        passes_left: ordered.passes_left,
+        dependencies_left: ordered.dependencies_left,
+        stages: HashMap::new(),
+    };
+    for reference in ordered.references {
         if let std::collections::hash_map::Entry::Vacant(slot) = entries.entry(reference) {
             let channel = captured
                 .get(&reference)
@@ -218,6 +227,8 @@ pub(super) fn build(
                     sender_external_only: false,
                     scratch: None,
                     shader_buffers: Vec::new(),
+                    #[cfg(all(windows, feature = "native-video"))]
+                    effects: HashMap::new(),
                 },
             };
             let mut resolution = ChannelResolution {
@@ -225,6 +236,7 @@ pub(super) fn build(
                 availability: ChannelAvailability::Missing,
             };
             let mut operation = RenderOperation::Clear(LinearColor::TRANSPARENT);
+            let mut alias = None;
             let source = channel
                 .definition
                 .as_ref()
@@ -408,16 +420,14 @@ pub(super) fn build(
                         resolution = target.resolution;
                         match definition.size {
                             crate::media::protocol::SizePolicy::Automatic => {
-                                let prepared = PreparedChannel {
-                                    reference,
-                                    resolution,
-                                    target: target.target,
-                                    source: None,
-                                };
-                                prepared_channels.insert(reference, prepared);
-                                channels.push(prepared);
-                                slot.insert(entry);
-                                continue;
+                                alias = Some(target.target);
+                                #[cfg(all(windows, feature = "native-video"))]
+                                if let Some(parent) = channel.fx_parent {
+                                    alias = fx.stages.get(&(parent, reference)).copied();
+                                    if alias.is_none() && resolution.availability == ChannelAvailability::Ready {
+                                        resolution.availability = ChannelAvailability::Unavailable;
+                                    }
+                                }
                             }
                             crate::media::protocol::SizePolicy::Fixed { extent } => {
                                 resolution.extent = Some(extent);
@@ -516,7 +526,13 @@ pub(super) fn build(
                                         .map(|input| input.target)
                                 });
                                 resolution.availability = ChannelAvailability::Ready;
-                                operation = passes.append(&mut submission.plan.passes, &mut entry, inputs, next)?;
+                                operation = passes.append(
+                                    &mut submission.plan.passes,
+                                    entry.target,
+                                    &mut entry.shader_buffers,
+                                    inputs,
+                                    next,
+                                )?;
                             }
                             Some(Err(availability)) => resolution.availability = *availability,
                             None => {}
@@ -585,7 +601,6 @@ pub(super) fn build(
                     if !rejected.contains(&reference) {
                         match super::derived::composition_layers(channel, *canvas, &prepared_channels) {
                             Ok(layers) => {
-                                guards.extend(channel.instance_guards.iter().cloned());
                                 let descriptor = TextureDescriptor {
                                     extent: resolution.extent.unwrap(),
                                     format: PixelFormat::Rgba8Unorm,
@@ -682,21 +697,45 @@ pub(super) fn build(
                 }
             }
             let extent = resolution.extent.unwrap_or(Extent2D::new(1, 1).unwrap());
-            submission.plan.passes.push(RenderPass {
-                id: PassId::new(entry.target.get()).expect("nonzero target identity"),
-                output: entry.target,
-                descriptor: TextureDescriptor {
-                    extent,
-                    format: PixelFormat::Rgba8Unorm,
-                    color_encoding: ColorEncoding::Linear,
-                    alpha_mode: AlphaMode::Premultiplied,
-                },
-                operation,
-            });
+            let descriptor = TextureDescriptor {
+                extent,
+                format: PixelFormat::Rgba8Unorm,
+                color_encoding: ColorEncoding::Linear,
+                alpha_mode: AlphaMode::Premultiplied,
+            };
+            if alias.is_none() {
+                submission.plan.passes.push(RenderPass {
+                    id: PassId::new(entry.target.get()).expect("nonzero target identity"),
+                    output: entry.target,
+                    descriptor,
+                    operation,
+                });
+            }
+            if !rejected.contains(&reference) {
+                guards.extend(channel.instance_guards.iter().cloned());
+            }
+            let target = alias.unwrap_or(entry.target);
+            let raw_target = target;
+            #[cfg(all(windows, feature = "native-video"))]
+            let target = if resolution.availability == ChannelAvailability::Ready && !rejected.contains(&reference) {
+                fx.append(
+                    channel,
+                    descriptor,
+                    &prepared_channels,
+                    &mut entry,
+                    &mut submission.plan.passes,
+                    next,
+                    target,
+                )?
+            } else {
+                entry.effects.clear();
+                target
+            };
             let prepared = PreparedChannel {
                 reference,
                 resolution,
-                target: entry.target,
+                target,
+                raw_target,
                 source: entry.source.as_ref().map(|(id, _)| *id),
             };
             prepared_channels.insert(reference, prepared);
@@ -716,6 +755,17 @@ pub(super) fn build(
                 .chain(entry.shader_buffers.iter().copied())
         })
         .collect::<HashSet<_>>();
+    #[cfg(all(windows, feature = "native-video"))]
+    let targets = {
+        let mut targets = targets;
+        targets.extend(entries.values().flat_map(|entry| {
+            entry
+                .effects
+                .values()
+                .flat_map(|effect| std::iter::once(effect.target).chain(effect.buffers.iter().copied()))
+        }));
+        targets
+    };
     let sources = entries
         .values()
         .flat_map(|entry| {
@@ -784,6 +834,8 @@ pub(super) fn build(
                 target,
                 supersample: prior.and_then(|entry| entry.supersample),
                 smooth4: prior.map_or_else(Vec::new, |entry| entry.smooth4.clone()),
+                #[cfg(all(windows, feature = "native-video"))]
+                masks: prior.map_or_else(Vec::new, |entry| entry.masks.clone()),
             };
             let resolved = if route.screen.anti_aliasing == crate::screens::protocol::ScreenAntiAliasing::Smooth4x {
                 super::screen_raster::append(
@@ -810,7 +862,22 @@ pub(super) fn build(
                 let composite = if smooth { supersample.unwrap() } else { target };
                 entry.supersample = supersample;
                 // Logical layout/readouts stay at final resolution; only raster density changes.
-                let layers = route.screen.layers(&source_targets, route.extent, calibration)?;
+                let mut mask_slot = 0;
+                let layers = super::screen_raster::raster_layers(
+                    &mut submission.plan,
+                    &mut entry,
+                    next,
+                    &mut mask_slot,
+                    route.screen.layer_groups(&source_targets, route.extent, calibration)?,
+                    super::screen_raster::Raster {
+                        screen: &route.screen,
+                        extent: route.extent,
+                        viewport: golden_video::plan::UnitRect::FULL,
+                        raster_extent: render_extent,
+                    },
+                )?;
+                #[cfg(all(windows, feature = "native-video"))]
+                entry.masks.truncate(mask_slot);
                 let resolved = if smooth {
                     target
                 } else {

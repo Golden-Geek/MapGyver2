@@ -23,30 +23,29 @@ fn float_pass_uses_an_ordered_budgeted_target_and_one_effect_clock() {
     };
     let passes = Passes::new(&program, output, 8, &Default::default()).unwrap();
     assert_eq!(passes.work(&[None; TEXTURE_INPUTS]), (1, 3));
-    let mut entry = Entry {
-        target: TextureId::new(1).unwrap(),
-        source: None,
-        #[cfg(feature = "video-files")]
-        subtitles: None,
-        sender_external_only: false,
-        scratch: None,
-        shader_buffers: Vec::new(),
-    };
+    let target = TextureId::new(1).unwrap();
+    let mut buffers = Vec::new();
     let mut next = 1;
     let mut plan = RenderPlan::default();
     let operation = passes
-        .append(&mut plan.passes, &mut entry, [None; TEXTURE_INPUTS], &mut next)
+        .append(
+            &mut plan.passes,
+            target,
+            &mut buffers,
+            [None; TEXTURE_INPUTS],
+            &mut next,
+        )
         .unwrap();
     let final_id = PassId::new(1).unwrap();
     plan.passes.push(RenderPass {
         id: final_id,
-        output: entry.target,
+        output: target,
         descriptor: output,
         operation,
     });
     plan.outputs.push(PlanOutput {
         id: OutputId::new(1).unwrap(),
-        source: entry.target,
+        source: target,
     });
 
     let mut limits = PlanLimits {
@@ -102,22 +101,15 @@ fn a_single_named_persistent_pass_reads_its_own_final_target() {
         alpha_mode: AlphaMode::Premultiplied,
     };
     let passes = Passes::new(&program, output, 8, &Default::default()).unwrap();
-    let mut entry = Entry {
-        target: TextureId::new(1).unwrap(),
-        source: None,
-        #[cfg(feature = "video-files")]
-        subtitles: None,
-        sender_external_only: false,
-        scratch: None,
-        shader_buffers: Vec::new(),
-    };
+    let target = TextureId::new(1).unwrap();
+    let mut buffers = Vec::new();
     let mut intermediates = Vec::new();
     let operation = passes
-        .append(&mut intermediates, &mut entry, [None; TEXTURE_INPUTS], &mut 1)
+        .append(&mut intermediates, target, &mut buffers, [None; TEXTURE_INPUTS], &mut 1)
         .unwrap();
     assert!(intermediates.is_empty());
     let RenderOperation::Shader { inputs, .. } = operation else {
         panic!()
     };
-    assert_eq!(inputs[TEXTURE_INPUTS], Some(ShaderTexture::PreviousFrame(entry.target)));
+    assert_eq!(inputs[TEXTURE_INPUTS], Some(ShaderTexture::PreviousFrame(target)));
 }

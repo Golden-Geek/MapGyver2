@@ -19,6 +19,10 @@ parameters: Array<SurfaceParameterBindings>, document: NodeUuid, document_matche
  */
 screen: ScreenSnapshot | null, has_more_surfaces: boolean,
 /**
+ * Null for an empty Screen or when the editor does not show a Screen.
+ */
+all_surfaces_grid: boolean | null,
+/**
  * Retained identity remains available for Undo even when its definition is missing.
  */
 selected_surface: SurfaceId | null,

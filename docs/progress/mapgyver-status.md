@@ -1,6 +1,6 @@
 # MapGyver status
 
-**Updated 30 November 2026 · `█████████░` 86% accepted (130/151 checks, 9/20 phases complete)**
+**Updated 3 December 2026 · `█████████░` 86% accepted (130/151 checks, 9/20 phases complete)**
 
 **Latest delivered:** Windows 4× anti-aliasing saves 126.6 MiB per tested 1080p or 4K Screen
 generation. Pixel, allocation and retirement checks passed on Intel and NVIDIA.
@@ -14,6 +14,54 @@ verification remain.
 **Manual action needed now:** None.
 
 [Implementation plan](../plan/MapGyver_Implementation_Plan.md) · [Detailed progress and evidence](mapgyver-ledger.md)
+
+## Matrix Cell Inspector and App Control
+
+Selecting a Matrix Cell shows its owned Media or Media Reference first in the Inspector.
+App Control checks for an OSCQuery connection after the App file is set, even if the
+Column or Column Group was created earlier. **Connected** is read-only Golden feedback in
+the OSCQuery section and drives the status icons in the Inspector and Matrix headers.
+The Port field can be edited only in **Local Port** mode, which locks the Server picker.
+MapGyver retries disconnected OSCQuery endpoints automatically.
+Readable App Control fields and parameters targeted by Parameter Controls follow live
+value changes from OSCQuery servers that advertise LISTEN, including Unity OSCQuery.
+[Cell Inspector check](../../apps/mapgyver/tests/browser/matrix-owned-media.mjs) ·
+[OSCQuery workbench check](../../apps/mapgyver/tests/browser/matrix-oscquery.mjs)
+
+## Media FX
+
+The Media Inspector's **FX** manager runs Shader Media in order at the parent output's
+resolution. Add a shader or copy an existing single-channel Shader Media into the stack.
+Texture 0 starts with the media image and takes the preceding effect's output thereafter.
+Each effect can be inspected and previewed in the Shader Editor. Use the enable and reorder
+controls to bypass or rearrange effects.
+
+The Windows workbench and an independent Spout receiver checked ordered output across two
+channels, an individual stage, live resize, bypass, Undo/Redo, removal and project reload.
+Matrix Final and exposed Layers each received the stack once.
+[Workbench pixel check](../../apps/mapgyver/tests/browser/native-media-fx.mjs)
+
+## Screen masks
+
+The Screens list stacks from top to bottom. New Surfaces and Masks appear at the top. Add a
+Rectangle, Circle or Bézier Mask from a Screen's add menu. Each mask affects the Surfaces below it.
+**Subtract** removes the shape,
+**Intersect** keeps the overlap, and **Add** starts an aperture or restores an area cut by lower
+masks. **Reverse** uses the area outside the shape. Select a Mask in Screen Warping by clicking its
+outline or interior. **Show masks** displays all yellow guides. Drag handles to update coverage
+as you move. Rotate Rectangles and Circles with the rotation handle. The Circle's X and Y scale
+handles turn it into an ellipse.
+
+Bézier anchors are edited in Screen Warping and hidden from the Screens list. Double-click the
+outline to insert an anchor while preserving the curve. Double-click an anchor to remove it.
+Select an anchor to expose its tangent handles. Drag a tangent to rotate both linked handles,
+Alt-drag to unlink them, and double-click a tangent to link them again. Mask settings, anchor
+positions, tangent offsets and linking are Golden Inspector parameters.
+
+Mask compositing uses the Windows native renderer.
+[Workbench pixel check](../../apps/mapgyver/tests/browser/screen-masks.mjs) ·
+[Native input check](../../apps/mapgyver/tests/browser/native-screen-masks.mjs) ·
+[History and persistence check](../../apps/mapgyver/tests/screen_masks.rs)
 
 ## Desktop updates
 
@@ -287,6 +335,14 @@ remain open.
   calibration, warping and crop, related Surface views, linked handles, alignment guides,
   Composition media, transforms and stacking, and display reconnect and rearrangement in
   the tested setups.
+- **Inner Surface warping.** The Surface Inspector shows grid settings in Grid mode and a Warp
+  Points folder in Custom Points mode. Double-click to add or remove a source anchor, and drag to
+  reposition it. Switch between Corners and Inner in Screen Warping. The border stays visible in
+  both, and grid corners can move independently of the perspective corners. Double-click a warp
+  handle to reset it. Grid guides follow the pointer during a drag.
+  Golden nodes and parameters store the curved grid and crop-relative custom points under
+  the four-corner perspective transform.
+  [Workbench check](../../apps/mapgyver/tests/browser/inner-warp.mjs)
 - **Matrix.** Layers, Columns, Cells and Groups, media drops and References, crossfades and mix
   indicators, navigation and Stop, Layer Auto Next loops with Cell overrides, wait modes, presets,
   compact controls, and nested Group and selection styling.

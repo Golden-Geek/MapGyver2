@@ -56,6 +56,7 @@
 	for (const type of [
 		'mapgyver.media.manager',
 		'mapgyver.media.v11',
+		'mapgyver.media.fx',
 		'mapgyver.media.reference.v4',
 		'mapgyver.media.channel.v2',
 		ASSET_NODE_TYPE,

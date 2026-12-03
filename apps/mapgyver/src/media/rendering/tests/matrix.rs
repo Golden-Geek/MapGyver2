@@ -49,9 +49,9 @@ fn shader_and_web_are_demanded_through_the_full_matrix_crossfade() {
         matrix_edit(engine, matrix.media, MatrixEdit::LaunchColumn { column, mode });
     };
     let demand = |capture: &CapturedChannels| {
-        let (ordered, rejected) = super::super::derived::ordered(capture, &[matrix], 128, 128, 24, |_| (0, 0)).unwrap();
-        assert!(rejected.is_empty());
-        (ordered.contains(&shader), ordered.contains(&web))
+        let ordered = super::super::derived::ordered(capture, &[matrix], 128, 128, 24, |_| (0, 0)).unwrap();
+        assert!(ordered.rejected.is_empty());
+        (ordered.references.contains(&shader), ordered.references.contains(&web))
     };
     launch(&mut engine, columns[0], LaunchMode::Cut);
     let capture = crate::media::capture_channels_at(&engine, &[matrix], 24, at(0)).unwrap();

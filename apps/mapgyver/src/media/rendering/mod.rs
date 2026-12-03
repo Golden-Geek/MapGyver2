@@ -7,6 +7,8 @@ mod fit;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod ndi;
 mod plan;
+#[cfg(all(windows, feature = "native-video"))]
+mod screen_masks;
 mod screen_raster;
 #[cfg(all(windows, feature = "native-video"))]
 mod shaders;
@@ -43,6 +45,7 @@ pub struct PreparedChannel {
     pub reference: ChannelReference,
     pub resolution: ChannelResolution,
     pub target: TextureId,
+    pub(super) raw_target: TextureId,
     pub source: Option<TextureId>,
 }
 
@@ -106,6 +109,8 @@ struct Entry {
     sender_external_only: bool,
     scratch: Option<TextureId>,
     shader_buffers: Vec<TextureId>,
+    #[cfg(all(windows, feature = "native-video"))]
+    effects: HashMap<ChannelReference, shaders::passes::EffectTargets>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -113,6 +118,8 @@ struct ScreenEntry {
     target: TextureId,
     supersample: Option<TextureId>,
     smooth4: Vec<[TextureId; 3]>,
+    #[cfg(all(windows, feature = "native-video"))]
+    masks: Vec<screen_masks::MaskPass>,
 }
 
 pub struct ChannelRenderer {
@@ -571,7 +578,7 @@ impl ChannelRenderer {
                 self.limits.max_passes.saturating_sub(derived::base_passes(&capture)),
                 |_| (0, 0),
             )?
-            .0;
+            .references;
             #[cfg(webcam_runtime)]
             if let Some(webcam) = &mut self.webcam {
                 webcam.sync(&capture, &demanded, self.limits.max_external_textures)?;

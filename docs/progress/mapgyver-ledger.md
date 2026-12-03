@@ -1,6 +1,6 @@
 # MapGyver agent ledger
 
-**Updated: 2026-11-30 · Overall: `█████████░` 86% · 9/20 phases complete**
+**Updated: 2026-12-03 · Overall: `█████████░` 86% · 9/20 phases complete**
 
 **Accepted: 130/151 gates. Phase completion: 9/20 (45%). M14/8 4× anti-aliasing is Active. The current 4× renderer preserves pixels and saves 126.6 MiB per tested generation.**
 
@@ -12,6 +12,19 @@ gate closed. Next, reduce supersampled render work at the over-budget sizes and 
 NVIDIA 1080p within the same budget. [Checks](mapgyver-m14-antialiasing.md#direct-source-over-compositing--2026-11-25)
 
 Internal execution/evidence ledger. The user-facing checklist is `mapgyver-status.md`.
+
+**Matrix Cell Inspector and OSCQuery (3 December).** The Cell Inspector renders the owned
+Media or Reference ahead of Cell settings. OSCQuery discovery now observes the first App file
+edit even when it previously saw the control unconfigured. A read-only Golden Connected
+parameter exposes the live endpoint result without authoring project data and drives the
+Inspector and Matrix Column and Column Group icons. Connection mode locks the inactive port
+or server field without discarding its value. The OSCQuery worker continues to retry after
+disconnection and re-establishes the live stream when the endpoint returns. Streaming uses
+one subscription per endpoint and path across the Matrix, covering readable App Control
+fields and Parameter Control targets. Inbound updates keep their Golden parameter identities
+and do not send another OSC write. No acceptance gate closed.
+[OSCQuery workbench check](../../apps/mapgyver/tests/browser/matrix-oscquery.mjs) ·
+[Cell Inspector check](../../apps/mapgyver/tests/browser/matrix-owned-media.mjs)
 
 **Desktop updates (30 November).** Golden Core owns release selection, native verification,
 download progress and the shared dialog. MapGyver supplies the GitHub feed and package suffixes.

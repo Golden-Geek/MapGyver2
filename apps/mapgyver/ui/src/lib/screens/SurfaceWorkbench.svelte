@@ -14,9 +14,14 @@
 	import previousIcon from './icons/previous.svg';
 	import nextIcon from './icons/next.svg';
 	import magnetIcon from './icons/magnet.svg';
+	import gridIcon from './icons/grid.svg';
+	import cornersIcon from './icons/warp-corners.svg';
+	import innerIcon from './icons/warp-inner.svg';
+	import maskIcon from './icons/mask.svg';
 	import { createScreenHandles } from './handle-reader.svelte';
 	import { createRelatedSurfaces } from './related.svelte';
 	import type { SurfaceFitMode } from './generated/SurfaceFitMode';
+	import type { InnerWarpEdit } from './generated/InnerWarpEdit';
 	import { createScreenEditor } from './editor.svelte';
 	import { screenPanelState, type ScreenPanelState } from './panel-state';
 	import ScreenPreview from './ScreenPreview.svelte';
@@ -71,21 +76,42 @@
 	const { view, controller, gestureState, gesture } = owner;
 	const screen = $derived(owner.screen),
 		surface = $derived(owner.surface);
+	const allSurfacesGrid = $derived(controller.page?.all_surfaces_grid ?? null);
+	let warpTool = $state<'corners' | 'inner'>('corners');
+	const warp = $derived(surface?.inner_warp);
+	const inner = $derived(warpTool === 'inner' && !!warp && warp.mode !== 'Off');
+	const warpBusy = $derived(
+		controller.busy || gestureState.active || !!appState.session?.hasActiveEditSession
+	);
+	async function editInner(edit: InnerWarpEdit) {
+		if (!surface || warpBusy) return false;
+		const result = await controller.edit({
+			kind: 'EditInnerWarp',
+			reference: surface.reference,
+			edit
+		});
+		if (result?.kind !== 'SurfaceChanged') return false;
+		controller.acceptSurface(result.snapshot);
+		return true;
+	}
 	const inputAvailable = $derived(
 		appState.session?.status === 'connected' && !appState.session.loading.visible
 	);
-	const cropParameters = $derived(
-		controller.page?.parameters.find((binding) => binding.surface === surface?.reference.surface)
+	const cropTarget = $derived(
+		surface ? `${appState.session?.projectGeneration}:${surface.reference.surface}` : null
 	);
+	let cropSelection = $state<string | null>(null);
 	const cropSelected = $derived(
-		!!cropParameters &&
-			[cropParameters.crop_origin, cropParameters.crop_size].includes(
-				appState.session?.selectedNodeUuid ?? ''
-			)
+		cropSelection !== null &&
+			cropSelection === cropTarget &&
+			appState.session?.selectedNodeUuid === surface?.reference.surface
 	);
+	$effect(() => {
+		if (!cropSelected) cropSelection = null;
+	});
 	const screenHandles = createScreenHandles(
 		() =>
-			editor === 'screen' && choice.snap && surface && controller.page
+			editor === 'screen' && !inner && choice.snap && surface && controller.page
 				? {
 						document: controller.page.document,
 						reference: surface.reference,
@@ -233,14 +259,20 @@
 		if (!surface || gestureState.active) return;
 		void controller.edit({ kind: 'FitSurface', reference: surface.reference, mode });
 	}
-	function selectCrop(handle: 'origin' | 'size') {
-		if (gestureState.active || !cropParameters) return false;
-		return selection.select(
-			handle === 'origin' ? cropParameters.crop_origin : cropParameters.crop_size
-		);
+	function toggleScreenGrid() {
+		if (!screen || allSurfacesGrid === null || gestureState.active) return;
+		void controller.edit({ kind: 'SetScreenGrid', screen: screen.id, enabled: !allSurfacesGrid });
+	}
+	function selectCrop() {
+		if (gestureState.active || !surface || !selection.select(surface.reference.surface))
+			return false;
+		cropSelection = cropTarget;
+		return true;
 	}
 	function clearCrop() {
-		if (!gestureState.active && surface) selection.select(surface.reference.surface);
+		if (gestureState.active || !surface) return;
+		cropSelection = null;
+		selection.select(surface.reference.surface);
 	}
 </script>
 
@@ -258,13 +290,59 @@
 	{#snippet actions()}
 		{#if editor === 'screen'}
 			<IconButton
+				class="screen-masks-toggle"
+				icon={maskIcon}
+				label="Show masks"
+				title="Show all yellow mask guides"
+				aria-pressed={choice.showMasks}
+				disabled={!screen || gestureState.active}
+				onclick={() => {
+					choice.showMasks = !choice.showMasks;
+					persist();
+				}} />
+			{#if warp}
+				<div class="warp-tools" role="group" aria-label="Warp handles">
+					<IconButton
+						class="warp-tool"
+						icon={cornersIcon}
+						label="Corners"
+						title="Edit corner perspective"
+						aria-pressed={!inner}
+						disabled={warpBusy}
+						onclick={() => (warpTool = 'corners')} />
+					<IconButton
+						class="warp-tool"
+						icon={innerIcon}
+						label="Inner"
+						title={warp.mode === 'Off'
+							? 'Choose a mode in the Surface Inspector'
+							: 'Edit inner warp handles'}
+						aria-pressed={inner}
+						disabled={warpBusy || warp.mode === 'Off'}
+						onclick={() => (warpTool = 'inner')} />
+				</div>
+			{/if}
+			<IconButton
+				class="screen-grid-toggle"
+				icon={gridIcon}
+				label="Grid test pattern"
+				aria-pressed={allSurfacesGrid === true}
+				title={allSurfacesGrid
+					? 'Show source textures on all Surfaces'
+					: 'Show Grid on all Surfaces'}
+				disabled={allSurfacesGrid === null ||
+					controller.busy ||
+					gestureState.active ||
+					appState.session?.hasActiveEditSession}
+				onclick={toggleScreenGrid} />
+			<IconButton
 				class="screen-snap-toggle"
 				icon={magnetIcon}
 				label="Snap Surface handles"
 				aria-pressed={choice.snap}
 				title={screenHandles.error ||
 					'Snap to other Surfaces in this Screen and link corners; existing links stay active when off'}
-				disabled={!surface || gestureState.active}
+				disabled={!surface || gestureState.active || inner}
 				onclick={() => {
 					choice.snap = !choice.snap;
 					persist();
@@ -273,13 +351,13 @@
 				icon={fillIcon}
 				label="Fill Screen"
 				title="Stretch Surface to Screen bounds"
-				disabled={controller.busy || gestureState.active || !surface}
+				disabled={controller.busy || gestureState.active || !surface || inner}
 				onclick={() => fitSurface('Fill')} />
 			<IconButton
 				icon={fitIcon}
 				label="Fit to Screen"
 				title="Center Surface with cropped-source aspect preserved"
-				disabled={controller.busy || gestureState.active || !surface}
+				disabled={controller.busy || gestureState.active || !surface || inner}
 				onclick={() => fitSurface('Fit')} />
 		{:else}
 			<IconButton
@@ -347,7 +425,10 @@
 			</p>{/if}
 		{#if editor === 'screen' && screen}
 			<ScreenPreview
-				snapping={choice.snap}
+				{inner}
+				showMasks={choice.showMasks}
+				resetInner={(handle) => void editInner({ kind: 'ResetHandle', handle })}
+				snapping={choice.snap && !inner}
 				candidates={screenHandles.candidates}
 				groups={controller.page?.linked_corners ?? []}
 				unlink={(corner) => {
@@ -373,6 +454,7 @@
 				stop={() => gesture.stop()} />
 		{:else if editor === 'source' && surface}
 			<SurfaceSourcePreview
+				{editInner}
 				preview={controller.page?.source_preview ?? null}
 				{actions}
 				related={related.surfaces}
@@ -399,6 +481,20 @@
 </section>
 
 <style>
+	.warp-tools {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.1rem;
+		padding-inline-end: 0.25rem;
+		border-inline-end: 1px solid var(--gc-border-color, #ffffff24);
+	}
+	:global(.warp-tool[aria-pressed='true']),
+	:global(.screen-grid-toggle[aria-pressed='true']) {
+		background: var(--gc-control-hover-background, #ffffff18);
+	}
+	:global(.screen-grid-toggle[aria-pressed='false'] img) {
+		opacity: 0.6;
+	}
 	:global(.screen-snap-toggle[aria-pressed='false'] img) {
 		filter: grayscale(1);
 		opacity: 0.45;

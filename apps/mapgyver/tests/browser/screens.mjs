@@ -44,8 +44,14 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 		const editor = page.locator('section[aria-label="Screen Warping"]');
 		const controls = screenParameterControls(page);
 		const warpTab = page.getByRole('tab').filter({ hasText: /^Screen Warping(?::|$)/ });
-		await manager.getByRole('button', { name: 'Add child item', exact: true }).click();
-		let snapshot = await wait(screens, (value) => value.screens.length === 1);
+		let snapshot = await screens();
+		if (!snapshot.screens.length) {
+			await manager
+				.getByTitle('Create Screen', { exact: true })
+				.getByRole('button', { name: 'Add child item', exact: true })
+				.click();
+			snapshot = await wait(screens, (value) => value.screens.length === 1);
+		}
 		const id = snapshot.screens[0].id;
 		const first = snapshot.screens[0].surfaces[0].reference;
 		await controls.fields(['Target', 'Width', 'Height', 'Sender name', 'Anti-aliasing'], wait);
@@ -151,8 +157,9 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 			.getByRole('treeitem', { name: 'UI Screen', exact: true })
 			.getByRole('button', { name: 'Add child item', exact: true })
 			.click();
+		await page.getByRole('menuitem', { name: 'Surface', exact: true }).click();
 		snapshot = await wait(screens, (value) => value.screens[0].surfaces.length === 2);
-		const peer = snapshot.screens[0].surfaces[1];
+		const peer = snapshot.screens[0].surfaces[0];
 		await manager.getByRole('button', { name: 'UI Surface', exact: true }).click();
 		await wait(
 			() => page.locator('.inspector-header .title-text').first().innerText(),
@@ -168,11 +175,11 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 		await wait(
 			screens,
 			(value) =>
-				value.screens[0].surfaces[0].definition.source?.channel === source.reference.channel
+				value.screens[0].surfaces[1].definition.source?.channel === source.reference.channel
 		);
 		const before = await screens();
-		assert.deepEqual(before.screens[0].surfaces[0].definition.source, source.reference);
-		assert.deepEqual(before.screens[0].surfaces[1], peer);
+		assert.deepEqual(before.screens[0].surfaces[1].definition.source, source.reference);
+		assert.deepEqual(before.screens[0].surfaces[0], peer);
 		await warpTab.click();
 		const outer = await editor.boundingBox(),
 			canvas = await editor.locator('.editor-canvas').boundingBox();
@@ -197,7 +204,7 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 				(value) => value === 'false'
 			);
 		const corner = async (index = 0) =>
-			(await screens()).screens[0].surfaces[0].definition.quad.corners[index];
+			(await screens()).screens[0].surfaces[1].definition.quad.corners[index];
 		async function begin(index = 0) {
 			await ready();
 			await svg.scrollIntoViewIfNeeded();
@@ -234,11 +241,11 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 		await ready();
 		await wait(corner, (point) => near(point, { x: 0.18, y: 0.16 }));
 		const dragged = await screens();
-		assert.deepEqual(dragged.screens[0].surfaces[1], peer);
-		assert.deepEqual(dragged.screens[0].surfaces[0].definition.source, source.reference);
+		assert.deepEqual(dragged.screens[0].surfaces[0], peer);
+		assert.deepEqual(dragged.screens[0].surfaces[1].definition.source, source.reference);
 		assert.deepEqual(
-			dragged.screens[0].surfaces[0].definition.quad.corners.slice(1),
-			before.screens[0].surfaces[0].definition.quad.corners.slice(1)
+			dragged.screens[0].surfaces[1].definition.quad.corners.slice(1),
+			before.screens[0].surfaces[1].definition.quad.corners.slice(1)
 		);
 		await undo();
 		await wait(corner, (point) => near(point, { x: 0, y: 0 }));
@@ -260,7 +267,7 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 		);
 		await ready();
 		const invalid = await screens();
-		assert.equal(invalid.screens[0].surfaces[0].mapping_valid, false);
+		assert.equal(invalid.screens[0].surfaces[1].mapping_valid, false);
 		await undo();
 		await wait(corner, (point) => near(point, { x: 0.18, y: 0.16 }));
 		assert.deepEqual(
@@ -307,16 +314,16 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 			for (let other = 0; other < 4; other++) {
 				if (other !== index)
 					assert.deepEqual(
-						next.screens[0].surfaces[0].definition.quad.corners[other],
-						previous.screens[0].surfaces[0].definition.quad.corners[other]
+						next.screens[0].surfaces[1].definition.quad.corners[other],
+						previous.screens[0].surfaces[1].definition.quad.corners[other]
 					);
 			}
-			assert.deepEqual(next.screens[0].surfaces[1], peer);
-			assert.deepEqual(next.screens[0].surfaces[0].definition.source, source.reference);
+			assert.deepEqual(next.screens[0].surfaces[0], peer);
+			assert.deepEqual(next.screens[0].surfaces[1].definition.source, source.reference);
 			await undo();
 			await wait(
 				() => corner(index),
-				(current) => near(current, previous.screens[0].surfaces[0].definition.quad.corners[index])
+				(current) => near(current, previous.screens[0].surfaces[1].definition.quad.corners[index])
 			);
 			assert.deepEqual(
 				await screens(),
@@ -363,7 +370,7 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 				surface: first,
 				peer: peer.reference,
 				source: source.reference,
-				final_quad: completed.screens[0].surfaces[0].definition.quad,
+				final_quad: completed.screens[0].surfaces[1].definition.quad,
 				page_errors: errors.length,
 				geometry_rejections: rejected.length,
 				screenshot: 'target/m05-screen-ui.png'

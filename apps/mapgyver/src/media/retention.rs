@@ -77,6 +77,7 @@ impl RuntimeSources {
                     .as_ref()
                     .map_or(0, Vec::len)
                     .saturating_add(channel.matrix.as_ref().map_or(0, |matrix| matrix.inputs.len()))
+                    .saturating_add(channel.effects.len())
             })
             .fold(0usize, usize::saturating_add);
         if elements > MAX_CHANNELS {

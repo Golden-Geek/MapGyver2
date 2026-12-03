@@ -30,7 +30,9 @@ pub(super) fn children(engine: &AppEngine, parent: NodeId) -> Result<Vec<NodeId>
     let mut result = Vec::new();
     while let Some(id) = next {
         let node = engine.nodes.get(id).ok_or("missing Matrix child")?;
-        if !crate::parameters::is_parameter_folder(node) && !matches!(node, AppNode::CompositionPlacement(_)) {
+        if !crate::parameters::is_parameter_folder(node)
+            && !matches!(node, AppNode::CompositionPlacement(_) | AppNode::MediaFx(_))
+        {
             result.push(id);
         }
         next = node.node_data().next_sibling;

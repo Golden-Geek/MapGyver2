@@ -106,3 +106,25 @@ export function handleOverlays(
 			]
 		: [handle];
 }
+
+export function pathOverlay(
+	points: readonly Point[],
+	closed: boolean,
+	appearance: OverlayPrimitive
+): OverlayPrimitive {
+	return {
+		...appearance,
+		shape: { kind: 'Path', points: points.map(({ x, y }) => [x, y]), closed }
+	};
+}
+
+export function passiveHandleOverlay(point: Point, rem: number): OverlayPrimitive {
+	return {
+		hit: null,
+		shape: { kind: 'Circle', center: [point.x, point.y], radius: 0.175 * rem },
+		fill: color('a3bfff66'),
+		stroke: [0, 0, 0, 0],
+		width: 0,
+		dash: null
+	};
+}

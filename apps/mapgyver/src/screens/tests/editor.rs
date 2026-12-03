@@ -128,7 +128,22 @@ fn locked_missing_targets_recover_through_undo_and_load_without_crossing_project
 fn large_screen_pages_and_source_inspections_keep_selected_definitions_independent() {
     let mut engine = fixture();
     let (screen, mut selected) = create(&mut engine);
+    let bottom = selected.surface;
+    let mut off_target = Quad::default();
+    for corner in &mut off_target.corners {
+        corner.x += 1.0;
+    }
     for _ in 0..130 {
+        apply(
+            &mut engine,
+            ScreenEdit::ConfigureSurface {
+                reference: selected,
+                definition: SurfaceDefinition {
+                    quad: off_target,
+                    ..Default::default()
+                },
+            },
+        );
         let ScreenEditResult::SurfaceCreated { reference } =
             apply(&mut engine, ScreenEdit::AddSurface { screen, label: None })
         else {
@@ -136,6 +151,13 @@ fn large_screen_pages_and_source_inspections_keep_selected_definitions_independe
         };
         selected = reference;
     }
+    apply(
+        &mut engine,
+        ScreenEdit::ReorderSurface {
+            reference: selected,
+            after: Some(bottom),
+        },
+    );
     let history = engine.ui_history_state();
     let page = read(&mut engine, request(ScreenEditorKind::Screen, selected.surface.0));
     assert_eq!(page.parameters.len(), 129);
@@ -191,4 +213,136 @@ fn large_screen_pages_and_source_inspections_keep_selected_definitions_independe
         )
         .success
     );
+}
+
+#[test]
+fn screen_grid_is_atomic_and_includes_disabled_and_off_page_surfaces() {
+    let mut engine = fixture();
+    let (screen, first) = create(&mut engine);
+    let (_, other) = create(&mut engine);
+    let source = super::drop_sources::source(&mut engine);
+    for _ in 1..super::super::editor::MAX_EDITOR_SURFACES {
+        apply(&mut engine, ScreenEdit::AddSurface { screen, label: None });
+    }
+    let toggle = |enabled| ScreenEdit::SetScreenGrid { screen, enabled };
+    apply(&mut engine, toggle(true));
+    let mut authored = definition(&engine, first);
+    authored.source = Some(source);
+    authored.crop = UnitRect {
+        x: 0.125,
+        y: 0.25,
+        width: 0.5,
+        height: 0.5,
+    };
+    authored.quad.corners[0] = Point { x: 0.125, y: 0.25 };
+    authored.opacity = 0.5;
+    apply(
+        &mut engine,
+        ScreenEdit::ConfigureSurface {
+            reference: first,
+            definition: authored.clone(),
+        },
+    );
+    let ScreenEditResult::SurfaceCreated { reference: off_page } =
+        apply(&mut engine, ScreenEdit::AddSurface { screen, label: None })
+    else {
+        panic!()
+    };
+    apply(
+        &mut engine,
+        ScreenEdit::ReorderSurface {
+            reference: off_page,
+            after: Some(first.surface),
+        },
+    );
+    let disabled = SurfaceDefinition {
+        calibration: Calibration::ColorBars,
+        enabled: false,
+        ..Default::default()
+    };
+    apply(
+        &mut engine,
+        ScreenEdit::ConfigureSurface {
+            reference: off_page,
+            definition: disabled.clone(),
+        },
+    );
+    let query = request(ScreenEditorKind::Screen, screen.0);
+    let page = read(&mut engine, query);
+    assert!(page.has_more_surfaces);
+    assert_eq!(page.all_surfaces_grid, Some(false));
+    assert!(
+        page.screen
+            .unwrap()
+            .surfaces
+            .iter()
+            .all(|surface| { surface.definition.calibration == Calibration::Grid && surface.reference != off_page })
+    );
+
+    let before = to_sparse_project_json_pretty(&engine).unwrap();
+    let history = engine.undo_len();
+    apply(&mut engine, toggle(true));
+    assert_eq!(engine.undo_len(), history + 1);
+    assert_eq!(read(&mut engine, query).all_surfaces_grid, Some(true));
+    assert_eq!(
+        definition(&engine, off_page),
+        SurfaceDefinition {
+            calibration: Calibration::Grid,
+            ..disabled.clone()
+        }
+    );
+    apply(&mut engine, toggle(true));
+    assert_eq!(engine.undo_len(), history + 1);
+    assert!(engine.undo().unwrap());
+    assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), before);
+    assert!(engine.redo().unwrap());
+    assert_eq!(read(&mut engine, query).all_surfaces_grid, Some(true));
+
+    let history = engine.undo_len();
+    apply(&mut engine, toggle(false));
+    assert_eq!(engine.undo_len(), history + 1);
+    assert_eq!(read(&mut engine, query).all_surfaces_grid, Some(false));
+    let ScreenEditResult::Manager { snapshot } = apply(&mut engine, ScreenEdit::InspectManager) else {
+        panic!()
+    };
+    let screen_snapshot = snapshot.screens.iter().find(|snapshot| snapshot.id == screen).unwrap();
+    assert!(
+        screen_snapshot
+            .surfaces
+            .iter()
+            .all(|surface| surface.definition.calibration == Calibration::Off)
+    );
+    authored.calibration = Calibration::Off;
+    assert_eq!(definition(&engine, first), authored);
+    assert_eq!(
+        definition(&engine, off_page),
+        SurfaceDefinition {
+            calibration: Calibration::Off,
+            ..disabled
+        }
+    );
+    assert_eq!(definition(&engine, other), SurfaceDefinition::default());
+    assert!(engine.undo().unwrap());
+    assert_eq!(read(&mut engine, query).all_surfaces_grid, Some(true));
+
+    let saved = to_sparse_project_json_pretty(&engine).unwrap();
+    let mut loaded = from_sparse_project_json::<crate::app::AppNode>(&saved).unwrap();
+    loaded.apply_edits().unwrap();
+    assert_eq!(read(&mut loaded, query).all_surfaces_grid, Some(true));
+    assert_eq!(definition(&loaded, off_page), definition(&engine, off_page));
+}
+
+#[test]
+fn screen_grid_on_an_empty_screen_does_not_create_history() {
+    let mut engine = fixture();
+    let (screen, reference) = create(&mut engine);
+    apply(&mut engine, ScreenEdit::RemoveSurface { reference });
+    let history = engine.ui_history_state();
+    let page = read(&mut engine, request(ScreenEditorKind::Screen, screen.0));
+    assert!(page.screen.unwrap().surfaces.is_empty());
+    assert_eq!(page.all_surfaces_grid, None);
+    for enabled in [true, false] {
+        apply(&mut engine, ScreenEdit::SetScreenGrid { screen, enabled });
+    }
+    assert_eq!(engine.ui_history_state(), history);
 }

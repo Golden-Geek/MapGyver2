@@ -8,6 +8,7 @@ import {
 import type { SurfaceGeometryEdit } from '../generated/SurfaceGeometryEdit';
 import type { Point } from '../generated/Point';
 import type { SurfaceSnapshot } from '../generated/SurfaceSnapshot';
+import { noInnerWarp } from './warp-fixture.ts';
 import { createSurfaceKeyboard } from '../surface-keyboard.ts';
 
 const reference = { screen: 'screen', surface: 'surface' };
@@ -78,6 +79,7 @@ function fixture(handle: SurfaceHandle = { kind: 'QuadCorner', corner: 0 }) {
 }
 const snapshot = (x: number): SurfaceSnapshot => ({
 	mapping_valid: true,
+	...noInnerWarp(),
 	reference,
 	label: 'Surface',
 	definition: {

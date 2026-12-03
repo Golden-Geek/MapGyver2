@@ -27,27 +27,28 @@ pub(super) fn fullscreen_display<'a>(
         })
 }
 
-pub(super) fn output_extent(engine: &AppEngine, screen: ScreenId) -> Result<Extent2D, String> {
+pub(super) fn output_extent(engine: &AppEngine, screen: ScreenId) -> Result<Option<Extent2D>, String> {
     let id = super::authoring::screen_id(engine, screen)?;
     let Some(AppNode::Screen(node)) = engine.nodes.get(id) else {
         unreachable!()
     };
-    match node.definition(engine).target {
+    Ok(match node.definition(engine).target {
         Some(
             ScreenTarget::Spout { extent, .. }
             | ScreenTarget::AutomaticSpout { extent }
             | ScreenTarget::Ndi { extent, .. },
-        ) => Ok(extent),
-        Some(ScreenTarget::Rectangle { bounds }) => Ok(bounds.extent),
+        ) => Some(extent),
+        Some(ScreenTarget::Rectangle { bounds }) => Some(bounds.extent),
         Some(ScreenTarget::Fullscreen { .. }) => {
             let manager = super::authoring::manager(engine)?;
             let Some(AppNode::ScreenManager(manager)) = engine.nodes.get(manager) else {
                 unreachable!()
             };
-            fullscreen_display(node, manager, &manager.displays())
-                .map(|found| found.bounds.extent)
-                .ok_or_else(|| "output pixel extent is unavailable for the intended fullscreen display".into())
+            let displays = manager.displays();
+            let display = fullscreen_display(node, manager, &displays)
+                .ok_or("output pixel extent is unavailable for the intended fullscreen display")?;
+            Some(display.bounds.extent)
         }
-        None => Err("output dimensions require a configured Screen target".into()),
-    }
+        None => None,
+    })
 }

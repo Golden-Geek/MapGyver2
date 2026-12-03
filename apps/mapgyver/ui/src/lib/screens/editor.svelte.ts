@@ -66,11 +66,14 @@ export function createScreenEditor(query: () => ScreenEditorQuery) {
 			const generation = current.snapshotGeneration,
 				project = current.projectGeneration;
 			const group = createUiEditSession(
-				nextHandle.kind === 'QuadCorner' ||
-					nextHandle.kind === 'QuadCornerPixels' ||
-					nextHandle.kind === 'QuadTranslation'
-					? 'Warp Surface'
-					: 'Crop Surface',
+				nextHandle.kind === 'InnerWarpAnchor'
+					? 'Move Warp Point'
+					: nextHandle.kind === 'QuadCorner' ||
+						  nextHandle.kind === 'QuadCornerPixels' ||
+						  nextHandle.kind === 'QuadTranslation' ||
+						  nextHandle.kind === 'InnerWarpHandle'
+						? 'Warp Surface'
+						: 'Crop Surface',
 				'surface-geometry',
 				current
 			);

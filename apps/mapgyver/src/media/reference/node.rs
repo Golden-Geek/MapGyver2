@@ -28,6 +28,7 @@ use golden_video::Extent2D;
         enum_options = crate::parameters::enum_options(&["Fit", "Fill", "Stretch"]), constraint_policy = "reject");
 }
 node output: super::ReferenceOutputNode = (self.create_output()) (label = "Output");
+node fx: super::super::fx::FxManagerNode = (super::super::fx::FxManagerNode::new()) (label = "FX");
 )]
 pub struct ReferenceNode {
     #[state(default = RevisionSource::default())]
@@ -36,6 +37,9 @@ pub struct ReferenceNode {
     route_revision: RevisionSource,
 }
 impl ReferenceNode {
+    pub(in crate::media) fn fx_manager(&self) -> Option<NodeId> {
+        self.fx.current_id()
+    }
     fn create_output(&self) -> super::ReferenceOutputNode {
         let mut output = super::ReferenceOutputNode::new();
         output.node_data_mut().meta.can_be_disabled = false;

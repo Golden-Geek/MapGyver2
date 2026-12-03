@@ -2,8 +2,10 @@
 
 use super::{
     authoring,
+    mask_node::Mask,
     protocol::{
-        Calibration, DisplayInfo, PhysicalRectangle, ScreenAntiAliasing, ScreenId, ScreenTarget, SurfaceDefinition,
+        Calibration, DisplayInfo, InnerWarp, PhysicalRectangle, ScreenAntiAliasing, ScreenId, ScreenTarget,
+        SurfaceDefinition,
     },
 };
 use crate::{
@@ -12,7 +14,7 @@ use crate::{
 };
 use golden_core::node::Node;
 use golden_io::RevisionGuard;
-use golden_video::plan::{BlendMode, Layer, LayerSource, ProjectiveMapping, SampleFilter};
+use golden_video::plan::{BlendMode, Layer, LayerSource, SampleFilter};
 use golden_video::{Extent2D, Opacity, OutputId, TextureId};
 use std::collections::{HashMap, HashSet};
 
@@ -26,9 +28,23 @@ pub struct CapturedScreen {
     pub(crate) project: uuid::Uuid,
     pub(crate) id: ScreenId,
     pub(crate) guards: Vec<RevisionGuard>,
-    surfaces: Vec<SurfaceDefinition>,
+    surfaces: Vec<CapturedSurface>,
+    masks: Vec<Mask>,
     target_extent: Option<Extent2D>,
     pub(crate) anti_aliasing: ScreenAntiAliasing,
+}
+
+#[derive(Clone)]
+struct CapturedSurface {
+    definition: SurfaceDefinition,
+    warp: InnerWarp,
+    masks_above: usize,
+}
+
+#[derive(Clone)]
+pub(crate) struct LayerGroup {
+    pub layers: Vec<Layer>,
+    pub masks_above: usize,
 }
 
 /// Demand for a composed Screen texture. Target activation/placement is a separate host owner;
@@ -212,8 +228,13 @@ impl CapturedScreen {
         limits: &golden_video::plan::PlanLimits,
     ) -> Result<Vec<golden_video::plan::RasterTile>, String> {
         if self.anti_aliasing == super::protocol::ScreenAntiAliasing::Smooth4x {
-            golden_video::plan::supersample_tiles(extent, 4, limits.max_texture_dimension, limits.max_passes / 3)
-                .ok_or_else(|| "4× Screen raster exceeds admitted texture dimensions or pass count".into())
+            golden_video::plan::supersample_tiles(
+                extent,
+                4,
+                limits.max_texture_dimension,
+                limits.max_passes / self.pass_count(),
+            )
+            .ok_or_else(|| "4× Screen raster exceeds admitted texture dimensions or pass count".into())
         } else {
             Ok(vec![golden_video::plan::RasterTile { origin: [0, 0], extent }])
         }
@@ -221,14 +242,37 @@ impl CapturedScreen {
     pub(crate) fn work_count(&self, extent: Extent2D) -> usize {
         self.surfaces
             .iter()
+            .map(|surface| &surface.definition)
             .filter(|surface| surface.enabled)
             .map(|surface| super::calibration::work_count(surface.calibration, extent))
             .sum::<usize>()
-            + self.pass_count()
+            + self.anti_aliasing.pass_count()
             - 1
+            + self.masked_group_count() * 4
     }
     pub(crate) fn pass_count(&self) -> usize {
-        self.anti_aliasing.pass_count()
+        self.anti_aliasing.pass_count() + self.masked_group_count() * 2
+    }
+
+    fn masked_group_count(&self) -> usize {
+        let mut last = 0;
+        self.surfaces
+            .iter()
+            .filter(|surface| {
+                surface.definition.enabled
+                    && (surface.definition.source.is_some() || surface.definition.calibration != Calibration::Off)
+            })
+            .filter(|surface| {
+                let new_group = surface.masks_above != last;
+                last = surface.masks_above;
+                new_group
+            })
+            .count()
+    }
+
+    #[cfg(all(windows, feature = "native-video"))]
+    pub(crate) fn masks_for(&self, group: &LayerGroup) -> &[Mask] {
+        &self.masks[..group.masks_above]
     }
     pub(crate) fn render_extent(&self, extent: Extent2D) -> Result<Extent2D, String> {
         self.anti_aliasing.render_extent(extent)
@@ -240,14 +284,17 @@ impl CapturedScreen {
     pub fn has_content(&self) -> bool {
         self.surfaces
             .iter()
+            .map(|surface| &surface.definition)
             .any(|surface| surface.enabled && (surface.source.is_some() || surface.calibration != Calibration::Off))
     }
     #[cfg(portable_preview)]
     pub(crate) fn supports_portable_preview(&self) -> bool {
         self.anti_aliasing != ScreenAntiAliasing::Smooth4x
+            && self.masked_group_count() == 0
             && self
                 .surfaces
                 .iter()
+                .map(|surface| &surface.definition)
                 .all(|surface| !surface.enabled || surface.calibration == Calibration::Off)
     }
     pub fn id(&self) -> ScreenId {
@@ -261,45 +308,70 @@ impl CapturedScreen {
         let mut seen = HashSet::new();
         self.surfaces
             .iter()
+            .map(|surface| &surface.definition)
             .filter(|surface| surface.enabled && surface.calibration == Calibration::Off)
             .filter_map(|surface| surface.source)
             .filter(|source| seen.insert(*source))
             .collect()
     }
 
+    #[cfg(test)]
     pub(crate) fn layers(
         &self,
         channels: &HashMap<ChannelReference, TextureId>,
         extent: Extent2D,
         assets: &mut super::CalibrationAssets,
     ) -> Result<Vec<Layer>, String> {
+        Ok(self
+            .layer_groups(channels, extent, assets)?
+            .into_iter()
+            .flat_map(|group| group.layers)
+            .collect())
+    }
+
+    pub(crate) fn layer_groups(
+        &self,
+        channels: &HashMap<ChannelReference, TextureId>,
+        extent: Extent2D,
+        assets: &mut super::CalibrationAssets,
+    ) -> Result<Vec<LayerGroup>, String> {
         if !self.is_current() {
             return Err("Screen capture is stale".into());
         }
-        let mut layers = Vec::with_capacity(self.surfaces.len());
-        for surface in self.surfaces.iter().filter(|surface| surface.enabled) {
+        let mut groups: Vec<LayerGroup> = Vec::new();
+        for surface in self.surfaces.iter().rev().filter(|surface| surface.definition.enabled) {
             // A freely edited quad can temporarily have no finite homography. Keep the
             // authored state and healthy peer layers; never publish an unsafe GPU mapping.
-            let Ok(mapping) = ProjectiveMapping::new(surface.crop, surface.quad) else {
+            let definition = &surface.definition;
+            let Ok(mapping) = surface.warp.mapping(definition, extent) else {
                 continue;
             };
-            let source = if let Some(pattern) = super::calibration::pattern(surface.calibration, extent, assets)? {
+            let source = if let Some(pattern) = super::calibration::pattern(definition.calibration, extent, assets)? {
                 // Patterns share the source-coordinate domain and crop mapping of media.
                 LayerSource::Pattern(pattern)
             } else {
-                let Some(source) = surface.source else { continue };
+                let Some(source) = definition.source else { continue };
                 (*channels.get(&source).ok_or("Surface source was not captured")?).into()
             };
-            layers.push(Layer {
+            if groups
+                .last()
+                .is_none_or(|group| group.masks_above != surface.masks_above)
+            {
+                groups.push(LayerGroup {
+                    layers: Vec::new(),
+                    masks_above: surface.masks_above,
+                });
+            }
+            groups.last_mut().unwrap().layers.push(Layer {
                 source,
-                opacity: Opacity::new(surface.opacity).map_err(|error| error.to_string())?,
+                opacity: Opacity::new(definition.opacity).map_err(|error| error.to_string())?,
                 opacity_envelope: None,
                 blend: BlendMode::Normal,
                 filter: SampleFilter::Linear,
                 mapping: Some(mapping),
             });
         }
-        Ok(layers)
+        Ok(groups)
     }
 }
 
@@ -319,6 +391,8 @@ pub fn capture_screen(engine: &AppEngine, screen: ScreenId, maximum_surfaces: us
     let mut guards = vec![owner.guard(), node.guard()];
     guards.extend(project.guards.iter().cloned());
     let mut surfaces = Vec::new();
+    let mut masks = Vec::new();
+    let mut slots = 0;
     let mut child = node.node_data().first_child;
     while let Some(id) = child {
         let child_node = engine.nodes.get(id).ok_or("Screen child is missing")?;
@@ -329,15 +403,30 @@ pub fn capture_screen(engine: &AppEngine, screen: ScreenId, maximum_surfaces: us
         if matches!(child_node, AppNode::NdiAudioRoute(_)) {
             continue;
         }
-        if surfaces.len() == maximum_surfaces {
-            return Err("Screen exceeds admitted Surface count".into());
+        if slots == maximum_surfaces {
+            return Err("Screen exceeds admitted Surface and Mask count".into());
+        }
+        slots += 1;
+        if let AppNode::Mask(mask) = child_node {
+            if mask.node_data().meta.enabled
+                && let Some(shape) = mask.capture(engine)?
+            {
+                masks.push(shape);
+            }
+            guards.push(mask.guard());
+            continue;
         }
         let AppNode::Surface(surface) = child_node else {
             return Err("Screen children must be Surfaces".into());
         };
         let mut definition = surface.definition();
         definition.enabled = surface.node_data().effective_enabled;
-        surfaces.push(definition);
+        let warp = surface.inner_warp(engine);
+        surfaces.push(CapturedSurface {
+            definition,
+            warp,
+            masks_above: masks.len(),
+        });
         guards.push(surface.guard());
     }
     Ok(CapturedScreen {
@@ -345,6 +434,7 @@ pub fn capture_screen(engine: &AppEngine, screen: ScreenId, maximum_surfaces: us
         id: screen,
         guards,
         surfaces,
+        masks,
         anti_aliasing: node.definition(engine).anti_aliasing,
         target_extent: match &node.definition(engine).target {
             Some(ScreenTarget::Rectangle { bounds }) => Some(bounds.extent),

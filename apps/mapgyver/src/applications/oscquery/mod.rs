@@ -3,6 +3,7 @@
 mod builtins;
 mod delivery;
 mod discovery;
+mod feedback;
 pub(crate) mod graph;
 pub(crate) mod playback;
 

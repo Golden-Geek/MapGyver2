@@ -53,7 +53,10 @@ pub(super) fn instance_nodes(
             };
             next = child.node_data().next_sibling;
             if crate::parameters::is_parameter_folder(child)
-                || matches!(child, AppNode::MediaChannel(_) | AppNode::CompositionPlacement(_))
+                || matches!(
+                    child,
+                    AppNode::MediaChannel(_) | AppNode::CompositionPlacement(_) | AppNode::MediaFx(_)
+                )
             {
                 continue;
             }

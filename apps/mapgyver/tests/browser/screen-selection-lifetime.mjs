@@ -189,7 +189,7 @@ export async function verifyScreenSelectionLifetime({ page, post, scene, directo
 		await clickPoint(0.3, 0.3, 'Selection B');
 		assert.deepEqual(await inspect(), overlap);
 		assert.equal(history.current_history_state_id, overlapHistory);
-		await edit({ kind: 'ReorderSurface', reference: scene.a, after: scene.b.surface });
+		await edit({ kind: 'ReorderSurface', reference: scene.a, after: null });
 		await wait(
 			() =>
 				main

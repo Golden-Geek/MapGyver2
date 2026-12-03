@@ -65,7 +65,8 @@ export async function prepareUiApp(directory) {
 }
 
 export async function runAcceptance(context) {
-	const { directory, sender, appPid, screens, receive, definition, surfaces, displays } = context;
+	const { directory, sender, appPid, screens, receive, definition, surfaces, displays, adapter } =
+		context;
 	const checkpoints = [];
 	async function checkpoint(phase) {
 		const state = { phase, appPid, directory, sender, displays };
@@ -90,7 +91,7 @@ export async function runAcceptance(context) {
 			'--role',
 			'pixels',
 			'--adapter',
-			'0',
+			String(adapter),
 			'--name',
 			sender,
 			'--directory',

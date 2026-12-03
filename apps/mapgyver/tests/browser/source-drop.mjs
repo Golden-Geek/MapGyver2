@@ -27,8 +27,8 @@ export async function verifySourceDropUi({ base, post, edit, inspectMedia }) {
 		})
 	);
 	const rejected = observeRejectedRequests(page, () => stage);
-	const tab = (name) => page.getByRole('tab').filter({ hasText: new RegExp(`^${name}$`) });
-	const panel = (name) => page.locator(`section[aria-label="${name}"]`);
+	const tab = (name) => page.getByRole('tab').filter({ hasText: new RegExp(`^${name}(?::|$)`) });
+	const panel = (name) => page.locator(`section[aria-label^="${name}"]`);
 	const parameters = screenParameterControls(page);
 	const undo = () => page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
 	const redo = () => page.getByTitle('Ctrl/Cmd+Shift+Z or Ctrl+Y', { exact: true }).click();
@@ -152,13 +152,19 @@ export async function verifySourceDropUi({ base, post, edit, inspectMedia }) {
 			second = solid.channels[1].reference;
 		stage = 'Screen Media background drop';
 		await tab('Screens').click();
-		await panel('Screens')
-			.getByRole('button', { name: 'Add child item', exact: true })
-			.click();
-		await page.getByRole('menuitem', { name: 'Screen', exact: true }).click();
-		let snapshot = await wait(screens, (value) => value.screens.length === 1);
+		let snapshot = await screens();
+		if (!snapshot.screens.length) {
+			await panel('Screens')
+				.getByTitle('Create Screen', { exact: true })
+				.getByRole('button', { name: 'Add child item', exact: true })
+				.click();
+			snapshot = await wait(screens, (value) => value.screens.length === 1);
+		}
 		const screenId = snapshot.screens[0].id;
 		const baseline = snapshot;
+		await panel('Screens')
+			.getByRole('button', { name: snapshot.screens[0].label, exact: true })
+			.click();
 		await tab('Screen Warping').click();
 		const screenDrop = panel('Screen Warping').locator('[data-screen-drop-target]');
 		async function screenBackground() {
@@ -175,9 +181,9 @@ export async function verifySourceDropUi({ base, post, edit, inspectMedia }) {
 		}
 		await drop(await mediaLabel(solid), screenDrop, await screenBackground());
 		snapshot = await wait(screens, (value) => value.screens[0].surfaces.length === 2);
-		assert.deepEqual(snapshot.screens[0].surfaces[0], baseline.screens[0].surfaces[0]);
+		assert.deepEqual(snapshot.screens[0].surfaces[1], baseline.screens[0].surfaces[0]);
 		assert.deepEqual(snapshot.screens[0].definition, baseline.screens[0].definition);
-		const mediaSurface = snapshot.screens[0].surfaces[1];
+		const mediaSurface = snapshot.screens[0].surfaces[0];
 		assert.deepEqual(
 			mediaSurface.definition.source,
 			first,
@@ -188,8 +194,8 @@ export async function verifySourceDropUi({ base, post, edit, inspectMedia }) {
 		const beforeChannel = snapshot;
 		await drop(await mediaLabel(solid, second.channel), screenDrop, await screenBackground());
 		snapshot = await wait(screens, (value) => value.screens[0].surfaces.length === 3);
-		assert.deepEqual(snapshot.screens[0].surfaces.slice(0, 2), beforeChannel.screens[0].surfaces);
-		assert.deepEqual(snapshot.screens[0].surfaces[2].definition.source, second);
+		assert.deepEqual(snapshot.screens[0].surfaces.slice(1), beforeChannel.screens[0].surfaces);
+		assert.deepEqual(snapshot.screens[0].surfaces[0].definition.source, second);
 		await history(screens, beforeChannel, snapshot);
 		stage = 'Surface source replacement preserves Parameters and peers';
 		await tab('Screens').click();

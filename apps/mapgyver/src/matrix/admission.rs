@@ -17,6 +17,9 @@ fn owned(engine: &AppEngine, mut id: NodeId) -> bool {
         if id != original && matches!(node, AppNode::Parameter(_)) {
             return false;
         }
+        if matches!(node, AppNode::MediaFx(_)) {
+            return false;
+        }
         if matches!(node, AppNode::Media(media) if media.kind() == MediaKind::Matrix) {
             return true;
         }

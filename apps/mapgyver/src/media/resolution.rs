@@ -28,6 +28,15 @@ pub(crate) fn channel_extent(
         if seen.len() == 4096 || !seen.insert(reference) {
             return Err("source resolution dependency limit or cycle".into());
         }
+        if let Some(parent) = engine
+            .node_id_by_uuid(reference.media.0)
+            .and_then(|id| engine.nodes.get(id))
+            .and_then(|media| super::fx::parent_output(engine, media))
+        {
+            reference = parent;
+            definition = super::channel(engine, reference)?.definition;
+            continue;
+        }
         if let SizePolicy::Fixed { extent } = definition.size {
             return Ok(extent);
         }

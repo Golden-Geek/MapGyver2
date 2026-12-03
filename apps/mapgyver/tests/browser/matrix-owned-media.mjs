@@ -58,6 +58,26 @@ export async function verifyMatrixOwnedMediaUi({ base, edit, post, directory, in
 			.click();
 		const panel = page.locator('section[aria-label="Matrix"]');
 		await panel.getByRole('gridcell').first().waitFor();
+		const inspector = page.locator('.inspector[data-panel-id="inspector"]');
+		async function firstMedia(index, cell) {
+			await panel.getByRole('gridcell').nth(index).click();
+			await wait(
+				() => inspector.getAttribute('data-inspected-uuid'),
+				(uuid) => uuid === cell.id
+			);
+			const { nodes } = await post('/api/ui/snapshot', { scope: 'wholeGraph' });
+			const id = (uuid) => nodes.find((node) => node.uuid === uuid).node_id;
+			const cellInspector = inspector.locator(`.node-inspector[data-node-id="${id(cell.id)}"]`);
+			const mediaId = id(cell.definition.source.media);
+			const first = cellInspector
+				.locator(':scope > .node-inspector-content > div > .node-inspector-children')
+				.first()
+				.locator(':scope > .node-inspector-children-wrapper > .node-inspector')
+				.first();
+			await first.waitFor();
+			assert.equal(await first.getAttribute('data-node-id'), String(mediaId));
+			return first;
+		}
 		async function drop(index, copy, label = 'Matrix drop source') {
 			const sourceLabel = manager
 				.getByRole('treeitem', { name: label, exact: true })
@@ -91,6 +111,14 @@ export async function verifyMatrixOwnedMediaUi({ base, edit, post, directory, in
 		}
 		await drop(0, false);
 		const first = await wait(inspect, (value) => value.cells.length === 1);
+		const referenceInspector = await firstMedia(0, first.cells[0]);
+		const mediaPicker = referenceInspector
+			.locator('.parameter-inspector')
+			.filter({ has: page.getByText('Media', { exact: true }) })
+			.locator('.choice-trigger');
+		await mediaPicker.click();
+		assert.equal(await mediaPicker.getAttribute('aria-expanded'), 'true');
+		await mediaPicker.click();
 		const sourceLabel = `Matrix drop source [${(await inspectMedia()).media.find((entry) => entry.id === source.media).channels[0].label}]`;
 		await wait(
 			() => panel.getByRole('gridcell').nth(0).innerText(),
@@ -126,6 +154,11 @@ export async function verifyMatrixOwnedMediaUi({ base, edit, post, directory, in
 		assert.equal(copy.media_kind, 'SolidColor');
 		assert.equal(copy.channels.length, 2);
 		assert.notEqual(copy.channels[0].reference.channel, source.channel);
+		const copyInspector = await firstMedia(
+			1,
+			second.cells.find((cell) => cell.definition.column === initial.columns[1].id)
+		);
+		await copyInspector.getByRole('region', { name: 'Channels', exact: true }).waitFor();
 		await wait(
 			() => panel.getByRole('gridcell').nth(1).innerText(),
 			(text) => text === `${copy.label} [${copy.channels[0].label}]`

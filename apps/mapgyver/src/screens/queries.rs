@@ -1,7 +1,6 @@
 //! Immutable inspections bypass edit sessions for UI, transport and script callers alike.
 use super::protocol::*;
 use crate::app::{AppEngine, AppNode};
-use golden_core::node::Node;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -43,7 +42,7 @@ pub(super) fn read(engine: &AppEngine, edit: &ScreenEdit) -> Result<Option<Scree
                 unreachable!()
             };
             ScreenEditResult::Surface {
-                snapshot: SurfaceSnapshot::new(*reference, node.node_data().meta.label.clone(), node.definition()),
+                snapshot: node.snapshot(engine, *reference, node.definition()),
             }
         }
         ScreenEdit::InspectScreen { screen } => {

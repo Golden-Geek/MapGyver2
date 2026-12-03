@@ -70,7 +70,7 @@ pub(super) fn inspect(engine: &AppEngine, node: NodeUuid) -> Result<Option<Scree
             };
             (
                 detail,
-                super::target::output_extent(engine, ScreenId(node)).ok(),
+                super::target::output_extent(engine, ScreenId(node)).ok().flatten(),
                 definition.enabled,
             )
         }

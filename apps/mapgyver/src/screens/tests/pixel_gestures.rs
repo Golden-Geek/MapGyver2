@@ -64,7 +64,7 @@ fn pixel_samples_use_output_extent_and_coalesce_without_losing_distance_or_histo
 }
 
 #[test]
-fn fullscreen_pixel_extent_uses_cached_intended_identity_and_rejects_unavailable_or_bad_inputs() {
+fn fullscreen_pixel_extent_uses_cached_display_or_default_canvas_after_clearing_selection() {
     let mut engine = fixture();
     let (screen, reference) = create(&mut engine);
     let display = DisplayInfo {
@@ -134,6 +134,18 @@ fn fullscreen_pixel_extent_uses_cached_intended_identity_and_rejects_unavailable
         },
     );
     let history = engine.undo_len();
-    assert!(!invoke(&mut engine, nudge(0)).success);
-    assert_eq!(engine.undo_len(), history);
+    let unassigned = super::super::inspect(&engine).unwrap();
+    let screen_definition = &unassigned.screens[0].definition;
+    assert_eq!(screen_definition.target, None);
+    apply(&mut engine, nudge(0));
+    let edited = definition(&engine, reference);
+    assert!((edited.quad.corners[0].x - original.quad.corners[0].x - 1.0 / 1920.0).abs() < 1e-6);
+    assert!((edited.quad.corners[0].y - original.quad.corners[0].y - 10.0 / 1080.0).abs() < 1e-6);
+    assert_eq!(
+        super::super::inspect(&engine).unwrap().screens[0].definition,
+        *screen_definition
+    );
+    assert_eq!(engine.undo_len(), history + 1);
+    assert!(engine.undo().unwrap());
+    assert_eq!(definition(&engine, reference), changed);
 }

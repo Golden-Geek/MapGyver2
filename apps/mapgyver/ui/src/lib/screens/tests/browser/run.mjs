@@ -303,12 +303,12 @@ try {
 	await page.mouse.down();
 	assert.equal(
 		await owner.textContent(),
-		'crop-origin',
-		'crop selects its typed Parameter before release/refused edit'
+		'A',
+		'crop body keeps the Surface inspected before release'
 	);
 	assert.equal(await corners.count(), 4);
 	await page.mouse.move(at.x + 8, at.y + 3);
-	assert.equal(await owner.textContent(), 'crop-origin', 'refused drag preserves selection');
+	assert.equal(await owner.textContent(), 'A', 'refused drag preserves Surface selection');
 	await page.mouse.up();
 	assert.equal(await page.getByLabel('Geometry starts').textContent(), '0');
 	const area = await source.locator('.active-zone').boundingBox();
@@ -328,12 +328,12 @@ try {
 	assert.equal(await corners.count(), 0);
 	await crop.focus();
 	await page.keyboard.press('Enter');
-	assert.equal(await owner.textContent(), 'crop-origin');
+	assert.equal(await owner.textContent(), 'A');
 	assert.equal(await corners.count(), 4);
 	const corner = await point(corners.first());
 	await page.mouse.move(corner.x, corner.y);
 	await page.mouse.down();
-	assert.equal(await owner.textContent(), 'crop-size');
+	assert.equal(await owner.textContent(), 'A');
 	await page.mouse.up();
 	await crop.focus();
 	await page.keyboard.press('Enter');
@@ -342,8 +342,8 @@ try {
 	await page.keyboard.press('Enter');
 	assert.equal(
 		await owner.textContent(),
-		'crop-size',
-		'metadata refresh cannot block keyboard selection'
+		'A',
+		'keyboard activation keeps the Surface inspected during a metadata refresh'
 	);
 	await crop.focus();
 	await page.keyboard.press('Enter');
@@ -351,8 +351,8 @@ try {
 	await page.mouse.down();
 	assert.equal(
 		await owner.textContent(),
-		'crop-size',
-		'metadata refresh cannot block primary-down selection'
+		'A',
+		'corner pointer-down keeps the Surface inspected during a metadata refresh'
 	);
 	await page.mouse.up();
 	assert.equal(await page.getByLabel('Geometry starts').textContent(), '0');
@@ -364,8 +364,8 @@ try {
 	await page.keyboard.press('Enter');
 	assert.equal(
 		await owner.textContent(),
-		'crop-size',
-		'keyboard activation selects the size Parameter without an edit'
+		'A',
+		'keyboard activation keeps the Surface inspected without an edit'
 	);
 	await page.mouse.move(at.x, at.y);
 	await page.mouse.down();
@@ -376,7 +376,7 @@ try {
 		'1',
 		'first Escape cancels the captured edit'
 	);
-	assert.equal(await owner.textContent(), 'crop-origin', 'cancel preserves tool selection');
+	assert.equal(await owner.textContent(), 'A', 'cancel preserves Surface selection');
 	assert.equal(await corners.count(), 4);
 	await page.mouse.up();
 	assert.equal(

@@ -35,10 +35,22 @@ fn canonical(
         else {
             return Ok(None);
         };
-        if let Some(reference) = change
-            .node(owner)
-            .and_then(|node| node.as_any().downcast_ref::<crate::media::ReferenceNode>())
+        let Some(media) = change.node(owner) else {
+            return Ok(None);
+        };
+        if let Some(parent) = media
+            .node_data()
+            .parent
+            .and_then(|id| change.node(id))
+            .filter(|node| node.get_type() == crate::media::fx::NODE_TYPE)
+            .and_then(|fx| fx.node_data().parent)
+            .and_then(|id| change.node(id))
         {
+            source = crate::media::protocol::ChannelReference {
+                media: crate::media::protocol::MediaId(parent.node_data().meta.uuid),
+                channel: crate::media::protocol::ChannelId(NodeUuid(uuid::Uuid::nil())),
+            };
+        } else if let Some(reference) = media.as_any().downcast_ref::<crate::media::ReferenceNode>() {
             let Some(target) = reference.source_for_validation(change)? else {
                 return Ok(None);
             };

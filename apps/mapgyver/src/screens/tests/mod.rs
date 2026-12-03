@@ -14,6 +14,7 @@ mod geometry_parameters;
 mod gestures;
 mod handle_candidates;
 mod handle_links;
+mod inner_warp;
 mod ndi_output;
 mod output_input;
 mod parameters;

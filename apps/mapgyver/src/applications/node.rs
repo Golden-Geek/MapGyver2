@@ -51,9 +51,11 @@ use std::sync::{
         oscquery_mode: Enum = "Auto" (
             label = "Connection", enum_options = super::oscquery::connection_options()
         );
+        oscquery_connected: bool = false (label = "Connected", read_only = true);
         oscquery_service: String = "" (label = "Legacy server", show_in_inspector_content = false);
-        oscquery_server: Enum = "" (label = "Server", description = "Server in Select Server mode");
-        oscquery_port: i32 = 0 [0..65535] (label = "Local port", constraint_policy = "reject");
+        oscquery_server: Enum = "" (label = "Server", description = "Server in Select Server mode", can_be_disabled = false);
+        oscquery_port: i32 = 0 [0..65535] (label = "Local port", constraint_policy = "reject",
+            enabled = false, can_be_disabled = false);
         oscquery_refresh: ParamValue = ParamValue::Trigger() (label = "Refresh parameters");
         folder(remote, label = "Remote Parameters", can_be_disabled = false) {}
     }
@@ -67,8 +69,8 @@ pub struct AppControlNode {
     invalidation: OnceLock<Arc<dyn Fn() + Send + Sync>>,
     #[state(default = AtomicBool::new(false))]
     was_configured: AtomicBool,
-    #[state(default = super::oscquery::Directory::default())]
-    osc_directory: super::oscquery::Directory,
+    #[state(default = OnceLock::new())]
+    osc_directory: OnceLock<super::oscquery::Directory>,
 }
 
 impl AppControlNode {
@@ -136,8 +138,27 @@ impl AppControlNode {
         }
     }
 
-    pub(crate) fn bind_osc_directory(&mut self, directory: super::oscquery::Directory) {
-        self.osc_directory = directory;
+    pub(crate) fn bind_osc_directory(&self, directory: &super::oscquery::Directory) {
+        self.osc_directory.get_or_init(|| directory.clone());
+    }
+
+    pub(crate) fn osc_connected_parameter(&self) -> Option<NodeId> {
+        self.oscquery_connected.is_bound().then(|| self.oscquery_connected.id())
+    }
+
+    fn sync_oscquery_editability(&self, ctx: &mut ProcessCtx) {
+        let local = self.oscquery_mode.get_ref().as_str() == "LocalPort";
+        for (parameter, enabled) in [(self.oscquery_port.id(), local), (self.oscquery_server.id(), !local)] {
+            if parameter != NodeId(0) {
+                ctx.patch_node_meta(
+                    parameter,
+                    golden_core::node::NodeMetaPatch {
+                        enabled: Some(enabled),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
     }
     pub(super) fn set_file_edit(&self, executable: Option<String>) -> Edit {
         Edit::SetParam {
@@ -192,10 +213,13 @@ impl AppControlNode {
         // Parameters materialize. Both activation and clearing a configured file do.
         let configured = self.configured();
         let previous = self.was_configured.swap(configured, Ordering::AcqRel);
-        if (configured || previous)
-            && let Some(notify) = self.invalidation.get()
-        {
-            notify();
+        if configured || previous {
+            if let Some(directory) = self.osc_directory.get() {
+                directory.configuration_changed();
+            }
+            if let Some(notify) = self.invalidation.get() {
+                notify();
+            }
         }
     }
     pub(crate) fn invalidate_osc_actions(&self) {
@@ -360,6 +384,9 @@ fn deadline(handle: &ParameterHandle<f64>, change: Option<&ParameterValidationCo
 
 #[node("mapgyver.app_control.v1", from_struct)]
 impl Node for AppControlNode {
+    fn init(&mut self, ctx: &mut ProcessCtx) {
+        self.sync_oscquery_editability(ctx);
+    }
     fn attached_requires_tree_snapshot(&self) -> bool {
         // Fresh declarations bind from their generated child events. Existing descendants
         // (load/replacement) need the snapshot to recover their identities and values.
@@ -391,14 +418,19 @@ impl Node for AppControlNode {
         }
     }
     fn on_param_change(&mut self, ctx: &mut ProcessCtx, node: NodeId, _: ParamValue) {
-        if node == self.oscquery_refresh.id() {
-            if let Ok(Some(connection)) = self.oscquery_connection() {
-                self.osc_directory.refresh(&connection);
+        if self.osc_connected_parameter() == Some(node) {
+            // Runtime feedback must not invalidate the binding that published it.
+        } else if node == self.oscquery_refresh.id() {
+            if let Some(directory) = self.osc_directory.get()
+                && let Ok(Some(connection)) = self.oscquery_connection()
+            {
+                directory.refresh(&connection);
             }
         } else if let Some(remote) = ctx.tree_snapshot().and_then(|tree| tree.node(node))
             && let Some((path, tags)) = super::oscquery::graph::endpoint_parameter(&remote.decl_id)
         {
             if remote.tags.iter().any(|tag| tag == super::oscquery::graph::WRITABLE)
+                && let Some(directory) = self.osc_directory.get()
                 && let Ok(Some(connection)) = self.oscquery_connection()
                 && let Some(golden_core::events::EventKind::ParamChanged { new_value, source, .. }) =
                     ctx.current_event().map(|event| &event.kind)
@@ -406,8 +438,7 @@ impl Node for AppControlNode {
                     .and_then(|source| ctx.tree_snapshot()?.node(source))
                     .is_none_or(|source| source.node_type != "mapgyver.media.manager")
             {
-                self.osc_directory
-                    .write(connection, self.guard(), path, tags, new_value.clone());
+                directory.write(connection, self.guard(), path, tags, new_value.clone());
             }
         } else if ctx.tree_snapshot().is_none_or(|tree| {
             tree.node(node)
@@ -418,6 +449,20 @@ impl Node for AppControlNode {
                 .is_none_or(|owner| owner.node_type != crate::matrix::oscquery_actions::ACTION_TYPE)
         }) {
             self.invalidate();
+            if node == self.oscquery_mode.id() {
+                self.sync_oscquery_editability(ctx);
+            }
+            if node == self.app_file.id()
+                || node == self.oscquery_mode.id()
+                || node == self.oscquery_server.id()
+                || node == self.oscquery_service.id()
+                || node == self.oscquery_port.id()
+            {
+                if let Some(status) = self.osc_connected_parameter() {
+                    ctx.set_param_feedback_from(self.id(), status, None);
+                }
+                ctx.clear_node_warning(self.id(), Some(super::oscquery::graph::WARNING));
+            }
         }
     }
     fn on_structure_changed(&mut self, _: &mut ProcessCtx) {

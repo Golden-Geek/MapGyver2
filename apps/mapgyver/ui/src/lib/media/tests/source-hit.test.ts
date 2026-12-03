@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { pickCompositionSource, pickSurfaceSource } from '../source-hit.ts';
 import type { SurfaceSnapshot } from '../../screens/generated/SurfaceSnapshot';
+import { noInnerWarp } from '../../screens/tests/warp-fixture.ts';
 import type { InstanceSnapshot } from '../generated/InstanceSnapshot';
 import type { Point } from '../generated/Point';
 import type { Transform2D } from '../generated/Transform2D';
@@ -20,6 +21,7 @@ function quad(left = 0, top = 0, width = 1, height = 1): [Point, Point, Point, P
 function surface(id: string, corners = quad()): SurfaceSnapshot {
 	return {
 		mapping_valid: true,
+		...noInnerWarp(),
 		reference: { screen: 'screen', surface: id },
 		label: id,
 		definition: {
@@ -52,13 +54,13 @@ function instance(id: string, transform: Partial<Transform2D> = {}): InstanceSna
 	};
 }
 
-test('Surface picking covers objects beyond 128 overlays and follows reverse paint order', () => {
+test('Surface picking covers objects beyond 128 overlays and favors the top of the list', () => {
 	const surfaces = Array.from({ length: 129 }, (_, index) =>
 		surface(`surface-${index}`, quad(0, 0, 0.1, 0.1))
 	);
 	surfaces[128] = surface('beyond-overlay', quad(0.6, 0.6, 0.3, 0.3));
 	assert.equal(pickSurfaceSource({ x: 0.75, y: 0.75 }, surfaces), 'beyond-overlay');
-	surfaces.push(surface('topmost', quad(0.7, 0.7, 0.2, 0.2)));
+	surfaces.unshift(surface('topmost', quad(0.7, 0.7, 0.2, 0.2)));
 	assert.equal(pickSurfaceSource({ x: 0.75, y: 0.75 }, surfaces), 'topmost');
 	assert.equal(
 		pickSurfaceSource({ x: 0.6, y: 0.6 }, surfaces),

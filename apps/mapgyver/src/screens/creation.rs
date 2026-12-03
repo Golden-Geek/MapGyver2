@@ -3,10 +3,26 @@
 use super::{ScreenManagerNode, ScreenNode, SurfaceNode, protocol::*};
 use crate::media::protocol::{ChannelId, ChannelReference, MediaId};
 use golden_core::{
-    edit::NodeTree,
-    node::{Node, NodeId, UserItemCreationContext},
+    edit::{Edit, NodeTree},
+    node::{Node, NodeCreationContext, NodeId, UserItemCreationContext},
+    process_ctx::ProcessCtx,
 };
 use std::collections::HashSet;
+
+/// Catalog creation appends. Put a newly authored visual layer over existing content
+/// in the same edit, and retain authored order when restoring a project or history.
+pub(super) fn place_layer_at_front(node: &dyn Node, ctx: &mut ProcessCtx, creation: NodeCreationContext) {
+    let data = node.node_data();
+    if creation == NodeCreationContext::Fresh
+        && let Some(parent) = data.parent.filter(|_| data.prev_sibling.is_some())
+    {
+        ctx.edits.push(Edit::MoveNode {
+            node: node.id(),
+            new_parent: parent,
+            new_prev_sibling: None,
+        });
+    }
+}
 
 /// Fresh candidates receive host metadata before seeding, never after loading authored data.
 pub(crate) fn initial_tree(displays: &[DisplayInfo]) -> NodeTree {

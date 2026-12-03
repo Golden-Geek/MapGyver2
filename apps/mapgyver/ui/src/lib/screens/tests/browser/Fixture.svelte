@@ -15,6 +15,7 @@
 	import SurfaceSourcePreview from '../../SurfaceSourcePreview.svelte';
 	import type { ScreenSnapshot } from '../../generated/ScreenSnapshot';
 	import type { SurfaceSnapshot } from '../../generated/SurfaceSnapshot';
+	import { noInnerWarp } from '../warp-fixture';
 	import type { ScreenHandleCandidate } from '../../generated/ScreenHandleCandidate';
 	import type { ScreenHandleGroup } from '../../generated/ScreenHandleGroup';
 	const screen: ScreenSnapshot = {
@@ -30,6 +31,7 @@
 			reference: { screen: 'screen', surface: id },
 			label: id,
 			mapping_valid: index === 0,
+			...noInnerWarp(),
 			definition: {
 				source: null,
 				crop: { x: 0, y: 0, width: 1, height: 1 },
@@ -54,6 +56,7 @@
 	let matrixKind = $state<'Layer' | 'Cell' | null>(null);
 	let sourceMode = $state(false);
 	let gridMode = $state(false);
+	let cropSelected = $state(false);
 	let cropEditing = $state(false);
 	let cropBusy = $state(false);
 	let cropInputAvailable = $state(true);
@@ -218,7 +221,7 @@
 		onclick={() => {
 			sourceMode = true;
 			gridMode = false;
-			selected = null;
+			cropSelected = false;
 			inspected = 'A';
 		}}>Show Surface Source</button>
 	<button
@@ -255,21 +258,22 @@
 			}} />
 	{:else if sourceMode}
 		<SurfaceSourcePreview
+			editInner={async () => false}
 			preview={cropSurface.definition.source
 				? { kind: 'Channel', reference: cropSurface.definition.source }
 				: null}
 			inputAvailable={cropInputAvailable}
 			surface={cropSurface}
-			selected={selected === 'crop-origin' || selected === 'crop-size'}
+			selected={cropSelected}
 			disabled={cropBusy}
-			select={(handle) => {
-				selected = handle === 'origin' ? 'crop-origin' : 'crop-size';
-				inspected = selected;
+			select={() => {
+				cropSelected = true;
+				inspected = cropSurface.reference.surface;
 				return true;
 			}}
 			onselectionclear={() => {
-				selected = null;
-				inspected = 'A';
+				cropSelected = false;
+				inspected = cropSurface.reference.surface;
 			}}
 			start={() => {
 				if (!cropEditing) return false;
@@ -353,7 +357,7 @@
 				}}
 				{screen}
 				outlines={new Map()}
-				presenting={false}
+				presentation={null}
 				{selected}
 				selectedCorner={warpCorner}
 				disabled={warpBusy}

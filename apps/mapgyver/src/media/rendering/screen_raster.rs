@@ -2,7 +2,10 @@
 use super::{ScreenEntry, plan::allocate};
 use crate::{
     media::protocol::ChannelReference,
-    screens::{CalibrationAssets, rendering::CapturedScreen},
+    screens::{
+        CalibrationAssets,
+        rendering::{CapturedScreen, LayerGroup},
+    },
 };
 use golden_video::plan::{
     BlendMode, BlitRegion, Layer, RasterTile, RenderOperation, RenderPass, RenderPlan, SampleFilter, UnitRect,
@@ -33,7 +36,10 @@ impl RawTargets {
                 {
                     return None;
                 }
-                let mapping = layer.mapping?;
+                let mapping = layer.mapping.as_ref()?;
+                if mapping.mesh().is_some() {
+                    return None;
+                }
                 let crop = mapping.crop();
                 Some(TextureLayer {
                     source: layer.source.texture()?,
@@ -68,28 +74,30 @@ pub(super) fn append(
         channels,
         assets,
     } = inputs;
-    let layers = screen.layers(channels, extent, assets)?;
+    let groups = screen.layer_groups(channels, extent, assets)?;
     while entry.smooth4.len() < tiles.len() {
         entry.smooth4.push([allocate(next)?, allocate(next)?, allocate(next)?]);
     }
     let mut regions = Vec::new();
+    let mut mask_slot = 0;
     for (index, tile) in tiles.iter().enumerate() {
         let viewport = tile.viewport(extent);
-        let mut layers = layers.clone();
-        for layer in &mut layers {
-            layer.mapping = layer
-                .mapping
-                .map(|mapping| mapping.in_viewport(viewport))
-                .transpose()
-                .map_err(|error| error.to_string())?;
-        }
         let [raster, half, resolved] = entry.smooth4[index];
-        push(
+        let raster_extent = tile.raster_extent(4).ok_or("4× Screen raster overflows")?;
+        let layers = raster_layers(
             plan,
-            raster,
-            tile.raster_extent(4).ok_or("4× Screen raster overflows")?,
-            RenderOperation::Composite { layers },
-        );
+            entry,
+            next,
+            &mut mask_slot,
+            groups.clone(),
+            Raster {
+                screen,
+                extent,
+                viewport,
+                raster_extent,
+            },
+        )?;
+        push(plan, raster, raster_extent, RenderOperation::Composite { layers });
         push(
             plan,
             half,
@@ -132,7 +140,84 @@ pub(super) fn append(
             },
         );
     }
+    #[cfg(all(windows, feature = "native-video"))]
+    entry.masks.truncate(mask_slot);
     Ok(())
+}
+
+pub(super) struct Raster<'a> {
+    pub screen: &'a CapturedScreen,
+    pub extent: Extent2D,
+    pub viewport: UnitRect,
+    pub raster_extent: Extent2D,
+}
+
+pub(super) fn raster_layers(
+    _plan: &mut RenderPlan,
+    _entry: &mut ScreenEntry,
+    _next: &mut u64,
+    _mask_slot: &mut usize,
+    groups: Vec<LayerGroup>,
+    raster: Raster<'_>,
+) -> Result<Vec<Layer>, String> {
+    let viewport = raster.viewport;
+    let mut result = Vec::new();
+    for mut group in groups {
+        if viewport != UnitRect::FULL {
+            for layer in &mut group.layers {
+                layer.mapping = layer
+                    .mapping
+                    .as_ref()
+                    .map(|mapping| mapping.in_viewport(viewport))
+                    .transpose()
+                    .map_err(|error| error.to_string())?;
+            }
+        }
+        if group.masks_above == 0 {
+            result.extend(group.layers);
+            continue;
+        }
+        #[cfg(not(all(windows, feature = "native-video")))]
+        return Err("Screen masks require the native Screen renderer".into());
+        #[cfg(all(windows, feature = "native-video"))]
+        {
+            use golden_video::{Opacity, plan::ShaderTexture, shader::TEXTURE_BINDINGS};
+            if _entry.masks.len() == *_mask_slot {
+                _entry.masks.push(super::screen_masks::MaskPass::new(_next)?);
+            }
+            let pass = &mut _entry.masks[*_mask_slot];
+            *_mask_slot += 1;
+            let program = pass.program(raster.screen.masks_for(&group), raster.extent, viewport)?;
+            push(
+                _plan,
+                pass.source,
+                raster.raster_extent,
+                RenderOperation::Composite { layers: group.layers },
+            );
+            let mut textures = [None; TEXTURE_BINDINGS];
+            textures[0] = Some(ShaderTexture::Current(pass.source));
+            push(
+                _plan,
+                pass.target,
+                raster.raster_extent,
+                RenderOperation::Shader {
+                    program,
+                    inputs: textures,
+                    clock: PassId::new(pass.target.get()).unwrap(),
+                    index: 0,
+                },
+            );
+            result.push(Layer {
+                source: pass.target.into(),
+                opacity: Opacity::new(1.0).unwrap(),
+                opacity_envelope: None,
+                blend: BlendMode::Normal,
+                filter: SampleFilter::Nearest,
+                mapping: None,
+            });
+        }
+    }
+    Ok(result)
 }
 
 fn push(plan: &mut RenderPlan, output: TextureId, extent: Extent2D, operation: RenderOperation) {

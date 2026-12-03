@@ -8,6 +8,7 @@ golden_core::define_node_enum!(
         MediaManager(crate::media::MediaManagerNode),
         MediaFolder(crate::media::MediaFolderNode),
         Media(crate::media::MediaNode),
+        MediaFx(crate::media::FxManagerNode),
         ReferenceMedia(crate::media::ReferenceNode),
         ReferenceOutput(crate::media::ReferenceOutputNode),
         MediaChannel(crate::media::ChannelNode),
@@ -29,6 +30,10 @@ golden_core::define_node_enum!(
         ScreenManager(crate::screens::ScreenManagerNode),
         Screen(crate::screens::ScreenNode),
         Surface(crate::screens::SurfaceNode),
+        Mask(crate::screens::MaskNode),
+        MaskPoint(crate::screens::MaskPointNode),
+        WarpGrid(crate::screens::WarpGridNode),
+        WarpPoint(crate::screens::WarpPointNode),
         VideoPreferences(crate::preferences::VideoPreferencesNode),
         AudioPreferences(crate::audio::AudioPreferencesNode),
         AudioOutput(crate::audio::OutputNode),
@@ -157,7 +162,7 @@ impl ProjectLifecycle for AppNode {
 pub fn run() -> std::io::Result<()> {
     #[cfg(browser_preview)]
     let browser_previews = golden_core::transport::BrowserPreviews::default();
-    #[cfg(browser_preview)]
+    #[cfg(portable_preview)]
     let headless_previews = browser_previews.clone();
     let config = DesktopHostConfig {
         ui_server: UiServerConfig {
@@ -180,14 +185,14 @@ pub fn run() -> std::io::Result<()> {
             let web = crate::media::start_headless_web(runtime.clone())?;
             #[cfg(feature = "video-files")]
             let videos = crate::media::video::metadata::Service::start(runtime.clone())?;
-            #[cfg(browser_preview)]
+            #[cfg(portable_preview)]
             let previews = crate::preview::browser::start(runtime.clone(), headless_previews)?;
             let applications = crate::applications::headless::HeadlessApplications::start(runtime)?;
             #[cfg(feature = "video-files")]
             let services = (applications, videos);
             #[cfg(not(feature = "video-files"))]
             let services = applications;
-            #[cfg(browser_preview)]
+            #[cfg(portable_preview)]
             let services = (services, previews);
             #[cfg(native_d3d11)]
             let services = (services, web);
@@ -200,6 +205,7 @@ pub fn run() -> std::io::Result<()> {
     let services = services.with_background(move |runtime| {
         let oscquery = crate::applications::oscquery::start(runtime.clone())?;
         let audio = crate::audio::start(runtime.clone())?;
+        // The background service runs in both desktop and headless hosts.
         let previews = crate::preview::browser::start(runtime, browser_previews)?;
         Ok((audio, previews, oscquery))
     });

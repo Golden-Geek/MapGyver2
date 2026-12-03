@@ -41,7 +41,6 @@ export async function verifyFreeWarpUi({ base, post }) {
 			.filter({ hasText: /^Screens$/ })
 			.click();
 		const manager = page.locator('section[aria-label="Screens"]');
-		await manager.getByRole('button', { name: 'Add child item', exact: true }).click();
 		const original = await wait(screens, (value) => value.screens.length === 1);
 		const reference = original.screens[0].surfaces[0].reference;
 		await manager
@@ -88,10 +87,13 @@ export async function verifyFreeWarpUi({ base, post }) {
 			);
 			assert.equal(await editor.getByRole('alert').count(), 0);
 			if (index !== 3) {
-				redStyle = await shape.evaluate((element) => {
-					const style = getComputedStyle(element);
-					return { stroke: style.stroke, fill: style.fill };
-				});
+				redStyle = await wait(
+					() => shape.evaluate((element) => {
+						const style = getComputedStyle(element);
+						return { stroke: style.stroke, fill: style.fill };
+					}),
+					(style) => style.stroke === 'rgb(255, 83, 100)' && /^rgba\(165, 29, 44, /.test(style.fill)
+				);
 				assert.equal(redStyle.stroke, 'rgb(255, 83, 100)');
 				assert.match(redStyle.fill, /^rgba\(165, 29, 44, /);
 				const alpha = Number.parseFloat(redStyle.fill.split(',').at(-1));

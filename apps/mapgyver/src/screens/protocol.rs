@@ -5,6 +5,7 @@ use golden_video::Extent2D;
 use serde::{Deserialize, Serialize};
 use ts_rs::{Config, TS};
 
+pub use super::inner_warp::{CustomWarpPoint, GridWarp, InnerWarp, InnerWarpEdit, InnerWarpMode};
 use crate::media::protocol::ChannelReference;
 pub use golden_video::plan::{Point, Quad, UnitRect};
 
@@ -278,6 +279,57 @@ impl Default for SurfaceDefinition {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum MaskShape {
+    Rectangle,
+    Circle,
+    Bezier,
+}
+
+impl MaskShape {
+    pub(super) const fn key(self) -> &'static str {
+        match self {
+            Self::Rectangle => "Rectangle",
+            Self::Circle => "Circle",
+            Self::Bezier => "Bezier",
+        }
+    }
+
+    pub(super) const fn label(self) -> &'static str {
+        match self {
+            Self::Rectangle => "Rectangle Mask",
+            Self::Circle => "Circle Mask",
+            Self::Bezier => "Bezier Mask",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum MaskOperation {
+    Add,
+    Subtract,
+    Intersect,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(tag = "kind")]
+pub enum MaskPathEdit {
+    Insert {
+        after: NodeUuid,
+        before: NodeUuid,
+        t: f64,
+    },
+    Remove {
+        point: NodeUuid,
+    },
+    SetTangents {
+        point: NodeUuid,
+        incoming: [f64; 2],
+        outgoing: [f64; 2],
+        linked: bool,
+    },
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum ScreenEdit {
@@ -332,6 +384,14 @@ pub enum ScreenEdit {
         screen: ScreenId,
         label: Option<String>,
     },
+    AddMask {
+        screen: ScreenId,
+        shape: MaskShape,
+    },
+    EditMaskPath {
+        mask: NodeUuid,
+        edit: MaskPathEdit,
+    },
     /// Resolve a Media/Channel node and atomically create a default Surface or replace its source.
     DropSource {
         screen: ScreenId,
@@ -356,10 +416,18 @@ pub enum ScreenEdit {
         reference: SurfaceReference,
         definition: SurfaceDefinition,
     },
+    SetScreenGrid {
+        screen: ScreenId,
+        enabled: bool,
+    },
     /// Applies explicit normalized geometry input to the current backend definition.
     EditSurfaceGeometry {
         reference: SurfaceReference,
         edit: SurfaceGeometryEdit,
+    },
+    EditInnerWarp {
+        reference: SurfaceReference,
+        edit: InnerWarpEdit,
     },
     /// Merge complete corner groups, aligning to the target in normalized Screen space.
     LinkScreenCorners {
@@ -391,6 +459,15 @@ pub enum ScreenEdit {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum SurfaceGeometryEdit {
+    InnerWarpAnchor {
+        #[ts(type = "string")]
+        id: uuid::Uuid,
+        point: Point,
+    },
+    InnerWarpHandle {
+        handle: super::inner_warp::InnerWarpHandle,
+        point: Point,
+    },
     /// Translate a starting quad by the current pointer displacement, without accumulating samples.
     QuadTranslation {
         quad: Quad,
@@ -476,17 +553,28 @@ pub struct SurfaceSnapshot {
     pub reference: SurfaceReference,
     pub label: String,
     pub definition: SurfaceDefinition,
+    #[serde(default)]
+    pub inner_warp: InnerWarp,
+    #[serde(default)]
+    pub warp_guides: super::inner_warp::WarpGuides,
     /// Presentation status only; invalid intermediate warps remain authored and editable.
     pub mapping_valid: bool,
 }
 
 impl SurfaceSnapshot {
-    pub(super) fn new(reference: SurfaceReference, label: String, definition: SurfaceDefinition) -> Self {
-        let mapping_valid = golden_video::plan::ProjectiveMapping::new(definition.crop, definition.quad).is_ok();
+    pub(super) fn with_warp(
+        reference: SurfaceReference,
+        label: String,
+        definition: SurfaceDefinition,
+        inner_warp: InnerWarp,
+    ) -> Self {
+        let (mapping_valid, warp_guides) = inner_warp.guides(&definition);
         Self {
             reference,
             label,
             definition,
+            inner_warp,
+            warp_guides,
             mapping_valid,
         }
     }
@@ -539,6 +627,8 @@ pub struct ScreenEditorPage {
     /// First 128 Surface definitions; native rendering retains the complete Screen.
     pub screen: Option<ScreenSnapshot>,
     pub has_more_surfaces: bool,
+    /// Null for an empty Screen or when the editor does not show a Screen.
+    pub all_surfaces_grid: Option<bool>,
     /// Retained identity remains available for Undo even when its definition is missing.
     pub selected_surface: Option<SurfaceId>,
     /// Independent lookup keeps off-page selected geometry editable.
@@ -594,6 +684,12 @@ pub struct ScreenRowSnapshot {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum ScreenEditResult {
+    MaskCreated {
+        mask: NodeUuid,
+    },
+    MaskPointCreated {
+        point: NodeUuid,
+    },
     ScreenHandles {
         page: ScreenHandlePage,
     },

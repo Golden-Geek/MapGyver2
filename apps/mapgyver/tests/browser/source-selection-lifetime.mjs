@@ -48,6 +48,8 @@ export async function verifySourceSelectionLifetime({ page, post, scene, directo
 			.locator('.inspector-header .title-text')
 			.filter({ hasText: new RegExp(`^${RegExp.escape(label)}$`) })
 			.waitFor();
+	const firstCorner = (current) =>
+		current.getByRole('button', { name: 'Crop corner 1', exact: true });
 	const captureCount = () =>
 		page.evaluate(
 			() =>
@@ -139,7 +141,7 @@ export async function verifySourceSelectionLifetime({ page, post, scene, directo
 		const before = await inspect();
 		await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
 		await page.mouse.down();
-		await inspector(corner ? 'Crop size' : 'Crop origin');
+		await inspector(item.label);
 		await wait(captureCount, (value) => value === 1);
 		const direction = corner || crop.x > 0.2 ? -1 : 1;
 		await page.mouse.move(
@@ -216,9 +218,10 @@ export async function verifySourceSelectionLifetime({ page, post, scene, directo
 		}));
 		await page.keyboard.press('Escape');
 		await stopped(escape.box);
-		await inspector('Crop origin');
-		await page.keyboard.press('Escape');
 		await inspector(scene.first.label);
+		await firstCorner(main).waitFor();
+		await page.keyboard.press('Escape');
+		await firstCorner(main).waitFor({ state: 'hidden' });
 		await undo(escape.before);
 		checks.push({ stage, no_late_writes: true, exact_undo: true });
 		stage = 'native crop capture retires on actual transport reconnect';
@@ -247,14 +250,15 @@ export async function verifySourceSelectionLifetime({ page, post, scene, directo
 		const unavailable = await begin(peer, scene.peer, true);
 		await page.keyboard.press('Escape');
 		await stopped(unavailable.box);
-		await inspector('Crop size');
-		await page.keyboard.press('Escape');
 		await inspector(scene.peer.label);
+		await firstCorner(peer).waitFor();
+		await page.keyboard.press('Escape');
+		await firstCorner(peer).waitFor({ state: 'hidden' });
 		await undo(unavailable.before);
 		checks.push({ stage, unavailable_source: true, no_late_writes: true, exact_undo: true });
 		stage = 'offscreen crop retains typed Inspector editing';
 		await main.getByRole('button', { name: 'Select source crop', exact: true }).click();
-		await inspector('Crop origin');
+		await inspector(scene.first.label);
 		const area = await main.getByRole('application').boundingBox();
 		assert(area);
 		await main.getByRole('application').focus();

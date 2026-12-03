@@ -12,6 +12,7 @@ import {
 } from '../headless/initial-screen-host.mjs';
 
 import { createParameterControl, parameterControlType } from '../headless/parameter-control.mjs';
+import { attachOscQueryFeedback } from '../headless/oscquery-feedback.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 const directory = path.resolve(process.argv[2]);
@@ -47,6 +48,8 @@ let root = {
 	}
 };
 let server = null;
+let streaming;
+let groupServer;
 let browser;
 let token;
 const requests = [];
@@ -59,6 +62,12 @@ udp.on('message', (packet) => {
 	if (decoded.path.startsWith('/Mixer/') && root.CONTENTS.Mixer?.CONTENTS[name]?.VALUE) {
 		root.CONTENTS.Mixer.CONTENTS[name].VALUE = decoded.args;
 	}
+	const remote = root.CONTENTS.AppControl?.CONTENTS[name];
+	if (decoded.path.startsWith('/AppControl/') && remote?.ACCESS === 3) {
+		remote.VALUE = decoded.args;
+		streaming?.send(decoded.path, remote.TYPE, decoded.args);
+	}
+	if (decoded.path === '/Mixer/Gain') streaming?.send(decoded.path, 'f', decoded.args);
 });
 udp.bind(0, '127.0.0.1');
 await once(udp, 'listening');
@@ -102,7 +111,7 @@ async function startServer(port = 0) {
 		response.setHeader('Content-Type', 'application/json');
 		const content =
 			request.url === '/?HOST_INFO'
-				? { NAME: 'Fixture OSCQuery', OSC_PORT: udp.address().port }
+				? { NAME: 'Fixture OSCQuery', OSC_PORT: udp.address().port, EXTENSIONS: { LISTEN: true } }
 				: request.url !== '/Mixer/Scale?VALUE' &&
 					  request.url.startsWith('/Mixer/') &&
 					  request.url.endsWith('?VALUE')
@@ -110,6 +119,7 @@ async function startServer(port = 0) {
 					: root;
 		response.end(JSON.stringify(content));
 	});
+	streaming = attachOscQueryFeedback(next);
 	next.listen(port, '127.0.0.1');
 	await once(next, 'listening');
 	return next;
@@ -119,6 +129,7 @@ async function closeServer() {
 	if (!server) return;
 	const closing = server;
 	server = null;
+	streaming.close();
 	await new Promise((resolve, reject) =>
 		closing.close((error) => (error ? reject(error) : resolve()))
 	);
@@ -178,14 +189,13 @@ try {
 		after: null
 	});
 	await edit({
-		kind: 'Applications',
-		edit: { kind: 'SetFile', application: group, executable: 'Group Fixture.exe' }
-	});
-	await edit({
 		kind: 'Matrix',
 		media: reference.media,
 		edit: { kind: 'RenameColumn', column, label: 'OSCQuery Column' }
 	});
+	// Let discovery see the new controls while their App files are still empty,
+	// as it would while someone is selecting a file in the Inspector.
+	await delay(1500);
 	await edit({
 		kind: 'Applications',
 		edit: { kind: 'SetFile', application: column, executable: 'Fixture OSCQuery.exe' }
@@ -202,6 +212,11 @@ try {
 		['Parameter Control']
 	);
 	const folder = child(child(control, 'parameters'), 'parameters/oscquery');
+	const groupControl = child(
+		nodes.find((node) => node.uuid === group),
+		'app_control'
+	);
+	const groupOsc = child(child(groupControl, 'parameters'), 'parameters/oscquery');
 	const remoteRoot = child(folder, 'parameters/oscquery/remote');
 	const mode = child(folder, 'parameters/oscquery/oscquery_mode');
 	const portParameter = child(folder, 'parameters/oscquery/oscquery_port');
@@ -225,6 +240,10 @@ try {
 		}
 	}
 	const gain = await waitFor(async () => remote(await graph(), 'f', '/Mixer/Gain'));
+	await edit({
+		kind: 'Applications',
+		edit: { kind: 'SetFile', application: group, executable: 'Group Fixture.exe' }
+	});
 	const projected = await graph();
 	assert.equal(gain.data.kind, 'parameter');
 	assert.deepEqual(gain.data.param.value, { Float: 0.5 });
@@ -244,15 +263,67 @@ try {
 	const errors = [];
 	page.on('pageerror', (error) => errors.push(String(error)));
 	await page.goto(host.base);
-	await page.getByRole('tab').first().click();
+	await page
+		.getByRole('tab')
+		.filter({ hasText: /^Medias$/ })
+		.click();
 	const manager = page.locator('section[data-panel-id="media-manager"]');
+	await manager.getByRole('button', { name: 'OSCQuery Matrix', exact: true }).click();
+	const matrixTab = page.getByRole('tab').filter({ hasText: /^Matrix(?::|$)/ });
+	const inspector = page.locator('.inspector[data-panel-id="inspector"]');
+	await matrixTab.click();
+	const columnHeader = page.locator(`[data-column-id="${column}"]`);
+	const groupHeader = page.locator(`[data-column-group-id="${group}"]`);
+	const connected = (scope) => scope.getByRole('img', { name: 'OSCQuery connected', exact: true });
+	await connected(columnHeader).waitFor();
+	await groupHeader.getByRole('button', { name: 'Scope Group', exact: true }).click();
+	const groupApp = inspector.locator(`.node-inspector[data-node-id="${groupControl.node_id}"]`);
+	const parameterRow = (scope, node) =>
+		scope.locator(`.parameter-inspector[data-node-id="${node.node_id}"]`);
+	const groupParameter = (name) =>
+		parameterRow(groupApp, child(groupOsc, `parameters/oscquery/${name}`));
+	const groupMode = groupParameter('oscquery_mode').locator('select');
+	const groupPort = groupParameter('oscquery_port').locator('input.number-field');
+	const groupSelect = groupParameter('oscquery_server').locator('select');
+	const checked = (scope) => scope.getByRole('checkbox');
+	const groupConnected = checked(groupParameter('oscquery_connected'));
+	await groupMode.waitFor();
+	assert.equal(await groupMode.inputValue(), 'Auto');
+	assert.equal(await groupPort.isEditable(), false);
+	assert.equal(await groupConnected.isDisabled(), true);
+	assert.equal(await groupConnected.isChecked(), false);
+	await groupMode.selectOption('Service');
+	await groupHeader.getByRole('img', { name: 'OSCQuery unavailable', exact: true }).waitFor();
+	assert.equal(await groupPort.isEditable(), false);
+	assert.equal(await groupSelect.isEnabled(), true);
+	groupServer = createServer((request, response) => {
+		response.setHeader('Content-Type', 'application/json');
+		response.end(
+			JSON.stringify(
+				request.url === '/?HOST_INFO' ? { NAME: 'Group Fixture' } : { FULL_PATH: '/', CONTENTS: {} }
+			)
+		);
+	});
+	groupServer.listen(0, '127.0.0.1');
+	await once(groupServer, 'listening');
+	await groupMode.selectOption('LocalPort');
+	await waitFor(() => groupPort.isEditable());
+	assert.equal(await groupSelect.isDisabled(), true);
+	await groupPort.fill(String(groupServer.address().port));
+	await groupPort.press('Enter');
+	await connected(groupHeader).waitFor();
+	await connected(groupApp).waitFor();
+	assert.equal(await groupConnected.isChecked(), true);
+	assert.equal(await groupConnected.isDisabled(), true);
+
+	await page.getByRole('tab').first().click();
 	await manager.locator('input[placeholder]').first().fill(owner.meta.label);
 	await manager
 		.locator(`[data-tree-node-id="${owner.node_id}"]`)
 		.getByRole('button', { name: owner.meta.label, exact: true })
 		.click();
-	const inspector = page.locator('.inspector[data-panel-id="inspector"]');
 	const app = inspector.locator(`.node-inspector[data-node-id="${control.node_id}"]`);
+	await connected(app).waitFor();
 	const add = app
 		.locator('.node-add-button-wrapper')
 		.first()
@@ -272,17 +343,17 @@ try {
 	const fields = await graph();
 	const appField = parameter(fields, action, 'target_app');
 	const target = parameter(fields, action, 'target_parameter');
-	const targetPicker = inspector.locator(
+	const row = app.locator(`.node-inspector[data-node-id="${action.node_id}"]`);
+	const targetPicker = row.locator(
 		`.parameter-inspector[data-node-id="${target.node_id}"] .picker-trigger`
 	);
-	const row = app.locator(`.node-inspector[data-node-id="${action.node_id}"]`);
 	for (const title of [app.locator('.node-title').first(), row.locator('.node-title').first()]) {
 		if ((await title.getAttribute('aria-checked')) === 'false') await title.press('Enter');
 	}
 	await targetPicker.waitFor({ state: 'hidden' });
-	const appSelect = inspector.locator(
-		`.parameter-inspector[data-node-id="${appField.node_id}"] select`
-	);
+	const appSelect = row.locator(`.parameter-inspector[data-node-id="${appField.node_id}"] select`);
+	await appSelect.waitFor({ state: 'visible' });
+	assert.equal(await row.getByText('Parameters', { exact: true }).count(), 0);
 	await appSelect
 		.getByRole('option', { name: 'Scope Group', exact: true })
 		.waitFor({ state: 'attached' });
@@ -324,6 +395,31 @@ try {
 			(await graph()).find((node) => node.uuid === target.uuid)?.data.param.value.Reference
 				?.uuid === gain.uuid
 	);
+	const listens = (path) =>
+		streaming.commands.some((entry) => entry.command === 'LISTEN' && entry.path === path);
+	await waitFor(() => listens('/Mixer/Gain') && listens('/AppControl/currentState'));
+	assert.equal(listens('/Mixer/Meter'), false);
+	const projectedValue = async (uuid) =>
+		(await graph()).find((node) => node.uuid === uuid)?.data.param.value;
+	const verifyFeedback = async (path, tags, args, uuid, matches) => {
+		const outbound = packets.length;
+		streaming.send(path, tags, args);
+		await waitFor(async () => matches(await projectedValue(uuid)));
+		assert.equal(
+			packets.slice(outbound).some((packet) => packet.path === path),
+			false
+		);
+	};
+	const appState = remote(projected, 's', '/AppControl/currentState').uuid;
+	await verifyFeedback(
+		'/AppControl/currentState',
+		's',
+		['Unity'],
+		appState,
+		(value) => value?.Str === 'Unity'
+	);
+	await verifyFeedback('/Mixer/Gain', 'f', [0.375], gain.uuid, (value) => value?.Float === 0.375);
+	await verifyFeedback('/Mixer/Gain', 'f', [0.5], gain.uuid, (value) => value?.Float === 0.5);
 	await write(parameter(await graph(), action, 'operation'), { Enum: 'Animate' });
 	const actionFields = await graph();
 	await write(parameter(actionFields, action, 'float_value'), { Float: 0.75 });
@@ -426,6 +522,7 @@ try {
 		launchAt
 	);
 	const last = await waitForPacket(({ path, args }) => path === '/Mixer/Gain' && args[0] === 0.75);
+	await waitFor(async () => (await projectedValue(gain.uuid))?.Float === 0.75);
 	assert(last.time - first.time >= 325);
 	assert(
 		packets.some(({ path, args }) => path === '/Mixer/Gain' && args[0] > 0.5 && args[0] < 0.75)
@@ -466,6 +563,7 @@ try {
 
 	await matrix({ kind: 'LaunchColumn', mode: 'Cut', column });
 	await waitForPacket(({ path }) => path === '/AppControl/reloadState');
+	assert.equal(streaming.clientCount(), 1);
 	assert.equal(packets.filter(({ path }) => path === '/AppControl/reloadState').length, 1);
 	const stoppedAt = packets.length;
 	await matrix({ kind: 'ClearPlayback' });
@@ -477,6 +575,7 @@ try {
 		({ path, args }) => path === '/AppControl/previousState' && args[0] === 'OSCQuery Column',
 		stoppedAt
 	);
+	await waitFor(async () => (await projectedValue(appState))?.Str === '');
 
 	root.CONTENTS.Mixer.CONTENTS.Fresh = { TYPE: 's', ACCESS: 3, VALUE: ['new'] };
 	root.CONTENTS.Mixer.CONTENTS.Gain.VALUE = [0.25];
@@ -505,10 +604,55 @@ try {
 			(await graph()).find((node) => node.uuid === control.uuid)?.meta?.presentation?.warnings
 				?.length
 	);
-	root = { CONTENTS: { Reconnected: { TYPE: 'i', ACCESS: 3, VALUE: [1] } } };
+	await columnHeader
+		.getByRole('img', { name: 'OSCQuery unavailable', exact: true })
+		.waitFor()
+		.catch(async (cause) => {
+			const current = await graph();
+			throw new Error(
+				JSON.stringify({
+					columnHeader: await columnHeader.count(),
+					imgs: await columnHeader
+						.getByRole('img')
+						.evaluateAll((icons) =>
+							icons.map((icon) => [icon.getAttribute('aria-label'), icon.title])
+						),
+					inspector: await app.count(),
+					feedback: current.find(
+						(node) => node.uuid === child(folder, 'parameters/oscquery/oscquery_connected').uuid
+					)?.data?.param?.value,
+					warning: current.find((node) => node.uuid === control.uuid)?.meta.presentation?.warnings
+				}),
+				{ cause }
+			);
+		});
+	await app.getByRole('img', { name: 'OSCQuery unavailable', exact: true }).waitFor();
+	assert.equal(
+		await checked(
+			parameterRow(app, child(folder, 'parameters/oscquery/oscquery_connected'))
+		).isChecked(),
+		false
+	);
+	assert.equal(await connected(groupHeader).isVisible(), true);
+	root = {
+		CONTENTS: {
+			Reconnected: { TYPE: 'i', ACCESS: 3, VALUE: [1] },
+			AppControl: { CONTENTS: { currentState: { TYPE: 's', ACCESS: 3, VALUE: [''] } } }
+		}
+	};
 	server = await startServer(port);
 	await waitFor(async () => remote(await graph(), 'i', '/Reconnected'));
+	await connected(columnHeader).waitFor();
+	await connected(app).waitFor();
 	const reconnected = await graph();
+	await waitFor(() => listens('/AppControl/currentState'));
+	await verifyFeedback(
+		'/AppControl/currentState',
+		's',
+		['Unity restarted'],
+		remote(reconnected, 's', '/AppControl/currentState').uuid,
+		(value) => value?.Str === 'Unity restarted'
+	);
 	assert.equal(
 		reconnected.some((node) => node.uuid === gain.uuid),
 		false
@@ -519,12 +663,15 @@ try {
 	);
 	assert(requests.filter((url) => url === '/').length >= 3);
 	assert.deepEqual(errors, []);
-	console.log('OSCQuery discovery, authoring, playback packets and reconnect passed');
+	console.log(
+		'OSCQuery discovery, authoring, playback packets, bidirectional feedback and reconnect passed'
+	);
 } catch (cause) {
 	throw new Error(`OSCQuery fixture failed\n${host.log()}`, { cause });
 } finally {
 	await browser?.close();
 	await closeServer();
+	if (groupServer) await new Promise((resolve) => groupServer.close(resolve));
 	await new Promise((resolve) => udp.close(resolve));
 	await host.close();
 }

@@ -1976,6 +1976,9 @@ Deliver in order, with one acceptance gate and one reviewable task per feedback 
    Library supports browsing and drag-and-drop from ShaderToy, ISF, FragCoord.XYZ and a local
    library. Verify rendered output for each format, multipass execution, parameter editing,
    Media inputs, file reload and import from each library source.
+   The Media Inspector owns an ordered FX manager. Each entry is Shader Media that inherits
+   the active output size. The source texture feeds the first effect, and each effect feeds
+   the next through texture 0. Verify order, bypass, resize, and project reload through output.
 5. **Inspector selection after creation.** Use Golden's shared selection and Inspector with
    MapGyver choosing the appropriate creation target. Keep the parent Media inspected when
    adding a Channel, and inspect the Matrix Cell when adding a Media to it. Review related

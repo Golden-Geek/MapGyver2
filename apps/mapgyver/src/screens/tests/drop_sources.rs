@@ -177,7 +177,8 @@ fn dropping_media_creates_one_default_surface_with_its_first_ordered_channel() {
         dropped.screens[0].surfaces.len(),
         original.screens[0].surfaces.len() + 1
     );
-    assert_eq!(dropped.screens[0].surfaces[0], original.screens[0].surfaces[0]);
+    assert_eq!(dropped.screens[0].surfaces[0].reference, reference);
+    assert_eq!(dropped.screens[0].surfaces[1], original.screens[0].surfaces[0]);
     assert!(engine.undo().unwrap());
     assert!(engine.node_id_by_uuid(reference.surface.0).is_none());
     assert_eq!(super::super::inspect(&engine).unwrap(), original);

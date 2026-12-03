@@ -141,7 +141,11 @@ fn impossible_warp_omits_only_its_layer_then_resumes_with_the_authored_mapping()
     assert_eq!(layers.len(), 2);
     assert_eq!(layers[0].source.texture(), Some(source));
     assert_eq!(
-        layers[0].mapping.unwrap().source_coordinate(Point { x: 0.75, y: 0.75 }),
+        layers[0]
+            .mapping
+            .as_ref()
+            .unwrap()
+            .source_coordinate(Point { x: 0.75, y: 0.75 }),
         Some([0.25, 0.25])
     );
 }
@@ -193,6 +197,7 @@ fn composed_screen_consumers_share_one_channel_and_one_mapped_pass() {
     assert_eq!(layers[0].opacity.get(), 0.5);
     let coordinate = layers[0]
         .mapping
+        .as_ref()
         .unwrap()
         .source_coordinate(Point { x: 0.5, y: 0.45 })
         .unwrap();
@@ -470,7 +475,7 @@ fn calibration_needs_no_source_and_uses_the_authored_crop_quad_and_opacity() {
         };
         assert_eq!(layers.len(), 1);
         assert_eq!(layers[0].opacity.get(), original.opacity);
-        assert_eq!(layers[0].mapping.unwrap().crop(), original.crop);
+        assert_eq!(layers[0].mapping.as_ref().unwrap().crop(), original.crop);
         match (mode, &layers[0].source) {
             (Calibration::Grid, LayerSource::Pattern(Pattern::Canvas(_)))
             | (Calibration::ColorBars, LayerSource::Pattern(Pattern::Bars(_)))
@@ -586,7 +591,7 @@ fn surface_reordering_preserves_each_procedural_or_texture_layer_alpha_and_mappi
     screen_edit(
         &mut engine,
         ScreenEdit::ReorderSurface {
-            reference: second,
+            reference: first,
             after: None,
         },
     );
@@ -603,9 +608,9 @@ fn surface_reordering_preserves_each_procedural_or_texture_layer_alpha_and_mappi
     assert_eq!(layers[0].opacity.get(), 0.25);
     assert_eq!(
         layers[1].opacity.get(),
-        snapshot.screens[0].surfaces[0].definition.opacity
+        snapshot.screens[0].surfaces[1].definition.opacity
     );
     assert!(engine.undo().unwrap());
     assert_eq!(crate::screens::inspect(&engine).unwrap(), snapshot);
-    assert_eq!(snapshot.screens[0].surfaces[0].reference, first);
+    assert_eq!(snapshot.screens[0].surfaces[0].reference, second);
 }

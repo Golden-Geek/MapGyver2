@@ -96,6 +96,16 @@ pub(crate) fn contains_parent(engine: &AppEngine, mut parent: Option<NodeId>, ma
         }
         let Some(node) = engine.nodes.get(id) else { return false };
         match node {
+            AppNode::MediaFx(_) => {
+                let Some(owner) = node.node_data().parent.and_then(|id| engine.nodes.get(id)) else {
+                    return false;
+                };
+                if super::fx::manager_id(owner) != Some(id) {
+                    return false;
+                }
+                parent = owner.node_data().parent;
+                continue;
+            }
             AppNode::MediaFolder(_) => {}
             AppNode::Media(media)
                 if matches!(

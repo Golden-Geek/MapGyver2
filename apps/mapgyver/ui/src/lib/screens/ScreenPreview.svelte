@@ -8,9 +8,11 @@
 	import { usePreview } from '../preview/context.svelte';
 	import { useViewSource } from '../preview/view-source.svelte';
 	import SurfaceHandles from './SurfaceHandles.svelte';
+	import MaskGuides from './MaskGuides.svelte';
 	import type { SurfaceId } from './generated/SurfaceId';
 	import type { SurfaceReference } from './generated/SurfaceReference';
 	import type { Point } from './generated/Point';
+	import type { InnerWarpHandle } from './generated/InnerWarpHandle';
 	import { createSurfaceKeyboard, type KeyboardTarget } from './surface-keyboard';
 	import type { SurfaceHandle, SurfacePresentation } from './surface-gesture';
 	import { warpDraft, warpOutlines, type WarpVertices } from './gesture-presentation';
@@ -23,6 +25,9 @@
 		candidates = [],
 		groups = [],
 		unlink = () => {},
+		inner = false,
+		showMasks = false,
+		resetInner = () => {},
 		screen,
 		inputAvailable,
 		presentation = null,
@@ -42,6 +47,9 @@
 		candidates?: ScreenHandleCandidate[];
 		groups?: ScreenHandleGroup[];
 		unlink?(corner: number): void;
+		inner?: boolean;
+		showMasks?: boolean;
+		resetInner?(handle: InnerWarpHandle): void;
 		screen: ScreenSnapshot;
 		inputAvailable: boolean;
 		presentation?: SurfacePresentation | null;
@@ -60,6 +68,17 @@
 	const owner = usePreview();
 	const screenColor = $derived(customNodeColor(screen.id));
 	let overlays = $state<OverlayPrimitive[]>([]);
+	let maskOverlays = $state.raw<OverlayPrimitive[]>([]);
+	const decorations = $derived.by(() => {
+		if (!maskOverlays.length) return overlays;
+		const surfaces = overlays.slice(
+			Math.max(0, overlays.length + maskOverlays.length - MAX_VIEW_OVERLAYS)
+		);
+		const firstControl = surfaces.findIndex(({ hit }) => hit?.includes(':'));
+		if (firstControl < 0) return [...surfaces, ...maskOverlays];
+		// Native input searches from the last overlay down. Keep Surface handles over Mask bodies.
+		return [...surfaces.slice(0, firstControl), ...maskOverlays, ...surfaces.slice(firstControl)];
+	});
 	let nativeFrame = $state(false);
 	function presentationChanged(painted: boolean) {
 		nativeFrame = painted;
@@ -70,7 +89,8 @@
 	const documentIdentity = $derived(`${appState.session?.projectGeneration ?? 0}:${screen.id}`);
 	let corner = $state<{ document: string; surface: SurfaceId; index: number } | null>(null);
 	const keyboardTarget = $derived.by<KeyboardTarget | null>(() => {
-		if (!corner || corner.document !== documentIdentity || corner.surface !== selected) return null;
+		if (inner || !corner || corner.document !== documentIdentity || corner.surface !== selected)
+			return null;
 		const surface = screen.surfaces.find((surface) => surface.reference.surface === selected);
 		const origin = surface?.definition.quad.corners[corner.index];
 		return surface && origin
@@ -102,19 +122,20 @@
 	);
 	onDestroy(() => keyboard.cancel());
 	$effect(() => {
-		if (corner && (corner.document !== documentIdentity || corner.surface !== selected))
+		if (corner && (inner || corner.document !== documentIdentity || corner.surface !== selected))
 			corner = null;
 	});
 	const identity = $derived<PreviewSource>({ kind: 'Screen', screen: screen.id });
 	const view = useViewSource(() => identity);
 	const status = $derived(view.status);
 	const target = $derived(screen.definition.target);
+	// Unassigned Screens use the same default canvas as the backend's pixel edits.
 	const extent = $derived(
 		target?.kind === 'Rectangle'
 			? target.bounds.extent
-			: target?.kind === 'Spout' || target?.kind === 'AutomaticSpout' || target?.kind === 'Ndi'
-				? target.extent
-				: view.extent
+			: target?.kind === 'Fullscreen'
+				? view.extent
+				: (target?.extent ?? { width: 1920, height: 1080 })
 	);
 	const selectedSurface = $derived(
 		screen.surfaces.find((surface) => surface.reference.surface === selected)
@@ -125,7 +146,10 @@
 	const selection = $derived(
 		selectedSurface
 			? pointBounds(
-					outlines.get(selectedSurface.reference.surface) ?? selectedSurface.definition.quad.corners
+					selectedSurface.warp_guides?.outline.length
+						? selectedSurface.warp_guides.outline
+						: (outlines.get(selectedSurface.reference.surface) ??
+								selectedSurface.definition.quad.corners)
 				)
 			: null
 	);
@@ -170,7 +194,7 @@
 			source={view.wire}
 			onextent={view.onextent}
 			browserFill
-			overlays={status?.error ? [] : overlays}
+			overlays={status?.error ? [] : decorations}
 			label={`Preview of ${screen.label}`}>
 			{#if status?.error}<div class="error" role="alert">{status.error}</div>{/if}
 			{#key documentIdentity}
@@ -179,9 +203,11 @@
 					{candidates}
 					{groups}
 					{unlink}
+					{inner}
+					{resetInner}
 					unlinkDisabled={gestureActive}
 					{outlines}
-					presenting={presentation !== null}
+					{presentation}
 					onoverlays={setOverlays}
 					{screen}
 					{selected}
@@ -201,6 +227,13 @@
 						select(surface);
 						corner = { document: documentIdentity, surface, index };
 					}} />
+				<MaskGuides
+					screen={screen.id}
+					extent={extent ?? null}
+					{showMasks}
+					{inputAvailable}
+					enabled={inputAvailable && !gestureActive}
+					onoverlays={(next) => (maskOverlays = next)} />
 			{/key}
 		</VideoPreview>
 	</Viewport2D>

@@ -80,11 +80,32 @@ export function pickSurfaceSource(
 	surfaces: readonly SurfaceSnapshot[]
 ): string | null {
 	if (!insideBounds(point, 1, 1)) return null;
-	for (let index = surfaces.length - 1; index >= 0; index--) {
-		const surface = surfaces[index];
-		if (insideQuad(point, surface.definition.quad.corners)) return surface.reference.surface;
+	for (const surface of surfaces) {
+		const outline = surface.warp_guides?.outline;
+		if (!surface.mapping_valid && surface.inner_warp?.mode !== 'Off' && surface.inner_warp)
+			continue;
+		if (
+			outline?.length
+				? insideOutline(point, outline)
+				: insideQuad(point, surface.definition.quad.corners)
+		)
+			return surface.reference.surface;
 	}
 	return null;
+}
+
+function insideOutline(point: Point, outline: readonly Point[]): boolean {
+	let inside = false;
+	for (let index = 0; index < outline.length; index++) {
+		const a = outline[index],
+			b = outline[(index + 1) % outline.length];
+		if (
+			a.y > point.y !== b.y > point.y &&
+			point.x < a.x + ((point.y - a.y) * (b.x - a.x)) / (b.y - a.y)
+		)
+			inside = !inside;
+	}
+	return inside;
 }
 
 /** Source dimensions are observed render metadata. No extent means there is no known body;

@@ -34,7 +34,7 @@
 		related?: RelatedSurface[];
 		selected: boolean;
 		selectionAvailable: boolean;
-		select(handle: 'origin' | 'size'): boolean;
+		select(): boolean;
 		surface: SurfaceSnapshot;
 		presentation?: SurfacePresentation | null;
 		disabled: boolean;
@@ -109,7 +109,7 @@
 		const editable = !disabled;
 		event.preventDefault();
 		event.stopPropagation();
-		if (!select(handle.kind === 'CropOrigin' ? 'origin' : 'size')) return;
+		if (!select()) return;
 		const origin = point(event);
 		if (!editable || !origin || !start(handle)) return;
 		const initial = { ...surface, definition: { ...surface.definition, crop: { ...crop } } };
@@ -225,11 +225,11 @@
 			if (selectionAvailable && (event.key === 'Enter' || event.key === ' ')) {
 				event.preventDefault();
 				event.stopPropagation();
-				select('origin');
+				select();
 			}
 		}}
 		onclick={(event) => {
-			if (selectionAvailable && event.detail === 0) select('origin');
+			if (selectionAvailable && event.detail === 0) select();
 		}}
 		onpointerdown={(event) => down(event, { kind: 'CropOrigin' })} />
 </svg>
@@ -252,7 +252,7 @@
 			disabled={!selectionAvailable}
 			aria-disabled={disabled}
 			onclick={(event) => {
-				if (selectionAvailable && event.detail === 0) select('size');
+				if (selectionAvailable && event.detail === 0) select();
 			}}
 			onpointerdown={(event) => down(event, { kind: 'CropCorner', corner: index })} />
 	{/each}{/if}

@@ -272,7 +272,17 @@ export async function verifyScreenTranslation({ base, post, page: nativePage = n
 		await page.mouse.move(newEnd.x + 50, newEnd.y + 30);
 		await page.mouse.up();
 		await page.keyboard.up('Alt');
-		assert.equal((await screens({ kind: 'InspectManager' })).snapshot.screens.length, 0);
+		const fresh = (await screens({ kind: 'InspectManager' })).snapshot.screens;
+		assert.equal(fresh.length, 1);
+		assert.notEqual(fresh[0].id, screen);
+		assert.equal(fresh[0].surfaces.length, 1);
+		assert.notEqual(fresh[0].surfaces[0].reference.surface, reference.surface);
+		assert.deepEqual(fresh[0].surfaces[0].definition.quad.corners, [
+			{ x: 0, y: 0 },
+			{ x: 1, y: 0 },
+			{ x: 1, y: 1 },
+			{ x: 0, y: 1 }
+		]);
 		assert.deepEqual(errors, []);
 		assert.deepEqual(rejected, []);
 		console.log(

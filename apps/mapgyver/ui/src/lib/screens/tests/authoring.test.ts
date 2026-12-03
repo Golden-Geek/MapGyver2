@@ -5,6 +5,7 @@ import { screenPanelState } from '../panel-state.ts';
 import type { ScreenEditorQuery } from '../generated/ScreenEditorQuery';
 import type { ScreenEditResult } from '../generated/ScreenEditResult';
 import type { SurfaceSnapshot } from '../generated/SurfaceSnapshot';
+import { noInnerWarp } from './warp-fixture.ts';
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const session = () => ({
@@ -28,6 +29,7 @@ const surface = (width = 1): SurfaceSnapshot => ({
 	reference: { screen: 'current', surface: 'surface' },
 	label: 'Surface',
 	mapping_valid: true,
+	...noInnerWarp(),
 	definition: {
 		source: null,
 		crop: { x: 0, y: 0, width, height: 1 },
@@ -64,6 +66,7 @@ const reply = (id = 'current', selected: SurfaceSnapshot | null = surface()): Sc
 			surfaces: selected ? [selected] : []
 		},
 		has_more_surfaces: false,
+		all_surfaces_grid: selected ? false : null,
 		selected_surface: selected?.reference.surface ?? null,
 		linked_corners: [],
 		source_preview: null,

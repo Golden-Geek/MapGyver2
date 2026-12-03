@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { acceptedWarp, cropCorners, warpDraft, warpOutlines } from '../gesture-presentation.ts';
 import type { SurfaceSnapshot } from '../generated/SurfaceSnapshot';
+import { noInnerWarp } from './warp-fixture.ts';
 import type { SurfacePresentation, SurfaceHandle } from '../surface-gesture';
 import type { ScreenSnapshot } from '../generated/ScreenSnapshot';
 import type { ScreenHandleGroup } from '../generated/ScreenHandleGroup';
@@ -9,6 +10,7 @@ const surface: SurfaceSnapshot = {
 	reference: { screen: 'screen', surface: 'surface' },
 	label: 'Surface',
 	mapping_valid: true,
+	...noInnerWarp(),
 	definition: {
 		source: null,
 		crop: { x: 0.1, y: 0.2, width: 0.5, height: 0.4 },

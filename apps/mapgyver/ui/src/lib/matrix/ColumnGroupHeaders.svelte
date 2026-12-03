@@ -2,6 +2,7 @@
 	import { selectOnPress, viewportContour } from 'golden_ui';
 	import GridLabel from './GridLabel.svelte';
 	import ParameterTrigger from './ParameterTrigger.svelte';
+	import OscQueryStatus from '../applications/OscQueryStatus.svelte';
 	import playIcon from 'golden_ui/style/icons/play.svg';
 	import previousIcon from '../icons/step-previous.svg';
 	import nextIcon from '../icons/step-next.svg';
@@ -101,6 +102,7 @@
 					style:top={`${group.depth * groupHeaderRow}rem`}
 					style:left={`${origin + first * columnSize - left - gridSize.label}rem`}
 					style:width={`${(last - first) * columnSize}rem`}>
+					<OscQueryStatus owner={group.id} />
 					<GridLabel
 						label={group.label}
 						{disabled}
@@ -210,6 +212,9 @@
 	}
 	.band :global(button) {
 		max-width: 100%;
+	}
+	.band :global(.oscquery-status) {
+		margin-inline-end: 0.25rem;
 	}
 	.band :global(.gc-icon-button) {
 		inline-size: 1.25rem;
