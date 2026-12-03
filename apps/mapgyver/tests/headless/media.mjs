@@ -35,6 +35,7 @@
 // Add --catalog-ui for object-only manager creation menus.
 // Add --sender-defaults-ui for Auto/None and live SDK discovery in a headless browser.
 // Add --free-warp-ui for held invalid-shape editing and upside-down recovery.
+// Add --inner-warp-ui for ordinary grid and custom-point authoring.
 // Add --application-target-outcomes for actual owned singleton/launcher/breakaway/invalid-image cases.
 // Add --application-elevation-required after application_process/prepare-elevation.ps1.
 // Add --application-project-replacement for Save/New/Load, fresh lifetimes and normal owned-tree shutdown.
@@ -94,7 +95,8 @@ const withUi = [
 	'--source-drop-ui',
 	'--workbench-ui',
 	'--catalog-ui',
-	'--free-warp-ui'
+	'--free-warp-ui',
+	'--inner-warp-ui'
 ].some((flag) => process.argv.includes(flag));
 const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-media-parity-'));
 const shutdown = path.join(directory, 'host.stop');
@@ -355,6 +357,10 @@ try {
 	if (process.argv.includes('--free-warp-ui')) {
 		const { verifyFreeWarpUi } = await import('../browser/free-warp.mjs');
 		await verifyFreeWarpUi({ base, post });
+	}
+	if (process.argv.includes('--inner-warp-ui')) {
+		const { verifyInnerWarpUi } = await import('../browser/inner-warp.mjs');
+		await verifyInnerWarpUi({ base, post });
 	}
 	if (process.argv.includes('--surface-source-ui')) {
 		const { verifySurfaceSourceUi } = await import('../browser/surface-source.mjs');

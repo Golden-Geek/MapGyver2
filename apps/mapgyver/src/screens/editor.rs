@@ -40,11 +40,7 @@ fn surface(engine: &AppEngine, reference: SurfaceReference) -> Option<SurfaceSna
     let AppNode::Surface(node) = engine.nodes.get(id)? else {
         return None;
     };
-    Some(SurfaceSnapshot::new(
-        reference,
-        node.node_data().meta.label.clone(),
-        node.definition(),
-    ))
+    Some(node.snapshot(engine, reference, node.definition()))
 }
 
 pub(super) fn inspect(engine: &AppEngine, query: ScreenEditorQuery) -> Result<ScreenEditorPage, String> {
@@ -97,6 +93,7 @@ pub(super) fn inspect(engine: &AppEngine, query: ScreenEditorQuery) -> Result<Sc
         target: None,
         screen: None,
         has_more_surfaces: false,
+        all_surfaces_grid: None,
         selected_surface: None,
         surface: None,
         linked_corners: Vec::new(),
@@ -163,17 +160,24 @@ pub(super) fn inspect(engine: &AppEngine, query: ScreenEditorQuery) -> Result<Sc
         if let AppNode::Surface(node) = child {
             if snapshot.surfaces.len() == MAX_EDITOR_SURFACES {
                 page.has_more_surfaces = true;
-                break;
+                if page.all_surfaces_grid == Some(false) || !node.has_calibration(Calibration::Grid) {
+                    page.all_surfaces_grid = Some(false);
+                    break;
+                }
+                continue;
             }
+            let definition = node.definition();
+            page.all_surfaces_grid =
+                Some(page.all_surfaces_grid.unwrap_or(true) && definition.calibration == Calibration::Grid);
             page.parameters
                 .push(node.parameter_bindings(engine, SurfaceId(node.node_data().meta.uuid)));
-            snapshot.surfaces.push(SurfaceSnapshot::new(
+            snapshot.surfaces.push(node.snapshot(
+                engine,
                 SurfaceReference {
                     screen,
                     surface: SurfaceId(node.node_data().meta.uuid),
                 },
-                node.node_data().meta.label.clone(),
-                node.definition(),
+                definition,
             ));
         }
     }
@@ -209,15 +213,13 @@ pub(super) fn hit_test(engine: &AppEngine, screen: ScreenId, point: Point) -> Re
         return Ok(None);
     }
     let id = authoring::screen_id(engine, screen)?;
-    let mut next = engine.nodes.get(id).and_then(|node| node.node_data().last_child);
+    let mut next = engine.nodes.get(id).and_then(|node| node.node_data().first_child);
     while let Some(id) = next {
         let node = engine.nodes.get(id).ok_or("Screen child is missing")?;
-        next = node.node_data().prev_sibling;
+        next = node.node_data().next_sibling;
         if let AppNode::Surface(node) = node {
             let definition = node.definition();
-            if golden_video::plan::ProjectiveMapping::new(definition.crop, definition.quad)
-                .is_ok_and(|mapping| mapping.source_coordinate(point).is_some())
-            {
+            if node.inner_warp(engine).contains(&definition, point) {
                 return Ok(Some(SurfaceId(node.node_data().meta.uuid)));
             }
         }

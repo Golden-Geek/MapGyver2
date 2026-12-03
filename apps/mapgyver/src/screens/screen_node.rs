@@ -278,6 +278,7 @@ impl Node for ScreenNode {
     fn user_container_rules(&self) -> Option<UserContainerRules> {
         Some(UserContainerRules::new(&[
             "mapgyver.surface",
+            super::mask_node::MASK_TYPE,
             crate::audio::ndi_route::TYPE,
         ]))
     }
@@ -287,6 +288,8 @@ impl Node for ScreenNode {
             "mapgyver.surface",
             "Surface",
         )];
+        let kind = super::mask_node::MASK_TYPE;
+        items.push(golden_core::node::UserCreatableItem::new(kind, kind, "Mask"));
         if self.is_ndi() {
             let kind = crate::audio::ndi_route::TYPE;
             items.push(
@@ -296,6 +299,10 @@ impl Node for ScreenNode {
         items
     }
     fn create_user_item_tree(&self, node_type: &str) -> Option<golden_core::edit::NodeTree> {
+        if node_type == super::mask_node::MASK_TYPE {
+            let shape = super::protocol::MaskShape::Rectangle;
+            return Some(super::MaskNode::tree(shape, shape.label().into()));
+        }
         if self.is_ndi() && node_type == crate::audio::ndi_route::TYPE {
             return Some(golden_core::edit::NodeTree::new(crate::audio::NdiAudioRouteNode::new()));
         }

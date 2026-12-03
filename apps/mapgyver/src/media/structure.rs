@@ -85,6 +85,14 @@ pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> R
 }
 
 fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> Result<(), String> {
+    if matches!(engine.nodes.get(source), Some(AppNode::MediaFx(_))) {
+        return Err("Copy the media to copy its FX manager".into());
+    }
+    if matches!(engine.nodes.get(parent), Some(AppNode::MediaFx(_))) {
+        return super::fx::accepts_shader(engine, source, parent)
+            .then_some(())
+            .ok_or("FX entries require a Shader Media with one channel".into());
+    }
     if matches!(engine.nodes.get(source), Some(AppNode::NdiAudioRoute(_))) {
         return match engine.nodes.get(parent) {
             Some(AppNode::MediaChannel(channel)) if channel.kind() == super::protocol::MediaKind::Ndi => Ok(()),
@@ -98,7 +106,10 @@ fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> R
     let Some(AppNode::Media(owner)) = channel.node_data().parent.and_then(|id| engine.nodes.get(id)) else {
         return Err("channel owner is missing".into());
     };
-    if !owner.kind().has_authored_channel_variants() || owner.node_data().id != parent {
+    if !owner.kind().has_authored_channel_variants()
+        || owner.node_data().id != parent
+        || super::fx::owner(engine, owner.as_ref()).is_some()
+    {
         return Err("only source channel variants may be copied within their media".into());
     }
     Ok(())
@@ -111,8 +122,12 @@ pub(super) fn validate_move(engine: &AppEngine, id: NodeId, parent: NodeId) -> R
     let old_parent = node.node_data().parent;
     let destination = engine.nodes.get(parent);
     let valid = match node {
+        AppNode::MediaFx(_) => return Err("FX is a fixed part of its media".into()),
         AppNode::Media(_) | AppNode::ReferenceMedia(_) | AppNode::MediaFolder(_) => {
             let folder = match destination {
+                Some(AppNode::MediaFx(_)) if old_parent == Some(parent) => {
+                    return Ok(());
+                }
                 Some(AppNode::MediaManager(_)) => None,
                 Some(AppNode::MediaFolder(node)) => Some(node.node_data().meta.uuid),
                 Some(AppNode::Media(media)) if media.kind() == super::protocol::MediaKind::Composition => {
@@ -159,6 +174,9 @@ fn validate_removals(engine: &AppEngine, nodes: &[NodeId]) -> Result<(), String>
     let mut channels_by_owner = HashMap::<NodeId, usize>::new();
     let mut ancestor_removed = HashMap::<NodeId, bool>::new();
     for id in &selected {
+        if matches!(engine.nodes.get(*id), Some(AppNode::MediaFx(_))) {
+            return Err("FX is a fixed part of its media".into());
+        }
         let Some(AppNode::MediaChannel(node)) = engine.nodes.get(*id) else {
             continue;
         };

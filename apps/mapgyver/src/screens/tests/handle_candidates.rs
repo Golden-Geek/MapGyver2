@@ -146,7 +146,7 @@ fn bounded_handle_pages_reach_every_peer_and_reject_foreign_or_old_document_curs
             break;
         }
     }
-    assert_eq!(found.len(), (super::super::editor::MAX_EDITOR_SURFACES - 1) * 4);
+    assert_eq!(found.len(), super::super::editor::MAX_EDITOR_SURFACES * 4);
     assert_eq!(engine.ui_history_state(), history);
     let document = engine.nodes.get(engine.root).unwrap().node_data().meta.uuid;
     assert!(

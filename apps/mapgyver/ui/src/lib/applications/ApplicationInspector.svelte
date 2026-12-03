@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { appState, type UiNodeDto, type NodeInspectorChildFilter } from 'golden_ui';
+	import OscQueryStatus from './OscQueryStatus.svelte';
 	let {
 		node,
 		defaultHeader,
@@ -8,7 +9,7 @@
 		defaultChildren
 	}: {
 		node: UiNodeDto;
-		defaultHeader?: Snippet;
+		defaultHeader?: Snippet<[Snippet?]>;
 		defaultContent?: Snippet<[Snippet?]>;
 		defaultChildren?: Snippet<[String?, NodeInspectorChildFilter?]>;
 	} = $props();
@@ -28,7 +29,10 @@
 	});
 </script>
 
-{@render defaultHeader?.()}
+{#snippet status()}
+	<OscQueryStatus owner={node.uuid} isControl />
+{/snippet}
+{@render defaultHeader?.(status)}
 {#snippet content()}
 	{@render defaultChildren?.(
 		'',

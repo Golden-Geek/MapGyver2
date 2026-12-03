@@ -104,9 +104,17 @@ impl Shaders {
             .filter(|channel| {
                 (channel.enabled && references.contains(&channel.reference)) || inspected.contains(&channel.reference)
             })
-            .filter_map(|channel| match &channel.definition.as_ref()?.source {
-                ChannelSource::Shader { format, input, .. } => Some((*format, input)),
-                _ => None,
+            .flat_map(|channel| {
+                let source = channel
+                    .definition
+                    .as_ref()
+                    .and_then(|definition| match &definition.source {
+                        ChannelSource::Shader { format, input, .. } => Some((*format, input)),
+                        _ => None,
+                    });
+                source
+                    .into_iter()
+                    .chain(channel.effects.iter().map(|fx| (fx.format, &fx.input)))
             })
             .collect::<Vec<_>>();
         let external = inputs

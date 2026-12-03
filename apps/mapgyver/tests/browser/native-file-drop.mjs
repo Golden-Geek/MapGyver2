@@ -346,7 +346,9 @@ async function verifyEditors(drop) {
 
 	stage = 'add a Surface and its Web Media on the Screen background';
 	await drop(warp, mapping, html, 'Add Surface from file', [0.77, 0.55]);
-	const newSurface = await wait(async () => (await readScreens())[0].surfaces[1], Boolean);
+	const newSurface = await wait(async () => (await readScreens())[0].surfaces[0], (value) =>
+		value && value.reference.surface !== surface.reference.surface
+	);
 	await expectWebFile(newSurface.definition.source);
 	assert.deepEqual(await readSurface(surface.reference), assigned);
 	await intent({ kind: 'undo' });

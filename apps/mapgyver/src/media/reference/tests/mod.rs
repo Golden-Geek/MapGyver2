@@ -78,7 +78,7 @@ fn references_keep_one_own_output_and_pin_the_selected_source_through_reorder_an
     assert!(engine.undo().unwrap());
     assert_eq!(Resolver::new(&engine).channels(media).unwrap().count(), 1);
     let id = engine.node_id_by_uuid(media.0).unwrap();
-    assert_eq!(crate::parameters::domain_children(&engine, id).unwrap().len(), 1);
+    assert_eq!(crate::parameters::domain_children(&engine, id).unwrap().len(), 2);
     let saved = golden_core::app::to_sparse_project_json_pretty(&engine).unwrap();
     let mut loaded = golden_core::app::from_sparse_project_json::<AppNode>(&saved).unwrap();
     loaded.apply_edits().unwrap();

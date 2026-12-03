@@ -330,7 +330,7 @@ fn affine_reference_points_preserve_position_mirror_rotation_pivot_opacity_and_b
         assert_eq!(layers.len(), 1);
         assert_eq!(layers[0].blend, blend);
         assert_eq!(layers[0].opacity, golden_video::Opacity::new(0.4).unwrap());
-        let mapping = layers[0].mapping.unwrap();
+        let mapping = layers[0].mapping.as_ref().unwrap();
         // Independently calculated interior points avoid f32 boundary classification at exact edges.
         for (target, expected) in [
             (Point { x: 0.5, y: 0.5 }, [0.25, 0.5]),
@@ -406,7 +406,7 @@ fn media_resolution_updates_canvas_mapping_preserves_authored_instances_and_keep
     else {
         panic!()
     };
-    let mapping = before[0].mapping;
+    let mapping = before[0].mapping.as_ref();
     resize(&mut engine, composition, 16);
     let prepared = prepare(&engine, composition);
     let pass = prepared.submission.plan.passes.last().unwrap();
@@ -414,9 +414,9 @@ fn media_resolution_updates_canvas_mapping_preserves_authored_instances_and_keep
     let RenderOperation::Composite { layers } = &pass.operation else {
         panic!()
     };
-    assert_ne!(layers[0].mapping, mapping);
+    assert_ne!(layers[0].mapping.as_ref(), mapping);
     assert_eq!(
-        layers[0].mapping.unwrap().inverse_rows(),
+        layers[0].mapping.as_ref().unwrap().inverse_rows(),
         [[4.0, 0.0, -0.5, 0.0], [0.0, 1.0, -1.5, 0.0], [0.0, 0.0, 1.0, 0.0]]
     );
     let document = inspect(&mut engine, composition);

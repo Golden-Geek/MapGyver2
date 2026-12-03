@@ -565,6 +565,48 @@ pub(crate) fn target_menu_updates(engine: &AppEngine, actions: &[NodeId]) -> Vec
         .collect()
 }
 
+pub(crate) fn feedback_paths(
+    engine: &AppEngine,
+    actions: &[NodeId],
+) -> std::collections::HashMap<NodeId, std::collections::BTreeSet<String>> {
+    let mut paths = std::collections::HashMap::<_, std::collections::BTreeSet<_>>::new();
+    for &id in actions {
+        let Some(AppNode::OscQueryAction(action)) = engine.nodes.get(id) else {
+            continue;
+        };
+        let Some(owner) = Owner::of_action(engine, action) else {
+            continue;
+        };
+        let reference = action.target_parameter.get_ref();
+        let target = if reference.is_empty() {
+            action
+                .definition()
+                .ok()
+                .and_then(|definition| owner.target(definition.target).map(|app| (app, definition.path)))
+        } else {
+            engine
+                .node_id_by_uuid(reference.uuid)
+                .and_then(|parameter| parameter_target(engine, parameter))
+                .map(|(app, path, _)| (app, path.to_owned()))
+        };
+        let Some((app, path)) = target else { continue };
+        if owner.target_for(app).is_none() {
+            continue;
+        }
+        let Some(control) = crate::applications::control_node(engine, app) else {
+            continue;
+        };
+        if action
+            .selected_app()
+            .is_some_and(|id| id != control.node_data().meta.uuid)
+        {
+            continue;
+        }
+        paths.entry(control.id()).or_default().insert(path);
+    }
+    paths
+}
+
 pub(crate) fn children(engine: &AppEngine, control: NodeId) -> impl Iterator<Item = &ActionNode> {
     engine
         .nodes

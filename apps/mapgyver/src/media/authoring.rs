@@ -380,6 +380,13 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             label: requested,
         } => {
             let (parent, kind) = media(engine, owner)?;
+            if engine
+                .nodes
+                .get(parent)
+                .is_some_and(|media| super::fx::owner(engine, media).is_some())
+            {
+                return Err("FX entries have one shader channel".into());
+            }
             if !kind.has_authored_channel_variants() {
                 return Err("this media derives its output channels; only source media can add variants".into());
             }
@@ -478,8 +485,11 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
                 return Err("remove the Matrix item to remove its export".into());
             }
             let node = channel_id(engine, reference)?;
-            let (parent, _) = media(engine, reference.media)?;
-            if crate::parameters::domain_children(engine, parent)?.len() == 1 {
+            if super::reference::Resolver::new(engine)
+                .channels(reference.media)?
+                .count()
+                <= 1
+            {
                 return Err("media must retain at least one channel".into());
             }
             engine.edits.push(Edit::RemoveNode { node });
@@ -648,11 +658,20 @@ fn move_channel(
 
 pub(crate) fn effective_definition(engine: &AppEngine, channel: &dyn Node) -> Result<ChannelDefinition, String> {
     match channel.node_data().parent.and_then(|id| engine.nodes.get(id)) {
-        Some(AppNode::Media(media)) => channel
-            .as_any()
-            .downcast_ref::<ChannelNode>()
-            .map(|channel| channel.definition(media, engine))
-            .ok_or("invalid source channel".into()),
+        Some(AppNode::Media(media)) => {
+            let channel = channel
+                .as_any()
+                .downcast_ref::<ChannelNode>()
+                .ok_or("invalid source channel")?;
+            let mut definition = channel.definition(media, engine);
+            if super::fx::owner(engine, media.as_ref()).is_some() {
+                definition.size = SizePolicy::Automatic;
+                if let ChannelSource::Shader { textures, .. } = &mut definition.source {
+                    textures[0] = None;
+                }
+            }
+            Ok(definition)
+        }
         Some(AppNode::ReferenceMedia(media)) => Ok(media.definition(engine, ChannelId(channel.node_data().meta.uuid))),
         _ => Err("channel owner is not media".into()),
     }
@@ -660,6 +679,13 @@ pub(crate) fn effective_definition(engine: &AppEngine, channel: &dyn Node) -> Re
 
 fn configure_resolution(engine: &mut AppEngine, owner: MediaId, size: SizePolicy) -> Result<(), String> {
     let (id, _) = media(engine, owner)?;
+    if engine
+        .nodes
+        .get(id)
+        .is_some_and(|node| super::fx::owner(engine, node).is_some())
+    {
+        return Err("FX resolution follows the parent media".into());
+    }
     let parameter = match engine.nodes.get(id) {
         Some(AppNode::Media(media)) => media.resolution_parameter(),
         Some(AppNode::ReferenceMedia(media)) => media.resolution_parameter(),
@@ -716,7 +742,7 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 for child in crate::parameters::domain_children(engine, id)? {
                     match engine.nodes.get(child) {
                         Some(AppNode::ReferenceOutput(_)) => outputs += 1,
-                        Some(AppNode::CompositionPlacement(_)) => {}
+                        Some(AppNode::CompositionPlacement(_) | AppNode::MediaFx(_)) => {}
                         _ => return Err("Reference owns only Parameters, one Output and optional Placement".into()),
                     }
                 }
@@ -738,7 +764,7 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 }
             }
             AppNode::Media(node) => {
-                if !managed.contains(&id) {
+                if !managed.contains(&id) && super::fx::owner(engine, node.as_ref()).is_none() {
                     return Err("media is outside its manager".into());
                 }
                 let accepts_media_children = node.kind() == MediaKind::Composition;
@@ -750,7 +776,7 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                     if crate::parameters::is_parameter_folder(node) {
                         continue;
                     }
-                    if matches!(node, AppNode::CompositionPlacement(_)) {
+                    if matches!(node, AppNode::CompositionPlacement(_) | AppNode::MediaFx(_)) {
                         continue;
                     }
                     if matches!(node, AppNode::Media(_) | AppNode::ReferenceMedia(_)) {
@@ -770,6 +796,22 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 }
                 if node.kind() == MediaKind::Composition && count != 1 {
                     return Err("Composition must expose exactly one output channel".into());
+                }
+            }
+            AppNode::MediaFx(node) => {
+                if node
+                    .node_data()
+                    .parent
+                    .and_then(|id| engine.nodes.get(id))
+                    .and_then(super::fx::manager_id)
+                    != Some(id)
+                {
+                    return Err("FX must occupy its owner's declared manager slot".into());
+                }
+                for child in crate::parameters::domain_children(engine, id)? {
+                    if !super::fx::accepts_shader(engine, child, id) {
+                        return Err("FX entries require a Shader Media with one channel".into());
+                    }
                 }
             }
             AppNode::ReferenceOutput(node) => {

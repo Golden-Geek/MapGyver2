@@ -36,6 +36,14 @@ fn connection_edit_roundtrips_without_changing_the_process_definition() {
     let folder = declared_child(&engine, parameters, "parameters/oscquery");
     let mode = declared_child(&engine, folder, "parameters/oscquery/oscquery_mode");
     let port = declared_child(&engine, folder, "parameters/oscquery/oscquery_port");
+    let server = declared_child(&engine, folder, "parameters/oscquery/oscquery_server");
+    let connected = declared_child(&engine, folder, "parameters/oscquery/oscquery_connected");
+    let enabled = |engine: &AppEngine, node| engine.nodes.get(node).unwrap().node_data().meta.enabled;
+    assert!(!enabled(&engine, port));
+    assert!(enabled(&engine, server));
+    let feedback = engine.nodes.get(connected).unwrap().engine_param_snapshot().unwrap();
+    assert!(feedback.read_only);
+    assert_eq!(feedback.value, ParamValue::Bool(false));
     for (node, value) in [
         (port, ParamValue::Int(43001)),
         (mode, ParamValue::Enum("LocalPort".into())),
@@ -50,6 +58,8 @@ fn connection_edit_roundtrips_without_changing_the_process_definition() {
         );
         assert!(result.success, "{result:?}");
     }
+    assert!(enabled(&engine, port));
+    assert!(!enabled(&engine, server));
     let saved = to_sparse_project_json_pretty(&engine).unwrap();
     let loaded = from_sparse_project_json::<AppNode>(&saved).unwrap();
     let control = control_node(&loaded, application).unwrap();
@@ -66,6 +76,8 @@ fn connection_edit_roundtrips_without_changing_the_process_definition() {
             .unwrap(),
         Some(Connection::Auto(_))
     ));
+    assert!(!enabled(&engine, port));
+    assert!(enabled(&engine, server));
     assert!(engine.redo().unwrap());
     assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), saved);
 }

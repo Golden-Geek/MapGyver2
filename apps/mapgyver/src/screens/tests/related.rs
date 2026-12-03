@@ -170,7 +170,8 @@ fn scan_and_reply_are_bounded_and_pages_reach_sparse_matches_without_materializi
         ScreenDefinition::default(),
     ));
     let mut expected = Vec::new();
-    for index in 0..700 {
+    // Fresh visual layers prepend, leaving the sparse matches at the back of the authored list.
+    for index in (0..700).rev() {
         let surface = super::super::SurfaceNode::from_definition(
             format!("Peer {index}"),
             SurfaceDefinition {
@@ -183,6 +184,7 @@ fn scan_and_reply_are_bounded_and_pages_reach_sparse_matches_without_materializi
         }
         tree.children.push(NodeTree::new(surface).as_user_item());
     }
+    expected.reverse();
     engine.edits.push(Edit::AddUserItemTree {
         parent: manager,
         prev_sibling: engine.nodes.get(manager).unwrap().node_data().last_child,

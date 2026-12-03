@@ -10,13 +10,14 @@
 	let props: PanelProps = $props();
 	export const setPanelState = (_next: PanelState) => {};
 	const isTreeNode = (node: UiNodeDto | null): node is UiNodeDto =>
-		!!node && ['mapgyver.screen', 'mapgyver.surface'].includes(node.node_type);
+		!!node &&
+		['mapgyver.screen', 'mapgyver.surface', 'mapgyver.screen.mask'].includes(node.node_type);
 </script>
 
 <section class="manager" aria-label={props.title ?? 'Screens'} data-panel-id={props.panelId}>
 	<ManagerListPanel
 		managerNodeType="mapgyver.screen.manager"
-		searchPlaceholder="Search screens and surfaces…"
+		searchPlaceholder="Search screens, surfaces and masks…"
 		emptyMessage="No screens"
 		addButtonTitle="Create Screen"
 		createDisabled={appState.session?.status !== 'connected' ||

@@ -24,14 +24,24 @@ pub(super) fn base_passes(capture: &CapturedChannels) -> usize {
             let Some(definition) = channel.definition.as_ref().filter(|_| channel.enabled) else {
                 return true;
             };
-            if let (ChannelSource::Reference { target: Some(target) }, SizePolicy::Automatic) =
-                (&definition.source, &definition.size)
+            if channel.fx_parent.is_none()
+                && let (ChannelSource::Reference { target: Some(target) }, SizePolicy::Automatic) =
+                    (&definition.source, &definition.size)
             {
                 return *target == channel.reference || !references.contains(target);
             }
             true
         })
         .count()
+}
+
+pub(super) struct Ordered {
+    pub references: Vec<ChannelReference>,
+    pub rejected: HashSet<ChannelReference>,
+    #[cfg(all(windows, feature = "native-video"))]
+    pub passes_left: usize,
+    #[cfg(all(windows, feature = "native-video"))]
+    pub dependencies_left: usize,
 }
 
 pub(super) fn ordered(
@@ -41,7 +51,7 @@ pub(super) fn ordered(
     mut guard_budget: usize,
     mut extra_passes: usize,
     shader_work: impl Fn(&CapturedChannel) -> (usize, usize),
-) -> Result<(Vec<ChannelReference>, HashSet<ChannelReference>), String> {
+) -> Result<Ordered, String> {
     let channels = capture
         .channels
         .iter()
@@ -78,13 +88,13 @@ pub(super) fn ordered(
                 let (shader_passes, shader_dependencies) = shader_work(channel);
                 let extra = matrix_extra + shader_passes;
                 let count = channel.dependencies().count() + matrix_extra + shader_dependencies;
-                match channel.instances.is_some()
-                    || channel.matrix.is_some()
-                    || channel.definition.as_ref().is_some_and(|definition| {
-                        matches!(
-                            definition.source,
-                            ChannelSource::Reference { .. } | ChannelSource::Shader { .. }
-                        )
+                match channel
+                    .definition
+                    .as_ref()
+                    .is_some_and(|definition| match definition.source {
+                        ChannelSource::Composition { .. } => channel.instances.is_some(),
+                        ChannelSource::Matrix { .. } => channel.matrix.is_some(),
+                        _ => true,
                     }) {
                     true if channel.dependencies().all(|source| channels.contains_key(&source))
                         && count <= budget
@@ -104,7 +114,14 @@ pub(super) fn ordered(
             }
         }
     }
-    Ok((result, rejected))
+    Ok(Ordered {
+        references: result,
+        rejected,
+        #[cfg(all(windows, feature = "native-video"))]
+        passes_left: extra_passes,
+        #[cfg(all(windows, feature = "native-video"))]
+        dependencies_left: budget,
+    })
 }
 
 pub(super) fn composition_layers(
@@ -196,6 +213,12 @@ pub(super) fn matrix_layers(
             if source.resolution.availability != ChannelAvailability::Ready {
                 return None;
             }
+            // Layer and Group canvases feed their own Matrix before the media FX.
+            let target = if input.source.media == channel.reference.media {
+                source.raw_target
+            } else {
+                source.target
+            };
             let mapping = input
                 .placement
                 .map(|placement| {
@@ -215,7 +238,7 @@ pub(super) fn matrix_layers(
                 .transpose();
             Some(mapping.and_then(|mapping| {
                 Ok(Layer {
-                    source: source.target.into(),
+                    source: target.into(),
                     opacity: Opacity::new(input.opacity).map_err(|error| error.to_string())?,
                     opacity_envelope: input.weight,
                     blend: input.blend,

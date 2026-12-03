@@ -284,7 +284,8 @@ fn generic_screen_and_surface_parameters_own_projection_history_and_project_stat
         .success
     );
     assert!(!screen_fields.contains_key("parameters/render_enabled"));
-    assert_eq!(surface_fields.len(), 10);
+    assert_eq!(surface_fields.len(), 13);
+    assert!(surface_fields.contains_key("parameters/warp/warp_mode"));
     assert!(!surface_fields.contains_key("parameters/render_enabled"));
     assert!(
         engine
@@ -396,7 +397,7 @@ fn generic_screen_and_surface_parameters_own_projection_history_and_project_stat
     let loaded_screen_fields = parameters(&loaded, loaded.node_id_by_uuid(screen.0).unwrap());
     let loaded_surface_fields = parameters(&loaded, loaded.node_id_by_uuid(surface.surface.0).unwrap());
     assert_eq!(loaded_screen_fields.len(), 19);
-    assert_eq!(loaded_surface_fields.len(), 10);
+    assert_eq!(loaded_surface_fields.len(), 13);
     // Sparse projects omit unchanged, unreferenced declared leaves. Their schema
     // declarations restore the same parameter configuration with fresh identities.
     for (original_fields, loaded_fields) in [
@@ -888,6 +889,15 @@ fn copying_a_surface_preserves_parameters_controls_and_shared_sources_independen
     });
     engine.apply_edits().unwrap();
     dispatch(&mut engine);
+    apply(
+        &mut engine,
+        ScreenEdit::EditInnerWarp {
+            reference: original,
+            edit: InnerWarpEdit::SetMode {
+                mode: InnerWarpMode::Grid,
+            },
+        },
+    );
     let original_definition = definition(&engine, original);
     assert!(!original_definition.enabled);
     assert_eq!(original_definition.source, Some(source));
@@ -915,7 +925,7 @@ fn copying_a_surface_preserves_parameters_controls_and_shared_sources_independen
     assert_eq!(engine.undo_len(), history + 1);
     assert_eq!(definition(&engine, copied), original_definition);
     let copied_fields = parameters(&engine, copied_root);
-    assert_eq!(copied_fields.len(), 10);
+    assert_eq!(copied_fields.len(), fields.len());
     for (name, original_id) in &fields {
         let copied_id = copied_fields[name];
         let original_node = engine.nodes.get(*original_id).unwrap();

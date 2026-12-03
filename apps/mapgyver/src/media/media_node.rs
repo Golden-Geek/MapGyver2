@@ -87,6 +87,7 @@ use std::sync::OnceLock;
             label = "Configurations", show_in_nested_inspector = false
         );
     }
+    node fx: super::fx::FxManagerNode = (super::fx::FxManagerNode::new()) (label = "FX");
 )]
 pub struct MediaNode {
     #[state(default = crate::matrix::controls::Pulses::default())]
@@ -107,6 +108,9 @@ pub struct MediaNode {
     video_range_guard: Option<RevisionGuard>,
 }
 impl MediaNode {
+    pub(super) fn fx_manager(&self) -> Option<golden_core::node::NodeId> {
+        self.fx.current_id()
+    }
     pub(crate) fn preset_container(&self) -> Option<golden_core::node::NodeId> {
         self.matrix_presets.current_id()
     }
@@ -417,7 +421,14 @@ impl Node for MediaNode {
         node_type: &str,
         context: &golden_core::node::UserItemCreationContext<'_>,
     ) -> Option<golden_core::edit::NodeTree> {
-        if node_type == "mapgyver.media.channel.v2" && self.kind().has_authored_channel_variants() {
+        if node_type == "mapgyver.media.channel.v2"
+            && self.kind().has_authored_channel_variants()
+            && !self
+                .node_data()
+                .parent
+                .and_then(|id| context.node(id))
+                .is_some_and(|node| node.get_type() == super::fx::NODE_TYPE)
+        {
             Some(golden_core::edit::NodeTree::new(super::creation::live_channel(
                 context,
                 self.kind(),
@@ -435,6 +446,26 @@ impl Node for MediaNode {
                 UserCreatableItem::new("mapgyver.media.channel.v2", "mapgyver.media.channel.v2", "Channel")
                     .with_select_when_created(false),
             ]
+        }
+    }
+    fn user_creatable_items_require_tree_snapshot(&self) -> bool {
+        self.kind() == MediaKind::Shader
+    }
+    fn user_creatable_items_with_context(
+        &self,
+        snapshot: &golden_core::process_ctx::ProcessTreeSnapshot,
+        _: golden_core::node::NodeId,
+        _: &dyn Fn(golden_core::node::NodeId) -> Vec<UserCreatableItem>,
+    ) -> Vec<UserCreatableItem> {
+        if self
+            .node_data()
+            .parent
+            .and_then(|id| snapshot.node(id))
+            .is_some_and(|node| node.node_type == super::fx::NODE_TYPE)
+        {
+            Vec::new()
+        } else {
+            self.user_creatable_items()
         }
     }
     fn destroy(&mut self, _: &mut ProcessCtx) {

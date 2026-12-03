@@ -6,8 +6,16 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export function openInitialScreenHeadless(directory, { frontend = false, environment } = {}) {
-	return openInitialScreenHost(directory, { frontend, headless: true, environment });
+export function openInitialScreenHeadless(
+	directory,
+	{ frontend = false, environment, browserHostname } = {}
+) {
+	return openInitialScreenHost(directory, {
+		frontend,
+		headless: true,
+		environment,
+		browserHostname
+	});
 }
 
 export async function openInitialScreenDesktop(directory, { windowState } = {}) {
@@ -19,13 +27,17 @@ export async function openInitialScreenDesktop(directory, { windowState } = {}) 
 	return openInitialScreenHost(directory, { frontend: true, headless: false });
 }
 
-async function openInitialScreenHost(directory, { frontend, headless, environment }) {
+async function openInitialScreenHost(
+	directory,
+	{ frontend, headless, environment, browserHostname }
+) {
 	const listener = createServer();
 	listener.listen(0, '127.0.0.1');
 	await once(listener, 'listening');
 	const port = listener.address().port;
 	await new Promise((resolve) => listener.close(resolve));
 	const base = `http://127.0.0.1:${port}`;
+	const browserAuthority = browserHostname && `${browserHostname}:${port}`;
 	const stop = path.join(directory, 'host.stop');
 	const dataDirectoryVariable = process.platform === 'win32' ? 'APPDATA' : 'XDG_DATA_HOME';
 	const app = spawn(
@@ -43,6 +55,7 @@ async function openInitialScreenHost(directory, { frontend, headless, environmen
 			env: {
 				...process.env,
 				...environment,
+				...(browserAuthority && { GC_UI_ALLOWED_HOSTS: browserAuthority }),
 				[dataDirectoryVariable]: path.join(directory, 'data'),
 				GC_UI_BIND: `127.0.0.1:${port}`
 			}
@@ -87,7 +100,13 @@ async function openInitialScreenHost(directory, { frontend, headless, environmen
 			assert(Date.now() < deadline, log);
 			await delay(100);
 		}
-		return { app, base, close, log: () => log };
+		return {
+			app,
+			base,
+			browserBase: browserAuthority ? `http://${browserAuthority}` : base,
+			close,
+			log: () => log
+		};
 	} catch (error) {
 		await close();
 		throw error;

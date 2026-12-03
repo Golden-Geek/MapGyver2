@@ -23,6 +23,10 @@
 	);
 	const owner = $derived(parent != null ? read(parent) : selected);
 	const media = $derived(owner && mediaIconKind(owner, read) === 'Shader' ? owner : null);
+	const container = $derived(media ? session?.graph.state.parentById.get(media.node_id) : null);
+	const isEffect = $derived(
+		container != null && read(container)?.node_type === 'mapgyver.media.fx'
+	);
 	const channels = $derived(
 		(media?.children ?? []).flatMap((id) => {
 			const node = read(id);
@@ -47,7 +51,9 @@
 			.map(read)
 			.filter(
 				(node): node is UiNodeDto =>
-					node?.data.kind === 'parameter' && node.decl_id.startsWith('parameters/shader_texture_')
+					node?.data.kind === 'parameter' &&
+					node.decl_id.startsWith('parameters/shader_texture_') &&
+					(!isEffect || node.decl_id !== 'parameters/shader_texture_0')
 			)
 	);
 	const fileMode = $derived(
@@ -86,6 +92,9 @@
 		{#if textures.length}
 			<details class="shader-inputs">
 				<summary>Texture inputs</summary>
+				{#if isEffect}
+					<p class="effect-input">Texture 0 follows the previous stage of the parent media.</p>
+				{/if}
 				<div class="shader-input-list">
 					{#each textures as texture (texture.uuid)}
 						<ParameterInspector node={texture} level={0} order="solo" density="compact" />
@@ -145,6 +154,10 @@
 		grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
 		gap: 0.25rem;
 		padding-block-start: 0.25rem;
+	}
+	.effect-input {
+		margin: 0.25rem 0 0;
+		font-size: 0.8rem;
 	}
 	.shader-workspace {
 		flex: 1;

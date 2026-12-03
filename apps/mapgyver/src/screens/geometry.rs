@@ -39,6 +39,9 @@ impl SurfaceGeometryEdit {
         extent: Option<golden_video::Extent2D>,
     ) -> Result<(), String> {
         match self {
+            Self::InnerWarpHandle { .. } | Self::InnerWarpAnchor { .. } => {
+                unreachable!("handled with inner warp operations")
+            }
             Self::QuadTranslation { quad, origin, point } => {
                 let dx = point.x - origin.x;
                 let dy = point.y - origin.y;

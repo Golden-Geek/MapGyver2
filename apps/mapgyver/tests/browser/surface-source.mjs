@@ -79,8 +79,9 @@ export async function verifySurfaceSourceUi({
 			.filter({ has: page.getByRole('button', { name: snapshot.screens[0].label, exact: true }) })
 			.getByRole('button', { name: 'Add child item', exact: true })
 			.click();
+		await page.getByRole('menuitem', { name: 'Surface', exact: true }).click();
 		snapshot = await wait(screens, (value) => value.screens[0].surfaces.length === 2);
-		const peer = snapshot.screens[0].surfaces[1];
+		const peer = snapshot.screens[0].surfaces[0];
 		await tree.getByRole('button', { name: first.label, exact: true }).click();
 		await wait(
 			() => page.locator('.inspector-header .title-text').first().innerText(),
@@ -113,7 +114,7 @@ export async function verifySurfaceSourceUi({
 			.getAttribute('title');
 		const undo = () => page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
 		const redo = () => page.getByTitle('Ctrl/Cmd+Shift+Z or Ctrl+Y', { exact: true }).click();
-		const definition = async () => (await screens()).screens[0].surfaces[0].definition;
+		const definition = async () => (await screens()).screens[0].surfaces[1].definition;
 		const crop = async () => (await definition()).crop;
 		const ready = () =>
 			wait(
@@ -175,7 +176,7 @@ export async function verifySurfaceSourceUi({
 		await controls.choice('Calibration').selectOption('Grid');
 		await wait(definition, (value) => value.calibration === 'Grid');
 		const configuredSnapshot = await remember();
-		const configured = configuredSnapshot.screens[0].surfaces[0].definition;
+		const configured = configuredSnapshot.screens[0].surfaces[1].definition;
 		const configuredDepth = history.undo_len;
 		assert(configuredDepth - initialDepth >= 10, 'Ordinary edits use Parameter history entries');
 		assert.deepEqual(configured.source, source.reference);
@@ -225,11 +226,16 @@ export async function verifySurfaceSourceUi({
 			);
 		}
 		const svg = panel.getByRole('group', { name: 'Source crop controls', exact: true });
-		stage = 'shared crop selection and Surface owner inspection';
+		stage = 'crop body selection keeps the Surface in Inspector';
 		await ready();
 		const selectionSnapshot = await wait(screens, () => !history.active_edit_session);
 		const selectionDepth = history.undo_len;
 		const handles = panel.getByRole('button', { name: /^Crop corner/ });
+		const handlesSelected = (expected) =>
+			wait(
+				() => handles.count(),
+				(count) => count === (expected ? 4 : 0)
+			);
 		assert.equal(await handles.count(), 0, 'the edited Surface owner has no selected crop handles');
 		const cropHit = svg.getByRole('button', { name: 'Select source crop', exact: true });
 		const cropBounds = await cropHit.boundingBox();
@@ -239,14 +245,17 @@ export async function verifySurfaceSourceUi({
 			cropBounds.y + cropBounds.height / 2
 		);
 		await page.mouse.down();
-		await wait(
-			() => inspector.locator('.inspector-header .title-text').first().innerText(),
-			(value) => value === 'Crop origin'
-		);
-		assert.equal(await handles.count(), 4, 'real shared selection updates controls before release');
-		await page.mouse.up();
+		try {
+			await handlesSelected(true);
+			await wait(
+				() => inspector.locator('.inspector-header .title-text').first().innerText(),
+				(value) => value === first.label
+			);
+		} finally {
+			await page.mouse.up();
+		}
 		await ready();
-		stage = 'Crop Size selection before pointer release';
+		stage = 'crop corner selection keeps the Surface in Inspector before pointer release';
 		const sizeHandle = panel.getByRole('button', { name: 'Crop corner 3', exact: true });
 		const sizeBounds = await sizeHandle.boundingBox();
 		assert(sizeBounds);
@@ -258,13 +267,13 @@ export async function verifySurfaceSourceUi({
 		try {
 			await wait(
 				() => inspector.locator('.inspector-header .title-text').first().innerText(),
-				(value) => value === 'Crop size'
+				(value) => value === first.label
 			);
 			assert.equal(await handles.count(), 4);
 			await wait(
 				() => controls.number('Crop size').inputValue(),
 				(value) =>
-					Math.abs(Number(value) - selectionSnapshot.screens[0].surfaces[0].definition.crop.width) <
+					Math.abs(Number(value) - selectionSnapshot.screens[0].surfaces[1].definition.crop.width) <
 					0.00001
 			);
 		} finally {
@@ -275,28 +284,21 @@ export async function verifySurfaceSourceUi({
 		assert(area);
 		await page.mouse.move(area.x + area.width * 0.9, area.y + area.height * 0.85);
 		await page.mouse.down();
+		await handlesSelected(false);
 		await wait(
 			() => inspector.locator('.inspector-header .title-text').first().innerText(),
 			(value) => value === first.label
-		);
-		assert.equal(
-			await handles.count(),
-			0,
-			'background-down restores owner inspection without stale handles'
 		);
 		await page.mouse.up();
 		await cropHit.focus();
 		await page.keyboard.press('Enter');
-		await wait(
-			() => handles.count(),
-			(count) => count === 4
-		);
+		await handlesSelected(true);
 		await page.keyboard.press('Escape');
+		await handlesSelected(false);
 		await wait(
 			() => inspector.locator('.inspector-header .title-text').first().innerText(),
 			(value) => value === first.label
 		);
-		assert.equal(await handles.count(), 0);
 		assert.deepEqual(await wait(screens, () => !history.active_edit_session), selectionSnapshot);
 		assert.equal(history.undo_len, selectionDepth, 'selection alone does not author crop geometry');
 		stage = 'crop cancellation without movement';
@@ -342,7 +344,7 @@ export async function verifySurfaceSourceUi({
 			);
 			await wait(
 				() => inspector.locator('.inspector-header .title-text').first().innerText(),
-				(value) => value === 'Crop size'
+				(value) => value === first.label
 			);
 			await move(cancelledBox, { x: 0.85, y: 0.85 }, 4);
 			await page.mouse.up();
@@ -472,16 +474,16 @@ export async function verifySurfaceSourceUi({
 			await page.mouse.move(box.x + point.x * box.width, box.y + point.y * box.height, { steps });
 		}
 		async function roundtrip(before, after, expected) {
-			assert.deepEqual(after.screens[0].surfaces[1], peer);
+			assert.deepEqual(after.screens[0].surfaces[0], peer);
 			assert.deepEqual(
 				{
-					...after.screens[0].surfaces[0].definition,
-					crop: before.screens[0].surfaces[0].definition.crop
+					...after.screens[0].surfaces[1].definition,
+					crop: before.screens[0].surfaces[1].definition.crop
 				},
-				before.screens[0].surfaces[0].definition
+				before.screens[0].surfaces[1].definition
 			);
 			await undo();
-			await wait(crop, (value) => near(value, before.screens[0].surfaces[0].definition.crop));
+			await wait(crop, (value) => near(value, before.screens[0].surfaces[1].definition.crop));
 			assert.deepEqual(await screens(), before);
 			await redo();
 			await wait(crop, (value) => near(value, expected));
@@ -511,21 +513,21 @@ export async function verifySurfaceSourceUi({
 		await wait(crop, (value) => near(value, { x: 0.28, y: 0.24 }));
 		let after = await screens();
 		assert.equal(
-			after.screens[0].surfaces[0].definition.crop.width,
-			before.screens[0].surfaces[0].definition.crop.width
+			after.screens[0].surfaces[1].definition.crop.width,
+			before.screens[0].surfaces[1].definition.crop.width
 		);
 		assert.equal(
-			after.screens[0].surfaces[0].definition.crop.height,
-			before.screens[0].surfaces[0].definition.crop.height
+			after.screens[0].surfaces[1].definition.crop.height,
+			before.screens[0].surfaces[1].definition.crop.height
 		);
-		await roundtrip(before, after, after.screens[0].surfaces[0].definition.crop);
+		await roundtrip(before, after, after.screens[0].surfaces[1].definition.crop);
 		stage = 'crop stops at source edges';
 		before = await screens();
 		box = await begin(0);
 		await move(box, { x: -0.2, y: -0.2 });
 		await page.mouse.up();
 		await ready();
-		const previousCrop = before.screens[0].surfaces[0].definition.crop;
+		const previousCrop = before.screens[0].surfaces[1].definition.crop;
 		const bounded = {
 			x: 0,
 			y: 0,
@@ -542,7 +544,7 @@ export async function verifySurfaceSourceUi({
 		assert.equal(await panel.getByRole('alert').count(), 0);
 		await roundtrip(before, await screens(), bounded);
 		await undo();
-		await wait(crop, (value) => near(value, before.screens[0].surfaces[0].definition.crop));
+		await wait(crop, (value) => near(value, before.screens[0].surfaces[1].definition.crop));
 		assert.deepEqual(await screens(), before);
 		for (const [index, point, expected] of [
 			[
@@ -566,7 +568,7 @@ export async function verifySurfaceSourceUi({
 			assert.equal(await panel.getByRole('alert').count(), 0);
 			await roundtrip(before, await screens(), expected);
 			await undo();
-			await wait(crop, (value) => near(value, before.screens[0].surfaces[0].definition.crop));
+			await wait(crop, (value) => near(value, before.screens[0].surfaces[1].definition.crop));
 			assert.deepEqual(await screens(), before);
 		}
 		stage = 'Escape stops accepted origin drag';
@@ -583,7 +585,7 @@ export async function verifySurfaceSourceUi({
 		await wait(screens, () => !history.active_edit_session);
 		await wait(
 			() => inspector.locator('.inspector-header .title-text').first().innerText(),
-			(value) => value === 'Crop origin'
+			(value) => value === first.label
 		);
 		assert.equal(
 			await handles.count(),
@@ -600,14 +602,14 @@ export async function verifySurfaceSourceUi({
 		stage = 'finite crop Parameters remain contained';
 		const beforeClamp = await screens();
 		await controls.setNumber('Crop origin', 0.9, 0);
-		const maximumOrigin = 1 - beforeClamp.screens[0].surfaces[0].definition.crop.width;
+		const maximumOrigin = 1 - beforeClamp.screens[0].surfaces[1].definition.crop.width;
 		await wait(crop, (value) => near(value, { x: maximumOrigin }));
 		await wait(
 			() => controls.number('Crop origin').inputValue(),
 			(value) => Math.abs(Number(value) - maximumOrigin) < 0.005
 		);
 		const clamped = await screens();
-		await roundtrip(beforeClamp, clamped, clamped.screens[0].surfaces[0].definition.crop);
+		await roundtrip(beforeClamp, clamped, clamped.screens[0].surfaces[1].definition.crop);
 		const clampedDepth = history.undo_len;
 		await controls.setNumber('Crop origin', 1.5, 0);
 		await wait(
@@ -617,10 +619,10 @@ export async function verifySurfaceSourceUi({
 		assert.deepEqual(await screens(), clamped);
 		assert.equal(history.undo_len, clampedDepth, 'a clamped no-op cannot consume history');
 		await undo();
-		await wait(crop, (value) => near(value, beforeClamp.screens[0].surfaces[0].definition.crop));
+		await wait(crop, (value) => near(value, beforeClamp.screens[0].surfaces[1].definition.crop));
 		assert.deepEqual(await screens(), beforeClamp);
 		await redo();
-		await wait(crop, (value) => near(value, clamped.screens[0].surfaces[0].definition.crop));
+		await wait(crop, (value) => near(value, clamped.screens[0].surfaces[1].definition.crop));
 		stage = 'Inspector crop feedback before pointer release';
 		await ready();
 		await cropHit.focus();
@@ -633,10 +635,10 @@ export async function verifySurfaceSourceUi({
 		await page.keyboard.press('Enter');
 		await wait(
 			() => page.locator('.inspector-header .title-text').first().innerText(),
-			(value) => value === 'Crop size'
+			(value) => value === first.label
 		);
 		before = await screens();
-		const cropBeforeSlider = before.screens[0].surfaces[0].definition.crop;
+		const cropBeforeSlider = before.screens[0].surfaces[1].definition.crop;
 		await panel.getByRole('button', { name: 'Zoom in', exact: true }).click();
 		await wait(
 			() => panel.locator('output[aria-label="View zoom"]').getAttribute('data-zoom'),
@@ -702,7 +704,7 @@ export async function verifySurfaceSourceUi({
 		await ready();
 		await wait(screens, () => !history.active_edit_session);
 		after = await screens();
-		await roundtrip(before, after, after.screens[0].surfaces[0].definition.crop);
+		await roundtrip(before, after, after.screens[0].surfaces[1].definition.crop);
 		stage = 'source loss and Undo';
 		await page
 			.getByRole('tab')
@@ -785,7 +787,7 @@ export async function verifySurfaceSourceUi({
 		}
 		const selectedHandles = (currentPanel) =>
 			currentPanel.getByRole('button', { name: /^Crop corner/ });
-		async function origin(currentPanel, otherPanel, expected) {
+		async function selectCrop(currentPanel, otherPanel, item, expected) {
 			const rect = await currentPanel
 				.getByRole('button', { name: 'Select source crop', exact: true })
 				.boundingBox();
@@ -795,7 +797,7 @@ export async function verifySurfaceSourceUi({
 			try {
 				await wait(
 					() => inspector.locator('.inspector-header .title-text').first().innerText(),
-					(value) => value === 'Crop origin'
+					(value) => value === item.label
 				);
 				await wait(
 					() => controls.number('Crop origin').inputValue(),
@@ -816,13 +818,18 @@ export async function verifySurfaceSourceUi({
 		await (await contentLock(secondary)).click();
 		const independentSnapshot = await wait(screens, () => !history.active_edit_session);
 		const independentHistory = history;
-		await origin(primary, secondary, independentSnapshot.screens[0].surfaces[0].definition.crop);
-		await origin(secondary, primary, peer.definition.crop);
+		await selectCrop(
+			primary,
+			secondary,
+			first,
+			independentSnapshot.screens[0].surfaces[1].definition.crop
+		);
+		await selectCrop(secondary, primary, peer, peer.definition.crop);
 		await secondary.getByRole('button', { name: 'Crop corner 3', exact: true }).focus();
 		await page.keyboard.press('Enter');
 		await wait(
 			() => inspector.locator('.inspector-header .title-text').first().innerText(),
-			(value) => value === 'Crop size'
+			(value) => value === peer.label
 		);
 		await wait(
 			() => controls.number('Crop size').inputValue(),
@@ -870,7 +877,7 @@ export async function verifySurfaceSourceUi({
 				scope:
 					'actual generic Surface Parameters/calibration/crop/origin/clamping/live-before-release/Escape/source-loss/history input',
 				native: !!nativePage,
-				originAndSizeSelectedBeforeRelease: true,
+				surfaceInspectedDuringCropSelection: true,
 				cancelBoundariesRetainSelectionAndHistory: true,
 				independentLockedSourcesAndInspector: true,
 				browser: nativePage ? 'bundled WebView2' : browser.version(),

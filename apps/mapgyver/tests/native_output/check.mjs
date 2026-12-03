@@ -9,6 +9,7 @@ import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { adapterKey } from '../browser/native-adapter.mjs';
 import { prepareUiApp, runAcceptance, runFixture } from './acceptance.mjs';
 
 const acceptance = process.argv.includes('--acceptance');
@@ -49,6 +50,13 @@ let rectangleScreen;
 let fullscreenScreen;
 const executable = path.resolve('target/debug/MapGyver.exe');
 const receiver = path.resolve('target/debug/native_qualification.exe');
+const hardware = await runFixture(['--role', 'hardware']);
+const preferred = hardware.preferred_adapters.find(({ software }) => !software);
+assert(preferred, 'Spout delivery requires a hardware adapter');
+const adapter = hardware.adapters.findIndex(
+	({ id }) => adapterKey(id) === adapterKey(preferred.id)
+);
+assert(adapter >= 0, 'Preferred Spout adapter is missing from DXGI enumeration');
 const uiApp = acceptance ? await prepareUiApp(directory) : null;
 const appLog = acceptance ? null : createWriteStream(path.join(directory, 'app.log'));
 const app =
@@ -122,6 +130,8 @@ async function receive(width, label, expected) {
 		[
 			'--role',
 			'consumer',
+			'--adapter',
+			String(adapter),
 			'--name',
 			sender,
 			'--width',
@@ -291,7 +301,8 @@ try {
 			receive,
 			definition,
 			surfaces: [surface, ...physicalSurfaces],
-			displays: displayCatalog
+			displays: displayCatalog,
+			adapter
 		});
 	} else {
 		await receive(96, 'bars-without-editor', true);
@@ -301,17 +312,9 @@ try {
 			await waitForAppLog('screens=2 outputs=2', beforeMissing);
 			console.log(JSON.stringify({ missing_display_withdrawn: true }));
 		}
-		await screens({
-			kind: 'ConfigureSurface',
-			reference: surface,
-			definition: { ...definition, calibration: 'Grid' }
-		});
+		await screens({ kind: 'SetScreenGrid', screen, enabled: true });
 		await receive(96, 'grid-without-editor', true);
-		await screens({
-			kind: 'ConfigureSurface',
-			reference: surface,
-			definition: { ...definition, calibration: 'Off' }
-		});
+		await screens({ kind: 'SetScreenGrid', screen, enabled: false });
 		await receive(96, 'restored-source-without-editor', true);
 		const beforeDisable = (await readFile(path.join(directory, 'app.log'), 'utf8')).length;
 		await target(false);

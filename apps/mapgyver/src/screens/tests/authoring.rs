@@ -61,7 +61,7 @@ fn targets_and_ordered_surfaces_roundtrip_with_atomic_history() {
         &mut engine,
         ScreenEdit::ReorderSurface {
             reference: first,
-            after: Some(second.surface),
+            after: None,
         },
     );
     apply(
@@ -103,7 +103,8 @@ fn targets_and_ordered_surfaces_roundtrip_with_atomic_history() {
         assert_eq!(engine.undo_len(), before + 1);
         let saved = super::super::inspect(&engine).unwrap();
         assert_eq!(saved.screens[0].id, other);
-        assert_eq!(saved.screens[1].surfaces[1].reference, first);
+        assert_eq!(saved.screens[1].surfaces[0].reference, first);
+        assert_eq!(saved.screens[1].surfaces[1].reference, second);
         let json = to_sparse_project_json_pretty(&engine).unwrap();
         for forbidden in ["hwnd", "shared_handle", "device_generation"] {
             assert!(!json.contains(forbidden));

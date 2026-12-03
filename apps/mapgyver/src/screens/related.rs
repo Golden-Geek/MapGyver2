@@ -58,7 +58,7 @@ pub(super) fn inspect(engine: &AppEngine, query: RelatedSurfaceQuery) -> Result<
         }
         page.surfaces.push(RelatedSurface {
             screen_label: screen.node_data().meta.label.clone(),
-            surface: SurfaceSnapshot::new(reference, node.node_data().meta.label.clone(), surface.definition()),
+            surface: surface.snapshot(engine, reference, surface.definition()),
             parameters: surface.parameter_bindings(engine, reference.surface),
         });
     }

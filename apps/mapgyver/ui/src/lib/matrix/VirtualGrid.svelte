@@ -37,6 +37,7 @@
 	import GridRowHeader from './GridRowHeader.svelte';
 	import GroupRails from './GroupRails.svelte';
 	import ColumnGroupHeaders from './ColumnGroupHeaders.svelte';
+	import OscQueryStatus from '../applications/OscQueryStatus.svelte';
 	import type { ColumnGroupSnapshot } from '../media/generated/ColumnGroupSnapshot';
 	import CellPreviews from './CellPreviews.svelte';
 	import MatrixTransport from './MatrixTransport.svelte';
@@ -894,6 +895,7 @@
 								rename={async (label) =>
 									Boolean(await edit({ kind: 'RenameColumn', column: column.id, label }))} />
 							<div class="column-state">
+								<OscQueryStatus owner={column.id} />
 								<ParameterTrigger
 									{disabled}
 									owner={column.id}

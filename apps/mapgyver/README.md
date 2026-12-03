@@ -60,12 +60,7 @@ Thumbnail View previews PNG, JPEG and WebP files and shows icons for other files
 group's **+** menu to add File Explorer to an existing layout.
 Run `node apps/mapgyver/tests/headless/media.mjs --workbench-ui` for the ordinary bundled-browser
 tree/Inspector/canvas/Matrix/Application/New flow and source HTTP/history/Save/New/Load checks.
-On Windows, standalone browsers show moving textures in Media Preview, Screen Warping,
-Surface Source, Composition and the Matrix grid and Cell editor. The **Browser Preview Quality**
-menu defaults to Auto and also offers Disabled, Forced Low Quality and Forced High Quality.
-Auto reduces resolution and cadence on a slow connection.
-The `apps/mapgyver/tests/browser/browser-preview.mjs` fixture exercises the bundled browser UI,
-held warping and Composition edits, calibrated crops, visible Matrix thumbnails and renderer retirement.
+The [remote browser workbench](#remote-browser-previews) includes adaptive video previews.
 
 `node apps/mapgyver/tests/headless/media.mjs --source-ui` covers the complete M04 source-authoring
 matrix in the tree/Inspector. `--ui-reload` retains the separate Picture reload/history check.
@@ -377,6 +372,19 @@ failing their Screen or healthy peers; rendering resumes automatically once the 
 Invalid authored shapes persist and participate in ordinary Undo/Redo. Source crop precedes
 perspective mapping, with mirrored/off-screen quads supported. Finite native reference patterns
 cover crop/warp and alpha/backdrop preservation.
+
+In the Surface Inspector, open **Inner Warp** to select a mode. **Grid** shows the grid dimensions
+and handles. **Custom Points** shows the **Warp Points** folder.
+In **Surface Source**, choose **Custom Points**, then double-click inside the crop to add a point.
+Drag a point to move its source anchor and double-click it to remove it. Use **Corners** and **Inner** in
+Screen Warping to switch between editing the perspective corners and dragging the inner handles.
+In **Corners**, inactive inner handles appear as small dots. **Inner** shows only its own handles,
+including the four grid corners. The surface border stays visible in both tools. Grid guides follow
+the pointer during a drag. Double-click a Screen Warping handle to reset it to its grid position
+or source anchor. Golden nodes and parameters save both layouts per
+Surface, and **Off** temporarily bypasses the inner warp. Run
+`node apps/mapgyver/tests/headless/media.mjs --inner-warp-ui` to exercise the editor flow.
+
 The Screens panel now previews these composed textures through the same native session as
 Channel previews, including while its authored output is disabled. Screen rectangle/Spout extents
 define preview resolution; fullscreen targets use their intended display's current extent even
@@ -534,6 +542,29 @@ retain the workspace signing prerequisite.
 MapGyver defaults to backend port `7011` and frontend development port `5174`;
 `GC_UI_BIND` and `GC_UI_FRONTEND_URL` retain the shared host's explicit overrides.
 Unqualified build and development commands select MapGyver.
+
+### Remote browser previews
+
+On Windows, the browser workbench shows live video in Media Preview, Screen Warping,
+Surface Source, Composition and the Matrix Cell editor. The Matrix grid uses still thumbnails.
+**Browser Preview Quality** defaults to **Auto**. It reduces resolution and frame rate on a slow
+connection and raises them again as the connection recovers. The menu also offers **Disabled**,
+**Forced Low Quality** and **Forced High Quality**. Video previews are silent.
+
+The workbench listens on `127.0.0.1:7011` by default. To let devices on a trusted LAN connect,
+enable the network listener when you start MapGyver. Run this from the folder containing MapGyver.exe.
+
+```powershell
+$env:GC_UI_BIND = '0.0.0.0:7011'
+& .\MapGyver.exe
+```
+
+From the other device, open `http://<MapGyver-computer-IP>:7011`, select a Media, and open
+**Media Preview**. The listener grants workbench access to clients that can reach it. Restrict
+TCP port 7011 in your firewall to trusted devices.
+
+The [browser preview fixture](tests/browser/browser-preview.mjs) exercises the bundled workbench
+over HTTP, Video transport under throttling, held editing gestures and renderer retirement.
 
 ### Windows installer
 

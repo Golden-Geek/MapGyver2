@@ -3,6 +3,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { openInitialScreenHeadless } from '../headless/initial-screen-host.mjs';
 import { clearMatrixScene } from './matrix-scene.mjs';
 
@@ -10,7 +11,8 @@ const { chromium } = createRequire(import.meta.url)('playwright-core');
 const directory = path.resolve(process.argv[2]);
 assert(process.env.MAPGYVER_TEST_BINARY, 'Use a compiled MapGyver binary');
 await mkdir(directory);
-const host = await openInitialScreenHeadless(directory, { frontend: true });
+const browserHostname = 'mapgyver.test';
+const host = await openInitialScreenHeadless(directory, { frontend: true, browserHostname });
 let browser;
 let page;
 let token;
@@ -191,6 +193,64 @@ async function verifyScreenEditors(reference) {
 	checks.push(
 		'Surface Source showed full calibration bars and Screen Warping showed the authored crop'
 	);
+
+	const { reference: unassigned } = await updateScreen({
+		kind: 'AddSurface',
+		screen: screen.id,
+		label: 'Unassigned grid witness'
+	});
+	await updateScreen({
+		kind: 'ConfigureSurface',
+		reference: unassigned,
+		definition: {
+			...surface.definition,
+			source: null,
+			calibration: 'Off',
+			quad: {
+				corners: [
+					{ x: 0.82, y: 0.2 },
+					{ x: 0.98, y: 0.2 },
+					{ x: 0.98, y: 0.8 },
+					{ x: 0.82, y: 0.8 }
+				]
+			}
+		}
+	});
+	const grid = warp.getByRole('button', { name: 'Grid test pattern', exact: true });
+	assert.equal(await grid.getAttribute('aria-pressed'), 'false');
+	const modes = async () => {
+		const { snapshot } = await updateScreen({ kind: 'InspectManager' });
+		return snapshot.screens
+			.find(({ id }) => id === screen.id)
+			.surfaces.map(({ definition }) => definition.calibration);
+	};
+	const gridSample = ([red, green, blue]) =>
+		green > 40 && Math.max(red, green, blue) - Math.min(red, green, blue) < 18;
+	await grid.click();
+	await waitFor(
+		async () => (await grid.getAttribute('aria-pressed')) === 'true',
+		'Grid not pressed'
+	);
+	assert.deepEqual(await modes(), ['Grid', 'Grid']);
+	await waitFor(
+		async () =>
+			gridSample(await pixel(output, 0.6, 0.62)) && gridSample(await pixel(output, 0.91, 0.36)),
+		'Screen Warping did not show Grid on both the sourced and unassigned Surfaces'
+	);
+	await grid.click();
+	await waitFor(
+		async () => (await grid.getAttribute('aria-pressed')) === 'false',
+		'Grid stayed pressed'
+	);
+	assert.deepEqual(await modes(), ['Off', 'Off']);
+	await waitFor(
+		async () =>
+			color(await pixel(output, 0.6, 0.62)) && rgbNear(await pixel(output, 0.91, 0.36), [0, 0, 0]),
+		'Screen Warping did not restore the moving source and blank unassigned Surface'
+	);
+	checks.push(
+		'Screen Warping grid button switched both Surfaces to Grid and restored source routing'
+	);
 }
 
 async function selectMedia(label) {
@@ -199,6 +259,66 @@ async function selectMedia(label) {
 		.getByRole('region', { name: 'Medias', exact: true })
 		.getByRole('button', { name: label, exact: true })
 		.click();
+}
+
+async function addVideo() {
+	const label = 'Browser Video';
+	const { reference } = await edit({ kind: 'CreateMedia', media_kind: 'Video', label });
+	const file = fileURLToPath(
+		new URL(
+			'../../../../golden/crates/golden_video/src/decode/tests/fixtures/h264.mp4',
+			import.meta.url
+		)
+	);
+	await edit({ kind: 'ConfigureVideoFile', reference, file });
+	await edit({
+		kind: 'ConfigureMediaResolution',
+		media: reference.media,
+		size: { kind: 'Fixed', extent: { width: 320, height: 240 } }
+	});
+	await edit({
+		kind: 'Video',
+		media: reference.media,
+		edit: { kind: 'Speed', speed: 0.1 }
+	});
+	return { label, reference };
+}
+
+async function verifyVideo({ label, reference }, preview, waitForQuality, restoreNetwork) {
+	await selectMedia(label);
+	await tab('Media Preview').click();
+	await waitForQuality('low', 240);
+	const trigger = (name) =>
+		page
+			.locator('.parameter-inspector')
+			.filter({ has: page.getByText(name, { exact: true }) })
+			.getByRole('button', { name: 'Trigger', exact: true });
+	const sample = () => pixel(preview, 0.5, 0.5);
+	const firstFrame = async () => (await sample()).every((component) => component < 60);
+	try {
+		await waitFor(firstFrame, 'paused H.264 preview did not show the first frame');
+		await trigger('Play').click();
+		await waitFor(
+			async () => (await sample()).every((component) => component > 100),
+			'Play did not advance H.264 pixels while the connection was throttled'
+		);
+		await waitFor(async () => {
+			const { snapshot } = await edit({ kind: 'InspectVideo', media: reference.media });
+			return !snapshot.playing;
+		}, 'H.264 fixture did not reach the end of playback');
+		await restoreNetwork();
+		await trigger('Stop').click();
+		await waitFor(firstFrame, 'Stop did not return to the first H.264 frame after recovery');
+	} catch (error) {
+		const { snapshot } = await edit({ kind: 'InspectVideo', media: reference.media });
+		const { frame } = await edit({ kind: 'InspectVideoFrame', reference });
+		throw new Error(JSON.stringify({ transport: snapshot, frame, pixel: await sample() }), {
+			cause: error
+		});
+	}
+	checks.push(
+		'Play advanced H.264 preview pixels in Auto Low at 8 KiB/s and Stop rewound after recovery'
+	);
 }
 
 async function verifyComposition(source) {
@@ -428,7 +548,11 @@ try {
 	assert.equal(response.status, 401);
 	checks.push('unauthenticated request refused');
 
-	browser = await chromium.launch({ headless: true });
+	const video = await addVideo();
+	browser = await chromium.launch({
+		headless: true,
+		args: ['--no-proxy-server', `--host-resolver-rules=MAP ${browserHostname} 127.0.0.1`]
+	});
 	page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 	page.setDefaultTimeout(10000);
 	page.on('pageerror', (error) => errors.push(String(error)));
@@ -440,7 +564,9 @@ try {
 		const status = response.status();
 		responses.set(status, (responses.get(status) ?? 0) + 1);
 	});
-	await page.goto(host.base);
+	await page.goto(host.browserBase);
+	assert.equal(await page.evaluate(() => isSecureContext), false);
+	checks.push('loaded the workbench on a trusted plain HTTP hostname');
 	const mode = page.getByRole('combobox', { name: 'Browser Preview Quality' });
 	assert.equal(await mode.inputValue(), 'auto');
 	assert.deepEqual(await mode.getByRole('option').allTextContents(), [
@@ -506,7 +632,11 @@ try {
 	assert.equal(ruleIds.length, 1);
 	await waitForQuality('low', 240);
 	assert.equal(await mode.inputValue(), 'auto');
-	await cdp.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: [] });
+	await verifyVideo(video, preview, waitForQuality, () =>
+		cdp.send('Network.emulateNetworkConditionsByRule', { matchedNetworkConditions: [] })
+	);
+	await selectMedia('Moving shader');
+	await tab('Media Preview').click();
 	await waitForQuality('high', 480);
 	await cdp.detach();
 	checks.push('Auto switched to low at 8 KiB/s and recovered high after bandwidth returned');

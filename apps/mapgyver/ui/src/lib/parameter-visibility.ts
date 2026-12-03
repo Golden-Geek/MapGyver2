@@ -56,6 +56,13 @@ function visible(child: UiNodeDto) {
 		return true;
 	}
 	if (owner.node_type === ASSET_NODE_TYPE) return field === 'file';
+	if (owner.node_type === 'mapgyver.screen.mask') {
+		const shape = choice('shape');
+		if (field === 'size') return shape === 'Rectangle';
+		if (field === 'radius' || field === 'ellipse_scale') return shape === 'Circle';
+		if (field === 'rotation') return shape !== 'Bezier';
+		if (field === 'center') return shape !== 'Bezier';
+	}
 	if (
 		owner.node_type === 'mapgyver.matrix.layer.v4' ||
 		owner.node_type === 'mapgyver.matrix.cell.v5'
@@ -98,6 +105,9 @@ function visible(child: UiNodeDto) {
 	}
 	if (owner.node_type !== 'mapgyver.media.channel.v2') return true;
 	if (field === 'source_kind') return false;
+	const media = parent(owner);
+	if (field === 'shader_texture_0' && media && parent(media)?.node_type === 'mapgyver.media.fx')
+		return false;
 	const source = choice('source_kind');
 	if (source === 'SolidColor') return field === 'rgba';
 	if (source === 'Shader')
@@ -139,7 +149,6 @@ function visible(child: UiNodeDto) {
 		);
 	if (source === 'SharedTexture' || source === 'Ndi') {
 		if (source === 'Ndi' && field === 'video_audio') return true;
-		const media = parent(owner);
 		const parameters = media?.children
 			.map((id) => session.getNodeData(id))
 			.find((node) => node?.decl_id === 'parameters');
@@ -162,12 +171,36 @@ function visible(child: UiNodeDto) {
 
 export function registerParameterVisibility() {
 	registerNodeInspectorMatcher(
+		'mapgyver.surface-inner-warp',
+		(node) => node.node_type === 'folder' && node.decl_id === 'parameters/warp',
+		{
+			childFilter: (child) => {
+				if (child.decl_id === 'parameters/warp/warp_mode') return true;
+				const mode = parent(child)
+					?.children.map((id) => appState.session?.getNodeData(id))
+					.find((node) => node?.decl_id === 'parameters/warp/warp_mode');
+				if (mode?.data.kind !== 'parameter' || mode.data.param.value.kind !== 'enum') return false;
+				if (child.decl_id === 'parameters/warp/warp_points')
+					return mode.data.param.value.value === 'CustomPoints';
+				return mode.data.param.value.value === 'Grid';
+			}
+		}
+	);
+	registerNodeInspectorMatcher(
 		'mapgyver.channel-parameters',
 		(node) =>
 			node.node_type === 'folder' &&
 			node.decl_id === 'parameters' &&
 			parent(node)?.node_type === 'mapgyver.media.channel.v2',
 		{ childFilter: visible, inlineChildren: true, childDensity: 'compact' }
+	);
+	registerNodeInspectorMatcher(
+		'mapgyver.parameter-control-parameters',
+		(node) =>
+			node.node_type === 'folder' &&
+			node.decl_id === 'parameters' &&
+			parent(node)?.node_type === 'mapgyver.app_control.osc_action.v1',
+		{ childFilter: visible, inlineChildren: true }
 	);
 	registerNodeInspectorMatcher(
 		'mapgyver.parameter-visibility',

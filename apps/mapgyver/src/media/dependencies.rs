@@ -24,16 +24,20 @@ fn authored_graph(engine: &AppEngine) -> Result<HashMap<ChannelReference, Vec<Ch
         let AppNode::MediaChannel(node) = node else {
             continue;
         };
-        if node.kind() != super::protocol::MediaKind::Composition {
-            continue;
-        }
         let Some(AppNode::Media(media)) = node.node_data().parent.and_then(|id| engine.nodes.get(id)) else {
-            return Err("Composition owner is missing".into());
+            continue;
         };
         let reference = ChannelReference {
             media: MediaId(media.node_data().meta.uuid),
             channel: ChannelId(node.node_data().meta.uuid),
         };
+        if let Some(parent) = super::fx::parent_output(engine, media.as_ref()) {
+            result.insert(reference, vec![parent]);
+            continue;
+        }
+        if node.kind() != super::protocol::MediaKind::Composition {
+            continue;
+        }
         let mut sources = Vec::new();
         for instance in super::composition::authoring::instances(engine, id)? {
             let definition = super::composition::children::definition(engine, instance)?;

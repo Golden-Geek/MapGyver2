@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { VideoPreview, type OverlayPrimitive } from 'golden_video_ui';
-	import { appState, Viewport2D, pointBounds } from 'golden_ui';
+	import { appState, IconButton, Viewport2D, pointBounds } from 'golden_ui';
 	import { hasNativePresentation } from 'golden_ui/host/desktop';
 	import type { Snippet } from 'svelte';
 	import type { RelatedSurface } from './generated/RelatedSurface';
@@ -8,13 +8,17 @@
 	import { cropCorners } from './gesture-presentation';
 	import type { SurfaceSnapshot } from './generated/SurfaceSnapshot';
 	import type { Point } from './generated/Point';
+	import type { InnerWarpEdit } from './generated/InnerWarpEdit';
 	import type { PreviewSource } from '../preview/generated/PreviewSource';
 	import type { SurfaceHandle, SurfacePresentation } from './surface-gesture';
 	import { usePreview } from '../preview/context.svelte';
 	import { useViewSource } from '../preview/view-source.svelte';
 	import PreviewMessage from '../preview/PreviewMessage.svelte';
 	import CropHandles from './CropHandles.svelte';
+	import SourceWarpPoints from './SourceWarpPoints.svelte';
 	import AlignmentToggle from '../spatial/AlignmentToggle.svelte';
+	import cropIcon from './icons/crop.svg';
+	import pointsIcon from './icons/warp-points.svg';
 	let {
 		surface,
 		preview,
@@ -28,6 +32,7 @@
 		move,
 		finish,
 		stop,
+		editInner,
 		actions,
 		related = [],
 		selectRelated = () => {}
@@ -36,7 +41,7 @@
 		preview: PreviewSource | null;
 		inputAvailable: boolean;
 		selected: boolean;
-		select(handle: 'origin' | 'size'): boolean;
+		select(): boolean;
 		onselectionclear(): void;
 		presentation?: SurfacePresentation | null;
 		disabled: boolean;
@@ -44,6 +49,7 @@
 		move(point: Point): void;
 		finish(): void;
 		stop(): void;
+		editInner(edit: InnerWarpEdit): Promise<boolean>;
 		actions?: Snippet;
 		related?: RelatedSurface[];
 		selectRelated?(uuid: string): void;
@@ -52,6 +58,7 @@
 	let snapping = $state(false);
 	let cropControls = $state<{ keydown(event: KeyboardEvent): void }>();
 	let overlays = $state<OverlayPrimitive[]>([]);
+	let pointOverlays = $state<OverlayPrimitive[]>([]);
 	let relatedOverlays = $state<OverlayPrimitive[]>([]);
 	let nativeFrame = $state(false);
 	function presentationChanged(painted: boolean) {
@@ -67,6 +74,8 @@
 	const status = $derived(view.status);
 	const message = $derived(status?.error ?? status?.message);
 	const extent = $derived(identity?.kind === 'Calibration' ? identity.extent : view.extent);
+	let tool = $state<'crop' | 'points'>('crop');
+	const editingPoints = $derived(tool === 'points' && surface.inner_warp?.mode === 'CustomPoints');
 </script>
 
 {#snippet controls()}
@@ -79,28 +88,64 @@
 			relatedOverlays = next;
 		}} />
 	{#key `${project}:${surface.reference.surface}:${source}`}
-		<CropHandles
-			{snapping}
-			{related}
-			bind:this={cropControls}
-			{surface}
-			{selected}
-			selectionAvailable={inputAvailable}
-			{select}
-			{presentation}
-			onoverlays={setOverlays}
-			crop={surface.definition.crop}
-			{disabled}
-			{start}
-			{move}
-			{finish}
-			{stop} />
+		{#if editingPoints}
+			<SourceWarpPoints
+				{surface}
+				{presentation}
+				{inputAvailable}
+				{disabled}
+				{start}
+				{move}
+				{finish}
+				{stop}
+				edit={editInner}
+				onoverlays={(next) => (pointOverlays = next)} />
+		{:else}
+			<CropHandles
+				{snapping}
+				{related}
+				bind:this={cropControls}
+				{surface}
+				{selected}
+				selectionAvailable={inputAvailable}
+				{select}
+				{presentation}
+				onoverlays={setOverlays}
+				crop={surface.definition.crop}
+				{disabled}
+				{start}
+				{move}
+				{finish}
+				{stop} />
+		{/if}
 	{/key}
 {/snippet}
 
 <section aria-label="Surface Source preview">
 	{#snippet toolbar()}
-		<AlignmentToggle bind:enabled={snapping} disabled={!!presentation} />
+		{#if surface.inner_warp?.mode === 'CustomPoints'}
+			<div class="source-tools" role="group" aria-label="Surface source controls">
+				<IconButton
+					class="source-tool"
+					icon={cropIcon}
+					label="Crop"
+					title="Edit the source crop"
+					aria-pressed={!editingPoints}
+					disabled={disabled || !!presentation}
+					onclick={() => (tool = 'crop')} />
+				<IconButton
+					class="source-tool"
+					icon={pointsIcon}
+					label="Custom Points"
+					title="Edit custom warp points"
+					aria-pressed={editingPoints}
+					disabled={disabled || !!presentation}
+					onclick={() => (tool = 'points')} />
+			</div>
+		{/if}
+		{#if !editingPoints}
+			<AlignmentToggle bind:enabled={snapping} disabled={!!presentation} />
+		{/if}
 		{@render actions?.()}
 	{/snippet}
 	<Viewport2D
@@ -112,7 +157,9 @@
 		onselectionclear={() => {
 			if (inputAvailable) onselectionclear();
 		}}
-		onkeydown={(event) => cropControls?.keydown(event)}
+		onkeydown={(event) => {
+			if (!editingPoints) cropControls?.keydown(event);
+		}}
 		label="Surface source view"
 		native={identity !== null && hasNativePresentation()}>
 		{#if identity}
@@ -121,12 +168,14 @@
 				nativeBackdrop
 				lifetime={project}
 				onpresentationchange={presentationChanged}
-				overlayCapacity={80}
+				overlayCapacity={132}
 				session={owner.session}
 				{source}
 				onextent={view.onextent}
 				browserFill
-				overlays={message ? [] : [...relatedOverlays, ...overlays]}
+				overlays={message && !editingPoints
+					? []
+					: [...relatedOverlays, ...(editingPoints ? pointOverlays : overlays)]}
 				label={`Full source for ${surface.label}`}>
 				{#if message}<PreviewMessage {message} />{/if}
 				{@render controls()}
@@ -139,6 +188,16 @@
 </section>
 
 <style>
+	.source-tools {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.1rem;
+		padding-inline-end: 0.25rem;
+		border-inline-end: 1px solid var(--gc-border-color, #ffffff24);
+	}
+	.source-tools :global(.source-tool[aria-pressed='true']) {
+		background: var(--gc-control-hover-background, #ffffff18);
+	}
 	section {
 		height: 100%;
 		min-height: 0;

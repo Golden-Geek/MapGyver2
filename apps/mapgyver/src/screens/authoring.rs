@@ -7,6 +7,7 @@ use golden_core::{
 use serde_json::Value;
 
 use super::{ScreenManagerNode, SurfaceNode, protocol::*};
+use super::{inner_warp::InnerWarpHandle, warp_nodes};
 use crate::app::{AppEngine, AppNode, labels};
 
 pub fn initialize(engine: &mut AppEngine) {
@@ -99,7 +100,14 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
     let pending = engine.edits.pending.len();
     // Geometry already publishes typed Parameter changes and a direct Surface reply.
     // A catalog-wide invalidation here makes every row/editor query compete with each sample.
-    let geometry_sample = matches!(&edit, ScreenEdit::EditSurfaceGeometry { .. });
+    let geometry_sample = matches!(
+        &edit,
+        ScreenEdit::EditSurfaceGeometry { .. }
+            | ScreenEdit::EditMaskPath {
+                edit: MaskPathEdit::SetTangents { .. },
+                ..
+            }
+    );
     let result = match edit {
         ScreenEdit::InspectScreenHandles { .. }
         | ScreenEdit::InspectRow { .. }
@@ -109,6 +117,14 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         | ScreenEdit::InspectManager
         | ScreenEdit::InspectSurface { .. }
         | ScreenEdit::InspectScreen { .. } => unreachable!("inspection handled before mutation dispatch"),
+        ScreenEdit::AddMask { screen, shape } => {
+            let parent = screen_id(engine, screen)?;
+            let tree = super::MaskNode::tree(shape, shape.label().into());
+            let mask = tree.node.node_data().meta.uuid;
+            append(engine, parent, tree);
+            ScreenEditResult::MaskCreated { mask }
+        }
+        ScreenEdit::EditMaskPath { mask, edit } => super::mask_node::edit_path(engine, mask, edit)?,
         ScreenEdit::CreateScreen { label } => {
             let parent = manager(engine)?;
             let label = labels::unique(engine, parent, label, "Screen", &[])?;
@@ -302,6 +318,10 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             });
             ScreenEditResult::Changed
         }
+        ScreenEdit::SetScreenGrid { screen, enabled } => {
+            set_screen_grid(engine, screen, enabled)?;
+            ScreenEditResult::Changed
+        }
         ScreenEdit::RenameSurface { reference, label } => {
             let node = surface_id(engine, reference)?;
             labels::rename(engine, node, label)?;
@@ -309,16 +329,35 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         }
         ScreenEdit::EditSurfaceGeometry { reference, edit } => {
             let node = surface_id(engine, reference)?;
-            let extent = matches!(edit, SurfaceGeometryEdit::QuadCornerPixels { .. })
-                .then(|| super::target::output_extent(engine, reference.screen))
-                .transpose()?;
+            let extent = if matches!(edit, SurfaceGeometryEdit::QuadCornerPixels { .. }) {
+                Some(
+                    super::target::output_extent(engine, reference.screen)?
+                        .unwrap_or_else(crate::media::resolution::default_canvas),
+                )
+            } else {
+                None
+            };
             let Some(AppNode::Surface(current)) = engine.nodes.get(node) else {
                 unreachable!()
             };
             let mut definition = current.definition();
-            edit.apply(&mut definition, extent)?;
-            let values = current.geometry_parameter_values(&definition, edit);
-            set_geometry(engine, reference, node, definition, values)
+            match edit {
+                SurfaceGeometryEdit::InnerWarpAnchor { id, point } => {
+                    move_source_anchor(engine, reference, node, id, point)?
+                }
+                SurfaceGeometryEdit::InnerWarpHandle { handle, point } => {
+                    move_inner_handle(engine, reference, node, handle, point)?
+                }
+                _ => {
+                    edit.apply(&mut definition, extent)?;
+                    let values = current.geometry_parameter_values(&definition, edit);
+                    set_geometry(engine, reference, node, definition, values)
+                }
+            }
+        }
+        ScreenEdit::EditInnerWarp { reference, edit } => {
+            let node = surface_id(engine, reference)?;
+            edit_inner_warp(engine, reference, node, edit)?
         }
         ScreenEdit::LinkScreenCorners { source, target } => {
             super::handle_links::link(engine, source, target)?;
@@ -337,7 +376,8 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             match mode {
                 SurfaceFitMode::Fill => definition.quad = Quad::default(),
                 SurfaceFitMode::Fit => {
-                    let output = super::target::output_extent(engine, reference.screen)?;
+                    let output = super::target::output_extent(engine, reference.screen)?
+                        .ok_or("output dimensions require a configured Screen target")?;
                     let source = definition.source.ok_or("Fit to Screen requires a Surface source")?;
                     let source = crate::media::resolution::channel_extent(engine, source)?;
                     super::geometry::fit(&mut definition, output, source)?;
@@ -368,6 +408,29 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
     serde_json::to_value(result).map_err(|error| error.to_string())
 }
 
+fn set_screen_grid(engine: &mut AppEngine, screen: ScreenId, enabled: bool) -> Result<(), String> {
+    let screen = screen_id(engine, screen)?;
+    let mode = if enabled { Calibration::Grid } else { Calibration::Off };
+    let mut values = Vec::new();
+    let mut next = engine.nodes.get(screen).and_then(|node| node.node_data().first_child);
+    while let Some(id) = next {
+        let child = engine.nodes.get(id).ok_or("Screen child is missing")?;
+        next = child.node_data().next_sibling;
+        if let AppNode::Surface(node) = child
+            && !node.has_calibration(mode)
+        {
+            values.push(node.calibration_parameter_value(mode));
+        }
+    }
+    if !values.is_empty() {
+        engine.edits.push(Edit::SetParamsAtomic {
+            values,
+            behaviour: ParameterEventBehaviour::Append,
+        });
+    }
+    Ok(())
+}
+
 fn set_geometry(
     engine: &mut AppEngine,
     reference: SurfaceReference,
@@ -378,12 +441,154 @@ fn set_geometry(
     let Some(AppNode::Surface(current)) = engine.nodes.get(node) else {
         unreachable!()
     };
-    let snapshot = SurfaceSnapshot::new(reference, current.node_data().meta.label.clone(), definition);
+    let snapshot = current.snapshot(engine, reference, definition);
     engine.edits.push(Edit::SetParamsAtomic {
         values,
         behaviour: ParameterEventBehaviour::Append,
     });
     ScreenEditResult::SurfaceChanged { snapshot }
+}
+
+fn move_inner_handle(
+    engine: &mut AppEngine,
+    reference: SurfaceReference,
+    node: NodeId,
+    handle: InnerWarpHandle,
+    point: Point,
+) -> Result<ScreenEditResult, String> {
+    let Some(AppNode::Surface(current)) = engine.nodes.get(node) else {
+        unreachable!()
+    };
+    let definition = current.definition();
+    let mut warp = current.inner_warp(engine);
+    warp.move_handle(&definition, handle, point)?;
+    let edit = inner_handle_edit(current, engine, &warp, handle)?;
+    let snapshot = SurfaceSnapshot::with_warp(reference, current.node_data().meta.label.clone(), definition, warp);
+    if let Some(edit) = edit {
+        engine.edits.push(edit);
+    }
+    Ok(ScreenEditResult::SurfaceChanged { snapshot })
+}
+
+fn inner_handle_edit(
+    current: &SurfaceNode,
+    engine: &AppEngine,
+    warp: &super::inner_warp::InnerWarp,
+    handle: InnerWarpHandle,
+) -> Result<Option<Edit>, String> {
+    let nodes = current.warp_nodes(|id| engine.nodes.get(id).map(|node| node as &dyn Node));
+    let edit = match handle {
+        InnerWarpHandle::Grid { column, row, .. } => {
+            let offset = warp_nodes::vector(warp.grid.offset(column, row));
+            match nodes.slot(column, row) {
+                Some(parameter) => warp_value(parameter, offset),
+                None if offset == ParamValue::Vec2(0.0, 0.0) => return Ok(None),
+                None => add_warp_child(
+                    current.warp_group_id(engine),
+                    engine,
+                    super::WarpGridNode::tree(&warp.grid),
+                )?,
+            }
+        }
+        InnerWarpHandle::CustomPoint { id } => {
+            let point = nodes.point(id).ok_or("Custom warp point no longer exists")?;
+            let destination = warp
+                .custom_points
+                .iter()
+                .find(|point| point.id == id)
+                .ok_or("Custom warp point no longer exists")?
+                .destination;
+            warp_value(point.destination_id(), warp_nodes::vector(destination))
+        }
+    };
+    Ok(Some(edit))
+}
+
+fn move_source_anchor(
+    engine: &mut AppEngine,
+    reference: SurfaceReference,
+    node: NodeId,
+    id: uuid::Uuid,
+    source: Point,
+) -> Result<ScreenEditResult, String> {
+    let Some(AppNode::Surface(current)) = engine.nodes.get(node) else {
+        unreachable!()
+    };
+    let mut warp = current.inner_warp(engine);
+    warp.move_anchor(id, source)?;
+    let nodes = current.warp_nodes(|id| engine.nodes.get(id).map(|node| node as &dyn Node));
+    let point = nodes.point(id).ok_or("Custom warp point no longer exists")?;
+    let edit = warp_value(point.anchor_id(), warp_nodes::vector(source));
+    let snapshot = SurfaceSnapshot::with_warp(
+        reference,
+        current.node_data().meta.label.clone(),
+        current.definition(),
+        warp,
+    );
+    engine.edits.push(edit);
+    Ok(ScreenEditResult::SurfaceChanged { snapshot })
+}
+
+fn edit_inner_warp(
+    engine: &mut AppEngine,
+    reference: SurfaceReference,
+    node: NodeId,
+    edit: InnerWarpEdit,
+) -> Result<ScreenEditResult, String> {
+    let Some(AppNode::Surface(current)) = engine.nodes.get(node) else {
+        unreachable!()
+    };
+    let mut warp = current.inner_warp(engine);
+    warp.edit(edit)?;
+    let [mode, columns, rows] = current.warp_settings();
+    let edit = match edit {
+        InnerWarpEdit::SetMode { mode: value } => Some(warp_value(mode, ParamValue::Enum(value.key().into()))),
+        InnerWarpEdit::ResizeGrid { x, y } => Some(Edit::SetParamsAtomic {
+            values: vec![
+                (columns, ParamValue::Int(i32::from(x))),
+                (rows, ParamValue::Int(i32::from(y))),
+            ],
+            behaviour: ParameterEventBehaviour::Append,
+        }),
+        InnerWarpEdit::AddPoint { .. } => Some(add_warp_child(
+            current.warp_points_id(engine),
+            engine,
+            super::WarpPointNode::tree(*warp.custom_points.last().expect("point appended")),
+        )?),
+        InnerWarpEdit::RemovePoint { id } => {
+            let nodes = current.warp_nodes(|id| engine.nodes.get(id).map(|node| node as &dyn Node));
+            let point = nodes.point(id).ok_or("Custom warp point no longer exists")?;
+            Some(Edit::RemoveNode { node: point.id() })
+        }
+        InnerWarpEdit::ResetHandle { handle } => inner_handle_edit(current, engine, &warp, handle)?,
+    };
+    let snapshot = SurfaceSnapshot::with_warp(
+        reference,
+        current.node_data().meta.label.clone(),
+        current.definition(),
+        warp,
+    );
+    if let Some(edit) = edit {
+        engine.edits.push(edit);
+    }
+    Ok(ScreenEditResult::SurfaceChanged { snapshot })
+}
+
+fn add_warp_child(parent: Option<NodeId>, engine: &AppEngine, tree: NodeTree) -> Result<Edit, String> {
+    let parent = parent.ok_or("Surface Inner Warp settings are missing")?;
+    let prev_sibling = engine.nodes.get(parent).and_then(|node| node.node_data().last_child);
+    Ok(Edit::AddNodeTree {
+        parent,
+        prev_sibling,
+        tree,
+    })
+}
+
+fn warp_value(parameter: NodeId, value: ParamValue) -> Edit {
+    Edit::SetParamsAtomic {
+        values: vec![(parameter, value)],
+        behaviour: ParameterEventBehaviour::Append,
+    }
 }
 
 fn add_surface(
@@ -441,7 +646,7 @@ fn prepare_source_drop(
     };
     let mut definition = current.definition();
     definition.source = Some(source);
-    let snapshot = SurfaceSnapshot::new(reference, current.node_data().meta.label.clone(), definition);
+    let snapshot = current.snapshot(engine, reference, definition);
     let edit = Edit::SetParamsAtomic {
         values: current.source_parameter_values(Some(source)).into(),
         behaviour: ParameterEventBehaviour::Append,
@@ -477,18 +682,18 @@ pub fn inspect(engine: &AppEngine) -> Result<ScreenManagerSnapshot, String> {
                 if crate::parameters::is_parameter_folder(child) {
                     continue;
                 }
-                if matches!(child, AppNode::NdiAudioRoute(_)) {
+                if matches!(child, AppNode::Mask(_) | AppNode::NdiAudioRoute(_)) {
                     continue;
                 }
                 let AppNode::Surface(node) = child else {
                     return Err("Screen children must be Surfaces".into());
                 };
-                surfaces.push(SurfaceSnapshot::new(
+                surfaces.push(node.snapshot(
+                    engine,
                     SurfaceReference {
                         screen: owner,
                         surface: SurfaceId(node.node_data().meta.uuid),
                     },
-                    node.node_data().meta.label.clone(),
                     node.definition(),
                 ));
             }
@@ -536,13 +741,14 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                     if crate::parameters::is_parameter_folder(node) {
                         continue;
                     }
-                    if !matches!(node, AppNode::Surface(_) | AppNode::NdiAudioRoute(_)) {
-                        return Err("Screen children must be Surfaces or NDI audio routes".into());
+                    if !matches!(node, AppNode::Surface(_) | AppNode::Mask(_) | AppNode::NdiAudioRoute(_)) {
+                        return Err("Screen children must be Surfaces, Masks or NDI audio routes".into());
                     }
                 }
             }
             AppNode::Surface(node) => {
                 node.definition().validate()?;
+                node.inner_warp(engine).validate()?;
                 let parent = node.node_data().parent.and_then(|id| engine.nodes.get(id));
                 if !matches!(parent, Some(AppNode::Screen(_))) {
                     return Err("Surface owner is not a Screen".into());
@@ -550,6 +756,7 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 // A deleted or disconnected source remains an authored reference, so Undo/relink
                 // can restore it. Resolution observes availability without mutating the project.
             }
+            AppNode::Mask(_) | AppNode::MaskPoint(_) => super::mask_node::validate_owner(engine, node)?,
             _ => {}
         }
     }

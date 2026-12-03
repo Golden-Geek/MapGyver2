@@ -5,6 +5,7 @@ import type { GraphState } from 'golden_ui/store/graph.svelte';
 import type { ParamValue, UiNodeDto } from 'golden_ui/types';
 import { projectSurface } from '../parameter-projection.ts';
 import type { SurfaceSnapshot } from '../generated/SurfaceSnapshot';
+import { noInnerWarp } from './warp-fixture.ts';
 
 test('Surface projection shares crop, corner and opacity drafts without owning mapping validity or source policy', () => {
 	const values = new Map<string, ParamValue>([
@@ -37,6 +38,7 @@ test('Surface projection shares crop, corner and opacity drafts without owning m
 		reference: { screen: 'screen', surface: 'surface' },
 		label: 'Surface',
 		mapping_valid: false,
+		...noInnerWarp(),
 		definition: {
 			source: { media: 'media', channel: 'channel' },
 			enabled: true,

@@ -24,10 +24,7 @@ export async function verifyScreenKeyboard({ base, post, page: nativePage = null
 	await screens({
 		kind: 'ConfigureScreen',
 		screen,
-		definition: {
-			enabled: true,
-			target: { kind: 'Spout', sender: `Keyboard-${screen}`, extent: { width: 640, height: 360 } }
-		}
+		definition: { enabled: true, target: null }
 	});
 	const browser = nativePage ? null : await chromium.launch({ headless: true });
 	const page = nativePage ?? (await browser.newPage({ viewport: { width: 1600, height: 1100 } }));
@@ -44,11 +41,18 @@ export async function verifyScreenKeyboard({ base, post, page: nativePage = null
 		for (;;) {
 			const snapshot = await inspect();
 			if (test(snapshot, history)) return snapshot;
-			assert(Date.now() < deadline, JSON.stringify({ snapshot, history }));
+			assert(Date.now() < deadline, JSON.stringify({ snapshot, history, rejected }));
 			await delay(20);
 		}
 	}
 	const close = (a, b) => Math.abs(a - b) < 1e-6;
+	async function selectCorner() {
+		const rect = await main.locator('.active-zone').boundingBox();
+		assert(rect);
+		await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+		await corner.press('Enter');
+		await view.focus();
+	}
 	try {
 		if (!nativePage) await page.goto(base);
 		await page
@@ -63,14 +67,40 @@ export async function verifyScreenKeyboard({ base, post, page: nativePage = null
 			.getByRole('tab')
 			.filter({ hasText: /^Screen Warping(?::|$)/ })
 			.click();
+		await selectCorner();
+		const unassigned = await inspect();
+		const unassignedUndo = history.undo_len;
+		const start = unassigned.definition.quad.corners[0];
+		await page.keyboard.down('ArrowRight');
+		await page.keyboard.down('Shift');
+		await page.keyboard.down('ArrowDown');
+		await page.keyboard.up('ArrowDown');
+		await page.keyboard.up('Shift');
+		await page.keyboard.up('ArrowRight');
+		await waitFor(
+			(s, h) =>
+				!h.active_edit_session &&
+				close(s.definition.quad.corners[0].x, start.x + 1 / 1920) &&
+				close(s.definition.quad.corners[0].y, start.y + 10 / 1080)
+		);
+		assert.equal(history.undo_len, unassignedUndo + 1);
+		await page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
+		await waitFor((_s, h) => h.undo_len === unassignedUndo);
+		assert.deepEqual(await inspect(), unassigned, 'Undo restores the unassigned Screen warp');
+
+		await screens({
+			kind: 'ConfigureScreen',
+			screen,
+			definition: {
+				enabled: true,
+				target: { kind: 'Spout', sender: `Keyboard-${screen}`, extent: { width: 640, height: 360 } }
+			}
+		});
 		if (nativePage)
 			await main
 				.locator('.native-preview[data-preview-state="available"][data-preview-installed="true"]')
 				.waitFor();
-		const rect = await main.locator('.active-zone').boundingBox();
-		assert(rect);
-		await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
-		await corner.click();
+		await selectCorner();
 		await main.getByRole('button', { name: 'Zoom in', exact: true }).click();
 		await delay(250);
 		await view.focus();
@@ -110,11 +140,7 @@ export async function verifyScreenKeyboard({ base, post, page: nativePage = null
 				'false'
 		);
 		await main.getByRole('button', { name: 'Home view', exact: true }).click();
-		const restored = await main.locator('.active-zone').boundingBox();
-		assert(restored);
-		await page.mouse.click(restored.x + restored.width / 2, restored.y + restored.height / 2);
-		await corner.click();
-		await view.focus();
+		await selectCorner();
 		await page.keyboard.down('ArrowLeft');
 		await waitFor((s) => close(s.definition.quad.corners[0].x, original.x - 1 / 640));
 		await main.getByRole('button', { name: 'Zoom out', exact: true }).focus();
@@ -152,7 +178,7 @@ export async function verifyScreenKeyboard({ base, post, page: nativePage = null
 		console.log(
 			JSON.stringify({
 				screenKeyboard:
-					'100 repeats + Shift 10 pixels at zoom, chord release, exact one-step Undo, blur, modifier isolation and New while held',
+					'unassigned 1920 × 1080 canvas, configured output pixels, 100 repeats + Shift 10 pixels at zoom, chord release, exact one-step Undo, blur, modifier isolation and New while held',
 				native: !!nativePage,
 				pageErrors: []
 			})

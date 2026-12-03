@@ -2,6 +2,7 @@
 //! construction, whole-tree snapshot, device access or wait occurs on the engine owner.
 
 use super::composition::protocol::InstanceDefinition;
+use super::fx::CapturedEffect;
 use super::protocol::{AssetId, AssetRecord, ChannelDefinition, ChannelReference, ChannelSource};
 use crate::app::{AppEngine, AppNode};
 use golden_core::node::Node;
@@ -51,6 +52,8 @@ pub(super) struct CapturedChannel {
     pub instance_guards: Vec<RevisionGuard>,
     pub matrix: Option<crate::matrix::capture::CapturedMatrix>,
     pub shader_inputs: [Option<ChannelReference>; TEXTURE_INPUTS],
+    pub effects: Vec<CapturedEffect>,
+    pub fx_parent: Option<ChannelReference>,
     #[cfg(web_runtime)]
     pub web_texture: Option<ChannelReference>,
     #[cfg(all(windows, feature = "native-video"))]
@@ -77,17 +80,23 @@ impl CapturedChannel {
                     .flat_map(|matrix| matrix.inputs.iter().map(|input| input.source)),
             )
             .chain(self.shader_inputs.iter().flatten().copied())
+            .chain(
+                self.effects
+                    .iter()
+                    .flat_map(|effect| effect.inputs.iter().flatten().copied()),
+            )
     }
     pub fn derived(&self) -> bool {
-        self.definition.as_ref().is_some_and(|definition| {
-            matches!(
-                definition.source,
-                ChannelSource::Composition { .. }
-                    | ChannelSource::Matrix { .. }
-                    | ChannelSource::Reference { .. }
-                    | ChannelSource::Shader { .. }
-            )
-        })
+        !self.effects.is_empty()
+            || self.definition.as_ref().is_some_and(|definition| {
+                matches!(
+                    definition.source,
+                    ChannelSource::Composition { .. }
+                        | ChannelSource::Matrix { .. }
+                        | ChannelSource::Reference { .. }
+                        | ChannelSource::Shader { .. }
+                )
+            })
     }
 }
 
@@ -341,6 +350,15 @@ pub(crate) fn capture_channels_with_time(
             Some((definition, enabled)) => (Some(definition), enabled),
             None => (None, false),
         };
+        let fx_parent = frozen
+            .and_then(|channel| channel.fx_parent)
+            .or_else(|| media.and_then(|media| super::fx::parent_output(engine, media)));
+        if let Some(parent) = fx_parent {
+            definition = Some(ChannelDefinition {
+                source: ChannelSource::Reference { target: Some(parent) },
+                ..ChannelDefinition::for_media(super::protocol::MediaKind::Reference)
+            });
+        }
         if let Some(ChannelDefinition {
             source: ChannelSource::Reference { target },
             ..
@@ -354,6 +372,35 @@ pub(crate) fn capture_channels_with_time(
         }
         let mut instances = frozen.and_then(|channel| channel.instances.clone());
         let mut instance_guards = Vec::new();
+        let public_output = publicly_exposed(reference);
+        #[cfg(not(all(windows, feature = "native-video")))]
+        let effects = Vec::new();
+        #[cfg(all(windows, feature = "native-video"))]
+        let effects = {
+            let mut effects = frozen.map_or_else(Vec::new, |channel| channel.effects.clone());
+            if frozen.is_none()
+                && enabled
+                && fx_parent.is_none()
+                && public_output
+                && let Some(media) = media
+            {
+                effects = super::fx::capture(engine, media, &mut instance_guards, &mut instance_budget)?;
+            }
+            for effect in &mut effects {
+                for slot in &mut effect.inputs {
+                    if let Some(input) = *slot {
+                        if seen.contains(&input) || seen.len() < limit {
+                            if seen.insert(input) {
+                                pending.push_back(input);
+                            }
+                        } else {
+                            *slot = None;
+                        }
+                    }
+                }
+            }
+            effects
+        };
         let mut matrix = frozen.and_then(|channel| channel.matrix.clone());
         if let (Some(matrix), Some(time)) = (&mut matrix, time) {
             matrix.settle(time)?;
@@ -380,7 +427,10 @@ pub(crate) fn capture_channels_with_time(
             while let Some(id) = next {
                 if let Some(node) = engine.nodes.get(id)
                     && (crate::parameters::is_parameter_folder(node)
-                        || matches!(node, AppNode::MediaChannel(_) | AppNode::CompositionPlacement(_)))
+                        || matches!(
+                            node,
+                            AppNode::MediaChannel(_) | AppNode::CompositionPlacement(_) | AppNode::MediaFx(_)
+                        ))
                 {
                     next = node.node_data().next_sibling;
                     continue;
@@ -593,7 +643,7 @@ pub(crate) fn capture_channels_with_time(
             },
             picture_reload,
             sender_external_only,
-            public_output: publicly_exposed(reference),
+            public_output,
             owned,
             reference,
             definition,
@@ -602,6 +652,8 @@ pub(crate) fn capture_channels_with_time(
             instance_guards,
             matrix,
             shader_inputs,
+            effects,
+            fx_parent,
             #[cfg(web_runtime)]
             web_texture,
             #[cfg(all(windows, feature = "native-video"))]
@@ -626,6 +678,8 @@ pub(crate) fn capture_channels_with_time(
             instance_guards: vec![],
             matrix: None,
             shader_inputs: Default::default(),
+            effects: Vec::new(),
+            fx_parent: None,
             #[cfg(web_runtime)]
             web_texture: None,
             #[cfg(all(windows, feature = "native-video"))]

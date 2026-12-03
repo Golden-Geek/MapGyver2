@@ -36,7 +36,7 @@ pub(super) fn operation(
             opacity_envelope: None,
             blend: BlendMode::Normal,
             filter: SampleFilter::Linear,
-            mapping,
+            mapping: mapping.clone(),
         })
         .collect();
     Ok(RenderOperation::Composite { layers })

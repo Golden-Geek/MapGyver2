@@ -3,6 +3,7 @@ import folder from 'golden_ui/style/icons/node/folder.svg';
 import application from 'golden_ui/style/icons/settings.svg';
 import screen from './screen.svg';
 import surface from './surface.svg';
+import mask from '../screens/icons/mask.svg';
 import media from './nodes/media.svg';
 import picture from './nodes/picture.svg';
 import solidColor from './nodes/solid_color.svg';
@@ -13,6 +14,7 @@ import video from './nodes/video.svg';
 import { mediaIconKind } from './media-kind';
 import channel from './channel.svg';
 import reference from 'golden_ui/style/icons/parameter/reference.svg';
+import shader from 'golden_ui/style/icons/node/script.svg';
 
 export const mediaIcons = {
 	Reference: reference,
@@ -49,11 +51,14 @@ export const treeIcons: NodeIconSet = {
 		'mapgyver.media.matrix': mediaIcons.Matrix,
 		'mapgyver.media.folder': folder,
 		'mapgyver.media.v11': media,
+		'mapgyver.media.fx': shader,
+		'mapgyver.media.fx.shader': shader,
 		'mapgyver.media.reference.v4': reference,
 		'mapgyver.media.channel.v2': channel,
 		'mapgyver.media.reference.output': channel,
 		'mapgyver.screen': screen,
 		'mapgyver.surface': surface,
+		'mapgyver.screen.mask': mask,
 		'mapgyver.app_control.v1': application
 	}
 };
