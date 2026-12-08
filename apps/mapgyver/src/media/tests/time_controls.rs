@@ -58,9 +58,10 @@ fn every_matrix_and_application_duration_declares_a_clock_without_rescaling_stor
     }
     assert_eq!(
         declarations.len(),
-        10,
-        "three Matrix transition durations, Layer and Cell Auto Next, and five app-control duration fields"
+        11,
+        "four Matrix transition durations, Layer and Cell Auto Next, and five app-control duration fields"
     );
+    assert!(declarations.contains(&("mapgyver.media".into(), "matrix_transition_ms".into())));
     assert!(declarations.contains(&("mapgyver.matrix.layer".into(), "auto_next_time_ms".into())));
     assert!(declarations.contains(&("mapgyver.matrix.cell".into(), "auto_next_time_ms".into())));
     let parameter = layer_parameter.unwrap();
