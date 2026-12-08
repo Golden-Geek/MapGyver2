@@ -148,7 +148,7 @@ own typed sampling modes. Media kind/source kind remain typed backend Parameters
 in the ordinary Inspector. Actual channel rows start expanded; Golden's public `inlineChildren`
 Inspector registration renders their typed Parameters directly without a structural folder header.
 Picture and Shared Texture media own a typed Fit Mode Enum (Fit, Fill, Stretch), shared by
-all their channels. Reference v3 owns the same setting for its forced output. The Inspector
+all their channels. A Reference owns the same setting for its output. The Inspector
 hides Fit Mode in Auto without changing its stored choice. Solid Color and authored
 Composition/Matrix canvases omit it. Fit preserves aspect with transparent bars, Fill crops
 centrally and Stretch fills both axes independently; Auto preserves source-native extents.

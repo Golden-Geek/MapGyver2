@@ -30,12 +30,12 @@ Preset entries are real reference/order/enabled Parameters. An intrinsic collect
 inside the Media Parameters folder, so it does not become a channel or Matrix axis child.
 The shared Media declaration creates one passive collection per Media; operations admit
 Matrix owners only. This keeps persistence/copy ownership in the ordinary declared subtree.
-The Matrix configurations icon opens contextual capture/recall/update/inspect/delete actions;
-the generic Inspector owns preset names. “Inspect configuration members” fetches at most
-32 entry names per page and selects the real entry in the generic Inspector. Its reference,
-order and enabled widgets edit canonical Parameters even when the member is offscreen.
-The immutable query accepts 1–128 entries and validates a stable sibling cursor; it visits
-only the requested page and never loads the Matrix document or the complete preset forest.
+Select the Matrix media and open **Inspector → Parameters → Configurations**. The collection
+captures the current Matrix, and each configuration exposes recall, update and delete actions.
+Golden's standard Inspector owns node names and the Member, Order and Enabled widgets.
+The Inspector pages its existing child nodes in groups of 32, so offscreen Matrix members can
+be edited without opening the grid or fetching a separate member list. The immutable
+`InspectMembers` API still accepts 1–128 entries and validates a stable sibling cursor.
 
 Backend intents resolve defaults and mutation semantics for UI, transport and the existing
 generic script request API. Capture builds one detached subtree; update inserts its replacement
@@ -57,5 +57,5 @@ local.deleteMatrixPreset("delete", matrixId, presetId);
 ```
 
 Each call returns the ordinary committed app-operation callback and shares validation and
-history with contextual UI and command execution. This note defines behavior; the status
+history with the Inspector and command execution. This note defines behavior; the status
 ledger owns qualification evidence and the separate deferred production checks.

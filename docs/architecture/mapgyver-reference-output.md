@@ -1,8 +1,8 @@
 # Reference output ownership
 
-MapGyver owns Reference routing in `apps/mapgyver/src/media/reference`. A Reference v4
-contains typed Media and Channel Parameters and exactly one declared, independently
-addressable Output child. Its output UUID differs from the producer's channel UUID and
+MapGyver owns Reference routing in `apps/mapgyver/src/media/reference`. A Reference contains
+typed Media and Channel Parameters and one declared, independently addressable Output
+under its Channels folder. Golden's normal Inspector displays Channels above Parameters. Its output UUID differs from the producer's channel UUID and
 survives source changes, missing sources, history and project reload. Golden's
 [sparse identity policy](sparse-node-identity.md) preserves this declared child's identity.
 
@@ -22,8 +22,7 @@ source availability status.
 
 `SelectReferenceChannel`, its typed command and `local.selectReferenceChannel` edit the same
 Channel Parameter. Catalog queries, source drops, preview selection, capture and project
-validation consume that single model. Reference v3 projects are rejected explicitly; this
-schema change does not provide backward compatibility.
+validation consume that single model. Projects with old versioned node types are unsupported.
 
 The generic Inspector uses Golden UI's public `registerReferenceChoiceProvider` hook for
 Surface and Reference targeting. MapGyver's `media::target_picker` supplies the protocol,

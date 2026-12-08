@@ -56,7 +56,7 @@ Parameters use schema `mapgyver.media.command.v6`, whose Fit Mode command replac
 Placement v2 is versioned separately; radian Placement v1 and old reference-only
 `mapgyver.composition.instance` records reject explicitly before recoverable node decoding.
 Legacy `rotation` operation fields also reject rather than silently defaulting an angle to zero.
-Source media v7 and Reference v3 own Fit Mode for variable-size sampled sources and fix sampling to Linear;
+Source media and References own Fit Mode for variable-size sampled sources and fix sampling to Linear;
 the [source-sizing contract](mapgyver.md) owns its behavior. Their source-setting formats are unchanged.
 No persisted-data migration or alternate compatibility model is introduced.
 
@@ -99,6 +99,10 @@ media needs no Unload. Capture reads a deleted Cell-owned source from this immut
 while external producers remain live and external target deletion still reports missing.
 The registry retains runtime projections; authored trees, obsolete indexes and decoder copies
 stay out of it.
+
+Transport feedback from owned Video, including Playing and Current Position, never changes
+a Cell's source-binding epoch. A configured relaunch can therefore reuse the visible source
+while the decoder restarts. Authored Cell routing changes still require a matching launch.
 
 Retired Compositions keep their captured placements. Retired nested Matrices keep their last
 admitted launch/envelopes and settle their outgoing inputs under shared time; cached records

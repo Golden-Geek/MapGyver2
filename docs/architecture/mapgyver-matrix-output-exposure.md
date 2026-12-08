@@ -15,15 +15,12 @@ exposure. Final remains available. Direct channel inspection reports hidden outp
 unavailable. Authored pinned identities remain intact, including while unavailable: validation,
 copying and cycle checks must read authored dependencies rather than discard hidden edges.
 Runtime `MediaSource::capture` applies availability separately and guards visibility changes.
+Channel labels in source pickers and Surface details follow the owning Layer or Group's current
+name. Renaming a row does not change the channel identity or any saved Surface assignment.
 
-The generic Channels Inspector consumes the same bounded public channel page rather than
-raw document children. It renders the admitted identities through Golden's normal child
-Inspector; it does not infer exposure from Parameters. While metadata refreshes, it retains
-only page membership within the same session/project/media/page so live Parameter editors
-keep their DOM and input capture. Definitions remain live Golden nodes. Project replacement,
-disconnect and page changes fence that membership. Actual native WebView tests verify default
-Final-only discovery, Layer/Group toggles, Blend Mode, Reference discovery and Undo/Redo with
-stable identities. Ordinary channel color editing, CRUD/history and 37-channel paging also pass.
+The standard Golden Inspector displays the Matrix's Channels container above Parameters.
+It shows Final and uses live Expose Channel values to filter its Layer and Group outputs.
+Channel pickers keep their bounded page reads and apply the same admission policy on the server.
 
 Capture retains the complete internal Group/Layer graph needed by Final. Hidden-only public
 demand captures a missing record and does not activate the producer graph. Renderer output

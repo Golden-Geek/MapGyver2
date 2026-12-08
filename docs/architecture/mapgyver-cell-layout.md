@@ -13,7 +13,7 @@ Inspector; inactive Cells can be inspected without launching them.
 `InspectMatrixCells` uses the cached Matrix index, with authored Cells ordered by Column and
 indexed per Layer. It returns at most 128 visible definitions plus an independently selected
 Cell. Empty addresses are never materialized. It retains missing selected identities for Undo,
-rejects foreign Layer ownership, and reads current labels/settings/source dimensions. The UI's
+rejects foreign Layer ownership, and reads current labels and settings. The UI's
 one-active/latest reader fences history, project, session, snapshot and disposal transitions;
 same-project reconnect preserves presentation while controls await a fresh snapshot.
 
@@ -31,11 +31,10 @@ it adds no persisted media or public output and sends no image frames over contr
 tests inspect immutable capture and both hardware adapters through the same preview source key.
 
 Cell bodies translate through `EditCellGeometry` without requiring source dimensions. A move
-preserves the natural Size policy. Eight opposite-anchor handles share the Layer rectangle
-controls and checked backend geometry; the first effective resize authors independent Cell
-Size. A natural-size resize must match the current source extent before it can change anything.
-Unknown sources retain a move handle at their actual position, with no invented size or resize
-handles. Frame uses a presentation-only neighborhood around that position.
+preserves the Size policy. Eight opposite-anchor handles share the Layer rectangle controls and
+checked backend geometry. With Size disabled, the rectangle uses the Layer canvas, even when
+media is unavailable. The first effective resize authors independent Cell Size. Its starting
+rectangle must match the current Layer extent.
 
 The backend resolves the Cell UUID and checks at most 64 ancestors before editing its real
 typed Parameters; pointer samples never load the whole Matrix. It preserves Fit, opacity,
@@ -45,7 +44,7 @@ accepted settings update visible/off-page presentation, and completion refreshes
 Escape, selection/project replacement and disposal retire the owned gesture and pointer capture.
 
 The shared keyboard input moves the selected Cell and resizes a focused handle through the
-same typed geometry operations, including natural and unavailable-source movement. Held arrows
+same typed geometry operations, including when Size is inherited or the source is unavailable. Held arrows
 share one history group; separate taps capture fresh geometry after closure. The standard
 Inspector edits the same Cell placement Parameters; see [shared geometry](mapgyver-spatial-geometry.md)
 for lifecycle and Layer/Composition controls. [M12/7 acceptance](../progress/evidence/mapgyver-m12-spatial-acceptance-2026-11-05.json)

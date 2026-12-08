@@ -5,22 +5,41 @@ Parameter nodes, Inspector widgets, script property writes, transport intents an
 app-operation dispatch. Controls do not poll the engine or store authored playback booleans.
 
 App Control configuration uses the generic Golden Inspector through MapGyver's
-`ApplicationInspector.svelte` for Columns, Cells and Column Groups, including direct
-inspection of their real App Control children. It renders only authored Parameters and
-configured conditional folders. No Runtime section, app-snapshot controller or runtime
-reader belongs to an Inspector instance. One workbench-scoped application runtime reader
-still supplies the Matrix's compact runtime markers; process supervision, demand and
-callbacks remain in the backend and do not depend on mounting an Inspector. See the
+`ApplicationInspector.svelte` for the Matrix, Columns, Cells and Column Groups, including direct
+inspection of their real App Control children. The read-only, transient `parameters/state`
+enum combines process and OSCQuery feedback as Offline, Launching, Running, Connected or
+Quitting. The Matrix reads that Parameter directly and shows Launching and Quitting as icons.
+Short starts stay visible briefly without holding playback, and Launching lasts through sender
+readiness. Quitting includes managed retirement even when it cannot be verified. The separate OSCQuery
+Connected Parameter remains available. A connection warning appears only after three seconds
+in Running without a connection, and is cleared by reconnecting or stopping. Process
+supervision, demand and callbacks do not depend on mounting an Inspector. See the
 [M13/10 acceptance](../progress/evidence/mapgyver-m13-app-control-inspector-2026-11-07.json).
 
-Transition Time is the ordinary typed time Parameter (`parameters/duration_ms`). It is
-mandatory on Layers and optional on Columns and Cells: its own enabled metadata selects
+The **Window** setting defaults to Normal. Minimized requests a regular Windows window
+started minimized without activation, while Hidden requests a hidden launch. This controls
+the initial window state. The launched app can change its own window behavior after startup.
+
+A Matrix-level App Control remains in demand while any Matrix output is consumed or the
+Matrix has a committed Column or independent Cell launch. It does not restart when Columns
+change. Stop All clears playback but does not stop that app while the output is still in use.
+Column and Cell Parameter Controls can select the Matrix app, and its automatic OSCQuery
+state includes the current Column path. Preload Before and Keep After are only for subscopes.
+
+**Play at Load** (`parameters/matrix_play_at_load`) is off by default. Opening a project
+launches the first enabled Column in document order, including Columns in groups, when the
+setting is enabled. Toggling it does not play immediately or author any playback state.
+
+Transition Time is a typed time Parameter. The Matrix supplies the default
+(`parameters/matrix_transition_ms`). A Layer, Column or Cell can override it with its own
+`parameters/duration_ms` Parameter. Its enabled metadata selects
 override versus inheritance. Disabling it preserves the dormant duration and curve. Playback
 reads that metadata from the document and invalidates its cached policy on metadata changes;
 there is no separate authored override boolean. Configured launches resolve Cell → Column →
-Layer, with a 250 ms base duration. Smooth is the default curve and maps to the existing
+Layer → Matrix, with a 250 ms Matrix default. Layer v4 projects preserve non-default Layer
+durations as enabled overrides when opened as Layer v5. Smooth is the default curve and maps to the existing
 smoothstep interpolation; Linear remains selectable on overrides. Cut still uses zero time.
-Column v3 and Cell v4 reject the former schemas, and the generated transition DTO exposes
+Older versioned records are unsupported. The generated transition DTO exposes
 `Smooth` without an old-name alias. Generic Golden widgets own metadata, entry and history.
 
 Matrix provides these intrinsic Trigger Parameters:
@@ -28,6 +47,7 @@ Matrix provides these intrinsic Trigger Parameters:
 | Owner                 | Declaration                         | Behavior                                                                                         |
 | --------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------ |
 | Column                | `parameters/play`, `parameters/cut` | Configured transition or immediate launch of that Column.                                        |
+| Column                | `parameters/previous_sibling`, `parameters/next_sibling` | Step from this Column to the nearest playable sibling item at its own hierarchy level. |
 | Cell                  | `parameters/play`, `parameters/cut` | Independent launch on its Layer, preserving the Column anchor and other Layers.                  |
 | Matrix media          | `parameters/stop_all`               | Immediate Cut to empty across the base Column and every independent Layer request.               |
 | Matrix media          | Previous/Next Column and Previous/Next Column Group | Configured launch in document order, stepping through all Columns or through top-level Columns and Groups. |
@@ -38,8 +58,16 @@ Matrix provides these intrinsic Trigger Parameters:
 | Column Group          | `parameters/play`, `parameters/previous_child`, `parameters/next_child` | Play its first enabled Column or step among its direct Columns and nested Groups. |
 | Cell                  | `parameters/stop`                   | Cut only that Layer/Column address, preserving other outgoing contributions on the Layer.        |
 
-The Matrix grid's top-left toolbar exposes Previous/Next Column, Previous/Next Column Group
-and Stop All. The generic Inspector exposes the same Triggers. Compact grid Play and Stop
+The Matrix header places a Previous/Next pair at the right edge of the corner for each
+visible group level and for the Column row. The top group row steps through top-level
+Columns and Groups. A deeper row treats each Group at its depth as one item and steps through
+individual Columns in the gaps. From inside a Group at that depth, a step starts beyond its
+whole span. Entering a Group launches its first enabled Column, while empty or unplayable
+Groups are skipped. The bottom row always steps through flattened Columns. The group
+controls scroll with their header rows. Scripts can use
+`navigateMatrixColumnGroupAtDepth(request, matrix, depth, direction)` with zero-based depth.
+The toolbar also has Stop All. Group Previous/Next Child and Column Previous/Next Sibling
+remain available in the Inspector and through automation. Compact grid Play and Stop
 buttons send Parameter intents to their exact nodes using Golden's declaration-only child
 index. Runtime submission markers report frames independently of these triggers.
 
@@ -54,6 +82,11 @@ evaluates the envelopes against one local animation clock and uses the current t
 virtualized Cell mounts. The tiled editor has a metadata-only playback observer so its lines
 work when it displays Cell thumbnails without a Final output. A submitted Final plan supplies
 its own mix when available, independently of the editor's transport observation.
+
+Video Cells indicate authored Loop even while idle. Active Cells show position within the
+cropped media and a separate repeat-window bar when Loop is enabled. These use Video's
+shared transport feedback, including trim, overlap, reverse playback and pauses, rather than
+estimating media time from transition weights. References resolve to the original Video clock.
 
 Each visible Layer has a compact Blend Mode selector in its header and a vertical Opacity
 slider at the right edge of the editor. The opacity rail follows the same virtualized row
@@ -88,12 +121,13 @@ child and Previous starts at the last. At either boundary the current launch con
 edits `PlayColumnGroup` and `NavigateGroupChild` and named scripts `playMatrixColumnGroup` and
 `navigateMatrixGroupChild` fire the same Parameters.
 
-The Matrix, each Layer and each Column Group expose a **Previous/Next Wait** setting. **Direct**
+The Matrix and each Layer expose a **Previous/Next Wait** default. Columns and Column Groups
+can override it or inherit from the nearest enclosing group, then the Matrix. **Direct**
 launches immediately. **First Media End** waits for the earliest active Video boundary,
 and **All Media End** waits for every active Video in scope to reach its boundary. A looping
 Video reaches its boundary at its next wrap. Each crossing counts once per navigation request.
 The Matrix watches all active Layers, a Layer watches its own Cell, and a Column Group watches
-active Cells in its subtree.
+active Cells in its subtree. A Column's sibling buttons wait only on active media in that Column.
 Outgoing clips and media without a known duration do not enter the wait. A paused
 Video remains eligible and can reach its boundary after it resumes. With no eligible Video, the
 requested launch happens immediately. Group Play always launches immediately.
@@ -219,6 +253,22 @@ each compatible automatic field independently. `currentState` and `previousState
 labels and Group-relative paths such as `Child Group.Column`. The corresponding weights follow
 the committed Matrix transition. `status` moves from `loading` to `idle`, and a relaunch of a
 settled Column fires `reloadState`. The app can provide any subset of these parameters.
+`fullState` reports the full incoming path, for example `Parent Group/Child Group/Column`,
+even for a receiver whose relative state is blank. It clears with Stop All.
+
+**Scope** applies to Set and Animate. **Until next change** follows the latest eligible change
+at or before the playhead. **This Column only** temporarily shadows that value. When a parameter
+has no covering action, MapGyver restores its initial readable OSCQuery value. Trigger actions
+remain one-shot. MapGyver saves the selected OSC address and type with the app reference, so
+an authored action can wait for discovery after a managed executable has started. Existing project
+references with a saved OSC declaration also resolve before the remote graph appears.
+Installing or refreshing a remote catalog does not revoke a committed Parameter Control.
+Authored connection changes and playback replacement still invalidate obsolete work.
+
+**Preload Before** and **Keep After** count neighboring Columns for Column and Cell control.
+A Column Group counts each adjacent group at its depth as one step, with individual Columns
+filling gaps. **Kill App** force-stops the owned tree without restarting while the current demand
+remains active. Consumers sharing one managed process share that stop.
 
 The Matrix publishes OSC work after its normal playback edit commits. Project-scoped host
 workers handle discovery, writes and retries for both desktop and headless. A late endpoint

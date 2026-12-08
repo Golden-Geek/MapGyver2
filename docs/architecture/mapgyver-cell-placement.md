@@ -6,8 +6,8 @@ continues to describe the source texture; Cell Size describes its destination in
 
 `CellNode` declares optional Size (`Vec2`, whole pixels in 1..16384 per axis) and Fit Mode
 (`Fit`, `Fill`, `Stretch`) alongside Position, Opacity and Enabled. Size is disabled on new Cells:
-their placement follows the current source extent. Enabling Size authors a fixed destination;
-disabling it restores natural sizing without discarding the stored dimensions or Fit Mode.
+their placement uses the current Layer canvas size. Enabling Size authors a fixed destination.
+Disabling it restores Layer sizing without discarding the stored dimensions or Fit Mode.
 The standard Golden Inspector edits these same Parameters. There is no UI-owned sizing state.
 
 The Rust `CellSettings` projection contains `size: Option<Extent2D>` and the existing app-owned
@@ -24,9 +24,9 @@ until retirement. Copy, save/reload and Undo/Redo use ordinary typed document st
 The media renderer shares one aspect-policy helper between output Resolution and Cell
 placement. Fit centers content inside the destination, Fill crops the source centrally, and
 Stretch fills the destination directly. Cell placement applies crop and quad in the existing
-Layer input mapping, adding no intermediate pass. Natural size resolves against the current
-prepared source extent. Layer logical-canvas placement remains Stretch, independently of its
-output Resolution.
+Layer input mapping, adding no intermediate pass. The current prepared source extent establishes
+the aspect ratio, so Fit (the default) centers media of any resolution in the Layer canvas.
+Layer logical-canvas placement remains Stretch, independently of its output Resolution.
 
 This supersedes the historical M07 no-Cell-size contract. It provides the backend/Inspector
 part of M12/7. [Shared spatial geometry](mapgyver-spatial-geometry.md) adds Layer/Cell canvas

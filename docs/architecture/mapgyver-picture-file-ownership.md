@@ -7,7 +7,7 @@ none creates or forwards through a catalog Asset. Creating a Picture imports one
 media subtree, and copying it copies the File value into independent Parameters.
 
 `ChannelSource::Picture.file` projects the Parameter as a validated locator. The
-channel schema is `mapgyver.media.channel.v2`; commands use
+channel schema is `mapgyver.media.channel`; commands use
 `mapgyver.media.command.v6`. Earlier schemas are rejected before Golden's
 recoverable project decoding, rather than silently discarding Asset references.
 The Rust DTOs generate the matching UI contracts.
