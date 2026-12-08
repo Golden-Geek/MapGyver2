@@ -293,7 +293,8 @@ try {
 	assert.equal(await groupConnected.isDisabled(), true);
 	assert.equal(await groupConnected.isChecked(), false);
 	await groupMode.selectOption('Service');
-	await groupHeader.getByRole('img', { name: 'OSCQuery unavailable', exact: true }).waitFor();
+	await groupHeader.getByRole('img', { name: 'OSCQuery not connected', exact: true }).waitFor();
+	assert.equal(await groupHeader.getByRole('img', { name: 'OSCQuery unavailable' }).count(), 0);
 	assert.equal(await groupPort.isEditable(), false);
 	assert.equal(await groupSelect.isEnabled(), true);
 	groupServer = createServer((request, response) => {
@@ -353,7 +354,7 @@ try {
 	await targetPicker.waitFor({ state: 'hidden' });
 	const appSelect = row.locator(`.parameter-inspector[data-node-id="${appField.node_id}"] select`);
 	await appSelect.waitFor({ state: 'visible' });
-	assert.equal(await row.getByText('Parameters', { exact: true }).count(), 0);
+	assert.equal(await row.getByText('Control Parameters', { exact: true }).count(), 0);
 	await appSelect
 		.getByRole('option', { name: 'Scope Group', exact: true })
 		.waitFor({ state: 'attached' });
@@ -599,34 +600,10 @@ try {
 		false
 	);
 	await closeServer();
-	await waitFor(
-		async () =>
-			(await graph()).find((node) => node.uuid === control.uuid)?.meta?.presentation?.warnings
-				?.length
-	);
-	await columnHeader
-		.getByRole('img', { name: 'OSCQuery unavailable', exact: true })
-		.waitFor()
-		.catch(async (cause) => {
-			const current = await graph();
-			throw new Error(
-				JSON.stringify({
-					columnHeader: await columnHeader.count(),
-					imgs: await columnHeader
-						.getByRole('img')
-						.evaluateAll((icons) =>
-							icons.map((icon) => [icon.getAttribute('aria-label'), icon.title])
-						),
-					inspector: await app.count(),
-					feedback: current.find(
-						(node) => node.uuid === child(folder, 'parameters/oscquery/oscquery_connected').uuid
-					)?.data?.param?.value,
-					warning: current.find((node) => node.uuid === control.uuid)?.meta.presentation?.warnings
-				}),
-				{ cause }
-			);
-		});
-	await app.getByRole('img', { name: 'OSCQuery unavailable', exact: true }).waitFor();
+	await columnHeader.getByRole('img', { name: 'OSCQuery not connected', exact: true }).waitFor();
+	await app.getByRole('img', { name: 'OSCQuery not connected', exact: true }).waitFor();
+	assert.equal(await columnHeader.getByRole('img', { name: 'OSCQuery unavailable' }).count(), 0);
+	assert.equal(await app.getByRole('img', { name: 'OSCQuery unavailable' }).count(), 0);
 	assert.equal(
 		await checked(
 			parameterRow(app, child(folder, 'parameters/oscquery/oscquery_connected'))

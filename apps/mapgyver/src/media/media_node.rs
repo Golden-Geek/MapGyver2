@@ -1,13 +1,10 @@
 //! Media identity and kind use Golden metadata and a declared typed parameter.
-use super::{
-    ChannelNode,
-    protocol::{ChannelDefinition, MediaFitMode, MediaKind},
-};
+use super::protocol::{ChannelDefinition, MediaFitMode, MediaKind};
 use crate::matrix::protocol::{EmptyCellPolicy, MatrixSettings};
 use crate::matrix::{controls::Action as MatrixControl, protocol::MatrixNavigationDirection as Direction};
 use golden_core::{
     node,
-    node::{Node, ParameterHandle, ParameterValidationContext, UserContainerRules, UserCreatableItem},
+    node::{Node, ParameterHandle, ParameterValidationContext, UserContainerRules},
     parameter::{Enum, ParamValue, Vec2},
     process_ctx::ProcessCtx,
 };
@@ -15,7 +12,7 @@ use golden_io::{RevisionGuard, RevisionSource};
 use std::sync::OnceLock;
 
 #[node(
-    "mapgyver.media.v11",
+    "mapgyver.media",
     label = "Media",
     user_permissions = golden_core::node::NodeUserPermissions {
         can_edit_name: true,
@@ -25,9 +22,10 @@ use std::sync::OnceLock;
     }
 )]
 #[children(
-    folder(parameters, label = "Parameters") {
+    node channels: super::channels::ChannelsNode = (super::channels::ChannelsNode::new()) (label = "Channels");
+    folder(parameters, label = "Media Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
         media_kind: Enum = "SolidColor" (label = "Kind", read_only = true, persist_read_only_value = true,
-            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Composition", "Matrix"]));
+            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix"]));
         resolution: Vec2 = Vec2::new(1920.0, 1080.0) [(1.0, 1.0)..(16384.0, 16384.0)] (
             label = "Resolution", description = "Output width and height in pixels. Disable to use each source's native size.",
             enabled = false, can_be_disabled = true, step = 1.0, constraint_policy = "reject");
@@ -47,6 +45,10 @@ use std::sync::OnceLock;
             label = "Next Column Group", dependency = |node: &Self| node.kind() == MediaKind::Matrix);
         navigation_wait: Enum = "Direct" (label = "Previous/Next Wait",
             enum_options = crate::parameters::enum_options(crate::matrix::controls::WAIT_MODES), constraint_policy = "reject",
+            dependency = |node: &Self| node.kind() == MediaKind::Matrix);
+        matrix_transition_ms: f64 = 250.0 [0.0..4294967295.0] (label = "Transition Time", widget = "time",
+            unit = "ms", step = 1.0, constraint_policy = "reject", dependency = |node: &Self| node.kind() == MediaKind::Matrix);
+        matrix_play_at_load: bool = false (label = "Play at Load", description = "Launch the first enabled Column when this project opens.",
             dependency = |node: &Self| node.kind() == MediaKind::Matrix);
         video_play: ParamValue = ParamValue::Trigger() (label = "Play", dependency = |node: &Self| node.kind() == super::protocol::MediaKind::Video);
         video_pause: ParamValue = ParamValue::Trigger() (label = "Pause", dependency = |node: &Self| node.kind() == super::protocol::MediaKind::Video);
@@ -83,13 +85,17 @@ use std::sync::OnceLock;
             dependency = |node: &Self| node.kind() == super::protocol::MediaKind::Video);
         video_length_ms: f64 = 0.0 [0.0..9000000000000.0] (label = "Length", read_only = true, widget = "time", unit = "ms",
             dependency = |node: &Self| node.kind() == super::protocol::MediaKind::Video);
+        video_loop_progress: f64 = 0.0 [0.0..1.0] (label = "Loop Progress", read_only = true,
+            show_in_inspector_content = false, dependency = |node: &Self| node.kind() == MediaKind::Video);
         node matrix_presets: crate::matrix::presets::PresetCollectionNode = (crate::matrix::presets::PresetCollectionNode::new()) (
-            label = "Configurations", show_in_nested_inspector = false
+            label = "Configurations"
         );
     }
     node fx: super::fx::FxManagerNode = (super::fx::FxManagerNode::new()) (label = "FX");
 )]
 pub struct MediaNode {
+    #[potential_node(decl_id = "app_control")]
+    app_control: golden_core::node::PotentialNodeHandle,
     #[state(default = crate::matrix::controls::Pulses::default())]
     pulses: crate::matrix::controls::Pulses,
     #[state(default = RevisionSource::default())]
@@ -99,7 +105,11 @@ pub struct MediaNode {
     #[state(default = OnceLock::new())]
     matrix_root: OnceLock<golden_core::node::NodeUuid>,
     #[state(default = OnceLock::new())]
+    matrix_runtime: OnceLock<crate::matrix::playback::RuntimeBinding>,
+    #[state(default = OnceLock::new())]
     video_control: OnceLock<std::sync::Arc<super::video::VideoControl>>,
+    #[state(default = false)]
+    pick_source_on_creation: bool,
     #[state(default = false)]
     video_ready: bool,
     #[state(default = super::video::feedback::Inbox::default())]
@@ -108,6 +118,24 @@ pub struct MediaNode {
     video_range_guard: Option<RevisionGuard>,
 }
 impl MediaNode {
+    pub(super) fn pick_source_on_creation(&mut self) {
+        self.pick_source_on_creation = true;
+    }
+
+    pub(super) fn matrix_app_control() -> crate::applications::AppControlNode {
+        let mut node = crate::applications::AppControlNode::embedded();
+        node.node_data_mut().meta.decl_id = golden_core::node::DeclId("app_control".into());
+        node
+    }
+    pub(crate) fn application_node(&self) -> Option<golden_core::node::NodeId> {
+        self.app_control.current_id()
+    }
+    pub(crate) fn channels_node(&self) -> Option<golden_core::node::NodeId> {
+        self.channels.current_id()
+    }
+    pub(crate) fn matrix_play_at_load(&self) -> bool {
+        self.kind() == MediaKind::Matrix && self.matrix_play_at_load.get()
+    }
     pub(super) fn fx_manager(&self) -> Option<golden_core::node::NodeId> {
         self.fx.current_id()
     }
@@ -231,6 +259,17 @@ impl MediaNode {
         crate::matrix::controls::WaitMode::from_parameter(self.navigation_wait.get_ref().as_str())
     }
 
+    pub(crate) fn matrix_transition(&self) -> crate::matrix::protocol::TransitionDefinition {
+        crate::matrix::protocol::TransitionDefinition {
+            duration_ms: self.matrix_transition_ms.get() as u32,
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn bind_matrix_runtime(&self, binding: crate::matrix::playback::RuntimeBinding) {
+        let _ = self.matrix_runtime.set(binding);
+    }
+
     fn matrix_control_parameters(&self) -> [(MatrixControl, golden_core::node::NodeId); 5] {
         [
             (MatrixControl::StopAll, self.stop_all.id()),
@@ -304,6 +343,7 @@ impl MediaNode {
                 | MediaKind::KinectV2
                 | MediaKind::SharedTexture
                 | MediaKind::Ndi
+                | MediaKind::Omt
         )
     }
     pub(crate) fn fit_mode_parameter(&self) -> Option<golden_core::node::NodeId> {
@@ -375,7 +415,7 @@ impl MediaNode {
         let _ = self.matrix_root.set(root);
     }
 }
-#[node("mapgyver.media.v11", from_struct)]
+#[node("mapgyver.media", from_struct)]
 impl Node for MediaNode {
     fn inbox_requires_tree_snapshot(&self, _: &golden_core::events::EventFrame) -> bool {
         false
@@ -403,70 +443,10 @@ impl Node for MediaNode {
         // Container shape is stable while parameter values bind during project decode.
         // Catalog creation and app admission apply the source-specific policy.
         Some(UserContainerRules::new(&[
-            "mapgyver.media.channel.v2",
-            "mapgyver.media.v11",
+            "mapgyver.media",
             super::reference::NODE_TYPE,
             super::composition::PLACEMENT_TYPE,
         ]))
-    }
-    fn create_user_item(&self, node_type: &str) -> Option<Box<dyn Node>> {
-        (node_type == "mapgyver.media.channel.v2").then(|| {
-            // Sparse encode and decode must see the same baseline, including before
-            // the parent's declared kind parameter has been materialized or bound.
-            Box::new(ChannelNode::new()) as Box<dyn Node>
-        })
-    }
-    fn create_user_item_tree_with_context(
-        &self,
-        node_type: &str,
-        context: &golden_core::node::UserItemCreationContext<'_>,
-    ) -> Option<golden_core::edit::NodeTree> {
-        if node_type == "mapgyver.media.channel.v2"
-            && self.kind().has_authored_channel_variants()
-            && !self
-                .node_data()
-                .parent
-                .and_then(|id| context.node(id))
-                .is_some_and(|node| node.get_type() == super::fx::NODE_TYPE)
-        {
-            Some(golden_core::edit::NodeTree::new(super::creation::live_channel(
-                context,
-                self.kind(),
-                "Channel".into(),
-            )))
-        } else {
-            None
-        }
-    }
-    fn user_creatable_items(&self) -> Vec<UserCreatableItem> {
-        if !self.kind().has_authored_channel_variants() {
-            Vec::new()
-        } else {
-            vec![
-                UserCreatableItem::new("mapgyver.media.channel.v2", "mapgyver.media.channel.v2", "Channel")
-                    .with_select_when_created(false),
-            ]
-        }
-    }
-    fn user_creatable_items_require_tree_snapshot(&self) -> bool {
-        self.kind() == MediaKind::Shader
-    }
-    fn user_creatable_items_with_context(
-        &self,
-        snapshot: &golden_core::process_ctx::ProcessTreeSnapshot,
-        _: golden_core::node::NodeId,
-        _: &dyn Fn(golden_core::node::NodeId) -> Vec<UserCreatableItem>,
-    ) -> Vec<UserCreatableItem> {
-        if self
-            .node_data()
-            .parent
-            .and_then(|id| snapshot.node(id))
-            .is_some_and(|node| node.node_type == super::fx::NODE_TYPE)
-        {
-            Vec::new()
-        } else {
-            self.user_creatable_items()
-        }
     }
     fn destroy(&mut self, _: &mut ProcessCtx) {
         self.video_feedback.close();
@@ -481,9 +461,12 @@ impl Node for MediaNode {
         self.membership.advance();
         self.source_lifecycle.advance();
     }
-    fn on_node_ready(&mut self, ctx: &mut ProcessCtx, _: golden_core::node::NodeCreationContext) {
+    fn on_node_ready(&mut self, ctx: &mut ProcessCtx, creation: golden_core::node::NodeCreationContext) {
+        if std::mem::take(&mut self.pick_source_on_creation) && !creation.has_loaded_data() {
+            let _ = ctx.emit_latest_custom_payload("mapgyver.media.choose-file", None, &self.node_data().meta.uuid);
+        }
         self.pulses.ready();
-        if self.kind() == MediaKind::Ndi {
+        if matches!(self.kind(), MediaKind::Ndi | MediaKind::Omt) {
             self.set_child_warning_depth(ctx, 1);
         }
         self.video_ready = true;
@@ -573,6 +556,15 @@ impl Node for MediaNode {
                 status.guard.clone(),
             );
         }
+        if self.video_loop_progress.get() != status.loop_progress {
+            ctx.set_param_feedback_guarded_from(
+                self.id(),
+                self.video_loop_progress.id(),
+                Some(ParamValue::Float(status.loop_progress)),
+                status.input_time,
+                status.guard.clone(),
+            );
+        }
         if self.video_current_position_ms.get() != status.position_ms {
             ctx.set_param_feedback_guarded_from(
                 self.id(),
@@ -596,7 +588,13 @@ impl Node for MediaNode {
         {
             return;
         }
-        if parameter == self.video_playing.id() || parameter == self.video_length_ms.id() {
+        if [
+            self.video_playing.id(),
+            self.video_length_ms.id(),
+            self.video_loop_progress.id(),
+        ]
+        .contains(&parameter)
+        {
             return;
         }
         if self.video_parameter(parameter) {
@@ -620,6 +618,11 @@ impl Node for MediaNode {
         {
             self.pulses.invoke(ctx, &self.node_data, action);
             return;
+        }
+        if parameter == self.matrix_transition_ms.id()
+            && let Some(runtime) = self.matrix_runtime.get()
+        {
+            runtime.invalidate();
         }
         self.membership.advance();
     }
@@ -664,6 +667,7 @@ impl Node for MediaNode {
             "SolidColor",
             "SharedTexture",
             "Ndi",
+            "Omt",
             "Composition",
             "Matrix",
         ]
@@ -689,6 +693,11 @@ impl Node for MediaNode {
             .map(|value| Some(ParamValue::Float(value)))
     }
     fn validate_parameter_change(&self, change: &ParameterValidationContext<'_>) -> Result<(), String> {
+        if change.parameter == self.matrix_transition_ms.id()
+            && !matches!(change.value, ParamValue::Float(value) if value.fract() == 0.0)
+        {
+            return Err("Transition Time must be a whole number of milliseconds".into());
+        }
         if self.video_parameter(change.parameter) {
             let mut settings = self.video_settings()?;
             match (change.parameter, change.value) {
@@ -768,7 +777,10 @@ impl Node for MediaNode {
             return Ok(Vec::new());
         }
         let mut values = Vec::new();
-        let mut child = self.node_data().first_child;
+        let mut child = self
+            .channels_node()
+            .and_then(|id| change.node(id))
+            .and_then(|node| node.node_data().first_child);
         while let Some(id) = child {
             let node = change.node(id).ok_or("media child missing")?;
             child = node.node_data().next_sibling;
@@ -810,6 +822,7 @@ pub(super) fn kind_name(kind: MediaKind) -> &'static str {
         MediaKind::SolidColor => "SolidColor",
         MediaKind::SharedTexture => "SharedTexture",
         MediaKind::Ndi => "Ndi",
+        MediaKind::Omt => "Omt",
         MediaKind::Composition => "Composition",
         MediaKind::Matrix => "Matrix",
     }
@@ -824,6 +837,7 @@ pub(super) fn parse_kind(kind: &str) -> MediaKind {
         "KinectV2" => MediaKind::KinectV2,
         "SharedTexture" => MediaKind::SharedTexture,
         "Ndi" => MediaKind::Ndi,
+        "Omt" => MediaKind::Omt,
         "Composition" => MediaKind::Composition,
         "Matrix" => MediaKind::Matrix,
         _ => MediaKind::SolidColor,

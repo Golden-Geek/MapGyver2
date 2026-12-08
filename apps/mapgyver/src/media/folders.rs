@@ -12,6 +12,7 @@ pub struct MediaFolderNode {
 impl MediaFolderNode {
     pub(crate) fn new(label: String) -> Self {
         let mut data = NodeData::new(label);
+        data.meta.presentation.default_color = Some(crate::parameters::folder_colors::ORGANIZATION);
         data.meta.can_be_disabled = false;
         data.meta.user_permissions.can_edit_name = true;
         data.meta.user_permissions.can_edit_color = true;
@@ -56,7 +57,7 @@ impl Node for MediaFolderNode {
     }
     fn user_container_rules(&self) -> Option<UserContainerRules> {
         Some(UserContainerRules::new(&[
-            "mapgyver.media.v11",
+            "mapgyver.media",
             "mapgyver.media.folder",
             super::reference::NODE_TYPE,
         ]))
@@ -112,7 +113,7 @@ pub(crate) fn contains_parent(engine: &AppEngine, mut parent: Option<NodeId>, ma
                     media.kind(),
                     super::protocol::MediaKind::Composition | super::protocol::MediaKind::Matrix
                 ) => {}
-            AppNode::MatrixCell(_) | AppNode::MatrixElement(_) => {}
+            AppNode::MatrixCell(_) | AppNode::MatrixElement(_) | AppNode::MediaChannels(_) => {}
             AppNode::MediaChannel(channel) if channel.is_matrix_final() => {}
             _ => return false,
         }
@@ -154,7 +155,10 @@ pub(crate) fn entries(engine: &AppEngine) -> Result<Vec<NodeId>, String> {
         }
         if (matches!(node, AppNode::MediaFolder(_))
             || matches!(node, AppNode::Media(media) if matches!(media.kind(), super::protocol::MediaKind::Composition | super::protocol::MediaKind::Matrix))
-            || matches!(node, AppNode::MatrixCell(_) | AppNode::MatrixElement(_))
+            || matches!(
+                node,
+                AppNode::MatrixCell(_) | AppNode::MatrixElement(_) | AppNode::MediaChannels(_)
+            )
             || matches!(node, AppNode::MediaChannel(channel) if channel.is_matrix_final()))
             && let Some(child) = node.node_data().first_child
         {

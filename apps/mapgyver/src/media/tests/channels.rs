@@ -10,9 +10,12 @@ fn generic_channel_copy_rejects_derived_and_foreign_owners_before_any_batch_muta
     let composition = create(&mut engine, MediaKind::Composition);
     let source_id = engine.node_id_by_uuid(source.channel.0).unwrap();
     let composition_id = engine.node_id_by_uuid(composition.channel.0).unwrap();
-    let source_parent = engine.node_id_by_uuid(source.media.0).unwrap();
-    let composition_parent = engine.node_id_by_uuid(composition.media.0).unwrap();
-    let destination_parent = engine.node_id_by_uuid(destination.media.0).unwrap();
+    let source_parent =
+        crate::media::channels::container(&engine, engine.node_id_by_uuid(source.media.0).unwrap()).unwrap();
+    let composition_parent =
+        crate::media::channels::container(&engine, engine.node_id_by_uuid(composition.media.0).unwrap()).unwrap();
+    let destination_parent =
+        crate::media::channels::container(&engine, engine.node_id_by_uuid(destination.media.0).unwrap()).unwrap();
     // A loaded or scripted permission grant must not override document ownership.
     let data = engine.nodes.get_mut(composition_id).unwrap().node_data_mut();
     data.user_role = golden_core::node::UserNodeRole::ItemRoot;
@@ -119,7 +122,15 @@ fn source_channel_catalogs_keep_selection_and_parameter_folders_never_inherit_cr
         let reference = create(&mut engine, kind);
         let media = engine.node_id_by_uuid(reference.media.0).unwrap();
         let channel = engine.node_id_by_uuid(reference.channel.0).unwrap();
-        let items = engine.catalog_creatable_items(media);
+        let container = crate::media::channels::container(&engine, media).unwrap();
+        assert_eq!(
+            engine.nodes.get(container).unwrap().get_type(),
+            "mapgyver.media.channels"
+        );
+        assert_eq!(engine.nodes.get(container).unwrap().node_data().meta.label, "Channels");
+        assert_eq!(engine.nodes.get(channel).unwrap().node_data().parent, Some(container));
+        assert!(engine.catalog_creatable_items(media).is_empty());
+        let items = engine.catalog_creatable_items(container);
         if kind.has_authored_channel_variants() {
             assert_eq!(items.len(), 1);
             assert!(!items[0].select_when_created);
@@ -174,7 +185,7 @@ fn channel_generic_duplication_keeps_typed_content_independent_with_history_and_
     let original = create(&mut engine, MediaKind::SolidColor);
     let root = engine.node_id_by_uuid(original.channel.0).unwrap();
     let before = engine.undo_len();
-    let parent = engine.node_id_by_uuid(original.media.0).unwrap();
+    let parent = crate::media::channels::container(&engine, engine.node_id_by_uuid(original.media.0).unwrap()).unwrap();
     let ack = apply_project_intent(
         &mut engine,
         UiEditIntent::DuplicateNode {

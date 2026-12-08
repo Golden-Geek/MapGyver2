@@ -15,6 +15,7 @@
 		row,
 		left,
 		disabled,
+		transportDisabled,
 		selected,
 		color,
 		identity,
@@ -25,6 +26,7 @@
 		row: MatrixViewRow;
 		left: number;
 		disabled: boolean;
+		transportDisabled: boolean;
 		selected: boolean;
 		color: string | null;
 		identity: string;
@@ -86,21 +88,21 @@
 				field="previous_cell"
 				label={`Previous Cell on ${row.item.label}`}
 				icon={previousIcon}
-				{disabled}
+				disabled={transportDisabled}
 				tinted />
 			<ParameterTrigger
 				owner={row.item.id.id}
 				field="next_cell"
 				label={`Next Cell on ${row.item.label}`}
 				icon={nextIcon}
-				{disabled}
+				disabled={transportDisabled}
 				tinted />
 		{/if}
 		<ParameterTrigger
 			owner={row.item.id.id}
 			field="stop"
 			label={`Stop ${row.item.label}`}
-			{disabled} />
+			disabled={transportDisabled} />
 	</div>
 	{#if row.item.id.kind === 'Layer'}
 		<RowParameter uuid={row.item.id.id} label={row.item.label} field="blend" />

@@ -34,7 +34,9 @@ fn reference(engine: &AppEngine, media: MediaId) -> ChannelReference {
         .nodes
         .iter()
         .find_map(|(_, node)| match node {
-            AppNode::MediaChannel(channel) if channel.node_data().parent == Some(owner) => {
+            AppNode::MediaChannel(channel)
+                if crate::media::channels::owner(engine, channel.as_ref()) == Some(owner) =>
+            {
                 Some(channel.node_data().meta.uuid)
             }
             _ => None,

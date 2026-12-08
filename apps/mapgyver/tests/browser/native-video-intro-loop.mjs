@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 // Independent Screen pixels and live WASAPI mixer levels from one Video clock.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -276,7 +277,7 @@ try {
 	);
 	if (separate) {
 		const channelRow = page
-			.locator('.channels-section .node-inspector')
+			.locator(`${CHANNELS} .node-inspector`)
 			.filter({ has: page.getByText('Loop File', { exact: true }) });
 		await channelRow.getByText('Loop File', { exact: true }).last().waitFor({ state: 'visible' });
 		await setChannelFile('video_loop_file', loopClip);

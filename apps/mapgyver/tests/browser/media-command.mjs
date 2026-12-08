@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { observeRejectedRequests } from './intent-observer.mjs';
 import { verifyApplicationCommandUi } from './application-command.mjs';
+import { openProjectOutliner } from './project-outliner.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 
 export async function verifyMediaCommandUi({ base, edit, intent, post, inspectMedia }) {
@@ -60,20 +61,18 @@ export async function verifyMediaCommandUi({ base, edit, intent, post, inspectMe
 			.filter({ hasText: /^Medias$/ })
 			.click();
 		const manager = page.locator('section[aria-label="Medias"]');
-		const background = manager.locator('.manager-list-content');
-		const bounds = await background.boundingBox();
-		await background.click({ position: { x: bounds.width / 2, y: bounds.height - 5 } });
-		const commands = page.getByRole('region', { name: 'Media commands', exact: true });
-		await commands.getByRole('button', { name: 'Add child item', exact: true }).click();
-		await page.getByRole('menuitem', { name: 'Media', exact: true }).hover();
-		await page.getByRole('menuitem', { name: 'Set Resolution', exact: true }).click();
-		await parameter('Force resolution').waitFor();
-		assert.equal(await parameter('Color').count(), 0);
-		assert.equal(await parameter('Sender').count(), 0);
+		const createCommand = (command_kind) =>
+			edit({ kind: 'CreateCommand', command_kind, label: null });
+		assert.equal((await createCommand('ConfigureResolution')).kind, 'CommandCreated');
 		assert.equal(
 			await manager.getByRole('treeitem', { name: 'Set Resolution', exact: true }).count(),
 			0
 		);
+		const projectNode = await openProjectOutliner(page);
+		await (await projectNode('Set Resolution')).click();
+		await parameter('Force resolution').waitFor();
+		assert.equal(await parameter('Color').count(), 0);
+		assert.equal(await parameter('Sender').count(), 0);
 		// Configure the real typed reference through the same public intent used by Golden's picker.
 		const node = Number(await parameter('Media').getAttribute('data-node-id'));
 		const ack = await intent({
@@ -103,14 +102,14 @@ export async function verifyMediaCommandUi({ base, edit, intent, post, inspectMe
 		await waitResolutionProjection();
 		await page.getByTitle('Ctrl/Cmd+Shift+Z or Ctrl+Y', { exact: true }).click();
 		await waitSize('Fixed');
-		await verifyApplicationCommandUi({ page, edit, intent, parameter, background, commands });
+		await verifyApplicationCommandUi({ page, edit, intent, parameter, projectNode, createCommand });
 		assert.deepEqual(errors, []);
 		assert.deepEqual(rejected, []);
 		console.log(
 			JSON.stringify({
 				result: 'pass',
 				scope:
-					'bundled command catalog/selection, typed generic configuration, passive editing, firing and atomic Undo/Redo across two source variants'
+					'automation-created command, typed generic configuration via Outliner selection, passive editing, firing and atomic Undo/Redo across two source variants'
 			})
 		);
 	} catch (error) {

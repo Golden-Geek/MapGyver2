@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
@@ -25,10 +26,10 @@ try {
 	await manager.getByRole('button', { name: 'Add child item', exact: true }).first().click();
 	await page.getByRole('menuitem', { name: 'Kinect v2', exact: true }).click();
 	await manager.getByRole('button', { name: 'Kinect v2', exact: true }).click();
-	const channels = page.getByRole('region', { name: 'Channels', exact: true });
+	const channels = page.locator(CHANNELS);
 	await channels.getByRole('button', { name: 'Add child item', exact: true }).click();
 	const entries = channels.locator(
-		':scope > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
+		':scope > .node-inspector-content > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
 	);
 	const field = (channel, label) =>
 		entries

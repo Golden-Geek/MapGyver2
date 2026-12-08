@@ -169,3 +169,22 @@ fn group_wait_uses_its_own_video_end_or_loop_boundary() {
         assert!(clock(&engine, peer).sample().unwrap().playing);
     }
 }
+
+#[test]
+fn column_siblings_use_their_own_wait_before_the_group_default() {
+    let mut engine = fixture();
+    let matrix = create(&mut engine, MediaKind::Matrix).media;
+    let video = create(&mut engine, MediaKind::Video).media;
+    let row = layer(layers(&mut engine, matrix, None, 1)[0]);
+    let parent = group(&mut engine, matrix, None);
+    let [first, next]: [ColumnId; 2] = nested_columns(&mut engine, matrix, parent, 2).try_into().unwrap();
+    assign(&mut engine, matrix, row, first, video);
+    clock(&engine, video).prepare(Duration::from_millis(650)).unwrap();
+    wait_mode(&mut engine, parent.0, "All Media End");
+    cut(&mut engine, matrix, first);
+    pulse(&mut engine, first.0, "next_sibling");
+    assert_eq!(current(&engine, matrix).desired_column, Some(first));
+    wait_mode(&mut engine, first.0, "Direct");
+    pulse(&mut engine, first.0, "next_sibling");
+    assert_eq!(current(&engine, matrix).desired_column, Some(next));
+}

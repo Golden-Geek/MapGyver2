@@ -1,25 +1,23 @@
 //! Golden nodes for inner warp geometry. The spline DTO is a read projection.
 
-use super::inner_warp::{CustomWarpPoint, GridWarp, InnerWarp, MAX_SEGMENTS, finite, inside};
+use super::inner_warp::{CustomWarpPoint, GridWarp, InnerWarp, MAX_SEGMENTS, finite};
 use super::protocol::Point;
 use golden_core::{
     edit::NodeTree,
-    engine::{NodeExecutionRule, ProjectNodeMeta, ProjectNodeRecord},
+    engine::NodeExecutionRule,
     node,
     node::{DeclId, Node, NodeId, NodeUuid, ParameterHandle, ParameterValidationContext},
     parameter::{ParamValue, Parameter, ParameterChangeCheck, Vec2},
 };
-use std::borrow::Cow;
 
 const SIDE: usize = MAX_SEGMENTS as usize + 1;
 const SLOTS: usize = SIDE * SIDE;
-pub(super) const GROUP: &str = "parameters/warp";
 const POINTS: &str = "parameters/warp/warp_points";
-const POINT_TYPE: &str = "mapgyver.surface.warp_point";
 
 #[node(
     "mapgyver.surface.grid_handles",
     label = "Grid Handles",
+    color = crate::parameters::folder_colors::SCREEN,
     collapsed = true,
     can_be_disabled = false
 )]
@@ -72,7 +70,7 @@ impl WarpGridNode {
     can_be_disabled = false,
     collapsed = true
 )]
-#[children(folder(parameters, label = "Parameters") {
+#[children(folder(parameters, label = "Warp Point Parameters", short_name = "parameters", color = crate::parameters::folder_colors::SCREEN) {
     anchor: Vec2 = Vec2::new(0.5, 0.5) (label = "Source Anchor");
     destination: Vec2 = Vec2::new(0.5, 0.5) (label = "Destination");
 })]
@@ -273,159 +271,4 @@ fn grid_parameter(grid: &GridWarp, index: usize) -> Parameter {
     parameter.value = vector(slot_value(grid, index));
     parameter.node_data_mut().meta.decl_id = DeclId(format!("offset_{index}"));
     parameter
-}
-
-/// Convert legacy settings and move older point nodes into the declared Warp Points folder.
-pub(super) fn migrate(records: &[ProjectNodeRecord]) -> Result<Cow<'_, [ProjectNodeRecord]>, String> {
-    let mut records = migrate_legacy(records)?;
-    let group_index = |records: &[ProjectNodeRecord]| {
-        let parameters = records.iter().position(|record| declared(record, "parameters"))?;
-        let group = records[parameters]
-            .children
-            .iter()
-            .position(|record| declared(record, GROUP))?;
-        Some((parameters, group))
-    };
-    let Some((parameters, group)) = group_index(&records) else {
-        return Ok(records);
-    };
-    if !records[parameters].children[group]
-        .children
-        .iter()
-        .any(|child| child.node_type == POINT_TYPE)
-    {
-        return Ok(records);
-    }
-    let group = &mut records.to_mut()[parameters].children[group];
-    let mut points = Vec::new();
-    let mut children = Vec::new();
-    for child in std::mem::take(&mut group.children) {
-        if child.node_type == POINT_TYPE {
-            points.push(child);
-        } else {
-            children.push(child);
-        }
-    }
-    if let Some(folder) = children.iter_mut().find(|child| declared(child, POINTS)) {
-        folder.children.extend(points);
-    } else {
-        let mut folder = golden_core::node::Folder::new_schema_owned("Warp Points");
-        folder.node_data_mut().meta.decl_id = DeclId(POINTS.into());
-        children.push(record(&folder, derived_id(group.uuid, POINTS), points)?);
-    }
-    group.children = children;
-    Ok(records)
-}
-
-fn migrate_legacy(records: &[ProjectNodeRecord]) -> Result<Cow<'_, [ProjectNodeRecord]>, String> {
-    let Some(index) = records.iter().position(|record| declared(record, "parameters")) else {
-        return Ok(Cow::Borrowed(records));
-    };
-    let Some(legacy) = records[index]
-        .children
-        .iter()
-        .position(|record| declared(record, "parameters/inner_warp"))
-    else {
-        return Ok(Cow::Borrowed(records));
-    };
-    let mut records = records.to_vec();
-    let parameters = &mut records[index].children;
-    let legacy = parameters.remove(legacy);
-    let data = legacy.data.as_ref().and_then(|data| data.get("value")).cloned();
-    let value = match data
-        .map(serde_json::from_value::<ParamValue>)
-        .transpose()
-        .map_err(|error| error.to_string())?
-    {
-        Some(ParamValue::Str(value)) => value,
-        None => String::new(),
-        _ => return Err("invalid legacy Surface inner warp".into()),
-    };
-    if value.is_empty() || parameters.iter().any(|record| declared(record, GROUP)) {
-        return Ok(Cow::Owned(records));
-    }
-    let warp = InnerWarp::decode(&value)?;
-    let id = legacy.uuid;
-    let mut folder = golden_core::node::Folder::new_schema_owned("Inner Warp");
-    folder.node_data_mut().meta.decl_id = DeclId(GROUP.into());
-    let mut group = record(&folder, derived_id(id, GROUP), vec![])?;
-    for (name, value) in [
-        ("warp_mode", ParamValue::Enum(warp.mode.key().into())),
-        ("warp_columns", ParamValue::Int(i32::from(warp.grid.x))),
-        ("warp_rows", ParamValue::Int(i32::from(warp.grid.y))),
-    ] {
-        let key = format!("{GROUP}/{name}");
-        group.children.push(parameter_record(id, &key, value)?);
-    }
-    if warp.grid.offsets.iter().any(|point| point.x != 0.0 || point.y != 0.0) {
-        let bank_id = derived_id(id, "warp-grid");
-        let entries = (0..SLOTS)
-            .map(|index| {
-                let parameter = grid_parameter(&warp.grid, index);
-                record(&parameter, derived_id(bank_id, &index.to_string()), vec![])
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        group.children.push(record(&WarpGridNode::new(), bank_id, entries)?);
-    }
-    for point in warp.custom_points {
-        if !inside(point.source) {
-            return Err("invalid legacy custom anchor".into());
-        }
-        let id = NodeUuid(point.id);
-        let mut parameters = golden_core::node::Folder::new_schema_owned("Parameters");
-        parameters.node_data_mut().meta.decl_id = DeclId("parameters".into());
-        let folder = record(
-            &parameters,
-            derived_id(id, "parameters"),
-            vec![
-                parameter_record(id, "parameters/anchor", vector(point.source))?,
-                parameter_record(id, "parameters/destination", vector(point.destination))?,
-            ],
-        )?;
-        let mut node = WarpPointNode::new();
-        node.set_identity(id);
-        group.children.push(record(&node, id, vec![folder])?);
-    }
-    parameters.push(group);
-    Ok(Cow::Owned(records))
-}
-
-fn declared(record: &ProjectNodeRecord, key: &str) -> bool {
-    record.meta.decl_id.as_ref().is_some_and(|id| id.0 == key)
-}
-
-fn derived_id(parent: NodeUuid, label: &str) -> NodeUuid {
-    use sha2::{Digest, Sha256};
-    let mut hash = Sha256::new();
-    hash.update(parent.0.as_bytes());
-    hash.update(label.as_bytes());
-    let mut bytes = [0; 16];
-    bytes.copy_from_slice(&hash.finalize()[..16]);
-    NodeUuid(uuid::Builder::from_custom_bytes(bytes).into_uuid())
-}
-
-fn record(node: &dyn Node, uuid: NodeUuid, children: Vec<ProjectNodeRecord>) -> Result<ProjectNodeRecord, String> {
-    let meta = &node.node_data().meta;
-    let data = node.project_encode_data()?;
-    Ok(ProjectNodeRecord {
-        uuid,
-        node_type: node.get_type().to_owned(),
-        user_role: Default::default(),
-        meta: ProjectNodeMeta {
-            decl_id: Some(meta.decl_id.clone()),
-            label: Some(meta.label.clone()),
-            ..Default::default()
-        },
-        data: (!data.is_null()).then_some(data),
-        children,
-    })
-}
-
-fn parameter_record(parent: NodeUuid, key: &str, value: ParamValue) -> Result<ProjectNodeRecord, String> {
-    let parameter = Parameter::new(key, value.clone(), ParameterChangeCheck::ValueChange);
-    let mut record = record(&parameter, derived_id(parent, key), vec![])?;
-    record.meta.decl_id = Some(DeclId(key.into()));
-    record.meta.label = None;
-    record.data = Some(serde_json::json!({ "value": value }));
-    Ok(record)
 }

@@ -9,36 +9,36 @@ use golden_core::{
 use golden_video::Extent2D;
 use std::sync::Arc;
 
-#[node("mapgyver.media.command.v8", label = "Media Command", user_permissions = golden_core::node::NodeUserPermissions {
+#[node("mapgyver.media.command", label = "Media Command", user_permissions = golden_core::node::NodeUserPermissions {
     can_edit_name: true, can_remove_and_duplicate: true, ..Default::default()
 })]
 #[children(
-    folder(parameters, label = "Parameters") {
+    folder(parameters, label = "Command Parameters", short_name = "parameters", color = crate::parameters::folder_colors::AUTOMATION) {
         command_kind: Enum = "CreateMedia" (label = "Command", read_only = true, persist_read_only_value = true,
             enum_options = super::kind_options());
         trigger: ParamValue = ParamValue::Trigger() (label = "Execute");
         media: NodeReference = NodeReference::empty() (
             label = "Media",
             reference_target_kind = ReferenceTargetKind::AnyNode,
-            reference_allowed_node_types = vec!["mapgyver.media.v11".into(), "mapgyver.media.reference.v4".into()]
+            reference_allowed_node_types = vec!["mapgyver.media".into(), "mapgyver.media.reference".into()]
         );
-        matrix_layer: NodeReference = NodeReference::empty() (label = "Layer", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.layer.v4".into()]);
-        matrix_column: NodeReference = NodeReference::empty() (label = "Column", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.column.v3".into()]);
-        matrix_preset: NodeReference = NodeReference::empty() (label = "Configuration", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.preset.v1".into()]);
-        application_owner: NodeReference = NodeReference::empty() (label = "App control owner", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.column.v3".into(), "mapgyver.matrix.column_group.v1".into(), "mapgyver.matrix.cell.v5".into()]);
+        matrix_layer: NodeReference = NodeReference::empty() (label = "Layer", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.layer".into()]);
+        matrix_column: NodeReference = NodeReference::empty() (label = "Column", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.column".into()]);
+        matrix_preset: NodeReference = NodeReference::empty() (label = "Configuration", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.preset".into()]);
+        application_owner: NodeReference = NodeReference::empty() (label = "App control owner", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.column".into(), "mapgyver.matrix.column_group".into(), "mapgyver.matrix.cell".into()]);
         application_file: File = File::default() (label = "App file", file_allowed_extensions = vec!["exe".into()]);
         launch_mode: Enum = "Configured" (label = "Launch mode", enum_options = crate::parameters::enum_options(&["Configured", "Cut"]), constraint_policy = "reject");
         position: Vec2 = Vec2::new(0.0, 0.0) (label = "Position", description = "Composition canvas texels.");
         copy_media: bool = false (label = "Copy media");
-        composition_target: NodeReference = NodeReference::empty() (label = "Child media", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.media.v11".into(), "mapgyver.media.reference.v4".into()]);
+        composition_target: NodeReference = NodeReference::empty() (label = "Child media", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.media".into(), "mapgyver.media.reference".into()]);
         composition_transform: Enum = "Fit" (label = "Transform", enum_options = crate::parameters::enum_options(&["Reset", "Fit", "Fill"]), constraint_policy = "reject");
         composition_arrange: Enum = "Front" (label = "Arrange", enum_options = crate::parameters::enum_options(&["Front", "Back"]), constraint_policy = "reject");
         reference_target: NodeReference = NodeReference::empty() (label = "Target media", reference_target_kind = ReferenceTargetKind::AnyNode,
-            reference_allowed_node_types = vec!["mapgyver.media.v11".into(), "mapgyver.media.reference.v4".into()]);
+            reference_allowed_node_types = vec!["mapgyver.media".into(), "mapgyver.media.reference".into()]);
         channel: NodeReference = NodeReference::empty() (
             label = "Channel",
             reference_target_kind = ReferenceTargetKind::AnyNode,
-            reference_allowed_node_types = vec!["mapgyver.media.channel.v2".into(), crate::media::reference::OUTPUT_TYPE.into()]
+            reference_allowed_node_types = vec!["mapgyver.media.channel".into(), crate::media::reference::OUTPUT_TYPE.into()]
         );
         asset: NodeReference = NodeReference::empty() (
             label = "Asset",
@@ -53,12 +53,12 @@ use std::sync::Arc;
         entry: NodeReference = NodeReference::empty() (
             label = "Entry",
             reference_target_kind = ReferenceTargetKind::AnyNode,
-            reference_allowed_node_types = vec!["mapgyver.media.folder".into(), "mapgyver.media.v11".into(), "mapgyver.media.reference.v4".into()]
+            reference_allowed_node_types = vec!["mapgyver.media.folder".into(), "mapgyver.media".into(), "mapgyver.media.reference".into()]
         );
         after_channel: NodeReference = NodeReference::empty() (
             label = "After channel",
             reference_target_kind = ReferenceTargetKind::AnyNode,
-            reference_allowed_node_types = vec!["mapgyver.media.channel.v2".into(), crate::media::reference::OUTPUT_TYPE.into()]
+            reference_allowed_node_types = vec!["mapgyver.media.channel".into(), crate::media::reference::OUTPUT_TYPE.into()]
         );
         label: String = "" (label = "Label", description = "Empty uses the backend default when creating objects.");
         media_kind: Enum = "SolidColor" (
@@ -554,7 +554,7 @@ impl MediaCommandNode {
     }
 }
 
-#[node("mapgyver.media.command.v8", from_struct)]
+#[node("mapgyver.media.command", from_struct)]
 impl Node for MediaCommandNode {
     fn needs_update(&self) -> bool {
         false

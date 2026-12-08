@@ -1,17 +1,33 @@
-import {
-	EditorReadQueue as ReadQueue,
-	editorHistoryMatches
-} from 'golden_ui/store/editor-read-queue';
-import type { EditorReadHost as Connection } from 'golden_ui/store/editor-read-queue';
+import { EditorReadQueue as ReadQueue } from 'golden_ui/store/editor-read-queue';
+import { editorProjectionMatches, type ScopedEditorHost } from '../editor-projection-scope.ts';
 import type { ScreenEditorQuery } from './generated/ScreenEditorQuery';
 import type { ScreenEditorPage } from './generated/ScreenEditorPage';
 import type { ScreenEdit } from './generated/ScreenEdit';
 import type { ScreenEditResult } from './generated/ScreenEditResult';
 import type { SurfaceSnapshot } from './generated/SurfaceSnapshot';
 
-interface EditorConnection extends Connection {
+interface EditorConnection extends ScopedEditorHost {
 	readonly projectGeneration: number | null;
 }
+const viewportParameters = new Set([
+	'parameters/target_kind',
+	'parameters/display',
+	'parameters/left',
+	'parameters/top',
+	'parameters/width',
+	'parameters/height',
+	'parameters/source_media',
+	'parameters/source_channel',
+	'parameters/crop_origin',
+	'parameters/crop_size',
+	'parameters/top_left',
+	'parameters/top_right',
+	'parameters/bottom_right',
+	'parameters/bottom_left',
+	'parameters/anchor',
+	'parameters/destination',
+	'parameters/calibration'
+]);
 export const screenEditorState = () => ({
 	page: null as ScreenEditorPage | null,
 	pending: false,
@@ -28,6 +44,7 @@ export type ScreenEditorState = ReturnType<typeof screenEditorState>;
 /** One bounded reader and gesture owner per panel; no manager or media catalog reads. */
 export class ScreenEditorController<S extends EditorConnection> {
 	private reads = new ReadQueue();
+	private projectedGraph: NonNullable<S['graph']>['state'] | undefined;
 	private disposed = false;
 	private operation = 0;
 	private context: { session: S; project: number } | null = null;
@@ -68,16 +85,44 @@ export class ScreenEditorController<S extends EditorConnection> {
 	get surface() {
 		return this.page?.surface ?? null;
 	}
-	get busy() {
-		const session = this.session();
+	get unavailable() {
+		const session = this.session(),
+			screen = this.page?.screen;
 		return (
 			this.disposed ||
-			this.state.pending ||
 			this.state.resolving ||
-			!this.page?.screen ||
+			!screen ||
 			session?.status !== 'connected' ||
 			session.loading.visible ||
-			(!this.state.interacting && !editorHistoryMatches(session, this.state.presentedHistory))
+			this.state.presentedGeneration !== session.snapshotGeneration ||
+			(session.graph != null &&
+				(session.graph.state.requiresResync || !session.graph.state.nodesById.getByUuid(screen.id)))
+		);
+	}
+	get busy() {
+		const session = this.session(),
+			screen = this.page?.screen;
+		return (
+			this.unavailable ||
+			this.state.pending ||
+			!!session?.historyBusy ||
+			(!this.state.interacting &&
+				(!session ||
+					!screen ||
+					!editorProjectionMatches(
+						session,
+						this.state.presentedHistory,
+						this.projectedGraph,
+						screen.id,
+						(node) =>
+							node.data.kind === 'parameter'
+								? viewportParameters.has(node.decl_id) ||
+									node.decl_id.startsWith('parameters/warp/') ||
+									node.decl_id.startsWith('offset_')
+								: node.node_type.startsWith('mapgyver.screen') ||
+									node.node_type === 'mapgyver.surface' ||
+									node.node_type.startsWith('mapgyver.surface.')
+					)))
 		);
 	}
 	private current(session: S, generation: number, project: number) {
@@ -121,7 +166,8 @@ export class ScreenEditorController<S extends EditorConnection> {
 			project = session.projectGeneration;
 		if (resolve) this.reads.invalidate();
 		const key = JSON.stringify(query),
-			history = session.currentHistoryStateId;
+			history = session.currentHistoryStateId,
+			graph = session.graph?.state;
 		if (resolve || key !== this.queryKey) this.state.resolving = true;
 		this.queryKey = key;
 		this.state.refreshing = true;
@@ -141,6 +187,7 @@ export class ScreenEditorController<S extends EditorConnection> {
 					return;
 				}
 				this.context = { session, project };
+				this.projectedGraph = graph;
 				this.state.page = result.page;
 				this.state.presentedHistory = history;
 				this.state.presentedGeneration = generation;

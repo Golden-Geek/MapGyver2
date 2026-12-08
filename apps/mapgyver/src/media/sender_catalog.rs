@@ -43,11 +43,16 @@ impl Inbox {
                     selected_value: None,
                     options: update.options,
                 });
-                if update.kind == MediaKind::Ndi {
+                let warning_key = match update.kind {
+                    MediaKind::Ndi => Some("ndi-discovery"),
+                    MediaKind::Omt => Some("omt-discovery"),
+                    _ => None,
+                };
+                if let Some(key) = warning_key {
                     if let Some(message) = update.warning.as_deref() {
-                        ctx.set_node_warning_with(update.channel, Some("ndi-discovery"), message, None);
+                        ctx.set_node_warning_with(update.channel, Some(key), message, None);
                     } else {
-                        ctx.clear_node_warning(update.channel, Some("ndi-discovery"));
+                        ctx.clear_node_warning(update.channel, Some(key));
                     }
                 }
             }
@@ -187,7 +192,8 @@ impl Source {
         let mut updates = Vec::new();
         // A replacement inbox batch must include every channel: an earlier batch may still
         // be pending while one changed binding is refreshed against the older installed options.
-        let warning_changed = self.kind == MediaKind::Ndi && (!self.processed_warning || self.warning != error);
+        let warning_changed =
+            matches!(self.kind, MediaKind::Ndi | MediaKind::Omt) && (!self.processed_warning || self.warning != error);
         if warning_changed || self.selections.iter().any(|selection| selection.options != options) {
             for selection in &self.selections {
                 updates.push(SelectionUpdate {

@@ -165,7 +165,7 @@ pub struct CellDefinition {
 pub struct CellSettings {
     /// Top-left placement relative to the Layer canvas, in pixels.
     pub position: [f32; 2],
-    /// None follows the source extent; authored placement never changes media Resolution.
+    /// None follows the Layer canvas; authored placement never changes media Resolution.
     pub size: Option<Extent2D>,
     pub fit_mode: MediaFitMode,
     pub opacity: f32,
@@ -247,12 +247,6 @@ impl LayerSettings {
             return Err("Layer position must be finite and canvas size must be in 1..16384".into());
         }
         Ok(())
-    }
-    pub(crate) fn transition(self) -> TransitionDefinition {
-        TransitionDefinition {
-            duration_ms: self.duration_ms,
-            curve: TransitionCurve::Smooth,
-        }
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -342,10 +336,13 @@ pub struct MatrixGroupSpan {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub struct MatrixViewCell {
+    pub audio_only: bool,
     pub cell: CellSnapshot,
     pub source_label: Option<String>,
     /// Rendered identity; transparent Reference aliases share their effective target.
     pub source_preview: Option<crate::media::protocol::ChannelReference>,
+    /// Media-wide transport owner after resolving source aliases.
+    pub source_video: Option<MediaId>,
     pub source_missing: bool,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -409,7 +406,6 @@ pub struct MatrixCellLayoutQuery {
 pub struct MatrixLayoutCell {
     pub label: String,
     pub view: MatrixViewCell,
-    pub extent: Option<Extent2D>,
     pub preview: crate::preview::protocol::PreviewSource,
 }
 
@@ -577,6 +573,15 @@ pub enum MatrixEdit {
         column: ColumnId,
         media_kind: crate::media::protocol::MediaKind,
     },
+    CreateCellAudio {
+        layer: LayerId,
+        column: ColumnId,
+        file: Option<String>,
+    },
+    RemoveCell {
+        layer: LayerId,
+        column: ColumnId,
+    },
     ConfigureCell {
         layer: LayerId,
         column: ColumnId,
@@ -615,6 +620,10 @@ pub enum MatrixEdit {
         direction: MatrixNavigationDirection,
     },
     NavigateColumnGroup {
+        direction: MatrixNavigationDirection,
+    },
+    NavigateColumnGroupAtDepth {
+        depth: u8,
         direction: MatrixNavigationDirection,
     },
     NavigateCell {

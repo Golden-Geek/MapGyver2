@@ -4,14 +4,16 @@ import { usePanelVisibility } from 'golden_ui/dockview/panel-visibility.svelte';
 import { createEditorParameterProjection } from 'golden_ui/store/editor-parameter-projection.svelte';
 import { projectMatrixWindow } from '../spatial/parameter-projection';
 import { appState, type WorkbenchSession } from 'golden_ui';
+import { hasDesktopHost } from 'golden_ui/host/desktop';
+import { openProjectAssetDialog } from 'golden_ui/store/project-files.svelte';
 import { MatrixController, matrixState } from './authoring';
+import { chooseNewMediaSource } from '../media/choose-source';
 import { invokeMediaEdit } from '../media/operations';
 import { MEDIA_NAMESPACE, MATRIX_PLAYBACK_EVENT } from '../media/generated/constants';
 import { usePreview } from '../preview/context.svelte';
 import { previewKey } from '../preview/identity';
 import { matrixFeedback } from './render-feedback';
 import { useDocumentSelection } from '../selection.svelte';
-import { useApplicationRuntime } from '../applications/runtime-context.svelte';
 import type { MatrixEditorQuery } from '../media/generated/MatrixEditorQuery';
 import type { MatrixEdit } from '../media/generated/MatrixEdit';
 export function createMatrixEditor(query: () => MatrixEditorQuery) {
@@ -20,7 +22,6 @@ export function createMatrixEditor(query: () => MatrixEditorQuery) {
 		view = $state(matrixState());
 	const controller = new MatrixController<WorkbenchSession>(() => session, view, invokeMediaEdit);
 	const preview = usePreview(),
-		runtime = useApplicationRuntime(),
 		selection = useDocumentSelection();
 	const projection = createEditorParameterProjection(() => session);
 	const parameters = $derived(
@@ -65,8 +66,25 @@ export function createMatrixEditor(query: () => MatrixEditorQuery) {
 		controller,
 		projection,
 		async edit(intent: MatrixEdit) {
+			const current = session;
 			const select = selection.capture(),
 				parent = window?.final_output.reference.channel;
+			if (intent.kind === 'CreateCellAudio' && intent.file === null && hasDesktopHost()) {
+				const project = current?.projectGeneration;
+				const media = window?.media;
+				const file = await openProjectAssetDialog({
+					title: 'Choose Audio File',
+					filterLabel: 'Audio'
+				});
+				if (
+					session !== current ||
+					current?.projectGeneration !== project ||
+					current?.loading.visible ||
+					window?.media !== media
+				)
+					return;
+				intent = { ...intent, file: file?.path ?? null };
+			}
 			const result = await controller.edit(intent);
 			if (
 				result?.kind === 'MatrixMediaCreated' &&
@@ -75,6 +93,20 @@ export function createMatrixEditor(query: () => MatrixEditorQuery) {
 			) {
 				controller.select({ kind: 'Layer', id: intent.layer }, intent.column, result.cell);
 			}
+			if (
+				intent.kind === 'CreateCellAudio' &&
+				result?.kind === 'MatrixCellPrepared' &&
+				select(result.cell)
+			) {
+				controller.select({ kind: 'Layer', id: intent.layer }, intent.column, result.cell);
+			}
+			if (
+				current &&
+				result?.kind === 'MatrixMediaCreated' &&
+				intent.kind === 'CreateCellMedia' &&
+				['Picture', 'Video'].includes(intent.media_kind)
+			)
+				void chooseNewMediaSource(current, result.media);
 			if (
 				result?.kind === 'Changed' &&
 				(intent.kind === 'RemoveItem' || intent.kind === 'RemoveColumn') &&
@@ -90,6 +122,9 @@ export function createMatrixEditor(query: () => MatrixEditorQuery) {
 		get busy() {
 			return controller.busy || session?.hasActiveEditSession === true;
 		},
+		get transportDisabled() {
+			return controller.unavailable;
+		},
 		get matrixWindow() {
 			return window;
 		},
@@ -98,11 +133,6 @@ export function createMatrixEditor(query: () => MatrixEditorQuery) {
 		},
 		get observationReceivedAt() {
 			return preview.state.statusReceivedAt;
-		},
-		get applicationRuntime() {
-			return runtime.live && runtime.snapshot?.project === window?.project
-				? runtime.snapshot
-				: null;
 		}
 	};
 }

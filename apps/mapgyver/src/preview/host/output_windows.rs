@@ -32,7 +32,10 @@ impl OutputWindows {
             targets.iter().any(|target| {
                 target.project == project
                     && target.screen == screen
-                    && !matches!(target.kind, ResolvedTarget::Spout { .. } | ResolvedTarget::Ndi { .. })
+                    && matches!(
+                        target.kind,
+                        ResolvedTarget::Rectangle(_) | ResolvedTarget::Fullscreen { .. }
+                    )
             })
         });
     }

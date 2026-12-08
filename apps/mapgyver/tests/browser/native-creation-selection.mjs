@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 // Verify actual desktop selection after UI-created authored changes.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -77,7 +78,7 @@ try {
 		.click();
 	await mediaRow('Selection source').click();
 	await inspected(source.media);
-	const channels = page.getByRole('region', { name: 'Channels', exact: true });
+	const channels = page.locator(CHANNELS);
 
 	stage = 'keep the selected parent when adding Channels by button and context menu';
 	await channels.getByRole('button', { name: 'Add child item', exact: true }).click();

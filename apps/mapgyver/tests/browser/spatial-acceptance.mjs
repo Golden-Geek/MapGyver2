@@ -196,7 +196,7 @@ export async function verifySpatialAcceptance({ page, edit, post, directory, nat
 			'authoring an active Cell does not relaunch or replace playback'
 		);
 		await undo(authored);
-		stage = 'natural source resize then independent placement';
+		stage = 'Layer-sized placement stays independent of source resize';
 		await edit({
 			kind: 'ConfigureMediaResolution',
 			media: source.media,
@@ -205,8 +205,9 @@ export async function verifySpatialAcceptance({ page, edit, post, directory, nat
 		await ready();
 		await wait(
 			() => rect.getAttribute('width'),
-			(value) => value === '240'
+			(value) => value === '400'
 		);
+		await panel.getByRole('button', { name: 'Frame selection', exact: true }).click();
 		const beforeResize = await inspect();
 		const handle = panel.locator('[data-matrix-cell-resize="Right"]');
 		await wait(() => handle.isEnabled(), Boolean);
@@ -219,11 +220,11 @@ export async function verifySpatialAcceptance({ page, edit, post, directory, nat
 		assert(resizeFocus.focused && !resizeFocus.nativeDisabled, JSON.stringify(resizeFocus));
 		for (let step = 0; step < 3; step++) await page.keyboard.down('ArrowRight');
 		await page.keyboard.up('ArrowRight');
-		const resized = await wait(inspect, (value) => settings(value).size?.width === 243);
+		const resized = await wait(inspect, (value) => settings(value).size?.width === 403);
 		await ready();
 		assert.deepEqual(settings(resized), {
 			...settings(beforeResize),
-			size: { width: 243, height: 90 }
+			size: { width: 403, height: 300 }
 		});
 		assert.deepEqual(
 			(await edit({ kind: 'InspectChannel', reference: source })).snapshot.definition.size,
@@ -302,7 +303,7 @@ export async function verifySpatialAcceptance({ page, edit, post, directory, nat
 			errors,
 			receipts,
 			scope:
-				'large sparse spatial Layer/Cell selection and geometry; active Cell authoring retains exact playback; natural source resize and independent authored Size; exact history/copy/layout/project reload; locked target and New-while-held/same-UUID Load fence'
+				'large sparse spatial Layer/Cell selection and geometry; active Cell authoring retains exact playback; Layer sizing across source resize and independent authored Size; exact history/copy/layout/project reload; locked target and New-while-held/same-UUID Load fence'
 		};
 		await writeFile(
 			process.env.MAPGYVER_SPATIAL_RESULT ?? 'target/m12-spatial-acceptance-ui.json',

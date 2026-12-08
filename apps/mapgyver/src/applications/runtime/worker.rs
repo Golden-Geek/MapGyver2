@@ -25,6 +25,7 @@ pub(super) fn run(
     let mut agent = Agent::new(id, Native);
     let mut readiness = super::readiness::Observer::default();
     let lifecycle = std::cell::RefCell::new(None);
+    let mut manually_stopped = false;
     let publish = |status: &ApplicationProcessStatus| {
         let mut current = output.lock().expect("application status lock poisoned");
         if *current != *status {
@@ -59,7 +60,12 @@ pub(super) fn run(
             .expect("application final-use lock poisoned")
             .get(&id)
             .is_some_and(|lifetimes| lifetimes.iter().any(|lifetime| !lifetime.is_complete()));
-        let demanded = (!cancelled && target.is_some()) || final_use;
+        if target.is_none() && !final_use {
+            manually_stopped = false;
+        }
+        let kill = !cancelled && observations.take_kill(id);
+        manually_stopped |= kill && target.is_some();
+        let demanded = !manually_stopped && !kill && ((!cancelled && target.is_some()) || final_use);
         if cancelled && !agent.has_process() {
             return;
         }
@@ -146,6 +152,9 @@ pub(super) fn run(
                     .is_some_and(|target| current_target_is_admitted(&shared, id, target))
         };
         let now = u64::try_from(shared.origin.elapsed().as_millis()).unwrap_or(u64::MAX);
+        if kill {
+            agent.force_stop(now);
+        }
         agent.tick(
             now,
             Desired {
@@ -186,9 +195,10 @@ pub(super) fn run(
         let delay = match agent.status.phase {
             ApplicationPhase::RetirementUnverified => 250,
             ApplicationPhase::Idle
-                if target
-                    .as_ref()
-                    .is_some_and(|target| current_target_is_admitted(&shared, id, target)) =>
+                if demanded
+                    && target
+                        .as_ref()
+                        .is_some_and(|target| current_target_is_admitted(&shared, id, target)) =>
             {
                 1
             }

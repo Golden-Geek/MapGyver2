@@ -3,6 +3,7 @@ import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
 import { observeRejectedRequests } from './intent-observer.mjs';
 import { verifyApplicationScriptUi } from './application-script.mjs';
+import { openProjectOutliner } from './project-outliner.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 
@@ -27,15 +28,17 @@ export async function verifyMediaScriptUi({
 			.filter({ hasText: /^Medias$/ })
 			.click();
 		const manager = page.locator('section[aria-label="Medias"]');
-		const background = manager.locator('.manager-list-content');
-		const bounds = await background.boundingBox();
-		await background.click({ position: { x: bounds.width / 2, y: bounds.height - 5 } });
-		const scripts = page.getByRole('region', { name: 'Media scripts', exact: true });
-		await scripts.waitFor();
+		assert.equal((await edit({ kind: 'CreateScript', label: null })).kind, 'ScriptCreated');
+		assert.equal(
+			await manager.getByRole('treeitem', { name: 'Media Script', exact: true }).count(),
+			0
+		);
+		const projectNode = await openProjectOutliner(page);
+		const script = await projectNode('Media Script');
 		const loading = page.waitForResponse(
 			(response) => response.url().endsWith('/script-state') && response.ok()
 		);
-		await scripts.getByRole('button', { name: 'Add Media Script', exact: true }).click();
+		await script.click();
 		const state = await (await loading).json();
 		assert.equal(state.config.source.kind, 'inline');
 		assert(state.config.source.text.includes('local.configureMediaResolution'));
@@ -45,18 +48,10 @@ export async function verifyMediaScriptUi({
 		assert.equal(state.config.source.text.includes('function update('), false);
 		const editor = page.locator('.source-editor .cm-content');
 		await editor.waitFor();
-		assert.equal(
-			await manager.getByRole('treeitem', { name: 'Media Script', exact: true }).count(),
-			0
-		);
 		await page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
-		await background.click({ position: { x: bounds.width / 2, y: bounds.height - 5 } });
-		await scripts.waitFor();
-		await scripts.locator('.node-inspector').waitFor({ state: 'detached' });
+		await script.waitFor({ state: 'detached' });
 		await page.getByTitle('Ctrl/Cmd+Shift+Z or Ctrl+Y', { exact: true }).click();
-		await scripts.getByText('Media Script', { exact: true }).waitFor();
-		// A new explicit creation selects the standard root Script Inspector and editor again.
-		await scripts.getByRole('button', { name: 'Add Media Script', exact: true }).click();
+		await script.click();
 		await editor.waitFor();
 		const source = `function init() {
   local.listen({level: 1});
@@ -96,7 +91,7 @@ function onAppOperationResult(reply) {
 			JSON.stringify({
 				result: 'pass',
 				scope:
-					'bundled explicit media script creation/template, shared selection, Undo/Redo, standard code editor and named source API committed callback chain'
+					'automation-created script template, Outliner selection, Undo/Redo, standard code editor and named source API committed callback chain'
 			})
 		);
 	} catch (error) {

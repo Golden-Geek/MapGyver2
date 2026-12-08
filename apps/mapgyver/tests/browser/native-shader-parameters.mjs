@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -26,7 +27,7 @@ try {
 		.click();
 	await page.getByRole('menuitem', { name: 'Shader', exact: true }).click();
 	await manager.getByRole('button', { name: 'Shader', exact: true }).click();
-	const channel = page.getByRole('region', { name: 'Channels', exact: true });
+	const channel = page.locator(CHANNELS);
 	const field = (label, owner = channel) =>
 		owner.locator('.parameter-inspector').filter({ has: page.getByText(label, { exact: true }) });
 	await field('Format').locator('select').selectOption('ISF');

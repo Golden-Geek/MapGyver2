@@ -61,8 +61,8 @@ fn every_matrix_and_application_duration_declares_a_clock_without_rescaling_stor
         10,
         "three Matrix transition durations, Layer and Cell Auto Next, and five app-control duration fields"
     );
-    assert!(declarations.contains(&("mapgyver.matrix.layer.v4".into(), "auto_next_time_ms".into())));
-    assert!(declarations.contains(&("mapgyver.matrix.cell.v5".into(), "auto_next_time_ms".into())));
+    assert!(declarations.contains(&("mapgyver.matrix.layer".into(), "auto_next_time_ms".into())));
+    assert!(declarations.contains(&("mapgyver.matrix.cell".into(), "auto_next_time_ms".into())));
     let parameter = layer_parameter.unwrap();
     let uuid = engine.nodes.get(parameter).unwrap().node_data().meta.uuid;
     let ack = apply_project_intent(

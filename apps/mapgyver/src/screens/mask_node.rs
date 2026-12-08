@@ -27,7 +27,7 @@ pub(super) const MAX_MASK_POINTS: usize = 32;
         ..Default::default()
     }
 )]
-#[children(folder(parameters, label = "Parameters") {
+#[children(folder(parameters, label = "Mask Parameters", short_name = "parameters", color = crate::parameters::folder_colors::SCREEN) {
     shape: Enum = "Rectangle" (label = "Shape", enum_options = crate::parameters::enum_options(&["Rectangle", "Circle", "Bezier"]));
     operation: Enum = "Subtract" (label = "Operation", enum_options = crate::parameters::enum_options(&["Add", "Subtract", "Intersect"]));
     reverse: bool = false (label = "Reverse", description = "Use the area outside the shape.");
@@ -117,7 +117,7 @@ impl Node for MaskNode {
         ..Default::default()
     }
 )]
-#[children(folder(parameters, label = "Parameters") {
+#[children(folder(parameters, label = "Bezier Point Parameters", short_name = "parameters", color = crate::parameters::folder_colors::SCREEN) {
     anchor: Vec2 = Vec2::new(0.5, 0.5) [(-8.0, -8.0)..(8.0, 8.0)] (label = "Anchor", constraint_policy = "reject");
     incoming: Vec2 = Vec2::new(-0.05, 0.0) [(-8.0, -8.0)..(8.0, 8.0)] (label = "Incoming", description = "Offset from the anchor.", constraint_policy = "reject");
     outgoing: Vec2 = Vec2::new(0.05, 0.0) [(-8.0, -8.0)..(8.0, 8.0)] (label = "Outgoing", description = "Offset from the anchor.", constraint_policy = "reject");

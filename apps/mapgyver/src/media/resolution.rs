@@ -98,6 +98,7 @@ impl ChannelDefinition {
             MediaKind::SolidColor => ChannelSource::SolidColor { rgba: [1.0; 4] },
             MediaKind::SharedTexture => ChannelSource::Spout { sender: None },
             MediaKind::Ndi => ChannelSource::Ndi { sender: None },
+            MediaKind::Omt => ChannelSource::Omt { sender: None },
         };
         Self {
             source,
@@ -120,6 +121,7 @@ impl ChannelDefinition {
             ChannelSource::SolidColor { .. } => MediaKind::SolidColor,
             ChannelSource::Spout { .. } => MediaKind::SharedTexture,
             ChannelSource::Ndi { .. } => MediaKind::Ndi,
+            ChannelSource::Omt { .. } => MediaKind::Omt,
         }
     }
 
@@ -156,6 +158,11 @@ impl ChannelDefinition {
                     .is_some_and(|s| s.is_empty() || s.len() > 255 || s.contains('\0'))
                 {
                     return Err("Spout selector must contain 1..255 UTF-8 bytes without NUL".into());
+                }
+            }
+            ChannelSource::Omt { sender } => {
+                if sender.as_ref().is_some_and(|name| !crate::omt::valid_address(name)) {
+                    return Err("OMT selector must be a nonempty source name or omt:// address (at most 1023 UTF-8 bytes, without NUL)".into());
                 }
             }
             ChannelSource::Ndi { sender } => {
@@ -297,10 +304,10 @@ pub fn resolve(definition: &ChannelDefinition, observed: SourceObservation) -> R
             SourceObservation::Unavailable => (None, ChannelAvailability::Unavailable),
             SourceObservation::Available(actual) => (Some(actual.extent), ChannelAvailability::Ready),
         },
-        ChannelSource::Spout { sender: None } | ChannelSource::Ndi { sender: None } => {
-            (None, ChannelAvailability::Unconfigured)
-        }
-        ChannelSource::Spout { .. } | ChannelSource::Ndi { .. } => match observed {
+        ChannelSource::Spout { sender: None }
+        | ChannelSource::Ndi { sender: None }
+        | ChannelSource::Omt { sender: None } => (None, ChannelAvailability::Unconfigured),
+        ChannelSource::Spout { .. } | ChannelSource::Ndi { .. } | ChannelSource::Omt { .. } => match observed {
             SourceObservation::Unavailable => (None, ChannelAvailability::Unavailable),
             SourceObservation::Available(actual)
                 if actual.extent.width() <= MAX_CHANNEL_DIMENSION

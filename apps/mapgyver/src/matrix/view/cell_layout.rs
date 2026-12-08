@@ -2,11 +2,6 @@ use super::*;
 
 fn cell(engine: &AppEngine, media: MediaId, layer: LayerId, node: NodeId) -> Result<MatrixLayoutCell, String> {
     let view = cell_snapshot(engine, layer, node)?;
-    let extent = view
-        .cell
-        .definition
-        .source
-        .and_then(|source| crate::media::resolution::channel_extent(engine, source).ok());
     Ok(MatrixLayoutCell {
         label: engine
             .nodes
@@ -21,7 +16,6 @@ fn cell(engine: &AppEngine, media: MediaId, layer: LayerId, node: NodeId) -> Res
             cell: view.cell.id,
         },
         view,
-        extent,
     })
 }
 

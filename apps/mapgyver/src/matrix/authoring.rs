@@ -121,6 +121,9 @@ pub(crate) fn apply(engine: &mut AppEngine, media: MediaId, edit: MatrixEdit) ->
     if let MatrixEdit::NavigateColumnGroup { direction } = edit {
         return super::controls::matrix_pulse(engine, media, super::controls::Action::NavigateColumnGroup(direction));
     }
+    if let MatrixEdit::NavigateColumnGroupAtDepth { depth, direction } = edit {
+        return super::view::navigation::step_group_depth(engine, media, depth, direction);
+    }
     if let MatrixEdit::NavigateCell { layer, direction } = edit {
         return super::controls::navigate_cell(engine, media, layer, direction);
     }
@@ -162,6 +165,10 @@ pub(crate) fn apply(engine: &mut AppEngine, media: MediaId, edit: MatrixEdit) ->
             column,
             media_kind,
         } => return super::cells::create_media(engine, &document, layer, column, media_kind),
+        MatrixEdit::CreateCellAudio { layer, column, file } => {
+            return super::cells::create_audio(engine, &document, layer, column, file);
+        }
+        MatrixEdit::RemoveCell { layer, column } => super::cells::remove(engine, &document, layer, column)?,
         MatrixEdit::ConfigureCell {
             layer,
             column,
@@ -197,6 +204,7 @@ pub(crate) fn apply(engine: &mut AppEngine, media: MediaId, edit: MatrixEdit) ->
         MatrixEdit::LaunchColumn { .. }
         | MatrixEdit::NavigateColumn { .. }
         | MatrixEdit::NavigateColumnGroup { .. }
+        | MatrixEdit::NavigateColumnGroupAtDepth { .. }
         | MatrixEdit::NavigateCell { .. }
         | MatrixEdit::PlayColumnGroup { .. }
         | MatrixEdit::NavigateGroupChild { .. } => unreachable!(),
@@ -250,7 +258,7 @@ pub(crate) fn apply(engine: &mut AppEngine, media: MediaId, edit: MatrixEdit) ->
                 created.push(item);
                 let (channel, _) = export(media, item, format!("{label} output"));
                 items.push(UserItemTreeInsertion::new(parent, NodeTree::new(node)));
-                items.push(UserItemTreeInsertion::new(document.media, channel));
+                items.push(UserItemTreeInsertion::new(document.channels, channel));
             }
             engine.edits.push(Edit::AddUserItemTrees { items });
             return Ok(MediaEditResult::MatrixCreated {
@@ -276,7 +284,7 @@ pub(crate) fn apply(engine: &mut AppEngine, media: MediaId, edit: MatrixEdit) ->
             engine.edits.push(Edit::AddUserItemTrees {
                 items: vec![
                     UserItemTreeInsertion::new(parent, NodeTree::new(node)),
-                    UserItemTreeInsertion::new(document.media, channel),
+                    UserItemTreeInsertion::new(document.channels, channel),
                 ],
             });
             return Ok(MediaEditResult::MatrixCreated {
@@ -319,7 +327,11 @@ pub(crate) fn apply(engine: &mut AppEngine, media: MediaId, edit: MatrixEdit) ->
             else {
                 unreachable!()
             };
+            let enable_override = node.configure_transition_override(engine, settings);
             engine.edits.push(node.spatial_edit(settings));
+            if let Some(edit) = enable_override {
+                engine.edits.push(edit);
+            }
         }
         MatrixEdit::RenameItem { item, label } => labels::rename(engine, document.item(item)?, label)?,
         MatrixEdit::MoveItem { item, parent, after } => {

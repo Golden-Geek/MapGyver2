@@ -88,8 +88,8 @@ export async function verifyCellApplicationsUi({ base, edit }) {
 			).snapshot;
 		await wait(application, (value) => value.definition.executable === executable);
 		for (const [label, value] of [
-			['Preload columns before', '1'],
-			['Keep columns after', '2']
+			['Preload Before', '1'],
+			['Keep After', '2']
 		]) {
 			const input = parameter(label).locator('input.number-field');
 			await input.fill(value);

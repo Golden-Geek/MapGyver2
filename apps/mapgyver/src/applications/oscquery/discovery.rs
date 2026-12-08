@@ -358,9 +358,11 @@ struct Request {
 }
 
 struct Project {
+    id: uuid::Uuid,
     guard: RevisionGuard,
     directory: Directory,
     playback: super::playback::Hub,
+    applications: crate::applications::runtime::RuntimeView,
 }
 
 impl Project {
@@ -370,17 +372,25 @@ impl Project {
             return Err("Media manager is missing".into());
         };
         Ok(Self {
+            id: manager.instance,
             guard: manager.project_guard(),
             directory: manager.oscquery.clone(),
             playback: manager.osc_playback.clone(),
+            applications: manager.applications.clone(),
         })
     }
 }
 
-pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<(BoundedWorker<(), ()>, BoundedWorker<(), ()>)> {
+type SharedRoutes = Arc<Mutex<Option<(uuid::Uuid, Arc<feedback::Routes>)>>>;
+
+pub(crate) fn start(
+    runtime: ProductionRuntime<AppNode>,
+) -> io::Result<(BoundedWorker<(), ()>, BoundedWorker<(), ()>, BoundedWorker<(), ()>)> {
     let delivery = start_delivery(runtime.clone())?;
+    let routes: SharedRoutes = Default::default();
+    let graph = start_graph(runtime.clone(), routes.clone())?;
     static POOL: OnceLock<RetirementPool> = OnceLock::new();
-    BoundedWorker::spawn(
+    let discovery = BoundedWorker::spawn(
         "mapgyver-oscquery-discovery",
         POOL.get_or_init(|| RetirementPool::new(NonZeroUsize::MIN)),
         WorkerLimits {
@@ -393,21 +403,11 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<(BoundedW
             let mut project: Option<Project> = None;
             let mut network = None;
             let wake = worker.wake_notifier();
-            let mut bindings = Vec::<graph::Binding>::new();
-            let mut action_ids: Arc<[NodeId]> = Arc::default();
-            let mut membership = None;
-            let mut configuration = None;
-            let mut routes = feedback::Routes::new();
-            let mut next_graph = Instant::now();
+            let empty = Arc::new(feedback::Routes::new());
             while !worker.cancellation().is_cancelled() {
                 let checkpoint = worker.wake_checkpoint();
                 if project.as_ref().is_none_or(|project| !project.guard.is_current()) {
                     network = None;
-                    membership = None;
-                    configuration = None;
-                    bindings.clear();
-                    action_ids = Arc::default();
-                    routes.clear();
                     project = runtime.capture_app(Project::capture).ok().and_then(Result::ok);
                     if let Some(project) = &project {
                         project
@@ -421,12 +421,79 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<(BoundedW
                 let now = Instant::now();
                 let mut delay = IDLE;
                 if let Some(project) = &project
-                    && now >= next_graph
+                    && project.directory.browsing(now)
                 {
-                    let stale = bindings.iter().any(|binding| !binding.guard.is_current());
+                    match network.as_mut() {
+                        Some(network) => {
+                            let routes = routes
+                                .lock()
+                                .unwrap()
+                                .as_ref()
+                                .filter(|(id, _)| *id == project.id)
+                                .map(|(_, routes)| routes.clone())
+                                .unwrap_or_else(|| empty.clone());
+                            network_tick(network, project, &routes, now);
+                            delay = POLL;
+                        }
+                        None => match Network::new(now) {
+                            Ok(client) => {
+                                network = Some(client);
+                                delay = Duration::ZERO;
+                            }
+                            Err(error) => {
+                                if let Some(request) = project.directory.next(now) {
+                                    project.directory.publish(
+                                        request,
+                                        Observation::Error(error.to_string()),
+                                        &project.guard,
+                                    );
+                                }
+                            }
+                        },
+                    }
+                }
+                worker.wait_until(checkpoint, Instant::now() + delay);
+            }
+        },
+    )
+    .map_err(io::Error::other)?;
+    Ok((discovery, delivery, graph))
+}
+
+/// Sample committed playback and publish Parameter feedback independently of blocking
+/// OSCQuery probes. An unavailable or slow server must never hide Launching or Quitting.
+fn start_graph(runtime: ProductionRuntime<AppNode>, routes: SharedRoutes) -> io::Result<BoundedWorker<(), ()>> {
+    static POOL: OnceLock<RetirementPool> = OnceLock::new();
+    BoundedWorker::spawn(
+        "mapgyver-oscquery-graph",
+        POOL.get_or_init(|| RetirementPool::new(NonZeroUsize::MIN)),
+        WorkerLimits {
+            command_items: 1,
+            command_weight: 1,
+            event_items: 1,
+            event_weight: 1,
+        },
+        move |worker| {
+            let mut project: Option<Project> = None;
+            let mut bindings = Vec::<graph::Binding>::new();
+            let mut action_ids: Arc<[NodeId]> = Arc::default();
+            let mut membership = None;
+            let mut configuration = None;
+            while !worker.cancellation().is_cancelled() {
+                let checkpoint = worker.wake_checkpoint();
+                if project.as_ref().is_none_or(|project| !project.guard.is_current()) {
+                    membership = None;
+                    configuration = None;
+                    bindings.clear();
+                    action_ids = Arc::default();
+                    *routes.lock().unwrap() = None;
+                    project = runtime.capture_app(Project::capture).ok().and_then(Result::ok);
+                }
+                if let Some(project) = &project {
                     let directory = project.directory.clone();
                     let current_configuration = directory.configuration_revision();
-                    let recapture = stale || configuration != Some(current_configuration);
+                    let recapture = configuration != Some(current_configuration)
+                        || bindings.iter().any(|binding| !binding.guard.is_current());
                     let previous_actions = action_ids.clone();
                     let candidates = bindings
                         .iter()
@@ -461,50 +528,25 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<(BoundedW
                         configuration = Some(current_configuration);
                         action_ids = actions;
                         target_menus = menus;
-                        routes = feedback;
+                        *routes.lock().unwrap() = Some((project.id, Arc::new(feedback)));
                         if let Some(captured) = captured {
                             graph::Binding::replace(&mut bindings, captured);
                         }
                     }
+                    let now = Instant::now();
+                    let processes = project.applications.control_processes(now);
                     project.directory.publish_graph(
                         bindings
                             .iter_mut()
-                            .filter_map(|binding| binding.update(&project.directory))
+                            .filter_map(|binding| binding.update(&project.directory, &processes, now))
                             .collect(),
                         target_menus,
                     );
-                    next_graph = now + POLL;
                 }
-                if let Some(project) = &project
-                    && project.directory.browsing(now)
-                {
-                    match network.as_mut() {
-                        Some(network) => {
-                            network_tick(network, project, &routes, now);
-                            delay = POLL;
-                        }
-                        None => match Network::new(now) {
-                            Ok(client) => {
-                                network = Some(client);
-                                delay = Duration::ZERO;
-                            }
-                            Err(error) => {
-                                if let Some(request) = project.directory.next(now) {
-                                    project.directory.publish(
-                                        request,
-                                        Observation::Error(error.to_string()),
-                                        &project.guard,
-                                    );
-                                }
-                            }
-                        },
-                    }
-                }
-                worker.wait_until(checkpoint, Instant::now() + delay);
+                worker.wait_until(checkpoint, Instant::now() + POLL);
             }
         },
     )
-    .map(|discovery| (discovery, delivery))
     .map_err(io::Error::other)
 }
 

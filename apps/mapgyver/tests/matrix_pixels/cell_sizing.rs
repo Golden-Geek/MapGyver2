@@ -3,8 +3,8 @@ use golden_core::app::create_new_project_engine;
 use mapgyver::media::composition::protocol::CompositionEdit;
 
 #[test]
-#[ignore = "explicit native typed Cell Fit/Fill/Stretch and natural placement qualification"]
-fn native_cell_placement_fit_fill_stretch_crop_and_natural_size_on_each_adapter() {
+#[ignore = "explicit native typed Cell Fit/Fill/Stretch and Layer-sized placement qualification"]
+fn native_cell_placement_fit_fill_stretch_crop_and_layer_size_on_each_adapter() {
     let hardware = golden_video::native::adapters()
         .unwrap()
         .into_iter()
@@ -148,7 +148,8 @@ fn native_cell_placement_fit_fill_stretch_crop_and_natural_size_on_each_adapter(
                 [1.0, 2.0],
                 "cell-stretch",
             ),
-            (MediaFitMode::Fill, None, [4.0, 4.0], [1.0, 1.0], "cell-natural-default"),
+            (MediaFitMode::Fit, None, [4.0, 8.0], [4.0, 4.0], "cell-layer-fit"),
+            (MediaFitMode::Fill, None, [-4.0, 4.0], [6.0, 6.0], "cell-layer-size"),
         ] {
             matrix(
                 &mut engine,
@@ -176,11 +177,16 @@ fn native_cell_placement_fit_fill_stretch_crop_and_natural_size_on_each_adapter(
                     },
                     ..Default::default()
                 },
-                [4.0, 4.0, 12.0, if size.is_some() { 12.0 } else { 8.0 }],
+                if size.is_some() {
+                    [4.0, 4.0, 12.0, 12.0]
+                } else {
+                    [4.0, 4.0, 36.0, 28.0]
+                },
             );
             fixture.publish_channels(&engine, &[root, root], root, None);
             fixture.pixels(adapter.id, &expected, label);
         }
+        assert!(engine.undo().unwrap());
         assert!(engine.undo().unwrap());
         let mut expected = image([0.0; 4]);
         expected.draw(
@@ -199,7 +205,7 @@ fn native_cell_placement_fit_fill_stretch_crop_and_natural_size_on_each_adapter(
         fixture.pixels(adapter.id, &expected, "cell-placement-undo");
         drop(fixture);
         println!(
-            "Cell Fit/Fill/Stretch/natural/Undo pixels passed on {}",
+            "Cell Fit/Fill/Stretch/Layer size/Undo pixels passed on {}",
             adapter.description
         );
     }

@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 import assert from 'node:assert/strict';
 import { setTimeout as delay } from 'node:timers/promises';
 import { observeNativeRejectedRequests } from './intent-observer.mjs';
@@ -40,15 +41,15 @@ export async function verifyMatrixOutputExposure({ page, edit, post }) {
 			.click();
 		await manager.getByRole('button', { name: label, exact: true }).click();
 	}
-	const section = page.locator('.channels-section');
+	const section = page.locator(CHANNELS);
 	const rows = section.locator(
-		':scope > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
+		':scope > .node-inspector-content > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
 	);
 	await selectMedia('Exposed Matrix');
 	assert.equal((await channels()).total, 1, 'backend exposes only Final by default');
 	await wait(
-		() => section.getAttribute('data-channel-count'),
-		(count) => count === '1'
+		() => rows.count(),
+		(count) => count === 1
 	);
 	assert.equal(await rows.count(), 1, 'generic Inspector follows public output admission');
 	const { media: alias } = await edit({
@@ -92,8 +93,8 @@ export async function verifyMatrixOutputExposure({ page, edit, post }) {
 		);
 		await selectMedia('Exposed Matrix');
 		await wait(
-			() => section.getAttribute('data-channel-count'),
-			(count) => count === '2'
+			() => rows.count(),
+			(count) => count === 2
 		);
 		assert.equal(await rows.count(), 2);
 		assert(
@@ -102,16 +103,15 @@ export async function verifyMatrixOutputExposure({ page, edit, post }) {
 			)
 		);
 		await selectMedia('Exposed Reference');
-		await wait(
-			() => page.locator('.reference-channels').getAttribute('data-channel-count'),
-			(count) => count === '1'
-		);
-		assert.equal(
-			await page.getByRole('list', { name: 'Reference output' }).getByRole('listitem').count(),
-			1
-		);
+		await rows.getByText('Output', { exact: true }).waitFor();
+		assert.equal(await rows.count(), 1);
 		const producerChannel = (await channels()).channels.find(
 			(channel) => channel.reference.channel === item.channel.channel
+		);
+		assert.equal(
+			producerChannel.label,
+			item.label,
+			'An exposed channel uses its Layer or Group name'
 		);
 		await controls.reference('Channel', producerChannel.label, producerChannel.label);
 		await wait(selected, (source) => source?.channel === item.channel.channel);
@@ -156,7 +156,7 @@ export async function verifyMatrixOutputExposure({ page, edit, post }) {
 			.parameter('Channel')
 			.getByText(/unavailable/)
 			.waitFor();
-		await page.getByRole('list', { name: 'Reference output' }).getByRole('listitem').waitFor();
+		await rows.getByText('Output', { exact: true }).waitFor();
 		assert.equal(
 			(await inspect()).items.find((row) => row.id.id === item.id.id).channel.channel,
 			item.channel.channel

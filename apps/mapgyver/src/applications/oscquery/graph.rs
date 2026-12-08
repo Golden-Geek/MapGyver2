@@ -4,6 +4,7 @@ use super::{
     discovery::{Discovered, Observation},
 };
 use crate::app::{AppEngine, AppNode};
+use crate::applications::runtime::{ControlPhase, ControlProcess};
 use golden_core::{
     edit::{Edit, NodeTree},
     node::{DeclId, Folder, Node, NodeId, NodeUuid},
@@ -19,17 +20,75 @@ use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap},
     sync::Arc,
+    time::{Duration, Instant},
 };
 
 pub(crate) const REMOTE_DECL: &str = "parameters/oscquery/remote";
 const PREFIX: &str = "oscquery:";
 pub(crate) const WARNING: &str = "oscquery-connection";
 pub(crate) const WRITABLE: &str = "OSCQuery writable";
+const CONNECTION_GRACE: Duration = Duration::from_secs(3);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Offline,
+    Launching,
+    Running,
+    Connected,
+    Quitting,
+}
+impl State {
+    fn value(self) -> ParamValue {
+        ParamValue::Enum(
+            match self {
+                Self::Offline => "Offline",
+                Self::Launching => "Launching",
+                Self::Running => "Running",
+                Self::Connected => "Connected",
+                Self::Quitting => "Quitting",
+            }
+            .into(),
+        )
+    }
+}
+
+#[derive(Default)]
+struct Lifecycle {
+    disconnected: Option<(Option<uuid::Uuid>, Instant)>,
+}
+impl Lifecycle {
+    fn sample(&mut self, process: ControlProcess, connected: bool, now: Instant) -> (State, bool) {
+        let state = match process.phase {
+            ControlPhase::Launching => State::Launching,
+            ControlPhase::Quitting => State::Quitting,
+            _ if connected => State::Connected,
+            ControlPhase::Running => State::Running,
+            ControlPhase::Offline => State::Offline,
+        };
+        if state != State::Running {
+            self.disconnected = None;
+            return (state, false);
+        }
+        let since = if let Some((launch, since)) = self.disconnected
+            && launch == process.launch
+        {
+            since
+        } else {
+            self.disconnected = Some((process.launch, now));
+            now
+        };
+        (state, now.saturating_duration_since(since) >= CONNECTION_GRACE)
+    }
+}
 
 pub(crate) fn endpoint_parameter(decl: &str) -> Option<(&str, &str)> {
     let (tags, path) = decl.strip_prefix(PREFIX)?.split_once(':')?;
     Some((path, tags))
 }
+
+#[cfg(test)]
+#[path = "../tests/oscquery_lifecycle.rs"]
+mod lifecycle_tests;
 
 pub(super) struct Binding {
     control: NodeId,
@@ -37,6 +96,9 @@ pub(super) struct Binding {
     server: NodeId,
     server_uuid: NodeUuid,
     connected: NodeId,
+    state: NodeId,
+    instance: uuid::Uuid,
+    lifecycle: Lifecycle,
     selected: String,
     saved: String,
     automatic: bool,
@@ -47,6 +109,7 @@ pub(super) struct Binding {
 
 struct View {
     catalog: Option<Arc<Catalog>>,
+    state: State,
     warning: Option<String>,
     services: ParameterEnumOptions,
 }
@@ -58,6 +121,8 @@ pub(super) struct Update {
     server_uuid: NodeUuid,
     connected: NodeId,
     is_connected: bool,
+    state: NodeId,
+    control_state: State,
     selected: String,
     guard: RevisionGuard,
     tree: Option<Branch>,
@@ -111,17 +176,21 @@ impl Binding {
                 let root = child(engine, group, REMOTE_DECL)?;
                 let (server, selected, saved) = control.osc_service();
                 let server_uuid = engine.nodes.get(server)?.node_data().meta.uuid;
+                let (state, instance) = control.state_feedback()?;
                 let automatic = control
                     .node_data()
                     .parent
                     .and_then(|parent| engine.nodes.get(parent))
-                    .is_some_and(|parent| matches!(parent, AppNode::MatrixColumn(_) | AppNode::MatrixColumnGroup(_)));
+                    .is_some_and(crate::applications::automatic_owner);
                 Some(Self {
                     control: id,
                     root,
                     server,
                     server_uuid,
                     connected: control.osc_connected_parameter()?,
+                    state,
+                    instance,
+                    lifecycle: Lifecycle::default(),
                     selected: selected.into(),
                     saved: saved.into(),
                     automatic,
@@ -133,7 +202,12 @@ impl Binding {
             .collect()
     }
 
-    pub(super) fn update(&mut self, directory: &Directory) -> Option<Update> {
+    pub(super) fn update(
+        &mut self,
+        directory: &Directory,
+        processes: &HashMap<uuid::Uuid, ControlProcess>,
+        now: Instant,
+    ) -> Option<Update> {
         if !self.guard.is_current() {
             return None;
         }
@@ -157,9 +231,13 @@ impl Binding {
                 },
             ),
         };
+        let process = processes.get(&self.instance).copied().unwrap_or_default();
+        let (state, warn) = self.lifecycle.sample(process, catalog.is_some(), now);
         let view = View {
             catalog,
-            warning,
+            state,
+            warning: warn
+                .then(|| warning.unwrap_or_else(|| "Application is running but OSCQuery is not connected.".into())),
             services: choices,
         };
         let catalog_changed = self
@@ -171,10 +249,9 @@ impl Binding {
                 _ => true,
             });
         if !catalog_changed
-            && self
-                .previous
-                .as_ref()
-                .is_some_and(|old| old.warning == view.warning && old.services == view.services)
+            && self.previous.as_ref().is_some_and(|old| {
+                old.state == view.state && old.warning == view.warning && old.services == view.services
+            })
         {
             return None;
         }
@@ -190,6 +267,8 @@ impl Binding {
             server_uuid: self.server_uuid,
             connected: self.connected,
             is_connected: view.catalog.is_some(),
+            state: self.state,
+            control_state: view.state,
             selected: self.selected.clone(),
             guard: self.guard.clone(),
             tree,
@@ -276,6 +355,17 @@ impl Update {
             None,
             self.guard.clone(),
         );
+        // Golden's scalar feedback channel does not accept enums. A runtime-owned write
+        // to the transient enum still uses the normal live Parameter event, with no history.
+        let value = self.control_state.value();
+        if ctx
+            .tree_snapshot()
+            .and_then(|tree| tree.node(self.state))
+            .and_then(|node| node.param_value.as_ref())
+            .is_some_and(|previous| *previous != value)
+        {
+            ctx.set_param_from(source, self.state, value, ParameterEventBehaviour::Coalesce);
+        }
         if let Some(warning) = self.warning.as_deref() {
             ctx.set_node_warning_with(self.control, Some(WARNING), warning, None);
         } else {
@@ -391,6 +481,8 @@ impl Branch {
             .map(|(label, branch)| {
                 let mut folder = Folder::new_schema_owned(&label);
                 folder.node_data_mut().meta.decl_id = DeclId(label);
+                folder.node_data_mut().meta.presentation.default_color =
+                    Some(crate::parameters::folder_colors::AUTOMATION);
                 let mut tree = NodeTree::new(folder);
                 for child in branch.trees() {
                     tree.push_child(child);

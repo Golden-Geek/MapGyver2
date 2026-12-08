@@ -29,7 +29,11 @@ export async function verifyLaunchWindows({ edit, group = false, directory: targ
 	const initial = (await apps({ kind: 'Inspect', application })).snapshot;
 	assert.equal(initial.definition.window, 'Normal');
 	const results = [];
-	for (const window of ['Normal', 'Hidden']) {
+	for (const [window, show] of [
+		['Normal', 1],
+		['Minimized', 7],
+		['Hidden', 0]
+	]) {
 		const report = path.join(directory, `${application}-${window}.txt`);
 		const definition = {
 			...initial.definition,
@@ -61,8 +65,10 @@ export async function verifyLaunchWindows({ edit, group = false, directory: targ
 			assert(Date.now() < deadline, `${window} fixture window readiness`);
 			if (!record) await delay(25);
 		}
-		assert.equal(record.visible, String(window === 'Normal'));
-		assert.equal(Number(record.startup_show), window === 'Normal' ? 1 : 0);
+		assert.equal(record.visible, String(window !== 'Hidden'));
+		assert.equal(record.minimized, String(window === 'Minimized'));
+		if (window === 'Minimized') assert.equal(record.foreground, 'false');
+		assert.equal(Number(record.startup_show), show);
 		let live = (await apps({ kind: 'InspectRuntime' })).snapshot;
 		while (
 			!live.applications.some(
@@ -100,7 +106,8 @@ export async function verifyLaunchWindows({ edit, group = false, directory: targ
 	console.log(
 		JSON.stringify({
 			result: 'pass',
-			scope: 'Actual Normal and explicit Hidden launch windows, zero pre/post, graceful retirement',
+			scope:
+				'Actual Normal, Minimized without activation and Hidden launch windows, zero pre/post, graceful retirement',
 			results
 		})
 	);

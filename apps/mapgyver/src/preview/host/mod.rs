@@ -4,6 +4,8 @@ mod diagnostics;
 mod discovery;
 mod displays;
 mod observations;
+#[cfg(target_arch = "x86_64")]
+mod omt_output;
 mod output_status;
 mod output_windows;
 mod targets;

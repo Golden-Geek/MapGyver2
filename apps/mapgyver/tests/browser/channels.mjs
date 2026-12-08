@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -55,7 +56,7 @@ export async function verifyChannelsUi({ base, edit, inspectMedia }) {
 		const manager = page.locator('section[aria-label="Medias"]');
 		const mediaRow = manager.getByRole('treeitem', { name: 'Channel review', exact: true });
 		await mediaRow.getByRole('button', { name: 'Channel review', exact: true }).click();
-		const channels = page.getByRole('region', { name: 'Channels', exact: true });
+		const channels = page.locator(CHANNELS);
 		await channels.waitFor();
 		assert.equal(
 			await mediaRow.getByRole('button', { name: 'Add child item', exact: true }).count(),
@@ -91,13 +92,13 @@ export async function verifyChannelsUi({ base, edit, inspectMedia }) {
 			copiedMedia
 		);
 		await mediaRow.getByRole('button', { name: 'Channel review', exact: true }).click();
-		await channels.locator(':scope > header').click({ button: 'right' });
+		await channels.locator(':scope > .node-header > .node-title').click({ button: 'right' });
 		await page.getByRole('menuitem', { name: /^Add(?:\s|$)/ }).waitFor();
 		await page.getByRole('menuitem', { name: /^Add(?:\s|$)/ }).hover();
 		await page.getByRole('menuitem', { name: 'Channel', exact: true }).waitFor();
 		await page.keyboard.press('Escape');
 		const entries = channels.locator(
-			':scope > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
+			':scope > .node-inspector-content > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
 		);
 		const entry = (label) => entries.filter({ has: page.getByText(label, { exact: true }) });
 		const header = (label) => entry(label).locator(':scope > .node-header > .node-title');
@@ -158,19 +159,17 @@ export async function verifyChannelsUi({ base, edit, inspectMedia }) {
 		);
 		await page.getByTitle('Ctrl/Cmd+Shift+Z or Ctrl+Y', { exact: true }).click();
 		await wait((media) => media.channels.length === 2);
-		stage = 'bounded collection rendering';
+		stage = 'default Channels layout';
+		const headings = await page.locator('.inspector .node-inspector.root .node-header .title-text').allTextContents();
+		const labels = headings.map((label) => label.trim());
+		assert.notEqual(labels.indexOf('Channels'), -1);
+		assert(labels.indexOf('Channels') < labels.indexOf('Media Parameters'));
+		assert.equal(await channels.evaluate((node) => node.classList.contains('custom-component')), false);
 		for (let index = 0; index < 33; ++index)
 			await edit({ kind: 'AddChannel', media: first.media, label: null });
 		await wait((media) => media.channels.length === 35);
-		await channels.getByRole('button', { name: 'Next channels', exact: true }).waitFor();
-		assert.equal(await entries.count(), 32);
-		await channels.getByRole('button', { name: 'Next channels', exact: true }).click();
-		await page.waitForFunction(
-			() =>
-				document.querySelectorAll(
-					'.channels-section > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
-				).length === 3
-		);
+		await entries.nth(34).waitFor();
+		assert.equal(await entries.count(), 35);
 		const inspected = requests.filter(
 			(intent) => intent.kind === 'invokeAppOperation' && intent.payload?.kind === 'InspectChannel'
 		);
@@ -187,7 +186,7 @@ export async function verifyChannelsUi({ base, edit, inspectMedia }) {
 			JSON.stringify({
 				result: 'pass',
 				scope:
-					'bundled media-only manager including context Add/Paste exclusion and Inspector creation retention, typed Channels add/color/rename/reorder/copy/remove/history, inline typed Parameters, exact reads and 32-entry rendering bound'
+					'bundled media-only manager including context Add/Paste exclusion and Inspector creation retention, typed Channels add/color/rename/reorder/copy/remove/history, inline typed Parameters, exact reads and the unpaged Golden container'
 			})
 		);
 	} catch (error) {

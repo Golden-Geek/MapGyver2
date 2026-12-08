@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 // Ordinary Windows Screen outputs, observed by separate processes using the public NDI SDK.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -634,7 +635,7 @@ async function qualifySingle() {
 		.getByRole('button', { name: 'Own NDI check', exact: true })
 		.click();
 	const senderPicker = page
-		.locator('.channels-section .parameter-inspector')
+		.locator(`${CHANNELS} .parameter-inspector`)
 		.filter({ has: page.getByText('Sender', { exact: true }) })
 		.locator('select.dropdown-editor');
 	await senderPicker

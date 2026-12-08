@@ -132,7 +132,8 @@ impl Mix {
                         let AppNode::MediaChannel(channel) = engine.nodes.get(id)? else {
                             return None;
                         };
-                        let AppNode::Media(media) = engine.nodes.get(channel.node_data().parent?)? else {
+                        let owner = crate::media::channels::owner(engine, channel.as_ref())?;
+                        let AppNode::Media(media) = engine.nodes.get(owner)? else {
                             return None;
                         };
                         let ChannelSource::Ndi { sender: Some(sender) } =

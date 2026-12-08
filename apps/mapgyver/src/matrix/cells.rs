@@ -43,6 +43,73 @@ pub(super) fn ensure(
         .ok_or("Cell creation did not settle".into())
 }
 
+pub(super) fn create_audio(
+    engine: &mut AppEngine,
+    document: &Document,
+    layer: LayerId,
+    column: ColumnId,
+    file: Option<String>,
+) -> Result<MediaEditResult, String> {
+    if let Some(file) = file.as_deref() {
+        crate::media::parse_file(file)?;
+    }
+    let parent = document.item(MatrixItemId::Layer { id: layer })?;
+    document.column(column)?;
+    let uuid = if let Some(&id) = document.cells.get(&(layer, column)) {
+        let Some(AppNode::MatrixCell(node)) = engine.nodes.get(id) else {
+            unreachable!()
+        };
+        if node.content(engine)?.is_some() {
+            return Err("Cell already owns media; use its Audio settings to override the audio".into());
+        }
+        let uuid = node.node_data().meta.uuid;
+        if !node.uses_audio_file() {
+            engine.edits.push(node.enable_audio_file_edit());
+        }
+        if let Some(file) = file {
+            // Golden materializes the dependent File only after Source changes to File.
+            // Both writes join the history entry of the enclosing Matrix edit.
+            engine
+                .settle_edit_notifications(16)
+                .map_err(|error| error.to_string())?;
+            let Some(AppNode::MatrixCell(node)) = engine.nodes.get(id) else {
+                unreachable!()
+            };
+            engine.edits.push(node.audio_file_edit(file));
+        }
+        uuid
+    } else {
+        document.admit(1)?;
+        let node = CellNode::from_address("Cell".into(), column, None).with_audio_file(file);
+        node.bind_runtime(binding(engine, document));
+        let uuid = node.node_data().meta.uuid;
+        engine.edits.push(Edit::AddUserItemTree {
+            parent,
+            prev_sibling: engine.nodes.get(parent).unwrap().node_data().last_child,
+            tree: NodeTree::new(node),
+        });
+        uuid
+    };
+    Ok(MediaEditResult::MatrixCellPrepared {
+        cell: CellId(uuid),
+        application: crate::applications::protocol::ApplicationId(uuid),
+    })
+}
+
+pub(super) fn remove(
+    engine: &mut AppEngine,
+    document: &Document,
+    layer: LayerId,
+    column: ColumnId,
+) -> Result<(), String> {
+    document.item(MatrixItemId::Layer { id: layer })?;
+    document.column(column)?;
+    if let Some(&node) = document.cells.get(&(layer, column)) {
+        engine.edits.push(Edit::RemoveNode { node });
+    }
+    Ok(())
+}
+
 pub(super) fn set_color(
     engine: &mut AppEngine,
     document: &Document,

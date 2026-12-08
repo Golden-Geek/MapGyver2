@@ -41,9 +41,9 @@
 		)
 			return null;
 		const node = resolveDragNode(session.graph.state, readNodeDragPayload(event), session);
-		return node?.node_type === 'mapgyver.media.reference.v4' ||
-			node?.node_type === 'mapgyver.media.v11' ||
-			node?.node_type === 'mapgyver.media.channel.v2' ||
+		return node?.node_type === 'mapgyver.media.reference' ||
+			node?.node_type === 'mapgyver.media' ||
+			node?.node_type === 'mapgyver.media.channel' ||
 			node?.node_type === 'mapgyver.media.reference.output'
 			? node
 			: null;

@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 // Bundled Video subtitle controls and full-image independent SDK Screen captures.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -131,7 +132,7 @@ async function subtitleInspector(reference) {
 		(node) =>
 			parameters.children.includes(node.node_id) && node.decl_id === 'parameters/video_subtitles'
 	);
-	const row = page.locator(`.channels-section .node-inspector[data-node-id="${channel.node_id}"]`);
+	const row = page.locator(`${CHANNELS} .node-inspector[data-node-id="${channel.node_id}"]`);
 	const channelHeader = row.locator(':scope > .node-header > .node-title');
 	if ((await channelHeader.getAttribute('aria-checked')) === 'false') {
 		await channelHeader.press('Enter');

@@ -1,7 +1,6 @@
 //! Immutable source equivalence for app-owned editors, independent of device availability.
 use super::{protocol::ChannelReference, reference::Resolver};
 use crate::app::{AppEngine, AppNode};
-use golden_core::node::Node;
 
 pub(crate) struct SourceIdentity<'a> {
     engine: &'a AppEngine,
@@ -26,6 +25,7 @@ impl<'a> SourceIdentity<'a> {
         }
         let id = self.engine.node_id_by_uuid(reference.channel.0)?;
         let node = self.engine.nodes.get(id)?;
-        (matches!(node, AppNode::MediaChannel(_)) && node.node_data().parent == Some(owner)).then_some(reference)
+        (matches!(node, AppNode::MediaChannel(_)) && super::channels::owner(self.engine, node) == Some(owner))
+            .then_some(reference)
     }
 }

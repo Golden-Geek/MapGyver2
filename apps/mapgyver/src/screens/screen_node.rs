@@ -28,15 +28,15 @@ mod selection;
     }
 )]
 #[children(
-    folder(parameters, label = "Parameters") {
-        target_kind: Enum = "Shared Texture" (label = "Target", enum_options = crate::parameters::enum_options(&["Fullscreen", "Rectangle", "Shared Texture", "NDI"]));
+    folder(parameters, label = "Screen Parameters", short_name = "parameters", color = crate::parameters::folder_colors::SCREEN) {
+        target_kind: Enum = "Shared Texture" (label = "Target", enum_options = crate::parameters::enum_options(&["Fullscreen", "Rectangle", "Shared Texture", "NDI", "OMT"]));
         display: Enum = "" (label = "Display");
         left: i32 = 0 (label = "Left", description = "Physical desktop pixels.");
         top: i32 = 0 (label = "Top", description = "Physical desktop pixels.");
         width: i32 = 1920 [1..8192] (label = "Width", description = "Physical output pixels.", constraint_policy = "reject");
         height: i32 = 1080 [1..8192] (label = "Height", description = "Physical output pixels.", constraint_policy = "reject");
         sender: String = "Screen".to_owned() (label = "Sender name", description = "Disabled uses MapGyver - <Screen name>. The custom value is preserved.", enabled = self.initial_sender_enabled, can_be_disabled = true);
-        folder(ndi_audio, label = "NDI Audio") {
+        folder(ndi_audio, label = "NDI Audio", color = crate::parameters::folder_colors::AUDIO) {
             ndi_left: Enum = crate::audio::voice::UNASSIGNED (label = "Left source",
                 enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open,
                 enum_options = crate::audio::voice::default_options());
@@ -45,7 +45,7 @@ mod selection;
                 enum_options = crate::audio::voice::default_options());
         }
         anti_aliasing: Enum = "Raw" (label = "Anti-aliasing", enum_options = crate::parameters::enum_options(&["Raw", "Smooth (2×)", "Smooth (4×)"]), constraint_policy = "reject");
-        frame_rate_mode: Enum = "Follow display" (label = "Frame rate", enum_options = crate::parameters::enum_options(&["Follow display", "Explicit"]), constraint_policy = "reject", description = "Follow the resolved display refresh. Shared Texture, NDI and unknown refresh rates use 60 FPS. Editing and previews retain their independent cadence.");
+        frame_rate_mode: Enum = "Follow display" (label = "Frame rate", enum_options = crate::parameters::enum_options(&["Follow display", "Explicit"]), constraint_policy = "reject", description = "Follow the resolved display refresh. Shared Texture, NDI, OMT and unknown refresh rates use 60 FPS. Editing and previews retain their independent cadence.");
         frames_per_second: f64 = 60.0 [1.0..1000.0] (label = "FPS", constraint_policy = "reject");
         display_edid: String = String::new() (label = "Display EDID", read_only = true, persist_read_only_value = true, show_in_nested_inspector = false, show_in_inspector_content = false);
         display_name: String = String::new() (label = "Display name hint", read_only = true, persist_read_only_value = true, show_in_nested_inspector = false, show_in_inspector_content = false);
@@ -105,8 +105,9 @@ impl ScreenNode {
                 node.width = ParameterHandle::new(extent.width() as i32);
                 node.height = ParameterHandle::new(extent.height() as i32);
             }
-            Some(ScreenTarget::Ndi { sender, extent }) => {
-                node.target_kind = ParameterHandle::new(Enum::new("NDI"));
+            Some(target @ (ScreenTarget::Ndi { .. } | ScreenTarget::Omt { .. })) => {
+                let (kind, sender, extent) = network_target(target);
+                node.target_kind = ParameterHandle::new(Enum::new(kind));
                 node.initial_sender_enabled = sender.is_some();
                 if let Some(sender) = sender {
                     node.sender = ParameterHandle::new(sender);
@@ -173,7 +174,8 @@ impl ScreenNode {
                 ]);
                 "Shared Texture"
             }
-            Some(ScreenTarget::Ndi { sender, extent }) => {
+            Some(target @ (ScreenTarget::Ndi { .. } | ScreenTarget::Omt { .. })) => {
+                let (kind, sender, extent) = network_target(target);
                 if let Some(sender) = sender {
                     values.push((self.sender.id(), ParamValue::Str(sender)));
                 }
@@ -181,7 +183,7 @@ impl ScreenNode {
                     (self.width.id(), ParamValue::Int(extent.width() as i32)),
                     (self.height.id(), ParamValue::Int(extent.height() as i32)),
                 ]);
-                "NDI"
+                kind
             }
             None if self.target_kind.get_ref().as_str() == "Fullscreen" => {
                 values.push((self.display.id(), ParamValue::Enum(String::new())));
@@ -492,6 +494,10 @@ impl ScreenValues {
                 sender: (custom_sender && !self.sender.is_empty()).then(|| self.sender.clone()),
                 extent: projection_extent(self.width, self.height),
             }),
+            "OMT" => Some(ScreenTarget::Omt {
+                sender: (custom_sender && !self.sender.is_empty()).then(|| self.sender.clone()),
+                extent: projection_extent(self.width, self.height),
+            }),
             _ => None,
         };
         ScreenDefinition {
@@ -517,7 +523,7 @@ impl ScreenValues {
         if ScreenAntiAliasing::parse(self.anti_aliasing.as_str()).is_none() {
             return Err("unknown Screen anti-aliasing mode".into());
         }
-        if !["Fullscreen", "Rectangle", "Shared Texture", "NDI"].contains(&self.kind.as_str()) {
+        if !["Fullscreen", "Rectangle", "Shared Texture", "NDI", "OMT"].contains(&self.kind.as_str()) {
             return Err("unknown Screen target kind".into());
         }
         if !(1..=MAX_SCREEN_DIMENSION).contains(&self.width) || !(1..=MAX_SCREEN_DIMENSION).contains(&self.height) {
@@ -525,7 +531,15 @@ impl ScreenValues {
         }
         validate_endpoint(self.display.as_str(), 1024, "display identity")?;
         validate_endpoint(&self.sender, 239, "Shared Texture sender")?;
-        self.definition(self.kind.as_str() != "NDI").validate()
+        self.definition(!matches!(self.kind.as_str(), "NDI" | "OMT")).validate()
+    }
+}
+
+fn network_target(target: ScreenTarget) -> (&'static str, Option<String>, Extent2D) {
+    match target {
+        ScreenTarget::Ndi { sender, extent } => ("NDI", sender, extent),
+        ScreenTarget::Omt { sender, extent } => ("OMT", sender, extent),
+        _ => unreachable!("network target"),
     }
 }
 

@@ -1,5 +1,6 @@
 import type { ContextMenuItem } from 'golden_ui';
 import removeIcon from 'golden_ui/style/icons/panels/close.svg';
+import { mediaIcons } from '../icons/tree';
 import type { MatrixViewRow } from '../media/generated/MatrixViewRow';
 import type { ColumnSnapshot } from '../media/generated/ColumnSnapshot';
 import type { ColumnGroupSnapshot } from '../media/generated/ColumnGroupSnapshot';
@@ -88,16 +89,25 @@ export function gridActions(
 		const extension = owner.matrixWindow?.cell_extensions.find(
 			(extension) => extension.layer === layer && extension.column === column.id
 		);
-		const cell = owner.matrixWindow?.cells.find(
+		const viewCell = owner.matrixWindow?.cells.find(
 			(cell) => cell.cell.layer === layer && cell.cell.definition.column === column.id
-		)?.cell;
+		);
+		const cell = viewCell?.cell;
 		const create = (owner.matrixWindow?.media_types ?? []).map((choice) =>
-			action(choice.label, {
-				kind: 'CreateCellMedia',
-				layer,
-				column: column.id,
-				media_kind: choice.media_kind
-			})
+			action(
+				choice.label,
+				{
+					kind: 'CreateCellMedia',
+					layer,
+					column: column.id,
+					media_kind: choice.media_kind
+				},
+				mediaIcons[choice.media_kind]
+			)
+		);
+		create.push(
+			{ separator: true },
+			action('Audio Only', { kind: 'CreateCellAudio', layer, column: column.id, file: null })
 		);
 		const inspect = {
 			label: 'Inspect Cell settings',
@@ -146,20 +156,21 @@ export function gridActions(
 						{ separator: true }
 					]
 				: []),
-			...(cell?.media
+			...(cell?.media || viewCell?.audio_only
 				? [
-						{
-							label: 'Inspect media',
-							action: () => {
-								if (current()) selection.select(cell.media!);
-							}
-						},
+						...(cell?.media
+							? [
+									{
+										label: 'Inspect media',
+										action: () => {
+											if (current()) selection.select(cell.media!);
+										}
+									}
+								]
+							: []),
 						action(
-							'Remove media',
-							{
-								kind: 'SetCells',
-								assignments: [{ layer, column: column.id, source: null }]
-							},
+							viewCell?.audio_only ? 'Remove audio' : 'Remove media',
+							{ kind: 'RemoveCell', layer, column: column.id },
 							removeIcon
 						)
 					]

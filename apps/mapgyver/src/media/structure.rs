@@ -1,72 +1,10 @@
 //! App hierarchy policy shared by manager, generic Outliner, script and transport intents.
 use crate::app::{AppEngine, AppNode};
 use golden_core::{
-    node::{Node, NodeId, UserNodeRole},
+    node::{Node, NodeId},
     ui_sync::UiEditIntent,
 };
 use std::collections::{HashMap, HashSet};
-
-fn editable_item(engine: &AppEngine, id: NodeId) -> bool {
-    match engine.nodes.get(id) {
-        Some(AppNode::MediaChannel(node)) => !node
-            .node_data()
-            .parent
-            .and_then(|parent| engine.nodes.get(parent))
-            .is_some_and(|node| matches!(node, AppNode::Media(media) if !media.kind().has_authored_channel_variants())),
-        Some(
-            AppNode::Media(_)
-            | AppNode::ReferenceMedia(_)
-            | AppNode::MediaCommand(_)
-            | AppNode::MediaFolder(_)
-            | AppNode::MediaAsset(_)
-            | AppNode::Application(_)
-            | AppNode::Screen(_)
-            | AppNode::Surface(_),
-        ) => true,
-        _ => false,
-    }
-}
-
-fn intrinsic_application(engine: &AppEngine, id: NodeId) -> bool {
-    let Some(AppNode::Application(node)) = engine.nodes.get(id) else {
-        return false;
-    };
-    match node.node_data().parent.and_then(|parent| engine.nodes.get(parent)) {
-        Some(AppNode::MatrixColumn(owner)) => owner.application_node() == Some(id),
-        Some(AppNode::MatrixColumnGroup(owner)) => owner.application_node() == Some(id),
-        Some(AppNode::MatrixCell(owner)) => owner.application_node() == Some(id),
-        _ => false,
-    }
-}
-
-/// Authored app objects are curated items by hierarchy policy, including projects saved when
-/// their constructors accidentally used Regular insertion. Classify before candidate publication;
-/// keep identities, declared Parameter children, settings and paired Matrix exports unchanged.
-/// Embedded App Control roots remain non-curated settings, including when loaded metadata
-/// incorrectly classified them as user items. Their typed owner's handle is authoritative.
-pub(crate) fn classify_authored_items(engine: &mut AppEngine) {
-    let ids = engine
-        .nodes
-        .iter()
-        .filter_map(|(id, _)| {
-            if intrinsic_application(engine, id) {
-                Some((id, UserNodeRole::Regular))
-            } else {
-                editable_item(engine, id).then_some((id, UserNodeRole::ItemRoot))
-            }
-        })
-        .collect::<Vec<_>>();
-    for (id, role) in ids {
-        let data = engine.nodes.get_mut(id).unwrap().node_data_mut();
-        data.user_role = role;
-        if role == UserNodeRole::Regular {
-            data.meta.user_permissions = Default::default();
-        } else {
-            data.meta.user_permissions.can_edit_name = true;
-            data.meta.user_permissions.can_remove_and_duplicate = true;
-        }
-    }
-}
 
 pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> Result<(), String> {
     match intent {
@@ -85,8 +23,11 @@ pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> R
 }
 
 fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> Result<(), String> {
-    if matches!(engine.nodes.get(source), Some(AppNode::MediaFx(_))) {
-        return Err("Copy the media to copy its FX manager".into());
+    if matches!(
+        engine.nodes.get(source),
+        Some(AppNode::MediaFx(_) | AppNode::MediaChannels(_))
+    ) {
+        return Err("Copy the media to copy its fixed sections".into());
     }
     if matches!(engine.nodes.get(parent), Some(AppNode::MediaFx(_))) {
         return super::fx::accepts_shader(engine, source, parent)
@@ -103,11 +44,13 @@ fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> R
     let Some(AppNode::MediaChannel(channel)) = engine.nodes.get(source) else {
         return Ok(());
     };
-    let Some(AppNode::Media(owner)) = channel.node_data().parent.and_then(|id| engine.nodes.get(id)) else {
+    let Some(AppNode::Media(owner)) =
+        super::channels::owner(engine, channel.as_ref()).and_then(|id| engine.nodes.get(id))
+    else {
         return Err("channel owner is missing".into());
     };
     if !owner.kind().has_authored_channel_variants()
-        || owner.node_data().id != parent
+        || owner.channels_node() != Some(parent)
         || super::fx::owner(engine, owner.as_ref()).is_some()
     {
         return Err("only source channel variants may be copied within their media".into());
@@ -122,7 +65,7 @@ pub(super) fn validate_move(engine: &AppEngine, id: NodeId, parent: NodeId) -> R
     let old_parent = node.node_data().parent;
     let destination = engine.nodes.get(parent);
     let valid = match node {
-        AppNode::MediaFx(_) => return Err("FX is a fixed part of its media".into()),
+        AppNode::MediaFx(_) | AppNode::MediaChannels(_) => return Err("This is a fixed part of its media".into()),
         AppNode::Media(_) | AppNode::ReferenceMedia(_) | AppNode::MediaFolder(_) => {
             let folder = match destination {
                 Some(AppNode::MediaFx(_)) if old_parent == Some(parent) => {
@@ -174,8 +117,11 @@ fn validate_removals(engine: &AppEngine, nodes: &[NodeId]) -> Result<(), String>
     let mut channels_by_owner = HashMap::<NodeId, usize>::new();
     let mut ancestor_removed = HashMap::<NodeId, bool>::new();
     for id in &selected {
-        if matches!(engine.nodes.get(*id), Some(AppNode::MediaFx(_))) {
-            return Err("FX is a fixed part of its media".into());
+        if matches!(
+            engine.nodes.get(*id),
+            Some(AppNode::MediaFx(_) | AppNode::MediaChannels(_))
+        ) {
+            return Err("This is a fixed part of its media".into());
         }
         let Some(AppNode::MediaChannel(node)) = engine.nodes.get(*id) else {
             continue;

@@ -27,7 +27,7 @@ pub(super) struct Target {
 impl Target {
     pub fn window_bounds(&self) -> Result<Option<NativeOutputBounds>, String> {
         match &self.kind {
-            ResolvedTarget::Spout { .. } | ResolvedTarget::Ndi { .. } => Ok(None),
+            ResolvedTarget::Spout { .. } | ResolvedTarget::Ndi { .. } | ResolvedTarget::Omt { .. } => Ok(None),
             ResolvedTarget::Rectangle(bounds) | ResolvedTarget::Fullscreen { bounds, .. } => {
                 NativeOutputBounds::new(bounds.left, bounds.top, bounds.extent.width(), bounds.extent.height())
                     .map(Some)
@@ -48,9 +48,12 @@ impl Target {
                 (ResolvedTarget::Spout { sender: left, .. }, ResolvedTarget::Spout { sender: right, .. }) => {
                     left == right
                 }
-                (ResolvedTarget::Ndi { sender: left, .. }, ResolvedTarget::Ndi { sender: right, .. }) => left == right,
-                (ResolvedTarget::Spout { .. } | ResolvedTarget::Ndi { .. }, _)
-                | (_, ResolvedTarget::Spout { .. } | ResolvedTarget::Ndi { .. }) => false,
+                (ResolvedTarget::Ndi { sender: left, .. }, ResolvedTarget::Ndi { sender: right, .. })
+                | (ResolvedTarget::Omt { sender: left, .. }, ResolvedTarget::Omt { sender: right, .. }) => {
+                    left == right
+                }
+                (ResolvedTarget::Spout { .. } | ResolvedTarget::Ndi { .. } | ResolvedTarget::Omt { .. }, _)
+                | (_, ResolvedTarget::Spout { .. } | ResolvedTarget::Ndi { .. } | ResolvedTarget::Omt { .. }) => false,
                 _ => true,
             }
     }
@@ -100,7 +103,8 @@ impl DisplayOutputs {
 
     fn admits(&self, target: &ResolvedTarget) -> bool {
         match (self, target) {
-            (Self::All, _) | (_, ResolvedTarget::Spout { .. } | ResolvedTarget::Ndi { .. }) => true,
+            (Self::All, _)
+            | (_, ResolvedTarget::Spout { .. } | ResolvedTarget::Ndi { .. } | ResolvedTarget::Omt { .. }) => true,
             (Self::FullscreenOnly(allowed), ResolvedTarget::Fullscreen { display, .. }) => allowed == display,
             _ => false,
         }

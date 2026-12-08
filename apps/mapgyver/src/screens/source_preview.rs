@@ -18,7 +18,8 @@ pub(super) fn source(
         Some(
             ScreenTarget::Spout { extent, .. }
             | ScreenTarget::AutomaticSpout { extent }
-            | ScreenTarget::Ndi { extent, .. },
+            | ScreenTarget::Ndi { extent, .. }
+            | ScreenTarget::Omt { extent, .. },
         ) => Some(*extent),
         Some(ScreenTarget::Fullscreen { display }) => {
             let manager = super::authoring::manager(engine)?;

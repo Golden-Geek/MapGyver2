@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 // Real MKV playback, Inspector track selection, routed PCM, and independent Spout pixels.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -199,7 +200,7 @@ try {
 			.click();
 		for (const node of [owner, field(nodes, owner, 'video_audio')]) {
 			const header = page.locator(
-				`.channels-section .node-inspector[data-node-id="${node.node_id}"] > .node-header > .node-title`
+				`${CHANNELS} .node-inspector[data-node-id="${node.node_id}"] > .node-header > .node-title`
 			);
 			if ((await header.getAttribute('aria-checked')) === 'false') await header.press('Enter');
 		}

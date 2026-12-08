@@ -38,7 +38,7 @@
 		'',
 		(child) =>
 			child.decl_id === 'parameters' ||
-			child.node_type === 'mapgyver.app_control.osc_action.v1' ||
+			child.node_type === 'mapgyver.app_control.osc_action' ||
 			configured
 	)}
 {/snippet}

@@ -102,6 +102,8 @@
 				},
 				source_label: null,
 				source_preview: null,
+				audio_only: false,
+				source_video: null,
 				source_missing: true
 			}))
 		)
@@ -344,7 +346,6 @@
 				{selected}
 				{disabled}
 				{observation}
-				applicationRuntime={null}
 				viewport={() => {}}
 				select={cell}
 				selectRow={(row, event) => {

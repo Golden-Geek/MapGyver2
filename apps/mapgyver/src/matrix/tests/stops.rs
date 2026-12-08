@@ -109,6 +109,7 @@ impl Scene {
             )
             .success
         );
+        assert!(super::layer_settings::override_enabled(&mut self.engine, self.rows[row].0, true).success);
         pulse(&mut self.engine, self.rows[row].0, "stop");
     }
 }
@@ -438,9 +439,10 @@ fn scoped_stops_clear_playing_references_preserve_anchor_demand_and_disabled_pla
         )
         .success
     );
+    assert!(super::layer_settings::override_enabled(&mut scene.engine, scene.rows[0].0, true).success);
     let authored = to_sparse_project_json_pretty(&scene.engine).unwrap();
     let history = scene.engine.undo_len();
-    scene.cut_layer(0);
+    pulse(&mut scene.engine, scene.rows[0].0, "stop");
     let logical = crate::applications::logical::capture_logical_applications(&scene.engine).unwrap();
     assert!(
         capture(&scene.engine, scene.media, scene.rows[0], now)

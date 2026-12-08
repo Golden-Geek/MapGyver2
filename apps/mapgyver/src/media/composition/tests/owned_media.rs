@@ -203,9 +203,9 @@ fn named_drop_method_delivers_committed_reference_and_independent_copy_callbacks
         assert_eq!(
             node.get_type(),
             if index == 0 {
-                "mapgyver.media.reference.v4"
+                "mapgyver.media.reference"
             } else {
-                "mapgyver.media.v11"
+                "mapgyver.media"
             }
         );
     }

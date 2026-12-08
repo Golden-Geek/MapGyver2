@@ -25,9 +25,9 @@ mod subtitles;
 
 fn texture_targets() -> Vec<String> {
     [
-        "mapgyver.media.v11",
-        "mapgyver.media.channel.v2",
-        "mapgyver.media.reference.v4",
+        "mapgyver.media",
+        "mapgyver.media.channel",
+        "mapgyver.media.reference",
         super::reference::OUTPUT_TYPE,
     ]
     .into_iter()
@@ -39,11 +39,11 @@ fn texture_reference(target: Option<NodeUuid>) -> NodeReference {
     target.map_or_else(NodeReference::empty, NodeReference::new)
 }
 
-#[node("mapgyver.media.channel.v2", label = "Channel", collapsed = false)]
+#[node("mapgyver.media.channel", label = "Channel", collapsed = false)]
 #[children(
-    folder(parameters, label = "Parameters") {
+    folder(parameters, label = "Channel Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
         source_kind: Enum = "SolidColor" (label = "Source kind", read_only = true, persist_read_only_value = true,
-            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Composition", "Matrix"]));
+            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix"]));
         webcam_settings: String = String::new() (label = "Webcam Settings", show_in_nested_inspector = false, show_in_inspector_content = false,
             dependency = |node: &Self| node.kind() == MediaKind::Webcam);
         kinect_mode: Enum = "RGB" (label = "Stream", enum_options = crate::parameters::enum_options(KinectMode::LABELS),
@@ -120,6 +120,8 @@ fn texture_reference(target: Option<NodeUuid>) -> NodeReference {
         sender: String = String::new() (label = "Spout sender");
         ndi_sender: String = String::new() (label = "NDI sender",
             dependency = |node: &Self| node.kind() == MediaKind::Ndi);
+        omt_sender: String = String::new() (label = "OMT sender", description = "Exact source name or omt://host:port.",
+            dependency = |node: &Self| node.kind() == MediaKind::Omt);
         sender_choice: Enum = "" (label = "Sender", dependency = |node: &Self| node.kind().has_sender_selection(),
             enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open,
             enum_options = self.sender_options.clone());
@@ -127,8 +129,8 @@ fn texture_reference(target: Option<NodeUuid>) -> NodeReference {
             persist_read_only_value = true, show_in_nested_inspector = false, show_in_inspector_content = false,
             dependency = |node: &Self| node.kind().has_sender_selection());
         output_kind: Enum = "Final" (label = "Matrix output", read_only = true, persist_read_only_value = true, enum_options = crate::parameters::enum_options(&["Final", "Layer", "Group"]));
-        output_item: NodeReference = NodeReference::empty() (label = "Output item", read_only = true, persist_read_only_value = true, reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.layer.v4".into(), "mapgyver.matrix.group.v3".into()]);
-        folder(video_audio, label = "Audio", enabled = true, can_be_disabled = true) {
+        output_item: NodeReference = NodeReference::empty() (label = "Output item", read_only = true, persist_read_only_value = true, reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.layer".into(), "mapgyver.matrix.group".into()]);
+        folder(video_audio, label = "Audio", color = crate::parameters::folder_colors::AUDIO, enabled = true, can_be_disabled = true) {
             video_audio_track: Enum = super::video::audio_tracks::AUTOMATIC (
                 label = "Track", description = "Embedded audio from this channel's Video File. Automatic follows the file's default. A missing selected track is silent. Separate loop files use Automatic.",
                 enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open,
@@ -141,7 +143,7 @@ fn texture_reference(target: Option<NodeUuid>) -> NodeReference {
                 dependency = |node: &Self| matches!(node.kind(), MediaKind::Video | MediaKind::Ndi));
             video_loop_audio: File = File::default() (label = "Loop Audio File", description = "Optional audio played from the start of the repeat section through this channel's outputs.", dependency = |node: &Self| node.kind() == MediaKind::Video);
         }
-        folder(video_subtitles, label = "Subtitles", description = "Subtitle settings for this Video channel.", enabled = false, can_be_disabled = true) {
+        folder(video_subtitles, label = "Subtitles", color = crate::parameters::folder_colors::ORGANIZATION, description = "Subtitle settings for this Video channel.", enabled = false, can_be_disabled = true) {
             video_subtitle_track: Enum = "None" (
                 label = "Track", description = "Choose None, a separate subtitle File, or a track embedded in this channel's Video File.",
                 enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open,
@@ -244,6 +246,7 @@ impl ChannelNode {
     pub(crate) fn sender_parameter(&self, mode: super::protocol::SenderSelectionMode) -> NodeId {
         match mode {
             super::protocol::SenderSelectionMode::Manual if self.kind() == MediaKind::Ndi => self.ndi_sender.id(),
+            super::protocol::SenderSelectionMode::Manual if self.kind() == MediaKind::Omt => self.omt_sender.id(),
             super::protocol::SenderSelectionMode::Manual => self.sender.id(),
             super::protocol::SenderSelectionMode::Auto => self.sender_choice.id(),
         }
@@ -252,6 +255,9 @@ impl ChannelNode {
         match mode {
             super::protocol::SenderSelectionMode::Manual if self.kind() == MediaKind::Ndi => {
                 self.ndi_sender.get_ref().clone()
+            }
+            super::protocol::SenderSelectionMode::Manual if self.kind() == MediaKind::Omt => {
+                self.omt_sender.get_ref().clone()
             }
             super::protocol::SenderSelectionMode::Manual => self.sender.get_ref().clone(),
             super::protocol::SenderSelectionMode::Auto => self.sender_choice.get_ref().as_str().to_owned(),
@@ -350,6 +356,11 @@ impl ChannelNode {
             ChannelSource::Spout { sender } => {
                 let name = sender.unwrap_or_default();
                 seed!(sender, name.clone());
+                seed!(sender_choice, Enum::new(name));
+            }
+            ChannelSource::Omt { sender } => {
+                let name = sender.clone().unwrap_or_default();
+                seed!(omt_sender, name.clone());
                 seed!(sender_choice, Enum::new(name));
             }
             ChannelSource::Ndi { sender } => {
@@ -462,13 +473,13 @@ impl ChannelNode {
                 file: super::assets::parse_file(self.file.get_ref().as_str()).expect("validated Picture File"),
             },
             "Composition" => ChannelSource::Composition { canvas },
-            kind @ ("SharedTexture" | "Ndi") => {
+            kind @ ("SharedTexture" | "Ndi" | "Omt") => {
                 let name = self.sender_name(media.sender_selection().unwrap());
                 let sender = (!name.is_empty()).then_some(name);
-                if kind == "Ndi" {
-                    ChannelSource::Ndi { sender }
-                } else {
-                    ChannelSource::Spout { sender }
+                match kind {
+                    "Ndi" => ChannelSource::Ndi { sender },
+                    "Omt" => ChannelSource::Omt { sender },
+                    _ => ChannelSource::Spout { sender },
                 }
             }
             "Matrix" => ChannelSource::Matrix {
@@ -598,7 +609,7 @@ impl ChannelNode {
             ChannelSource::Reference { .. } | ChannelSource::Composition { .. } | ChannelSource::Matrix { .. } => {
                 return Err("derived outputs have no authored channel settings".into());
             }
-            ChannelSource::Spout { sender } | ChannelSource::Ndi { sender } => {
+            ChannelSource::Spout { sender } | ChannelSource::Ndi { sender } | ChannelSource::Omt { sender } => {
                 let sender = sender.unwrap_or_default();
                 values.push((
                     self.sender_parameter(mode),
@@ -762,12 +773,12 @@ impl ChannelNode {
         }
     }
 }
-#[node("mapgyver.media.channel.v2", from_struct)]
+#[node("mapgyver.media.channel", from_struct)]
 impl Node for ChannelNode {
     fn init(&mut self, ctx: &mut ProcessCtx) {
         if matches!(
             self.kind(),
-            MediaKind::Video | MediaKind::Ndi | MediaKind::Shader | MediaKind::Web
+            MediaKind::Video | MediaKind::Ndi | MediaKind::Omt | MediaKind::Shader | MediaKind::Web
         ) {
             ctx.add_event_listener_subtree(self.id(), self.id(), 3);
         }
@@ -816,6 +827,15 @@ impl Node for ChannelNode {
                 self.id(),
                 Some("ndi-discovery"),
                 "NDI requires the Windows x64 native video runtime",
+                None,
+            );
+        }
+        #[cfg(not(all(windows, target_arch = "x86_64", feature = "native-video")))]
+        if self.kind() == MediaKind::Omt {
+            ctx.set_node_warning_with(
+                self.id(),
+                Some("omt-discovery"),
+                "OMT requires the Windows x64 native video runtime",
                 None,
             );
         }
@@ -885,6 +905,13 @@ impl Node for ChannelNode {
                 self.source_lifecycle.advance();
             }
             self.register_video(ctx);
+        }
+    }
+    fn on_child_reordered(&mut self, _: &mut ProcessCtx, parent: NodeId, _: NodeId) {
+        if parent == self.id()
+            && let Some(control) = self.matrix_playback()
+        {
+            control.binding().invalidate_osc_topology();
         }
     }
     fn needs_update(&self) -> bool {
@@ -1009,6 +1036,7 @@ impl Node for ChannelNode {
             self.video_loop_audio.id(),
             self.sender.id(),
             self.ndi_sender.id(),
+            self.omt_sender.id(),
             self.output_kind.id(),
             self.output_item.id(),
         ]
@@ -1119,9 +1147,7 @@ impl Node for ChannelNode {
         {
             return Ok(Vec::new());
         }
-        let Some(media) = self
-            .node_data()
-            .parent
+        let Some(media) = super::channels::output_owner(self, |id| change.node(id))
             .and_then(|id| change.node(id))
             .and_then(|node| node.as_any().downcast_ref::<super::MediaNode>())
         else {
@@ -1160,6 +1186,7 @@ impl Node for ChannelNode {
                     "SolidColor",
                     "SharedTexture",
                     "Ndi",
+                    "Omt",
                     "Composition",
                     "Matrix",
                 ][..],
@@ -1210,6 +1237,16 @@ impl Node for ChannelNode {
                 return Err("Spout selector must contain at most 255 UTF-8 bytes without NUL".into());
             }
         }
+        if self.kind() == MediaKind::Omt
+            && [
+                self.omt_sender.get_ref().as_str(),
+                self.sender_choice.get_ref().as_str(),
+            ]
+            .into_iter()
+            .any(|name| !name.is_empty() && !crate::omt::valid_address(name))
+        {
+            return Err("invalid OMT sender address".into());
+        }
         if self.kind() == MediaKind::Ndi
             && (self.ndi_sender.get_ref().contains('\0') || self.sender_choice.get_ref().as_str().contains('\0'))
         {
@@ -1259,7 +1296,7 @@ impl Node for ChannelNode {
                 .any(|texture| texture.id() == change.parameter)
             && let ParamValue::Reference(reference) = change.value
             && let Some(target) = change.resolve(reference.uuid)
-            && (target == self.id() || Some(target) == self.node_data().parent)
+            && (target == self.id() || Some(target) == super::channels::output_owner(self, |id| change.node(id)))
         {
             return Err("Choose another Media or Channel as the shader texture".into());
         }
@@ -1303,13 +1340,22 @@ impl Node for ChannelNode {
                 return Err("Channel source/output identity is owned by structural operations".into());
             }
         }
-        if [self.sender.id(), self.ndi_sender.id()].contains(&change.parameter)
+        if [self.sender.id(), self.ndi_sender.id(), self.omt_sender.id()].contains(&change.parameter)
             || (self.kind().has_sender_selection() && change.parameter == self.sender_choice.id())
         {
             let value = match change.value {
                 ParamValue::Str(value) | ParamValue::Enum(value) => value,
                 _ => return Err("sender selector must be a String or Enum".into()),
             };
+            if change.parameter == self.omt_sender.id()
+                || (change.parameter == self.sender_choice.id() && self.kind() == MediaKind::Omt)
+            {
+                return if value.is_empty() || crate::omt::valid_address(value) {
+                    Ok(())
+                } else {
+                    Err("invalid OMT sender address".into())
+                };
+            }
             let ndi = change.parameter != self.sender.id() && self.kind() == MediaKind::Ndi;
             if ndi && value.contains('\0') {
                 return Err("NDI selector must not contain NUL".into());

@@ -191,7 +191,10 @@ pub(crate) fn source_selection(engine: &AppEngine, source: NodeUuid) -> Result<M
         AppNode::Media(_) => {
             let media = MediaId(source);
             super::authoring::media(engine, media)?;
-            let mut next = node.node_data().first_child;
+            let mut next = engine
+                .nodes
+                .get(super::channels::container(engine, id)?)
+                .and_then(|node| node.node_data().first_child);
             loop {
                 let child = next.ok_or("source media has no channel")?;
                 let node = engine.nodes.get(child).ok_or("source media child is missing")?;
@@ -205,7 +208,7 @@ pub(crate) fn source_selection(engine: &AppEngine, source: NodeUuid) -> Result<M
             }
         }
         AppNode::MediaChannel(_) | AppNode::ReferenceOutput(_) => {
-            let parent = node.node_data().parent.ok_or("source channel has no owner")?;
+            let parent = super::channels::owner(engine, node).ok_or("source channel has no owner")?;
             let owner = engine
                 .nodes
                 .get(parent)

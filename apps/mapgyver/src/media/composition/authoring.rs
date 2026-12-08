@@ -55,7 +55,7 @@ pub(super) fn instance_nodes(
             if crate::parameters::is_parameter_folder(child)
                 || matches!(
                     child,
-                    AppNode::MediaChannel(_) | AppNode::CompositionPlacement(_) | AppNode::MediaFx(_)
+                    AppNode::MediaChannels(_) | AppNode::CompositionPlacement(_) | AppNode::MediaFx(_)
                 )
             {
                 continue;

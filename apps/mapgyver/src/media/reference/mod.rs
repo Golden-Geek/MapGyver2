@@ -10,7 +10,7 @@ pub use node::ReferenceNode;
 pub(crate) use output::OUTPUT_TYPE;
 pub use output::ReferenceOutputNode;
 use std::collections::{HashMap, HashSet};
-pub(crate) const NODE_TYPE: &str = "mapgyver.media.reference.v4";
+pub(crate) const NODE_TYPE: &str = "mapgyver.media.reference";
 
 #[derive(Clone, Copy)]
 pub(super) enum Target {
@@ -117,7 +117,11 @@ impl<'a> Resolver<'a> {
             .engine
             .node_id_by_uuid(owner.0)
             .and_then(|id| self.engine.nodes.get(id))
-            .and_then(|node| node.node_data().first_child);
+            .and_then(|node| match node {
+                AppNode::Media(media) => self.engine.nodes.get(media.channels_node()?)?.node_data().first_child,
+                AppNode::ReferenceMedia(reference) => reference.output_node(),
+                _ => None,
+            });
         Ok(Channels {
             engine: self.engine,
             next,

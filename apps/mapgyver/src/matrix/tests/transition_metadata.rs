@@ -56,7 +56,7 @@ fn transition_metadata_preserves_defaults_cached_precedence_dormant_values_and_z
         },
     );
     let cell = inspect(&mut engine, media).cells[0].id;
-    for owner in [column.0, cell.0] {
+    for owner in [row.0, column.0, cell.0] {
         let id = parameter(&engine, owner, "duration_ms");
         let meta = &engine.nodes.get(id).unwrap().node_data().meta;
         assert!(meta.can_be_disabled);
@@ -74,6 +74,7 @@ fn transition_metadata_preserves_defaults_cached_precedence_dormant_values_and_z
         TransitionDefinition::default()
     );
     assert!(write(&mut engine, row.0, "duration_ms", ParamValue::Float(700.0)).success);
+    assert!(override_enabled(&mut engine, row.0, true).success);
     assert_eq!(request(&mut engine, media, row, column).duration_ms, 700);
     // Metadata changes invalidate the already-bound authored index, even with no value change.
     assert!(override_enabled(&mut engine, column.0, true).success);
@@ -180,8 +181,8 @@ fn transition_metadata_configure_copy_history_and_project_preserve_one_authority
     let mut loaded = from_sparse_project_json::<AppNode>(&saved).unwrap();
     assert_eq!(inspect(&mut loaded, media), copied);
     for (current, obsolete) in [
-        ("mapgyver.matrix.column.v3", "mapgyver.matrix.column.v2"),
-        ("mapgyver.matrix.cell.v5", "mapgyver.matrix.cell.v3"),
+        ("mapgyver.matrix.column", "mapgyver.matrix.column.v2"),
+        ("mapgyver.matrix.cell", "mapgyver.matrix.cell.v3"),
     ] {
         assert!(from_sparse_project_json::<AppNode>(&saved.replace(current, obsolete)).is_err());
     }

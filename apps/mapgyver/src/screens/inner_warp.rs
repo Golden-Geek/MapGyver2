@@ -123,18 +123,6 @@ pub struct WarpGuideHandle {
 }
 
 impl InnerWarp {
-    pub(super) fn decode(value: &str) -> Result<Self, String> {
-        if value.is_empty() {
-            return Ok(Self::default());
-        }
-        if value.len() > 16_384 {
-            return Err("inner warp exceeds its storage limit".into());
-        }
-        let warp: Self = serde_json::from_str(value).map_err(|error| error.to_string())?;
-        warp.validate()?;
-        Ok(warp)
-    }
-
     pub(super) fn validate(&self) -> Result<(), String> {
         self.grid.validate()?;
         if self.custom_points.len() > MAX_POINTS {

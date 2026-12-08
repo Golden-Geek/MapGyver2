@@ -8,7 +8,7 @@ export type CellSettings = {
  */
 position: [number, number],
 /**
- * None follows the source extent; authored placement never changes media Resolution.
+ * None follows the Layer canvas; authored placement never changes media Resolution.
  */
 size: Extent2D | null, fit_mode: MediaFitMode, opacity: number, enabled: boolean,
 /**

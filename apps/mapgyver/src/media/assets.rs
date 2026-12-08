@@ -12,7 +12,7 @@ use golden_core::{
 use golden_io::RevisionSource;
 
 #[node(
-    "mapgyver.media.asset.v2",
+    "mapgyver.media.asset",
     label = "Asset",
     user_permissions = golden_core::node::NodeUserPermissions {
         can_edit_name: true,
@@ -21,7 +21,7 @@ use golden_io::RevisionSource;
     }
 )]
 #[children(
-    folder(parameters, label = "Parameters") {
+    folder(parameters, label = "Asset Parameters", short_name = "parameters", color = crate::parameters::folder_colors::ORGANIZATION) {
         file: File = File::default() (label = "File", description = "Project-relative or native absolute source path. Empty leaves the asset unconfigured.");
     }
 )]
@@ -69,7 +69,7 @@ impl AssetNode {
         self.revision.advance();
     }
 }
-#[node("mapgyver.media.asset.v2", from_struct)]
+#[node("mapgyver.media.asset", from_struct)]
 impl Node for AssetNode {
     fn needs_update(&self) -> bool {
         false

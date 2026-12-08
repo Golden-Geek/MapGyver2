@@ -114,8 +114,8 @@ export async function verifyMatrixCellGeometry({ page, edit, nativePid }) {
 				(value) =>
 					Math.abs(value[0] - expected.position[0]) < 0.02 &&
 					Math.abs(value[1] - expected.position[1]) < 0.02 &&
-					value[2] === (expected.size?.width ?? 120) &&
-					value[3] === (expected.size?.height ?? 90)
+					value[2] === (expected.size?.width ?? 400) &&
+					value[3] === (expected.size?.height ?? 300)
 			);
 		await locator.hover();
 		const box = await svg.boundingBox(),
@@ -135,7 +135,8 @@ export async function verifyMatrixCellGeometry({ page, edit, nativePid }) {
 	try {
 		await ready();
 		const baseline = await inspect();
-		stage = 'natural translation';
+		await panel.getByRole('button', { name: 'Frame selection', exact: true }).click();
+		stage = 'layer-sized translation';
 		await drag(rect, [12, -7]);
 		const moved = await wait(
 			inspect,
@@ -166,7 +167,7 @@ export async function verifyMatrixCellGeometry({ page, edit, nativePid }) {
 			);
 			for (let axis = 0; axis < 2; axis++) {
 				const key = axis === 0 ? 'width' : 'height',
-					old = [120, 90][axis],
+					old = [400, 300][axis],
 					opposite = 1 - direction[axis];
 				assert.equal(
 					changed.size[key],
@@ -202,8 +203,8 @@ export async function verifyMatrixCellGeometry({ page, edit, nativePid }) {
 				locator: (name) => panel.locator(`[data-matrix-cell-resize="${name}"]`),
 				validate: (before, after, name) =>
 					assertRectKeyboardResize(settings(before), settings(after), name, {
-						width: 120,
-						height: 90
+						width: 400,
+						height: 300
 					})
 			}
 		});
@@ -212,7 +213,7 @@ export async function verifyMatrixCellGeometry({ page, edit, nativePid }) {
 		await ready();
 		await wait(
 			() => panel.locator('[data-matrix-cell-resize]').count(),
-			(value) => value === 0
+			(value) => value === 8
 		);
 		await panel.getByRole('button', { name: 'Frame selection', exact: true }).click();
 		const unavailable = await inspect();
@@ -242,7 +243,7 @@ export async function verifyMatrixCellGeometry({ page, edit, nativePid }) {
 			errors,
 			receipts,
 			scope:
-				'inactive natural Cell translation, eight opposite-anchor resizes, exact grouped history, Escape retirement, unavailable-source translation without synthetic dimensions and no playback'
+				'inactive Layer-sized Cell translation, eight opposite-anchor resizes, exact grouped history, Escape retirement, unavailable-source translation and no playback'
 		};
 		await writeFile('target/m12-cell-geometry-ui.json', JSON.stringify(result, null, 2));
 		console.log(JSON.stringify(result));

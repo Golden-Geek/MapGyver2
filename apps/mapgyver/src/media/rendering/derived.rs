@@ -223,9 +223,9 @@ pub(super) fn matrix_layers(
                 .placement
                 .map(|placement| {
                     let intrinsic = source.resolution.extent.ok_or("ready Matrix source has no extent")?;
-                    let extent = placement.size.unwrap_or(intrinsic);
-                    let (crop, quad) = super::fit::geometry(intrinsic, extent, placement.fit_mode);
                     let canvas = channel.matrix.as_ref().unwrap().canvas;
+                    let extent = placement.size.unwrap_or(canvas);
+                    let (crop, quad) = super::fit::geometry(intrinsic, extent, placement.fit_mode);
                     let [x, y] = placement.position.map(f64::from);
                     let width = f64::from(extent.width());
                     let height = f64::from(extent.height());

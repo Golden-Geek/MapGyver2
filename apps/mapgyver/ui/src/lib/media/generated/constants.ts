@@ -2,7 +2,7 @@
 export const MEDIA_NAMESPACE = "mapgyver.media";
 export const MEDIA_OPERATION = "edit";
 export const WEB_RUNTIME_STATUS_OPERATION = "web-runtime-status";
-export const ASSET_NODE_TYPE = "mapgyver.media.asset.v2";
+export const ASSET_NODE_TYPE = "mapgyver.media.asset";
 export const SENDER_DISCOVERY_EVENT = "mapgyver-sender-discovery";
 export const MATRIX_PLAYBACK_EVENT = "mapgyver.matrix.playback";
 export const APPLICATION_RUNTIME_EVENT = "mapgyver-applications-runtime";

@@ -17,6 +17,7 @@ fn manager_catalog_and_api_share_defaults_unique_identity_and_atomic_history() {
         (MediaKind::KinectV2, "Kinect v2"),
         (MediaKind::SharedTexture, "Shared Texture"),
         (MediaKind::Ndi, "NDI"),
+        (MediaKind::Omt, "OMT"),
         (MediaKind::Composition, "Composition"),
         (MediaKind::Matrix, "Matrix"),
     ] {
@@ -93,13 +94,14 @@ fn manager_catalog_and_api_share_defaults_unique_identity_and_atomic_history() {
             .success
         );
         if !kind.has_authored_channel_variants() {
-            let parent = engine.node_id_by_uuid(created.media.0).unwrap();
+            let parent =
+                crate::media::channels::container(&engine, engine.node_id_by_uuid(created.media.0).unwrap()).unwrap();
             assert!(engine.catalog_creatable_items(parent).is_empty());
             let ack = apply_project_intent(
                 &mut engine,
                 UiEditIntent::CreateUserItem {
                     parent,
-                    node_type: "mapgyver.media.channel.v2".into(),
+                    node_type: "mapgyver.media.channel".into(),
                     label: None,
                     initial_params: vec![],
                 },
@@ -123,9 +125,9 @@ fn old_media_schemas_are_rejected_instead_of_reinterpreting_channel_settings() {
     let mut engine = fixture();
     let reference = create(&mut engine, MediaKind::SolidColor);
     let json = to_sparse_project_json_pretty(&engine).unwrap();
-    assert!(json.contains("mapgyver.media.v11"));
+    assert!(json.contains("mapgyver.media"));
     for old_type in [
-        "mapgyver.media",
+        "mapgyver.media.v11",
         "mapgyver.media.v2",
         "mapgyver.media.v3",
         "mapgyver.media.v4",
@@ -137,13 +139,13 @@ fn old_media_schemas_are_rejected_instead_of_reinterpreting_channel_settings() {
         "mapgyver.media.v10",
         "mapgyver.media.v999",
     ] {
-        let old = json.replace("mapgyver.media.v11", old_type);
+        let old = json.replace(r#""mapgyver.media""#, &format!(r#""{old_type}""#));
         let error = from_sparse_project_json::<crate::app::AppNode>(&old)
             .err()
             .expect("old media schema must not load")
             .to_string();
         assert!(error.contains("mapgyver.media"), "{error}");
-        assert!(error.contains("Unsupported MapGyver media schema"), "{error}");
+        assert!(error.contains("Unsupported MapGyver node type"), "{error}");
     }
     assert!(channel(&engine, reference).is_ok());
 }
@@ -160,9 +162,10 @@ fn intrinsic_channel_baselines_are_kind_independent_and_live_catalog_defaults_su
         MediaKind::Matrix,
     ] {
         let reference = create(&mut engine, kind);
-        let parent = engine.node_id_by_uuid(reference.media.0).unwrap();
+        let parent =
+            crate::media::channels::container(&engine, engine.node_id_by_uuid(reference.media.0).unwrap()).unwrap();
         let owner = engine.nodes.get(parent).unwrap();
-        let baseline = owner.create_user_item("mapgyver.media.channel.v2").unwrap();
+        let baseline = owner.create_user_item("mapgyver.media.channel").unwrap();
         assert_eq!(
             baseline.as_any().downcast_ref::<ChannelNode>().unwrap().kind(),
             MediaKind::SolidColor
@@ -175,7 +178,7 @@ fn intrinsic_channel_baselines_are_kind_independent_and_live_catalog_defaults_su
             &mut engine,
             UiEditIntent::CreateUserItem {
                 parent,
-                node_type: "mapgyver.media.channel.v2".into(),
+                node_type: "mapgyver.media.channel".into(),
                 label: Some("Contextual channel".into()),
                 initial_params: vec![],
             },

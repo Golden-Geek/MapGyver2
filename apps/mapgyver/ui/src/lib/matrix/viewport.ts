@@ -24,10 +24,12 @@ export const gridSize = {
 	maximum: 50000
 };
 export const groupHeaderRow = 1.8;
+function groupHeaderLimit(depth: number) {
+	return Math.min(depth * groupHeaderRow, 8);
+}
 export function groupHeaderHeight(metrics: Metrics, depth: number) {
 	return Math.min(
-		depth * groupHeaderRow,
-		8,
+		groupHeaderLimit(depth),
 		Math.max(0, metrics.height / Math.max(metrics.rem, 1)) * 0.3
 	);
 }
@@ -56,6 +58,8 @@ export function projectGrid(
 	const column = Math.max(gridSize.column, (width - label - creation) / Math.max(1, columns));
 	const groupRow = gridSize.group;
 	const layers = Math.max(0, rows - groups);
+	const minimumWidth = label + columns * gridSize.column + creation;
+	const minimumHeight = gridSize.header + layers * gridSize.row + groups * groupRow + creation;
 	const row = Math.max(
 		gridSize.row,
 		(height - header - creation - groups * groupRow) / Math.max(1, layers)
@@ -99,6 +103,9 @@ export function projectGrid(
 		column,
 		header,
 		groupHeight,
+		groupHeightLimit: groupHeaderLimit(groupDepth),
+		minimumWidth,
+		minimumHeight,
 		canvasWidth,
 		canvasHeight,
 		top,

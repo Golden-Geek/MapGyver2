@@ -112,6 +112,9 @@ pub fn capture_logical_applications(engine: &AppEngine) -> Result<LogicalApplica
                     .map(|(_, application)| *application),
             );
         }
+        if playback.desired_column.is_some() || playback.layers.iter().any(|request| request.column.is_some()) {
+            holds.extend(axis.matrix_app);
+        }
         let mut holds = holds
             .into_iter()
             .map(|application| DemandHold {

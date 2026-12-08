@@ -33,6 +33,7 @@ fn owner(engine: &AppEngine, selected: Option<NodeUuid>) -> Option<SpatialEditor
             }
         }
         if let AppNode::MediaChannel(node) = node {
+            let parent = crate::media::channels::owner(engine, node.as_ref());
             match node.kind() {
                 MediaKind::Composition => {
                     return parent

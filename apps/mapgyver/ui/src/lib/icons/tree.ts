@@ -22,6 +22,7 @@ export const mediaIcons = {
 	SolidColor: solidColor,
 	SharedTexture: sharedTexture,
 	Ndi: sharedTexture,
+	Omt: sharedTexture,
 	Composition: composition,
 	Matrix: matrix,
 	Video: video,
@@ -47,18 +48,19 @@ export const treeIcons: NodeIconSet = {
 		'mapgyver.media.webcam': mediaIcons.Webcam,
 		'mapgyver.media.shared_texture': mediaIcons.SharedTexture,
 		'mapgyver.media.ndi': mediaIcons.Ndi,
+		'mapgyver.media.omt': mediaIcons.Omt,
 		'mapgyver.media.composition': mediaIcons.Composition,
 		'mapgyver.media.matrix': mediaIcons.Matrix,
 		'mapgyver.media.folder': folder,
-		'mapgyver.media.v11': media,
+		'mapgyver.media': media,
 		'mapgyver.media.fx': shader,
 		'mapgyver.media.fx.shader': shader,
-		'mapgyver.media.reference.v4': reference,
-		'mapgyver.media.channel.v2': channel,
+		'mapgyver.media.reference': reference,
+		'mapgyver.media.channel': channel,
 		'mapgyver.media.reference.output': channel,
 		'mapgyver.screen': screen,
 		'mapgyver.surface': surface,
 		'mapgyver.screen.mask': mask,
-		'mapgyver.app_control.v1': application
+		'mapgyver.app_control': application
 	}
 };

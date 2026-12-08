@@ -77,15 +77,14 @@ pub(super) fn cell(
             let current = match settings.size {
                 Some(size) => size,
                 None => {
-                    let source = node
-                        .selection(engine)?
-                        .map(|source| source.output(engine))
-                        .transpose()?
-                        .flatten()
-                        .ok_or("source dimensions are unavailable for resize")?;
-                    let extent = crate::media::resolution::channel_extent(engine, source)?;
+                    let Some(AppNode::MatrixElement(layer)) =
+                        node.node_data().parent.and_then(|id| engine.nodes.get(id))
+                    else {
+                        return Err("Cell parent is not a Layer".into());
+                    };
+                    let extent = layer.layer_settings()?.ok_or("Cell parent is not a Layer")?.size;
                     if extent != origin.size {
-                        return Err("source dimensions changed; start a new resize gesture".into());
+                        return Err("Layer dimensions changed; start a new resize gesture".into());
                     }
                     extent
                 }
@@ -97,7 +96,7 @@ pub(super) fn cell(
                 point,
             }
             .apply()?;
-            // A click without a resolved geometry change must not freeze natural source sizing.
+            // A click without a resolved geometry change must not freeze inherited sizing.
             if settings.size.is_some() || rect.size != current || rect.position != settings.position {
                 settings.size = Some(rect.size);
             }

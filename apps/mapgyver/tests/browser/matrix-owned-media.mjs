@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -158,7 +159,7 @@ export async function verifyMatrixOwnedMediaUi({ base, edit, post, directory, in
 			1,
 			second.cells.find((cell) => cell.definition.column === initial.columns[1].id)
 		);
-		await copyInspector.getByRole('region', { name: 'Channels', exact: true }).waitFor();
+		await copyInspector.locator(CHANNELS).waitFor();
 		await wait(
 			() => panel.getByRole('gridcell').nth(1).innerText(),
 			(text) => text === `${copy.label} [${copy.channels[0].label}]`

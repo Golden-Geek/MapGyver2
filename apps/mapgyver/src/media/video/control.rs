@@ -178,6 +178,7 @@ impl VideoControl {
             playing: sample.playing,
             length_ms: super::frames::millis(sample.duration),
             position_ms: super::frames::millis(sample.position),
+            loop_progress: sample.loop_progress(),
             input_time: state.input_time,
             range_guard: {
                 let reader = state.duration_changes.reader();

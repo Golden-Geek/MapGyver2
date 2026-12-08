@@ -100,7 +100,7 @@ fn current(engine: &AppEngine, binding: &Binding) -> Option<TargetPickerCurrent>
     Some(TargetPickerCurrent {
         id: value.uuid,
         label: node
-            .map(|node| node.node_data().meta.label.clone())
+            .map(|node| crate::matrix::outputs::label(engine, node).to_owned())
             .or(value.cached_name)
             .unwrap_or_else(|| value.uuid.0.to_string()),
         present: node.is_some()
@@ -196,6 +196,11 @@ pub(super) fn inspect(engine: &AppEngine, query: TargetPickerQuery) -> Result<Ta
     if query.limit == 0 {
         return Ok(page);
     }
+    let owner = if matches!(binding.kind, TargetPickerKind::Channel) {
+        super::channels::output_container(engine, owner)?
+    } else {
+        owner
+    };
     let owner_node = engine.nodes.get(owner).ok_or("Picker owner is missing")?;
     let mut next = if let Some(cursor) = query.cursor {
         let node = engine
@@ -241,7 +246,7 @@ pub(super) fn inspect(engine: &AppEngine, query: TargetPickerQuery) -> Result<Ta
         if allowed {
             page.entries.push(TargetPickerEntry {
                 id: node.node_data().meta.uuid,
-                label: node.node_data().meta.label.clone(),
+                label: crate::matrix::outputs::label(engine, node).into(),
                 folder: matches!(node, AppNode::MediaFolder(_)),
             });
         }

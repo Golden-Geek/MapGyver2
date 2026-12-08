@@ -95,9 +95,7 @@ impl PlaybackControl {
         let Some(AppNode::MediaChannel(channel)) = engine.nodes.get(root) else {
             return Err("Matrix Final is missing".into());
         };
-        let owner = channel
-            .node_data()
-            .parent
+        let owner = crate::media::channels::owner(engine, channel.as_ref())
             .and_then(|id| engine.nodes.get(id))
             .ok_or("Matrix owner is missing")?;
         let media = MediaId(owner.node_data().meta.uuid);

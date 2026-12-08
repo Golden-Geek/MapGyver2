@@ -85,13 +85,14 @@ async function receiver(name, transport = 'UDP') {
 				CONTENTS: {
 					status: { ...leaf('s'), RANGE: [{ VALS: ['idle', 'loading'] }] },
 					currentState: leaf('s'),
+					fullState: leaf('s'),
 					previousState: leaf('s'),
 					currentStateWeight: leaf('f'),
 					previousStateWeight: leaf('f'),
 					reloadState: leaf('I', 2)
 				}
 			},
-			Action: { CONTENTS: { fire: leaf('I', 2), level: leaf('i') } }
+			Action: { CONTENTS: { fire: leaf('I', 2), level: { ...leaf('i'), VALUE: [3] } } }
 		}
 	};
 	const http = createServer((request, response) => {
@@ -251,12 +252,19 @@ try {
 	const play = (column, mode) => matrix({ kind: 'LaunchColumn', column, mode });
 	await play(a, 'Cut');
 	await wait(shared, 0, '/appControl/currentState', 'Inner.A');
+	await wait(shared, 0, '/appControl/fullState', 'Outer/Inner/A');
 	await wait(shared, 0, '/Action/level', 7);
 	assert(!pending(shared, 0, '/appControl/currentState').some(({ value }) => value === 'A'));
 
 	const switchAt = shared.packets.length;
 	await play(b, 'Configured');
 	await wait(shared, switchAt, '/appControl/currentState', 'Inner.B');
+	await wait(shared, switchAt, '/appControl/fullState', 'Outer/Inner/B');
+	assert.equal(
+		pending(shared, switchAt, '/Action/level').length,
+		0,
+		'Inherited value is not re-sent'
+	);
 	await wait(shared, switchAt, '/appControl/previousState', 'Inner.A');
 	await wait(shared, switchAt, '/appControl/status', 'loading');
 	const interruptedWeight = await wait(
@@ -277,7 +285,17 @@ try {
 	);
 	assert(outgoingWeight >= interruptedWeight - 0.15);
 	await wait(shared, interruptedAt, '/appControl/previousStateWeight', 0);
+	await wait(shared, interruptedAt, '/Action/level', 3);
 	assert.equal(other.packets.length, 0);
+	const matrixTime = (await post('/api/ui/snapshot', { scope: 'wholeGraph' })).nodes.find(
+		(node) => node.decl_id === 'parameters/matrix_transition_ms'
+	);
+	await intent({
+		kind: 'setParam',
+		node: matrixTime.node_id,
+		value: { Float: 325 },
+		behaviour: 'Append'
+	});
 	other.online = true;
 	await wait(other, 0, '/appControl/currentState', 'C');
 	await wait(other, 0, '/appControl/previousState', '');
@@ -302,11 +320,17 @@ try {
 	await matrix({ kind: 'LaunchCell', layer, column: b, mode: 'Cut' });
 	await wait(cellTarget, cellAt, '/Action/fire', null);
 	assert.equal(pending(cellTarget, cellAt, '/appControl/currentState').length, 0);
+	await wait(cellTarget, cellAt, '/Action/level', 2);
+	let cellStop = cellTarget.packets.length;
 	await matrix({ kind: 'ClearPlayback' });
+	await wait(cellTarget, cellStop, '/Action/level', 3);
 	const navigateAt = cellTarget.packets.length;
 	await matrix({ kind: 'NavigateCell', layer, direction: 'Next' });
 	await wait(cellTarget, navigateAt, '/Action/fire', null);
+	await wait(cellTarget, navigateAt, '/Action/level', 2);
+	cellStop = cellTarget.packets.length;
 	await matrix({ kind: 'ClearPlayback' });
+	await wait(cellTarget, cellStop, '/Action/level', 3);
 	const orderedAt = cellTarget.packets.length;
 	await play(b, 'Cut');
 	await wait(cellTarget, orderedAt, '/Action/level', 2);
@@ -333,6 +357,37 @@ try {
 	await wait(tcp, 0, '/Action/fire', null);
 	await delay(250);
 	assert.equal(pending(tcp, 0, '/Action/fire').length, 1);
+
+	const beforeA = await column('Before A', inner);
+	await matrix({
+		kind: 'MoveColumnItem',
+		item: { kind: 'Column', id: beforeA },
+		parent: inner,
+		after: null
+	});
+	const afterB = await column('After B', inner);
+	await addAction(b, { kind: 'Group', group: outer }, '/Action/level', {
+		kind: 'Set',
+		values: [9],
+		scope: 'This Column only'
+	});
+	let start = shared.packets.length;
+	await play(afterB, 'Cut');
+	await wait(shared, start, '/Action/level', 7);
+	start = shared.packets.length;
+	await play(b, 'Cut');
+	await wait(shared, start, '/Action/level', 9);
+	start = shared.packets.length;
+	await play(beforeA, 'Cut');
+	await wait(shared, start, '/Action/level', 3);
+	start = shared.packets.length;
+	await play(b, 'Cut');
+	await wait(shared, start, '/Action/level', 9);
+	start = shared.packets.length;
+	await play(afterB, 'Cut');
+	await wait(shared, start, '/Action/level', 7);
+	await matrix({ kind: 'ClearPlayback' });
+	await wait(shared, start, '/appControl/fullState', '');
 	console.log(
 		'Headless OSCQuery group transitions, interruption, late actions and action-only Cells passed'
 	);

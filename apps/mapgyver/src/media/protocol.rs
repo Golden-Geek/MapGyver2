@@ -12,7 +12,7 @@ pub const MATRIX_PLAYBACK_EVENT: &str = "mapgyver.matrix.playback";
 pub const APPLICATION_RUNTIME_EVENT: &str = "mapgyver-applications-runtime";
 pub const MEDIA_OPERATION: &str = "edit";
 pub const WEB_RUNTIME_STATUS_OPERATION: &str = "web-runtime-status";
-pub const ASSET_NODE_TYPE: &str = "mapgyver.media.asset.v2";
+pub const ASSET_NODE_TYPE: &str = "mapgyver.media.asset";
 pub const SENDER_DISCOVERY_EVENT: &str = "mapgyver-sender-discovery";
 
 pub use super::commands::{MediaCommandCatalogItem, MediaCommandKind};
@@ -91,7 +91,7 @@ pub enum ChannelMoveDirection {
     Later,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 pub enum MediaKind {
     Reference,
     Picture,
@@ -103,6 +103,7 @@ pub enum MediaKind {
     SolidColor,
     SharedTexture,
     Ndi,
+    Omt,
     Composition,
     Matrix,
 }
@@ -126,6 +127,7 @@ impl MediaKind {
             Self::SolidColor => "Solid Color",
             Self::SharedTexture => "Shared Texture",
             Self::Ndi => "NDI",
+            Self::Omt => "OMT",
             Self::Composition => "Composition",
             Self::Matrix => "Matrix",
         }
@@ -143,11 +145,12 @@ impl MediaKind {
                 | Self::SolidColor
                 | Self::SharedTexture
                 | Self::Ndi
+                | Self::Omt
         )
     }
 
     pub(crate) fn has_sender_selection(self) -> bool {
-        matches!(self, Self::SharedTexture | Self::Ndi)
+        matches!(self, Self::SharedTexture | Self::Ndi | Self::Omt)
     }
 }
 
@@ -314,6 +317,9 @@ pub enum ChannelSource {
     },
     /// An exact NDI source name. Discovery addresses are runtime data.
     Ndi {
+        sender: Option<String>,
+    },
+    Omt {
         sender: Option<String>,
     },
 }

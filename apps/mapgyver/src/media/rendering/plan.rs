@@ -153,6 +153,7 @@ pub(super) fn build(
                         ChannelSource::Picture { file: Some(_) }
                             | ChannelSource::Video { file: Some(_) }
                             | ChannelSource::Ndi { sender: Some(_) }
+                            | ChannelSource::Omt { sender: Some(_) }
                             | ChannelSource::Spout { sender: Some(_), .. }
                     )
                 })
@@ -286,16 +287,20 @@ pub(super) fn build(
                 Some(
                     configured @ (ChannelSource::Webcam { .. }
                     | ChannelSource::KinectV2 { .. }
-                    | ChannelSource::Ndi { .. }),
+                    | ChannelSource::Ndi { .. }
+                    | ChannelSource::Omt { .. }),
                 ) => {
                     entry.source = None;
                     let definition = channel.definition.as_ref().unwrap();
                     let stream: Option<&golden_video::image::ImageStream> = match configured {
                         #[cfg(all(windows, target_arch = "x86_64"))]
-                        ChannelSource::Ndi { sender } => observations
+                        ChannelSource::Ndi { sender } | ChannelSource::Omt { sender } => observations
                             .ndi
                             .get(&reference)
-                            .filter(|observed| sender.as_deref() == Some(observed.sender.as_ref()))
+                            .filter(|observed| {
+                                definition.media_kind() == observed.kind
+                                    && sender.as_deref() == Some(observed.sender.as_ref())
+                            })
                             .map(|observed| &observed.stream),
                         #[cfg(webcam_runtime)]
                         ChannelSource::Webcam { settings } => observations

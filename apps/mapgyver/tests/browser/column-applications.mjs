@@ -101,8 +101,8 @@ export async function verifyColumnApplicationsUi({ base, edit }) {
 		await page.getByTitle('Ctrl/Cmd+Shift+Z or Ctrl+Y', { exact: true }).click();
 		await wait(application, (s) => s.definition.window === 'Hidden');
 		for (const [label, value] of [
-			['Preload columns before', '1'],
-			['Keep columns after', '1']
+			['Preload Before', '1'],
+			['Keep After', '1']
 		]) {
 			const input = parameter(label).locator('input.number-field');
 			await input.fill(value);

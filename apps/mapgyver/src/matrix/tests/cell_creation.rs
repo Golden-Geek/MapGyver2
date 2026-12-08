@@ -1,6 +1,56 @@
 use super::*;
 
 #[test]
+fn removing_owned_cell_media_restores_a_sparse_empty_address_and_undo_restores_the_whole_cell() {
+    for remove_by_address in [true, false] {
+        let mut engine = fixture();
+        let matrix = create(&mut engine, MediaKind::Matrix).media;
+        let layer = layer(layers(&mut engine, matrix, None, 1)[0]);
+        let column = columns(&mut engine, matrix, 1)[0];
+        let empty = inspect(&mut engine, matrix);
+        let MediaEditResult::MatrixMediaCreated { cell, media } = edit(
+            &mut engine,
+            matrix,
+            MatrixEdit::CreateCellMedia {
+                layer,
+                column,
+                media_kind: MediaKind::Picture,
+            },
+        ) else {
+            panic!()
+        };
+        edit(
+            &mut engine,
+            matrix,
+            MatrixEdit::ConfigureCell {
+                layer,
+                column,
+                settings: CellSettings {
+                    position: [50.0, 20.0],
+                    opacity: 0.3,
+                    ..Default::default()
+                },
+            },
+        );
+        let before = to_sparse_project_json_pretty(&engine).unwrap();
+        let history = engine.undo_len();
+        if remove_by_address {
+            edit(&mut engine, matrix, MatrixEdit::RemoveCell { layer, column });
+        } else {
+            apply(&mut engine, MediaEdit::RemoveMedia { media });
+        }
+        assert_eq!(engine.undo_len(), history + 1);
+        assert_eq!(inspect(&mut engine, matrix), empty);
+        assert!(engine.node_id_by_uuid(cell.0).is_none());
+        assert!(engine.node_id_by_uuid(media.0).is_none());
+        assert!(engine.undo().unwrap());
+        assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), before);
+        assert!(engine.redo().unwrap());
+        assert_eq!(inspect(&mut engine, matrix), empty);
+    }
+}
+
+#[test]
 fn contextual_cell_media_creation_uses_shared_defaults_preserves_settings_and_is_atomic_through_history_copy_project() {
     for choice in crate::media::creation::media_choices() {
         let mut engine = fixture();

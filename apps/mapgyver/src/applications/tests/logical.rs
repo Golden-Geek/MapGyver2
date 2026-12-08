@@ -15,6 +15,55 @@ fn launch(engine: &mut AppEngine, media: MediaId, column: ColumnId) {
 }
 
 #[test]
+fn matrix_app_is_shared_across_columns_and_held_by_a_live_output_even_when_idle() {
+    let mut engine = fixture();
+    let (media, columns) = matrix(&mut engine);
+    let application = ApplicationId(media.0);
+    app_edit(
+        &mut engine,
+        ApplicationEdit::SetFile {
+            application,
+            executable: Some("C:\\mapgyver-fixture-missing\\matrix.exe".into()),
+        },
+    );
+    assert_eq!(super::super::inspect(&engine, application).unwrap().id, application);
+    let root = crate::matrix::playback::root(&engine, media).unwrap();
+    let reference = ChannelReference {
+        media,
+        channel: ChannelId(engine.nodes.get(root).unwrap().node_data().meta.uuid),
+    };
+    let logical = |engine: &AppEngine| capture_logical_applications(engine).unwrap().demand;
+    let rendered = |engine: &AppEngine| {
+        crate::media::capture_channels(engine, &[reference], 16)
+            .unwrap()
+            .application_demand()
+    };
+    assert!(logical(&engine).is_empty());
+    assert_eq!(rendered(&engine)[0].application, application);
+    for column in columns {
+        launch(&mut engine, media, column);
+        assert_eq!(
+            logical(&engine)
+                .iter()
+                .map(|demand| demand.application)
+                .collect::<Vec<_>>(),
+            [application]
+        );
+    }
+    edit(
+        &mut engine,
+        MediaEdit::Matrix {
+            media,
+            edit: MatrixEdit::ClearPlayback,
+        },
+    );
+    assert!(logical(&engine).is_empty());
+    assert_eq!(rendered(&engine)[0].application, application);
+    enable(&mut engine, application, false);
+    assert!(rendered(&engine).is_empty());
+}
+
+#[test]
 fn committed_timed_column_preloads_without_video_time_renderer_or_history_changes() {
     let mut engine = fixture();
     let application = create(&mut engine);

@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 // Real NDI sender, native MapGyver authoring, and exact-channel native preview status.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -216,7 +217,7 @@ async function verifyAudio(page, media, reference, tab) {
 		.click();
 	for (const { node_id } of [channel, folder]) {
 		const title = page.locator(
-			`.channels-section .node-inspector[data-node-id="${node_id}"] > .node-header > .node-title`
+			`${CHANNELS} .node-inspector[data-node-id="${node_id}"] > .node-header > .node-title`
 		);
 		if ((await title.getAttribute('aria-checked')) === 'false') await title.press('Enter');
 	}
@@ -261,7 +262,7 @@ async function verifyAudio(page, media, reference, tab) {
 		assert(quieter[lane] / normal[lane] < 0.4, JSON.stringify({ normal, quieter }));
 	}
 	const toggle = page
-		.locator(`.channels-section .node-inspector[data-node-id="${folder.node_id}"] > .node-header`)
+		.locator(`${CHANNELS} .node-inspector[data-node-id="${folder.node_id}"] > .node-header`)
 		.getByRole('switch', { name: 'Toggle node enabled', exact: true });
 	await toggle.click();
 	await wait(
@@ -309,7 +310,7 @@ async function verifyAudio(page, media, reference, tab) {
 		behaviour: 'Append'
 	});
 	await page
-		.locator(`.channels-section .node-inspector[data-node-id="${channel.node_id}"] > .node-header`)
+		.locator(`${CHANNELS} .node-inspector[data-node-id="${channel.node_id}"] > .node-header`)
 		.getByRole('button', { name: 'Add child item' })
 		.click();
 	const route = await wait(async () => {
@@ -357,7 +358,7 @@ async function verifyAudio(page, media, reference, tab) {
 		.click();
 	const routeToggle = page
 		.locator(
-			`.channels-section .node-inspector[data-node-id="${route.node.node_id}"] > .node-header`
+			`${CHANNELS} .node-inspector[data-node-id="${route.node.node_id}"] > .node-header`
 		)
 		.getByRole('switch', { name: 'Toggle node enabled', exact: true });
 	await routeToggle.click();
@@ -439,7 +440,7 @@ try {
 		'https://ndi.video/'
 	);
 	const picker = page
-		.locator('.channels-section .parameter-inspector')
+		.locator(`${CHANNELS} .parameter-inspector`)
 		.filter({ has: page.getByText('Sender', { exact: true }) })
 		.locator('select.dropdown-editor');
 	await picker.waitFor();

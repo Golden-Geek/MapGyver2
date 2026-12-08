@@ -167,3 +167,73 @@ fn matrix_group_navigation_steps_through_enabled_top_level_columns_and_groups() 
     assert_eq!(engine.undo_len(), history);
     assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), authored);
 }
+
+#[test]
+fn matrix_group_depth_navigation_steps_through_groups_and_columns_in_axis_order() {
+    let mut engine = fixture();
+    let media = create(&mut engine, MediaKind::Matrix).media;
+    let left = group(&mut engine, media, None);
+    let left_inner = group(&mut engine, media, Some(left));
+    let left_columns = nested_columns(&mut engine, media, left_inner, 2);
+    group(&mut engine, media, Some(left)); // Empty Group at the requested depth.
+    let standalone = columns(&mut engine, media, 1)[0];
+    let right = group(&mut engine, media, None);
+    let skipped = group(&mut engine, media, Some(right));
+    let skipped_column = nested_columns(&mut engine, media, skipped, 1)[0];
+    enabled(&mut engine, skipped_column.0, false);
+    let right_inner = group(&mut engine, media, Some(right));
+    let leaf_group = group(&mut engine, media, Some(right_inner));
+    let right_column = nested_columns(&mut engine, media, leaf_group, 1)[0];
+    let authored = to_sparse_project_json_pretty(&engine).unwrap();
+    let history = engine.undo_len();
+    let step = |engine: &mut AppEngine, depth, direction| {
+        edit(
+            engine,
+            media,
+            MatrixEdit::NavigateColumnGroupAtDepth { depth, direction },
+        );
+        current(engine, media).desired_column
+    };
+
+    cut(&mut engine, media, left_columns[1]);
+    assert_eq!(step(&mut engine, 1, Next), Some(standalone));
+    assert_eq!(step(&mut engine, 1, Next), Some(right_column));
+    assert_eq!(step(&mut engine, 1, Next), Some(right_column)); // No wrap.
+    assert_eq!(step(&mut engine, 1, Previous), Some(standalone));
+    assert_eq!(step(&mut engine, 1, Previous), Some(left_columns[0]));
+    assert_eq!(step(&mut engine, 2, Next), Some(left_columns[1]));
+    assert_eq!(step(&mut engine, 2, Next), Some(standalone));
+    assert_eq!(step(&mut engine, 2, Next), Some(right_column));
+    assert_eq!(step(&mut engine, 3, Previous), Some(right_column)); // Missing depth is a no-op.
+    assert_eq!(engine.undo_len(), history);
+    assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), authored);
+}
+
+#[test]
+fn a_single_intermediate_group_is_one_step_among_its_ungrouped_neighbours() {
+    let mut engine = fixture();
+    let media = create(&mut engine, MediaKind::Matrix).media;
+    let outer = group(&mut engine, media, None);
+    let before = nested_columns(&mut engine, media, outer, 1)[0];
+    let inner = group(&mut engine, media, Some(outer));
+    let inside = nested_columns(&mut engine, media, inner, 2);
+    let after = nested_columns(&mut engine, media, outer, 1)[0];
+    let tail = columns(&mut engine, media, 1)[0];
+    let step = |engine: &mut AppEngine, direction| {
+        edit(
+            engine,
+            media,
+            MatrixEdit::NavigateColumnGroupAtDepth { depth: 1, direction },
+        );
+        current(engine, media).desired_column
+    };
+
+    cut(&mut engine, media, before);
+    assert_eq!(step(&mut engine, Next), Some(inside[0]));
+    assert_eq!(step(&mut engine, Next), Some(after));
+    assert_eq!(step(&mut engine, Next), Some(tail));
+    assert_eq!(step(&mut engine, Previous), Some(after));
+    assert_eq!(step(&mut engine, Previous), Some(inside[0]));
+    cut(&mut engine, media, inside[1]);
+    assert_eq!(step(&mut engine, Previous), Some(before));
+}

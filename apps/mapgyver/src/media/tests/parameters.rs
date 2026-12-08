@@ -246,8 +246,8 @@ fn media_channel_parameters_are_the_document_and_hidden_settings_keep_stable_ide
             match kind {
                 MediaKind::SharedTexture | MediaKind::Ndi => 5,
                 MediaKind::Picture => 4,
-                MediaKind::Video => 19,
-                MediaKind::Matrix => 9,
+                MediaKind::Video => 20,
+                MediaKind::Matrix => 11,
                 _ => 3,
             }
         );
@@ -468,7 +468,7 @@ fn retired_asset_schema_and_split_path_records_reject_before_recoverable_decode(
         panic!()
     };
     let saved = to_sparse_project_json_pretty(&engine).unwrap();
-    let old = saved.replace(ASSET_NODE_TYPE, "mapgyver.media.asset");
+    let old = saved.replace(ASSET_NODE_TYPE, "mapgyver.media.asset.v2");
     assert_ne!(old, saved);
     assert!(from_sparse_project_json::<AppNode>(&old).is_err());
     let root = engine

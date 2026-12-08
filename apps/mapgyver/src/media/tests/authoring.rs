@@ -90,7 +90,7 @@ fn rename_reorder_remove_undo_and_project_reload_preserve_exact_references() {
     loaded.apply_edits().unwrap();
     validate_project(&loaded).unwrap();
     assert_eq!(channel(&loaded, first).unwrap(), saved);
-    let parent = loaded.node_id_by_uuid(first.media.0).unwrap();
+    let parent = crate::media::channels::container(&loaded, loaded.node_id_by_uuid(first.media.0).unwrap()).unwrap();
     let last = loaded.nodes.get(parent).unwrap().node_data().last_child.unwrap();
     assert_eq!(loaded.nodes.get(last).unwrap().node_data().meta.uuid, first.channel.0);
     apply(&mut loaded, MediaEdit::RemoveMedia { media: first.media });

@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 // Real SDK discovery and the bundled generic Inspector, without native desktop input.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -24,7 +25,7 @@ export async function verifySenderDefaultsUi({ base, edit, post, directory, host
 		.locator('select');
 	const sender = page
 		.locator(
-			'.channels-section > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
+			`${CHANNELS} > .node-inspector-content > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector`
 		)
 		.first()
 		.locator('select.dropdown-editor');
@@ -214,7 +215,7 @@ export async function verifySenderDefaultsUi({ base, edit, post, directory, host
 		);
 		await mode.selectOption('Manual');
 		await wait(
-			() => page.locator('.channels-section input.string-editor').first().inputValue(),
+			() => page.locator(`${CHANNELS} input.string-editor`).first().inputValue(),
 			(value) => value === a.name,
 			'Mode switch keeps the current exact sender'
 		);

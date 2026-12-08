@@ -1,6 +1,7 @@
 //! Shared app parameter presentation; authored values remain Golden Parameter nodes.
 use golden_core::parameter::{ParamValue, ParameterEnumOption};
 
+pub(crate) mod folder_colors;
 pub(crate) mod reference_cycle;
 
 pub(crate) fn reject_opaque(data: &serde_json::Value) -> Result<(), String> {

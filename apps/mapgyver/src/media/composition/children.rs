@@ -13,7 +13,7 @@ pub(crate) fn owner(engine: &AppEngine, channel: NodeId) -> Result<NodeId, Strin
     engine
         .nodes
         .get(channel)
-        .and_then(|node| node.node_data().parent)
+        .and_then(|node| crate::media::channels::owner(engine, node))
         .ok_or("Composition media is missing".into())
 }
 pub(crate) fn placement(engine: &AppEngine, media: NodeId) -> Result<&PlacementNode, String> {

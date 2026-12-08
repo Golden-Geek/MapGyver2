@@ -11,8 +11,8 @@ use golden_core::{
 };
 use std::sync::OnceLock;
 
-pub const LAYER_TYPE: &str = "mapgyver.matrix.layer.v4";
-pub const GROUP_TYPE: &str = "mapgyver.matrix.group.v3";
+pub const LAYER_TYPE: &str = "mapgyver.matrix.layer";
+pub const GROUP_TYPE: &str = "mapgyver.matrix.group";
 pub use super::cell_node::CELL_TYPE;
 pub use super::column_node::COLUMN_TYPE;
 
@@ -22,10 +22,10 @@ enum Kind {
     Group,
 }
 
-#[node("mapgyver.matrix.element.v2", label = "Matrix element", user_permissions = golden_core::node::NodeUserPermissions {
+#[node("mapgyver.matrix.element", label = "Matrix element", user_permissions = golden_core::node::NodeUserPermissions {
     can_edit_name: true, can_edit_color: true, ..Default::default()
 })]
-#[children(folder(parameters, label = "Parameters", can_be_disabled = false) {
+#[children(folder(parameters, label = "Layer Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MATRIX, can_be_disabled = false) {
     stop: ParamValue = ParamValue::Trigger() (label = "Stop");
     previous_cell: ParamValue = ParamValue::Trigger() (label = "Previous Cell", dependency = |node: &Self| node.is_layer());
     next_cell: ParamValue = ParamValue::Trigger() (label = "Next Cell", dependency = |node: &Self| node.is_layer());
@@ -40,9 +40,12 @@ enum Kind {
     canvas_size: Vec2 = Vec2::new(1920.0, 1080.0) [(1.0, 1.0)..(16384.0, 16384.0)] (
         label = "Canvas size", step = 1.0, constraint_policy = "reject", dependency = |node: &Self| node.is_layer());
     duration_ms: f64 = 250.0 [0.0..4294967295.0] (
-        label = "Transition Time", widget = "time", unit = "ms", step = 1.0, constraint_policy = "reject", dependency = |node: &Self| node.is_layer());
+        label = "Transition Time", widget = "time", unit = "ms", step = 1.0, constraint_policy = "reject",
+        enabled = self.initial_transition_override, can_be_disabled = true, dependency = |node: &Self| node.is_layer());
 })]
 pub struct ElementNode {
+    #[state(default = false)]
+    initial_transition_override: bool,
     #[state(default = super::controls::Pulses::default())]
     pulses: super::controls::Pulses,
     #[state(default = Kind::Layer)]
@@ -137,6 +140,7 @@ impl ElementNode {
             f64::from(settings.size.height()),
         ));
         self.duration_ms = ParameterHandle::new(f64::from(settings.duration_ms));
+        self.initial_transition_override = settings.duration_ms != LayerSettings::default().duration_ms;
         self
     }
     pub(crate) fn layer_settings(&self) -> Result<Option<LayerSettings>, String> {
@@ -151,6 +155,31 @@ impl ElementNode {
             size: golden_video::Extent2D::new(size.x as u32, size.y as u32).map_err(|error| error.to_string())?,
             duration_ms: self.duration_ms.get() as u32,
         }))
+    }
+    pub(super) fn transition_override(&self, engine: &crate::app::AppEngine) -> Option<TransitionDefinition> {
+        engine
+            .nodes
+            .get(self.duration_ms.id())
+            .filter(|node| node.node_data().meta.enabled)
+            .map(|_| TransitionDefinition {
+                duration_ms: self.duration_ms.get() as u32,
+                ..Default::default()
+            })
+    }
+    pub(super) fn configure_transition_override(
+        &self,
+        engine: &crate::app::AppEngine,
+        settings: LayerSettings,
+    ) -> Option<Edit> {
+        (self.duration_ms.get() != f64::from(settings.duration_ms) && self.transition_override(engine).is_none()).then(
+            || Edit::PatchMeta {
+                node: self.duration_ms.id(),
+                patch: golden_core::node::NodeMetaPatch {
+                    enabled: Some(true),
+                    ..Default::default()
+                },
+            },
+        )
     }
     pub(super) fn spatial_edit(&self, settings: LayerSettings) -> Edit {
         Edit::SetParamsAtomic {
@@ -300,10 +329,12 @@ pub(crate) fn create(node_type: &str) -> Option<ElementNode> {
     };
     Some(ElementNode::from_definition("Matrix element".into(), definition))
 }
-#[node("mapgyver.matrix.element.v2", from_struct)]
+#[node("mapgyver.matrix.element", from_struct)]
 impl Node for ElementNode {
     fn init(&mut self, ctx: &mut ProcessCtx) {
-        if !self.is_layer() {
+        if self.is_layer() {
+            ctx.add_event_listener_subtree(self.id(), self.id(), 2);
+        } else {
             ctx.add_event_listener(self.id(), self.id());
         }
     }
@@ -345,7 +376,10 @@ impl Node for ElementNode {
     fn on_structure_changed(&mut self, _: &mut ProcessCtx) {
         self.invalidate();
     }
-    fn on_meta_changed(&mut self, _: &mut ProcessCtx, node: NodeId, _: golden_core::node::NodeMetaPatch) {
+    fn on_meta_changed(&mut self, _: &mut ProcessCtx, node: NodeId, patch: golden_core::node::NodeMetaPatch) {
+        if node == self.duration_ms.id() && patch.enabled.is_some() {
+            self.invalidate();
+        }
         if node == self.id() && !self.is_layer() {
             let collapsed = self.node_data().meta.presentation.collapsed;
             if self.view_collapsed != collapsed {
@@ -362,7 +396,21 @@ impl Node for ElementNode {
         }
         self.invalidate();
     }
-    fn on_node_ready(&mut self, _: &mut ProcessCtx, _: golden_core::node::NodeCreationContext) {
+    fn on_node_ready(&mut self, ctx: &mut ProcessCtx, _: golden_core::node::NodeCreationContext) {
+        // Groups share the Layer's typed declarations and keep the same parameter paths.
+        if !self.is_layer()
+            && let Some(tree) = ctx.tree_snapshot()
+            && let Some(folder) = tree.find_child_by_decl_id(self.id(), "parameters")
+            && tree.node(folder).is_some_and(|node| node.label != "Group Parameters")
+        {
+            ctx.patch_node_meta(
+                folder,
+                golden_core::node::NodeMetaPatch {
+                    label: Some("Group Parameters".into()),
+                    ..Default::default()
+                },
+            );
+        }
         self.view_collapsed = self.node_data().meta.presentation.collapsed;
         self.pulses.ready();
         if let Some(binding) = self.runtime.get() {

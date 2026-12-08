@@ -133,6 +133,15 @@ impl<B: Backend> Agent<B> {
     pub fn has_process(&self) -> bool {
         self.process.is_some()
     }
+    pub fn force_stop(&mut self, now: u64) {
+        if self.has_process() {
+            self.begin_stop(now, false, "App killed manually");
+            if let Some(stop) = &mut self.stop {
+                stop.force = now;
+                stop.failure = false;
+            }
+        }
+    }
     pub fn readiness_rule(&self) -> Option<&ApplicationReadiness> {
         self.definition.as_ref().map(|definition| &definition.readiness)
     }

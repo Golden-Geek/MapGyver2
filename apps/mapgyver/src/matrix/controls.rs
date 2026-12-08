@@ -1,6 +1,6 @@
 //! Real Parameter pulses enter the same bounded app-operation service as script commands.
 use super::{
-    protocol::{ColumnGroupId, LaunchMode, LayerId, MatrixNavigationDirection},
+    protocol::{ColumnGroupId, ColumnId, LaunchMode, LayerId, MatrixNavigationDirection},
     view::navigation::{self, StepScope},
 };
 use crate::{
@@ -21,6 +21,7 @@ use std::sync::Arc;
 
 pub(crate) const NAMESPACE: &str = "mapgyver.matrix.control";
 pub(crate) const WAIT_MODES: &[&str] = &["Direct", "First Media End", "All Media End"];
+pub(super) const WAIT_OVERRIDES: &[&str] = &["Inherit", "Direct", "First Media End", "All Media End"];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WaitMode {
@@ -49,6 +50,8 @@ pub(crate) enum Action {
     NavigateColumnGroup(MatrixNavigationDirection),
     NavigateCell(MatrixNavigationDirection),
     NavigateGroupChild(MatrixNavigationDirection),
+    NavigateSibling(MatrixNavigationDirection),
+    KillApp,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -247,7 +250,7 @@ pub(super) fn column_group_pulse(
     pulse(engine, id, action)
 }
 
-fn matrix_owner(engine: &AppEngine, mut id: NodeId) -> Option<MediaId> {
+pub(super) fn matrix_owner(engine: &AppEngine, mut id: NodeId) -> Option<MediaId> {
     loop {
         let node = engine.nodes.get(id)?;
         if let AppNode::Media(media) = node {
@@ -289,6 +292,7 @@ pub(crate) fn apply(
         Some(AppNode::MatrixCell(node)) => node.claim_control(invocation.action, invocation.token),
         Some(AppNode::MatrixColumnGroup(node)) => node.claim_control(invocation.action, invocation.token),
         Some(AppNode::MatrixElement(node)) => node.claim_control(invocation.action, invocation.token),
+        Some(AppNode::Application(node)) => node.claim_control(invocation.action, invocation.token),
         _ => false,
     };
     if !claimed {
@@ -299,6 +303,20 @@ pub(crate) fn apply(
         return Err("Matrix control owner is disabled".into());
     }
     let media = matrix_owner(engine, id).ok_or("control is outside a Matrix")?;
+    if matches!((node, invocation.action), (AppNode::Application(_), Action::KillApp)) {
+        let owner = node
+            .node_data()
+            .parent
+            .and_then(|id| engine.nodes.get(id))
+            .ok_or("App Control owner is missing")?;
+        let application = crate::applications::protocol::ApplicationId(owner.node_data().meta.uuid);
+        let manager = crate::media::authoring::manager(engine)?;
+        let Some(AppNode::MediaManager(manager)) = engine.nodes.get(manager) else {
+            unreachable!()
+        };
+        manager.applications.kill(application);
+        return serde_json::to_value(MediaEditResult::Changed).map_err(|error| error.to_string());
+    }
     let mode = if invocation.action == Action::Cut {
         LaunchMode::Cut
     } else {
@@ -310,27 +328,34 @@ pub(crate) fn apply(
             super::playback::unload(engine, media)?
         }
         (AppNode::Media(owner), Action::NavigateColumn(direction)) if owner.kind() == MediaKind::Matrix => {
-            navigation::step(engine, media, StepScope::Column, direction, owner.navigation_wait())?
+            navigation::step(engine, media, StepScope::Column, direction, None)?
         }
         (AppNode::Media(owner), Action::NavigateColumnGroup(direction)) if owner.kind() == MediaKind::Matrix => {
-            navigation::step(engine, media, StepScope::TopLevel, direction, owner.navigation_wait())?
+            navigation::step(engine, media, StepScope::TopLevel, direction, None)?
         }
         (AppNode::MatrixElement(owner), Action::NavigateCell(direction)) if owner.is_layer() => navigation::step(
             engine,
             media,
             StepScope::Layer(LayerId(invocation.owner)),
             direction,
-            owner.navigation_wait(),
+            Some(owner.navigation_wait()),
         )?,
         (AppNode::MatrixColumnGroup(_), Action::Play) => {
             navigation::play_group(engine, media, ColumnGroupId(invocation.owner))?
         }
-        (AppNode::MatrixColumnGroup(owner), Action::NavigateGroupChild(direction)) => navigation::step(
+        (AppNode::MatrixColumnGroup(_), Action::NavigateGroupChild(direction)) => navigation::step(
             engine,
             media,
             StepScope::Children(ColumnGroupId(invocation.owner)),
             direction,
-            owner.navigation_wait(),
+            None,
+        )?,
+        (AppNode::MatrixColumn(_), Action::NavigateSibling(direction)) => navigation::step(
+            engine,
+            media,
+            StepScope::Siblings(ColumnId(invocation.owner)),
+            direction,
+            None,
         )?,
         (AppNode::MatrixColumn(_), Action::Play | Action::Cut) => {
             super::playback::launch(engine, media, super::protocol::ColumnId(invocation.owner), mode)?

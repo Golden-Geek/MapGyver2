@@ -11,12 +11,40 @@ use crate::{
 use MatrixNavigationDirection::{Next, Previous};
 use golden_core::node::{Node, NodeId};
 
+pub(crate) fn play_at_load(engine: &mut AppEngine) -> Result<(), String> {
+    let matrices = engine
+        .nodes
+        .iter()
+        .filter_map(|(_, node)| match node {
+            AppNode::Media(media) if media.matrix_play_at_load() && crate::media::routing_enabled(engine, node) => {
+                Some(MediaId(media.node_data().meta.uuid))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    for media in matrices {
+        let root = crate::matrix::playback::root(engine, media)?;
+        if matches!(engine.nodes.get(root), Some(AppNode::MediaChannel(channel))
+            if channel.matrix_playback().is_some_and(|control| control.snapshot().request_id.is_some()))
+        {
+            continue;
+        }
+        let index = super::index(engine, media)?;
+        if let Some(first) = adjacent_column(engine, &index, None, Next) {
+            crate::matrix::playback::launch(engine, media, first, LaunchMode::Configured)?;
+        }
+    }
+    Ok(())
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::matrix) enum StepScope {
     Column,
     TopLevel,
+    GroupDepth(u8),
     Layer(LayerId),
     Children(ColumnGroupId),
+    Siblings(ColumnId),
 }
 
 #[derive(Clone, Copy)]
@@ -26,12 +54,38 @@ pub(in crate::matrix) struct Step {
     pub target: ColumnId,
 }
 
+pub(in crate::matrix) fn step_group_depth(
+    engine: &mut AppEngine,
+    media: MediaId,
+    depth: u8,
+    direction: MatrixNavigationDirection,
+) -> Result<MediaEditResult, String> {
+    if usize::from(depth) >= crate::matrix::document::MAX_DEPTH {
+        return Err("Column Group navigation depth exceeds the Matrix limit".into());
+    }
+    if depth == 0 {
+        return crate::matrix::controls::matrix_pulse(
+            engine,
+            media,
+            crate::matrix::controls::Action::NavigateColumnGroup(direction),
+        );
+    }
+    let node = engine
+        .node_id_by_uuid(media.0)
+        .and_then(|id| engine.nodes.get(id))
+        .ok_or("Matrix is missing")?;
+    if !crate::media::routing_enabled(engine, node) {
+        return Err("Matrix control owner is disabled".into());
+    }
+    step(engine, media, StepScope::GroupDepth(depth), direction, None)
+}
+
 pub(in crate::matrix) fn step(
     engine: &mut AppEngine,
     media: MediaId,
     scope: StepScope,
     direction: MatrixNavigationDirection,
-    wait: WaitMode,
+    wait: Option<WaitMode>,
 ) -> Result<MediaEditResult, String> {
     let root = crate::matrix::playback::root(engine, media)?;
     let Some(AppNode::MediaChannel(channel)) = engine.nodes.get(root) else {
@@ -48,6 +102,7 @@ pub(in crate::matrix) fn step(
         direction,
         target,
     };
+    let wait = wait.unwrap_or_else(|| navigation_wait(engine, media, &snapshot, scope));
     if wait != WaitMode::Direct && control.wait_for_navigation(engine, media, &snapshot, step, wait)? {
         return Ok(MediaEditResult::MatrixPlayback { snapshot });
     }
@@ -69,6 +124,7 @@ pub(in crate::matrix) fn target(
     Ok(match scope {
         StepScope::Column => adjacent_column(engine, &index, anchor, direction),
         StepScope::TopLevel => adjacent_top_level_item(engine, &index, anchor, direction),
+        StepScope::GroupDepth(depth) => adjacent_group(engine, &index, depth, anchor, direction),
         StepScope::Layer(layer) => {
             let configuration = crate::matrix::configuration::index(engine, media, control)?;
             let anchor = snapshot
@@ -79,7 +135,63 @@ pub(in crate::matrix) fn target(
             layer_cell_target(engine, &index, &configuration, layer, anchor, direction, false)
         }
         StepScope::Children(group) => group_child(engine, &index, group, snapshot.desired_column, direction)?,
+        StepScope::Siblings(column) => {
+            let Some(&node) = index.column_nodes.get(&column) else {
+                return Ok(None);
+            };
+            if let Some(group) = crate::matrix::column_axis::parent(engine, node) {
+                group_child(engine, &index, group, Some(column), direction)?
+            } else {
+                adjacent_top_level_item(engine, &index, index.column_positions.get(&column).copied(), direction)
+            }
+        }
     })
+}
+
+fn navigation_wait(
+    engine: &AppEngine,
+    media: MediaId,
+    snapshot: &MatrixPlaybackSnapshot,
+    scope: StepScope,
+) -> WaitMode {
+    let mut node = match scope {
+        StepScope::Siblings(column) => engine.node_id_by_uuid(column.0),
+        StepScope::Children(group) => {
+            let owner = engine.node_id_by_uuid(group.0);
+            snapshot
+                .desired_column
+                .and_then(|column| {
+                    let column = engine.node_id_by_uuid(column.0)?;
+                    let mut ancestor = Some(column);
+                    while let Some(id) = ancestor {
+                        if Some(id) == owner {
+                            return Some(column);
+                        }
+                        ancestor = engine.nodes.get(id)?.node_data().parent;
+                    }
+                    None
+                })
+                .or(owner)
+        }
+        _ => snapshot
+            .desired_column
+            .and_then(|column| engine.node_id_by_uuid(column.0)),
+    };
+    while let Some(current) = node.and_then(|id| engine.nodes.get(id)) {
+        let wait = match current {
+            AppNode::MatrixColumn(column) => column.navigation_wait(),
+            AppNode::MatrixColumnGroup(group) => group.navigation_wait(),
+            _ => break,
+        };
+        if let Some(wait) = wait {
+            return wait;
+        }
+        node = current.node_data().parent;
+    }
+    match engine.node_id_by_uuid(media.0).and_then(|id| engine.nodes.get(id)) {
+        Some(AppNode::Media(matrix)) => matrix.navigation_wait(),
+        _ => WaitMode::Direct,
+    }
 }
 
 pub(in crate::matrix) fn launch_step(
@@ -213,6 +325,15 @@ fn adjacent_column(
         (Next, Some(index_at)) => &index.axis[index_at + 1..],
         (_, None) => &index.axis,
     };
+    enabled_column_in(engine, index, axis, direction)
+}
+
+fn enabled_column_in(
+    engine: &AppEngine,
+    index: &ViewIndex,
+    axis: &[ColumnItemId],
+    direction: MatrixNavigationDirection,
+) -> Option<ColumnId> {
     find_in_direction(axis, direction, |item| match *item {
         ColumnItemId::Column { id } if column_enabled(engine, index, id) => Some(id),
         _ => None,
@@ -233,6 +354,55 @@ fn adjacent_top_level_item(
         (_, None) => roots,
     };
     find_in_direction(candidates, direction, |&(_, item)| item_target(engine, index, item))
+}
+
+fn adjacent_group(
+    engine: &AppEngine,
+    index: &ViewIndex,
+    depth: u8,
+    anchor: Option<usize>,
+    direction: MatrixNavigationDirection,
+) -> Option<ColumnId> {
+    let groups = index.groups_by_depth.get(usize::from(depth))?;
+    let span = |id: ColumnGroupId| {
+        let group = &index.groups[&id].0;
+        group.axis_start as usize..(group.axis_start + group.axis_count) as usize
+    };
+    let mut remaining = 0..index.axis.len();
+    let candidates = match (direction, anchor) {
+        (_, Some(anchor)) => {
+            let split = groups.partition_point(|&id| span(id).end <= anchor);
+            let current = groups
+                .get(split)
+                .map(|&id| span(id))
+                .filter(|range| range.contains(&anchor));
+            match direction {
+                Previous => {
+                    remaining.end = current.map_or(anchor, |range| range.start);
+                    &groups[..split]
+                }
+                Next => {
+                    let start = split + usize::from(current.is_some());
+                    remaining.start = current.map_or(anchor + 1, |range| range.end);
+                    &groups[start..]
+                }
+            }
+        }
+        (_, None) => groups,
+    };
+
+    // At this depth a Group is one item, but columns between Group spans still count.
+    // Use the axis gaps in document order without expanding and storing every depth's axis.
+    find_in_direction(candidates, direction, |&group| {
+        let range = span(group);
+        let gap = match direction {
+            Previous => range.end..std::mem::replace(&mut remaining.end, range.start),
+            Next => std::mem::replace(&mut remaining.start, range.end)..range.start,
+        };
+        enabled_column_in(engine, index, &index.axis[gap], direction)
+            .or_else(|| first_enabled_column(engine, index, group))
+    })
+    .or_else(|| enabled_column_in(engine, index, &index.axis[remaining], direction))
 }
 
 fn item_target(engine: &AppEngine, index: &ViewIndex, item: ColumnItemId) -> Option<ColumnId> {

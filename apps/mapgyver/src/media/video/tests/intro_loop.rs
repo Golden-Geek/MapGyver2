@@ -2,6 +2,29 @@ use super::*;
 use golden_video::scheduling::SourceRange;
 
 #[test]
+fn loop_feedback_tracks_the_repeat_window_and_holds_while_paused() {
+    let (clock, mut transport) = fixture();
+    transport.set_loop_section(true, seconds(6), seconds(1)).unwrap();
+    transport.play().unwrap();
+    for (time, position, repeat) in [
+        (2000, 2000, 0.0),
+        (8500, 8500, 0.5),
+        (10000, 7000, 0.0),
+        (11500, 8500, 0.5),
+    ] {
+        clock.set(time * 1_000_000);
+        let sample = transport.sample().unwrap();
+        assert_eq!(sample.position, Duration::from_millis(position));
+        assert_eq!(sample.loop_progress(), repeat);
+    }
+    transport.pause().unwrap();
+    clock.set(20_000_000_000);
+    assert_eq!(transport.sample().unwrap().loop_progress(), 0.5);
+    transport.set_loop_section(false, seconds(6), seconds(1)).unwrap();
+    assert_eq!(transport.sample().unwrap().loop_progress(), 0.0);
+}
+
+#[test]
 fn the_cropped_intro_plays_once_then_picture_and_audio_enter_the_tail() {
     let (clock, mut transport) = fixture();
     transport

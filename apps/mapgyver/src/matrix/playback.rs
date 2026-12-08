@@ -37,6 +37,7 @@ struct Control {
     // Runtime launches must not change the authoring epoch used by clip binding admission.
     authored: RevisionSource,
     osc_lifetime: RevisionSource,
+    osc_topology: RevisionSource,
     columns: RevisionSource,
     logical: RevisionSource,
     application_parent: OnceLock<Weak<RevisionSource>>,
@@ -100,6 +101,11 @@ struct Pending {
 #[derive(Clone)]
 pub(crate) struct RuntimeBinding(Weak<Control>);
 impl RuntimeBinding {
+    pub(crate) fn invalidate_osc_topology(&self) {
+        if let Some(control) = self.0.upgrade() {
+            control.osc_topology.advance();
+        }
+    }
     pub(super) fn invalidate_auto_next(&self) {
         self.invalidate();
         if let Some(control) = self.0.upgrade() {
@@ -626,8 +632,8 @@ impl PlaybackControl {
         let reader = self.0.osc_lifetime.reader();
         reader.guard_at(reader.current())
     }
-    pub(super) fn osc_authoring(&self) -> RevisionGuard {
-        let reader = self.0.authored.reader();
+    pub(super) fn osc_topology(&self) -> RevisionGuard {
+        let reader = self.0.osc_topology.reader();
         reader.guard_at(reader.current())
     }
     pub(super) fn has_osc_playback(&self) -> bool {
@@ -688,7 +694,9 @@ pub(super) fn launch(
     else {
         return Err("column is outside its Matrix Final channel".into());
     };
-    let Some(AppNode::Media(owner)) = root.node_data().parent.and_then(|id| engine.nodes.get(id)) else {
+    let Some(AppNode::Media(owner)) =
+        crate::media::channels::owner(engine, root.as_ref()).and_then(|id| engine.nodes.get(id))
+    else {
         return Err("Matrix media is missing".into());
     };
     if owner.node_data().meta.uuid != media.0 {
@@ -865,6 +873,7 @@ pub(super) fn launch_cell(
         engine,
         media,
         &control,
+        &index,
         index.cell_nodes.get(&(layer, column)).copied(),
         column,
         layer,
@@ -925,7 +934,7 @@ pub(crate) fn root(engine: &AppEngine, media: MediaId) -> Result<golden_core::no
             .node_id_by_uuid(uuid)
             .ok_or("Matrix Final channel is missing".into());
     }
-    for child in super::document::children(engine, id)? {
+    for child in super::document::children(engine, crate::media::channels::container(engine, id)?)? {
         if let Some(AppNode::MediaChannel(channel)) = engine.nodes.get(child)
             && channel.is_matrix_final()
         {

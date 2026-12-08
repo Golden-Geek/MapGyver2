@@ -173,11 +173,16 @@ fn first_source(context: &UserItemCreationContext<'_>) -> Result<Option<ChannelR
                     pending.push(child);
                 }
             }
-            "mapgyver.media.v11" => {
-                let mut next = node.node_data().first_child;
+            "mapgyver.media" => {
+                let mut next = node
+                    .as_any()
+                    .downcast_ref::<crate::media::MediaNode>()
+                    .and_then(|media| media.channels_node())
+                    .and_then(|id| context.node(id))
+                    .and_then(|container| container.node_data().first_child);
                 while let Some(id) = next {
                     let channel = context.node(id).ok_or("media child is missing")?;
-                    if channel.get_type() == "mapgyver.media.channel.v2" {
+                    if channel.get_type() == "mapgyver.media.channel" {
                         return Ok(Some(ChannelReference {
                             media: MediaId(node.node_data().meta.uuid),
                             channel: ChannelId(channel.node_data().meta.uuid),

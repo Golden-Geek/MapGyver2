@@ -23,7 +23,9 @@
 			| 'previous_cell'
 			| 'next_cell'
 			| 'previous_child'
-			| 'next_child';
+			| 'next_child'
+			| 'previous_sibling'
+			| 'next_sibling';
 		label: string;
 		title?: string;
 		icon?: string;

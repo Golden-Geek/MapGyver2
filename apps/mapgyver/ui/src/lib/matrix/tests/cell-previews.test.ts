@@ -26,6 +26,8 @@ function scene() {
 				definition: { column, source: { media: `owned-${index}`, channel: 'alias' } }
 			},
 			source_preview: index === 2 ? { media: 'copy', channel: 'independent' } : reference,
+			audio_only: false,
+			source_video: null,
 			source_missing: false
 		}))
 	} as unknown as MatrixViewportSnapshot;

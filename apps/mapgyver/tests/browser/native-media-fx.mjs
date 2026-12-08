@@ -46,7 +46,8 @@ async function readEffects(manager) {
 		const media = nodes.find((node) => node.node_id === id);
 		const channel = nodes.find(
 			(node) =>
-				media.children.includes(node.node_id) && node.node_type === 'mapgyver.media.channel.v2'
+				nodes.some((container) => media.children.includes(container.node_id) &&
+					container.decl_id === 'channels' && container.children.includes(node.node_id)) && node.node_type === 'mapgyver.media.channel'
 		);
 		return { reference: { media: media.uuid, channel: channel.uuid }, id };
 	});

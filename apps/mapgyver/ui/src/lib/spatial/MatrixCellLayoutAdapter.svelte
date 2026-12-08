@@ -10,7 +10,6 @@
 	import { MEDIA_NAMESPACE } from '../media/generated/constants';
 	import type { MatrixLayoutCell } from '../media/generated/MatrixLayoutCell';
 	import { useDocumentSelection } from '../selection.svelte';
-	import { useDependentExtents } from '../preview/view-source.svelte';
 	import { CellLayoutReader, cellLayoutState } from './cell-layout';
 	import { SPATIAL_PAGE_SIZE } from './targets';
 	import SpatialViewport from './SpatialViewport.svelte';
@@ -79,9 +78,8 @@
 			: []
 	);
 	const pages = $derived(Math.max(1, Math.ceil((page?.total ?? 0) / SPATIAL_PAGE_SIZE)));
-	const sources = useDependentExtents(() => `${props.layer}:${selected?.view.cell.id ?? ''}`);
 	function extent(cell: MatrixLayoutCell) {
-		return cellExtent(cell, sources.extent(cell.view.cell.definition.source));
+		return cellExtent(cell, layer?.size ?? null);
 	}
 	const objects = $derived(
 		cells.map((cell) => ({
@@ -94,20 +92,13 @@
 	);
 	const selectedExtent = $derived(selected ? extent(selected) : null);
 	const bounds = $derived(
-		selected && layer
-			? selectedExtent
-				? {
-						x: selected.view.cell.definition.settings.position[0] / layer.size.width,
-						y: selected.view.cell.definition.settings.position[1] / layer.size.height,
-						width: selectedExtent.width / layer.size.width,
-						height: selectedExtent.height / layer.size.height
-					}
-				: {
-						x: selected.view.cell.definition.settings.position[0] / layer.size.width - 0.05,
-						y: selected.view.cell.definition.settings.position[1] / layer.size.height - 0.05,
-						width: 0.1,
-						height: 0.1
-					}
+		selected && layer && selectedExtent
+			? {
+					x: selected.view.cell.definition.settings.position[0] / layer.size.width,
+					y: selected.view.cell.definition.settings.position[1] / layer.size.height,
+					width: selectedExtent.width / layer.size.width,
+					height: selectedExtent.height / layer.size.height
+				}
 			: null
 	);
 	$effect(() => {
@@ -216,7 +207,6 @@
 				label="Matrix Cell content view"
 				preview={selected?.preview ?? null}
 				previewLabel={selected?.label}
-				ondependencies={sources.update}
 				{actions}>
 				<RectLayoutControls
 					{snapping}

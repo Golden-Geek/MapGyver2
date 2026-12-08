@@ -6,8 +6,8 @@ use golden_core::{
     process_ctx::ProcessCtx,
 };
 
-pub(crate) const ARGUMENT_TYPE: &str = "mapgyver.app_control.argument.v1";
-pub(crate) const ENVIRONMENT_TYPE: &str = "mapgyver.app_control.environment.v1";
+pub(crate) const ARGUMENT_TYPE: &str = "mapgyver.app_control.argument";
+pub(crate) const ENVIRONMENT_TYPE: &str = "mapgyver.app_control.environment";
 
 fn invalidate(parent: Option<NodeId>, ctx: &mut ProcessCtx) {
     if let Some(parent) = parent {
@@ -30,12 +30,12 @@ fn text(value: &str, name: bool) -> Result<(), String> {
 }
 
 #[node(
-    "mapgyver.app_control.argument.v1", label = "Argument", can_be_disabled = false,
+    "mapgyver.app_control.argument", label = "Argument", can_be_disabled = false,
     user_permissions = golden_core::node::NodeUserPermissions {
         can_edit_name: true, can_remove_and_duplicate: true, ..Default::default()
     }
 )]
-#[children(folder(parameters, label = "Parameters", can_be_disabled = false) {
+#[children(folder(parameters, label = "Argument Parameters", short_name = "parameters", color = crate::parameters::folder_colors::AUTOMATION, can_be_disabled = false) {
     value: String = "" (label = "Value");
 })]
 pub struct ArgumentNode {}
@@ -52,7 +52,7 @@ impl ArgumentNode {
         (self.value.id(), ParamValue::Str(value))
     }
 }
-#[node("mapgyver.app_control.argument.v1", from_struct)]
+#[node("mapgyver.app_control.argument", from_struct)]
 impl Node for ArgumentNode {
     fn needs_update(&self) -> bool {
         false
@@ -78,12 +78,12 @@ impl Node for ArgumentNode {
 }
 
 #[node(
-    "mapgyver.app_control.environment.v1", label = "Environment", can_be_disabled = false,
+    "mapgyver.app_control.environment", label = "Environment", can_be_disabled = false,
     user_permissions = golden_core::node::NodeUserPermissions {
         can_edit_name: true, can_remove_and_duplicate: true, ..Default::default()
     }
 )]
-#[children(folder(parameters, label = "Parameters", can_be_disabled = false) {
+#[children(folder(parameters, label = "Environment Parameters", short_name = "parameters", color = crate::parameters::folder_colors::AUTOMATION, can_be_disabled = false) {
     name: String = "VARIABLE" (label = "Name");
     value: String = "" (label = "Value");
 })]
@@ -108,7 +108,7 @@ impl EnvironmentNode {
         [(self.name.id(), name), (self.value.id(), value)].map(|(node, value)| (node, ParamValue::Str(value)))
     }
 }
-#[node("mapgyver.app_control.environment.v1", from_struct)]
+#[node("mapgyver.app_control.environment", from_struct)]
 impl Node for EnvironmentNode {
     fn needs_update(&self) -> bool {
         false

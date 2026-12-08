@@ -11,7 +11,8 @@ pub(in crate::media) fn output(engine: &AppEngine, media: NodeId) -> Option<Chan
     if !matches!(node, AppNode::Media(node) if node.kind() == MediaKind::Composition) {
         return None;
     }
-    let mut child = node.node_data().first_child;
+    let container = crate::media::channels::container(engine, media).ok()?;
+    let mut child = engine.nodes.get(container)?.node_data().first_child;
     while let Some(id) = child {
         let node = engine.nodes.get(id)?;
         if matches!(node, AppNode::MediaChannel(_)) {
@@ -31,7 +32,7 @@ fn owner(engine: &AppEngine, selected: Option<NodeUuid>) -> Option<(ChannelRefer
         let node = engine.nodes.get(id)?;
         let parent = node.node_data().parent;
         if matches!(node, AppNode::MediaChannel(node) if node.kind() == MediaKind::Composition) {
-            return output(engine, parent?).map(|reference| (reference, None));
+            return output(engine, crate::media::channels::owner(engine, node)?).map(|reference| (reference, None));
         }
         if matches!(node, AppNode::Media(_) | AppNode::ReferenceMedia(_)) {
             if let Some(reference) = parent.and_then(|parent| output(engine, parent)) {

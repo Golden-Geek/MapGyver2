@@ -13,7 +13,6 @@
 	import type { MediaEdit } from './generated/MediaEdit';
 	import { invokeMediaEdit } from './operations';
 	import { ASSET_NODE_TYPE, MEDIA_NAMESPACE } from './generated/constants';
-	import AssetLocatorForm from './AssetLocatorForm.svelte';
 	import reloadIcon from 'golden_ui/style/icons/reset.svg';
 	import arrowIcon from 'golden_ui/style/icons/arrow.svg';
 	import removeIcon from 'golden_ui/style/icons/panels/close.svg';
@@ -22,11 +21,7 @@
 	import { mediaIconKind } from '../icons/media-kind';
 	import stepPreviousIcon from '../icons/step-previous.svg';
 	import stepNextIcon from '../icons/step-next.svg';
-	import { useDocumentSelection } from '../selection.svelte';
-	import ChannelsSection from './ChannelsSection.svelte';
-	import ReferenceChannelsSection from './ReferenceChannelsSection.svelte';
-	import MediaScriptsSection from './MediaScriptsSection.svelte';
-	import MediaCommandsSection from './MediaCommandsSection.svelte';
+	import { channelOwner, channelsType, mediaChannels } from './hierarchy';
 	import VideoSourceStatus from './VideoSourceStatus.svelte';
 	import WebcamSettingsEditor from './WebcamSettingsEditor.svelte';
 	import WebPageControls from './WebPageControls.svelte';
@@ -44,17 +39,17 @@
 		defaultChildren?: Snippet<[String?, NodeInspectorChildFilter?]>;
 		collapsed?: boolean;
 	} = $props();
-	const selection = useDocumentSelection();
 	const session = $derived(appState.session);
 	const parentId = $derived(session?.graph.state.parentById.get(node.node_id));
 	const fx = $derived(parentId == null ? null : session?.getNodeData(parentId));
 	const isEffect = $derived(fx?.node_type === 'mapgyver.media.fx');
 	const isFxManager = $derived(node.node_type === 'mapgyver.media.fx');
 	const fxIndex = $derived(isEffect ? (fx?.children.indexOf(node.node_id) ?? -1) : -1);
+	const isMatrix = $derived(mediaIconKind(node, (id) => session?.getNodeData(id)) === 'Matrix');
 	const parametersOnly = (child: UiNodeDto) =>
 		(child.decl_id === 'parameters' && !isEffect) ||
-		child.decl_id === 'app_control' ||
-		['mapgyver.composition.placement.v3', 'mapgyver.ndi.audio_route'].includes(child.node_type);
+		(child.decl_id === 'app_control' && (node.node_type !== 'mapgyver.media' || isMatrix)) ||
+		['mapgyver.composition.placement', 'mapgyver.ndi.audio_route'].includes(child.node_type);
 	let snapshot = $state<ChannelSnapshot | null>(null),
 		pending = $state(false),
 		error = $state('');
@@ -97,11 +92,11 @@
 			if (mediaIconKind(candidate, readNode) !== 'Shader') return false;
 			const children = candidate.children.map(readNode);
 			return (
-				children.filter((child) => child?.node_type === 'mapgyver.media.channel.v2').length === 1 &&
+				mediaChannels(candidate, readNode).length === 1 &&
 				children.every(
 					(child) =>
 						child?.decl_id === 'parameters' ||
-						child?.node_type === 'mapgyver.media.channel.v2' ||
+						child?.node_type === channelsType ||
 						(child?.node_type === 'mapgyver.media.fx' && child.children.length === 0)
 				)
 			);
@@ -137,16 +132,15 @@
 			current.status !== 'connected' ||
 			current.loading.visible ||
 			collapsed ||
-			node.node_type !== 'mapgyver.media.channel.v2'
+			node.node_type !== 'mapgyver.media.channel'
 		) {
 			snapshot = null;
 			owner = null;
 			return;
 		}
 		if (current.hasActiveEditSession) return;
-		const parentId = current.graph.state.parentById.get(node.node_id);
-		const parent = parentId == null ? null : current.getNodeData(parentId);
-		if (parent?.node_type !== 'mapgyver.media.v11') return;
+		const parent = channelOwner(current, node);
+		if (parent?.node_type !== 'mapgyver.media') return;
 		const reference = { media: parent.uuid, channel: node.uuid };
 		const generation = current.snapshotGeneration;
 		try {
@@ -299,28 +293,22 @@
 {/snippet}
 {@render defaultHeader?.(channelActions)}
 {#snippet content()}
-	{#if node.node_type === 'mapgyver.matrix.cell.v5'}
+	{#if node.node_type === 'mapgyver.matrix.cell'}
 		{@render defaultChildren?.(
 			'',
 			(child) =>
-				child.node_type === 'mapgyver.media.v11' ||
-				child.node_type === 'mapgyver.media.reference.v4'
+				child.node_type === 'mapgyver.media' || child.node_type === 'mapgyver.media.reference'
 		)}
 	{/if}
+	{@render defaultChildren?.('', (child) => child.decl_id === 'channels')}
 	{@render defaultChildren?.('', parametersOnly)}
-	{#if isEffect}
-		{@render defaultChildren?.('', (child) => child.node_type === 'mapgyver.media.channel.v2')}
-	{:else if isFxManager}
-		{@render defaultChildren?.('', (child) => child.node_type === 'mapgyver.media.v11')}
-	{:else if node.node_type === 'mapgyver.media.v11'}
-		{#key node.uuid}<ChannelsSection {node} {defaultChildren} />{/key}
-	{:else if node.node_type === 'mapgyver.media.reference.v4' && !collapsed}
-		{#key node.uuid}<ReferenceChannelsSection {node} />{/key}
+	{#if isFxManager}
+		{@render defaultChildren?.('', (child) => child.node_type === 'mapgyver.media')}
 	{/if}
 	{#if !isEffect}
 		{@render defaultChildren?.('', (child) => child.node_type === 'mapgyver.media.fx')}
 	{/if}
-	<div class="properties" class:channel-properties={node.node_type === 'mapgyver.media.channel.v2'}>
+	<div class="properties" class:channel-properties={node.node_type === 'mapgyver.media.channel'}>
 		{#if channel?.definition.source.kind === 'Video'}
 			<VideoSourceStatus reference={channel.reference} file={channel.definition.source.file} />
 		{:else if session && channel?.definition.source.kind === 'Webcam'}
@@ -347,22 +335,6 @@
 			{/key}
 		{/if}
 		{#if error}<p role="alert">{error}</p>{/if}
-		{#if node.node_type === 'mapgyver.media.manager'}
-			<MediaCommandsSection {node} {defaultChildren} disabled={busy} />
-			<AssetLocatorForm
-				disabled={busy}
-				submitLabel="Import Picture"
-				submit={(locator) => edit({ kind: 'ImportPicture', locator, target: null, label: null })} />
-			<MediaScriptsSection
-				{node}
-				{defaultChildren}
-				disabled={busy}
-				oncreate={async () => {
-					const select = selection.capture();
-					const result = await edit({ kind: 'CreateScript', label: null });
-					if (result?.kind === 'ScriptCreated') select(result.script);
-				}} />
-		{/if}
 		{#if node.node_type === ASSET_NODE_TYPE}
 			<IconButton
 				icon={reloadIcon}

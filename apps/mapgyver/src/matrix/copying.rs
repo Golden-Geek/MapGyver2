@@ -143,7 +143,7 @@ pub(super) fn item(engine: &mut AppEngine, document: &Document, item: MatrixItem
             let (tree, reference): (NodeTree, ChannelReference) =
                 export(document.snapshot.media, new_id, format!("{label} output"));
             remap.insert(document.channel(*old).channel.0, reference.channel.0);
-            paired.push(UserItemTreeInsertion::new(document.media, tree));
+            paired.push(UserItemTreeInsertion::new(document.channels, tree));
         }
     }
     let Some(AppNode::MatrixElement(node)) = engine.nodes.get(created) else {

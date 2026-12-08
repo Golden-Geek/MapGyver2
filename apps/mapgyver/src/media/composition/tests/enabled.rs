@@ -164,13 +164,10 @@ fn disabled_reference_creation_uses_media_metadata_and_previous_parameter_schema
     assert!(!engine.nodes.get(id).unwrap().node_data().meta.enabled);
     let document = to_sparse_project_json_pretty(&engine).unwrap();
     assert!(!document.contains("render_enabled"));
-    let old = document.replace("mapgyver.composition.placement.v3", "mapgyver.composition.placement.v2");
+    let old = document.replace("mapgyver.composition.placement", "mapgyver.composition.placement.v2");
     let error = match from_sparse_project_json::<AppNode>(&old) {
         Ok(_) => panic!("old duplicate-enabled schema must not be silently reinterpreted"),
         Err(error) => error,
     };
-    assert!(
-        error.to_string().contains("Unsupported Composition Placement schema"),
-        "{error}"
-    );
+    assert!(error.to_string().contains("Unsupported MapGyver node type"), "{error}");
 }

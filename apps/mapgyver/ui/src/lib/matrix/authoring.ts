@@ -7,17 +7,24 @@ import type { MatrixViewportSnapshot } from '../media/generated/MatrixViewportSn
 import type { MatrixSelection } from '../media/generated/MatrixSelection';
 import type { MatrixEditorQuery } from '../media/generated/MatrixEditorQuery';
 import type { MatrixEditorPage } from '../media/generated/MatrixEditorPage';
-import type { EditorReadHost as Connection } from 'golden_ui/store/editor-read-queue';
-import {
-	EditorReadQueue as ReadQueue,
-	editorHistoryMatches
-} from 'golden_ui/store/editor-read-queue';
+import { EditorReadQueue as ReadQueue } from 'golden_ui/store/editor-read-queue';
+import { editorProjectionMatches, type ScopedEditorHost } from '../editor-projection-scope.ts';
 import { sameSelection } from './selection.ts';
 import { sameViewport } from './viewport.ts';
 
-interface EditorConnection extends Connection {
+interface EditorConnection extends ScopedEditorHost {
 	readonly projectGeneration: number | null;
 }
+const layoutParameters = new Set([
+	'parameters/extend',
+	'parameters/column',
+	'parameters/output',
+	'parameters/position',
+	'parameters/size',
+	'parameters/canvas_size',
+	'parameters/resolution',
+	'parameters/fit_mode'
+]);
 export interface MatrixState {
 	media: string | null;
 	page: MatrixEditorPage | null;
@@ -50,6 +57,7 @@ export const matrixState = (): MatrixState => ({
 });
 export class MatrixController<S extends EditorConnection> {
 	private reads = new ReadQueue();
+	private projectedGraph: NonNullable<S['graph']>['state'] | undefined;
 	private disposed = false;
 	private mutation = 0;
 	private context: { session: S; project: number } | null = null;
@@ -78,15 +86,39 @@ export class MatrixController<S extends EditorConnection> {
 			? window
 			: null;
 	}
-	get busy() {
+	get unavailable() {
 		const session = this.session();
 		return (
 			this.disposed ||
-			this.state.pending ||
 			!this.window ||
 			session?.status !== 'connected' ||
 			session.loading.visible ||
-			!editorHistoryMatches(session, this.state.history)
+			this.state.generation !== session.snapshotGeneration ||
+			(session.graph != null &&
+				(session.graph.state.requiresResync ||
+					!session.graph.state.nodesById.getByUuid(this.window.media)))
+		);
+	}
+	get busy() {
+		const session = this.session(),
+			window = this.window;
+		return (
+			this.unavailable ||
+			this.state.pending ||
+			!!session?.historyBusy ||
+			!session ||
+			!window ||
+			!editorProjectionMatches(
+				session,
+				this.state.history,
+				this.projectedGraph,
+				window.media,
+				(node) =>
+					node.data.kind === 'parameter'
+						? layoutParameters.has(node.decl_id)
+						: node.node_type.startsWith('mapgyver.matrix.') ||
+							node.node_type === 'mapgyver.media.channel'
+			)
 		);
 	}
 	private current(session: S, generation: number, project: number) {
@@ -162,7 +194,8 @@ export class MatrixController<S extends EditorConnection> {
 		const key = JSON.stringify(query),
 			generation = session.snapshotGeneration,
 			project = session.projectGeneration,
-			history = session.currentHistoryStateId;
+			history = session.currentHistoryStateId,
+			graph = session.graph?.state;
 		// Until a new projection arrives, explicit intents still address the displayed target.
 		// Reads must not disable focused controls between click and double-click/menu input.
 		this.queryKey = key;
@@ -183,6 +216,7 @@ export class MatrixController<S extends EditorConnection> {
 					return;
 				}
 				const changed = this.state.media !== result.page.media;
+				this.projectedGraph = graph;
 				this.context = { session, project };
 				this.state.media = result.page.media;
 				this.state.page = result.page;

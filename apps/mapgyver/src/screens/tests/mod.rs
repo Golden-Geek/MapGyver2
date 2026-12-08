@@ -16,6 +16,7 @@ mod handle_candidates;
 mod handle_links;
 mod inner_warp;
 mod ndi_output;
+mod omt_output;
 mod output_input;
 mod parameters;
 mod pixel_gestures;

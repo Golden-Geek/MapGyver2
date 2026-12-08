@@ -244,7 +244,7 @@ try {
 	assert.equal(
 		await media
 			.locator('.outliner-item-label')
-			.filter({ hasText: /^Parameters$/ })
+			.filter({ hasText: / Parameters$/ })
 			.count(),
 		0
 	);

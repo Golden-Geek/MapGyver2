@@ -1,7 +1,7 @@
 use super::*;
 use crate::matrix::audio::Mix;
 use golden_core::{
-    node::NodeId,
+    node::{Node, NodeId},
     parameter::{ParamValue, ParameterEventBehaviour},
 };
 use std::time::{Duration, Instant};
@@ -34,6 +34,43 @@ fn author(engine: &mut AppEngine, cell: CellId, file: &str) {
 }
 
 #[test]
+fn create_audio_only_on_a_prepared_address_reuses_the_cell_and_is_undoable() {
+    let mut engine = fixture();
+    let matrix = create(&mut engine, MediaKind::Matrix).media;
+    let layer = layer(layers(&mut engine, matrix, None, 1)[0]);
+    let column = columns(&mut engine, matrix, 1)[0];
+    let MediaEditResult::MatrixCellPrepared { cell, .. } =
+        edit(&mut engine, matrix, MatrixEdit::EnsureCell { layer, column })
+    else {
+        panic!()
+    };
+    let before = to_sparse_project_json_pretty(&engine).unwrap();
+    let history = engine.undo_len();
+    let MediaEditResult::MatrixCellPrepared { cell: audio, .. } = edit(
+        &mut engine,
+        matrix,
+        MatrixEdit::CreateCellAudio {
+            layer,
+            column,
+            file: Some("prepared.wav".into()),
+        },
+    ) else {
+        panic!()
+    };
+    assert_eq!(audio, cell);
+    let Some(AppNode::MatrixCell(node)) = engine.node_id_by_uuid(cell.0).and_then(|id| engine.nodes.get(id)) else {
+        panic!()
+    };
+    assert_eq!(node.audio_label().as_deref(), Some("prepared.wav"));
+    assert_eq!(engine.undo_len(), history + 1);
+    let after = to_sparse_project_json_pretty(&engine).unwrap();
+    assert!(engine.undo().unwrap());
+    assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), before);
+    assert!(engine.redo().unwrap());
+    assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), after);
+}
+
+#[test]
 fn matrix_cell_audio_inherits_overrides_crossfades_and_reloads_without_visual_media() {
     let mut engine = fixture();
     let matrix = create(&mut engine, MediaKind::Matrix);
@@ -54,15 +91,38 @@ fn matrix_cell_audio_inherits_overrides_crossfades_and_reloads_without_visual_me
     let cells = columns
         .iter()
         .map(|&column| {
-            let MediaEditResult::MatrixCellPrepared { cell, .. } =
-                edit(&mut engine, matrix.media, MatrixEdit::EnsureCell { layer, column })
-            else {
+            let operation = if column == columns[1] {
+                MatrixEdit::CreateCellAudio {
+                    layer,
+                    column,
+                    file: Some("audio-only.wav".into()),
+                }
+            } else {
+                MatrixEdit::EnsureCell { layer, column }
+            };
+            let MediaEditResult::MatrixCellPrepared { cell, .. } = edit(&mut engine, matrix.media, operation) else {
                 panic!("Cell")
             };
             cell
         })
         .collect::<Vec<_>>();
-    author(&mut engine, cells[1], "audio-only.wav");
+    let audio_only = inspect(&mut engine, matrix.media)
+        .cells
+        .into_iter()
+        .find(|cell| cell.id == cells[1])
+        .unwrap();
+    assert_eq!(audio_only.media, None);
+    assert_eq!(audio_only.definition.source, None);
+    assert_eq!(
+        engine
+            .nodes
+            .get(audio_parameter(&engine, cells[1], "audio_mode"))
+            .unwrap()
+            .engine_param_snapshot()
+            .unwrap()
+            .value,
+        ParamValue::Enum("File".into())
+    );
     let root = super::super::playback::root(&engine, matrix.media).unwrap();
     let Some(AppNode::MediaChannel(root)) = engine.nodes.get(root) else {
         panic!("Matrix root")

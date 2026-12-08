@@ -291,7 +291,7 @@ fn moving_a_real_channel_changes_its_metadata_owner_and_a_project_capture_cannot
     let destination = control(&engine, other);
     engine.edits.push(Edit::MoveNode {
         node: engine.node_id_by_uuid(second.channel.0).unwrap(),
-        new_parent: engine.node_id_by_uuid(other.media.0).unwrap(),
+        new_parent: crate::media::channels::container(&engine, engine.node_id_by_uuid(other.media.0).unwrap()).unwrap(),
         new_prev_sibling: None,
     });
     engine.settle_edit_notifications(16).unwrap();

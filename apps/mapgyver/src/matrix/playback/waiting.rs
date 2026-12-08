@@ -202,6 +202,7 @@ impl PlaybackControl {
         for (layer, column, launch, control) in state.videos.active_clocks() {
             let in_scope = match step.scope {
                 StepScope::Layer(target) => layer == target,
+                StepScope::Siblings(target) => column == target,
                 StepScope::Children(_) => group_view
                     .as_ref()
                     .is_some_and(|(group, view)| navigation::column_in_group(view, column, *group)),

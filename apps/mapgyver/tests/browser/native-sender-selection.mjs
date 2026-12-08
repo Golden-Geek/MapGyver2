@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
@@ -138,7 +139,7 @@ export async function verifyNativeSenderSelection({ page, edit, post, nativePid 
 		}
 		await select();
 		const rows = page.locator(
-			'.channels-section > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
+			`${CHANNELS} > .node-inspector-content > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector`
 		);
 		const first = rows.first(),
 			second = rows.nth(1);

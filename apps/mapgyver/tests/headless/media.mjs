@@ -4,6 +4,7 @@
 // Run from the repository root: node apps/mapgyver/tests/headless/media.mjs
 // Add --ui-reload to verify the bundled Reload Picture control in the same isolated host.
 // Add --resolution-ui to verify shared Resolution through the generic Golden Inspector.
+// Add --create-media-file-ui to verify Picture and Video file dialogs in Medias and Matrix.
 // Add --channels-ui to verify the media-only manager and typed Channels collection.
 // Add --media-script-ui for app-template script creation and named source API callbacks.
 // Add --application-lifecycle-ui for real app script callbacks and command-driven owned-process lifecycle.
@@ -65,6 +66,7 @@ const withUi = [
 	'--parameter-ui',
 	'--resolution-ui',
 	'--channels-ui',
+	'--create-media-file-ui',
 	'--media-script-ui',
 	'--application-lifecycle-ui',
 	'--media-command-ui',
@@ -299,11 +301,11 @@ try {
 	const unsupported = path.join(directory, 'unsupported-media-schema.mapgyver');
 	await writeFile(
 		unsupported,
-		(await readFile(document, 'utf8')).replaceAll('mapgyver.media.v11', 'mapgyver.media')
+		(await readFile(document, 'utf8')).replaceAll('"mapgyver.media"', '"mapgyver.media.v11"')
 	);
 	await assert.rejects(
 		() => post('/api/ui/project-load', { path: unsupported }),
-		/Unsupported MapGyver media schema/
+		/Unsupported MapGyver node type/
 	);
 	assert.deepEqual(await inspect(), saved, 'Rejected schema load must preserve the live project');
 	for (const source of sources) {
@@ -387,6 +389,10 @@ try {
 		await verifyMediaResolutionUi({ base, edit, inspectMedia: inspect });
 		const { verifyProceduralMediaUi } = await import('../browser/procedural-media.mjs');
 		await verifyProceduralMediaUi({ base, edit, inspectMedia: inspect });
+	}
+	if (process.argv.includes('--create-media-file-ui')) {
+		const { verifyCreateMediaFileUi } = await import('../browser/create-media-file.mjs');
+		await verifyCreateMediaFileUi({ base, edit, post, directory });
 	}
 	if (process.argv.includes('--channels-ui')) {
 		const { verifyChannelsUi } = await import('../browser/channels.mjs');

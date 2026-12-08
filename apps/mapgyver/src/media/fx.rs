@@ -13,11 +13,11 @@ use golden_io::RevisionSource;
 use super::protocol::{ChannelDefinition, ChannelReference, ChannelSource, MediaKind, ShaderInput};
 
 pub(crate) const NODE_TYPE: &str = "mapgyver.media.fx";
-const SHADER_TYPE: &str = "mapgyver.media.v11";
+const SHADER_TYPE: &str = "mapgyver.media";
 const CREATE_SHADER: &str = "mapgyver.media.fx.shader";
 const PASSTHROUGH: &str = "void main() {\n    fragColor = texture(iChannel0, gl_FragCoord.xy / iResolution.xy);\n}\n";
 
-#[node("mapgyver.media.fx", label = "FX")]
+#[node("mapgyver.media.fx", label = "FX", color = crate::parameters::folder_colors::ORGANIZATION)]
 pub struct FxManagerNode {
     #[state(default = RevisionSource::default())]
     revision: RevisionSource,
@@ -141,7 +141,12 @@ pub(super) fn accepts_shader(engine: &AppEngine, source: NodeId, destination: No
     let mut channels = 0;
     for id in children {
         match engine.nodes.get(id) {
-            Some(AppNode::MediaChannel(_)) => channels += 1,
+            Some(AppNode::MediaChannels(_)) => {
+                let Ok(outputs) = crate::parameters::domain_children(engine, id) else {
+                    return false;
+                };
+                channels += outputs.len();
+            }
             Some(AppNode::MediaFx(fx)) if fx.node_data().first_child.is_none() => {}
             _ => return false,
         }

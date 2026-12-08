@@ -5,7 +5,6 @@
 		readPanelPersistedState,
 		writePanelPersistedState,
 		ContextMenu,
-		IconButton,
 		type ContextMenuAnchor,
 		type ContextMenuItem,
 		type PanelProps,
@@ -23,8 +22,6 @@
 	import NodeColorMenu from 'golden_ui/components/common/NodeColorMenu.svelte';
 	import { nodeColorMenuItems } from 'golden_ui/components/common/node-color-menu.ts';
 	import { matrixColorTarget } from './color-target';
-	import { presetActions } from './preset-actions';
-	import settingsIcon from 'golden_ui/style/icons/settings.svg';
 	import { createCellTransfers, type CellDrag } from './cell-transfer';
 	import type { MatrixViewRow } from '../media/generated/MatrixViewRow';
 	import type { ColumnSnapshot } from '../media/generated/ColumnSnapshot';
@@ -108,65 +105,6 @@
 	let anchor = $state<ContextMenuAnchor | null>(null);
 	let items = $state.raw<ContextMenuItem[]>([]);
 	let colors = $state<ReturnType<typeof NodeColorMenu>>();
-	async function inspectMembers(
-		preset: string,
-		after: string | null = null,
-		previous: (string | null)[] = []
-	) {
-		const session = owner.session,
-			generation = session?.snapshotGeneration,
-			media = view.media,
-			opened = anchor;
-		const result = await owner.edit({
-			kind: 'Preset',
-			edit: { kind: 'InspectMembers', preset, after, count: 32 }
-		});
-		if (
-			!anchor ||
-			anchor !== opened ||
-			owner.session !== session ||
-			session?.snapshotGeneration !== generation ||
-			view.media !== media ||
-			result?.kind !== 'MatrixPresetMembers'
-		)
-			return;
-		const page = result.page;
-		items = [
-			{
-				label: 'Configurations',
-				closeOnSelect: false,
-				action: () => {
-					items = presetActions(owner, selection, inspectMembers);
-				}
-			},
-			{ separator: true },
-			...page.members.map((member): ContextMenuItem => ({
-				label: member.label,
-				action: () => {
-					selection.select(member.id);
-				}
-			})),
-			...(page.members.length ? [] : [{ label: 'No captured members', disabled: true }]),
-			...(previous.length
-				? [
-						{
-							label: 'Previous members',
-							closeOnSelect: false,
-							action: () => inspectMembers(preset, previous.at(-1)!, previous.slice(0, -1))
-						}
-					]
-				: []),
-			...(page.next
-				? [
-						{
-							label: 'Next members',
-							closeOnSelect: false,
-							action: () => inspectMembers(preset, page.next, [...previous, after])
-						}
-					]
-				: [])
-		];
-	}
 	function menu(
 		event: MouseEvent,
 		row?: MatrixViewRow,
@@ -227,18 +165,6 @@
 	data-matrix-target={matrixWindow?.media ?? ''}
 	data-content-locked={choice.locked}
 	aria-busy={busy}>
-	{#if matrixWindow}
-		<div class="editor-toolbar">
-			<IconButton
-				icon={settingsIcon}
-				label="Matrix configurations"
-				disabled={busy}
-				onclick={(event) => {
-					items = presetActions(owner, selection, inspectMembers);
-					anchor = { kind: 'element', element: event.currentTarget, placement: 'bottom-start' };
-				}} />
-		</div>
-	{/if}
 	<div class="editor-canvas matrix-canvas">
 		{#if view.error || view.readError}<p class="editor-error" role="alert">
 				{view.error || view.readError}
@@ -250,8 +176,8 @@
 					selected={view.selected}
 					{observation}
 					observationReceivedAt={owner.observationReceivedAt}
-					applicationRuntime={owner.applicationRuntime}
 					disabled={busy}
+					transportDisabled={owner.transportDisabled}
 					viewport={(value) => controller.setViewport(value)}
 					scroll={choice.media === view.media ? choice.scroll : { top: 0, left: 0 }}
 					onscrollposition={(value, media) => {

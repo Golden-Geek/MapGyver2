@@ -74,10 +74,18 @@ fn shader_and_web_are_demanded_through_the_full_matrix_crossfade() {
 }
 
 #[test]
-fn layer_canvas_and_position_map_native_sized_cells_and_survive_output_resolution_override() {
+fn layer_canvas_and_position_map_automatically_sized_cells_and_survive_output_resolution_override() {
     let mut engine = engine();
     let source = create(&mut engine, MediaKind::SolidColor);
-    resize(&mut engine, source, 4);
+    edit(
+        &mut engine,
+        MediaEdit::ConfigureMediaResolution {
+            media: source.media,
+            size: SizePolicy::Fixed {
+                extent: Extent2D::new(4, 4).unwrap(),
+            },
+        },
+    );
     let matrix = create(&mut engine, MediaKind::Matrix);
     let MediaEditResult::MatrixCreated { items, .. } = matrix_edit(
         &mut engine,
@@ -161,8 +169,13 @@ fn layer_canvas_and_position_map_native_sized_cells_and_survive_output_resolutio
     };
     let mapping = layers[0].mapping.as_ref().unwrap();
     assert_eq!(
-        mapping.source_coordinate(golden_video::plan::Point { x: 0.25, y: 0.25 }),
+        mapping.source_coordinate(golden_video::plan::Point { x: 0.5, y: 0.5 }),
         Some([0.5, 0.5])
+    );
+    assert_eq!(
+        mapping.source_coordinate(golden_video::plan::Point { x: 0.125, y: 0.5 }),
+        None,
+        "Fit centers the square source in the non-square Layer"
     );
     edit(
         &mut engine,
@@ -249,7 +262,7 @@ fn layer_canvas_and_position_map_native_sized_cells_and_survive_output_resolutio
             .mapping
             .as_ref()
             .unwrap()
-            .source_coordinate(golden_video::plan::Point { x: 0.375, y: 0.5 }),
+            .source_coordinate(golden_video::plan::Point { x: 0.625, y: 0.75 }),
         Some([0.5, 0.5])
     );
 }

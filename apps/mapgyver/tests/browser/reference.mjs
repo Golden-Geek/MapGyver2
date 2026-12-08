@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -60,11 +61,11 @@ export async function verifyReferenceUi({ base, edit, inspectMedia }) {
 		const initial = await wait((media) => media?.channels.length === 1 && selected(media) === null);
 		const output = initial.channels[0].reference;
 		assert.notEqual(output.channel, source.channel);
-		const channels = page.locator('.reference-channels');
-		await channels.getByText('Choose a target.', { exact: true }).waitFor();
+		const channels = page.locator(CHANNELS);
+		await channels.getByText('Output', { exact: true }).waitFor();
 		await controls.reference('Media', 'Reference target', 'Reference target');
 		await wait((media) => selected(media)?.channel === source.channel);
-		await channels.locator(`[data-channel="${output.channel}"]`).waitFor();
+		await channels.getByText('Output', { exact: true }).waitFor();
 		assert.equal(
 			await channels.getByRole('button', { name: 'Add child item', exact: true }).count(),
 			0
@@ -105,13 +106,7 @@ export async function verifyReferenceUi({ base, edit, inspectMedia }) {
 			extent: { width: 17, height: 9 }
 		});
 		// The owned Output is identity-only. Source settings belong to the producer.
-		await channels.getByRole('button', { name: 'Select output Output', exact: true }).click();
-		await page
-			.locator('.inspector-header .title-text')
-			.filter({ hasText: /^Output$/ })
-			.waitFor();
-		assert.equal(await parameter('Color').count(), 0);
-		assert.equal(await parameter('Media').count(), 0);
+		assert.equal(await channels.locator('.parameter-inspector').count(), 0);
 		await manager.getByRole('button', { name: bound.label, exact: true }).click();
 		await parameter('Channel').waitFor();
 		let last;
@@ -123,7 +118,7 @@ export async function verifyReferenceUi({ base, edit, inspectMedia }) {
 		await page.getByRole('menuitem', { name: 'Next page', exact: true }).click();
 		await page.getByRole('menuitem', { name: 'Variant 64', exact: true }).click();
 		await wait((media) => selected(media)?.channel === last.channel);
-		assert.equal(await channels.locator('li').count(), 1, 'Only the independent output is listed');
+		assert.equal(await channels.getByText('Output', { exact: true }).count(), 1, 'Only the independent output is listed');
 		await edit({ kind: 'RemoveChannel', reference: last });
 		await parameter('Channel')
 			.getByText(/unavailable/)
@@ -132,11 +127,11 @@ export async function verifyReferenceUi({ base, edit, inspectMedia }) {
 		await parameter('Channel').getByText('Variant 64', { exact: true }).waitFor();
 		await wait((media) => selected(media)?.channel === last.channel);
 		await edit({ kind: 'RemoveMedia', media: source.media });
-		await channels.getByText('Target unavailable.', { exact: true }).waitFor();
+		await parameter('Media').getByText(/unavailable/).waitFor();
 		await undo();
-		await channels.locator(`[data-channel="${output.channel}"]`).waitFor();
+		await channels.getByText('Output', { exact: true }).waitFor();
 		await controls.reference('Media', 'None', 'None');
-		await channels.getByText('Choose a target.', { exact: true }).waitFor();
+		await channels.getByText('Output', { exact: true }).waitFor();
 		await undo();
 		const restored = await wait((media) => selected(media)?.channel === last.channel);
 		assert.deepEqual(restored.channels[0].reference, output);

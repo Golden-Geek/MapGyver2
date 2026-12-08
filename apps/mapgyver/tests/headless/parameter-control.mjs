@@ -1,4 +1,4 @@
-export const parameterControlType = 'mapgyver.app_control.osc_action.v1';
+export const parameterControlType = 'mapgyver.app_control.osc_action';
 
 export function child(nodes, parent, declaration) {
 	return nodes.find(
@@ -34,6 +34,7 @@ export function legacyControl(intent, nodes, owner, target, address, tags, opera
 		operation: { Enum: operation.kind },
 		...(operation.values ? { values: { Str: JSON.stringify(operation.values) } } : {}),
 		...(operation.duration_ms ? { duration: { Float: operation.duration_ms } } : {}),
-		...(operation.easing ? { easing: { Enum: operation.easing } } : {})
+		...(operation.easing ? { easing: { Enum: operation.easing } } : {}),
+		...(operation.scope ? { scope: { Enum: operation.scope } } : {})
 	});
 }

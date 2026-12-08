@@ -4,12 +4,12 @@ use golden_core::{
     parameter::ReferenceTargetKind,
 };
 
-pub(crate) const PRESET_TYPE: &str = "mapgyver.matrix.preset.v1";
-pub(crate) const ENTRY_TYPE: &str = "mapgyver.matrix.preset_entry.v1";
+pub(crate) const PRESET_TYPE: &str = "mapgyver.matrix.preset";
+pub(crate) const ENTRY_TYPE: &str = "mapgyver.matrix.preset_entry";
 
-#[node("mapgyver.matrix.presets.v1", label = "Configurations", can_be_disabled = false)]
+#[node("mapgyver.matrix.presets", label = "Configurations", color = crate::parameters::folder_colors::MATRIX, can_be_disabled = false)]
 pub struct PresetCollectionNode {}
-#[node("mapgyver.matrix.presets.v1", from_struct)]
+#[node("mapgyver.matrix.presets", from_struct)]
 impl Node for PresetCollectionNode {
     fn user_container_rules(&self) -> Option<UserContainerRules> {
         Some(UserContainerRules::new(&[PRESET_TYPE]))
@@ -28,10 +28,10 @@ impl Node for PresetCollectionNode {
     }
 }
 
-#[node("mapgyver.matrix.preset.v1", label = "Configuration", can_be_disabled = false, collapsed = true,
+#[node("mapgyver.matrix.preset", label = "Configuration", can_be_disabled = false, collapsed = true,
     user_permissions = golden_core::node::NodeUserPermissions { can_edit_name: true, ..Default::default() })]
 pub struct PresetNode {}
-#[node("mapgyver.matrix.preset.v1", from_struct)]
+#[node("mapgyver.matrix.preset", from_struct)]
 impl Node for PresetNode {
     fn user_container_rules(&self) -> Option<UserContainerRules> {
         Some(UserContainerRules::new(&[ENTRY_TYPE]))
@@ -50,11 +50,11 @@ impl Node for PresetNode {
     }
 }
 
-#[node("mapgyver.matrix.preset_entry.v1", label = "Member", can_be_disabled = false, show_in_nested_inspector = false,
+#[node("mapgyver.matrix.preset_entry", label = "Member", can_be_disabled = false, collapsed = true,
     user_permissions = golden_core::node::NodeUserPermissions { can_edit_name: true, ..Default::default() })]
-#[children(folder(parameters, label = "Parameters", can_be_disabled = false) {
+#[children(folder(parameters, label = "Member Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MATRIX, can_be_disabled = false) {
     target: NodeReference = NodeReference::empty() (label = "Member", reference_target_kind = ReferenceTargetKind::AnyNode,
-        reference_allowed_node_types = vec!["mapgyver.matrix.layer.v4".into(), "mapgyver.matrix.column.v3".into()]);
+        reference_allowed_node_types = vec!["mapgyver.matrix.layer".into(), "mapgyver.matrix.column".into()]);
     order: i32 = 0 [0..100000] (label = "Order", constraint_policy = "reject");
     member_enabled: bool = true (label = "Enabled");
 })]
@@ -72,7 +72,7 @@ impl PresetEntryNode {
         (self.target.get_ref().uuid, self.order.get(), self.member_enabled.get())
     }
 }
-#[node("mapgyver.matrix.preset_entry.v1", from_struct)]
+#[node("mapgyver.matrix.preset_entry", from_struct)]
 impl Node for PresetEntryNode {
     fn needs_update(&self) -> bool {
         false

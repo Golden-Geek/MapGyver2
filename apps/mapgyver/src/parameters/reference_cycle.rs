@@ -29,7 +29,7 @@ fn canonical(
             .and_then(|uuid| change.resolve(uuid))
             .and_then(|id| change.node(id))
             .filter(|node| {
-                node.node_data().parent == Some(owner)
+                crate::media::channels::output_owner(*node, |id| change.node(id)) == Some(owner)
                     && (node.as_any().is::<ChannelNode>() || node.as_any().is::<crate::media::ReferenceOutputNode>())
             })
         else {
@@ -106,7 +106,7 @@ fn edges(change: &ParameterValidationContext<'_>, source: NodeUuid) -> Result<Ve
     };
     match channel.kind() {
         MediaKind::Composition => {
-            if let Some(media) = node.node_data().parent {
+            if let Some(media) = crate::media::channels::output_owner(node, |id| change.node(id)) {
                 for child in children(change, media) {
                     let Some(owner) = change.node(child).filter(|node| {
                         node.as_any().is::<crate::media::MediaNode>()

@@ -5,7 +5,7 @@ import { mediaIconKind } from '../media-kind.ts';
 
 test('media icon classification reads the real immutable Parameter with bounded work', () => {
 	const root = {
-		node_type: 'mapgyver.media.v11',
+		node_type: 'mapgyver.media',
 		children: [1, ...Array.from({ length: 10000 }, (_, i) => i + 3)]
 	} as UiNodeDto;
 	const nodes = new Map<number, UiNodeDto>([
@@ -28,7 +28,7 @@ test('media icon classification reads the real immutable Parameter with bounded 
 	);
 	assert.equal(reads, 4);
 	assert.equal(
-		mediaIconKind({ node_type: 'mapgyver.media.reference.v4' } as UiNodeDto, () => undefined),
+		mediaIconKind({ node_type: 'mapgyver.media.reference' } as UiNodeDto, () => undefined),
 		'Reference'
 	);
 	assert.equal(
