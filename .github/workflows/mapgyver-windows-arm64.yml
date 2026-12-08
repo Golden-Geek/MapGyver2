@@ -4,13 +4,15 @@ on:
   push:
     branches: [main, migration/repository-split]
     paths:
+      - '.cargo/**'
       - '.github/workflows/mapgyver-windows-arm64.yml'
       - 'apps/mapgyver/**'
       - 'golden'
       - '.gitmodules'
       - 'tools/mapgyver/**'
       - 'tools/release/**'
-      - 'Cargo.lock'
+      - 'vendor/**'
+      - 'Cargo.*'
       - 'package-lock.json'
   workflow_dispatch:
   workflow_call:
@@ -32,7 +34,14 @@ jobs:
         with:
           submodules: recursive
 
+      - uses: actions/cache@v5
+        id: ffmpeg
+        with:
+          path: ${{ runner.temp }}/mapgyver-ffmpeg-arm64
+          key: mapgyver-ffmpeg-windows-arm64-${{ hashFiles('tools/mapgyver/ffmpeg/source-build.json', 'tools/mapgyver/ffmpeg/windows-arm64.json', 'tools/mapgyver/ffmpeg/build-windows-arm64.sh', 'tools/mapgyver/ffmpeg/tests/windows-arm64-imports.c') }}
+
       - name: Build FFmpeg DLLs and MSVC import libraries
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
         run: bash tools/mapgyver/ffmpeg/build-windows-arm64.sh "$RUNNER_TEMP/mapgyver-ffmpeg-arm64"
 
       - uses: actions/upload-artifact@v7
@@ -99,6 +108,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           architecture: arm64
+          cache: npm
 
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -110,7 +120,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: mapgyver-windows-arm64-${{ hashFiles('Cargo.lock', 'tools/bootstrap/toolchain.json') }}
+          key: mapgyver-windows-arm64-${{ hashFiles('tools/bootstrap/toolchain.json', 'tools/mapgyver/ffmpeg/source-build.json', 'tools/mapgyver/ffmpeg/windows-arm64.json', 'tools/mapgyver/ffmpeg/build-windows-arm64.sh') }}
 
       - name: Build the workbench and ARM64 NSIS installer
         shell: pwsh

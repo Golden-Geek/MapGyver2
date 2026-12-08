@@ -12,6 +12,7 @@ on:
       - 'tools/bootstrap/**'
       - 'tools/mapgyver/**'
       - 'tools/product-gate/hooks/**'
+      - 'vendor/**'
       - 'Cargo.*'
       - 'package*.json'
       - '.nvmrc'

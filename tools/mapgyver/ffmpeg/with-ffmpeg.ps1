@@ -75,12 +75,12 @@ if (!$CargoArguments.Count) {
 $taskOldDirectory = Get-Location
 $taskOldFfmpeg = $env:FFMPEG_DIR
 $taskOldPath = $env:PATH
-$taskOldClang = $env:LIBCLANG_PATH
 $taskOldRustflags = $env:RUSTFLAGS
 $taskOldEncodedRustflags = $env:CARGO_ENCODED_RUSTFLAGS
 $taskOldLinkOptions = $env:_LINK_
 $taskOldTarget = $env:CARGO_BUILD_TARGET
 $taskOldTauriConfig = $env:TAURI_CONFIG
+$taskOldUiAssumeBuilt = $env:GC_UI_ASSUME_BUILT
 $taskOldSpoutInclude = $env:SPOUT_SSE2NEON_INCLUDE
 try {
     Set-Location -LiteralPath $taskRoot
@@ -100,18 +100,26 @@ try {
     } else {
         $env:RUSTFLAGS = (($taskOldRustflags + ' -C link-arg=/STACK:16777216').Trim())
     }
-    if (!$env:LIBCLANG_PATH -and (Test-Path -LiteralPath 'C:/Program Files/LLVM/bin/libclang.dll')) {
-        $env:LIBCLANG_PATH = 'C:/Program Files/LLVM/bin'
-    }
+    # Let clang-sys find the standard LLVM installation just as in direct Cargo
+    # builds. An explicit caller-provided LIBCLANG_PATH is still honored.
     if ($CargoArguments[0] -eq '--tauri') {
         Set-Location -LiteralPath (Join-Path $taskRoot 'apps/mapgyver')
         $taskTauriArguments = @($CargoArguments | Select-Object -Skip 1)
         $taskBundleNdi = !$taskArm64 -and $taskTauriArguments -notcontains '--without-bundled-ndi'
-        $taskTauriArguments = @($taskTauriArguments | Where-Object { $_ -ne '--without-bundled-ndi' })
-        if ($taskBundleNdi -and ($taskTauriArguments[0] -eq 'bundle' -or
-            ($taskTauriArguments[0] -eq 'build' -and $taskTauriArguments -notcontains '--no-bundle'))) {
+        if ($taskTauriArguments -contains '--use-prebuilt-ui') { $env:GC_UI_ASSUME_BUILT = '1' }
+        $taskTauriArguments = @($taskTauriArguments | Where-Object {
+            $_ -notin @('--without-bundled-ndi', '--use-prebuilt-ui')
+        })
+        $taskBundle = $taskTauriArguments[0] -eq 'bundle' -or
+            ($taskTauriArguments[0] -eq 'build' -and $taskTauriArguments -notcontains '--no-bundle')
+        $taskBundleOptions = @()
+        if ($taskBundleNdi -and $taskBundle) {
             & (Join-Path $taskRoot 'tools/mapgyver/ndi/prepare-runtime.ps1')
-            $taskTauriArguments += @('--config', 'tauri.ndi.conf.json')
+            $taskBundleOptions += @('--config', 'tauri.ndi.conf.json')
+        }
+        if ($taskBundleOptions.Count) {
+            # Keep Tauri options before the literal separator for Cargo's --locked.
+            $taskTauriArguments = @($taskTauriArguments[0]) + $taskBundleOptions + @($taskTauriArguments | Select-Object -Skip 1)
         }
         if ($taskArm64) {
             $taskOptions = @('--config', $taskRuntime.ConfigPath)
@@ -139,12 +147,12 @@ try {
     Set-Location -LiteralPath $taskOldDirectory
     $env:FFMPEG_DIR = $taskOldFfmpeg
     $env:PATH = $taskOldPath
-    $env:LIBCLANG_PATH = $taskOldClang
     $env:RUSTFLAGS = $taskOldRustflags
     $env:CARGO_ENCODED_RUSTFLAGS = $taskOldEncodedRustflags
     $env:_LINK_ = $taskOldLinkOptions
     $env:CARGO_BUILD_TARGET = $taskOldTarget
     $env:TAURI_CONFIG = $taskOldTauriConfig
+    $env:GC_UI_ASSUME_BUILT = $taskOldUiAssumeBuilt
     $env:SPOUT_SSE2NEON_INCLUDE = $taskOldSpoutInclude
 }
 exit $taskExit
