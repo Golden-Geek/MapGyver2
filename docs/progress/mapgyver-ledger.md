@@ -13,6 +13,31 @@ NVIDIA 1080p within the same budget. [Checks](mapgyver-m14-antialiasing.md#direc
 
 Internal execution/evidence ledger. The user-facing checklist is `mapgyver-status.md`.
 
+**Matrix Cell authoring (8 December).** Disabled Size now follows the Layer canvas in playback,
+inactive preview and the geometry editor. Fit/Fill/Stretch and authored Size continue to work.
+The Matrix remove action deletes the sparse Cell subtree in one history entry. Audio Only uses
+the existing typed Audio Source and File parameters, without adding visual media. The Windows
+workbench fixture verified all three file picker paths, the menu separator, default Fit,
+sparse removal and Undo, and Save/New/Load. The focused Matrix, renderer and generated
+contract suite passed 289 tests. A wider grid fixture still fails empty-address selection on
+the prior binary, and the unrelated opaque Layer schema validation test was excluded after
+its failure. No acceptance gate closed.
+[Workbench check](../../apps/mapgyver/tests/browser/create-media-file.mjs)
+
+**Matrix Video across a UI reload (8 December).** A Cell thumbnail requested after reload
+could supersede the decoder that supplied the live Matrix texture. The thumbnail now decodes
+the authored crop with its own paused Video control. An independent Rectangle capture on the
+old build held a frame for 110 samples at 30 fps. In the fixed Windows workbench, three reloads
+had zero black frames and longest holds of 14, 15, and 2 samples versus 14 without reload.
+Screen Warping restored rendered pixels and the Matrix kept its launch identity. The focused
+Rust test verified independent frame ownership and file invalidation. No gate closed.
+[Workbench check](../../apps/mapgyver/tests/browser/matrix-video-ui-reload.mjs)
+
+**Medias root Inspector (8 December).** Removed the custom Commands, Import Picture, and
+Scripts sections. Golden renders the ordinary root header without expanding its children.
+The automation and saved-node contracts are unchanged. No acceptance gate closed.
+[Workbench check](../../apps/mapgyver/tests/browser/catalogs.mjs)
+
 **Matrix Cell Inspector and OSCQuery (3 December).** The Cell Inspector renders the owned
 Media or Reference ahead of Cell settings. OSCQuery discovery now observes the first App file
 edit even when it previously saw the control unconfigured. A read-only Golden Connected
@@ -697,6 +722,18 @@ negotiates eight. Earlier notes conflated these limits. The app cap is unchanged
 grid lease carries source groups through generated preview protocol v7 (v6 added per-group presentation Fit; v7 adds the window canvas colour). Logical channel capture has a separate bounded
 128-definition policy, while physical producer/pass/dependency/memory budgets stay unchanged.
 **Previously delivered:** [Typed Matrix output exposure](../architecture/mapgyver-matrix-output-exposure.md): Layer/Group opt-in channels preserve internal Final rendering; discovery, References, demand and retired identities honor exposure.
+
+**Folder palette follow-up:** MapGyver declares category accents through Golden presentation defaults. The Windows
+[palette check](../../apps/mapgyver/tests/browser/folder-colors.mjs) verifies Inspector rendering and older saved
+presentation overlays without changing authored colors or collapse state. No qualification gate is advanced.
+
+**App Control feedback follow-up:** State is a transient Golden enum. The Matrix uses it for
+icon-only launch and retirement feedback, and only warns about OSCQuery after a running app's
+connection grace. [Windows lifecycle check](../../apps/mapgyver/tests/browser/matrix-app-lifecycle.mjs).
+
+**Matrix depth navigation follow-up:** Middle rows step over whole Groups at their own depth and
+visit uncovered Columns in document order, even with a single Group at that depth.
+[Windows control check](../../apps/mapgyver/tests/browser/matrix-triggers.mjs).
 The generic Channels Inspector now follows the same bounded backend admission. Actual native
 Layer/Group exposure, Blend Mode, Reference discovery and history pass; ordinary live channel
 editing, CRUD/history and 37-channel paging remain verified.
@@ -782,6 +819,20 @@ Earlier evidence is retained for reuse, with its original schema/build limits; n
 or gate was accepted by merging the plan.
 
 **2026-11-08 user acceptance:** existing smoothness and AA qualification close two gates by explicit user decision:81 to83/102. The denominator stays102; M12 completes and phase completion becomes8/15. Retained numerical failures remain historical evidence. New4x AA implementation remains required.
+
+## Channels and file-backed media creation, 8 December 2026
+
+- Channels are authored Golden children under a fixed container, rendered by the stock Inspector
+  before Parameters. Matrix's private exports stay out of public channel lists.
+- Desktop creation of Video and Picture opens the source File dialog from catalog and Matrix
+  Cell actions. Loading, history, file drops, and scripted MediaEdit creation do not prompt.
+- MapGyver persists unversioned node types. Previous versioned projects are not upgraded.
+
+## Matrix Video progress, 8 December 2026
+
+- Video Cells paint separate, contrasting position and loop fills above their thumbnails.
+  The [desktop regression](../../apps/mapgyver/tests/browser/matrix-video-progress.mjs)
+  checks the pixels at two seek positions and both values during playback and after a loop wrap.
 
 ## Execution board and return queue
 

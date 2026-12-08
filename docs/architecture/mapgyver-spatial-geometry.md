@@ -104,7 +104,7 @@ recorded in the [Layer geometry receipt](../progress/evidence/mapgyver-m12-layer
 
 The [per-Layer Cell-content view](mapgyver-cell-layout.md) supplies bounded navigation, inactive
 preview and Cell move/resize. The verified [Cell placement contract](mapgyver-cell-placement.md)
-supplies independent natural/fixed Size and Fit/Fill/Stretch policy.
+supplies Layer-sized or fixed Size and Fit/Fill/Stretch policy.
 
 Golden UI's public `store/keyboard-gesture` owns bounded held-arrow collection and asynchronous
 edit-drain sequencing. It receives opaque target identities and current-start callbacks, and

@@ -37,7 +37,7 @@ both the node and its parent. Canonical conditional metadata is therefore restor
 when a saved record omits it, without replacing explicit valid overrides. Live and immutable
 captured saves share the same sparse Parameter payload rules.
 
-Channel source differences stay expanded in the generic Inspector. Picture rows edit their
+The standard Inspector groups Channels above Media Parameters. Picture rows edit their
 own real File Parameter; path, Browse and Clear share Golden's compact file widget. They do
 not create an implicit catalog Asset or forward another object's File. Explicit catalog Assets
 remain independent. See [Picture File ownership](mapgyver-picture-file-ownership.md).
@@ -158,7 +158,7 @@ operations, native presentation or gestures against these same Parameters. Verif
 owner through generic editing, direct API/script/headless callers, rejection, Undo/Redo,
 duplication, project roundtrip and applicable native behavior before counting its gate.
 
-Picture catalog assets use `mapgyver.media.asset.v2`. Their single `parameters/file` Parameter
+Picture catalog assets use `mapgyver.media.asset`. Their single `parameters/file` Parameter
 is authoritative across every referencing channel. Empty File values retain the asset identity
 and bindings while leaving the source unconfigured. Native absolute paths and validated portable
 relative paths project into the existing typed `AssetLocator`; classification and validation
@@ -176,7 +176,7 @@ input allocates nothing; clearing a configured File retains its asset and bindin
 asset-reference picker still edits the real Reference Parameter. Script methods share these
 typed intents; the UI never parses location policy, allocates identities or mirrors a path.
 
-App control uses `mapgyver.app_control.v1`: App file/directory are File Parameters;
+App control uses `mapgyver.app_control`: App file/directory are File Parameters;
 window/readiness, stop/restart and environment inheritance are typed Parameters. Ordered
 Argument and Environment nodes own their own String Parameters. `ApplicationDefinition`
 is a validated input/read projection. Configure retains entries by ordinal, removes surplus
@@ -215,7 +215,7 @@ their native size; optional Media Resolution resamples the exported texture with
 the authored logical placement. Render preparation builds the mapping off the engine thread.
 Final/Group capture reads the current Media canvas rather than caching a stale Resolution.
 
-Cell v3 and Column v2 declare this subtree directly and own their application identities. The public
+Cells and Columns declare this subtree directly and own their application identities. The public
 `ApplicationId` equals the persistent consumer UUID; the default settings child's internal UUID
 may be omitted by sparse persistence and must not escape as a consumer identity. `EnsureCell`
 materializes an empty address using backend defaults; `ConfigureCellApplication` configures it
@@ -223,7 +223,7 @@ in one authoring/history transaction. Ordinary app-control reads/configuration r
 that Column or Cell owner. There is no standalone Application catalog, creation API or
 association list. Settings follow owner copy/removal and cannot be detached or separately
 disabled. Old standalone records and opaque Column schemas reject before recoverable decoding.
-Cell and Column copy operations retain their normal fresh-identity semantics. Column v2 also
+Cell and Column copy operations retain their normal fresh-identity semantics. Columns also
 declares transition override, whole-millisecond duration and curve Parameters; `ColumnDefinition`
 is their projection. The generic Inspector owns ordinary editing of both subtrees.
 

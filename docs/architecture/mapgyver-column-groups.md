@@ -1,7 +1,7 @@
 # Matrix Column Groups
 
 MapGyver owns the Column axis in `apps/mapgyver/src/matrix`. A Column Group is a real
-`mapgyver.matrix.column_group.v1` node under Matrix Final or another Column Group.
+`mapgyver.matrix.column_group` node under Matrix Final or another Column Group.
 Its ordered domain children are Columns and nested Column Groups. Layer Groups remain
 the separate compositing hierarchy; neither axis can be inserted into the other.
 

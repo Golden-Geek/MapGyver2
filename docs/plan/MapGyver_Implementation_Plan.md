@@ -5,6 +5,16 @@ behavior. Golden owns reusable engine, worker, GPU and workbench mechanisms. Win
 the existing native rendering target.
 See the [architecture](../architecture/mapgyver.md) and [current status](../progress/mapgyver-status.md).
 
+The 8 December Matrix follow-up updates the transport, transition inheritance and OSCQuery
+playback contracts. Reopen current projects with their typed Layer timing and saved remote targets intact.
+Verify nested navigation, destination-scoped process demand and late endpoint discovery through
+the normal Windows workbench and headless hosts before qualifying a new package.
+[Matrix playback contract](../architecture/mapgyver-matrix-controls.md)
+
+The Medias root uses the standard Golden Inspector without nested items or special forms.
+Picture files use the ordinary Media creation, File parameter, and drop workflows.
+Saved scripts and commands remain available through automation and the project Outliner.
+
 ## M19 — Cross-platform delivery
 
 Work on macOS first, then desktop Linux, then Raspberry Pi (armhf and aarch64). Track Windows
@@ -367,8 +377,8 @@ Historical batches, pauses and execution instructions in the
 - Keep demand, decode/preparation and GPU work bounded and off the engine/UI thread. Consumers
   share rendered targets and decoder ownership. Endpoint integrations need recovery/backoff,
   cancellation, project/device fencing and completion-based final-use retirement.
-- No compatibility layer is planned. Version changed document structures explicitly and reject
-  unsupported old records clearly; never reinterpret old records silently.
+- Use stable, unversioned MapGyver node types. Support the current project structure only and
+  reject unsupported records clearly.
 - M10/5–10 own the Video feedback; M15 owns the latest feedback contract and explicitly
   supersedes conflicting M04–M14 behavior. Unchanged M13/M14 requirements remain binding.
   Authored/playback controls are real Golden nodes and
@@ -1581,8 +1591,8 @@ polling, sequential subtree construction or unbounded selection/preset fan-out.
    Layer/Column positions change. Reuse M14/9 Layer enabled metadata; define Column enable
    semantics once in the backend without duplicate booleans or UI policy. Define behavior for
    added/deleted/missing members, nested organization and recall during playback before coding.
-   Provide create/update/rename/delete/recall through contextual UI and command/script APIs;
-   ordinary entries use the generic Inspector. Verify one coherent history operation per recall,
+   Provide create/update/rename/delete/recall through the Matrix Inspector and command/script APIs;
+   configuration members use ordinary Golden nodes and parameters. Verify one coherent history operation per recall,
    all-caller parity, exact Undo/Redo, copy/reload, disabled editing, active/outgoing playback,
    unchanged Cell contents and bounded sparse/large-Matrix structural work. This gate does not
    authorize implicit Cell playback snapshots or new play/stop policy.
@@ -1807,8 +1817,10 @@ cadence and retain full acceptance in the ledger until verified.
 
 7. **Matrix-level transport.** Add Previous/Next Column for Matrix-wide column launches and
    separate Previous/Next Group triggers that step through top-level Columns and Groups.
-   Expose the Matrix-level triggers, including Stop, as accessible icon actions in the editor's
-   top-left area.
+   Expose accessible icon actions in the Matrix header corner. Right-align a pair with each
+   authored group level and the Column transport row. Deeper pairs treat Groups at their exact
+   depth as single steps and visit uncovered Columns in between. Preserve Stop All and the
+   existing trigger addresses.
    Verify ordinary and grouped columns, mixed top-level order with nested groups present,
    Stop, and parity across editor, script and transport calls.
 8. **Layer-level transport.** Add Previous/Next Cell on each Layer. Step within that Layer
@@ -1938,6 +1950,12 @@ Check Windows x64 runtime loading and redistribution terms for the selected SDK 
 the supported installer path on a clean Windows system and first use on launch.
 Include NDI receive and send alongside the existing source and Screen target regressions in the
 bundled app. [NDI SDK distribution](https://docs.ndi.video/all/developing-with-ndi/sdk/software-distribution)
+
+**OMT follow-up, 2026-12-08.** Provide a separate OMT Media kind and Screen target on Windows x64.
+Use the existing typed sender, size and rate authoring, Golden video image streams for input,
+and bounded Golden readback for opaque composited output. OMT audio, alpha publication, other
+platforms and installer qualification are outside the initial functional scope.
+[OMT usage and SDK setup](../architecture/mapgyver-omt.md)
 
 ### M18 — Deliver feedback after NDI
 

@@ -15,7 +15,97 @@ verification remain.
 
 [Implementation plan](../plan/MapGyver_Implementation_Plan.md) · [Detailed progress and evidence](mapgyver-ledger.md)
 
+## OMT video, 8 December 2026
+
+Windows x64 adds OMT as a Media kind and a Screen target. Media can pick a discovered sender
+or enter a direct address. Screens publish composed opaque video with the authored name,
+resolution and frame rate. OMT audio routing is not included.
+Independent OMT peers verified the composed pixels at 128×72 and 24 FPS before and after a
+project reopen on the Windows workbench. Silent installer qualification remains pending.
+[Usage and SDK setup](../architecture/mapgyver-omt.md) ·
+[Native round-trip check](../../apps/mapgyver/tests/browser/omt-roundtrip.mjs)
+
+## Media authoring, 8 December 2026
+
+The Medias root no longer shows Commands, Import Picture, or Scripts in its Inspector.
+Picture files still use the Medias add menu, drag and drop, or the media's File parameter.
+Existing scripts and commands remain available through the project Outliner.
+[Inspector check](../../apps/mapgyver/tests/browser/catalogs.mjs)
+
+The standard Golden Inspector shows Channels above Media Parameters. Matrix sections use names
+such as Cell Parameters, Layer Parameters, and Column Parameters. Creating Video or Picture in
+the desktop workbench opens the file picker, including from a Matrix Cell. Cancelling leaves
+the new media unconfigured. MapGyver now uses unversioned node types and does not upgrade
+projects saved with the previous versioned types.
+The workbench check exercises both creation paths, cancellation and Save/New/Load with a
+stand-in for the native dialog.
+[File-picker check](../../apps/mapgyver/tests/browser/create-media-file.mjs)
+
+## Matrix follow-up, 8 December 2026
+
+With Cell Size disabled, Fit Mode uses the full Layer canvas as its destination. New visual
+media keeps its aspect ratio by default. Removing media in the Matrix clears the Cell and its
+parameters in one undoable edit. The Add Media menu offers **Audio Only** below the visual
+types, with a file picker in the desktop workbench.
+[Cell placement](../architecture/mapgyver-cell-placement.md) ·
+[Workbench check](../../apps/mapgyver/tests/browser/create-media-file.mjs)
+
+Matrix-level App Control follows the media's active use across Column changes. Play at Load
+is optional and selects the first enabled Column when a project opens. Video Cells show
+contrasting position and loop fills above the thumbnail. Column and Group navigation triggers
+remain available in the Inspector and through automation without occupying the grid headers.
+[App lifetime check](../../apps/mapgyver/tests/browser/matrix-app-lifecycle.mjs) ·
+[Cell progress and reopen check](../../apps/mapgyver/tests/browser/matrix-video-progress.mjs)
+
+Video feedback no longer invalidates an owned Cell's source binding during a relaunch.
+The regression checks the advancing transport and the actual rendered pixels through an
+exposed Group after both Cuts and timed launches.
+[Matrix Video relaunch check](../../apps/mapgyver/tests/browser/matrix-video-relaunch.mjs)
+
+Reloading the Windows workbench no longer lets Matrix thumbnail decoding take ownership of
+live Video frames. An independent Rectangle capture and Screen Warping pixel checks passed
+three reloads with the same Matrix launch still playing.
+[Video UI reload check](../../apps/mapgyver/tests/browser/matrix-video-ui-reload.mjs)
+
+App Control's Window setting now offers Minimized. The Windows launch test verifies a
+minimized, visible window without activation alongside the unchanged Normal and Hidden modes.
+
+Unrelated Inspector edits no longer lock Matrix or Screen Warping controls while their editor
+views refresh. Matrix playback uses live trigger availability, while edits that depend on changed
+geometry still wait for it to be current.
+[Windows control availability check](../../apps/mapgyver/tests/browser/editor-control-availability.mjs)
+
+Matrix Prev/Next pairs follow the authored Column Group depth and align at the right of
+each header row, with a permanent pair for flattened Columns. Middle rows step past whole
+Groups and visit Columns that aren't inside a Group at that depth.
+[Matrix navigation check](../../apps/mapgyver/tests/browser/matrix-triggers.mjs)
+
+Default folder accents distinguish Media (green), Matrix elements (lavender), Screens and
+Warping (blue), App Control and OSCQuery (amber), Audio (teal), and organization (slate).
+They preserve existing custom colors and collapsed sections on project reopen.
+[Folder palette check](../../apps/mapgyver/tests/browser/folder-colors.mjs)
+
+The Matrix owns the default Transition Time. Layer, Column and Cell overrides retain their
+typed values. Navigation follows the level of its header, and Column/Group wait policy can
+inherit from the Matrix. App Control neighbors respect group depth. Exposed Layer and Group
+names appear in source choices, and Matrix Cells show the configured sender or media filename.
+
+Saved OSCQuery Parameter Controls can wait for discovery after a managed app starts. Scope
+applies and restores readable remote values as the playhead moves. Unity App Control exposes
+`fullState` alongside the relative state, and Kill App force-stops the owned tree without
+restarting it on the current demand. The existing Unity player export and MapGyver installer
+were not replaced.
+[Playback contract](../architecture/mapgyver-matrix-controls.md) ·
+[OSCQuery scope and state checks](../../apps/mapgyver/tests/headless/matrix-oscquery-transport.mjs) ·
+[Managed restart and late catalog checks](../../apps/mapgyver/tests/headless/matrix-oscquery-managed.mjs)
+
 ## Matrix Cell Inspector and App Control
+
+App Control exposes a read-only State Parameter with Offline, Launching, Running, Connected
+and Quitting. The Matrix shows Launching and Quitting as icons and keeps short starts visible.
+OSCQuery's separate Connected feedback is unchanged. The orange
+connection warning only appears after an app has run for three seconds without a connection.
+[App state and warning check](../../apps/mapgyver/tests/browser/matrix-app-lifecycle.mjs)
 
 Selecting a Matrix Cell shows its owned Media or Media Reference first in the Inspector.
 App Control checks for an OSCQuery connection after the App file is set, even if the

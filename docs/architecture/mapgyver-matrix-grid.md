@@ -17,9 +17,11 @@ Columns into the available area; Groups retain single-line 2.1 rem headers. Larg
 retain minimum 7.5 rem Layer/Column spans and compress
 scroll ranges below browser layout limits. Trailing creation headers occupy explicit space.
 The same projection drives mounted cells, Column Group bands and native preview tiles.
-Measured overlays do not contribute to the extent they measure. Stable scrollbar gutters
-avoid a scrollbar/resize feedback loop. Read windows stay bounded to 64 rows and 32 slots;
-empty addresses remain unauthored and selected Inspector data remains independently queried.
+CSS sizes the scroll canvas from the grid's minimum extents and the current scrollport.
+It does not wait for measured row and Column sizes to catch up with a resize. The canvas
+clips surplus content so a stale virtual window or live Cell controls cannot add overflow.
+Measured overlays remain outside the scrollport. Read windows stay bounded to 64 rows and 32 slots.
+Empty addresses remain unauthored, and selected Inspector data is queried separately.
 
 `GridRowHeader` owns row labels, selection, rename, Stop and Group expansion. Groups hide
 inline Opacity/Blend Mode; those same typed Parameters remain in the generic Inspector.
