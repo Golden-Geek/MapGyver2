@@ -7,6 +7,11 @@ renderer handles thumbnail sources in sequence and releases their demand after c
 native Matrix playback observer sends metadata only. A live output or editor can still demand the
 same source through its own render graph.
 
+Video stills use a detached, paused decoder at the start of the authored crop. The thumbnail
+renderer can read the bound file, but cannot take ownership of live frames or publish Video
+transport or track feedback. Screen Warping and authored Screen outputs still consume the same
+composited Matrix texture regardless of the media used in a Cell.
+
 ## Native tile qualification before snapshot previews
 
 MapGyver's `ui/src/lib/matrix/cell-previews.ts` owns visible Cell apertures and canonical

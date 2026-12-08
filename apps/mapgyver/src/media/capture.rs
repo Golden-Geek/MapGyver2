@@ -101,6 +101,21 @@ impl CapturedChannel {
 }
 
 impl CapturedChannels {
+    #[cfg(all(browser_preview, feature = "video-files"))]
+    pub(crate) fn isolate_thumbnail_videos(&mut self) -> Result<(), String> {
+        let mut guards = self.guards.to_vec();
+        for channel in self.channels.iter_mut().filter(|channel| channel.enabled) {
+            if let Some(ChannelSource::Video { file: Some(file) }) = channel.definition.as_ref().map(|d| &d.source) {
+                let live = channel.video.as_ref().ok_or("Video capture has no transport owner")?;
+                let (still, contents) = live.thumbnail_control(channel.reference.channel, file)?;
+                channel.video = Some(still);
+                guards.push(contents);
+            }
+        }
+        self.guards = guards.into();
+        Ok(())
+    }
+
     pub(crate) fn shader_file_revision(&self, reference: ChannelReference) -> Option<uuid::Uuid> {
         #[cfg(all(windows, feature = "native-video"))]
         {

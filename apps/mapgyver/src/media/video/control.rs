@@ -509,6 +509,43 @@ impl VideoControl {
         state.frames.claim(channel, owner, file);
         Ok((subtitles, contents))
     }
+
+    #[cfg(all(browser_preview, feature = "video-files"))]
+    pub(crate) fn thumbnail_control(
+        &self,
+        channel: super::super::protocol::ChannelId,
+        file: &super::super::protocol::AssetLocator,
+    ) -> Result<(Arc<Self>, golden_io::RevisionGuard), String> {
+        let (settings, contents) = {
+            let state = self.0.lock().map_err(|_| "Video control poisoned")?;
+            let binding = state
+                .files
+                .get(&channel)
+                .filter(|binding| binding.locator.as_ref() == Some(file))
+                .ok_or("Video thumbnail no longer matches its authored File")?;
+            let contents = binding.contents.reader();
+            let settings = VideoTransportSettings {
+                start_ms: state.settings.start_ms,
+                end_ms: state.settings.end_ms,
+                ..Default::default()
+            };
+            (settings, contents.guard_at(contents.current()))
+        };
+        // A still decoder must neither claim the live channel's frame slot nor publish
+        // playback or track feedback. Sample the first frame of the authored crop.
+        let still = Arc::new(Self::default());
+        still.bind_file_with_settings(
+            channel,
+            uuid::Uuid::new_v4(),
+            Some(file.clone()),
+            Arc::default(),
+            Arc::default(),
+            Default::default(),
+        )?;
+        still.initialize(settings)?;
+        Ok((still, contents))
+    }
+
     pub fn revisions(&self) -> golden_io::RevisionReader {
         self.1.reader()
     }

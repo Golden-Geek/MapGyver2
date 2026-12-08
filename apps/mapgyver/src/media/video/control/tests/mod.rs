@@ -2,6 +2,8 @@ use super::*;
 mod crop;
 mod matrix;
 mod sequence;
+#[cfg(all(browser_preview, feature = "video-files"))]
+mod thumbnail;
 
 fn seconds(value: u64) -> Duration {
     Duration::from_secs(value)
