@@ -1,0 +1,9 @@
+{
+	"bundle": {
+		"resources": {
+			"../../target/mapgyver-omt-runtime/libomt.dll": "omt/libomt.dll",
+			"../../target/mapgyver-omt-runtime/libvmx.dll": "omt/libvmx.dll",
+			"../../target/mapgyver-omt-runtime/LICENSE.txt": "omt/LICENSE.txt"
+		}
+	}
+}

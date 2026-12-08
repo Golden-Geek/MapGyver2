@@ -2,6 +2,7 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$Installer,
     [string]$Arm64FfmpegSdk,
+    [switch]$ExpectOmt,
     [scriptblock]$AfterStartup
 )
 
@@ -83,6 +84,13 @@ try {
         if ($hash.Hash -ne $dll.sha256) { throw "Unexpected installed runtime: $($dll.name)" }
         if ($Arm64FfmpegSdk -and (Get-WindowsPeMachine $path) -ne 0xaa64) {
             throw "Installed FFmpeg library is not Windows ARM64: $($dll.name)"
+        }
+    }
+    if ($ExpectOmt) {
+        foreach ($name in @('libomt.dll', 'libvmx.dll', 'LICENSE.txt')) {
+            $installed = Get-FileHash -LiteralPath (Join-Path $installRoot "omt/$name") -Algorithm SHA256
+            $staged = Get-FileHash -LiteralPath (Join-Path $workspace "target/mapgyver-omt-runtime/$name") -Algorithm SHA256
+            if ($installed.Hash -ne $staged.Hash) { throw "Unexpected installed OMT file: $name" }
         }
     }
 
