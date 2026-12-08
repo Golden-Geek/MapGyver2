@@ -21,11 +21,16 @@ fn pages_bound_projection_without_copied_channel_nodes_and_preserve_history() {
     let mut engine = fixture();
     let definition = ChannelDefinition::for_media(MediaKind::SolidColor);
     let (mut tree, target) = crate::media::authoring::media_tree("Many variants".into(), definition.clone());
+    let channels = tree
+        .children
+        .iter_mut()
+        .find(|child| child.node.node_data().meta.decl_id.0 == "channels")
+        .expect("authored Channels container");
     let mut ids = vec![target.channel];
     for index in 1..512 {
         let node = crate::media::ChannelNode::from_definition(format!("Variant {index}"), definition.clone());
         ids.push(ChannelId(node.node_data().meta.uuid));
-        tree = tree.with_child(NodeTree::new(node).as_user_item());
+        channels.push_child(NodeTree::new(node).as_user_item());
     }
     let manager = crate::media::authoring::manager(&engine).unwrap();
     let mut previous = target.media;

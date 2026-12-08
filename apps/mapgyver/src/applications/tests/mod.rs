@@ -73,7 +73,10 @@ pub(crate) fn owner(engine: &AppEngine, application: ApplicationId) -> (MediaId,
         .get(engine.node_id_by_uuid(application.0).unwrap())
         .unwrap();
     let root = engine.nodes.get(node.node_data().parent.unwrap()).unwrap();
-    let media = engine.nodes.get(root.node_data().parent.unwrap()).unwrap();
+    let media = engine
+        .nodes
+        .get(crate::media::channels::owner(engine, root).unwrap())
+        .unwrap();
     (MediaId(media.node_data().meta.uuid), ColumnId(application.0))
 }
 pub(crate) fn remove(engine: &mut AppEngine, application: ApplicationId) {
