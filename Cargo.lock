@@ -3324,8 +3324,6 @@ dependencies = [
 [[package]]
 name = "ndi-sdk"
 version = "0.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8ae7a32a4a4f993f36476526696e33c867750c0d7cb77c691a72952f85f1e957"
 dependencies = [
  "bindgen 0.71.1",
  "libloading 0.8.9",

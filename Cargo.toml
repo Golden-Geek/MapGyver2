@@ -1,6 +1,6 @@
 [workspace]
 members = ["apps/mapgyver", "tools/mapgyver/native-probe", "xtask"]
-exclude = ["golden"]
+exclude = ["golden", "vendor/ndi-sdk-0.2.0"]
 default-members = ["apps/mapgyver"]
 resolver = "2"
 
@@ -26,6 +26,8 @@ ts-rs = { version = "12", features = ["serde-json-impl", "uuid-impl", "no-serde-
 uuid = { version = "1", features = ["serde", "v4"] }
 
 [patch.crates-io]
+# Keep the locked NDI ABI, but do not let bindgen watch its own generated headers.
+ndi-sdk = { path = "vendor/ndi-sdk-0.2.0" }
 spout2-sys = { path = "golden/vendor/spout2-sys-0.1.1" }
 wry = { path = "golden/vendor/wry-0.55.1" }
 
