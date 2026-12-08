@@ -33,6 +33,7 @@ function sourceExamples(mediaId, channelId, assetId) {
 	// Uncomment the operations you need. Each call is its own atomic history step.
 	// local.navigateMatrixColumn("next-column", matrixId, "Next"); // or "Previous"
 	// local.navigateMatrixColumnGroup("next-group", matrixId, "Next"); // top-level Column Groups
+	// local.navigateMatrixColumnGroupAtDepth("next-nested-group", matrixId, 1, "Next"); // zero-based depth
 	// local.navigateMatrixCell("next-cell", matrixId, layerId, "Next"); // step within the Layer
 	// local.playMatrixColumnGroup("play-group", matrixId, columnGroupId);
 	// local.navigateMatrixGroupChild("next-child", matrixId, columnGroupId, "Next");
@@ -54,13 +55,14 @@ function sourceExamples(mediaId, channelId, assetId) {
 	// local.configureMediaResolution("size", mediaId, true, 1920, 1080);
 	// local.configureMediaResolution("native-size", mediaId, false, 1920, 1080);
 	// local.configureMediaFitMode("fit", mediaId, "Fit"); // Picture, Video, Shared Texture, NDI or Reference
-	// local.configureMediaSenderSelection("mode", mediaId, "Auto"); // Shared Texture or NDI; retains each exact sender
+	// local.configureMediaSenderSelection("mode", mediaId, "Auto"); // Shared Texture, NDI or OMT; retains each exact sender
 	// local.configureSolidColor("color", mediaId, channelId, 1, 0, 0, 1); // straight linear RGBA
 	// local.configurePicture("picture", mediaId, channelId, "images/source.png"); // "" clears the File
 	// local.configurePictureFile("file", mediaId, channelId, "images/source.png"); // edits this Picture channel's own File; "" clears it
 	// local.inspectPictureFile("file-binding", mediaId, channelId); // bounded live File Parameter address
 	// local.reloadPicture("reload", mediaId, channelId); // retry this File without authored history
 	// local.configureSharedTexture("sender", mediaId, channelId, "Exact sender"); // "" clears
+	// local.configureOmt("omt", mediaId, channelId, "omt://host:6400"); // "" clears
 	// local.configureNdi("ndi", mediaId, channelId, "Computer (NDI source)"); // "" clears
 	// local.inspectChannel("channel", mediaId, channelId);
 	// local.inspectChannels("channels", mediaId, 0, 32); // bounded page; also mirrors References

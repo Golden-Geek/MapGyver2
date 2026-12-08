@@ -80,6 +80,7 @@ fn ndi_reference_shares_producer_and_old_sender_observations_are_ignored() {
     observations.ndi.insert(
         source,
         super::super::ndi::Observation {
+            kind: crate::media::protocol::MediaKind::Ndi,
             sender: "Camera (Previous)".into(),
             stream: stream.clone(),
         },
@@ -88,6 +89,7 @@ fn ndi_reference_shares_producer_and_old_sender_observations_are_ignored() {
     observations.ndi.insert(
         source,
         super::super::ndi::Observation {
+            kind: crate::media::protocol::MediaKind::Ndi,
             sender: name.into(),
             stream: stream.clone(),
         },

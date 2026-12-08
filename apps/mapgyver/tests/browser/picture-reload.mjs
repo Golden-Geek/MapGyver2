@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 // Real bundled UI against the ordinary host used by tests/headless/media.mjs --ui-reload.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -40,10 +41,10 @@ export async function verifyPictureReloadUi({ base, inspect, picture }) {
 			(entry) => entry.reference.channel === picture.first.channel
 		);
 		await manager.getByRole('button', { name: media.label, exact: true }).click();
-		const channels = page.getByRole('region', { name: 'Channels', exact: true });
+		const channels = page.locator(CHANNELS);
 		const row = channels
 			.locator(
-				':scope > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
+				':scope > .node-inspector-content > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
 			)
 			.filter({ has: page.getByText(selected.label, { exact: true }) });
 		const title = row.locator(':scope > .node-header > .node-title');

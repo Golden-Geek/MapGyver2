@@ -18,6 +18,17 @@ fn element<'a>(engine: &'a AppEngine, channel: &ChannelNode) -> Option<&'a super
     }
 }
 
+pub(crate) fn label<'a>(engine: &'a AppEngine, channel: &'a dyn Node) -> &'a str {
+    channel
+        .as_any()
+        .downcast_ref::<ChannelNode>()
+        .and_then(|channel| element(engine, channel))
+        .map_or_else(
+            || channel.node_data().meta.label.as_str(),
+            |element| element.node_data().meta.label.as_str(),
+        )
+}
+
 pub(crate) fn exposed(engine: &AppEngine, channel: &ChannelNode) -> bool {
     if channel.matrix_item().is_none() {
         return true;

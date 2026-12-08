@@ -7,6 +7,8 @@ use std::io;
 pub struct StateFields<'a> {
     /// The incoming Column name relative to the receiver.
     pub current: &'a str,
+    /// Full path of the incoming Column from the Matrix root.
+    pub full: &'a str,
     /// The immediately outgoing Column name relative to the receiver.
     pub previous: &'a str,
     /// Incoming transition weight.
@@ -22,6 +24,7 @@ pub struct StateFields<'a> {
 pub struct BuiltIns<'a> {
     status: Option<&'a Parameter>,
     current: Option<&'a Parameter>,
+    full: Option<&'a Parameter>,
     previous: Option<&'a Parameter>,
     current_weight: Option<&'a Parameter>,
     previous_weight: Option<&'a Parameter>,
@@ -63,6 +66,7 @@ impl<'a> BuiltIns<'a> {
                     && parameter.message(&[json!("loading")]).is_ok()
             }),
             current: text("currentState"),
+            full: text("fullState"),
             previous: text("previousState"),
             current_weight: weight("currentStateWeight"),
             previous_weight: weight("previousStateWeight"),
@@ -75,6 +79,7 @@ impl<'a> BuiltIns<'a> {
         [
             self.status,
             self.current,
+            self.full,
             self.previous,
             self.current_weight,
             self.previous_weight,
@@ -88,6 +93,7 @@ impl<'a> BuiltIns<'a> {
     pub(super) fn has_state_fields(&self) -> bool {
         self.status.is_some()
             || self.current.is_some()
+            || self.full.is_some()
             || self.previous.is_some()
             || self.current_weight.is_some()
             || self.previous_weight.is_some()
@@ -104,6 +110,11 @@ impl<'a> BuiltIns<'a> {
         previous: Option<StateFields<'_>>,
     ) -> impl Iterator<Item = io::Result<Message>> {
         [
+            (
+                self.full
+                    .filter(|_| previous.is_none_or(|last| last.full != state.full)),
+                json!(state.full),
+            ),
             (
                 self.current
                     .filter(|_| previous.is_none_or(|last| last.current != state.current)),

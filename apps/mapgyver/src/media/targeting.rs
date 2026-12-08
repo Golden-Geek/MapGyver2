@@ -27,7 +27,19 @@ pub(crate) fn first_output(
     let Some(owner) = owner(change, media) else {
         return Ok(None);
     };
-    let mut next = change.node(owner).and_then(|node| node.node_data().first_child);
+    let node = change.node(owner).ok_or("media owner is missing")?;
+    if let Some(reference) = node.as_any().downcast_ref::<ReferenceNode>() {
+        return Ok(reference
+            .output_node()
+            .and_then(|id| change.node(id))
+            .map(|node| node.node_data().meta.uuid));
+    }
+    let mut next = node
+        .as_any()
+        .downcast_ref::<MediaNode>()
+        .and_then(|media| media.channels_node())
+        .and_then(|id| change.node(id))
+        .and_then(|node| node.node_data().first_child);
     while let Some(id) = next {
         let node = change.node(id).ok_or("media child is missing")?;
         next = node.node_data().next_sibling;
@@ -54,7 +66,7 @@ pub(crate) fn validate_output_membership(
         && let Some(id) = change.resolve(output)
         && change
             .node(id)
-            .is_some_and(|node| node.node_data().parent != Some(owner))
+            .is_some_and(|node| super::channels::output_owner(node, |id| change.node(id)) != Some(owner))
     {
         return Err("Output belongs to another media".into());
     }

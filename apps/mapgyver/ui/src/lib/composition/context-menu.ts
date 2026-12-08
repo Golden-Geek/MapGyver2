@@ -7,7 +7,7 @@ export function registerCompositionContextMenu() {
 	registerNodeContextMenuContributor('mapgyver.composition-transform', {
 		match: ({ node, graphState }) =>
 			(node.children ?? []).some(
-				(id) => graphState?.nodesById.get(id)?.node_type === 'mapgyver.composition.placement.v3'
+				(id) => graphState?.nodesById.get(id)?.node_type === 'mapgyver.composition.placement'
 			),
 		items: ({ node, session, closeMenu }) => {
 			const generation = session?.snapshotGeneration;

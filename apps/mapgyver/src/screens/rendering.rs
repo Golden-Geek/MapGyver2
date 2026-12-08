@@ -70,6 +70,7 @@ pub struct CapturedOutput {
 pub enum ResolvedTarget {
     Spout { sender: String, extent: Extent2D },
     Ndi { sender: String, extent: Extent2D },
+    Omt { sender: String, extent: Extent2D },
     Rectangle(PhysicalRectangle),
     Fullscreen { display: String, bounds: PhysicalRectangle },
 }
@@ -77,7 +78,9 @@ pub enum ResolvedTarget {
 impl CapturedOutput {
     pub fn extent(&self) -> Extent2D {
         match &self.target {
-            ResolvedTarget::Spout { extent, .. } | ResolvedTarget::Ndi { extent, .. } => *extent,
+            ResolvedTarget::Spout { extent, .. }
+            | ResolvedTarget::Ndi { extent, .. }
+            | ResolvedTarget::Omt { extent, .. } => *extent,
             ResolvedTarget::Rectangle(bounds) | ResolvedTarget::Fullscreen { bounds, .. } => bounds.extent,
         }
     }
@@ -112,6 +115,7 @@ pub fn capture_outputs(
     let mut guards = vec![membership_guard(engine)?];
     let mut names = HashSet::new();
     let mut ndi_names = HashSet::new();
+    let mut omt_names = HashSet::new();
     let mut unavailable = Vec::new();
     let mut preview_extents = HashMap::new();
     let mut physical_displays = HashSet::new();
@@ -165,6 +169,30 @@ pub fn capture_outputs(
                         continue;
                     }
                     ResolvedTarget::Ndi {
+                        sender,
+                        extent: *extent,
+                    }
+                }
+                ScreenTarget::Omt { extent, .. } => {
+                    let sender = target.sender_name(&node.node_data().meta.label).expect("OMT target");
+                    if !crate::omt::valid_sender(&sender)
+                        || !crate::omt::valid_extent(*extent)
+                        || !omt_names.insert(sender.to_lowercase())
+                    {
+                        unavailable.push((
+                            screen,
+                            "OMT Screen requires a valid, unique sender name and at least 16 pixels per axis".into(),
+                        ));
+                        continue;
+                    }
+                    if !cfg!(all(windows, target_arch = "x86_64", feature = "native-video")) {
+                        unavailable.push((
+                            screen,
+                            "OMT Screen output requires the Windows x64 native video runtime".into(),
+                        ));
+                        continue;
+                    }
+                    ResolvedTarget::Omt {
                         sender,
                         extent: *extent,
                     }
@@ -441,7 +469,8 @@ pub fn capture_screen(engine: &AppEngine, screen: ScreenId, maximum_surfaces: us
             Some(
                 ScreenTarget::Spout { extent, .. }
                 | ScreenTarget::AutomaticSpout { extent }
-                | ScreenTarget::Ndi { extent, .. },
+                | ScreenTarget::Ndi { extent, .. }
+                | ScreenTarget::Omt { extent, .. },
             ) => Some(*extent),
             Some(ScreenTarget::Fullscreen { .. }) => super::target::fullscreen_display(node, owner, &owner.displays())
                 .map(|display| display.bounds.extent)

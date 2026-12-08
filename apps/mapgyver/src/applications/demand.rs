@@ -47,6 +47,8 @@ pub struct DemandSpan {
     pub start: usize,
     pub end: usize,
     pub binding: DemandBinding,
+    /// Bounds derived from group-depth steps rather than flattened Column counts.
+    pub neighbors: Option<std::ops::Range<usize>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -186,11 +188,20 @@ pub fn resolve(
                 continue;
             }
             let binding = &span.binding;
-            let low = span.start.saturating_sub(usize::from(binding.pre));
-            let high = span
-                .end
-                .saturating_add(usize::from(binding.post))
-                .min(matrix.columns.len());
+            let (low, high) = span.neighbors.as_ref().map_or_else(
+                || {
+                    (
+                        span.start.saturating_sub(usize::from(binding.pre)),
+                        span.end
+                            .saturating_add(usize::from(binding.post))
+                            .min(matrix.columns.len()),
+                    )
+                },
+                |bounds| (bounds.start, bounds.end),
+            );
+            if low > span.start || high < span.end || high > matrix.columns.len() {
+                return Err("application demand neighbor range is outside the Column axis".into());
+            }
             let begin = cursors.partition_point(|(index, _)| *index < low);
             let end = cursors.partition_point(|(index, _)| *index < high);
             let admitted = &cursors[begin..end];

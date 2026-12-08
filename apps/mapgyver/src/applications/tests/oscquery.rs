@@ -282,6 +282,16 @@ fn column_actions_preserve_order_history_and_stale_ancestor_references() {
     let saved = to_sparse_project_json_pretty(&engine).unwrap();
     let loaded = from_sparse_project_json::<AppNode>(&saved).unwrap();
     assert_eq!(paths(&loaded, owner), ["/Local/Level"]);
+
+    // Losing the remote projection at startup must not drop an already authored action.
+    engine.edits.push(golden_core::edit::Edit::RemoveNode {
+        node: engine.node_id_by_uuid(local).unwrap(),
+    });
+    engine.apply_edits().unwrap();
+    let saved = to_sparse_project_json_pretty(&engine).unwrap();
+    let loaded = from_sparse_project_json::<AppNode>(&saved).unwrap();
+    assert!(loaded.node_id_by_uuid(local).is_none());
+    assert_eq!(paths(&loaded, owner), ["/Local/Level"]);
 }
 
 fn add_control(engine: &mut AppEngine, owner: ColumnId, fields: &[(&str, ParamValue)]) -> NodeId {

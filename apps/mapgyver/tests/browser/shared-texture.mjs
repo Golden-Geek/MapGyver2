@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -11,6 +12,7 @@ export async function verifySharedTextureUi({ base, edit, inspectMedia }) {
 		media_kind: 'SharedTexture',
 		label: 'Sender ownership'
 	});
+	await edit({ kind: 'ConfigureMediaSenderSelection', media: reference.media, mode: 'Manual' });
 	const { reference: peer } = await edit({
 		kind: 'AddChannel',
 		media: reference.media,
@@ -49,7 +51,7 @@ export async function verifySharedTextureUi({ base, edit, inspectMedia }) {
 			.getByRole('treeitem', { name: 'Sender ownership', exact: true })
 			.getByRole('button', { name: 'Sender ownership', exact: true })
 			.click();
-		const channels = page.getByRole('region', { name: 'Channels', exact: true });
+		const channels = page.locator(CHANNELS);
 		const label = (await read()).channels.find(
 			(channel) => channel.reference.channel === reference.channel
 		).label;
@@ -93,7 +95,7 @@ export async function verifySharedTextureUi({ base, edit, inspectMedia }) {
 		await auto.waitFor();
 		await auto
 			.locator('option')
-			.filter({ hasText: /^Unconfigured$/ })
+			.filter({ hasText: /^None$/ })
 			.waitFor({ state: 'attached' });
 		assert.equal(await auto.inputValue(), 'Exact user sender');
 		assert.match(await auto.locator('option:checked').textContent(), /unavailable/);

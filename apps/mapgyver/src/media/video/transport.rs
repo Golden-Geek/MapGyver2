@@ -24,6 +24,20 @@ pub struct TransportSample {
 }
 
 impl TransportSample {
+    pub(super) fn loop_progress(self) -> f64 {
+        let Some(timeline) = self.timeline.filter(|_| self.looping) else {
+            return 0.0;
+        };
+        let (start, end) = timeline.source_bounds(1, self.reverse);
+        let length = end.saturating_sub(start).as_secs_f64();
+        if length == 0.0 {
+            return 0.0;
+        }
+        let position = self.position.clamp(start, end);
+        let elapsed = if self.reverse { end - position } else { position - start };
+        elapsed.as_secs_f64() / length
+    }
+
     pub(crate) fn has_finite_end(self) -> bool {
         !self.looping && !self.duration.is_zero()
     }

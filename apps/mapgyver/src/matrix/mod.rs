@@ -49,5 +49,6 @@ pub(crate) use document::{inspect, validate_project};
 pub(crate) use editor::inspect as inspect_editor;
 pub use node::ElementNode;
 pub(crate) use view::inspect_cells;
+pub(crate) use view::navigation::play_at_load;
 #[cfg(test)]
 pub(crate) mod tests;

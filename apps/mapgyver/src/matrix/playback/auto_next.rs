@@ -311,9 +311,7 @@ pub(in crate::matrix) fn apply(
         return Err("not a Matrix Final channel".into());
     };
     let control = channel.matrix_playback().ok_or("not a Matrix Final channel")?.clone();
-    let media = channel
-        .node_data()
-        .parent
+    let media = crate::media::channels::owner(engine, channel.as_ref())
         .and_then(|parent| engine.nodes.get(parent))
         .map(|owner| MediaId(owner.node_data().meta.uuid))
         .ok_or("Matrix owner is missing")?;

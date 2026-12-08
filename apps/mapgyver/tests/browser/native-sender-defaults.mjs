@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 // Actual Screen outputs, separate SDK senders, generic Inspector and independent SDK pixels.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -73,7 +74,7 @@ const mode = page
 	.locator('select');
 const row = page
 	.locator(
-		'.channels-section > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
+		`${CHANNELS} > .node-inspector-content > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector`
 	)
 	.first();
 const sender = row.locator('select.dropdown-editor');

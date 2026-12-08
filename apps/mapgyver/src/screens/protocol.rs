@@ -139,12 +139,18 @@ pub enum ScreenTarget {
         sender: Option<String>,
         extent: Extent2D,
     },
+    /// Named OMT publication. None uses the current Screen label.
+    Omt {
+        sender: Option<String>,
+        extent: Extent2D,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum SenderKind {
     Spout,
     Ndi,
+    Omt,
 }
 
 impl ScreenTarget {
@@ -157,18 +163,22 @@ impl ScreenTarget {
                     .clone()
                     .unwrap_or_else(|| golden_video::normalize_ndi_sender_name(&format!("MapGyver - {screen_label}"))),
             ),
+            Self::Omt { sender, .. } => Some(
+                sender
+                    .clone()
+                    .unwrap_or_else(|| crate::omt::automatic_sender(screen_label)),
+            ),
             _ => None,
         }
     }
 
     pub(crate) fn sender_identity(&self, screen_label: &str) -> Option<(SenderKind, String)> {
         let sender = self.sender_name(screen_label)?;
-        let protocol = if matches!(self, Self::Ndi { .. }) {
-            SenderKind::Ndi
-        } else {
-            SenderKind::Spout
-        };
-        Some((protocol, sender))
+        Some(match self {
+            Self::Ndi { .. } => (SenderKind::Ndi, sender),
+            Self::Omt { .. } => (SenderKind::Omt, sender.to_lowercase()),
+            _ => (SenderKind::Spout, sender),
+        })
     }
 }
 
@@ -760,6 +770,15 @@ impl ScreenDefinition {
                     );
                 }
                 extent(*size)?;
+            }
+            Some(ScreenTarget::Omt { sender, extent: size }) => {
+                if sender.as_deref().is_some_and(|name| !crate::omt::valid_sender(name)) {
+                    return Err("OMT sender names require 1 to 45 UTF-8 bytes with no surrounding whitespace, control characters or parentheses".into());
+                }
+                extent(*size)?;
+                if !crate::omt::valid_extent(*size) {
+                    return Err("OMT Screen output requires at least 16 pixels per axis".into());
+                }
             }
             None => {}
         }

@@ -5,6 +5,7 @@ pub mod applications;
 mod audio;
 pub mod matrix;
 pub mod media;
+mod omt;
 mod parameters;
 pub mod preferences;
 pub mod preview;

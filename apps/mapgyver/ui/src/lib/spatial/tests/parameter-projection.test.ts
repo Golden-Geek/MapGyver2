@@ -43,7 +43,6 @@ function fixture() {
 	};
 	const cell = {
 		label: 'Cell',
-		extent: { width: 40, height: 20 },
 		preview: { kind: 'MatrixCell', media: 'matrix', cell: 'cell' },
 		view: {
 			cell: {
@@ -97,7 +96,7 @@ test('visible and independently selected Layer geometry projects the same typed 
 	assert.equal(projectMatrixWindow(source, new Map(), parameters).rows[0], source.rows[0]);
 });
 
-test('Cell position drafts preserve natural sizing until its exact Size Parameter is enabled', () => {
+test('Cell position drafts preserve inherited sizing until its exact Size Parameter is enabled', () => {
 	const { parameters, row, cell, bindings, enable } = fixture();
 	const source = {
 		row,
@@ -109,7 +108,7 @@ test('Cell position drafts preserve natural sizing until its exact Size Paramete
 	const natural = projectCellLayoutPage(source, parameters);
 	assert.deepEqual(natural.cells[0].view.cell.definition.settings.position, [30, 40]);
 	assert.equal(natural.selected?.view.cell.definition.settings.size, null);
-	assert.deepEqual(natural.cells[0].extent, { width: 40, height: 20 });
+	assert.deepEqual(natural.row?.item.layer?.size, { width: 500, height: 400 });
 	enable();
 	const explicit = projectCellLayoutPage(source, parameters);
 	assert.deepEqual(explicit.selected?.view.cell.definition.settings.size, {

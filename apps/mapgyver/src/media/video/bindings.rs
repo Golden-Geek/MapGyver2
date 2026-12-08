@@ -43,9 +43,9 @@ impl Registration {
         let binding = Arc::downgrade(self);
         ctx.register_ancestor_runtime(node, move |owner| {
             let Some(media) = owner.as_any().downcast_ref::<crate::media::MediaNode>() else {
-                return Err("Video channel must belong directly to a media".into());
+                return Ok(false);
             };
-            if owner.id() != parent {
+            if media.channels_node() != Some(parent) {
                 return Err("Video channel owner changed during registration".into());
             }
             if let Some(binding) = binding.upgrade() {

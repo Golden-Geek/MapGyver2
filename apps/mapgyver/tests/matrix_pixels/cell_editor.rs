@@ -105,9 +105,9 @@ fn native_cell_editor_previews_inactive_placement_without_playback_on_each_adapt
             (
                 MediaFitMode::Fit,
                 None,
-                [3.0, 2.0],
-                [1.0, 1.0],
-                "inactive-editor-natural",
+                [3.0, 6.0],
+                [4.0, 4.0],
+                "inactive-editor-layer-size",
             ),
         ] {
             matrix(
@@ -139,7 +139,11 @@ fn native_cell_editor_previews_inactive_placement_without_playback_on_each_adapt
                     opacity: 0.5,
                     ..Default::default()
                 },
-                [3.0, 2.0, 11.0, if size.is_some() { 10.0 } else { 6.0 }],
+                if size.is_some() {
+                    [3.0, 2.0, 11.0, 10.0]
+                } else {
+                    [3.0, 2.0, 35.0, 26.0]
+                },
             );
             fixture.publish_editor(&engine, source);
             fixture.pixels(adapter.id, &expected, label);
@@ -160,9 +164,9 @@ fn native_cell_editor_previews_inactive_placement_without_playback_on_each_adapt
             },
         );
         for (position, scale, label) in [
-            ([8.0, 5.0], [1.0, 1.0], "inactive-editor-translated"),
-            ([4.0, 3.0], [1.5, 1.5], "inactive-editor-resized"),
-            ([8.0, 5.0], [1.0, 1.0], "inactive-editor-undo-resize"),
+            ([8.0, 9.0], [4.0, 4.0], "inactive-editor-translated"),
+            ([4.0, 7.0], [4.5, 4.5], "inactive-editor-resized"),
+            ([8.0, 9.0], [4.0, 4.0], "inactive-editor-undo-resize"),
         ] {
             if label == "inactive-editor-resized" {
                 matrix(
@@ -173,7 +177,7 @@ fn native_cell_editor_previews_inactive_placement_without_playback_on_each_adapt
                         edit: CellGeometryEdit::Resize {
                             origin: SpatialRect {
                                 position: [8.0, 5.0],
-                                size: Extent2D::new(8, 4).unwrap(),
+                                size: Extent2D::new(32, 24).unwrap(),
                             },
                             handle: SpatialResizeHandle::TopLeft,
                             start: Point { x: 0.0, y: 0.0 },

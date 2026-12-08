@@ -1,5 +1,6 @@
 use super::*;
 use crate::applications::{demand::DemandReason, logical::capture_logical_applications, protocol::*};
+use golden_core::parameter::ParameterEventBehaviour;
 use std::collections::HashSet;
 
 fn group(engine: &mut AppEngine, media: MediaId, parent: Option<ColumnGroupId>) -> ColumnGroupId {
@@ -136,6 +137,40 @@ fn regrouping_invalidates_logical_ranges_and_existing_capture_guards() {
     golden_core::app::prepare_engine_for_runtime(&mut loaded).unwrap();
     launch(&mut loaded, media, child);
     assert_eq!(demand(&loaded), [app].into_iter().collect());
+}
+
+#[test]
+fn group_neighbors_cover_all_columns_of_a_peer_and_count_a_plain_column_once() {
+    let mut engine = fixture();
+    let media = create(&mut engine, MediaKind::Matrix).media;
+    let before = group(&mut engine, media, None);
+    let earlier = nested_columns(&mut engine, media, before, 3);
+    let managed = group(&mut engine, media, None);
+    let current = nested_columns(&mut engine, media, managed, 2);
+    let after = group(&mut engine, media, None);
+    let later = nested_columns(&mut engine, media, after, 3);
+    let trailing = columns(&mut engine, media, 1)[0];
+    let app = configure(&mut engine, managed);
+    let control = crate::applications::control_node(&engine, app).unwrap();
+    for (node, value) in control.distance_values(1, 1) {
+        assert!(
+            apply_project_intent(
+                &mut engine,
+                UiEditIntent::SetParam {
+                    node,
+                    value,
+                    behaviour: ParameterEventBehaviour::Append,
+                }
+            )
+            .success
+        );
+    }
+    for column in earlier.into_iter().chain(current).chain(later) {
+        launch(&mut engine, media, column);
+        assert_eq!(demand(&engine), HashSet::from([app]));
+    }
+    launch(&mut engine, media, trailing);
+    assert!(demand(&engine).is_empty());
 }
 
 #[test]

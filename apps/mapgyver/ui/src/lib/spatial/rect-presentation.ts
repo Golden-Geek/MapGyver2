@@ -15,9 +15,8 @@ export interface LayoutRect {
 	enabled: boolean;
 }
 
-/** Renderer observations can advance after the bounded document projection was read. */
-export const cellExtent = (cell: MatrixLayoutCell, observed?: Extent2D | null) =>
-	cell.view.cell.definition.settings.size ?? observed ?? cell.extent;
+export const cellExtent = (cell: MatrixLayoutCell, layerSize: Extent2D | null) =>
+	cell.view.cell.definition.settings.size ?? layerSize;
 
 /** Unrounded control-space hint only. Never use this rectangle as an authored edit basis. */
 export function displayRect(

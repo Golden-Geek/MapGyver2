@@ -1,5 +1,42 @@
 //! Coarse SDK enumeration and catalog preparation on an existing host worker.
 use super::Source;
+
+#[cfg(target_arch = "x86_64")]
+pub(crate) struct OmtCatalog {
+    due: Instant,
+    source: Option<Source>,
+}
+
+#[cfg(target_arch = "x86_64")]
+impl Default for OmtCatalog {
+    fn default() -> Self {
+        Self {
+            due: Instant::now(),
+            source: None,
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+impl OmtCatalog {
+    pub(crate) fn service(&mut self, runtime: &ProductionRuntime<AppNode>) {
+        let now = Instant::now();
+        if now < self.due {
+            return;
+        }
+        let (names, error) = match crate::omt::discovery() {
+            Ok(names) => (names, None),
+            Err(error) => (Vec::new(), Some(std::sync::Arc::<str>::from(error))),
+        };
+        self.due = now + Duration::from_millis(if error.is_some() { 2000 } else { 500 });
+        if let Ok(mut source) = reconcile(runtime, self.source.take(), MediaKind::Omt) {
+            let internal = crate::omt::active_sender_names();
+            if source.publish_discovery(&names, &internal, error).is_ok() {
+                self.source = Some(source);
+            }
+        }
+    }
+}
 use crate::app::AppNode;
 use crate::media::protocol::MediaKind;
 use golden_core::application::ProductionRuntime;

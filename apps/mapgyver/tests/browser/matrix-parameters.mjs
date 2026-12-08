@@ -57,9 +57,17 @@ export async function verifyMatrixParametersUi({ base, edit, page: nativePage = 
 			.filter({ hasText: /^Matrix(?::|$)/ })
 			.click();
 		const grid = page.getByRole('grid', { name: 'Scrollable Matrix grid', exact: true });
+		const heading = (name) =>
+			page.locator('.inspector[data-panel-id="inspector"]').getByText(name, { exact: true });
+		const [column] = (await inspect()).columns;
+		await grid
+			.locator(`[role="columnheader"][data-column-id="${column.id}"] .column-label button`)
+			.click();
+		await heading('Column Parameters').waitFor();
 		for (const item of [groups[0], layers[0]]) {
 			const row = (await inspect()).items.find((row) => row.id.id === item.id);
 			await grid.locator(`[role="rowheader"][data-row-id="${row.id.id}"]`).click();
+			await heading(`${item.kind} Parameters`).waitFor();
 			await parameter('Opacity').locator('input.number-field').waitFor();
 			assert.equal(await parameter('Render enabled').count(), 0);
 			assert.equal(await page.locator('.inspector .runtime-feedback').count(), 0);
@@ -123,6 +131,9 @@ export async function verifyMatrixParametersUi({ base, edit, page: nativePage = 
 				await page.locator('.gc-loading-overlay').waitFor({ state: 'detached' });
 			}
 			if (item.kind === 'Layer') {
+				await parameter('Transition Time')
+					.getByRole('switch', { name: 'Toggle node enabled', exact: true })
+					.click();
 				for (const [label, component, value, field] of [
 					['Position', 0, 2.5, 'position'],
 					['Position', 1, -3, 'position'],
@@ -183,6 +194,7 @@ export async function verifyMatrixParametersUi({ base, edit, page: nativePage = 
 		await cellTarget.click({ position: { x: 8, y: cellBounds.height - 8 } });
 		await cellTarget.click({ button: 'right', position: { x: 8, y: cellBounds.height - 8 } });
 		await page.getByRole('menuitem', { name: 'Inspect Cell settings', exact: true }).click();
+		await heading('Cell Parameters').waitFor();
 		await enabledToggle().waitFor();
 		assert.equal(await parameter('Enabled').count(), 0);
 		assert.equal(await parameter('Render enabled').count(), 0);
@@ -291,6 +303,7 @@ export async function verifyMatrixParametersUi({ base, edit, page: nativePage = 
 			position: { x: 8, y: sourceCellBounds.height - 8 }
 		});
 		await page.getByRole('menuitem', { name: 'Inspect media', exact: true }).click();
+		await heading('Media Parameters').waitFor();
 		const color = parameter('Color');
 		await color.locator('.cp-preview').click();
 		await color.locator('.cp-input-hex').fill('ff0000');

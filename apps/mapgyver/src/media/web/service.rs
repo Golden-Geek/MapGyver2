@@ -50,7 +50,9 @@ impl Projection {
                     return None;
                 }
                 guards.push(node.route_guard());
-                let Some(AppNode::Media(media)) = engine.nodes.get(node.node_data().parent?) else {
+                let Some(AppNode::Media(media)) =
+                    engine.nodes.get(crate::media::channels::owner(engine, node.as_ref())?)
+                else {
                     return None;
                 };
                 Some(ChannelReference {

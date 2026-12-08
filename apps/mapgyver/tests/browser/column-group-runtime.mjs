@@ -241,7 +241,7 @@ export async function verifyColumnGroupRuntime({ page, edit, post, nativePid }) 
 			transport: receipts.observed,
 			page_errors: errors,
 			limits:
-				'Actual group Normal/Hidden window visibility, native UI nested shared app first-frame readiness, same-group PID continuity, endpoint recreation and independent full SDK output pixels; requested/submitted/stopping markers remain separate. No presentation latency or cadence claim.'
+				'Actual group Normal/Minimized/Hidden window states, native UI nested shared app first-frame readiness, same-group PID continuity, endpoint recreation and independent full SDK output pixels; requested/submitted/stopping markers remain separate. No presentation latency or cadence claim.'
 		};
 		await writeFile(path.join(directory, 'runtime.json'), JSON.stringify(report, null, 2));
 		console.log(

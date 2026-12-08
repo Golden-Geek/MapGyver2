@@ -8,7 +8,7 @@ function matches(node: UiNodeDto, session: WorkbenchSession) {
 	const owner = folder && session.getNodeData(parents.get(folder.node_id) ?? -1);
 	return (
 		folder?.decl_id === 'parameters' &&
-		((owner?.node_type === 'mapgyver.media.reference.v4' &&
+		((owner?.node_type === 'mapgyver.media.reference' &&
 			['parameters/target', 'parameters/channel'].includes(node.decl_id)) ||
 			(owner?.node_type === 'mapgyver.surface' &&
 				['parameters/source_media', 'parameters/source_channel'].includes(node.decl_id)))

@@ -318,9 +318,7 @@ pub(crate) fn capture_channels_with_time(
                     .node_id_by_uuid(reference.channel.0)
                     .and_then(|id| engine.nodes.get(id));
                 match channel {
-                    Some(AppNode::MediaChannel(channel))
-                        if channel.node_data().parent == Some(media.node_data().id) =>
-                    {
+                    Some(AppNode::MediaChannel(channel)) if channel.node_data().parent == media.channels_node() => {
                         if channel.kind() != media.kind() {
                             return Err("channel kind differs from owner".into());
                         }
@@ -430,7 +428,7 @@ pub(crate) fn capture_channels_with_time(
                 .node_id_by_uuid(reference.channel.0)
                 .and_then(|id| engine.nodes.get(id))
                 .unwrap();
-            let owner = channel.node_data().parent.ok_or("Composition has no media")?;
+            let owner = super::channels::owner(engine, channel).ok_or("Composition has no media")?;
             let mut next = engine
                 .nodes
                 .get(owner)
@@ -444,7 +442,7 @@ pub(crate) fn capture_channels_with_time(
                     && (crate::parameters::is_parameter_folder(node)
                         || matches!(
                             node,
-                            AppNode::MediaChannel(_) | AppNode::CompositionPlacement(_) | AppNode::MediaFx(_)
+                            AppNode::MediaChannels(_) | AppNode::CompositionPlacement(_) | AppNode::MediaFx(_)
                         ))
                 {
                     next = node.node_data().next_sibling;

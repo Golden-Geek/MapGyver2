@@ -26,6 +26,7 @@ pub struct MediaManagerNode {
     operation_owner: Arc<()>,
     pub(crate) sender_catalog: super::sender_catalog::Inbox,
     pub(crate) ndi_catalog: super::sender_catalog::Inbox,
+    omt_catalog: super::sender_catalog::Inbox,
     #[cfg(all(windows, target_arch = "x86_64"))]
     pub(crate) ndi_inputs: Arc<super::rendering::ndi::Inputs>,
     #[cfg(feature = "video-files")]
@@ -57,6 +58,7 @@ impl MediaManagerNode {
             operation_owner: Arc::new(()),
             sender_catalog: Default::default(),
             ndi_catalog: Default::default(),
+            omt_catalog: Default::default(),
             #[cfg(all(windows, target_arch = "x86_64"))]
             ndi_inputs: Default::default(),
             #[cfg(feature = "video-files")]
@@ -75,10 +77,10 @@ impl MediaManagerNode {
     }
 
     pub(crate) fn sender_catalog(&self, kind: super::protocol::MediaKind) -> &super::sender_catalog::Inbox {
-        if kind == super::protocol::MediaKind::Ndi {
-            &self.ndi_catalog
-        } else {
-            &self.sender_catalog
+        match kind {
+            super::protocol::MediaKind::Ndi => &self.ndi_catalog,
+            super::protocol::MediaKind::Omt => &self.omt_catalog,
+            _ => &self.sender_catalog,
         }
     }
 }
@@ -104,6 +106,7 @@ impl Node for MediaManagerNode {
         }
         self.sender_catalog = Default::default();
         self.ndi_catalog = Default::default();
+        self.omt_catalog = Default::default();
         #[cfg(all(windows, target_arch = "x86_64"))]
         {
             self.ndi_inputs = Default::default();
@@ -151,7 +154,7 @@ impl Node for MediaManagerNode {
     }
 
     fn on_node_ready(&mut self, ctx: &mut ProcessCtx, _: golden_core::node::NodeCreationContext) {
-        for catalog in [&self.sender_catalog, &self.ndi_catalog] {
+        for catalog in [&self.sender_catalog, &self.ndi_catalog, &self.omt_catalog] {
             if let Err(error) = catalog.register(ctx) {
                 ctx.set_node_warning(self.id(), error);
             }
@@ -163,6 +166,7 @@ impl Node for MediaManagerNode {
     fn on_worker_wake(&mut self, ctx: &mut ProcessCtx) {
         self.sender_catalog.apply(ctx);
         self.ndi_catalog.apply(ctx);
+        self.omt_catalog.apply(ctx);
         self.oscquery.apply_graph(ctx, self.id());
     }
     fn worker_wake_requires_tree_snapshot(&self) -> bool {
@@ -178,7 +182,7 @@ impl Node for MediaManagerNode {
 
     fn user_container_rules(&self) -> Option<UserContainerRules> {
         Some(UserContainerRules::new(&[
-            "mapgyver.media.v11",
+            "mapgyver.media",
             super::reference::NODE_TYPE,
             "mapgyver.media.folder",
             super::protocol::ASSET_NODE_TYPE,

@@ -174,7 +174,7 @@ fn geometry(engine: &mut AppEngine, media: MediaId, cell: CellId, edit_value: Ce
 }
 
 #[test]
-fn unavailable_and_unconfigured_cells_translate_without_freezing_natural_size_and_group_history_exactly() {
+fn unavailable_and_unconfigured_cells_translate_without_freezing_layer_size_and_group_history_exactly() {
     for kind in [None, Some(MediaKind::Picture)] {
         let (mut engine, media, row, _, cell, _) = arranged(kind);
         crate::matrix::inspect_cells(
@@ -270,7 +270,7 @@ fn unavailable_and_unconfigured_cells_translate_without_freezing_natural_size_an
 }
 
 #[test]
-fn cell_resize_validates_natural_source_basis_then_authors_independent_size_and_all_opposite_anchors() {
+fn cell_resize_validates_layer_basis_then_authors_independent_size_and_all_opposite_anchors() {
     for handle in [
         SpatialResizeHandle::TopLeft,
         SpatialResizeHandle::Top,
@@ -288,7 +288,18 @@ fn cell_resize_validates_natural_source_basis_then_authors_independent_size_and_
             MediaEdit::ConfigureMediaResolution {
                 media: source,
                 size: SizePolicy::Fixed {
-                    extent: Extent2D::new(8, 4).unwrap(),
+                    extent: Extent2D::new(16, 5).unwrap(),
+                },
+            },
+        );
+        edit(
+            &mut engine,
+            media,
+            MatrixEdit::ConfigureLayer {
+                layer: row,
+                settings: LayerSettings {
+                    size: Extent2D::new(8, 4).unwrap(),
+                    ..Default::default()
                 },
             },
         );
@@ -305,7 +316,7 @@ fn cell_resize_validates_natural_source_basis_then_authors_independent_size_and_
         assert_eq!(
             engine.undo_len(),
             history,
-            "clicking a resize handle without motion does not freeze natural size"
+            "clicking a resize handle without motion does not freeze inherited size"
         );
         let before = to_sparse_project_json_pretty(&engine).unwrap();
         let after = geometry(&mut engine, media, cell, resize(origin, handle, [2.4, 1.4]));
@@ -339,14 +350,15 @@ fn cell_resize_validates_natural_source_basis_then_authors_independent_size_and_
                 .all(|cell| cell.definition.settings == after)
         );
     }
-    let (mut engine, media, _, _, cell, source) = arranged(Some(MediaKind::SolidColor));
-    let source = source.unwrap();
-    apply(
+    let (mut engine, media, row, _, cell, _) = arranged(None);
+    edit(
         &mut engine,
-        MediaEdit::ConfigureMediaResolution {
-            media: source,
-            size: SizePolicy::Fixed {
-                extent: Extent2D::new(16, 4).unwrap(),
+        media,
+        MatrixEdit::ConfigureLayer {
+            layer: row,
+            settings: LayerSettings {
+                size: Extent2D::new(16, 4).unwrap(),
+                ..Default::default()
             },
         },
     );

@@ -89,20 +89,6 @@ pub(in crate::media) fn is_uniform(decl_id: &str) -> bool {
     decl_id.starts_with(PREFIX) || decl_id == FOLDER
 }
 
-pub(crate) fn normalize_folder_labels(engine: &mut AppEngine) {
-    let folders = engine
-        .nodes
-        .iter()
-        .filter_map(|(id, node)| {
-            let meta = &node.node_data().meta;
-            (node.get_type() == "folder" && meta.decl_id.0 == FOLDER && meta.label == "Uniforms").then_some(id)
-        })
-        .collect::<Vec<_>>();
-    for id in folders {
-        engine.nodes.get_mut(id).unwrap().node_data_mut().meta.label = FOLDER_LABEL.into();
-    }
-}
-
 #[cfg(all(windows, feature = "native-video"))]
 pub(in crate::media) fn value(value: &ParamValue) -> Option<golden_video::shader::UniformValue> {
     use golden_video::shader::UniformValue;

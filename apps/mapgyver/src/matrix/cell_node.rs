@@ -16,9 +16,9 @@ use std::sync::{
     atomic::{AtomicU64, Ordering},
 };
 
-pub const CELL_TYPE: &str = "mapgyver.matrix.cell.v5";
-#[node("mapgyver.matrix.cell.v5", label = "Cell")]
-#[children(folder(parameters, label = "Parameters") {
+pub const CELL_TYPE: &str = "mapgyver.matrix.cell";
+#[node("mapgyver.matrix.cell", label = "Cell")]
+#[children(folder(parameters, label = "Cell Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MATRIX) {
     play: ParamValue = ParamValue::Trigger() (label = "Play");
     cut: ParamValue = ParamValue::Trigger() (label = "Cut");
     stop: ParamValue = ParamValue::Trigger() (label = "Stop");
@@ -26,7 +26,7 @@ pub const CELL_TYPE: &str = "mapgyver.matrix.cell.v5";
     auto_next: Enum = "Inherit" (label = "Auto Next", description = "Use the Layer setting or override how this Cell advances.", enum_options = crate::parameters::enum_options(&["Inherit", "None", "End of Media", "Specific Time"]), constraint_policy = "reject");
     auto_next_time_ms: f64 = 1000.0 [1.0..4294967295.0] (label = "Advance After", widget = "time", unit = "ms", step = 1.0, constraint_policy = "reject");
     auto_next_lead: bool = false (label = "Include Transition Time", description = "Start the next Cell early so this media keeps playing during the transition.");
-    folder(audio, label = "Audio") {
+    folder(audio, label = "Audio", color = crate::parameters::folder_colors::AUDIO) {
         audio_mode: Enum = "Media" (label = "Source", enum_options = crate::parameters::enum_options(&["Media", "File"]),
             description = "Use the selected media's audio or an independent file. A Cell with a file can play without visual media.");
         audio_file: File = File::default() (label = "File", dependency = |node: &Self| node.audio_mode.get_ref().as_str() == "File");
@@ -37,16 +37,16 @@ pub const CELL_TYPE: &str = "mapgyver.matrix.cell.v5";
         audio_gain: f64 = 0.0 [-120.0..24.0] (label = "Volume", unit = "dB", dependency = |node: &Self| node.audio_mode.get_ref().as_str() == "File");
     }
     column: NodeReference = NodeReference::empty() (label = "Column", read_only = true, persist_read_only_value = true,
-        reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.column.v3".into()]);
+        reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.column".into()]);
     shared_app_control: NodeReference = NodeReference::empty() (label = "Shared app control",
         description = "When no local App File is configured, share this Cell's App Control.",
         read_only = true, persist_read_only_value = true, reference_target_kind = ReferenceTargetKind::AnyNode,
-        reference_allowed_node_types = vec!["mapgyver.matrix.cell.v5".into()]);
+        reference_allowed_node_types = vec!["mapgyver.matrix.cell".into()]);
     output: NodeReference = NodeReference::empty() (label = "Output", description = "Empty follows the first available output.",
-        reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.media.channel.v2".into(), crate::media::reference::OUTPUT_TYPE.into()]);
+        reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.media.channel".into(), crate::media::reference::OUTPUT_TYPE.into()]);
     position: Vec2 = Vec2::new(0.0, 0.0) (label = "Position");
     size: Vec2 = Vec2::new(1920.0, 1080.0) [(1.0, 1.0)..(16384.0, 16384.0)] (
-        label = "Size", description = "Placement size in Layer pixels. Disable to follow the source's natural size.",
+        label = "Size", description = "Placement size in Layer pixels. Disable to use the Layer canvas size.",
         enabled = self.initial_size.is_some(), can_be_disabled = true, step = 1.0, constraint_policy = "reject");
     fit_mode: Enum = "Fit" (label = "Fit Mode", enum_options = crate::parameters::enum_options(&["Fit", "Fill", "Stretch"]), constraint_policy = "reject");
     opacity: f64 = 1.0 [0.0..1.0] (label = "Opacity", constraint_policy = "reject");
@@ -370,7 +370,7 @@ impl CellNode {
         }
     }
 }
-#[node("mapgyver.matrix.cell.v5", from_struct)]
+#[node("mapgyver.matrix.cell", from_struct)]
 impl Node for CellNode {
     fn init(&mut self, ctx: &mut ProcessCtx) {
         ctx.add_event_listener_subtree(self.id(), self.id(), 2);
@@ -393,10 +393,7 @@ impl Node for CellNode {
         golden_core::engine::NodeExecutionRule::passive()
     }
     fn user_container_rules(&self) -> Option<UserContainerRules> {
-        Some(UserContainerRules::new(&[
-            "mapgyver.media.v11",
-            "mapgyver.media.reference.v4",
-        ]))
+        Some(UserContainerRules::new(&["mapgyver.media", "mapgyver.media.reference"]))
     }
     fn on_structure_changed(&mut self, _: &mut ProcessCtx) {
         self.invalidate();
@@ -408,6 +405,7 @@ impl Node for CellNode {
         {
             // A Layer change also changes application membership when Column is unchanged.
             binding.invalidate_applications();
+            binding.invalidate_osc_topology();
         }
     }
     fn on_effective_enabled_changed(&mut self, _: &mut ProcessCtx, enabled: bool) {
@@ -440,6 +438,11 @@ impl Node for CellNode {
         self.pulses.result(ctx, id, &event);
     }
     fn on_param_change(&mut self, ctx: &mut ProcessCtx, parameter: NodeId, _: ParamValue) {
+        if parameter == self.column.id()
+            && let Some(binding) = self.runtime.get()
+        {
+            binding.invalidate_osc_topology();
+        }
         if self.is_audio_parameter(parameter) {
             self.publish_audio();
             self.refresh_audio_options(ctx);

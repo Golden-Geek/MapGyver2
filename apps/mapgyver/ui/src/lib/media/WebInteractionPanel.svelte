@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { appState, type PanelProps, type PanelState, type UiNodeDto } from 'golden_ui';
 	import ParameterInspector from 'golden_ui/components/panels/inspector/ParameterInspector.svelte';
+	import { channelOwner, mediaChannels } from './hierarchy';
 	import { mediaIconKind } from '../icons/media-kind';
 	import ChannelPreview from './ChannelPreview.svelte';
 	import WebInteractionSurface from './WebInteractionSurface.svelte';
@@ -16,19 +17,11 @@
 	const read = (id: number) => session?.getNodeData(id);
 	const selected = $derived(session?.selectedNodeId != null ? read(session.selectedNodeId) : null);
 	const selectedChannel = $derived(
-		selected?.node_type === 'mapgyver.media.channel.v2' ? selected : null
+		selected?.node_type === 'mapgyver.media.channel' ? selected : null
 	);
-	const parent = $derived(
-		selectedChannel ? session?.graph.state.parentById.get(selectedChannel.node_id) : null
-	);
-	const owner = $derived(parent != null ? read(parent) : selected);
+	const owner = $derived(selectedChannel ? channelOwner(session, selectedChannel) : selected);
 	const media = $derived(owner && mediaIconKind(owner, read) === 'Web' ? owner : null);
-	const channels = $derived(
-		(media?.children ?? []).flatMap((id) => {
-			const node = read(id);
-			return node?.node_type === 'mapgyver.media.channel.v2' ? [node] : [];
-		})
-	);
+	const channels = $derived(mediaChannels(media, read));
 	const channel = $derived(media ? (selectedChannel ?? channels[0]) : null);
 	const parameter = (node: UiNodeDto | null, name: string) =>
 		node?.children

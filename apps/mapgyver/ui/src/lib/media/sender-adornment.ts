@@ -7,7 +7,9 @@ export function registerSenderAdornment() {
 		component: SenderDetect,
 		matches(node, nodes) {
 			if (
-				!['parameters/sender', 'parameters/ndi_sender'].includes(node.decl_id) ||
+				!['parameters/sender', 'parameters/ndi_sender', 'parameters/omt_sender'].includes(
+					node.decl_id
+				) ||
 				node.data.kind !== 'parameter' ||
 				node.data.param.value.kind !== 'str'
 			)
@@ -18,7 +20,7 @@ export function registerSenderAdornment() {
 			const channelId = folder && parents?.get(folder.node_id);
 			const channel = channelId == null ? null : nodes.get(channelId);
 			return (
-				channel?.node_type === 'mapgyver.media.channel.v2' &&
+				channel?.node_type === 'mapgyver.media.channel' &&
 				folder?.children.some((id) => nodes.get(id)?.decl_id === 'parameters/sender_choice') ===
 					true
 			);

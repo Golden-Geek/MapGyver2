@@ -25,7 +25,7 @@
 		{defaultHeader}
 		{defaultContent}
 		{defaultChildren} />
-{:else if node.node_type === 'mapgyver.app_control.v1'}<ApplicationInspector
+{:else if node.node_type === 'mapgyver.app_control'}<ApplicationInspector
 		{node}
 		{defaultHeader}
 		{defaultContent}

@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises';
@@ -87,7 +88,7 @@ async function openInspector(page) {
 		.locator('[data-panel-id="media-manager"]')
 		.getByRole('button', { name: 'Controlled Web', exact: true })
 		.click();
-	return page.getByRole('region', { name: 'Channels', exact: true });
+	return page.locator(CHANNELS);
 }
 
 try {

@@ -167,6 +167,17 @@ try {
 		);
 		stage = kind + ' configured';
 		await parameter('Window').waitFor();
+		const windowMode = parameter('Window').locator('select');
+		await windowMode.selectOption('Minimized');
+		await wait(
+			() => app(uuid),
+			(value) => value.definition.window === 'Minimized'
+		);
+		await windowMode.selectOption('Normal');
+		await wait(
+			() => app(uuid),
+			(value) => value.definition.window === 'Normal'
+		);
 		await clean();
 		await parameter('Ready when').locator('select').selectOption('Spout');
 		await parameter('Spout sender').waitFor();
@@ -179,7 +190,7 @@ try {
 		const owner = graph.nodes.find((node) => node.uuid === uuid);
 		const control = owner.children
 			.map((id) => graph.nodes.find((node) => node.node_id === id))
-			.find((node) => node.node_type === 'mapgyver.app_control.v1');
+			.find((node) => node.node_type === 'mapgyver.app_control');
 		assert(control);
 		await inspector
 			.locator(`.node-inspector[data-node-id="${control.node_id}"] > .node-header > .node-title`)

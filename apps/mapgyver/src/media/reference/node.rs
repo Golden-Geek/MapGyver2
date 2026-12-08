@@ -8,18 +8,22 @@ use golden_core::{
 use golden_io::{RevisionGuard, RevisionSource};
 use golden_video::Extent2D;
 
-#[node("mapgyver.media.reference.v4", label = "Reference", user_permissions = golden_core::node::NodeUserPermissions {
+#[node("mapgyver.media.reference", label = "Reference", user_permissions = golden_core::node::NodeUserPermissions {
     can_edit_name: true, can_edit_color: true, can_remove_and_duplicate: true, ..Default::default()
 })]
-#[children(folder(parameters, label = "Parameters") {
+#[children(
+folder(channels, label = "Channels", collapsed = false, can_be_disabled = false) {
+    node output: super::ReferenceOutputNode = (self.create_output()) (label = "Output");
+}
+folder(parameters, label = "Reference Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
     target: NodeReference = NodeReference::empty() (
         label = "Media", reference_target_kind = ReferenceTargetKind::AnyNode,
-        reference_allowed_node_types = vec!["mapgyver.media.v11".into(), "mapgyver.media.reference.v4".into()]
+        reference_allowed_node_types = vec!["mapgyver.media".into(), "mapgyver.media.reference".into()]
     );
     channel: NodeReference = NodeReference::empty() (
         label = "Channel", description = "Empty follows the first available output; an explicit missing identity never reroutes.",
         reference_target_kind = ReferenceTargetKind::AnyNode,
-        reference_allowed_node_types = vec!["mapgyver.media.channel.v2".into(), crate::media::reference::OUTPUT_TYPE.into()]
+        reference_allowed_node_types = vec!["mapgyver.media.channel".into(), crate::media::reference::OUTPUT_TYPE.into()]
     );
     resolution: Vec2 = Vec2::new(1920.0, 1080.0) [(1.0, 1.0)..(16384.0, 16384.0)] (
         label = "Resolution", enabled = false, can_be_disabled = true, step = 1.0, constraint_policy = "reject"
@@ -27,7 +31,6 @@ use golden_video::Extent2D;
     fit_mode: Enum = "Fit" (label = "Fit Mode",
         enum_options = crate::parameters::enum_options(&["Fit", "Fill", "Stretch"]), constraint_policy = "reject");
 }
-node output: super::ReferenceOutputNode = (self.create_output()) (label = "Output");
 node fx: super::super::fx::FxManagerNode = (super::super::fx::FxManagerNode::new()) (label = "FX");
 )]
 pub struct ReferenceNode {
@@ -56,6 +59,9 @@ impl ReferenceNode {
                 .map_or_else(NodeReference::empty, |channel| NodeReference::new(channel.0)),
         );
         node
+    }
+    pub(in crate::media) fn output_node(&self) -> Option<NodeId> {
+        self.output.current_id()
     }
     pub(crate) fn output_reference(&self, engine: &AppEngine) -> ChannelReference {
         let id = self.output.current_id().expect("materialized Reference output");
@@ -154,7 +160,7 @@ impl ReferenceNode {
         }
     }
 }
-#[node("mapgyver.media.reference.v4", from_struct)]
+#[node("mapgyver.media.reference", from_struct)]
 impl Node for ReferenceNode {
     fn needs_update(&self) -> bool {
         false

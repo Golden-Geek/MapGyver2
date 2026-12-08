@@ -83,32 +83,32 @@ fn fresh_column_and_cell_controls_default_to_normal_through_dto_and_declared_par
 }
 
 #[test]
-fn an_authored_hidden_choice_remains_typed_and_survives_history_and_project_reload() {
+fn hidden_and_minimized_choices_remain_typed_and_survive_history_and_project_reload() {
     let mut engine = fixture();
     let application = create(&mut engine);
     let field = parameter(&engine, root(&engine, application), "window");
     let before = to_sparse_project_json_pretty(&engine).unwrap();
-    assert!(set(&mut engine, field, ParamValue::Enum("Hidden".into())).success);
-    assert_eq!(
-        crate::applications::inspect(&engine, application)
+    let inspect_window = |engine: &AppEngine| {
+        crate::applications::inspect(engine, application)
             .unwrap()
             .definition
-            .window,
-        ApplicationWindow::Hidden
-    );
-    let hidden = to_sparse_project_json_pretty(&engine).unwrap();
-    let loaded = from_sparse_project_json::<AppNode>(&hidden).unwrap();
-    assert_eq!(
-        crate::applications::inspect(&loaded, application)
-            .unwrap()
-            .definition
-            .window,
-        ApplicationWindow::Hidden
-    );
-    assert!(engine.undo().unwrap());
-    assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), before);
-    assert!(engine.redo().unwrap());
-    assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), hidden);
+            .window
+    };
+    for (mode, expected) in [
+        ("Hidden", ApplicationWindow::Hidden),
+        ("Minimized", ApplicationWindow::Minimized),
+    ] {
+        assert!(set(&mut engine, field, ParamValue::Enum(mode.into())).success);
+        assert_eq!(inspect_window(&engine), expected);
+        let saved = to_sparse_project_json_pretty(&engine).unwrap();
+        let loaded = from_sparse_project_json::<AppNode>(&saved).unwrap();
+        assert_eq!(inspect_window(&loaded), expected);
+        assert!(engine.undo().unwrap());
+        assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), before);
+        assert!(engine.redo().unwrap());
+        assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), saved);
+        assert!(engine.undo().unwrap());
+    }
 }
 
 #[test]
@@ -378,14 +378,14 @@ fn obsolete_application_records_are_rejected_before_recoverable_decode_can_drop_
         },
     );
     let saved = to_sparse_project_json_pretty(&engine).unwrap();
-    assert!(saved.contains("mapgyver.app_control.v1"));
-    let obsolete = saved.replace("mapgyver.app_control.v1", "mapgyver.application");
+    assert!(saved.contains("mapgyver.app_control"));
+    let obsolete = saved.replace("mapgyver.app_control", "mapgyver.application");
     assert!(from_sparse_project_json::<AppNode>(&obsolete).is_err());
     let mut project: golden_core::engine::ProjectFile = serde_json::from_str(&saved).unwrap();
     let mut pending = vec![&project.root];
     let standalone = loop {
         let record = pending.pop().unwrap();
-        if record.node_type == "mapgyver.app_control.v1" {
+        if record.node_type == "mapgyver.app_control" {
             break record.clone();
         }
         pending.extend(&record.children);

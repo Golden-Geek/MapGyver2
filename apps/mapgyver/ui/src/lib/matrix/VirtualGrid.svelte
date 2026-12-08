@@ -12,6 +12,7 @@
 	import SourceDropZone from '../media/SourceDropZone.svelte';
 	import { matrixFileDrop } from './file-drop';
 	import playIcon from 'golden_ui/style/icons/play.svg';
+	import CellMediaProgress from './CellMediaProgress.svelte';
 	import addIcon from 'golden_ui/style/icons/node/add.svg';
 	import deleteIcon from 'golden_ui/style/icons/panels/close.svg';
 	import warningIcon from 'golden_ui/style/icons/warning.svg';
@@ -32,7 +33,6 @@
 	import { columnAtAxis, gridSize, projectGrid, rowOffset } from './viewport';
 	import GridCreationHeaders from './GridCreationHeaders.svelte';
 	import type { MatrixRenderStatus } from '../preview/generated/MatrixRenderStatus';
-	import type { ApplicationRuntimeSnapshot } from '../media/generated/ApplicationRuntimeSnapshot';
 	import GridLabel from './GridLabel.svelte';
 	import GridRowHeader from './GridRowHeader.svelte';
 	import GroupRails from './GroupRails.svelte';
@@ -56,8 +56,8 @@
 		selected,
 		observation,
 		observationReceivedAt = 0,
-		applicationRuntime,
 		disabled,
+		transportDisabled = disabled,
 		viewport,
 		scroll = { top: 0, left: 0 },
 		onscrollposition = () => {},
@@ -81,8 +81,8 @@
 		selected: MatrixState['selected'];
 		observation: MatrixRenderStatus | null;
 		observationReceivedAt?: number;
-		applicationRuntime: ApplicationRuntimeSnapshot | null;
 		disabled: boolean;
+		transportDisabled?: boolean;
 		viewport(value: MatrixViewport): void;
 		scroll?: { top: number; left: number };
 		onscrollposition?(value: { top: number; left: number }, media: string): void;
@@ -820,18 +820,27 @@
 			style:--label={`${gridSize.label}rem`}>
 			<div
 				class="canvas"
-				style:height={`${projection.canvasHeight}rem`}
-				style:width={`${projection.canvasWidth}rem`}>
+				style:--minimum-width={`${projection.minimumWidth}rem`}
+				style:--minimum-height={`${projection.minimumHeight}rem`}
+				style:--group-height-limit={`${projection.groupHeightLimit}rem`}
+				style:--maximum-extent={`${gridSize.maximum}rem`}>
 				<div
 					class="corner"
 					data-matrix-drop="Root"
 					title="Drop a row here to move it to Matrix root"
 					role="toolbar"
 					aria-label="Matrix actions"
-					style:top={`${projection.top}rem`}
-					style:height={`${projection.header}rem`}
+					style:top={`${projection.top + projection.groupHeight}rem`}
 					style:left={`${projection.left}rem`}>
-					<MatrixTransport media={snapshot.media} {disabled} />
+					<ParameterTrigger
+						owner={snapshot.media}
+						field="stop_all"
+						label="Trigger Stop All"
+						title="Stop All"
+						disabled={transportDisabled}
+						tinted />
+					<OscQueryStatus owner={snapshot.media} hideOffline />
+					<MatrixTransport media={snapshot.media} disabled={transportDisabled} row="columns" />
 				</div>
 				<GridCreationHeaders
 					{projection}
@@ -841,10 +850,11 @@
 					menu={createMenu} />
 				<ColumnGroupHeaders
 					identity={documentIdentity}
+					media={snapshot.media}
 					groups={snapshot.column_groups}
 					requested={snapshot.requested_column_groups}
 					{observation}
-					{applicationRuntime}
+					{transportDisabled}
 					start={snapshot.axis_start}
 					end={snapshot.axis_start + projection.viewport.axis_count}
 					depth={snapshot.axis_depth}
@@ -888,16 +898,18 @@
 							class:submitted={observation?.submitted?.columns.includes(column.id) === true}
 							style:top={`${projection.top + projection.groupHeight}rem`}
 							style:left={`${projection.columnOrigin + column.axis_index * projection.column}rem`}>
-							<GridLabel
-								label={column.label}
-								{disabled}
-								select={(event) => selectColumn(column, event)}
-								rename={async (label) =>
-									Boolean(await edit({ kind: 'RenameColumn', column: column.id, label }))} />
-							<div class="column-state">
-								<OscQueryStatus owner={column.id} />
-								<ParameterTrigger
+							<div class="column-label">
+								<GridLabel
+									label={column.label}
 									{disabled}
+									select={(event) => selectColumn(column, event)}
+									rename={async (label) =>
+										Boolean(await edit({ kind: 'RenameColumn', column: column.id, label }))} />
+							</div>
+							<div class="column-state">
+								<OscQueryStatus owner={column.application} />
+								<ParameterTrigger
+									disabled={transportDisabled}
 									owner={column.id}
 									field="play"
 									icon={playIcon}
@@ -906,7 +918,7 @@
 									owner={column.id}
 									field="stop"
 									label={`Stop ${column.label}`}
-									{disabled} />
+									disabled={transportDisabled} />
 								{#if snapshot.playback.desired_column === column.id}
 									<span
 										class="request-marker"
@@ -940,6 +952,7 @@
 							{row}
 							left={projection.left}
 							{disabled}
+							{transportDisabled}
 							selected={isSelected(row.item.id.id)}
 							color={itemColor(row.item.id.id)}
 							identity={documentIdentity}
@@ -973,7 +986,11 @@
 							{@const handles = extendHandles(row.item.id.id, column, ordinal, cell)}
 							{@const conflict = extension && cell?.cell.media}
 							{@const extending = extension && !conflict}
-							{@const emptyCell = row.item.id.kind === 'Layer' && !cell?.cell.media && !extending}
+							{@const emptyCell =
+								row.item.id.kind === 'Layer' &&
+								!cell?.cell.media &&
+								!cell?.audio_only &&
+								!extending}
 							{@const lines =
 								(cell || extending) && isEnabled(row.item.id.id)
 									? weights.cell(row.item.id.id, column.id)
@@ -1003,6 +1020,7 @@
 										if (cell) startCellDrag(event, cell.cell.id);
 									}}
 									class:has-preview={cell?.source_preview != null && !cell?.source_missing}
+									class:video-cell={cell?.source_video != null}
 									class:empty-cell={emptyCell}
 									class:extending={Boolean(extending)}
 									class:group-cell={row.item.id.kind === 'Group'}
@@ -1031,6 +1049,18 @@
 										column.id
 									)}
 									title={`${row.item.label} / ${column.label}`}>
+									{#if cell}<span class="cell-lifecycle"
+											><OscQueryStatus owner={cell.cell.definition.application} hideOffline /></span
+										>{/if}
+									{#if cell?.source_video}
+										<CellMediaProgress
+											media={cell.source_video}
+											active={isEnabled(cell.cell.id) &&
+												(lines != null ||
+													(layerRequests.has(row.item.id.id)
+														? layerRequests.get(row.item.id.id)?.column
+														: snapshot.playback.desired_column) === column.id)} />
+									{/if}
 									{#if extendPreview || removingExtension}<span
 											class="extend-preview-fill"
 											aria-hidden="true"></span
@@ -1115,12 +1145,12 @@
 											field="play"
 											icon={playIcon}
 											label={`Play ${row.item.label} / ${column.label}`}
-											{disabled} />
+											disabled={transportDisabled} />
 										<ParameterTrigger
 											owner={cell.cell.id}
 											field="stop"
 											label={`Stop ${row.item.label} / ${column.label}`}
-											{disabled} />
+											disabled={transportDisabled} />
 									</span>
 								{:else if extending}
 									<span class="cell-controls">
@@ -1132,18 +1162,17 @@
 									</span>
 								{/if}
 								{#if row.item.id.kind === 'Layer'}
-									{#if cell?.cell.media}
+									{#if cell?.cell.media || cell?.audio_only}
 										<span class="remove"
 											><IconButton
 												icon={deleteIcon}
-												label={`Remove media from ${row.item.label} / ${column.label}`}
+												label={`Remove ${cell.audio_only ? 'audio' : 'media'} from ${row.item.label} / ${column.label}`}
 												{disabled}
 												onclick={() =>
 													edit({
-														kind: 'SetCells',
-														assignments: [
-															{ layer: row.item.id.id, column: column.id, source: null }
-														]
+														kind: 'RemoveCell',
+														layer: row.item.id.id,
+														column: column.id
 													})} /></span>
 									{:else}
 										<span class="add"
@@ -1214,8 +1243,16 @@
 	}
 	.canvas {
 		position: relative;
+		/* Let layout resolve fit before ResizeObserver updates the projected rows and columns. */
+		width: min(var(--maximum-extent), var(--minimum-width));
+		height: min(
+			var(--maximum-extent),
+			calc(var(--minimum-height) + min(var(--group-height-limit), 30%))
+		);
 		min-width: 100%;
 		min-height: 100%;
+		/* A stale virtual window or a Cell's UI must not enlarge the scroll range. */
+		overflow: clip;
 	}
 	.corner,
 	.heading {
@@ -1234,6 +1271,11 @@
 		align-items: center;
 		gap: 0.25rem;
 	}
+	.corner > :global([data-matrix-navigation-row]) {
+		margin-inline-start: auto;
+		flex: none;
+		padding-inline-end: 0;
+	}
 	.heading {
 		width: var(--column);
 		display: flex;
@@ -1244,7 +1286,19 @@
 	.column-state {
 		display: flex;
 		align-items: center;
-		gap: 0.4rem;
+		gap: 0.2rem;
+	}
+	.column-label {
+		display: flex;
+		align-items: center;
+		gap: 0.2rem;
+		width: 100%;
+		min-width: 0;
+	}
+	.cell-lifecycle {
+		position: absolute;
+		inset-block-end: calc(var(--preview-label-height) + 0.55rem);
+		inset-inline-end: 0.2rem;
 	}
 	.request-marker,
 	.submit-marker {
@@ -1334,6 +1388,10 @@
 	}
 	.cell.has-preview {
 		background: transparent;
+	}
+	.cell.video-cell {
+		/* Keep the transport marks above the sibling thumbnail layer, even on hover. */
+		z-index: 1;
 	}
 	.cell.extending {
 		border-inline-start: 0.15rem solid var(--gc-color-focus);
@@ -1452,6 +1510,7 @@
 		-webkit-box-orient: vertical;
 		-webkit-line-clamp: 2;
 		line-clamp: 2;
+		white-space: pre-line;
 		background: var(--gc-color-panel);
 	}
 	.custom-color .source-label {

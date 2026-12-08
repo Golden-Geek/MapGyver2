@@ -27,6 +27,7 @@ pub(super) const METHODS: &[&str] = &[
     "inspectVideoSubtitles",
     "navigateMatrixColumn",
     "navigateMatrixColumnGroup",
+    "navigateMatrixColumnGroupAtDepth",
     "navigateMatrixCell",
     "playMatrixColumnGroup",
     "navigateMatrixGroupChild",
@@ -56,6 +57,7 @@ pub(super) const METHODS: &[&str] = &[
     "inspectPictureFile",
     "configureSharedTexture",
     "configureNdi",
+    "configureOmt",
     "inspectChannel",
     "inspectChannels",
     "importPicture",
@@ -122,7 +124,7 @@ pub(super) fn operation(method: &str, args: &[ParamValue]) -> Result<Option<Medi
         | "reloadPicture" => 2,
         "configureMediaResolution" => 4,
         "configureSolidColor" => 6,
-        "configurePicture" | "configurePictureFile" | "configureSharedTexture" | "configureNdi" => 3,
+        "configurePicture" | "configurePictureFile" | "configureSharedTexture" | "configureNdi" | "configureOmt" => 3,
         "importPicture" => 2,
         "executeCommand" => 1,
         "inspectChannels" => 3,
@@ -130,7 +132,7 @@ pub(super) fn operation(method: &str, args: &[ParamValue]) -> Result<Option<Medi
         "createCompositionMedia" => 6,
         "transformCompositionMedia" | "arrangeCompositionMedia" => 4,
         "navigateMatrixColumn" | "navigateMatrixColumnGroup" | "playMatrixColumnGroup" => 2,
-        "navigateMatrixCell" | "navigateMatrixGroupChild" => 3,
+        "navigateMatrixCell" | "navigateMatrixGroupChild" | "navigateMatrixColumnGroupAtDepth" => 3,
         "dropMatrixMedia" => 5,
         "transferMatrixCell" => 5,
         "captureMatrixPreset" | "updateMatrixPreset" | "recallMatrixPreset" | "deleteMatrixPreset" => 2,
@@ -154,6 +156,19 @@ pub(super) fn operation(method: &str, args: &[ParamValue]) -> Result<Option<Medi
                 direction: choice(args, 1)?,
             },
         },
+        "navigateMatrixColumnGroupAtDepth" => {
+            let depth = number(args, 1)?;
+            if depth.fract() != 0.0 || !(0.0..=u8::MAX as f64).contains(&depth) {
+                return Err("Column Group depth must be a non-negative integer".into());
+            }
+            MediaEdit::Matrix {
+                media: MediaId(uuid(args, 0)?),
+                edit: crate::matrix::protocol::MatrixEdit::NavigateColumnGroupAtDepth {
+                    depth: depth as u8,
+                    direction: choice(args, 2)?,
+                },
+            }
+        }
         "navigateMatrixCell" => MediaEdit::Matrix {
             media: MediaId(uuid(args, 0)?),
             edit: crate::matrix::protocol::MatrixEdit::NavigateCell {
@@ -504,6 +519,12 @@ pub(super) fn operation(method: &str, args: &[ParamValue]) -> Result<Option<Medi
         "configureNdi" => MediaEdit::ConfigureChannel {
             reference: reference(args)?,
             source: ChannelSource::Ndi {
+                sender: optional_text(args, 2)?,
+            },
+        },
+        "configureOmt" => MediaEdit::ConfigureChannel {
+            reference: reference(args)?,
+            source: ChannelSource::Omt {
                 sender: optional_text(args, 2)?,
             },
         },

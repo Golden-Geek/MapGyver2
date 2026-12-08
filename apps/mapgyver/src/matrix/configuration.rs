@@ -10,6 +10,8 @@ pub(crate) struct Configuration {
     pub layers: HashSet<LayerId>,
     pub cell_nodes: HashMap<(LayerId, ColumnId), NodeId>,
     pub(super) column_cells: HashMap<ColumnId, Vec<(LayerId, NodeUuid)>>,
+    pub(super) osc_columns: Vec<(u32, ColumnId)>,
+    pub(super) column_positions: HashMap<ColumnId, u32>,
     extensions: Extensions,
     media_cells: HashSet<(LayerId, ColumnId)>,
     pub disabled: HashMap<ColumnId, Vec<LayerId>>,
@@ -111,25 +113,19 @@ pub(crate) fn index(
             cell_apps.insert((cell.layer, cell.definition.column), cell.definition.application);
         }
     }
-    let mut durations = HashMap::<u32, usize>::new();
-    for layer in document.snapshot.items.iter().filter_map(|item| item.layer) {
-        *durations.entry(layer.duration_ms).or_default() += 1;
-    }
-    let layer_base = TransitionDefinition {
-        duration_ms: durations
-            .into_iter()
-            .max_by_key(|(duration, count)| (*count, std::cmp::Reverse(*duration)))
-            .map_or(250, |(duration, _)| duration),
-        curve: TransitionCurve::Smooth,
+    let Some(AppNode::Media(owner)) = engine.nodes.get(document.media) else {
+        return Err("Matrix media is missing".into());
     };
+    owner.bind_matrix_runtime(control.binding());
+    let layer_base = owner.matrix_transition();
     let layer_overrides = document
-        .snapshot
         .items
         .iter()
-        .filter_map(|item| match (item.id, item.layer) {
-            (MatrixItemId::Layer { id }, Some(layer)) if layer.transition() != layer_base => {
-                Some((id, layer.transition()))
-            }
+        .filter_map(|(item, &node)| match (item, engine.nodes.get(node)) {
+            (MatrixItemId::Layer { id }, Some(AppNode::MatrixElement(layer))) => layer
+                .transition_override(engine)
+                .filter(|transition| *transition != layer_base)
+                .map(|transition| (*id, transition)),
             _ => None,
         })
         .collect();
@@ -146,6 +142,11 @@ pub(crate) fn index(
         })
         .map(|cell| (cell.layer, cell.definition.column))
         .collect();
+    let osc_columns = document.snapshot.columns.iter().filter(|column| {
+        column_cells.contains_key(&column.id)
+            || matches!(engine.nodes.get(document.columns[&column.id]), Some(AppNode::MatrixColumn(node))
+                if node.application_node().is_some_and(|app| super::oscquery_actions::children(engine, app).next().is_some()))
+    }).map(|column| (column.axis_index, column.id)).collect();
     let index = Arc::new(Configuration {
         playable,
         extensions: Extensions::build(&document),
@@ -179,6 +180,13 @@ pub(crate) fn index(
             .collect(),
         cell_nodes: document.cells,
         column_cells,
+        osc_columns,
+        column_positions: document
+            .snapshot
+            .columns
+            .iter()
+            .map(|column| (column.id, column.axis_index))
+            .collect(),
         disabled,
         overrides,
         transitions: document

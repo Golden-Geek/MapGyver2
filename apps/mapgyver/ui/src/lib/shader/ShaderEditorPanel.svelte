@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { appState, type PanelProps, type PanelState, type UiNodeDto } from 'golden_ui';
 	import ParameterInspector from 'golden_ui/components/panels/inspector/ParameterInspector.svelte';
+	import { channelOwner, mediaChannels } from '../media/hierarchy';
 	import { mediaIconKind } from '../icons/media-kind';
 	import ChannelPreview from '../media/ChannelPreview.svelte';
 	import EmbeddedShaderEditor from './EmbeddedShaderEditor.svelte';
@@ -16,23 +17,15 @@
 	const read = (id: number) => session?.getNodeData(id);
 	const selected = $derived(session?.selectedNodeId != null ? read(session.selectedNodeId) : null);
 	const selectedChannel = $derived(
-		selected?.node_type === 'mapgyver.media.channel.v2' ? selected : null
+		selected?.node_type === 'mapgyver.media.channel' ? selected : null
 	);
-	const parent = $derived(
-		selectedChannel ? session?.graph.state.parentById.get(selectedChannel.node_id) : null
-	);
-	const owner = $derived(parent != null ? read(parent) : selected);
+	const owner = $derived(selectedChannel ? channelOwner(session, selectedChannel) : selected);
 	const media = $derived(owner && mediaIconKind(owner, read) === 'Shader' ? owner : null);
 	const container = $derived(media ? session?.graph.state.parentById.get(media.node_id) : null);
 	const isEffect = $derived(
 		container != null && read(container)?.node_type === 'mapgyver.media.fx'
 	);
-	const channels = $derived(
-		(media?.children ?? []).flatMap((id) => {
-			const node = read(id);
-			return node?.node_type === 'mapgyver.media.channel.v2' ? [node] : [];
-		})
-	);
+	const channels = $derived(mediaChannels(media, read));
 	const channel = $derived(media ? (selectedChannel ?? channels[0]) : null);
 	const parameters = $derived(
 		channel?.children.map(read).find((node) => node?.decl_id === 'parameters')

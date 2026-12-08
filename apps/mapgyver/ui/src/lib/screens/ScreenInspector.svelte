@@ -19,8 +19,8 @@
 	const runtime = useVideoStatus();
 	const visibleChild = (child: UiNodeDto) =>
 		child.decl_id === 'parameters' || (ndi && child.node_type === routeType);
-	const ndi = $derived.by(() => {
-		if (node.node_type !== 'mapgyver.screen') return false;
+	const targetKind = $derived.by(() => {
+		if (node.node_type !== 'mapgyver.screen') return null;
 		const session = appState.session;
 		const folder = node.children
 			.map((id) => session?.getNodeData(id))
@@ -29,10 +29,11 @@
 			.map((id) => session?.getNodeData(id))
 			.find((child) => child?.decl_id === 'parameters/target_kind');
 		const value = target?.data.kind === 'parameter' ? target.data.param.value : null;
-		return value?.kind === 'enum' && value.value === 'NDI';
+		return value?.kind === 'enum' ? value.value : null;
 	});
+	const ndi = $derived(targetKind === 'NDI');
 	const outputError = $derived(
-		ndi && node.meta.enabled
+		(ndi || targetKind === 'OMT') && node.meta.enabled
 			? runtime?.status?.screens.find((screen) => screen.screen === node.uuid)?.error
 			: null
 	);

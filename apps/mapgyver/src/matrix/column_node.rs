@@ -9,16 +9,19 @@ use golden_core::{
 };
 use std::sync::OnceLock;
 
-pub const COLUMN_TYPE: &str = "mapgyver.matrix.column.v3";
+pub const COLUMN_TYPE: &str = "mapgyver.matrix.column";
 
-#[node("mapgyver.matrix.column.v3", label = "Column", user_permissions = golden_core::node::NodeUserPermissions {
+#[node("mapgyver.matrix.column", label = "Column", user_permissions = golden_core::node::NodeUserPermissions {
     can_edit_name: true, can_edit_color: true, can_remove_and_duplicate: true, ..Default::default()
 })]
 #[children(
-    folder(parameters, label = "Parameters", can_be_disabled = false) {
+    folder(parameters, label = "Column Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MATRIX, can_be_disabled = false) {
         play: ParamValue = ParamValue::Trigger() (label = "Play");
         cut: ParamValue = ParamValue::Trigger() (label = "Cut");
         stop: ParamValue = ParamValue::Trigger() (label = "Stop");
+        previous_sibling: ParamValue = ParamValue::Trigger() (label = "Previous Sibling");
+        next_sibling: ParamValue = ParamValue::Trigger() (label = "Next Sibling");
+        navigation_wait: Enum = "Inherit" (label = "Previous/Next Wait", enum_options = crate::parameters::enum_options(super::controls::WAIT_OVERRIDES), constraint_policy = "reject");
         duration_ms: f64 = 250.0 [0.0..4294967295.0] (
             label = "Transition Time", widget = "time", unit = "ms", step = 1.0, constraint_policy = "reject",
             enabled = self.initial_override, can_be_disabled = true
@@ -39,6 +42,10 @@ pub struct ColumnNode {
     audio_enabled: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 impl ColumnNode {
+    pub(super) fn navigation_wait(&self) -> Option<super::controls::WaitMode> {
+        let value = self.navigation_wait.get_ref().as_str();
+        (value != "Inherit").then(|| super::controls::WaitMode::from_parameter(value))
+    }
     #[cfg(feature = "video-files")]
     pub(super) fn audio_enabled(&self) -> std::sync::Arc<std::sync::atomic::AtomicBool> {
         self.audio_enabled.clone()
@@ -48,6 +55,12 @@ impl ColumnNode {
             super::controls::Action::Play => Some(self.play.id()),
             super::controls::Action::Cut => Some(self.cut.id()),
             super::controls::Action::Stop => Some(self.stop.id()),
+            super::controls::Action::NavigateSibling(super::protocol::MatrixNavigationDirection::Previous) => {
+                Some(self.previous_sibling.id())
+            }
+            super::controls::Action::NavigateSibling(super::protocol::MatrixNavigationDirection::Next) => {
+                Some(self.next_sibling.id())
+            }
             _ => None,
         }
     }
@@ -126,7 +139,7 @@ impl ColumnNode {
         edits
     }
 }
-#[node("mapgyver.matrix.column.v3", from_struct)]
+#[node("mapgyver.matrix.column", from_struct)]
 impl Node for ColumnNode {
     fn init(&mut self, ctx: &mut ProcessCtx) {
         ctx.add_event_listener_subtree(self.id(), self.id(), 2);
@@ -153,6 +166,14 @@ impl Node for ColumnNode {
     fn on_structure_changed(&mut self, _: &mut ProcessCtx) {
         self.invalidate();
     }
+    fn on_child_moved(&mut self, _: &mut ProcessCtx, child: NodeId, old_parent: NodeId, new_parent: NodeId) {
+        if child == self.id()
+            && old_parent != new_parent
+            && let Some(binding) = self.runtime.get()
+        {
+            binding.invalidate_osc_topology();
+        }
+    }
     fn on_param_change(&mut self, ctx: &mut ProcessCtx, parameter: NodeId, _: ParamValue) {
         let action = if parameter == self.play.id() {
             Some(super::controls::Action::Play)
@@ -160,6 +181,14 @@ impl Node for ColumnNode {
             Some(super::controls::Action::Cut)
         } else if parameter == self.stop.id() {
             Some(super::controls::Action::Stop)
+        } else if parameter == self.previous_sibling.id() {
+            Some(super::controls::Action::NavigateSibling(
+                super::protocol::MatrixNavigationDirection::Previous,
+            ))
+        } else if parameter == self.next_sibling.id() {
+            Some(super::controls::Action::NavigateSibling(
+                super::protocol::MatrixNavigationDirection::Next,
+            ))
         } else {
             None
         };

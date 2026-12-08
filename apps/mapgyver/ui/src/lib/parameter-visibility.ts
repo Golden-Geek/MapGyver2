@@ -1,3 +1,4 @@
+import { channelOwner } from './media/hierarchy';
 /** Presentation only: keep ordinary widgets and expose the fields relevant to this owner. */
 import { appState, registerNodeInspectorMatcher, type UiNodeDto } from 'golden_ui';
 import { COMMAND_PARAMETER_FIELDS } from './media/generated/command-fields';
@@ -17,7 +18,7 @@ function visible(child: UiNodeDto) {
 	const field = child.decl_id.split('/').at(-1);
 	if (
 		field === 'fit_mode' &&
-		(owner.node_type === 'mapgyver.media.v11' || owner.node_type === 'mapgyver.media.reference.v4')
+		(owner.node_type === 'mapgyver.media' || owner.node_type === 'mapgyver.media.reference')
 	) {
 		return folder.children.some((id) => {
 			const parameter = session.getNodeData(id);
@@ -34,17 +35,19 @@ function visible(child: UiNodeDto) {
 		}
 		return null;
 	}
-	if (owner.node_type === 'mapgyver.app_control.osc_action.v1' && field === 'target_parameter') {
+	if (owner.node_type === 'mapgyver.app_control.osc_action' && field === 'target_parameter') {
 		return !!choice('target_app');
 	}
-	if (owner.node_type === 'mapgyver.app_control.v1') {
+	if (owner.node_type === 'mapgyver.app_control') {
 		function value(name: string) {
 			const parameter = folder!.children
 				.map((id) => session!.getNodeData(id))
 				.find((node) => node?.decl_id === `parameters/${name}`);
 			return parameter?.data.kind === 'parameter' ? parameter.data.param.value : null;
 		}
-		if (field === 'app_file') return true;
+		if (field === 'app_file' || field === 'state') return true;
+		if (['pre', 'post'].includes(field ?? '') && parent(owner)?.node_type === 'mapgyver.media')
+			return false;
 		const file = value('app_file');
 		if (file?.kind !== 'file' || !file.value) return false;
 		if (['sender', 'first_frame', 'timeout_ms'].includes(field ?? ''))
@@ -63,14 +66,11 @@ function visible(child: UiNodeDto) {
 		if (field === 'rotation') return shape !== 'Bezier';
 		if (field === 'center') return shape !== 'Bezier';
 	}
-	if (
-		owner.node_type === 'mapgyver.matrix.layer.v4' ||
-		owner.node_type === 'mapgyver.matrix.cell.v5'
-	) {
+	if (owner.node_type === 'mapgyver.matrix.layer' || owner.node_type === 'mapgyver.matrix.cell') {
 		if (field === 'auto_next_time_ms') return choice('auto_next') === 'Specific Time';
 		if (field === 'auto_next_lead') return choice('auto_next') === 'End of Media';
 	}
-	if (owner.node_type === 'mapgyver.media.command.v8') {
+	if (owner.node_type === 'mapgyver.media.command') {
 		if (field === 'command_kind' || field === 'trigger') return true;
 		const key = choice('command_kind') as keyof typeof COMMAND_PARAMETER_FIELDS;
 		const fields: readonly string[] = COMMAND_PARAMETER_FIELDS[key] ?? [];
@@ -88,24 +88,22 @@ function visible(child: UiNodeDto) {
 		const target = choice('target_kind');
 		if (target === 'Fullscreen') return field === 'display';
 		if (target === 'Rectangle') return ['left', 'top', 'width', 'height'].includes(field ?? '');
-		if (target === 'Shared Texture' || target === 'NDI')
+		if (target === 'Shared Texture' || target === 'NDI' || target === 'OMT')
 			return (
 				['sender', 'width', 'height'].includes(field ?? '') ||
 				(target === 'NDI' && field === 'ndi_audio')
 			);
 		return false;
 	}
-	if (owner.node_type === 'mapgyver.media.v11') {
+	if (owner.node_type === 'mapgyver.media') {
+		if (child.node_type === 'mapgyver.matrix.presets') return choice('media_kind') === 'Matrix';
 		if (field?.startsWith('video_')) return choice('media_kind') === 'Video';
 		if (field === 'media_kind') return false;
-		return (
-			!['empty_cell', 'transition_ms', 'transition_curve'].includes(field ?? '') ||
-			choice('media_kind') === 'Matrix'
-		);
+		return field !== 'empty_cell' || choice('media_kind') === 'Matrix';
 	}
-	if (owner.node_type !== 'mapgyver.media.channel.v2') return true;
+	if (owner.node_type !== 'mapgyver.media.channel') return true;
 	if (field === 'source_kind') return false;
-	const media = parent(owner);
+	const media = channelOwner(session, owner);
 	if (field === 'shader_texture_0' && media && parent(media)?.node_type === 'mapgyver.media.fx')
 		return false;
 	const source = choice('source_kind');
@@ -147,7 +145,7 @@ function visible(child: UiNodeDto) {
 			field === 'video_audio' ||
 			field === 'video_subtitles'
 		);
-	if (source === 'SharedTexture' || source === 'Ndi') {
+	if (source === 'SharedTexture' || source === 'Ndi' || source === 'Omt') {
 		if (source === 'Ndi' && field === 'video_audio') return true;
 		const parameters = media?.children
 			.map((id) => session.getNodeData(id))
@@ -159,7 +157,16 @@ function visible(child: UiNodeDto) {
 			mode?.data.kind === 'parameter' &&
 			mode.data.param.value.kind === 'enum' &&
 			mode.data.param.value.value === 'Auto';
-		return field === (auto ? 'sender_choice' : source === 'Ndi' ? 'ndi_sender' : 'sender');
+		return (
+			field ===
+			(auto
+				? 'sender_choice'
+				: source === 'Ndi'
+					? 'ndi_sender'
+					: source === 'Omt'
+						? 'omt_sender'
+						: 'sender')
+		);
 	}
 	if (source === 'Composition') return false;
 	if (source === 'Matrix') {
@@ -191,7 +198,7 @@ export function registerParameterVisibility() {
 		(node) =>
 			node.node_type === 'folder' &&
 			node.decl_id === 'parameters' &&
-			parent(node)?.node_type === 'mapgyver.media.channel.v2',
+			parent(node)?.node_type === 'mapgyver.media.channel',
 		{ childFilter: visible, inlineChildren: true, childDensity: 'compact' }
 	);
 	registerNodeInspectorMatcher(
@@ -199,8 +206,16 @@ export function registerParameterVisibility() {
 		(node) =>
 			node.node_type === 'folder' &&
 			node.decl_id === 'parameters' &&
-			parent(node)?.node_type === 'mapgyver.app_control.osc_action.v1',
+			parent(node)?.node_type === 'mapgyver.app_control.osc_action',
 		{ childFilter: visible, inlineChildren: true }
+	);
+	registerNodeInspectorMatcher(
+		'mapgyver.matrix-preset-entry-parameters',
+		(node) =>
+			node.node_type === 'folder' &&
+			node.decl_id === 'parameters' &&
+			parent(node)?.node_type === 'mapgyver.matrix.preset_entry',
+		{ inlineChildren: true }
 	);
 	registerNodeInspectorMatcher(
 		'mapgyver.parameter-visibility',

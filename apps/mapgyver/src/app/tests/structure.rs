@@ -154,27 +154,17 @@ fn candidate_preparation_keeps_declared_matrix_app_controls_intrinsic_across_rel
             (control, owner)
         })
         .collect::<Vec<_>>();
-    for corrupt in [false, true] {
-        if corrupt {
-            for (control, _) in &controls {
-                let data = loaded.nodes.get_mut(*control).unwrap().node_data_mut();
-                data.user_role = UserNodeRole::ItemRoot;
-                data.meta.user_permissions.can_edit_name = true;
-                data.meta.user_permissions.can_remove_and_duplicate = true;
-            }
-        }
-        AppNode::prepare_project_candidate(&mut loaded).unwrap();
-        for (control, owner) in &controls {
-            let data = loaded.nodes.get(*control).unwrap().node_data();
-            assert_eq!(
-                data.user_role,
-                UserNodeRole::Regular,
-                "declared App Control {control:?}"
-            );
-            assert_eq!(data.meta.user_permissions, Default::default());
-            assert_eq!(data.parent, loaded.node_id_by_uuid(*owner));
-            assert_eq!(data.meta.decl_id.0, "app_control");
-        }
+    AppNode::prepare_project_candidate(&mut loaded).unwrap();
+    for (control, owner) in &controls {
+        let data = loaded.nodes.get(*control).unwrap().node_data();
+        assert_eq!(
+            data.user_role,
+            UserNodeRole::Regular,
+            "declared App Control {control:?}"
+        );
+        assert_eq!(data.meta.user_permissions, Default::default());
+        assert_eq!(data.parent, loaded.node_id_by_uuid(*owner));
+        assert_eq!(data.meta.decl_id.0, "app_control");
     }
     golden_core::app::prepare_engine_for_runtime(&mut loaded).unwrap();
     for (column, parent) in [(columns[0], group), (columns[1], nested)] {
@@ -221,7 +211,7 @@ fn shared_tree_sorts_screens_surfaces_media_channels_and_whole_matrix_owners_wit
     ) else {
         panic!()
     };
-    let parent = engine.node_id_by_uuid(a.media.0).unwrap();
+    let parent = crate::media::channels::container(&engine, engine.node_id_by_uuid(a.media.0).unwrap()).unwrap();
     move_item(&mut engine, channel.channel.0, parent, None);
     let (first, surface) = screen(&mut engine);
     let (second, _) = screen(&mut engine);
@@ -265,7 +255,7 @@ fn shared_catalog_creation_builds_complete_typed_media_and_screen_forests() {
     let catalog = engine.catalog_creatable_items(manager);
     for item in catalog
         .into_iter()
-        .filter(|item| item.item_kind == "mapgyver.media.v11" || item.node_type == "mapgyver.media.folder")
+        .filter(|item| item.item_kind == "mapgyver.media" || item.node_type == "mapgyver.media.folder")
     {
         let history = engine.undo_len();
         let ack = apply_project_intent(
@@ -283,7 +273,7 @@ fn shared_catalog_creation_builds_complete_typed_media_and_screen_forests() {
     let MediaEditResult::Manager { snapshot } = media(&mut engine, MediaEdit::InspectManager) else {
         panic!()
     };
-    assert_eq!(snapshot.media.len(), 11);
+    assert_eq!(snapshot.media.len(), 12);
     assert!(snapshot.media.iter().all(|media| media.channels.len() == 1));
     let screen_manager = engine
         .nodes
@@ -356,39 +346,4 @@ fn shared_tree_rejects_owner_breakage_and_last_channel_deletion_without_mutation
         assert_eq!(engine.undo_len(), history);
         assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), before);
     }
-}
-
-#[test]
-fn candidate_preparation_classifies_existing_authored_items_without_changing_parameters_or_identity() {
-    let mut engine = create_new_project_engine::<AppNode>().unwrap();
-    engine.apply_edits().unwrap();
-    let source = source(&mut engine, MediaKind::Picture);
-    let (screen, surface) = screen(&mut engine);
-    let ids = [source.media.0, source.channel.0, screen.0, surface.surface.0]
-        .map(|uuid| engine.node_id_by_uuid(uuid).unwrap());
-    for id in ids {
-        engine.nodes.get_mut(id).unwrap().node_data_mut().user_role = UserNodeRole::Regular;
-    }
-    let values = engine
-        .nodes
-        .iter()
-        .filter_map(|(id, node)| {
-            node.engine_param_snapshot()
-                .map(|value| (id, node.node_data().meta.uuid, value))
-        })
-        .collect::<Vec<_>>();
-    let history = engine.undo_len();
-    AppNode::prepare_project_candidate(&mut engine).unwrap();
-    for id in ids {
-        assert_eq!(
-            engine.nodes.get(id).unwrap().node_data().user_role,
-            UserNodeRole::ItemRoot
-        );
-    }
-    for (id, uuid, snapshot) in values {
-        let node = engine.nodes.get(id).unwrap();
-        assert_eq!(node.node_data().meta.uuid, uuid);
-        assert_eq!(node.engine_param_snapshot().unwrap(), snapshot);
-    }
-    assert_eq!(engine.undo_len(), history);
 }

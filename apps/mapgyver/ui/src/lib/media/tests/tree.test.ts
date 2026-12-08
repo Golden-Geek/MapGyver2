@@ -5,22 +5,22 @@ import { isMediaTreeNode, canRenderMediaTreeChildren } from '../tree.ts';
 
 test('media manager admits real domain hierarchy and hides parameter/channel presentation', () => {
 	for (const type of [
-		'mapgyver.media.v11',
-		'mapgyver.media.reference.v4',
+		'mapgyver.media',
+		'mapgyver.media.reference',
 		'mapgyver.media.folder',
-		'mapgyver.matrix.layer.v4',
-		'mapgyver.matrix.group.v3',
-		'mapgyver.matrix.cell.v5',
-		'mapgyver.matrix.column.v3',
-		'mapgyver.matrix.column_group.v1'
+		'mapgyver.matrix.layer',
+		'mapgyver.matrix.group',
+		'mapgyver.matrix.cell',
+		'mapgyver.matrix.column',
+		'mapgyver.matrix.column_group'
 	])
 		assert(isMediaTreeNode({ node_type: type } as UiNodeDto), type);
-	for (const type of ['parameter', 'folder', 'mapgyver.composition.placement.v3']) {
+	for (const type of ['parameter', 'folder', 'mapgyver.composition.placement']) {
 		const node = { node_type: type } as UiNodeDto;
 		assert.equal(isMediaTreeNode(node), false, type);
 		assert.equal(canRenderMediaTreeChildren(node), false, type);
 	}
-	const channel = { node_type: 'mapgyver.media.channel.v2' } as UiNodeDto;
+	const channel = { node_type: 'mapgyver.media.channel' } as UiNodeDto;
 	assert.equal(isMediaTreeNode(channel), false);
 	assert.equal(canRenderMediaTreeChildren(channel), true);
 });

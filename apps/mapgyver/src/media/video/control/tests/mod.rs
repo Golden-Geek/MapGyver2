@@ -132,6 +132,7 @@ fn delayed_metadata_feedback_cannot_restore_older_duration_bounds() {
                 reader.guard_at(reader.current())
             },
             position_ms: 0.0,
+            loop_progress: 0.0,
             input_time: None,
             guard: {
                 let reader = control.revisions();
@@ -150,6 +151,7 @@ fn delayed_metadata_feedback_cannot_restore_older_duration_bounds() {
                 reader.guard_at(reader.current())
             },
             position_ms: 0.0,
+            loop_progress: 0.0,
             input_time: None,
             guard: {
                 let reader = control.revisions();

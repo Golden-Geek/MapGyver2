@@ -6,14 +6,40 @@ use crate::{
 };
 use golden_core::{
     edit::Edit,
-    node::{Node, NodeId, ParameterValidationContext},
-    parameter::ParamValue,
+    node::{Node, NodeId, ParameterHandle, ParameterValidationContext},
+    parameter::{Enum, File, ParamValue, ParameterEventBehaviour},
     process_ctx::ProcessCtx,
 };
 
 impl CellNode {
+    pub(in crate::matrix) fn with_audio_file(mut self, file: Option<String>) -> Self {
+        self.audio_mode = ParameterHandle::new(Enum::new("File"));
+        self.audio_file = ParameterHandle::new(File::new(file.unwrap_or_default()));
+        self
+    }
+
+    pub(in crate::matrix) fn uses_audio_file(&self) -> bool {
+        self.audio_mode.get_ref().as_str() == "File"
+    }
+
+    pub(in crate::matrix) fn enable_audio_file_edit(&self) -> Edit {
+        Edit::SetParam {
+            node: self.audio_mode.id(),
+            value: ParamValue::Enum("File".into()),
+            behaviour: ParameterEventBehaviour::Append,
+        }
+    }
+
+    pub(in crate::matrix) fn audio_file_edit(&self, file: String) -> Edit {
+        Edit::SetParam {
+            node: self.audio_file.id(),
+            value: ParamValue::File(file),
+            behaviour: ParameterEventBehaviour::Append,
+        }
+    }
+
     pub(super) fn audio_settings(&self) -> Result<CellAudio, String> {
-        let override_media = self.audio_mode.get_ref().as_str() == "File";
+        let override_media = self.uses_audio_file();
         Ok(CellAudio {
             enabled: self.node_data().effective_enabled,
             override_media,

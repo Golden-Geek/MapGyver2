@@ -25,9 +25,9 @@ use golden_io::{RevisionGuard, RevisionSource};
     }
 )]
 #[children(
-    folder(parameters, label = "Parameters") {
-        source_media: NodeReference = NodeReference::empty() (label = "Source media", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.media.v11".into(), "mapgyver.media.reference.v4".into()]);
-        source_channel: NodeReference = NodeReference::empty() (label = "Source channel", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.media.channel.v2".into(), crate::media::reference::OUTPUT_TYPE.into()]);
+    folder(parameters, label = "Surface Parameters", short_name = "parameters", color = crate::parameters::folder_colors::SCREEN) {
+        source_media: NodeReference = NodeReference::empty() (label = "Source media", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.media".into(), "mapgyver.media.reference".into()]);
+        source_channel: NodeReference = NodeReference::empty() (label = "Source channel", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.media.channel".into(), crate::media::reference::OUTPUT_TYPE.into()]);
         crop_origin: Vec2 = Vec2::new(0.0, 0.0) [(0.0, 0.0)..(1.0, 1.0)] (label = "Crop origin");
         crop_size: Vec2 = Vec2::new(1.0, 1.0) [(0.0, 0.0)..(1.0, 1.0)] (label = "Crop size");
         top_left: Vec2 = Vec2::new(0.0, 0.0) (label = "Top left");
@@ -36,11 +36,11 @@ use golden_io::{RevisionGuard, RevisionSource};
         bottom_left: Vec2 = Vec2::new(0.0, 1.0) (label = "Bottom left");
         opacity: f64 = 1.0 [0.0..1.0] (label = "Opacity", constraint_policy = "reject");
         calibration: Enum = "Off" (label = "Calibration", enum_options = crate::parameters::enum_options(&["Off", "Grid", "ColorBars"]));
-        folder(warp, label = "Inner Warp", collapsed = true) {
+        folder(warp, label = "Inner Warp", color = crate::parameters::folder_colors::SCREEN, collapsed = true) {
             warp_mode: Enum = "Off" (label = "Mode", enum_options = warp_mode_options());
             warp_columns: i32 = 2 [2..8] (label = "Grid X", constraint_policy = "reject");
             warp_rows: i32 = 2 [2..8] (label = "Grid Y", constraint_policy = "reject");
-            folder(warp_points, label = "Warp Points", collapsed = true) {}
+            folder(warp_points, label = "Warp Points", color = crate::parameters::folder_colors::SCREEN, collapsed = true) {}
         }
     }
 )]
@@ -346,13 +346,6 @@ impl Node for SurfaceNode {
 
     fn project_decode_data(&mut self, data: &serde_json::Value) -> Result<(), String> {
         crate::parameters::reject_opaque(data)
-    }
-
-    fn project_migrate_children<'a>(
-        &self,
-        children: &'a [golden_core::engine::ProjectNodeRecord],
-    ) -> Result<std::borrow::Cow<'a, [golden_core::engine::ProjectNodeRecord]>, String> {
-        warp_nodes::migrate(children)
     }
 
     fn on_child_added_decl(&mut self, _: &mut ProcessCtx, _: NodeId, _: NodeId, _: &golden_core::node::DeclId) {

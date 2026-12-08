@@ -8,14 +8,14 @@ export function registerMatrixContextMenu() {
 	registerNodeContextMenuContributor('mapgyver.matrix-removal', {
 		match: ({ node }) =>
 			[
-				'mapgyver.matrix.layer.v4',
-				'mapgyver.matrix.group.v3',
-				'mapgyver.matrix.column_group.v1',
-				'mapgyver.matrix.column.v3'
+				'mapgyver.matrix.layer',
+				'mapgyver.matrix.group',
+				'mapgyver.matrix.column_group',
+				'mapgyver.matrix.column'
 			].includes(node.node_type),
 		items: ({ node, graphState, session, closeMenu }) => {
 			let owner = node;
-			while (owner.node_type !== 'mapgyver.media.v11') {
+			while (owner.node_type !== 'mapgyver.media') {
 				const parent = graphState?.parentById.get(owner.node_id);
 				const next = parent == null ? null : graphState?.nodesById.get(parent);
 				if (!next) return [];
@@ -24,14 +24,14 @@ export function registerMatrixContextMenu() {
 			const media = owner.uuid;
 			const generation = session?.snapshotGeneration;
 			const edit: MatrixEdit =
-				node.node_type === 'mapgyver.matrix.column_group.v1'
+				node.node_type === 'mapgyver.matrix.column_group'
 					? { kind: 'RemoveColumnGroup', group: node.uuid }
-					: node.node_type === 'mapgyver.matrix.column.v3'
+					: node.node_type === 'mapgyver.matrix.column'
 						? { kind: 'RemoveColumn', column: node.uuid }
 						: {
 								kind: 'RemoveItem',
 								item: {
-									kind: node.node_type === 'mapgyver.matrix.layer.v4' ? 'Layer' : 'Group',
+									kind: node.node_type === 'mapgyver.matrix.layer' ? 'Layer' : 'Group',
 									id: node.uuid
 								}
 							};

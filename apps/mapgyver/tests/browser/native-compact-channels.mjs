@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -37,9 +38,9 @@ export async function verifyNativeCompactChannels({ page, edit, nativePid }) {
 	}
 	await page.getByRole('tab').first().click();
 	await page.getByRole('button', { name: 'Compact channels', exact: true }).click();
-	const section = page.locator('.channels-section');
+	const section = page.locator(CHANNELS);
 	const rows = section.locator(
-		':scope > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
+		':scope > .node-inspector-content > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
 	);
 	await wait(
 		() => rows.count(),
@@ -54,7 +55,7 @@ export async function verifyNativeCompactChannels({ page, edit, nativePid }) {
 		);
 		assert.equal(await row.locator('.parameter-inspector').count(), 1);
 		assert.equal(await row.locator('.parameter-inspector.density-compact').count(), 1);
-		assert.equal(await row.getByText('Parameters', { exact: true }).count(), 0);
+		assert.equal(await row.getByText('Channel Parameters', { exact: true }).count(), 0);
 	}
 	const first = rows.first();
 	const color = first
@@ -132,28 +133,10 @@ export async function verifyNativeCompactChannels({ page, edit, nativePid }) {
 	await page.getByTitle('Ctrl/Cmd+Shift+Z or Ctrl+Y', { exact: true }).click();
 	await wait(read, (page) => page.channels.length === 2);
 	for (let i = 0; i < 35; i++)
-		await edit({ kind: 'AddChannel', media: reference.media, label: `Paged ${i + 1}` });
+		await edit({ kind: 'AddChannel', media: reference.media, label: `Variant ${i + 1}` });
 	await wait(
 		() => rows.count(),
-		(count) => count === 32
-	);
-	await wait(
-		() => section.locator('.parameter-inspector').count(),
-		(count) => count === 32
-	);
-	await section.getByRole('button', { name: 'Next channels', exact: true }).click();
-	await wait(
-		() => rows.count(),
-		(count) => count === 5
-	);
-	await wait(
-		() => section.locator('.parameter-inspector').count(),
-		(count) => count === 5
-	);
-	await section.getByRole('button', { name: 'Previous channels', exact: true }).click();
-	await wait(
-		() => rows.count(),
-		(count) => count === 32
+		(count) => count === 37
 	);
 	await wait(
 		() => ({ ...observed }),

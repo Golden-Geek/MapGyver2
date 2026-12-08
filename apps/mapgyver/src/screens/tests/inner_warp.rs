@@ -2,9 +2,8 @@ use super::*;
 use crate::screens::inner_warp::InnerWarpHandle;
 use golden_core::app::{from_sparse_project_json, to_sparse_project_json_pretty};
 use golden_core::{
-    engine::{ProjectFile, ProjectNodeMeta, ProjectNodeRecord},
-    node::{DeclId, Node, NodeUuid},
-    parameter::{ParamValue, Parameter, ParameterChangeCheck},
+    node::{Node, NodeUuid},
+    parameter::ParamValue,
 };
 use golden_video::Extent2D;
 
@@ -437,68 +436,4 @@ fn golden_parameter_edits_drive_the_same_warp_and_invalidate_render_captures() {
     near(after.inner_warp.grid.offsets[2], before.inner_warp.grid.offsets[1]);
     assert!(engine.undo().unwrap());
     assert_eq!(inspect(&mut engine, reference).inner_warp.grid, before.inner_warp.grid);
-}
-
-#[test]
-fn legacy_warp_strings_load_as_typed_settings_and_child_nodes() {
-    fn find(record: &mut ProjectNodeRecord, uuid: NodeUuid) -> Option<&mut ProjectNodeRecord> {
-        if record.uuid == uuid {
-            return Some(record);
-        }
-        record.children.iter_mut().find_map(|child| find(child, uuid))
-    }
-
-    let mut engine = fixture();
-    let (_, reference) = create(&mut engine);
-    let mut definition = definition(&engine, reference);
-    definition.opacity = 0.8;
-    apply(&mut engine, ScreenEdit::ConfigureSurface { reference, definition });
-    let saved = to_sparse_project_json_pretty(&engine).unwrap();
-    let mut envelope: serde_json::Value = serde_json::from_str(&saved).unwrap();
-    let mut project: ProjectFile = serde_json::from_str(&saved).unwrap();
-    let surface = find(&mut project.root, reference.surface.0).unwrap();
-    let parameters = surface
-        .children
-        .iter_mut()
-        .find(|record| record.meta.decl_id.as_ref().is_some_and(|id| id.0 == "parameters"))
-        .unwrap();
-    let mut warp = InnerWarp {
-        mode: InnerWarpMode::Grid,
-        ..InnerWarp::default()
-    };
-    warp.grid.offsets[1] = Point { x: 0.03, y: 0.12 };
-    warp.custom_points.push(CustomWarpPoint {
-        id: uuid::Uuid::new_v4(),
-        source: Point { x: 0.4, y: 0.6 },
-        destination: Point { x: 0.5, y: 0.6 },
-    });
-    let legacy = Parameter::new(
-        "Inner warp data",
-        ParamValue::Str(String::new()),
-        ParameterChangeCheck::ValueChange,
-    );
-    parameters.children.push(ProjectNodeRecord {
-        uuid: legacy.node_data().meta.uuid,
-        node_type: legacy.get_type().into(),
-        user_role: Default::default(),
-        meta: ProjectNodeMeta {
-            decl_id: Some(DeclId("parameters/inner_warp".into())),
-            ..Default::default()
-        },
-        data: Some(serde_json::json!({ "value": ParamValue::Str(serde_json::to_string(&warp).unwrap()) })),
-        children: Vec::new(),
-    });
-    envelope["root"] = serde_json::to_value(project.root).unwrap();
-    let mut loaded = from_sparse_project_json::<crate::app::AppNode>(&envelope.to_string()).unwrap();
-    assert_eq!(inspect(&mut loaded, reference).inner_warp, warp);
-    assert!(matches!(
-        loaded
-            .nodes
-            .get(loaded.node_id_by_uuid(NodeUuid(warp.custom_points[0].id)).unwrap()),
-        Some(crate::app::AppNode::WarpPoint(_))
-    ));
-    let migrated = to_sparse_project_json_pretty(&loaded).unwrap();
-    assert!(!migrated.contains("parameters/inner_warp"));
-    let mut reloaded = from_sparse_project_json::<crate::app::AppNode>(&migrated).unwrap();
-    assert_eq!(inspect(&mut reloaded, reference).inner_warp, warp);
 }

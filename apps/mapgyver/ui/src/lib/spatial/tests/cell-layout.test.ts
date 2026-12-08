@@ -34,11 +34,12 @@ test('held Cell geometry patches bounded and independent selection while queries
 		requests: unknown[] = [];
 	const cell = (id: string): MatrixLayoutCell => ({
 		label: id,
-		extent: null,
 		preview: { kind: 'MatrixCell', media: 'matrix', cell: id },
 		view: {
+			audio_only: false,
 			source_label: null,
 			source_preview: null,
+			source_video: null,
 			source_missing: false,
 			cell: {
 				id,

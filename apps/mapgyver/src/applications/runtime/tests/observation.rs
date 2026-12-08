@@ -11,7 +11,10 @@ fn released_consumers_remain_identifiable_only_while_their_process_retires() {
     let application = ApplicationId(golden_core::model::NodeUuid(uuid::Uuid::new_v4()));
     status.phase = ApplicationPhase::Stopping;
     status.process_id = Some(1234);
-    view.statuses.lock().unwrap().insert(id, (owner, status.clone()));
+    view.statuses
+        .lock()
+        .unwrap()
+        .insert(id, ObservedProcess::new(owner, status.clone()));
     view.consumers.lock().unwrap().insert(
         id,
         ConsumerObservations {
@@ -87,7 +90,10 @@ fn observation_publication_coalesces_backpressure_rejects_old_owners_and_cancels
     let agent = agent();
     let id = agent.status.runtime;
     let owner = uuid::Uuid::new_v4();
-    view.statuses.lock().unwrap().insert(id, (owner, agent.status.clone()));
+    view.statuses
+        .lock()
+        .unwrap()
+        .insert(id, ObservedProcess::new(owner, agent.status.clone()));
     view.changed();
     let guard = golden_io::RevisionSource::default();
     let reader = guard.reader();

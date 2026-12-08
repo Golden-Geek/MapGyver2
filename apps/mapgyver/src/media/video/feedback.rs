@@ -7,6 +7,7 @@ pub(crate) struct Status {
     pub playing: bool,
     pub length_ms: f64,
     pub position_ms: f64,
+    pub loop_progress: f64,
     pub input_time: Option<golden_core::engine::EngineTime>,
     pub guard: golden_io::RevisionGuard,
     pub range_guard: golden_io::RevisionGuard,
@@ -16,6 +17,7 @@ impl Status {
         self.playing == other.playing
             && self.length_ms == other.length_ms
             && self.position_ms == other.position_ms
+            && self.loop_progress == other.loop_progress
             && self.input_time == other.input_time
     }
 }

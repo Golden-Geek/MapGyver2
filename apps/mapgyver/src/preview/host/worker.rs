@@ -24,6 +24,8 @@ use tauri::Emitter;
 
 struct Owner {
     renderer: ChannelRenderer,
+    #[cfg(target_arch = "x86_64")]
+    omt: Vec<(OutputId, super::omt_output::Publisher)>,
     gpu: String,
     windows: Vec<(OutputId, Arc<super::output_windows::WindowLease>)>,
     escapes: Vec<(super::targets::Target, Arc<std::sync::atomic::AtomicBool>)>,
@@ -43,6 +45,8 @@ impl Drop for Owner {
         if let Some(videos) = videos {
             while !videos.wait(Duration::from_millis(20)) {}
         }
+        #[cfg(target_arch = "x86_64")]
+        self.omt.clear();
         self.windows.clear();
         if let Some(capture) = self.diagnostics.take() {
             capture.finish();
@@ -130,7 +134,20 @@ fn create(
         extent,
     }];
     let mut windows = Vec::new();
+    #[cfg(target_arch = "x86_64")]
+    let mut omt = Vec::new();
     for target in targets {
+        #[cfg(target_arch = "x86_64")]
+        if let crate::screens::rendering::ResolvedTarget::Omt { sender, extent } = &target.kind {
+            let (publisher, frames) = super::omt_output::Publisher::spawn(sender.clone(), *extent, target.frame_rate)?;
+            outputs.push(OutputBinding::Readback {
+                id: target.id,
+                extent: *extent,
+                frames,
+            });
+            omt.push((target.id, publisher));
+            continue;
+        }
         let (binding, lease) = output_windows
             .binding(target, notifier.clone())
             .map_err(io::Error::other)?;
@@ -161,6 +178,8 @@ fn create(
     .map_err(io::Error::other)?;
     let mut owner = Owner {
         renderer: ChannelRenderer::new(runtime, limits),
+        #[cfg(target_arch = "x86_64")]
+        omt,
         gpu: adapter.description.clone(),
         escapes: super::output_windows::escape_targets(targets, &windows),
         windows,
@@ -245,6 +264,8 @@ pub(super) fn run(input: Input) -> io::Result<()> {
     let mut sender_catalog = crate::media::sender_catalog::native::Catalog::default();
     #[cfg(target_arch = "x86_64")]
     let mut ndi_catalog = crate::media::sender_catalog::native::NdiCatalog::default();
+    #[cfg(target_arch = "x86_64")]
+    let mut omt_catalog = crate::media::sender_catalog::native::OmtCatalog::default();
     let mut targets = super::targets::Targets::new(super::targets::DisplayOutputs::from_environment());
     let mut topology = Vec::new();
     let mut output_windows = super::output_windows::OutputWindows::default();
@@ -277,6 +298,8 @@ pub(super) fn run(input: Input) -> io::Result<()> {
         sender_catalog.service(&input.runtime);
         #[cfg(target_arch = "x86_64")]
         ndi_catalog.service(&input.runtime);
+        #[cfg(target_arch = "x86_64")]
+        omt_catalog.service(&input.runtime);
         if let Some(owner) = &owner {
             owner.process_input(&input.runtime);
         }
@@ -868,6 +891,18 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     })
                     .unwrap_or_default();
                 let outputs = native.as_ref().map(D3d11Control::output_snapshots).unwrap_or_default();
+                #[cfg(target_arch = "x86_64")]
+                let outputs = {
+                    let mut outputs = outputs;
+                    if let Some(owner) = &owner {
+                        for (id, publisher) in &owner.omt {
+                            if let Some(output) = outputs.iter_mut().find(|output| output.id == *id) {
+                                publisher.decorate(output);
+                            }
+                        }
+                    }
+                    outputs
+                };
                 status.screens = output_sampler.sample(now, &routes, &outputs);
                 input.status.publish(status.clone());
                 let _ = input

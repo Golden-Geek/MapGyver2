@@ -64,6 +64,11 @@ impl Applications {
         layers.extend(self.clips.keys().filter_map(|(_, layer)| *layer));
         layers.extend(frame.layers.keys().copied());
         let mut holds = Vec::new();
+        // A live Matrix output is itself a consumer, even when the playhead is empty.
+        holds.extend(index.applications.matrix_app.map(|application| DemandHold {
+            application,
+            reason: DemandReason::Active,
+        }));
         let mut observe = |entry: &super::timeline::Contribution, layer: Option<LayerId>| {
             let reason = if entry.to > 0.0 {
                 DemandReason::Active

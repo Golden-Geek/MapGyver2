@@ -39,10 +39,7 @@ impl Delivery {
             self.revision = revision;
             self.matrices = matrices;
         }
-        if self.matrices.is_empty() {
-            self.output = Output::default();
-        }
-        let delay = if self.matrices.is_empty() {
+        let delay = if self.matrices.is_empty() && !self.output.baselines.values().any(|entry| entry.dirty) {
             IDLE
         } else {
             self.output.tick(&self.matrices, hub, directory, project, now)
@@ -81,10 +78,41 @@ struct Output {
     senders: HashMap<Destination, Sender>,
     connect_retry: HashMap<Destination, Instant>,
     delivered: HashSet<u64>,
-    writes: HashMap<Key, u64>,
+    writes: HashMap<Key, Arc<TrackedAction>>,
+    baselines: HashMap<Key, Baseline>,
     jobs: HashMap<Key, Job>,
     states: HashMap<Destination, SentState>,
     reloaded: HashSet<(Destination, u64)>,
+}
+
+struct Baseline {
+    connection: Connection,
+    query: SocketAddr,
+    guard: RevisionGuard,
+    lifetime: RevisionGuard,
+    tags: String,
+    values: Option<Vec<Value>>,
+    pending: Option<ValueReply>,
+    dirty: bool,
+    expires: Option<Instant>,
+}
+
+impl Baseline {
+    fn current(&self) -> bool {
+        self.guard.is_current() && self.lifetime.is_current()
+    }
+
+    fn ready(&mut self, parameter: &Parameter) -> bool {
+        if let Some(pending) = &self.pending {
+            match pending.try_recv() {
+                Err(TryRecvError::Empty) => return false,
+                Ok(Ok(values)) if parameter.message(&values).is_ok() => self.values = Some(values),
+                _ => {}
+            }
+            self.pending = None;
+        }
+        true
+    }
 }
 
 struct SentState {
@@ -95,6 +123,7 @@ struct SentState {
 #[derive(Clone, PartialEq)]
 struct Frame {
     current: String,
+    full: String,
     previous: String,
     incoming: f32,
     outgoing: f32,
@@ -105,6 +134,7 @@ impl Frame {
     fn fields(&self) -> StateFields<'_> {
         StateFields {
             current: &self.current,
+            full: &self.full,
             previous: &self.previous,
             current_weight: self.incoming,
             previous_weight: self.outgoing,
@@ -170,6 +200,10 @@ impl Output {
                 }
             }
         }
+        self.baselines.retain(|_, entry| entry.current());
+        for entry in self.baselines.values().filter(|entry| entry.dirty) {
+            endpoint(&mut endpoints, directory, &entry.connection);
+        }
         let mut candidates: HashMap<Destination, Candidate<'_>> = HashMap::new();
         let mut loading = false;
         let mut settled = Vec::new();
@@ -233,6 +267,7 @@ impl Output {
                 }
                 let frame = Frame {
                     current: current.unwrap_or_default().to_owned(),
+                    full: transition.full_state.clone(),
                     previous: previous.unwrap_or_default().to_owned(),
                     incoming,
                     outgoing,
@@ -280,33 +315,9 @@ impl Output {
                 terminal_failures.insert(candidate.owner.id);
             }
         }
-        for (matrix, order) in settled {
-            if !terminal_failures.contains(&matrix)
-                || matrices.iter().any(|view| {
-                    view.id == matrix
-                        && view
-                            .transition
-                            .as_ref()
-                            .is_some_and(|transition| transition.terminal_deadline() <= now)
-                })
-            {
-                hub.finish(matrix, order);
-            }
-        }
-
         actions.sort_unstable_by_key(|(action, _)| action.order);
         let orders: HashSet<_> = actions.iter().map(|(action, _)| action.order).collect();
         self.delivered.retain(|order| orders.contains(order));
-        let current_keys: HashSet<_> = actions
-            .iter()
-            .filter_map(|(action, _)| {
-                let endpoint = endpoints.get(&action.action.target.connection)?.as_ref()?;
-                Some(Key {
-                    destination: endpoint.host.destination,
-                    path: action.action.definition.path.clone(),
-                })
-            })
-            .collect();
         let waiting_paths: HashSet<_> = actions
             .iter()
             .filter(|(action, _)| {
@@ -315,10 +326,65 @@ impl Output {
                         .get(&action.action.target.connection)
                         .is_none_or(Option::is_none)
             })
-            .map(|(action, _)| action.action.definition.path.as_str())
+            .map(|(action, _)| (&action.action.target.connection, action.action.definition.path.as_str()))
             .collect();
-        self.writes
-            .retain(|key, _| current_keys.contains(key) || waiting_paths.contains(key.path.as_str()));
+        // An independent Layer may temporarily override a still-active Column action.
+        // When that Layer leaves, the remaining winner must regain the destination.
+        let winners: HashMap<_, _> = actions
+            .iter()
+            .filter(|(action, _)| !matches!(action.action.definition.operation, Operation::Trigger))
+            .filter_map(|(action, _)| {
+                let endpoint = endpoints.get(&action.action.target.connection)?.as_ref()?;
+                Some((
+                    Key {
+                        destination: endpoint.host.destination,
+                        path: action.action.definition.path.clone(),
+                    },
+                    action.order,
+                ))
+            })
+            .collect();
+        self.writes.retain(|key, last| {
+            winners.contains_key(key) || waiting_paths.contains(&(&last.action.target.connection, key.path.as_str()))
+        });
+        for (key, &winner) in &winners {
+            if self
+                .writes
+                .get(key)
+                .is_some_and(|last| last.order > winner && !orders.contains(&last.order))
+            {
+                self.writes.remove(key);
+                self.delivered.remove(&winner);
+            }
+        }
+        for (key, mut entry) in std::mem::take(&mut self.baselines) {
+            if winners.contains_key(&key) || waiting_paths.contains(&(&entry.connection, key.path.as_str())) {
+                entry.expires = None;
+            } else if entry.dirty {
+                self.jobs.remove(&key);
+                let expiry = *entry.expires.get_or_insert(now + Duration::from_secs(2));
+                if let Some(message) = endpoints
+                    .get(&entry.connection)
+                    .and_then(Option::as_ref)
+                    .filter(|endpoint| endpoint.query == entry.query && endpoint.host.destination == key.destination)
+                    .and_then(|endpoint| endpoint.catalog.parameter(&key.path))
+                    .filter(|parameter| parameter.type_tag.as_deref() == Some(&entry.tags))
+                    .and_then(|parameter| parameter.message(entry.values.as_ref()?).ok())
+                    && self
+                        .send(key.destination, &message, || project.is_current() && entry.current())
+                        .is_ok()
+                {
+                    entry.dirty = false;
+                }
+                if entry.dirty && now >= expiry {
+                    continue;
+                }
+            } else if entry.values.is_none() {
+                // A launch cancelled before the initial read never touched the receiver.
+                continue;
+            }
+            self.baselines.insert(key, entry);
+        }
         for (action, lifetime) in actions {
             if self.delivered.contains(&action.order) {
                 continue;
@@ -333,9 +399,15 @@ impl Output {
                 continue;
             }
             let automatic = action.action.target.automatic || candidates.contains_key(&endpoint.host.destination);
-            self.delivered.insert(action.order);
-            if let Err(error) = self.start(action, lifetime, endpoint, automatic, directory, project, now) {
-                hub.warn(action, error);
+            match self.start(action, lifetime, endpoint, automatic, directory, project, now) {
+                Ok(false) => {}
+                Ok(true) => {
+                    self.delivered.insert(action.order);
+                }
+                Err(error) => {
+                    self.delivered.insert(action.order);
+                    hub.warn(action, error);
+                }
             }
         }
         let jobs = std::mem::take(&mut self.jobs);
@@ -381,7 +453,25 @@ impl Output {
                 Err(error) => hub.warn(&job.action, error),
             }
         }
-        if loading || !self.jobs.is_empty() { TICK } else { POLL }
+        for (matrix, order) in settled {
+            if !terminal_failures.contains(&matrix)
+                || matrices.iter().any(|view| {
+                    view.id == matrix
+                        && view
+                            .transition
+                            .as_ref()
+                            .is_some_and(|transition| transition.terminal_deadline() <= now)
+                })
+            {
+                hub.finish(matrix, order);
+            }
+        }
+
+        if loading || !self.jobs.is_empty() || self.baselines.values().any(|entry| entry.pending.is_some()) {
+            TICK
+        } else {
+            POLL
+        }
     }
 
     fn send_state(&mut self, destination: Destination, candidate: &Candidate<'_>, project: &RevisionGuard) -> bool {
@@ -438,7 +528,7 @@ impl Output {
         directory: &Directory,
         project: &RevisionGuard,
         now: Instant,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         let path = action.action.definition.path.as_str();
         if automatic && BuiltIns::detect(&endpoint.catalog).reserves(path) {
             return Err("This OSC parameter is controlled by automatic Matrix state".into());
@@ -457,22 +547,86 @@ impl Output {
         };
         let valid = || project.is_current() && lifetime.is_current() && action.current();
         if !valid() {
-            return Ok(());
+            return Ok(true);
         }
         let operation = &action.action.definition.operation;
         if matches!(operation, Operation::Trigger) {
             let message = parameter.message(&[]).map_err(|error| error.to_string())?;
-            return self.send(destination, &message, valid);
+            return self.send(destination, &message, valid).map(|_| true);
         }
-        if self.writes.get(&key).is_some_and(|winner| *winner > action.order) {
-            return Ok(());
+        if self.writes.get(&key).is_some_and(|winner| winner.order > action.order) {
+            return Ok(true);
+        }
+        if action.action.inherited
+            && self.writes.get(&key).is_some_and(|winner| {
+                winner.action.id == action.action.id && winner.action.definition == action.action.definition
+            })
+        {
+            if let Some(job) = self.jobs.get_mut(&key) {
+                job.action = action.clone();
+                job.lifetime = lifetime.clone();
+            }
+            self.writes.insert(key, action.clone());
+            return Ok(true);
+        }
+        if self
+            .baselines
+            .get(&key)
+            .is_some_and(|entry| entry.query != endpoint.query || entry.tags != action.action.definition.type_tag)
+        {
+            self.baselines.remove(&key);
+        }
+        if parameter.readable && !self.baselines.contains_key(&key) {
+            if self.baselines.len() >= 4096 {
+                self.baselines.retain(|_, entry| entry.dirty || entry.pending.is_some());
+            }
+            if self.baselines.len() >= 4096 {
+                return Err("OSCQuery initial value capacity reached".into());
+            }
+            let values = parameter
+                .value
+                .clone()
+                .filter(|values| parameter.message(values).is_ok());
+            let pending = if values.is_none() {
+                Some(directory.value(endpoint.query, path.to_owned())?)
+            } else {
+                None
+            };
+            self.baselines.insert(
+                key.clone(),
+                Baseline {
+                    connection: action.action.target.connection.clone(),
+                    query: endpoint.query,
+                    guard: action.action.target.guard.clone(),
+                    lifetime: lifetime.clone(),
+                    tags: action.action.definition.type_tag.clone(),
+                    values,
+                    pending,
+                    dirty: false,
+                    expires: None,
+                },
+            );
+        }
+        if let Some(baseline) = self.baselines.get_mut(&key) {
+            if !baseline.ready(parameter) {
+                return Ok(false);
+            }
+            baseline.dirty |= baseline.values.is_some();
+        }
+        if action.action.inherited
+            && let Operation::Animate { values, .. } = operation
+        {
+            let message = parameter.message(values).map_err(|error| error.to_string())?;
+            self.jobs.remove(&key);
+            self.writes.insert(key, action.clone());
+            return self.send(destination, &message, valid).map(|_| true);
         }
         match operation {
             Operation::Set { values } => {
                 let message = parameter.message(values).map_err(|error| error.to_string())?;
                 self.jobs.remove(&key);
-                self.writes.insert(key, action.order);
-                self.send(destination, &message, valid)
+                self.writes.insert(key, action.clone());
+                self.send(destination, &message, valid).map(|_| true)
             }
             Operation::Animate {
                 values,
@@ -486,7 +640,7 @@ impl Output {
                     .message(values)
                     .map_err(|error| format!("Animation end: {error}"))?;
                 let running = self.jobs.remove(&key).and_then(|job| job.value(now));
-                self.writes.insert(key.clone(), action.order);
+                self.writes.insert(key.clone(), action.clone());
                 let state = if let Some(from) = running {
                     JobState::Running {
                         from: animation_origin(parameter, from)?,
@@ -507,7 +661,7 @@ impl Output {
                         state,
                     },
                 );
-                Ok(())
+                Ok(true)
             }
             Operation::Trigger => unreachable!(),
         }

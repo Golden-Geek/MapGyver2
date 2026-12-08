@@ -14,14 +14,17 @@ use std::sync::{
     atomic::{AtomicBool, Ordering},
 };
 
-#[node("mapgyver.app_control.v1", label = "App control", can_be_disabled = false)]
-#[children(folder(parameters, label = "Parameters", can_be_disabled = false) {
+#[node("mapgyver.app_control", label = "App control", can_be_disabled = false)]
+#[children(folder(parameters, label = "App Control Parameters", short_name = "parameters", color = crate::parameters::folder_colors::AUTOMATION, can_be_disabled = false) {
     app_file: File = File::default() (
         label = "App file", file_allowed_extensions = vec!["exe".into()]
     );
+    state: Enum = "Offline" (label = "State", read_only = true, transient_value = true,
+        enum_options = crate::parameters::enum_options(&["Offline", "Launching", "Running", "Connected", "Quitting"]));
     directory: File = File::default() (label = "Working directory", widget = "directory");
     window: Enum = "Normal" (
-        label = "Window", enum_options = crate::parameters::enum_options(&["Normal", "Hidden"])
+        label = "Window", description = "Initial window state. Minimized leaves the window available without activating it.",
+        enum_options = crate::parameters::enum_options(&["Normal", "Minimized", "Hidden"])
     );
     readiness: Enum = "ProcessStarted" (
         label = "Ready when", enum_options = crate::parameters::enum_options(&["ProcessStarted", "Spout"])
@@ -35,6 +38,10 @@ use std::sync::{
     graceful_ms: f64 = 2000.0 [0.0..600000.0] (
         label = "Graceful stop", widget = "time", unit = "ms", step = 1.0, constraint_policy = "reject"
     );
+    kill_app: ParamValue = ParamValue::Trigger() (
+        label = "Kill App", description = "Force-stop the managed process and leave it stopped until its current demand is released.",
+        dependency = |node: &Self| node.configured()
+    );
     retirement_ms: f64 = 5000.0 [1.0..600000.0] (
         label = "Retirement timeout", widget = "time", unit = "ms", step = 1.0, constraint_policy = "reject"
     );
@@ -45,22 +52,23 @@ use std::sync::{
     maximum_ms: f64 = 30000.0 [1.0..600000.0] (
         label = "Maximum restart delay", widget = "time", unit = "ms", step = 1.0, constraint_policy = "reject"
     );
-    pre: i32 = 0 [0..65535] (label = "Preload columns before", constraint_policy = "reject");
-    post: i32 = 0 [0..65535] (label = "Keep columns after", constraint_policy = "reject");
-    folder(oscquery, label = "OSCQuery", can_be_disabled = false) {
+    pre: i32 = 0 [0..65535] (label = "Preload Before", description = "Count neighboring Columns for Column/Cell control, or neighboring groups at the same depth for Group control.", constraint_policy = "reject");
+    post: i32 = 0 [0..65535] (label = "Keep After", description = "Count neighboring Columns for Column/Cell control, or neighboring groups at the same depth for Group control.", constraint_policy = "reject");
+    folder(oscquery, label = "OSCQuery", color = crate::parameters::folder_colors::AUTOMATION, can_be_disabled = false) {
         oscquery_mode: Enum = "Auto" (
             label = "Connection", enum_options = super::oscquery::connection_options()
         );
         oscquery_connected: bool = false (label = "Connected", read_only = true);
-        oscquery_service: String = "" (label = "Legacy server", show_in_inspector_content = false);
         oscquery_server: Enum = "" (label = "Server", description = "Server in Select Server mode", can_be_disabled = false);
         oscquery_port: i32 = 0 [0..65535] (label = "Local port", constraint_policy = "reject",
             enabled = false, can_be_disabled = false);
         oscquery_refresh: ParamValue = ParamValue::Trigger() (label = "Refresh parameters");
-        folder(remote, label = "Remote Parameters", can_be_disabled = false) {}
+        folder(remote, label = "Remote Parameters", color = crate::parameters::folder_colors::AUTOMATION, can_be_disabled = false) {}
     }
 })]
 pub struct AppControlNode {
+    #[state(default = crate::matrix::controls::Pulses::default())]
+    pulses: crate::matrix::controls::Pulses,
     #[state(default = RevisionSource::default())]
     revision: RevisionSource,
     #[state(default = uuid::Uuid::new_v4())]
@@ -74,6 +82,9 @@ pub struct AppControlNode {
 }
 
 impl AppControlNode {
+    pub(crate) fn claim_control(&mut self, action: crate::matrix::controls::Action, token: uuid::Uuid) -> bool {
+        self.pulses.claim(action, token)
+    }
     pub(crate) fn embedded() -> Self {
         let mut node = Self::new();
         node.node_data_mut().meta.can_be_disabled = false;
@@ -87,6 +98,7 @@ impl AppControlNode {
         node.window = ParameterHandle::new(Enum::new(match definition.window {
             ApplicationWindow::Hidden => "Hidden",
             ApplicationWindow::Normal => "Normal",
+            ApplicationWindow::Minimized => "Minimized",
         }));
         if let ApplicationReadiness::Spout {
             sender,
@@ -110,6 +122,11 @@ impl AppControlNode {
     pub(crate) fn configured(&self) -> bool {
         !self.app_file.get_ref().as_str().is_empty()
     }
+    pub(crate) fn state_feedback(&self) -> Option<(NodeId, uuid::Uuid)> {
+        self.state
+            .is_bound()
+            .then(|| (self.state.id(), self.definition_instance))
+    }
     /// Authored OSCQuery target for this App Control, independent of its process launch key.
     pub fn oscquery_connection(&self) -> Result<Option<super::oscquery::Connection>, String> {
         if !self.configured() {
@@ -132,10 +149,7 @@ impl AppControlNode {
     }
 
     fn osc_service_name(&self) -> &str {
-        match self.oscquery_server.get_ref().as_str() {
-            "" => self.oscquery_service.get_ref(),
-            name => name,
-        }
+        self.oscquery_server.get_ref().as_str()
     }
 
     pub(crate) fn bind_osc_directory(&self, directory: &super::oscquery::Directory) {
@@ -183,6 +197,7 @@ impl AppControlNode {
     pub fn snapshot(&self, engine: &AppEngine) -> Result<ApplicationSnapshot, String> {
         let owner = self.node_data().parent.and_then(|id| engine.nodes.get(id));
         let id = match owner {
+            Some(crate::app::AppNode::Media(media)) => media.node_data().meta.uuid,
             Some(crate::app::AppNode::MatrixCell(cell)) => cell.node_data().meta.uuid,
             Some(crate::app::AppNode::MatrixColumn(column)) => column.node_data().meta.uuid,
             Some(crate::app::AppNode::MatrixColumnGroup(group)) => group.node_data().meta.uuid,
@@ -280,6 +295,7 @@ impl AppControlNode {
         let window = match read(&self.window, change)?.as_str() {
             "Hidden" => ApplicationWindow::Hidden,
             "Normal" => ApplicationWindow::Normal,
+            "Minimized" => ApplicationWindow::Minimized,
             _ => return Err("unknown app-control window mode".into()),
         };
         let readiness = match read(&self.readiness, change)?.as_str() {
@@ -382,7 +398,7 @@ fn deadline(handle: &ParameterHandle<f64>, change: Option<&ParameterValidationCo
     }
 }
 
-#[node("mapgyver.app_control.v1", from_struct)]
+#[node("mapgyver.app_control", from_struct)]
 impl Node for AppControlNode {
     fn init(&mut self, ctx: &mut ProcessCtx) {
         self.sync_oscquery_editability(ctx);
@@ -405,9 +421,20 @@ impl Node for AppControlNode {
         golden_core::engine::NodeExecutionRule::passive()
     }
     fn destroy(&mut self, _: &mut ProcessCtx) {
+        self.pulses.destroy();
         self.invalidate();
     }
-    fn on_effective_enabled_changed(&mut self, _: &mut ProcessCtx, _: bool) {
+    fn on_node_ready(&mut self, _: &mut ProcessCtx, _: golden_core::node::NodeCreationContext) {
+        self.pulses.ready();
+    }
+    fn on_custom_event(&mut self, ctx: &mut ProcessCtx, event: golden_core::events::CustomEvent) {
+        let id = self.id();
+        self.pulses.result(ctx, id, &event);
+    }
+    fn on_effective_enabled_changed(&mut self, _: &mut ProcessCtx, enabled: bool) {
+        if !enabled {
+            self.pulses.revoke();
+        }
         self.invalidate();
     }
     fn child_event_interest_depth(&self, event: &golden_core::events::Event) -> u32 {
@@ -418,7 +445,18 @@ impl Node for AppControlNode {
         }
     }
     fn on_param_change(&mut self, ctx: &mut ProcessCtx, node: NodeId, _: ParamValue) {
-        if self.osc_connected_parameter() == Some(node) {
+        if node == self.kill_app.id() {
+            self.pulses
+                .invoke(ctx, &self.node_data, crate::matrix::controls::Action::KillApp);
+        } else if node == self.state.id()
+            || self.osc_connected_parameter() == Some(node)
+            || (node == self.oscquery_server.id() && self.oscquery_mode.get_ref().as_str() != "Service")
+            || ctx.current_event().is_some_and(|event| {
+                matches!(event.kind, golden_core::events::EventKind::ParamChanged { source: Some(source), .. }
+                    if ctx.tree_snapshot().and_then(|tree| tree.node(source))
+                        .is_some_and(|node| node.node_type == "mapgyver.media.manager"))
+            })
+        {
             // Runtime feedback must not invalidate the binding that published it.
         } else if node == self.oscquery_refresh.id() {
             if let Some(directory) = self.osc_directory.get()
@@ -432,11 +470,8 @@ impl Node for AppControlNode {
             if remote.tags.iter().any(|tag| tag == super::oscquery::graph::WRITABLE)
                 && let Some(directory) = self.osc_directory.get()
                 && let Ok(Some(connection)) = self.oscquery_connection()
-                && let Some(golden_core::events::EventKind::ParamChanged { new_value, source, .. }) =
+                && let Some(golden_core::events::EventKind::ParamChanged { new_value, .. }) =
                     ctx.current_event().map(|event| &event.kind)
-                && source
-                    .and_then(|source| ctx.tree_snapshot()?.node(source))
-                    .is_none_or(|source| source.node_type != "mapgyver.media.manager")
             {
                 directory.write(connection, self.guard(), path, tags, new_value.clone());
             }
@@ -455,18 +490,41 @@ impl Node for AppControlNode {
             if node == self.app_file.id()
                 || node == self.oscquery_mode.id()
                 || node == self.oscquery_server.id()
-                || node == self.oscquery_service.id()
                 || node == self.oscquery_port.id()
             {
                 if let Some(status) = self.osc_connected_parameter() {
                     ctx.set_param_feedback_from(self.id(), status, None);
                 }
+                if !self.configured() && self.state.is_bound() && self.state.get_ref().as_str() != "Offline" {
+                    ctx.set_param_from(
+                        self.id(),
+                        self.state.id(),
+                        ParamValue::Enum("Offline".into()),
+                        ParameterEventBehaviour::Coalesce,
+                    );
+                }
                 ctx.clear_node_warning(self.id(), Some(super::oscquery::graph::WARNING));
             }
         }
     }
-    fn on_structure_changed(&mut self, _: &mut ProcessCtx) {
-        self.invalidate();
+    fn on_structure_changed(&mut self, ctx: &mut ProcessCtx) {
+        use golden_core::events::EventKind;
+        // Arguments, environment entries and actions are direct children.
+        // Replacing projected OSCQuery folders or parameters is runtime feedback, not
+        // a new definition. Invalidate those changes only at an authored boundary.
+        let owner = self.id();
+        if ctx.events.iter().any(|event| match event.kind {
+            EventKind::ChildAdded { parent, .. }
+            | EventKind::ChildRemoved { parent, .. }
+            | EventKind::ChildReplaced { parent, .. }
+            | EventKind::ChildReordered { parent, .. } => parent == owner,
+            EventKind::ChildMoved {
+                old_parent, new_parent, ..
+            } => old_parent == owner || new_parent == owner,
+            _ => false,
+        }) {
+            self.invalidate();
+        }
     }
     fn project_decode_data(&mut self, value: &serde_json::Value) -> Result<(), String> {
         crate::parameters::reject_opaque(value)

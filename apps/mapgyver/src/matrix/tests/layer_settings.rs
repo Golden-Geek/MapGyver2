@@ -59,6 +59,46 @@ pub(super) fn override_enabled(
 }
 
 #[test]
+fn matrix_duration_inherits_and_overrides_survive_restart() {
+    let mut engine = fixture();
+    let matrix = create(&mut engine, MediaKind::Matrix).media;
+    let row = layer(layers(&mut engine, matrix, None, 1)[0]);
+    let column = columns(&mut engine, matrix, 1)[0];
+    let duration = |engine: &mut AppEngine| {
+        edit(
+            engine,
+            matrix,
+            MatrixEdit::LaunchCell {
+                layer: row,
+                column,
+                mode: LaunchMode::Configured,
+            },
+        );
+        super::controls::current(engine, matrix)
+            .layers
+            .iter()
+            .find(|request| request.layer == row)
+            .unwrap()
+            .transition
+            .duration_ms
+    };
+    assert!(write(&mut engine, matrix.0, "matrix_transition_ms", ParamValue::Float(810.0)).success);
+    assert_eq!(duration(&mut engine), 810);
+    assert!(write(&mut engine, row.0, "duration_ms", ParamValue::Float(120.0)).success);
+    assert!(override_enabled(&mut engine, row.0, true).success);
+    assert_eq!(duration(&mut engine), 120);
+    assert!(override_enabled(&mut engine, row.0, false).success);
+    assert_eq!(duration(&mut engine), 810);
+    assert!(write(&mut engine, matrix.0, "matrix_transition_ms", ParamValue::Float(450.0)).success);
+    assert_eq!(duration(&mut engine), 450);
+
+    let saved = to_sparse_project_json_pretty(&engine).unwrap();
+    let mut reloaded = from_sparse_project_json::<AppNode>(&saved).unwrap();
+    golden_core::app::prepare_engine_for_runtime(&mut reloaded).unwrap();
+    assert_eq!(duration(&mut reloaded), 450);
+}
+
+#[test]
 fn layer_spatial_settings_are_atomic_typed_independent_of_final_canvas_and_preserved_by_copy_history_project() {
     let mut engine = fixture();
     let media = create(&mut engine, MediaKind::Matrix).media;

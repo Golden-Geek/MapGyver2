@@ -4,7 +4,7 @@ use crate::matrix::protocol::*;
 use golden_video::plan::{Point, RenderOperation};
 
 #[test]
-fn cell_placement_maps_fit_fill_stretch_and_natural_source_resize_without_extra_passes() {
+fn cell_placement_maps_fit_fill_stretch_and_layer_canvas_without_extra_passes() {
     let mut engine = engine();
     let source = create(&mut engine, MediaKind::SolidColor);
     let matrix = create(&mut engine, MediaKind::Matrix);
@@ -143,7 +143,7 @@ fn cell_placement_maps_fit_fill_stretch_and_natural_source_resize_without_extra_
             None
         );
     }
-    // Source dimensions can change independently of a fixed placement, or drive natural sizing.
+    // Source dimensions affect aspect fitting, not the fixed or inherited placement rectangle.
     edit(
         &mut engine,
         MediaEdit::ConfigureMediaResolution {
@@ -179,7 +179,7 @@ fn cell_placement_maps_fit_fill_stretch_and_natural_source_resize_without_extra_
             panic!()
         };
         let mapping = layers[0].mapping.as_ref().unwrap();
-        let point = if size.is_some() { [8.0, 8.0] } else { [12.0, 6.0] };
+        let point = if size.is_some() { [8.0, 8.0] } else { [20.0, 16.0] };
         let mapped = mapping
             .source_coordinate(Point {
                 x: point[0] / 32.0,

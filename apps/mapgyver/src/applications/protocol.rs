@@ -14,6 +14,7 @@ pub enum ApplicationWindow {
     Hidden,
     #[default]
     Normal,
+    Minimized,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
@@ -119,6 +120,7 @@ impl ApplicationDefinition {
         spec.window = match self.window {
             ApplicationWindow::Hidden => ProcessWindow::Hidden,
             ApplicationWindow::Normal => ProcessWindow::Normal,
+            ApplicationWindow::Minimized => ProcessWindow::Minimized,
         };
         spec.validate().map_err(|error| error.to_string())?;
         Ok(Some(spec))

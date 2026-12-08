@@ -10,6 +10,7 @@ use golden_core::{
 };
 
 mod applications;
+mod at_load;
 mod auto_next;
 mod bindings;
 mod bulk_authoring;

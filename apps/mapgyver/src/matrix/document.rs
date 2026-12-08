@@ -11,6 +11,7 @@ pub(super) const MAX_DEPTH: usize = 32;
 
 pub(super) struct Document {
     pub media: NodeId,
+    pub channels: NodeId,
     pub root: NodeId,
     pub snapshot: MatrixSnapshot,
     pub items: HashMap<MatrixItemId, NodeId>,
@@ -21,6 +22,10 @@ pub(super) struct Document {
     pub exports: HashMap<MatrixItemId, ChannelReference>,
 }
 pub(super) fn children(engine: &AppEngine, parent: NodeId) -> Result<Vec<NodeId>, String> {
+    let app_control = match engine.nodes.get(parent) {
+        Some(AppNode::Media(media)) => media.application_node(),
+        _ => None,
+    };
     let mut next = engine
         .nodes
         .get(parent)
@@ -30,7 +35,8 @@ pub(super) fn children(engine: &AppEngine, parent: NodeId) -> Result<Vec<NodeId>
     let mut result = Vec::new();
     while let Some(id) = next {
         let node = engine.nodes.get(id).ok_or("missing Matrix child")?;
-        if !crate::parameters::is_parameter_folder(node)
+        if Some(id) != app_control
+            && !crate::parameters::is_parameter_folder(node)
             && !matches!(node, AppNode::CompositionPlacement(_) | AppNode::MediaFx(_))
         {
             result.push(id);
@@ -47,7 +53,8 @@ impl Document {
         }
         let mut root = None;
         let mut exports = HashMap::new();
-        for id in children(engine, media_node)? {
+        let channels = crate::media::channels::container(engine, media_node)?;
+        for id in children(engine, channels)? {
             let Some(AppNode::MediaChannel(node)) = engine.nodes.get(id) else {
                 return Err("Matrix children must be channels".into());
             };
@@ -80,6 +87,7 @@ impl Document {
         let axis = super::column_axis::load(engine, root)?;
         let mut document = Self {
             media: media_node,
+            channels,
             root,
             snapshot: MatrixSnapshot {
                 media,

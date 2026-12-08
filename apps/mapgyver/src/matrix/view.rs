@@ -22,6 +22,7 @@ pub(crate) struct ViewIndex {
     groups: HashMap<ColumnGroupId, (ColumnGroupSnapshot, NodeId)>,
     // Exclusive end of each top-level item's span on the flattened axis.
     top_level_items: Vec<(usize, ColumnItemId)>,
+    groups_by_depth: Vec<Vec<ColumnGroupId>>,
     axis_depth: u8,
     column_nodes: HashMap<ColumnId, NodeId>,
     column_positions: HashMap<ColumnId, usize>,
@@ -167,6 +168,18 @@ impl ViewIndex {
             )
             .collect();
         top_level_items.sort_unstable_by_key(|&(end, _)| end);
+        let axis_depth = document
+            .snapshot
+            .column_groups
+            .iter()
+            .map(|group| group.depth + 1)
+            .max()
+            .unwrap_or(0);
+        let mut groups_by_depth = vec![Vec::new(); usize::from(axis_depth)];
+        // The document's depth-first axis walk already emits each level in axis order.
+        for group in &document.snapshot.column_groups {
+            groups_by_depth[usize::from(group.depth)].push(group.id);
+        }
         Self {
             extensions: Extensions::build(&document),
             span_ends,
@@ -177,13 +190,8 @@ impl ViewIndex {
                 .map(|column| (column.id, column.axis_index as usize))
                 .collect(),
             axis: axis.into_iter().map(Option::unwrap).collect(),
-            axis_depth: document
-                .snapshot
-                .column_groups
-                .iter()
-                .map(|g| g.depth + 1)
-                .max()
-                .unwrap_or(0),
+            axis_depth,
+            groups_by_depth,
             top_level_items,
             groups: document
                 .snapshot
@@ -374,10 +382,13 @@ fn cell_snapshot(engine: &AppEngine, layer: LayerId, node_id: NodeId) -> Result<
             break;
         }
     }
+    let media = cell.selection(engine)?.map(|source| source.media);
+    let audio_only = media.is_none() && cell.uses_audio_file();
     Ok(MatrixViewCell {
+        audio_only,
         cell: CellSnapshot {
             id: CellId(cell.node_data().meta.uuid),
-            media: cell.selection(engine)?.map(|source| source.media),
+            media,
             layer,
             definition: definition.clone(),
         },
@@ -385,10 +396,31 @@ fn cell_snapshot(engine: &AppEngine, layer: LayerId, node_id: NodeId) -> Result<
             .as_ref()
             .and_then(|source| {
                 let media = engine.nodes.get(engine.node_id_by_uuid(source.reference.media.0)?)?;
-                Some(format!("{} [{}]", media.node_data().meta.label, source.label))
+                use crate::media::protocol::ChannelSource;
+                let detail = match &source.definition.source {
+                    ChannelSource::Spout { sender } | ChannelSource::Ndi { sender } | ChannelSource::Omt { sender } => {
+                        sender.clone()
+                    }
+                    ChannelSource::Video { file } | ChannelSource::Picture { file } => file.as_ref().and_then(|file| {
+                        file.resolve(std::path::Path::new(""))
+                            .file_name()
+                            .map(|name| name.to_string_lossy().into_owned())
+                    }),
+                    _ => None,
+                };
+                let name = format!("{} [{}]", media.node_data().meta.label, source.label);
+                Some(detail.map_or(name.clone(), |detail| format!("{name}\n{detail}")))
             })
-            .or_else(|| cell.audio_label()),
+            .or_else(|| cell.audio_label())
+            .or_else(|| audio_only.then(|| "Audio Only".into())),
         source_preview: source.as_ref().and(preview),
+        source_video: source.as_ref().and_then(|source| {
+            matches!(
+                source.definition.source,
+                crate::media::protocol::ChannelSource::Video { .. }
+            )
+            .then_some(source.reference.media)
+        }),
         source_missing: cell.content(engine)?.is_some() && source.is_none(),
     })
 }

@@ -8,18 +8,18 @@ use golden_core::{
 };
 use std::sync::OnceLock;
 
-pub const COLUMN_GROUP_TYPE: &str = "mapgyver.matrix.column_group.v1";
+pub const COLUMN_GROUP_TYPE: &str = "mapgyver.matrix.column_group";
 
-#[node("mapgyver.matrix.column_group.v1", label = "Column Group", user_permissions = golden_core::node::NodeUserPermissions {
+#[node("mapgyver.matrix.column_group", label = "Column Group", user_permissions = golden_core::node::NodeUserPermissions {
     can_edit_name: true, can_edit_color: true, can_remove_and_duplicate: true, ..Default::default()
 })]
 #[children(
-    folder(parameters, label = "Parameters", can_be_disabled = false) {
+    folder(parameters, label = "Column Group Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MATRIX, can_be_disabled = false) {
         stop: ParamValue = ParamValue::Trigger() (label = "Stop");
         play: ParamValue = ParamValue::Trigger() (label = "Play");
         previous_child: ParamValue = ParamValue::Trigger() (label = "Previous Child");
         next_child: ParamValue = ParamValue::Trigger() (label = "Next Child");
-        navigation_wait: Enum = "Direct" (label = "Previous/Next Wait", enum_options = crate::parameters::enum_options(super::controls::WAIT_MODES), constraint_policy = "reject");
+        navigation_wait: Enum = "Inherit" (label = "Previous/Next Wait", enum_options = crate::parameters::enum_options(super::controls::WAIT_OVERRIDES), constraint_policy = "reject");
     }
     node app_control: crate::applications::AppControlNode = (self.create_app_control()) (label = "App control");
 )]
@@ -31,8 +31,9 @@ pub struct ColumnGroupNode {
 }
 
 impl ColumnGroupNode {
-    pub(super) fn navigation_wait(&self) -> super::controls::WaitMode {
-        super::controls::WaitMode::from_parameter(self.navigation_wait.get_ref().as_str())
+    pub(super) fn navigation_wait(&self) -> Option<super::controls::WaitMode> {
+        let value = self.navigation_wait.get_ref().as_str();
+        (value != "Inherit").then(|| super::controls::WaitMode::from_parameter(value))
     }
 
     fn controls(&self) -> [(Action, NodeId); 4] {
@@ -88,7 +89,7 @@ impl ColumnGroupNode {
     }
 }
 
-#[node("mapgyver.matrix.column_group.v1", from_struct)]
+#[node("mapgyver.matrix.column_group", from_struct)]
 impl Node for ColumnGroupNode {
     fn inbox_requires_tree_snapshot(&self, _: &golden_core::events::EventFrame) -> bool {
         false
@@ -126,6 +127,21 @@ impl Node for ColumnGroupNode {
     }
     fn on_structure_changed(&mut self, _: &mut ProcessCtx) {
         self.invalidate();
+    }
+    fn on_child_moved(&mut self, _: &mut ProcessCtx, child: NodeId, old_parent: NodeId, new_parent: NodeId) {
+        if child == self.id()
+            && old_parent != new_parent
+            && let Some(binding) = self.runtime.get()
+        {
+            binding.invalidate_osc_topology();
+        }
+    }
+    fn on_child_reordered(&mut self, _: &mut ProcessCtx, parent: NodeId, _: NodeId) {
+        if parent == self.id()
+            && let Some(binding) = self.runtime.get()
+        {
+            binding.invalidate_osc_topology();
+        }
     }
     fn on_effective_enabled_changed(&mut self, _: &mut ProcessCtx, enabled: bool) {
         if !enabled {

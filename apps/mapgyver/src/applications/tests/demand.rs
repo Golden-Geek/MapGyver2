@@ -188,6 +188,7 @@ fn group_ranges_preserve_exact_reasons_and_use_flat_neighbor_distances_without_w
     let app = id();
     let columns = columns(8);
     let spans = [DemandSpan {
+        neighbors: None,
         start: 2,
         end: 5,
         binding: DemandBinding {
@@ -249,6 +250,7 @@ fn group_ranges_preserve_exact_reasons_and_use_flat_neighbor_distances_without_w
         .collect()
     );
     let empty = [DemandSpan {
+        neighbors: None,
         start: 4,
         end: 4,
         binding: DemandBinding {
@@ -278,6 +280,7 @@ fn group_range_admission_rejects_invalid_ranges_and_bounds_total_associations() 
     let columns = columns(3);
     for (start, end) in [(2, 1), (0, 4)] {
         let spans = [DemandSpan {
+            neighbors: None,
             start,
             end,
             binding: DemandBinding {
@@ -301,6 +304,7 @@ fn group_range_admission_rejects_invalid_ranges_and_bounds_total_associations() 
         );
     }
     let spans = [DemandSpan {
+        neighbors: None,
         start: 0,
         end: 3,
         binding: DemandBinding {

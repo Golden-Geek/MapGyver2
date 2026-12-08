@@ -167,7 +167,9 @@ pub(crate) fn capture(
     let Some(AppNode::MediaChannel(root)) = engine.nodes.get(root_id) else {
         return Err("Matrix owner is not a channel".into());
     };
-    let Some(AppNode::Media(media)) = root.node_data().parent.and_then(|id| engine.nodes.get(id)) else {
+    let Some(AppNode::Media(media)) =
+        crate::media::channels::owner(engine, root.as_ref()).and_then(|id| engine.nodes.get(id))
+    else {
         return Err("Matrix media owner is missing".into());
     };
     if media.node_data().meta.uuid != reference.media.0 {

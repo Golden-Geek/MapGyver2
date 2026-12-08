@@ -180,7 +180,9 @@ export async function verifyMatrixGridUi({ base, edit, post, directory, page: na
 		await grid
 			.getByRole('button', { name: 'Add Media to Layer 1 / Column 1', exact: true })
 			.click();
-		await page.getByRole('menuitem', { name: 'Solid Color', exact: true }).click();
+		const solidColor = page.getByRole('menuitem', { name: 'Solid Color', exact: true });
+		await solidColor.locator('img[alt=""]').waitFor({ state: 'visible' });
+		await solidColor.click();
 		const created = await wait(inspect, (state) => state.cells.some((cell) => cell.media));
 		const originalCell = created.cells[0];
 		stage = 'authored Cell primary-down and typed Inspector identity';
@@ -200,7 +202,9 @@ export async function verifyMatrixGridUi({ base, edit, post, directory, page: na
 			.getByRole('menuitem')
 			.filter({ has: page.getByText('Add Media', { exact: true }) })
 			.hover();
-		await page.getByRole('menuitem', { name: 'Reference', exact: true }).click();
+		const referenceMenuItem = page.getByRole('menuitem', { name: 'Reference', exact: true });
+		await referenceMenuItem.locator('img[alt=""]').waitFor({ state: 'visible' });
+		await referenceMenuItem.click();
 		await wait(inspect, (state) =>
 			state.cells.some((cell) => cell.layer === initialLayerId(state, 'Layer 2') && cell.media)
 		);
@@ -228,11 +232,14 @@ export async function verifyMatrixGridUi({ base, edit, post, directory, page: na
 		await grid
 			.getByRole('button', { name: 'Remove media from Stage A / Scene A', exact: true })
 			.click();
-		const removed = await wait(inspect, (state) => state.cells[0]?.media === null);
-		assert.deepEqual(removed.cells[0].definition, {
-			...beforeRemoval.cells[0].definition,
-			source: null
-		});
+		const removed = await wait(inspect, (state) =>
+			state.cells.every((cell) => cell.id !== originalCell.id)
+		);
+		assert.equal(removed.cells.length, beforeRemoval.cells.length - 1);
+		await wait(
+			() => cell('Stage A', 'Scene A').getAttribute('data-cell-id'),
+			(id) => id === null
+		);
 		await undo();
 		await wait(inspect, (state) => isDeepStrictEqual(state, beforeRemoval));
 		assert.equal((await inspect()).cells[0].media, originalCell.media);

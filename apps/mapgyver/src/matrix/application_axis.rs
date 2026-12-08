@@ -10,6 +10,7 @@ use std::{collections::HashMap, sync::Arc};
 
 pub(crate) struct ApplicationAxis {
     dependency: Option<golden_io::RevisionGuard>,
+    pub matrix_app: Option<ApplicationId>,
     pub columns: Vec<DemandColumn>,
     pub spans: Vec<DemandSpan>,
     pub cell_apps: HashMap<(LayerId, ColumnId), ApplicationId>,
@@ -57,7 +58,7 @@ pub(crate) fn capture(
         let owner = engine
             .nodes
             .get(root)
-            .and_then(|node| node.node_data().parent)
+            .and_then(|node| crate::media::channels::owner(engine, node))
             .and_then(|id| engine.nodes.get(id))
             .ok_or("Matrix media is missing")?;
         let document = Document::load(engine, MediaId(owner.node_data().meta.uuid))?;
@@ -97,6 +98,32 @@ pub(super) fn for_document(
         })
         .collect::<Vec<_>>();
     let mut count = super::cell_applications::append(engine, document, control, &mut columns)?;
+    let matrix_app = engine
+        .nodes
+        .get(document.media)
+        .map(|media| ApplicationId(media.node_data().meta.uuid))
+        .and_then(|id| {
+            let node = crate::applications::control_node(engine, id)?;
+            super::cell_applications::bind(node, control);
+            (node.configured() && node.enabled(engine)).then_some(id)
+        });
+    count += usize::from(matrix_app.is_some());
+    if count > DemandLimits::default().applications {
+        return Err("Matrix app-control binding capacity exceeded".into());
+    }
+    let mut group_levels = [const { Vec::new() }; super::document::MAX_DEPTH];
+    for group in &document.snapshot.column_groups {
+        if group.column_count != 0 {
+            let level = &mut group_levels[usize::from(group.depth)];
+            let removed = level.last().map_or(0, |item: &NeighborGroup| item.removed_after);
+            let start = group.column_start as usize;
+            level.push(NeighborGroup {
+                start,
+                unit: start - removed,
+                removed_after: removed + group.column_count as usize - 1,
+            });
+        }
+    }
     let mut spans = Vec::new();
     let mut group_apps = HashMap::new();
     for group in &document.snapshot.column_groups {
@@ -115,14 +142,24 @@ pub(super) fn for_document(
             return Err("Matrix app-control binding capacity exceeded".into());
         }
         let (pre, post) = node.distances();
+        let start = group.column_start as usize;
+        let end = (group.column_start + group.column_count) as usize;
         spans.push(DemandSpan {
-            start: group.column_start as usize,
-            end: (group.column_start + group.column_count) as usize,
+            start,
+            end,
             binding: DemandBinding {
                 application: group.application,
                 pre,
                 post,
             },
+            neighbors: Some(group_neighbors(
+                &group_levels[usize::from(group.depth)],
+                start,
+                end,
+                columns.len(),
+                pre,
+                post,
+            )),
         });
         group_apps.insert(group.id, group.application);
     }
@@ -139,6 +176,7 @@ pub(super) fn for_document(
     }
     let axis = Arc::new(ApplicationAxis {
         dependency,
+        matrix_app,
         columns,
         spans,
         group_apps,
@@ -166,4 +204,32 @@ pub(super) fn for_document(
     });
     control.cache_application_axis(axis.clone());
     Ok(axis)
+}
+
+struct NeighborGroup {
+    start: usize,
+    unit: usize,
+    removed_after: usize,
+}
+
+fn group_neighbors(
+    level: &[NeighborGroup],
+    start: usize,
+    end: usize,
+    columns: usize,
+    pre: u16,
+    post: u16,
+) -> std::ops::Range<usize> {
+    if start == end || (pre == 0 && post == 0) {
+        return start..end;
+    }
+    // At each depth, compress whole peer groups to one slot and leave the
+    // Columns in between alone. Expand the two stepped boundaries by binary search.
+    let owner = &level[level.partition_point(|item| item.start < start)];
+    let units = columns - level.last().map_or(0, |item| item.removed_after);
+    let boundary = |unit| {
+        let before = level.partition_point(|item| item.unit < unit);
+        unit + before.checked_sub(1).map_or(0, |last| level[last].removed_after)
+    };
+    boundary(owner.unit.saturating_sub(usize::from(pre)))..boundary((owner.unit + 1 + usize::from(post)).min(units))
 }

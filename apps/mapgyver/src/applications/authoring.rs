@@ -1,4 +1,4 @@
-//! Owner-based app-control operations for Columns, Column Groups and Cells.
+//! Owner-based app-control operations for Matrices, Columns, Column Groups and Cells.
 use super::{AppControlNode, protocol::*};
 use crate::{
     app::{AppEngine, AppNode},
@@ -14,10 +14,13 @@ fn node_id(engine: &AppEngine, application: ApplicationId) -> Result<NodeId, Str
         .node_id_by_uuid(application.0)
         .ok_or("App-control owner is missing")?;
     let settings = match engine.nodes.get(owner) {
+        Some(AppNode::Media(node)) if node.kind() == crate::media::protocol::MediaKind::Matrix => {
+            node.application_node()
+        }
         Some(AppNode::MatrixCell(node)) => node.application_node(),
         Some(AppNode::MatrixColumn(node)) => node.application_node(),
         Some(AppNode::MatrixColumnGroup(node)) => node.application_node(),
-        _ => return Err("App control requires a Column, Column Group or Cell owner identity".into()),
+        _ => return Err("App control requires a Matrix, Column, Column Group or Cell owner identity".into()),
     }
     .ok_or("Declared app-control settings are missing")?;
     if !matches!(engine.nodes.get(settings), Some(AppNode::Application(_))) {
@@ -30,6 +33,11 @@ pub(crate) fn control_node(engine: &AppEngine, application: ApplicationId) -> Op
         Some(AppNode::Application(node)) => Some(node),
         _ => None,
     }
+}
+
+pub(crate) fn automatic_owner(owner: &AppNode) -> bool {
+    matches!(owner, AppNode::MatrixColumn(_) | AppNode::MatrixColumnGroup(_))
+        || matches!(owner, AppNode::Media(media) if media.kind() == crate::media::protocol::MediaKind::Matrix)
 }
 pub fn inspect(engine: &AppEngine, application: ApplicationId) -> Result<ApplicationSnapshot, String> {
     control_node(engine, application)
@@ -97,6 +105,10 @@ pub(crate) fn validate_project(engine: &AppEngine) -> Result<(), String> {
         }
         if let AppNode::Application(settings) = node {
             let valid = match settings.node_data().parent.and_then(|id| engine.nodes.get(id)) {
+                Some(AppNode::Media(owner)) => {
+                    owner.application_node() == Some(settings.id())
+                        && owner.kind() == crate::media::protocol::MediaKind::Matrix
+                }
                 Some(AppNode::MatrixCell(owner)) => owner.application_node() == Some(settings.id()),
                 Some(AppNode::MatrixColumn(owner)) => owner.application_node() == Some(settings.id()),
                 Some(AppNode::MatrixColumnGroup(owner)) => owner.application_node() == Some(settings.id()),
@@ -104,7 +116,7 @@ pub(crate) fn validate_project(engine: &AppEngine) -> Result<(), String> {
             };
             if !valid {
                 return Err(
-                    "Standalone app-control definitions are unsupported; settings require a Column or Cell".into(),
+                    "App Control settings must belong to their declared Matrix, Column, Column Group or Cell".into(),
                 );
             }
             settings.definition(engine)?.validate()?;
@@ -132,7 +144,7 @@ pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> R
         _ => false,
     };
     if protected {
-        return Err("App-control settings are declared children and follow their owning Column or Cell".into());
+        return Err("App-control settings are declared children and follow their owner".into());
     }
     let mut additions = std::collections::HashMap::new();
     let mut admit = |source: NodeId, parent: NodeId, moving: bool| -> Result<(), String> {

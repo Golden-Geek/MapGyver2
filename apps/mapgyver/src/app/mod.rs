@@ -11,6 +11,7 @@ golden_core::define_node_enum!(
         MediaFx(crate::media::FxManagerNode),
         ReferenceMedia(crate::media::ReferenceNode),
         ReferenceOutput(crate::media::ReferenceOutputNode),
+        MediaChannels(crate::media::channels::ChannelsNode),
         MediaChannel(crate::media::ChannelNode),
         NdiAudioRoute(crate::audio::NdiAudioRouteNode),
         MediaCommand(crate::media::MediaCommandNode),
@@ -108,7 +109,8 @@ impl ProjectLifecycle for AppNode {
     fn project_opened(engine: &mut AppEngine) -> Result<(), String> {
         // New candidates may still hold their initialization forest as queued edits.
         engine.apply_edits().map_err(|error| error.to_string())?;
-        crate::screens::host_inventory::prepare(engine)
+        crate::screens::host_inventory::prepare(engine)?;
+        crate::matrix::play_at_load(engine)
     }
 
     fn query_app_operation(
@@ -146,8 +148,6 @@ impl ProjectLifecycle for AppNode {
     }
 
     fn prepare_project_candidate(engine: &mut AppEngine) -> Result<(), String> {
-        crate::media::structure::classify_authored_items(engine);
-        crate::media::normalize_shader_parameter_folders(engine);
         crate::media::validate_project(engine)?;
         crate::screens::validate_project(engine)
     }

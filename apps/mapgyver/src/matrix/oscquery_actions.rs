@@ -11,8 +11,8 @@ use golden_core::{
 };
 use serde_json::Value;
 
-pub(crate) const ACTION_TYPE: &str = "mapgyver.app_control.osc_action.v1";
-pub(crate) const OWNER_TYPES: &[&str] = &["mapgyver.matrix.column.v3", "mapgyver.matrix.cell.v5"];
+pub(crate) const ACTION_TYPE: &str = "mapgyver.app_control.osc_action";
+pub(crate) const OWNER_TYPES: &[&str] = &["mapgyver.matrix.column", "mapgyver.matrix.cell"];
 pub(crate) const TARGET_FILTER: &str = "mapgyver.parameter-control-target";
 const MAX_ACTIONS: usize = 128;
 
@@ -21,6 +21,7 @@ pub(crate) enum Target {
     Own,
     Column,
     Group { group: NodeUuid },
+    Matrix,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,6 +30,12 @@ pub(crate) enum Easing {
     EaseIn,
     EaseOut,
     EaseInOut,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Scope {
+    UntilNextChange,
+    ThisColumnOnly,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -50,6 +57,7 @@ pub(crate) struct Definition {
     pub path: String,
     pub type_tag: String,
     pub operation: Operation,
+    pub scope: Scope,
 }
 
 impl Definition {
@@ -87,22 +95,24 @@ impl Definition {
     }
 }
 
-#[node("mapgyver.app_control.osc_action.v1", label = "Parameter Control", can_be_disabled = false,
+#[node("mapgyver.app_control.osc_action", label = "Parameter Control", can_be_disabled = false,
     user_permissions = golden_core::node::NodeUserPermissions {
         can_edit_name: true, can_remove_and_duplicate: true, ..Default::default()
     }
 )]
-#[children(folder(parameters, label = "Parameters", can_be_disabled = false) {
+#[children(folder(parameters, label = "Control Parameters", short_name = "parameters", color = crate::parameters::folder_colors::AUTOMATION, can_be_disabled = false) {
     target_app: Enum = "" (label = "Target App", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open);
     app_reference: NodeReference = NodeReference::empty() (show_in_inspector_content = false);
     target_parameter: NodeReference = NodeReference::empty() (label = "Target Parameter",
         reference_target_kind = golden_core::parameter::ReferenceTargetKind::ParameterOnly,
         reference_allow_projections = false, reference_custom_filter_key = Some(TARGET_FILTER.into()));
-    target: Enum = "Own" (show_in_inspector_content = false, enum_options = crate::parameters::enum_options(&["Own", "Column", "Group"]));
+    target: Enum = "Own" (show_in_inspector_content = false, enum_options = crate::parameters::enum_options(&["Own", "Column", "Group", "Matrix"]));
     group: NodeReference = NodeReference::empty() (show_in_inspector_content = false);
     path: String = "" (show_in_inspector_content = false);
     tags: String = "" (show_in_inspector_content = false);
     operation: Enum = "Set" (label = "Action", enum_options = crate::parameters::enum_options(&["Set", "Trigger", "Animate"]));
+    scope: Enum = "Until next change" (label = "Scope", enum_options = crate::parameters::enum_options(&["Until next change", "This Column only"]),
+        constraint_policy = "reject", dependency = |node: &Self| node.operation.get_ref().as_str() != "Trigger");
     values: String = "[]" (show_in_inspector_content = false);
     argument_values: String = "[]" (label = "Values", description = "JSON array of parameter values", dependency = |node: &Self| node.shows_value("arguments"));
     value_kind: String = "arguments" (show_in_inspector_content = false);
@@ -115,9 +125,16 @@ impl Definition {
     duration: f64 = 250.0 [1.0..4294967295.0] (label = "Duration", widget = "time", unit = "ms", step = 1.0, constraint_policy = "reject", dependency = |node: &Self| node.operation.get_ref().as_str() == "Animate");
     easing: Enum = "Linear" (label = "Easing", enum_options = crate::parameters::enum_options(&["Linear", "EaseIn", "EaseOut", "EaseInOut"]), dependency = |node: &Self| node.operation.get_ref().as_str() == "Animate");
 })]
-pub struct ActionNode {}
+pub struct ActionNode {
+    #[state(default = golden_io::RevisionSource::default())]
+    revision: golden_io::RevisionSource,
+}
 
 impl ActionNode {
+    pub(super) fn guard(&self) -> golden_io::RevisionGuard {
+        let reader = self.revision.reader();
+        reader.guard_at(reader.current())
+    }
     fn shows_value(&self, kind: &str) -> bool {
         self.operation.get_ref().as_str() != "Trigger"
             && self.value_kind.get_ref() == kind
@@ -147,6 +164,7 @@ impl ActionNode {
         let target = match read(&self.target, change)?.as_str() {
             "Own" => Target::Own,
             "Column" => Target::Column,
+            "Matrix" => Target::Matrix,
             "Group" => Target::Group {
                 group: read(&self.group, change)?.uuid,
             },
@@ -181,12 +199,17 @@ impl ActionNode {
             path: read(&self.path, change)?,
             type_tag: read(&self.tags, change)?,
             operation,
+            scope: if read(&self.scope, change)?.as_str() == "This Column only" {
+                Scope::ThisColumnOnly
+            } else {
+                Scope::UntilNextChange
+            },
         };
         Ok(definition)
     }
 }
 
-#[node("mapgyver.app_control.osc_action.v1", from_struct)]
+#[node("mapgyver.app_control.osc_action", from_struct)]
 impl Node for ActionNode {
     fn needs_update(&self) -> bool {
         false
@@ -198,19 +221,29 @@ impl Node for ActionNode {
         if parameter == self.target_app.id() || parameter == self.app_reference.id() {
             self.update_target_root(ctx);
         }
-        self.note_legacy_target(ctx);
         // The catalog can repair the displayed choice after load or duplication. Explicit
         // retargeting also changes the authored reference or clears the old target.
         if parameter != self.target_app.id() {
+            self.revision.advance();
             self.invalidate_owner(ctx);
+        }
+    }
+    fn on_child_moved(&mut self, _: &mut ProcessCtx, child: NodeId, old_parent: NodeId, new_parent: NodeId) {
+        if child == self.id() && old_parent != new_parent {
+            self.revision.advance();
+        }
+    }
+    fn on_effective_enabled_changed(&mut self, _: &mut ProcessCtx, enabled: bool) {
+        if !enabled {
+            self.revision.advance();
         }
     }
     fn on_node_ready(&mut self, ctx: &mut ProcessCtx, _: golden_core::node::NodeCreationContext) {
         self.update_target_root(ctx);
-        self.note_legacy_target(ctx);
         self.invalidate_owner(ctx);
     }
     fn destroy(&mut self, ctx: &mut ProcessCtx) {
+        self.revision.advance();
         self.invalidate_owner(ctx);
     }
     fn validate_parameter_change(&self, change: &ParameterValidationContext<'_>) -> Result<(), String> {
@@ -275,7 +308,7 @@ impl Node for ActionNode {
                     || change
                         .resolve(uuid)
                         .and_then(|id| change.node(id))
-                        .is_none_or(|node| node.get_type() != "mapgyver.app_control.v1")
+                        .is_none_or(|node| node.get_type() != "mapgyver.app_control")
                 {
                     return Err("Choose an available Target App".into());
                 }
@@ -301,7 +334,7 @@ impl Node for ActionNode {
         let Some(selected) = selected else {
             return Ok(companions);
         };
-        let Some((_, tags)) =
+        let Some((path, tags)) =
             crate::applications::oscquery::graph::endpoint_parameter(&selected.node_data().meta.decl_id.0)
         else {
             return Ok(companions);
@@ -309,6 +342,8 @@ impl Node for ActionNode {
         let Some(parameter) = selected.engine_param_snapshot() else {
             return Ok(companions);
         };
+        companions[0].1 = ParamValue::Str(path.into());
+        companions.push((self.tags.id(), ParamValue::Str(tags.into())));
         let kind = match parameter.value {
             ParamValue::Float(_) => "float",
             ParamValue::Int(_) => "int",
@@ -371,23 +406,6 @@ impl ActionNode {
         }
     }
 
-    fn note_legacy_target(&self, ctx: &mut ProcessCtx) {
-        const WARNING: &str = "legacy-parameter-target";
-        if self.target_parameter.get_ref().is_empty() && !self.path.get_ref().is_empty() {
-            ctx.set_node_warning_with(
-                self.id(),
-                Some(WARNING),
-                &format!(
-                    "Saved target {}. Use Target Parameter to change it.",
-                    self.path.get_ref()
-                ),
-                None,
-            );
-        } else {
-            ctx.clear_node_warning(self.id(), Some(WARNING));
-        }
-    }
-
     fn invalidate_owner(&self, ctx: &mut ProcessCtx) {
         if let Some(parent) = self.node_data().parent {
             ctx.call_node_mutation_without_snapshot(parent, |node, _| {
@@ -406,6 +424,7 @@ struct Owner {
     own: ApplicationId,
     column: Option<ApplicationId>,
     groups: Vec<ApplicationId>,
+    matrix: Option<ApplicationId>,
 }
 
 impl Owner {
@@ -447,6 +466,7 @@ impl Owner {
                 .filter(|_| is_cell)
                 .map(|node| ApplicationId(node.node_data().meta.uuid)),
             groups,
+            matrix: super::controls::matrix_owner(engine, id).map(|media| ApplicationId(media.0)),
         })
     }
 
@@ -454,6 +474,7 @@ impl Owner {
         match target {
             Target::Own => Some(self.own),
             Target::Column => self.column,
+            Target::Matrix => self.matrix,
             Target::Group { group } => self.groups.iter().find(|id| id.0 == group).copied(),
         }
     }
@@ -465,6 +486,8 @@ impl Owner {
             Some(Target::Column)
         } else if self.groups.contains(&app) {
             Some(Target::Group { group: app.0 })
+        } else if Some(app) == self.matrix {
+            Some(Target::Matrix)
         } else {
             None
         }
@@ -476,6 +499,7 @@ impl Owner {
         for app in std::iter::once(self.own)
             .chain(self.column)
             .chain(self.groups.iter().copied())
+            .chain(self.matrix)
         {
             let Some(control) = crate::applications::control_node(engine, app).filter(|control| control.configured())
             else {
@@ -636,14 +660,27 @@ pub(crate) fn for_playback(engine: &AppEngine, owner: NodeUuid) -> Vec<(NodeUuid
         return Vec::new();
     };
     children(engine, owner.control)
+        .filter(|action| action.node_data().effective_enabled)
         .filter_map(|action| {
             let mut definition = action.definition().ok()?;
             let reference = action.target_parameter.get_ref();
             let target = if reference.is_empty() {
                 owner.target(definition.target)?
             } else {
-                let parameter = engine.node_id_by_uuid(reference.uuid)?;
-                let (application, path, tags) = parameter_target(engine, parameter)?;
+                let (application, path, tags) = if let Some(parameter) = engine.node_id_by_uuid(reference.uuid) {
+                    parameter_target(engine, parameter)?
+                } else {
+                    // Catalog projection can arrive after a managed process has started.
+                    let app = action.selected_app()?;
+                    let AppNode::Application(control) = engine.nodes.get(engine.node_id_by_uuid(app)?)? else {
+                        return None;
+                    };
+                    let owner_node = engine.nodes.get(control.node_data().parent?)?;
+                    let application = ApplicationId(owner_node.node_data().meta.uuid);
+                    let path = action.path.get_ref().as_str();
+                    let tags = action.tags.get_ref().as_str();
+                    (application, path, tags)
+                };
                 if action.selected_app().is_some_and(|id| {
                     crate::applications::control_node(engine, application)
                         .is_none_or(|control| control.node_data().meta.uuid != id)

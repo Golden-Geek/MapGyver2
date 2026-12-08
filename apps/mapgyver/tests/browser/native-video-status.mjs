@@ -151,6 +151,7 @@ try {
 	assert.equal(await length.isEditable(), false);
 	assert.equal(await playing.isDisabled(), true);
 	assert.equal(await playing.isChecked(), false);
+	assert.equal(await playing.evaluate((input) => getComputedStyle(input).opacity), '1');
 	const { reference: longer } = await edit({
 		kind: 'AddChannel',
 		media: reference.media,

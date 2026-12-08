@@ -36,7 +36,8 @@ pub(super) fn output_extent(engine: &AppEngine, screen: ScreenId) -> Result<Opti
         Some(
             ScreenTarget::Spout { extent, .. }
             | ScreenTarget::AutomaticSpout { extent }
-            | ScreenTarget::Ndi { extent, .. },
+            | ScreenTarget::Ndi { extent, .. }
+            | ScreenTarget::Omt { extent, .. },
         ) => Some(extent),
         Some(ScreenTarget::Rectangle { bounds }) => Some(bounds.extent),
         Some(ScreenTarget::Fullscreen { .. }) => {

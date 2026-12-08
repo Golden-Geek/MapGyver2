@@ -89,10 +89,11 @@ try {
 	await page.getByRole('menuitem', { name: 'Shader', exact: true }).click();
 	await manager.getByRole('button', { name: 'Shader', exact: true }).click();
 	const nodes = await graph();
-	const media = nodes.find((node) => node.node_type === 'mapgyver.media.v11');
+	const media = nodes.find((node) => node.node_type === 'mapgyver.media');
 	const channel = nodes.find(
 		(node) =>
-			media.children.includes(node.node_id) && node.node_type === 'mapgyver.media.channel.v2'
+			nodes.some((container) => media.children.includes(container.node_id) &&
+					container.decl_id === 'channels' && container.children.includes(node.node_id)) && node.node_type === 'mapgyver.media.channel'
 	);
 	const parameters = nodes.find(
 		(node) => channel.children.includes(node.node_id) && node.decl_id === 'parameters'

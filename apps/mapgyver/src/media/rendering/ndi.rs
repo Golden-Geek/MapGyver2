@@ -1,7 +1,7 @@
-//! One bounded NDI receiver per demanded channel. SDK calls stay on the receiver worker.
+//! Bounded network media receiver lifecycle. SDK calls stay on each receiver worker.
 use crate::media::{
     capture::CapturedChannels,
-    protocol::{ChannelReference, ChannelSource},
+    protocol::{ChannelReference, ChannelSource, MediaKind},
 };
 use golden_io::{
     BoundedWorker, ReconnectBackoff, RetirementPool, RevisionGuard, RevisionSubscription, WorkerContext, WorkerLimits,
@@ -30,12 +30,13 @@ pub(super) type Observations = HashMap<ChannelReference, Observation>;
 #[derive(Clone, Debug)]
 pub(super) struct Observation {
     pub sender: Arc<str>,
+    pub kind: MediaKind,
     pub stream: ImageStream,
 }
 
 impl PartialEq for Observation {
     fn eq(&self, other: &Self) -> bool {
-        self.sender == other.sender && self.stream.id() == other.stream.id()
+        self.kind == other.kind && self.sender == other.sender && self.stream.id() == other.stream.id()
     }
 }
 
@@ -53,6 +54,7 @@ struct Output {
 
 struct Entry {
     sender: Arc<str>,
+    kind: MediaKind,
     output: Arc<Mutex<Output>>,
     _worker: BoundedWorker<(), ()>,
 }
@@ -71,7 +73,7 @@ impl Drop for Entry {
     }
 }
 
-type ReceiverEntries = HashMap<(ChannelReference, Arc<str>), Weak<Entry>>;
+type ReceiverEntries = HashMap<(ChannelReference, MediaKind, Arc<str>), Weak<Entry>>;
 
 /// One project-owned receiver directory for both the video and audio consumers.
 #[derive(Default)]
@@ -87,11 +89,16 @@ fn pool() -> &'static RetirementPool {
 }
 
 impl Inputs {
-    fn acquire(&self, reference: ChannelReference, sender: &str) -> Result<Arc<Entry>, WorkerStartError> {
+    fn acquire(
+        &self,
+        reference: ChannelReference,
+        kind: MediaKind,
+        sender: &str,
+    ) -> Result<Arc<Entry>, WorkerStartError> {
         let mut entries = self.entries.lock().unwrap();
         entries.retain(|_, entry| entry.strong_count() != 0);
         let sender: Arc<str> = Arc::from(sender);
-        let key = (reference, sender.clone());
+        let key = (reference, kind, sender.clone());
         if let Some(entry) = entries.get(&key).and_then(Weak::upgrade) {
             return Ok(entry);
         }
@@ -101,7 +108,7 @@ impl Inputs {
             output: output.clone(),
         };
         let worker = BoundedWorker::spawn(
-            "mapgyver-ndi-receiver",
+            "mapgyver-network-receiver",
             pool(),
             WorkerLimits {
                 command_items: 1,
@@ -109,10 +116,14 @@ impl Inputs {
                 event_items: 1,
                 event_weight: 1,
             },
-            move |worker| producer.receive(&worker),
+            move |worker| match kind {
+                MediaKind::Omt => producer.receive_omt(&worker),
+                _ => producer.receive(&worker),
+            },
         )?;
         let entry = Arc::new(Entry {
             sender,
+            kind,
             output,
             _worker: worker,
         });
@@ -122,7 +133,7 @@ impl Inputs {
 
     #[cfg(feature = "video-files")]
     pub(crate) fn audio(&self, reference: ChannelReference, sender: &str) -> Result<AudioInput, WorkerStartError> {
-        let entry = self.acquire(reference, sender)?;
+        let entry = self.acquire(reference, MediaKind::Ndi, sender)?;
         entry.output.lock().unwrap().audio_users += 1;
         Ok(AudioInput(entry))
     }
@@ -225,7 +236,12 @@ impl Receivers {
             .filter(|channel| channel.enabled && requested.contains(&channel.reference))
             .filter_map(
                 |channel| match channel.definition.as_ref().map(|definition| &definition.source) {
-                    Some(ChannelSource::Ndi { sender: Some(sender) }) => Some((channel.reference, sender.as_str())),
+                    Some(ChannelSource::Ndi { sender: Some(sender) }) => {
+                        Some((channel.reference, MediaKind::Ndi, sender.as_str()))
+                    }
+                    Some(ChannelSource::Omt { sender: Some(sender) }) => {
+                        Some((channel.reference, MediaKind::Omt, sender.as_str()))
+                    }
                     _ => None,
                 },
             )
@@ -234,16 +250,16 @@ impl Receivers {
         let availability = pool().availability();
         let before = availability.current();
         self.entries.retain(|reference, entry| {
-            wanted
-                .iter()
-                .any(|(candidate, sender)| candidate == reference && *sender == entry.0.sender.as_ref())
+            wanted.iter().any(|(candidate, kind, sender)| {
+                candidate == reference && *kind == entry.0.kind && *sender == entry.0.sender.as_ref()
+            })
         });
         let mut pending = false;
-        for (reference, sender) in wanted {
+        for (reference, kind, sender) in wanted {
             if self.entries.contains_key(&reference) {
                 continue;
             }
-            match capture.ndi_inputs.acquire(reference, sender) {
+            match capture.ndi_inputs.acquire(reference, kind, sender) {
                 Ok(entry) => {
                     self.entries
                         .insert(reference, VideoInput::new(entry, self.notify.clone()));
@@ -276,6 +292,7 @@ impl Receivers {
                     reference,
                     Observation {
                         sender: entry.0.sender.clone(),
+                        kind: entry.0.kind,
                         stream,
                     },
                 ))
@@ -293,6 +310,57 @@ struct Producer {
 }
 
 impl Producer {
+    fn receive_omt(self, worker: &WorkerContext<(), ()>) {
+        const LOST_AFTER: Duration = Duration::from_secs(3);
+        let mut last_frame = None::<Instant>;
+        let mut receiver = None;
+        let mut previous_error = None;
+        let mut backoff = ReconnectBackoff::new(RECEIVER_RETRY, Duration::from_secs(2));
+        while !worker.cancellation().is_cancelled() {
+            let checkpoint = worker.wake_checkpoint();
+            let result = if let Some(session) = &mut receiver {
+                crate::omt::Receiver::capture(session, CAPTURE_TIMEOUT)
+            } else {
+                match crate::omt::Receiver::connect(&self.sender) {
+                    Ok(session) => {
+                        receiver = Some(session);
+                        continue;
+                    }
+                    Err(error) => Err(error),
+                }
+            };
+            match result {
+                Ok(Some(image)) => {
+                    last_frame = Some(Instant::now());
+                    previous_error = None;
+                    backoff.reset();
+                    if !self.publish(image) {
+                        break;
+                    }
+                }
+                Ok(None) => {
+                    // The SDK reconnects by name or URL. It has no C receive connection
+                    // count, so expire stale pixels after a gap that also permits slow feeds.
+                    if last_frame.is_some_and(|at| at.elapsed() >= LOST_AFTER) {
+                        self.withdraw();
+                        last_frame = None;
+                    }
+                }
+                Err(error) => {
+                    if previous_error.as_ref() != Some(&error) {
+                        eprintln!("[mapgyver-omt] {}: {error}", self.sender);
+                        previous_error = Some(error);
+                    }
+                    receiver = None;
+                    last_frame = None;
+                    self.withdraw();
+                    worker.wait_until(checkpoint, backoff.schedule(Instant::now()));
+                }
+            }
+        }
+        self.withdraw();
+    }
+
     fn receive(self, worker: &WorkerContext<(), ()>) {
         let mut finder = None;
         let mut receiver: Option<NdiReceiver> = None;

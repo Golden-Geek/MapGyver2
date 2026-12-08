@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 // Full source interaction coverage against real manager/Channels/generic Inspector controls.
 // Domain operations only inspect committed state; all authoring uses DOM controls.
 import assert from 'node:assert/strict';
@@ -17,9 +18,9 @@ export async function verifySourcesUi({ base, inspect }) {
 	let stage = 'setup';
 	const rejected = observeRejectedRequests(page, () => stage);
 	const manager = page.locator('section[data-panel-id="media-manager"]');
-	const channels = page.getByRole('region', { name: 'Channels', exact: true });
+	const channels = page.locator(CHANNELS);
 	const entries = channels.locator(
-		':scope > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
+		':scope > .node-inspector-content > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
 	);
 	const widgets = screenParameterControls(page);
 	const undo = () => page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
@@ -44,13 +45,6 @@ export async function verifySourcesUi({ base, inspect }) {
 			.click();
 		await channels.waitFor();
 		return item;
-	}
-	async function managerSelection() {
-		const background = manager.locator('.manager-list-content');
-		const rect = await background.boundingBox();
-		assert(rect);
-		await background.click({ position: { x: rect.width / 2, y: rect.height - 5 } });
-		await page.getByRole('button', { name: 'Import Picture', exact: true }).waitFor();
 	}
 	const entry = (label) => entries.filter({ has: page.getByText(label, { exact: true }) });
 	const header = (label) => entry(label).locator(':scope > .node-header > .node-title');
@@ -137,11 +131,6 @@ export async function verifySourcesUi({ base, inspect }) {
 					channel.definition.size.extent?.height === height
 			)
 		);
-	}
-	async function importPicture(form, kind, path) {
-		await form.getByRole('combobox', { name: /^Source location/ }).selectOption(kind);
-		await form.getByLabel('Picture file path', { exact: true }).fill(path);
-		await form.getByRole('button', { name: /^(Import Picture|Import and assign)$/ }).click();
 	}
 	async function sender(reference, value) {
 		const row = await selectChannel(reference);
@@ -293,19 +282,7 @@ export async function verifySourcesUi({ base, inspect }) {
 		await undo();
 		await catalog((value) => isDeepStrictEqual(value, beforeRemoval));
 
-		stage = 'Atomic top-level Picture import, Undo and browser reload';
-		await managerSelection();
-		const form = page
-			.locator('.properties form')
-			.filter({ has: page.getByRole('button', { name: 'Import Picture', exact: true }) });
-		await importPicture(form, 'absolute', 'D:\\source-ui\\missing.png');
-		await catalog(
-			(value) =>
-				value.media.length === beforeRemoval.media.length + 1 &&
-				value.assets.length === beforeRemoval.assets.length
-		);
-		await undo();
-		await catalog((value) => isDeepStrictEqual(value, beforeRemoval));
+		stage = 'Browser reload after undoing Picture removal';
 		await page.reload();
 		await page.getByRole('tab').first().click();
 		await manager.getByRole('button', { name: 'Solid sources', exact: true }).waitFor();
@@ -319,7 +296,7 @@ export async function verifySourcesUi({ base, inspect }) {
 			JSON.stringify({
 				result: 'pass',
 				scope:
-					'full source CRUD/import/relink, Picture-owned Files without catalog objects, real typed Channels and shared media settings, independent variants, atomic last-channel guard, Undo and reload through generic Golden UI',
+					'source CRUD/relink, Picture-owned Files without catalog objects, real typed Channels and shared media settings, independent variants, atomic last-channel guard, Undo and reload through generic Golden UI',
 				expectedGuardRejections: 1,
 				pageErrors: errors.length
 			})

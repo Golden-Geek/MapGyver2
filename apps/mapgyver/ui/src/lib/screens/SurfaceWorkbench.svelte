@@ -83,6 +83,10 @@
 	const warpBusy = $derived(
 		controller.busy || gestureState.active || !!appState.session?.hasActiveEditSession
 	);
+	const warpToolBusy = $derived(controller.unavailable || gestureState.active);
+	const dragDisabled = $derived(
+		controller.busy || (!!appState.session?.hasActiveEditSession && !gestureState.active)
+	);
 	async function editInner(edit: InnerWarpEdit) {
 		if (!surface || warpBusy) return false;
 		const result = await controller.edit({
@@ -308,7 +312,7 @@
 						label="Corners"
 						title="Edit corner perspective"
 						aria-pressed={!inner}
-						disabled={warpBusy}
+						disabled={warpToolBusy}
 						onclick={() => (warpTool = 'corners')} />
 					<IconButton
 						class="warp-tool"
@@ -318,7 +322,7 @@
 							? 'Choose a mode in the Surface Inspector'
 							: 'Edit inner warp handles'}
 						aria-pressed={inner}
-						disabled={warpBusy || warp.mode === 'Off'}
+						disabled={warpToolBusy || warp.mode === 'Off'}
 						onclick={() => (warpTool = 'inner')} />
 				</div>
 			{/if}
@@ -330,10 +334,7 @@
 				title={allSurfacesGrid
 					? 'Show source textures on all Surfaces'
 					: 'Show Grid on all Surfaces'}
-				disabled={allSurfacesGrid === null ||
-					controller.busy ||
-					gestureState.active ||
-					appState.session?.hasActiveEditSession}
+				disabled={allSurfacesGrid === null || warpBusy}
 				onclick={toggleScreenGrid} />
 			<IconButton
 				class="screen-snap-toggle"
@@ -351,13 +352,13 @@
 				icon={fillIcon}
 				label="Fill Screen"
 				title="Stretch Surface to Screen bounds"
-				disabled={controller.busy || gestureState.active || !surface || inner}
+				disabled={warpBusy || !surface || inner}
 				onclick={() => fitSurface('Fill')} />
 			<IconButton
 				icon={fitIcon}
 				label="Fit to Screen"
 				title="Center Surface with cropped-source aspect preserved"
-				disabled={controller.busy || gestureState.active || !surface || inner}
+				disabled={warpBusy || !surface || inner}
 				onclick={() => fitSurface('Fit')} />
 		{:else}
 			<IconButton
@@ -444,7 +445,7 @@
 				{actions}
 				{screen}
 				selected={surface?.reference.surface ?? null}
-				disabled={controller.busy}
+				disabled={dragDisabled}
 				select={selectSurface}
 				start={(reference, handle) => gesture.start(reference, handle)}
 				pixelsActive={() => gesture.pixelsActive}
@@ -467,7 +468,7 @@
 				selected={cropSelected}
 				select={selectCrop}
 				onselectionclear={clearCrop}
-				disabled={controller.busy}
+				disabled={dragDisabled}
 				start={(handle) => gesture.start(surface.reference, handle)}
 				move={(point) => gesture.move(point)}
 				finish={() => gesture.finish()}

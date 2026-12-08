@@ -2,6 +2,7 @@ use super::super::layer_settings::{override_enabled, write};
 use super::*;
 
 fn duration(scene: &mut Scene, row: usize, millis: u32) {
+    assert!(override_enabled(&mut scene.engine, scene.rows[row].0, true).success);
     assert!(
         write(
             &mut scene.engine,

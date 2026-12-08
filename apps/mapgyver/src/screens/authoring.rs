@@ -160,7 +160,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             let sender_mode = match &definition.target {
                 Some(ScreenTarget::Spout { .. }) => Some(true),
                 Some(ScreenTarget::AutomaticSpout { .. }) => Some(false),
-                Some(ScreenTarget::Ndi { sender, .. }) => Some(sender.is_some()),
+                Some(ScreenTarget::Ndi { sender, .. } | ScreenTarget::Omt { sender, .. }) => Some(sender.is_some()),
                 None if !current.is_fullscreen() => Some(true),
                 _ => None,
             };

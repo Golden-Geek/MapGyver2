@@ -23,7 +23,7 @@ fn fixture() -> (AppEngine, ApplicationCallbacks, uuid::Uuid) {
         .statuses
         .lock()
         .unwrap()
-        .insert(status.runtime, (owner, status));
+        .insert(status.runtime, ObservedProcess::new(owner, status));
     (engine, source, owner)
 }
 

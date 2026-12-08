@@ -189,7 +189,7 @@ fn picture_file_parameters_are_independent_and_generic_edits_share_the_same_auth
     assert!(serde_json::from_value::<ChannelSource>(serde_json::json!({"kind":"Picture","asset":null})).is_err());
     let old = to_sparse_project_json_pretty(&engine)
         .unwrap()
-        .replace("mapgyver.media.channel.v2", "mapgyver.media.channel");
+        .replace(r#""mapgyver.media.channel""#, r#""mapgyver.media.channel.v2""#);
     assert!(from_sparse_project_json::<AppNode>(&old).is_err());
 }
 

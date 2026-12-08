@@ -66,6 +66,12 @@ pub(super) fn inspect(engine: &AppEngine, node: NodeUuid) -> Result<Option<Scree
                         target.sender_name(&screen.node_data().meta.label).expect("NDI target")
                     )
                 }
+                Some(target @ ScreenTarget::Omt { .. }) => {
+                    format!(
+                        "OMT · {}",
+                        target.sender_name(&screen.node_data().meta.label).expect("OMT target")
+                    )
+                }
                 None => "Unconfigured".into(),
             };
             (
@@ -79,14 +85,13 @@ pub(super) fn inspect(engine: &AppEngine, node: NodeUuid) -> Result<Option<Scree
             let detail = match definition.source {
                 None => "No source".into(),
                 Some(source) => {
-                    let label = |uuid| {
-                        engine
-                            .node_id_by_uuid(uuid)
-                            .and_then(|id| engine.nodes.get(id))
-                            .map(|node| node.node_data().meta.label.as_str())
-                    };
-                    match (label(source.media.0), label(source.channel.0)) {
-                        (Some(media), Some(channel)) => format!("{media} / {channel}"),
+                    let node = |uuid| engine.node_id_by_uuid(uuid).and_then(|id| engine.nodes.get(id));
+                    match (node(source.media.0), node(source.channel.0)) {
+                        (Some(media), Some(channel)) => format!(
+                            "{} / {}",
+                            media.node_data().meta.label,
+                            crate::matrix::outputs::label(engine, channel)
+                        ),
                         _ => "Missing source".into(),
                     }
                 }

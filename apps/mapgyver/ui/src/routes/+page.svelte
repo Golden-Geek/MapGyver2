@@ -1,6 +1,9 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { chooseNewMediaSource, chooseSourceEvent } from '../lib/media/choose-source';
+	import { channelsType, visibleChannel } from '../lib/media/hierarchy';
 	import {
+		appState,
 		MainWindow,
 		FileExplorerPanel,
 		useApplicationHost,
@@ -13,7 +16,6 @@
 	import { BrowserPreviewQuality, provideBrowserPreviews } from 'golden_video_ui';
 	import explorerIcon from 'golden_ui/style/icons/node/folder.svg';
 	import { providePreview } from '../lib/preview/context.svelte';
-	import { provideApplicationRuntime } from '../lib/applications/runtime-context.svelte';
 	import MediaManagerPanel from '../lib/media/MediaManagerPanel.svelte';
 	import MediaPreviewPanel from '../lib/media/MediaPreviewPanel.svelte';
 	import WebInteractionPanel from '../lib/media/WebInteractionPanel.svelte';
@@ -25,6 +27,7 @@
 	import SurfaceSourcePanel from '../lib/screens/SurfaceSourcePanel.svelte';
 	import CompositionPanel from '../lib/spatial/SpatialPanel.svelte';
 	import MatrixPanel from '../lib/matrix/MatrixPanel.svelte';
+	import MatrixConfigurationInspector from '../lib/matrix/MatrixConfigurationInspector.svelte';
 	import DomainInspector from '../lib/DomainInspector.svelte';
 	import VideoRuntimeFooter from '../lib/runtime/VideoRuntimeFooter.svelte';
 	import { provideVideoStatus } from '../lib/runtime/context.svelte';
@@ -44,7 +47,6 @@
 		preview = providePreview(() => hasDesktopHost() || browserPreviews.mode !== 'disabled');
 	provideDocumentSelection();
 	provideVideoStatus();
-	provideApplicationRuntime();
 	registerParameterVisibility();
 	registerSenderAdornment();
 	registerMediaTargetPicker();
@@ -52,25 +54,46 @@
 	registerMediaContextMenus();
 	registerCompositionContextMenu();
 	registerActionIcon('remove', removeIcon);
+	registerNodeInspector(channelsType, {
+		childFilter: (node) => visibleChannel(node, appState.session)
+	});
+	for (const type of ['mapgyver.matrix.presets', 'mapgyver.matrix.preset'])
+		registerNodeInspector(type, { component: MatrixConfigurationInspector });
+	let lastSourceRequest: { session: typeof appState.session; sequence: number } | null = null;
+	$effect(() => {
+		const session = appState.session;
+		const sequence = session?.getCustomEventSequence(chooseSourceEvent) ?? 0;
+		const media = session?.getCustomEventPayload<string>(chooseSourceEvent);
+		if (lastSourceRequest?.session === session && lastSourceRequest.sequence === sequence) return;
+		lastSourceRequest = { session, sequence };
+		if (!session || !media || !sequence) return;
+		untrack(() => {
+			// A catalog create is also available to OSCQuery and other sessions. Only
+			// the workbench with a local create in flight should open a native dialog.
+			if (session.userActionCurrentLabel?.startsWith('Creating '))
+				void chooseNewMediaSource(session, media);
+		});
+	});
 	onMount(() => preview.mount());
+	// Medias is a container. Its children are already presented in the Medias panel.
+	registerNodeInspector('mapgyver.media.manager', { childFilter: () => false });
 	for (const type of [
-		'mapgyver.media.manager',
-		'mapgyver.media.v11',
+		'mapgyver.media',
 		'mapgyver.media.fx',
-		'mapgyver.media.reference.v4',
-		'mapgyver.media.channel.v2',
+		'mapgyver.media.reference',
+		'mapgyver.media.channel',
 		ASSET_NODE_TYPE,
 		'mapgyver.media.folder',
 		'mapgyver.screen',
 		'mapgyver.surface',
-		'mapgyver.matrix.column.v3',
-		'mapgyver.matrix.cell.v5',
-		'mapgyver.app_control.v1'
+		'mapgyver.matrix.column',
+		'mapgyver.matrix.cell',
+		'mapgyver.app_control'
 	])
 		registerNodeInspector(type, { component: DomainInspector });
-	for (const type of ['mapgyver.matrix.layer.v4', 'mapgyver.matrix.group.v3'])
+	for (const type of ['mapgyver.matrix.layer', 'mapgyver.matrix.group'])
 		registerNodeInspector(type, { childFilter: (child) => child.decl_id === 'parameters' });
-	registerNodeInspector('mapgyver.matrix.column_group.v1', {
+	registerNodeInspector('mapgyver.matrix.column_group', {
 		childFilter: (child) => child.decl_id === 'parameters' || child.decl_id === 'app_control'
 	});
 	const userPanels: UserPanelDefinitionMap = {

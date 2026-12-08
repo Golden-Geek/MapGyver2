@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 // Bundled Video transport and per-channel routing observed at Golden Audio's live WASAPI mixer.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -187,7 +188,7 @@ try {
 	const firstAudio = descendant(authored, firstNode, 'video_audio');
 	for (const node of [firstNode, firstAudio]) {
 		const header = page.locator(
-			`.channels-section .node-inspector[data-node-id="${node.node_id}"] > .node-header > .node-title`
+			`${CHANNELS} .node-inspector[data-node-id="${node.node_id}"] > .node-header > .node-title`
 		);
 		if ((await header.getAttribute('aria-checked')) === 'false') await header.press('Enter');
 	}
@@ -204,7 +205,7 @@ try {
 	);
 	const enabled = page
 		.locator(
-			`.channels-section .node-inspector[data-node-id="${firstAudio.node_id}"] > .node-header`
+			`${CHANNELS} .node-inspector[data-node-id="${firstAudio.node_id}"] > .node-header`
 		)
 		.getByRole('switch', { name: 'Toggle node enabled', exact: true });
 	await enabled.click();

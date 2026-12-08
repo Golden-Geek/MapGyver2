@@ -181,6 +181,7 @@ pub(crate) fn add(
     } else {
         let mut folder = Folder::new_schema_owned(FOLDER_LABEL);
         folder.node_data_mut().meta.decl_id = DeclId(FOLDER.into());
+        folder.node_data_mut().meta.presentation.default_color = Some(crate::parameters::folder_colors::MEDIA);
         let mut tree = NodeTree::new(folder);
         tree.children.extend(additions.into_iter().map(|(tree, _)| tree));
         engine.edits.push(Edit::AddNodeTree {

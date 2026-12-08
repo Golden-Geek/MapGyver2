@@ -23,7 +23,7 @@ use std::{
     collections::{HashMap, HashSet},
     num::NonZeroUsize,
     sync::{Arc, Mutex, OnceLock},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 const MAX_APPLICATIONS: usize = 64;
@@ -62,11 +62,45 @@ pub struct ReadinessEvidence {
     pub first_frame: bool,
 }
 
-type Statuses = HashMap<ApplicationRuntimeId, (uuid::Uuid, ApplicationProcessStatus)>;
+struct ObservedProcess {
+    owner: uuid::Uuid,
+    status: ApplicationProcessStatus,
+    started: Option<Instant>,
+}
+impl ObservedProcess {
+    fn new(owner: uuid::Uuid, status: ApplicationProcessStatus) -> Self {
+        Self {
+            owner,
+            status,
+            started: None,
+        }
+    }
+}
+type Statuses = HashMap<ApplicationRuntimeId, ObservedProcess>;
+
+/// A feedback projection, ordered so live replacements win over retiring processes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum ControlPhase {
+    #[default]
+    Offline,
+    Quitting,
+    Running,
+    Launching,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct ControlProcess {
+    pub phase: ControlPhase,
+    pub launch: Option<uuid::Uuid>,
+}
 
 struct ConsumerObservations {
     requested: bool,
     entries: Arc<[ApplicationRuntimeConsumer]>,
+}
+struct KillControl {
+    wake: WorkerNotifier,
+    pending: bool,
 }
 fn owns_process(status: &ApplicationProcessStatus) -> bool {
     status.process_id.is_some()
@@ -88,10 +122,33 @@ pub(crate) struct RuntimeView {
     origin: Arc<OnceLock<Instant>>,
     statuses: Arc<Mutex<Statuses>>,
     consumers: Arc<Mutex<HashMap<ApplicationRuntimeId, ConsumerObservations>>>,
+    kill_controls: Arc<Mutex<HashMap<ApplicationRuntimeId, KillControl>>>,
     revision: Arc<std::sync::atomic::AtomicU64>,
     observer: Arc<Mutex<Option<(uuid::Uuid, WorkerNotifier)>>>,
 }
 impl RuntimeView {
+    pub(crate) fn kill(&self, application: ApplicationId) {
+        let consumers = self.consumers.lock().expect("application consumers lock poisoned");
+        let mut controls = self
+            .kill_controls
+            .lock()
+            .expect("application kill control lock poisoned");
+        for (&id, consumers) in consumers.iter() {
+            if consumers.entries.iter().any(|entry| entry.application == application)
+                && let Some(control) = controls.get_mut(&id)
+            {
+                control.pending = true;
+                control.wake.notify();
+            }
+        }
+    }
+    fn take_kill(&self, id: ApplicationRuntimeId) -> bool {
+        self.kill_controls
+            .lock()
+            .expect("application kill control lock poisoned")
+            .get_mut(&id)
+            .is_some_and(|control| std::mem::take(&mut control.pending))
+    }
     pub(crate) fn callback_state(&self) -> ApplicationCallbackState {
         self.callbacks
             .state
@@ -118,11 +175,11 @@ impl RuntimeView {
         let consumers = self.consumers.lock().expect("application consumers lock poisoned");
         let mut applications = statuses
             .iter()
-            .map(|(id, (_, process))| ApplicationRuntimeStatus {
-                process: process.clone(),
+            .map(|(id, entry)| ApplicationRuntimeStatus {
+                process: entry.status.clone(),
                 consumers: consumers
                     .get(id)
-                    .filter(|entry| entry.requested || owns_process(process))
+                    .filter(|consumer| consumer.requested || owns_process(&entry.status))
                     .map(|entry| entry.entries.clone())
                     .unwrap_or_else(|| Arc::from([])),
             })
@@ -143,6 +200,42 @@ impl RuntimeView {
             elapsed_ms,
             applications,
         }
+    }
+    pub(crate) fn control_processes(&self, now: Instant) -> HashMap<uuid::Uuid, ControlProcess> {
+        const LAUNCH_VISIBILITY: Duration = Duration::from_millis(1000);
+        let statuses = self.statuses.lock().expect("application observation lock poisoned");
+        let consumers = self.consumers.lock().expect("application consumers lock poisoned");
+        let mut controls = HashMap::new();
+        for (id, ObservedProcess { status, started, .. }) in statuses.iter() {
+            let phase = match status.phase {
+                ApplicationPhase::Starting | ApplicationPhase::WaitingForSender => ControlPhase::Launching,
+                // A normal Process Started launch can complete before the next feedback sample.
+                // Hold its visual phase briefly without delaying the process, readiness or callbacks.
+                ApplicationPhase::Ready
+                    if started.is_some_and(|at| now.saturating_duration_since(at) < LAUNCH_VISIBILITY) =>
+                {
+                    ControlPhase::Launching
+                }
+                ApplicationPhase::Ready => ControlPhase::Running,
+                ApplicationPhase::Stopping | ApplicationPhase::RetirementUnverified => ControlPhase::Quitting,
+                _ => continue,
+            };
+            if let Some(owners) = consumers.get(id) {
+                let process = ControlProcess {
+                    phase,
+                    launch: status.launch,
+                };
+                for instance in owners
+                    .entries
+                    .iter()
+                    .filter_map(|consumer| consumer.definition_instance)
+                {
+                    let state = controls.entry(instance).or_insert(process);
+                    *state = (*state).max(process);
+                }
+            }
+        }
+        controls
     }
     fn changed(&self) {
         self.revision
@@ -167,14 +260,17 @@ impl RuntimeView {
         elapsed_ms: u64,
     ) {
         let mut statuses = self.statuses.lock().expect("application observation lock poisoned");
-        if let Some((registered, observed)) = statuses.get_mut(&id)
-            && *registered == owner
-            && *observed != *status
+        if let Some(entry) = statuses.get_mut(&id)
+            && entry.owner == owner
+            && entry.status != *status
         {
-            if observed.phase != status.phase || observed.launch != status.launch {
+            if status.phase == ApplicationPhase::Starting && entry.status.launch != status.launch {
+                entry.started = Some(Instant::now());
+            }
+            if entry.status.phase != status.phase || entry.status.launch != status.launch {
                 self.callbacks.append(lifecycle, project, elapsed_ms, status.clone());
             }
-            *observed = status.clone();
+            entry.status = status.clone();
             if !owns_process(status) {
                 let mut consumers = self.consumers.lock().expect("application consumers lock poisoned");
                 if consumers.get(&id).is_some_and(|entry| !entry.requested) {
@@ -338,7 +434,7 @@ impl ApplicationRuntime {
             .map(|(id, handle)| {
                 (
                     *id,
-                    (
+                    ObservedProcess::new(
                         handle.owner,
                         handle.view.lock().expect("application status lock poisoned").clone(),
                     ),
@@ -355,6 +451,20 @@ impl ApplicationRuntime {
             self.view.changed();
         }
         self.handles.extend(added);
+        {
+            let mut controls = self
+                .view
+                .kill_controls
+                .lock()
+                .expect("application kill control lock poisoned");
+            controls.retain(|id, _| self.handles.contains_key(id));
+            for (&id, handle) in &self.handles {
+                controls.entry(id).or_insert_with(|| KillControl {
+                    wake: handle.worker.wake_notifier(),
+                    pending: false,
+                });
+            }
+        }
         let consumers = request
             .owners
             .iter()

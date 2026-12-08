@@ -35,7 +35,9 @@ pub(crate) struct Action {
     pub layer: Option<LayerId>,
     pub launch: Uuid,
     pub authored: RevisionGuard,
+    pub topology: RevisionGuard,
     pub definition: Definition,
+    pub inherited: bool,
 }
 
 #[derive(Clone)]
@@ -63,6 +65,7 @@ impl Recipient {
 
 pub(crate) struct ColumnLaunch {
     pub column: ColumnId,
+    pub full_state: String,
     pub transition: TransitionDefinition,
     pub recipients: Vec<Recipient>,
 }
@@ -113,11 +116,13 @@ impl TrackedAction {
         self.active.load(Ordering::Acquire)
             && self.action.target.guard.is_current()
             && self.action.authored.is_current()
+            && self.action.topology.is_current()
     }
 }
 
 pub(super) struct Transition {
     pub order: u64,
+    pub full_state: String,
     pub current: Vec<Recipient>,
     pub previous: Vec<Recipient>,
     pub retired: Vec<Recipient>,
@@ -304,6 +309,7 @@ impl Matrix {
         self.terminal = false;
         self.transition = Some(Arc::new(Transition {
             order,
+            full_state: launch.full_state,
             current: launch.recipients,
             previous,
             retired,
@@ -337,6 +343,7 @@ impl Matrix {
         self.terminal = false;
         self.transition = Some(Arc::new(Transition {
             order,
+            full_state: String::new(),
             current: Vec::new(),
             previous: old.current.clone(),
             retired,

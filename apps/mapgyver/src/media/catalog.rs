@@ -40,7 +40,7 @@ pub(super) fn channels(engine: &AppEngine, query: MediaChannelsQuery) -> Result<
                 media: query.media,
                 channel: channel_id,
             },
-            label: channel.node_data().meta.label.clone(),
+            label: crate::matrix::outputs::label(engine, channel).into(),
             definition: match owner {
                 AppNode::ReferenceMedia(reference) => reference.definition(engine, channel_id),
                 _ => super::authoring::effective_definition(engine, channel)?,
@@ -81,7 +81,11 @@ pub(super) fn choices(engine: &AppEngine, query: ChannelChoiceQuery) -> Result<C
                     continue;
                 }
             }
-            let label = format!("{} / {}", node.node_data().meta.label, channel.node_data().meta.label);
+            let label = format!(
+                "{} / {}",
+                node.node_data().meta.label,
+                crate::matrix::outputs::label(engine, channel)
+            );
             if !label.to_lowercase().contains(&search) {
                 continue;
             }
@@ -137,7 +141,7 @@ pub(super) fn inspect(engine: &AppEngine) -> Result<MediaManagerSnapshot, String
                     media: media_id,
                     channel: ChannelId(data.meta.uuid),
                 },
-                label: data.meta.label.clone(),
+                label: crate::matrix::outputs::label(engine, channel).into(),
                 definition: match node {
                     AppNode::ReferenceMedia(reference) => reference.definition(engine, ChannelId(data.meta.uuid)),
                     _ => super::authoring::effective_definition(engine, channel)?,

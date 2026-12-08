@@ -25,6 +25,7 @@ export async function verifyCreationCatalogsUi({ base }) {
 		'Kinect v2',
 		'Shared Texture',
 		'NDI',
+		'OMT',
 		'Composition',
 		'Matrix'
 	];
@@ -54,6 +55,21 @@ export async function verifyCreationCatalogsUi({ base }) {
 		await page.keyboard.press('Escape');
 		await mediaMenu();
 		await page.getByRole('menuitem', { name: 'Solid Color', exact: true }).click();
+		const mediaPanel = panel('Medias');
+		await mediaPanel.getByRole('button', { name: 'Solid Color', exact: true }).waitFor();
+		const managerId = await mediaPanel.getByRole('tree').getAttribute('data-node-id');
+		assert(managerId);
+		await mediaPanel.getByRole('button', { name: 'Folder', exact: true }).click();
+		const inspector = page.locator('.inspector[data-panel-id="inspector"]');
+		await inspector.locator('.inspector-header').getByText('Folder', { exact: true }).waitFor();
+		await inspector.getByTitle('Inspect parent node', { exact: true }).click();
+		await inspector.locator(`.inspector-header[data-node-id="${managerId}"]`).waitFor();
+		const content = inspector.locator('.inspector-content');
+		assert.equal(
+			await content.locator('.custom-component, .node-inspector.nested, form').count(),
+			0
+		);
+		assert.equal((await content.innerText()).trim(), '');
 		await tab('Screens').click();
 		const screens = panel('Screens');
 		const initial = await screens.getByRole('button', { name: 'Screen', exact: true }).count();
@@ -75,7 +91,8 @@ export async function verifyCreationCatalogsUi({ base }) {
 		console.log(
 			JSON.stringify({
 				result: 'pass',
-				scope: 'bundled object-only Media/Folder catalogs and direct Screen creation'
+				scope:
+					'object-only Media/Folder catalogs, plain Medias Inspector and direct Screen creation'
 			})
 		);
 	} finally {

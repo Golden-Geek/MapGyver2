@@ -285,7 +285,7 @@ fn native_spatial_live_geometry_source_resize_copy_reload_and_inactive_editor_on
             },
             "spatial-source-resize-fixed-Fit",
         );
-        let natural = CellSettings {
+        let inherited = CellSettings {
             size: None,
             ..scene.settings(&mut engine, scene.column)
         };
@@ -295,7 +295,7 @@ fn native_spatial_live_geometry_source_resize_copy_reload_and_inactive_editor_on
             MatrixEdit::ConfigureCell {
                 layer: scene.layer,
                 column: scene.column,
-                settings: natural,
+                settings: inherited,
             },
         );
         scene.check(
@@ -304,11 +304,11 @@ fn native_spatial_live_geometry_source_resize_copy_reload_and_inactive_editor_on
             adapter.id,
             ExpectedPlacement {
                 dimensions: [16, 4],
-                position: [3.0, 2.0],
-                scale: [1.0, 1.0],
+                position: [3.0, 10.0],
+                scale: [2.0, 2.0],
                 blend: BlendMode::Screen,
             },
-            "spatial-natural-source-resize",
+            "spatial-layer-sized-fit-after-source-resize",
         );
         matrix(
             &mut engine,
@@ -316,7 +316,7 @@ fn native_spatial_live_geometry_source_resize_copy_reload_and_inactive_editor_on
             MatrixEdit::EditCellGeometry {
                 cell: scene.cell,
                 edit: CellGeometryEdit::Translate {
-                    origin: natural.position,
+                    origin: inherited.position,
                     start: Point { x: 0.0, y: 0.0 },
                     point: Point { x: 4.0, y: 3.0 },
                 },
@@ -329,8 +329,8 @@ fn native_spatial_live_geometry_source_resize_copy_reload_and_inactive_editor_on
             adapter.id,
             ExpectedPlacement {
                 dimensions: [16, 4],
-                position: [7.0, 5.0],
-                scale: [1.0, 1.0],
+                position: [7.0, 13.0],
+                scale: [2.0, 2.0],
                 blend: BlendMode::Screen,
             },
             "spatial-live-translate",
@@ -343,7 +343,7 @@ fn native_spatial_live_geometry_source_resize_copy_reload_and_inactive_editor_on
                 edit: CellGeometryEdit::Resize {
                     origin: SpatialRect {
                         position: [7.0, 5.0],
-                        size: Extent2D::new(16, 4).unwrap(),
+                        size: Extent2D::new(32, 24).unwrap(),
                     },
                     handle: SpatialResizeHandle::TopLeft,
                     start: Point { x: 0.0, y: 0.0 },
@@ -353,15 +353,15 @@ fn native_spatial_live_geometry_source_resize_copy_reload_and_inactive_editor_on
         );
         let resized = scene.settings(&mut engine, scene.column);
         assert_eq!(resized.position, [-1.0, 3.0]);
-        assert_eq!(resized.size, Some(Extent2D::new(24, 6).unwrap()));
+        assert_eq!(resized.size, Some(Extent2D::new(40, 26).unwrap()));
         scene.check(
             &engine,
             &mut fixture,
             adapter.id,
             ExpectedPlacement {
                 dimensions: [16, 4],
-                position: [-1.0, 3.0],
-                scale: [1.5, 1.5],
+                position: [-1.0, 11.0],
+                scale: [2.5, 2.5],
                 blend: BlendMode::Screen,
             },
             "spatial-live-resize",
@@ -373,8 +373,8 @@ fn native_spatial_live_geometry_source_resize_copy_reload_and_inactive_editor_on
             adapter.id,
             ExpectedPlacement {
                 dimensions: [16, 4],
-                position: [7.0, 5.0],
-                scale: [1.0, 1.0],
+                position: [7.0, 13.0],
+                scale: [2.0, 2.0],
                 blend: BlendMode::Screen,
             },
             "spatial-live-resize-Undo",
@@ -386,8 +386,8 @@ fn native_spatial_live_geometry_source_resize_copy_reload_and_inactive_editor_on
             adapter.id,
             ExpectedPlacement {
                 dimensions: [16, 4],
-                position: [-1.0, 3.0],
-                scale: [1.5, 1.5],
+                position: [-1.0, 11.0],
+                scale: [2.5, 2.5],
                 blend: BlendMode::Screen,
             },
             "spatial-live-resize-Redo",
@@ -408,8 +408,8 @@ fn native_spatial_live_geometry_source_resize_copy_reload_and_inactive_editor_on
             adapter.id,
             ExpectedPlacement {
                 dimensions: [16, 4],
-                position: [-1.0, 3.0],
-                scale: [1.5, 1.5],
+                position: [-1.0, 11.0],
+                scale: [2.5, 2.5],
                 blend: BlendMode::Screen,
             },
             "spatial-copy-live",
@@ -427,8 +427,8 @@ fn native_spatial_live_geometry_source_resize_copy_reload_and_inactive_editor_on
             adapter.id,
             ExpectedPlacement {
                 dimensions: [16, 4],
-                position: [-1.0, 3.0],
-                scale: [1.5, 1.5],
+                position: [-1.0, 11.0],
+                scale: [2.5, 2.5],
                 blend: BlendMode::Screen,
             },
             "spatial-reload-live",
@@ -457,8 +457,8 @@ fn native_spatial_live_geometry_source_resize_copy_reload_and_inactive_editor_on
             &Image::solid(16, 4, [1.0, 0.0, 0.0, 0.5]),
             &InstanceDefinition {
                 transform: Transform2D {
-                    position: [-1.0, 3.0],
-                    scale: [1.5, 1.5],
+                    position: [-1.0, 11.0],
+                    scale: [2.5, 2.5],
                     pivot: [0.0; 2],
                     ..Default::default()
                 },

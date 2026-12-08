@@ -24,7 +24,9 @@ fn authored_graph(engine: &AppEngine) -> Result<HashMap<ChannelReference, Vec<Ch
         let AppNode::MediaChannel(node) = node else {
             continue;
         };
-        let Some(AppNode::Media(media)) = node.node_data().parent.and_then(|id| engine.nodes.get(id)) else {
+        let Some(AppNode::Media(media)) =
+            super::channels::owner(engine, node.as_ref()).and_then(|id| engine.nodes.get(id))
+        else {
             continue;
         };
         let reference = ChannelReference {

@@ -107,7 +107,7 @@ fn source_media_and_variant_copies_preserve_settings_owned_files_and_independent
             let parent = if copy_media {
                 engine.nodes.get(owner).unwrap().node_data().parent.unwrap()
             } else {
-                owner
+                crate::media::channels::container(&engine, owner).unwrap()
             };
             let history = engine.undo_len();
             let ack = apply_project_intent(

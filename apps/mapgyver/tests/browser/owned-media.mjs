@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -142,24 +143,19 @@ export async function verifyOwnedMediaUi({ base, edit, post, directory, inspectM
 		);
 		await aliasRow.getByRole('button', { name: initial.instances[0].label, exact: true }).click();
 		await edit({ kind: 'RemoveMedia', media: source.media });
-		await page
-			.getByRole('region', { name: 'Channels', exact: true })
-			.getByText('Target unavailable.', { exact: true })
-			.waitFor();
+		await page.locator(CHANNELS).getByText('Output', { exact: true }).waitFor();
 		assert.equal(
 			(await inspectMedia()).media.find((item) => item.id === independent).channels.length,
 			2
 		);
 		await page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
-		await page.locator('.reference-channels li').first().waitFor();
+		await page.locator(CHANNELS).getByText('Output', { exact: true }).waitFor();
 		const before = await inspect();
 		const savedMedia = await inspectMedia();
 		const project = path.join(directory, 'OwnedMedia.mapgyver');
 		assert.equal((await post('/api/ui/project-save', { path: project })).ok, true);
 		assert.equal((await post('/api/ui/project-new', {})).ok, true);
-		await page.waitForFunction(
-			() => document.querySelectorAll('.reference-channels li').length === 0
-		);
+		await page.locator(CHANNELS).waitFor({ state: 'hidden' });
 		const loaded = await post('/api/ui/project-load', { path: project });
 		assert.equal(path.basename(loaded.path), 'OwnedMedia.mapgyver');
 		assert.equal(loaded.recovery ?? null, null);

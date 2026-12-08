@@ -89,6 +89,14 @@ async function verifyMatrixNavigation() {
 	const {
 		columns: [third]
 	} = await matrix({ kind: 'AddColumns', parent: secondGroup, count: 1 });
+	const { group: nestedSecond } = await matrix({
+		kind: 'AddColumnGroup',
+		parent: secondGroup,
+		label: 'Second nested Group'
+	});
+	const {
+		columns: [fourth]
+	} = await matrix({ kind: 'AddColumns', parent: nestedSecond, count: 1 });
 
 	await page
 		.getByRole('tab')
@@ -109,10 +117,38 @@ async function verifyMatrixNavigation() {
 	const grid = page.getByRole('grid', { name: 'Scrollable Matrix grid', exact: true });
 	const toolbar = grid.getByRole('toolbar', { name: 'Matrix actions', exact: true });
 	await toolbar.waitFor();
-	const gridBox = await grid.boundingBox();
-	const toolbarBox = await toolbar.boundingBox();
-	assert(gridBox && toolbarBox);
-	assert(Math.abs(gridBox.x - toolbarBox.x) < 2 && Math.abs(gridBox.y - toolbarBox.y) < 2);
+	const bands = grid.getByRole('toolbar', { name: 'Matrix Group navigation', exact: true });
+	const rowButton = (row, direction) =>
+		grid.locator(`[data-matrix-navigation-row="${row}"]`).getByRole('button', {
+			name: new RegExp(`^${direction} `)
+		});
+	await rowButton(1, 'Next').waitFor();
+	const [rootPair, innerPair, columnPair, rootHeader, innerHeader, columnHeader, toolbarBox] =
+		await Promise.all([
+			rowButton(0, 'Next').boundingBox(),
+			rowButton(1, 'Next').boundingBox(),
+			rowButton('columns', 'Next').boundingBox(),
+			grid.locator(`[data-column-group-id="${firstGroup}"]`).boundingBox(),
+			grid.locator(`[data-column-group-id="${nestedGroup}"]`).boundingBox(),
+			grid
+				.locator(`[data-column-id="${original}"][role="columnheader"] .column-state`)
+				.boundingBox(),
+			toolbar.boundingBox()
+		]);
+	const centerY = (box) => box.y + box.height / 2;
+	for (const [pair, header] of [
+		[rootPair, rootHeader],
+		[innerPair, innerHeader],
+		[columnPair, columnHeader]
+	]) {
+		assert(Math.abs(centerY(pair) - centerY(header)) < 4, 'pair aligns with its header row');
+		assert(
+			Math.abs(pair.x + pair.width - (toolbarBox.x + toolbarBox.width)) < 8,
+			'pair is at the right edge of the Matrix corner'
+		);
+	}
+	assert.equal(await bands.getByRole('button').count(), 4);
+	assert.equal(await toolbar.getByRole('button').count(), 3);
 	const groupIds = [firstGroup, nestedGroup, secondGroup];
 	const groupColors = () =>
 		Promise.all(
@@ -131,10 +167,10 @@ async function verifyMatrixNavigation() {
 		);
 	const playback = async () => (await matrix({ kind: 'InspectPlayback' })).snapshot;
 	const controls = new Map([
-		['Previous Column', 'previous_column'],
-		['Next Column', 'next_column'],
 		['Previous Column Group', 'previous_column_group'],
 		['Next Column Group', 'next_column_group'],
+		['Previous Column', 'previous_column'],
+		['Next Column', 'next_column'],
 		['Trigger Stop All', 'stop_all']
 	]);
 	const graph = await post('/api/ui/snapshot', { scope: 'wholeGraph' });
@@ -145,10 +181,9 @@ async function verifyMatrixNavigation() {
 			.children.map((id) => byId.get(id))
 			.find((node) => node?.decl_id === 'parameters');
 	const parameters = parametersFor(reference.media);
-	assert.equal(await toolbar.getByRole('button').count(), controls.size);
 	const triggerIds = new Map();
 	for (const [name, field] of controls) {
-		const button = toolbar.getByRole('button', { name, exact: true });
+		const button = grid.getByRole('button', { name, exact: true });
 		const trigger = parameters.children
 			.map((id) => byId.get(id))
 			.find((node) => node?.decl_id === `parameters/${field}`);
@@ -178,17 +213,35 @@ async function verifyMatrixNavigation() {
 		);
 	};
 	const pulse = (name, key) =>
-		pulseButton(toolbar.getByRole('button', { name, exact: true }), triggerIds.get(name), key);
+		pulseButton(grid.getByRole('button', { name, exact: true }), triggerIds.get(name), key);
 	const step = async (name, column, key) => {
 		await pulse(name, key);
 		await wait(playback, (state) => state.desired_column === column);
 	};
+	const nextTo = async (source, field, target, key) => {
+		assert.equal(
+			await grid.locator(`[data-owner-uuid="${source}"][data-matrix-control="${field}"]`).count(),
+			0
+		);
+		const trigger = parametersFor(source)
+			.children.map((id) => byId.get(id))
+			.find((node) => node?.decl_id === `parameters/${field}`);
+		assert(trigger);
+		await grid
+			.locator(`[data-column-id="${source}"][role="columnheader"] .column-label button`)
+			.click();
+		const button = page
+			.locator(`.parameter-inspector[data-node-id="${trigger.node_id}"]`)
+			.getByRole('button', { name: 'Trigger', exact: true });
+		await pulseButton(button, trigger.node_id, key);
+		await wait(playback, (state) => state.desired_column === target);
+	};
 	await matrix({ kind: 'LaunchColumn', column: original, mode: 'Cut' });
-	await step('Next Column', first);
+	await nextTo(original, 'next_sibling', first);
 	await highlightedGroups(firstGroup, nestedGroup);
-	await step('Next Column', second, 'Enter');
+	await nextTo(first, 'next_sibling', second, 'Enter');
 	await highlightedGroups(firstGroup, nestedGroup);
-	await step('Previous Column', first, 'Space');
+	await nextTo(second, 'previous_sibling', first, 'Space');
 	await matrix({ kind: 'LaunchColumn', column: original, mode: 'Cut' });
 	await step('Next Column Group', first);
 	await step('Next Column Group', standalone);
@@ -200,11 +253,46 @@ async function verifyMatrixNavigation() {
 	await step('Previous Column Group', original);
 	await step('Next Column Group', first);
 	await highlightedGroups(firstGroup, nestedGroup);
+	const middleStep = async (direction, column) => {
+		const button = rowButton(1, direction);
+		if (direction === 'Previous') await button.press('Enter');
+		else await button.click();
+		await wait(playback, (state) => state.desired_column === column);
+	};
+	await middleStep('Next', standalone);
+	await middleStep('Next', third);
+	await middleStep('Next', fourth);
+	await middleStep('Previous', third);
+	await middleStep('Previous', standalone);
+	await middleStep('Previous', first);
+	await matrix({ kind: 'UngroupColumns', group: nestedSecond });
+	await middleStep('Next', standalone); // A lone intermediate Group must still step forward.
+	await middleStep('Previous', first);
+	await step('Next Column', second);
+	await step('Previous Column', first);
+	const { group: deeper } = await matrix({
+		kind: 'AddColumnGroup',
+		parent: nestedGroup,
+		label: 'Temporary deeper Group'
+	});
+	await rowButton(2, 'Next').waitFor();
+	const { group: fourthLevel } = await matrix({ kind: 'AddColumnGroup', parent: deeper });
+	const { group: fifthLevel } = await matrix({ kind: 'AddColumnGroup', parent: fourthLevel });
+	const deepestPair = rowButton(4, 'Next');
+	await deepestPair.scrollIntoViewIfNeeded();
+	const deepestBar = grid.locator(`[data-column-group-id="${fifthLevel}"]`);
+	assert(
+		Math.abs(centerY(await deepestPair.boundingBox()) - centerY(await deepestBar.boundingBox())) <
+			4,
+		'overflowing navigation rows scroll together with the group headers'
+	);
+	await matrix({ kind: 'RemoveColumnGroup', group: deeper });
+	await rowButton(2, 'Next').waitFor({ state: 'detached' });
 	await pulse('Trigger Stop All', 'Space');
 	await wait(playback, (state) => state.desired_column === null && state.layers.length === 0);
 	await highlightedGroups();
 	checks.push(
-		'top-left Matrix toolbar steps and stops through real Parameters, highlighting active Column Groups and their ancestors'
+		'Matrix navigation steps past whole groups and through uncovered columns, even with one intermediate group; header rows follow depth changes'
 	);
 
 	const { reference: source } = await edit({
@@ -271,8 +359,8 @@ async function verifyMatrixNavigation() {
 	const groupParameters = parametersFor(firstGroup);
 	for (const [field, name, key, column, inspector] of [
 		['play', 'Play Transport Group A', undefined, first, false],
-		['next_child', 'Next Child of Transport Group A', 'Enter', lastChild, false],
-		['previous_child', 'Previous Child of Transport Group A', 'Space', first, false],
+		['next_child', 'Next Child of Transport Group A', 'Enter', lastChild, true],
+		['previous_child', 'Previous Child of Transport Group A', 'Space', first, true],
 		['next_child', 'Next Child of Transport Group A', undefined, lastChild, true]
 	]) {
 		const trigger = groupParameters.children
@@ -281,6 +369,7 @@ async function verifyMatrixNavigation() {
 		assert(trigger);
 		let button;
 		if (inspector) {
+			assert.equal(await groupHeader.getByRole('button', { name, exact: true }).count(), 0);
 			await groupHeader.getByRole('button', { name: 'Transport Group A', exact: true }).click();
 			button = page
 				.locator(`.parameter-inspector[data-node-id="${trigger.node_id}"]`)
@@ -296,7 +385,7 @@ async function verifyMatrixNavigation() {
 		assert.deepEqual((await post('/api/ui/snapshot', { scope: 'wholeGraph' })).history, history);
 	}
 	checks.push(
-		'Group Play and Previous/Next header and Inspector pulses step direct children, including a nested Group as one step'
+		'Group Play in the header and Inspector Previous/Next pulses step direct children, including a nested Group as one step'
 	);
 }
 

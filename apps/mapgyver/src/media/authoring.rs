@@ -62,7 +62,7 @@ pub(super) fn channel_id(engine: &AppEngine, reference: ChannelReference) -> Res
         .node_id_by_uuid(reference.channel.0)
         .ok_or("channel reference is missing")?;
     let node = engine.nodes.get(id).ok_or("channel is missing")?;
-    if node.node_data().parent != Some(parent) {
+    if super::channels::owner(engine, node) != Some(parent) {
         return Err("channel belongs to another media".into());
     }
     let actual_kind = match node {
@@ -93,7 +93,7 @@ pub(crate) fn channel_internal(engine: &AppEngine, reference: ChannelReference) 
     };
     Ok(ChannelSnapshot {
         reference,
-        label: node.node_data().meta.label.clone(),
+        label: crate::matrix::outputs::label(engine, node.as_ref()).into(),
         definition: effective_definition(engine, node.as_ref())?,
     })
 }
@@ -130,6 +130,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             operation @ (crate::matrix::protocol::MatrixEdit::LaunchColumn { .. }
             | crate::matrix::protocol::MatrixEdit::NavigateColumn { .. }
             | crate::matrix::protocol::MatrixEdit::NavigateColumnGroup { .. }
+            | crate::matrix::protocol::MatrixEdit::NavigateColumnGroupAtDepth { .. }
             | crate::matrix::protocol::MatrixEdit::ClearPlayback),
     } = edit
     {
@@ -390,6 +391,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             if !kind.has_authored_channel_variants() {
                 return Err("this media derives its output channels; only source media can add variants".into());
             }
+            let parent = super::channels::container(engine, parent)?;
             let channel = super::creation::channel(engine, kind, label(engine, parent, requested, "Channel")?);
             let reference = ChannelReference {
                 media: owner,
@@ -423,7 +425,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
                 Some(AppNode::Media(media)) => media.sender_selection_parameter(),
                 _ => None,
             }
-            .ok_or("sender selection requires Shared Texture or NDI media")?;
+            .ok_or("sender selection requires Shared Texture, NDI or OMT media")?;
             engine.edits.push(Edit::SetParam {
                 node: parameter,
                 value: golden_core::parameter::ParamValue::Enum(mode.name().into()),
@@ -462,7 +464,11 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         }
         MediaEdit::ReorderChannel { reference, after } => {
             let node = channel_id(engine, reference)?;
-            let (parent, _) = media(engine, reference.media)?;
+            let parent = engine
+                .nodes
+                .get(node)
+                .and_then(|node| node.node_data().parent)
+                .ok_or("channel has no container")?;
             let previous = after
                 .map(|channel| channel_id(engine, ChannelReference { channel, ..reference }))
                 .transpose()?;
@@ -497,6 +503,13 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         }
         MediaEdit::RemoveMedia { media: owner } => {
             let (node, _) = media(engine, owner)?;
+            // A Cell owns its media and its placement as a single authored entry.
+            let node = engine
+                .nodes
+                .get(node)
+                .and_then(|media| media.node_data().parent)
+                .filter(|&parent| matches!(engine.nodes.get(parent), Some(AppNode::MatrixCell(_))))
+                .unwrap_or(node);
             engine.edits.push(Edit::RemoveNode { node });
             MediaEditResult::Changed
         }
@@ -582,8 +595,14 @@ pub(crate) fn media_tree(label: String, definition: ChannelDefinition) -> (NodeT
         Some(canvas) => crate::matrix::defaults::initial_tree(reference.media, channel, canvas),
         None => (channel, Vec::new()),
     };
-    let mut tree = NodeTree::new(media).with_child(channel);
-    tree.children.extend(exports);
+    let mut channels = super::channels::ChannelsNode::new();
+    channels.node_data_mut().meta.decl_id = golden_core::node::DeclId("channels".into());
+    let mut channels = NodeTree::new(channels).with_child(channel);
+    channels.children.extend(exports);
+    let mut tree = NodeTree::new(media).with_child(channels);
+    if matrix_canvas.is_some() {
+        tree.children.push(NodeTree::new(MediaNode::matrix_app_control()));
+    }
     (tree, reference)
 }
 
@@ -623,7 +642,8 @@ fn move_channel(
     reference: ChannelReference,
     direction: ChannelMoveDirection,
 ) -> Result<(), String> {
-    let (parent, kind) = media(engine, reference.media)?;
+    let (media, kind) = media(engine, reference.media)?;
+    let parent = super::channels::container(engine, media)?;
     if !kind.has_authored_channel_variants() {
         return Err("derived output channels cannot be reordered".into());
     }
@@ -657,7 +677,7 @@ fn move_channel(
 }
 
 pub(crate) fn effective_definition(engine: &AppEngine, channel: &dyn Node) -> Result<ChannelDefinition, String> {
-    match channel.node_data().parent.and_then(|id| engine.nodes.get(id)) {
+    match super::channels::owner(engine, channel).and_then(|id| engine.nodes.get(id)) {
         Some(AppNode::Media(media)) => {
             let channel = channel
                 .as_any()
@@ -741,7 +761,7 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 let mut outputs = 0;
                 for child in crate::parameters::domain_children(engine, id)? {
                     match engine.nodes.get(child) {
-                        Some(AppNode::ReferenceOutput(_)) => outputs += 1,
+                        Some(child) if child.node_data().meta.decl_id.0 == "channels" => outputs += 1,
                         Some(AppNode::CompositionPlacement(_) | AppNode::MediaFx(_)) => {}
                         _ => return Err("Reference owns only Parameters, one Output and optional Placement".into()),
                     }
@@ -767,34 +787,35 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 if !managed.contains(&id) && super::fx::owner(engine, node.as_ref()).is_none() {
                     return Err("media is outside its manager".into());
                 }
-                let accepts_media_children = node.kind() == MediaKind::Composition;
-                let mut child = node.node_data().first_child;
-                let mut count = 0;
-                while let Some(id) = child {
-                    let node = engine.nodes.get(id).ok_or("missing media child")?;
-                    child = node.node_data().next_sibling;
-                    if crate::parameters::is_parameter_folder(node) {
+                let channels = super::channels::container(engine, id)?;
+                for child in crate::parameters::domain_children(engine, id)? {
+                    if child == channels
+                        || Some(child) == node.application_node()
+                        || matches!(
+                            engine.nodes.get(child),
+                            Some(AppNode::CompositionPlacement(_) | AppNode::MediaFx(_))
+                        )
+                    {
                         continue;
                     }
-                    if matches!(node, AppNode::CompositionPlacement(_) | AppNode::MediaFx(_)) {
-                        continue;
-                    }
-                    if matches!(node, AppNode::Media(_) | AppNode::ReferenceMedia(_)) {
-                        if !accepts_media_children {
-                            return Err("only Composition owns child media".into());
-                        }
-                        continue;
-                    }
-                    let Some(AppNode::MediaChannel(channel)) = engine.nodes.get(id) else {
+                    if node.kind() != MediaKind::Composition
+                        || !matches!(
+                            engine.nodes.get(child),
+                            Some(AppNode::Media(_) | AppNode::ReferenceMedia(_))
+                        )
+                    {
                         return Err("invalid media child".into());
-                    };
-                    count += 1;
-                    child = channel.node_data().next_sibling;
+                    }
                 }
-                if count == 0 {
-                    return Err("media must retain at least one channel".into());
+                let children = crate::parameters::domain_children(engine, channels)?;
+                if children.is_empty()
+                    || children
+                        .iter()
+                        .any(|id| !matches!(engine.nodes.get(*id), Some(AppNode::MediaChannel(_))))
+                {
+                    return Err("Channels must contain at least one source channel and no other nodes".into());
                 }
-                if node.kind() == MediaKind::Composition && count != 1 {
+                if node.kind() == MediaKind::Composition && children.len() != 1 {
                     return Err("Composition must expose exactly one output channel".into());
                 }
             }
@@ -815,12 +836,8 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 }
             }
             AppNode::ReferenceOutput(node) => {
-                if !node
-                    .node_data()
-                    .parent
-                    .and_then(|id| engine.nodes.get(id))
-                    .is_some_and(|parent| matches!(parent, AppNode::ReferenceMedia(_)))
-                    || node.node_data().meta.decl_id.0 != "output"
+                if super::channels::owner(engine, node.as_ref()).is_none()
+                    || node.node_data().meta.decl_id.0 != "channels/output"
                     || crate::parameters::has_domain_children(engine, id)
                 {
                     return Err("Reference output must occupy its owner's declared output slot".into());
@@ -828,9 +845,7 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
             }
             AppNode::MediaChannel(node) => {
                 effective_definition(engine, node.as_ref())?.validate()?;
-                let parent = node
-                    .node_data()
-                    .parent
+                let parent = super::channels::owner(engine, node.as_ref())
                     .and_then(|id| engine.nodes.get(id))
                     .ok_or("channel owner is missing")?;
                 let kind = match parent {

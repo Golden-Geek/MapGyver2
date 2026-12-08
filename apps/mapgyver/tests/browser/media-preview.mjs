@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 import { contentLock } from './content-lock.mjs';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -126,7 +127,7 @@ export async function verifyMediaPreviewUi({ base, edit, page: nativePage = null
 		await (await contentLock(firstPanel, false)).click();
 		await select('Preview Matrix');
 		await page
-			.getByRole('region', { name: 'Channels', exact: true })
+			.locator(CHANNELS)
 			.locator('.node-header > .node-title')
 			.first()
 			.press('Enter');

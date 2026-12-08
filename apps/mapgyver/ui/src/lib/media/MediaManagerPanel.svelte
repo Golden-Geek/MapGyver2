@@ -33,7 +33,7 @@
 		const row = outlinerRow(element);
 		const node = row ? session.getNodeData(Number(row.dataset.nodeId)) : null;
 		const folder = node?.node_type === 'mapgyver.media.folder';
-		const replace = node?.node_type === 'mapgyver.media.v11';
+		const replace = node?.node_type === 'mapgyver.media';
 		if (row && !folder && !replace) return null;
 		return mediaFileDrop(
 			{
@@ -112,7 +112,7 @@
 			appState.session.hasActiveEditSession}
 		isTreeNode={isMediaTreeNode}
 		nodeSourceDraggable={(node) =>
-			['mapgyver.media.v11', 'mapgyver.media.reference.v4'].includes(node.node_type)}
+			['mapgyver.media', 'mapgyver.media.reference'].includes(node.node_type)}
 		canRenderNodeChildren={canRenderMediaTreeChildren}
 		canCreateNodeChildren={(node) => node.node_type === 'mapgyver.media.folder'}
 		rowSupplementComponent={MediaTreeActions} />

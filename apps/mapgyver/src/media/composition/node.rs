@@ -11,14 +11,14 @@ use golden_core::{
 };
 use golden_io::{RevisionGuard, RevisionSource};
 
-pub const PLACEMENT_TYPE: &str = "mapgyver.composition.placement.v3";
+pub const PLACEMENT_TYPE: &str = "mapgyver.composition.placement";
 
-#[node("mapgyver.composition.placement.v3", label = "Placement")]
+#[node("mapgyver.composition.placement", label = "Placement")]
 #[children(
-    folder(parameters, label = "Parameters") {
+    folder(parameters, label = "Placement Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
         source_channel: NodeReference = NodeReference::empty() (
             label = "Output", description = "Empty follows the first available output.", reference_target_kind = ReferenceTargetKind::AnyNode,
-            reference_allowed_node_types = vec!["mapgyver.media.channel.v2".into(), crate::media::reference::OUTPUT_TYPE.into()]
+            reference_allowed_node_types = vec!["mapgyver.media.channel".into(), crate::media::reference::OUTPUT_TYPE.into()]
         );
         position: Vec2 = Vec2::new(0.0, 0.0) (label = "Position");
         scale: Vec2 = Vec2::new(1.0, 1.0) (label = "Scale");
@@ -174,7 +174,7 @@ impl PlacementNode {
     }
 }
 
-#[node("mapgyver.composition.placement.v3", from_struct)]
+#[node("mapgyver.composition.placement", from_struct)]
 impl Node for PlacementNode {
     fn needs_update(&self) -> bool {
         false

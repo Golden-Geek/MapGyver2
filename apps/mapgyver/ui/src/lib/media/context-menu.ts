@@ -1,3 +1,4 @@
+import { channelOwner } from './hierarchy';
 import { appState, registerNodeContextMenuContributor } from 'golden_ui';
 import { sendPatchMetaIntent } from 'golden_ui/store/ui-intents';
 import { invokeMediaEdit } from './operations';
@@ -7,7 +8,7 @@ export function registerMediaContextMenus() {
 	registerNodeContextMenuContributor('mapgyver.media-enabled', {
 		match: ({ node }) =>
 			node.meta.can_be_disabled &&
-			['mapgyver.media.v11', 'mapgyver.media.reference.v4'].includes(node.node_type),
+			['mapgyver.media', 'mapgyver.media.reference'].includes(node.node_type),
 		items: ({ node, session, closeMenu }) => {
 			const generation = session?.snapshotGeneration;
 			return [
@@ -39,15 +40,17 @@ export function registerMediaContextMenus() {
 		}
 	});
 	registerNodeContextMenuContributor('mapgyver.channel-order', {
-		match: ({ node }) => node.node_type === 'mapgyver.media.channel.v2',
+		match: ({ node }) => node.node_type === 'mapgyver.media.channel',
 		items: ({ node, parentNode, session, closeMenu }) => {
 			if (
 				!parentNode?.creatable_user_items?.some(
-					(item) => item.node_type === 'mapgyver.media.channel.v2'
+					(item) => item.node_type === 'mapgyver.media.channel'
 				)
 			)
 				return [];
-			const reference = { media: parentNode.uuid, channel: node.uuid };
+			const media = channelOwner(session, node);
+			if (!media) return [];
+			const reference = { media: media.uuid, channel: node.uuid };
 			const generation = session?.snapshotGeneration;
 			const move = (direction: ChannelMoveDirection) => {
 				closeMenu();

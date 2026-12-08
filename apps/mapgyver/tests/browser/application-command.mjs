@@ -7,8 +7,8 @@ export async function verifyApplicationCommandUi({
 	edit,
 	intent,
 	parameter,
-	background,
-	commands
+	projectNode,
+	createCommand
 }) {
 	const { reference } = await edit({
 		kind: 'CreateMedia',
@@ -30,10 +30,7 @@ export async function verifyApplicationCommandUi({
 			await delay(20);
 		}
 	}
-	const bounds = await background.boundingBox();
-	await background.click({ position: { x: bounds.width / 2, y: bounds.height - 5 } });
-	await commands.getByRole('button', { name: 'Add child item', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'App control', exact: true }).hover();
+	const { commands } = await edit({ kind: 'InspectCommandCatalog' });
 	for (const name of [
 		'Set App File',
 		'Launch Matrix Column',
@@ -43,9 +40,10 @@ export async function verifyApplicationCommandUi({
 		'Inspect App Runtime',
 		'Inspect App Callbacks'
 	]) {
-		await page.getByRole('menuitem', { name, exact: true }).waitFor();
+		assert(commands.some((command) => command.group === 'App control' && command.label === name));
 	}
-	await page.getByRole('menuitem', { name: 'Set App File', exact: true }).click();
+	assert.equal((await createCommand('SetApplicationFile')).kind, 'CommandCreated');
+	await (await projectNode('Set App File')).click();
 	await parameter('App control owner').waitFor();
 	assert.equal(await parameter('Launch mode').count(), 0);
 	assert.equal(await parameter('Media').count(), 0);
@@ -75,7 +73,7 @@ export async function verifyApplicationCommandUi({
 		JSON.stringify({
 			result: 'pass',
 			scope:
-				'App control command menu, typed owner/File Inspector, passive edits, Execute and exact Undo/Redo without launching the owner'
+				'App Control automation catalog, typed owner/File Inspector, passive edits, Execute and exact Undo/Redo without launching the owner'
 		})
 	);
 }

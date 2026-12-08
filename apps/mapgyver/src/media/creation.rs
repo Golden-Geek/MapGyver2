@@ -10,7 +10,7 @@ use golden_core::{
     node::{Node, UserCreatableItem, UserItemCreationContext},
 };
 
-const SOURCES: [(&str, MediaKind); 11] = [
+const SOURCES: [(&str, MediaKind); 12] = [
     ("mapgyver.media.solid_color", MediaKind::SolidColor),
     ("mapgyver.media.picture", MediaKind::Picture),
     ("mapgyver.media.video", MediaKind::Video),
@@ -20,6 +20,7 @@ const SOURCES: [(&str, MediaKind); 11] = [
     ("mapgyver.media.kinect_v2", MediaKind::KinectV2),
     ("mapgyver.media.shared_texture", MediaKind::SharedTexture),
     ("mapgyver.media.ndi", MediaKind::Ndi),
+    ("mapgyver.media.omt", MediaKind::Omt),
     ("mapgyver.media.composition", MediaKind::Composition),
     ("mapgyver.media.matrix", MediaKind::Matrix),
 ];
@@ -54,7 +55,7 @@ pub(super) fn channel(engine: &AppEngine, kind: MediaKind, label: String) -> Cha
 }
 
 pub(super) fn live_channel(context: &UserItemCreationContext<'_>, kind: MediaKind, label: String) -> ChannelNode {
-    if kind != MediaKind::Ndi {
+    if !matches!(kind, MediaKind::Ndi | MediaKind::Omt) {
         return ChannelNode::from_definition(label, ChannelDefinition::for_media(kind));
     }
     let catalog = sender_catalog(context, kind);
@@ -62,9 +63,7 @@ pub(super) fn live_channel(context: &UserItemCreationContext<'_>, kind: MediaKin
     let mut channel = ChannelNode::from_definition(
         label,
         ChannelDefinition {
-            source: ChannelSource::Ndi {
-                sender: catalog.default_sender,
-            },
+            source: sender_source(kind, catalog.default_sender),
             ..ChannelDefinition::for_media(kind)
         },
     );
@@ -76,7 +75,14 @@ pub(super) fn tree_with_context(node_type: &str, context: &UserItemCreationConte
     let Some((_, kind)) = SOURCES.into_iter().find(|(alias, _)| *alias == node_type) else {
         return tree(node_type);
     };
-    Some(live_media(context, kind, kind.default_label().into()).0)
+    let (mut tree, _) = live_media(context, kind, kind.default_label().into());
+    if matches!(kind, MediaKind::Video | MediaKind::Picture) {
+        tree.node
+            .as_any_mut()
+            .downcast_mut::<super::MediaNode>()?
+            .pick_source_on_creation();
+    }
+    Some(tree)
 }
 
 fn sender_catalog(context: &UserItemCreationContext<'_>, kind: MediaKind) -> super::sender_catalog::Snapshot {
@@ -100,15 +106,7 @@ fn live_media(context: &UserItemCreationContext<'_>, kind: MediaKind, label: Str
     let catalog = sender_catalog(context, kind);
     let external_only = catalog.default_sender.is_some();
     let definition = ChannelDefinition {
-        source: if kind == MediaKind::Ndi {
-            ChannelSource::Ndi {
-                sender: catalog.default_sender,
-            }
-        } else {
-            ChannelSource::Spout {
-                sender: catalog.default_sender,
-            }
-        },
+        source: sender_source(kind, catalog.default_sender),
         ..ChannelDefinition::for_media(kind)
     };
     let (mut tree, reference) = media_tree(label, definition);
@@ -117,12 +115,20 @@ fn live_media(context: &UserItemCreationContext<'_>, kind: MediaKind, label: Str
         .downcast_mut::<super::MediaNode>()
         .unwrap()
         .initialize_auto_sender_selection();
-    for child in &mut tree.children {
+    for child in &mut tree.children[0].children {
         if let Some(channel) = child.node.as_any_mut().downcast_mut::<super::ChannelNode>() {
             channel.initialize_sender_defaults(catalog.options.clone(), external_only);
         }
     }
     (tree, reference)
+}
+
+fn sender_source(kind: MediaKind, sender: Option<String>) -> ChannelSource {
+    match kind {
+        MediaKind::Ndi => ChannelSource::Ndi { sender },
+        MediaKind::Omt => ChannelSource::Omt { sender },
+        _ => ChannelSource::Spout { sender },
+    }
 }
 
 pub(super) fn items() -> Vec<UserCreatableItem> {
@@ -139,7 +145,7 @@ pub(super) fn items() -> Vec<UserCreatableItem> {
     items.extend(
         SOURCES
             .into_iter()
-            .map(|(node_type, kind)| UserCreatableItem::new(node_type, "mapgyver.media.v11", kind.default_label())),
+            .map(|(node_type, kind)| UserCreatableItem::new(node_type, "mapgyver.media", kind.default_label())),
     );
     items
 }

@@ -1,3 +1,4 @@
+import { CHANNELS } from './channels-inspector.mjs';
 // The same generic File workflow can run in a native WebView or bundled headless browser.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -56,9 +57,9 @@ export async function verifyPictureFiles({ page, edit, post, nativePid = null, d
 			.getByRole('button', { name: media.label, exact: true })
 			.click();
 		const row = page
-			.locator('.channels-section')
+			.locator(CHANNELS)
 			.locator(
-				':scope > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
+				':scope > .node-inspector-content > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
 			)
 			.nth(index);
 		const title = row.locator(':scope > .node-header > .node-title');
