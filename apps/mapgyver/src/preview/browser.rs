@@ -640,8 +640,9 @@ impl Owner {
                 }
                 sources
             };
+            let thumbnail = routes.first().is_some_and(|route| route.thumbnail);
             // Thumbnails must not substitute their renderer's clock for Matrix playback.
-            let time = if routes.first().is_some_and(|route| route.thumbnail) {
+            let time = if thumbnail {
                 None
             } else {
                 Some(self.renderer.read_time().map_err(|error| error.to_string())?)
@@ -658,6 +659,14 @@ impl Owner {
             let capture = if let Some(desktop) = desktop {
                 let mut capture = capture;
                 desktop.bind(&mut capture)?;
+                capture
+            } else {
+                capture
+            };
+            #[cfg(feature = "video-files")]
+            let capture = if thumbnail {
+                let mut capture = capture;
+                capture.channels.isolate_thumbnail_videos()?;
                 capture
             } else {
                 capture

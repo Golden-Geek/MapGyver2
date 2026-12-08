@@ -1,6 +1,6 @@
 use super::{video::*, *};
 use crate::media::video::protocol::*;
-use golden_core::application::service_script_app_operations;
+use golden_core::{application::service_script_app_operations, parameter::ParamValue};
 use std::time::Duration;
 
 fn service(engine: &mut AppEngine) {
@@ -9,6 +9,72 @@ fn service(engine: &mut AppEngine) {
         service_script_app_operations(engine).unwrap();
     }
     tick(engine);
+}
+
+#[test]
+fn owned_video_feedback_before_capture_does_not_invalidate_a_matrix_relaunch() {
+    use super::cell_playback::{at, capture, time};
+
+    let mut engine = fixture();
+    let matrix = create(&mut engine, MediaKind::Matrix);
+    let row = layer(layers(&mut engine, matrix.media, None, 1)[0]);
+    let column = columns(&mut engine, matrix.media, 1)[0];
+    let MediaEditResult::MatrixMediaCreated { cell, media } = edit(
+        &mut engine,
+        matrix.media,
+        MatrixEdit::CreateCellMedia {
+            layer: row,
+            column,
+            media_kind: MediaKind::Video,
+        },
+    ) else {
+        panic!()
+    };
+    let control = clock(&engine, media);
+    control.prepare(Duration::from_secs(10)).unwrap();
+    policy(&mut engine, media, VideoEdit::Speed { speed: 0.0 });
+    let source = inspect(&mut engine, matrix.media).cells[0].definition.source.unwrap();
+    let origin = time();
+    cut(&mut engine, matrix.media, column);
+    assert_eq!(capture(&engine, matrix.media, row, origin).inputs[0].source, source);
+
+    configured(&mut engine, matrix.media, column, 300);
+    let cell_id = engine.node_id_by_uuid(cell.0).unwrap();
+    let version = |engine: &AppEngine| match engine.nodes.get(cell_id) {
+        Some(AppNode::MatrixCell(cell)) => cell.source_version(),
+        _ => panic!(),
+    };
+    let launched_version = version(&engine);
+    // Deliver both a transport edit and actual Length feedback before a renderer can
+    // admit the incoming clip. Neither replaces the Cell's selected output.
+    policy(&mut engine, media, VideoEdit::Seek { position_ms: 1250.0 });
+    control.prepare(Duration::from_secs(20)).unwrap();
+    service(&mut engine);
+    let tree = engine.process_tree_snapshot();
+    let owner = engine.node_id_by_uuid(media.0).unwrap();
+    let parameters = tree.find_child_by_decl_id(owner, "parameters").unwrap();
+    let length = tree
+        .find_child_by_decl_id(parameters, "parameters/video_length_ms")
+        .unwrap();
+    assert_eq!(
+        tree.node(length).unwrap().param_value,
+        Some(ParamValue::Float(20_000.0))
+    );
+    assert_eq!(version(&engine), launched_version);
+
+    let mut relaunch = capture(&engine, matrix.media, row, at(origin, 100));
+    assert_eq!(relaunch.inputs.len(), 1);
+    assert_eq!(relaunch.inputs[0].source, source);
+    if let Some(weight) = relaunch.inputs[0].weight {
+        assert_eq!(weight.sample(at(origin, 100)).get(), 1.0);
+        assert_eq!(weight.target().get(), 1.0);
+    }
+    relaunch.settle(at(origin, 500)).unwrap();
+    assert_eq!(
+        relaunch.inputs.len(),
+        1,
+        "the layer must not fade away after reactivation"
+    );
 }
 fn reference(engine: &mut AppEngine, target: MediaId) -> MediaId {
     let MediaEditResult::ReferenceCreated { media } = apply(

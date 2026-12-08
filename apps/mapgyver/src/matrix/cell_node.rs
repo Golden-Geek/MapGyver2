@@ -489,10 +489,17 @@ impl Node for CellNode {
             }
             return;
         }
-        self.invalidate();
+        // Descendant parameters can bubble here, including an owned Video's per-frame
+        // Current Position. Only a Cell routing edit can supersede an admitted source.
+        if [self.column.id(), self.output.id()].contains(&parameter) {
+            self.invalidate();
+        }
         if (parameter == self.column.id() || parameter == self.shared_app_control.id())
             && let Some(binding) = self.runtime.get()
         {
+            if parameter == self.shared_app_control.id() {
+                binding.invalidate();
+            }
             binding.invalidate_applications();
         }
     }
