@@ -153,7 +153,7 @@ if ($KeepSdks -and (Test-Path -LiteralPath $canonicalTarget -PathType Container)
     # These inputs are consumed directly by normal MapGyver builds, including
     # corresponding-source/license packaging. Preserve the complete prepared SDK.
     foreach ($entry in Get-ChildItem -LiteralPath $canonicalTarget -Directory -Force) {
-        $keepSdk = $entry.Name -in @("ffmpeg-source", "mapgyver-ffmpeg-runtime")
+        $keepSdk = $entry.Name -in @("ffmpeg-source", "mapgyver-ffmpeg-runtime", "mapgyver-ffmpeg-macos", "mapgyver-ffmpeg-linux-armhf")
         Add-Candidate -Path $entry.FullName -Category "cargo-target" -Cleanable (-not $keepSdk)
     }
 } else {

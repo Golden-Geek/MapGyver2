@@ -46,6 +46,10 @@ cargo run --locked
 For IDE builds, pass the same `FFMPEG_DIR` to the IDE's Cargo process. MapGyver's Windows Tauri
 resource configuration copies the five prepared DLLs and license materials beside the Cargo
 executable. Workspace Cargo configuration supplies the Windows x64 MSVC stack reserve.
+Both launch paths use libclang's normal discovery. For a nonstandard LLVM install, set the
+same `LIBCLANG_PATH` for the terminal, wrapper, and IDE before building. For focused software
+tests on an existing dev build, use `cargo test-fast --locked -p MapGyver --lib <filter>` to
+reuse the dev dependency profile.
 
 To create the Windows ARM64 SDK, run
 `bash tools/mapgyver/ffmpeg/build-windows-arm64.sh <new-sdk-directory>` on x86_64 Linux
@@ -84,6 +88,12 @@ under `target/<profile>/bundle/macos`. The helper checks the FFmpeg source hash,
 five playback libraries and packages them in `Contents/Frameworks`, with the source pin,
 recipe and notice in the bundle. The bundle declares macOS 13 as its minimum and uses ad hoc
 signing by default for local verification. CI relocates and tests the app on macOS 15.
+The installed SDK is reused from `target/mapgyver-ffmpeg-macos` (or
+`MAPGYVER_MACOS_FFMPEG_CACHE`) until the source pin, build recipe, architecture, Apple SDK,
+compiler or assembler changes. Hosted macOS and Windows package jobs cache these SDKs
+separately from Rust dependency artifacts; the existing installer and runtime checks still run.
+To warm the desktop release caches for later tag runs, dispatch **MapGyver platform checks**
+on the default branch and select the `release` profile.
 
 For a Linux development build, use the distro packages for `libavcodec-dev`,
 `libavformat-dev`, `libavutil-dev`, `libswresample-dev` and `libswscale-dev` with
@@ -135,6 +145,7 @@ accompanies the final Windows artifact; these helpers perform no release or depl
 
 `tests/source-inputs.ps1` checks retry/cache recovery. `tests/runtime.ps1` checks stage
 idempotence and rejection of corrupt extracted DLL/license inputs before mutation.
+`tests/macos-cache.sh` checks the SDK cache's reuse and invalidation with a local fixture.
 `tests/source_sdk.py` checks live public DLL version/configuration/license/codec exports and
 header identities. Browser qualification with `MAPGYVER_VIDEO_LOCAL_DLLS=1` inspects actual
 loaded module paths, sizes and hashes; an explicit fixture pin can qualify a candidate before

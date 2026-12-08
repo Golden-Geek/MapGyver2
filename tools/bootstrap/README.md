@@ -44,6 +44,9 @@ single root `target`, and runs the workspace-size audit. Pass a command after th
 in the verified environment, for example `./tools/bootstrap/bootstrap.ps1 powershell.exe -NoProfile
 -ExecutionPolicy Bypass -File ./tools/product-gate/product-gate.ps1` or
 `sh ./tools/bootstrap/bootstrap.sh pwsh -File ./tools/product-gate/product-gate.ps1`.
+Keep each checkout or Git worktree's Cargo target directory separate. Sharing one target can
+leave fingerprints referring to the other checkout's sources. The Cargo registry cache can
+still be shared.
 
 Windows ASIO development uses the official `audiosdk/asio` source and the exact Git revision
 recorded in `toolchain.json`. The standalone resolver installs it into a persistent external

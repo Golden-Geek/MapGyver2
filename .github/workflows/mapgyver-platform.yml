@@ -14,17 +14,24 @@ on:
       - 'tools/mapgyver/**'
       - 'tools/product-gate/hooks/**'
       - 'tools/release/**'
+      - 'vendor/**'
       - 'Cargo.*'
       - 'package*.json'
       - '.nvmrc'
   workflow_dispatch:
+    inputs:
+      profile:
+        description: Desktop build profile
+        type: choice
+        default: debug
+        options: [debug, release]
   workflow_call:
 
 permissions:
   contents: read
 
 env:
-  MAPGYVER_PROFILE: ${{ (github.ref_type == 'tag' || github.ref_name == 'migration/repository-split') && 'release' || 'debug' }}
+  MAPGYVER_PROFILE: ${{ (github.ref_type == 'tag' || github.ref_name == 'migration/repository-split' || (github.event_name == 'workflow_dispatch' && inputs.profile == 'release')) && 'release' || 'debug' }}
   MAPGYVER_PACKAGE_ID: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
 
 concurrency:
@@ -58,11 +65,6 @@ jobs:
       - name: Install pinned Rust toolchain
         run: sh ./tools/bootstrap/install-rust-toolchain.sh
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: mapgyver-macos-bundle-${{ matrix.architecture }}
-          cache-targets: false
-
       - name: Install workbench dependencies
         run: npm ci
 
@@ -70,9 +72,30 @@ jobs:
         if: matrix.architecture == 'x86_64'
         run: brew install nasm
 
+      - name: Identify the macOS FFmpeg SDK
+        id: ffmpeg
+        run: |
+          key=$(bash tools/mapgyver/ffmpeg/prepare-macos.sh --cache-key)
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
+
+      - name: Check FFmpeg SDK cache reuse and invalidation
+        if: matrix.architecture == 'arm64'
+        run: bash tools/mapgyver/ffmpeg/tests/macos-cache.sh
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: mapgyver-macos-bundle-${{ matrix.architecture }}-${{ env.MAPGYVER_PROFILE }}
+          key: ${{ steps.ffmpeg.outputs.key }}
+
+      - uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/mapgyver-ffmpeg-macos/${{ steps.ffmpeg.outputs.key }}
+          key: mapgyver-ffmpeg-macos-${{ matrix.architecture }}-${{ steps.ffmpeg.outputs.key }}
+
       - name: Build the native app and its pinned FFmpeg libraries
         shell: bash
         env:
+          MAPGYVER_MACOS_FFMPEG_CACHE: ${{ runner.temp }}/mapgyver-ffmpeg-macos
           MAPGYVER_UPDATE_PUBLIC_KEY: ${{ github.ref_type == 'tag' && vars.MAPGYVER_UPDATE_PUBLIC_KEY || '' }}
         run: |
           args=()
@@ -160,8 +183,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: mapgyver-linux-workbench
-          cache-targets: false
+          shared-key: mapgyver-linux-workbench-${{ env.MAPGYVER_PROFILE }}
+          key: ${{ hashFiles('tools/mapgyver/install-linux-build-dependencies.sh') }}
 
       - name: Install the Linux desktop, audio and video dependencies
         run: sudo bash tools/mapgyver/install-linux-build-dependencies.sh
@@ -197,7 +220,7 @@ jobs:
 
   windows-x64-release:
     name: MapGyver Windows x64 installer
-    if: github.ref_type == 'tag' || github.ref_name == 'migration/repository-split'
+    if: github.ref_type == 'tag' || github.ref_name == 'migration/repository-split' || (github.event_name == 'workflow_dispatch' && inputs.profile == 'release' && github.ref_name == github.event.repository.default_branch)
     runs-on: windows-latest
     timeout-minutes: 75
     steps:
@@ -209,6 +232,7 @@ jobs:
         with:
           node-version-file: .nvmrc
           architecture: x64
+          cache: npm
 
       - uses: actions/setup-python@v6
         with:
@@ -222,6 +246,24 @@ jobs:
       - name: Install the pinned Rust toolchain
         shell: pwsh
         run: ./tools/bootstrap/install-rust-toolchain.ps1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: mapgyver-windows-x64-release
+          key: ${{ hashFiles('tools/mapgyver/ffmpeg/source-build.json', 'tools/mapgyver/ffmpeg/windows-x64.json') }}
+
+      # Save the SDK before rust-cache prunes non-Cargo files under target.
+      - uses: actions/cache@v5
+        with:
+          path: |
+            target/ffmpeg-source/stage/mapgyver-video-sdk
+            target/ffmpeg-source/downloads/ffmpeg-source.tar.gz
+            target/ffmpeg-source/tools/w64devkit/COPYING.MinGW-w64-runtime.txt
+            target/ffmpeg-source/tools/w64devkit/Dockerfile
+            target/ffmpeg-source/tools/w64devkit/README.md
+            target/ffmpeg-source/tools/w64devkit/VERSION.txt
+            target/ffmpeg-source/tools/w64devkit/src
+          key: mapgyver-ffmpeg-windows-x64-${{ hashFiles('tools/mapgyver/ffmpeg/source-build.json', 'tools/mapgyver/ffmpeg/windows-x64.json', 'tools/mapgyver/ffmpeg/build-source.ps1') }}
 
       - name: Build the Windows NSIS package
         shell: pwsh

@@ -27,8 +27,20 @@ for argument in "$@"; do
     esac
 done
 
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+cd "$root"
+target=$(cargo metadata --locked --no-deps --format-version 1 |
+    node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).target_directory")
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
+
+link_sdk_path() {
+    local source=$1 link=$2
+    if [[ ! -L "$link" || "$(readlink "$link")" != "$source" ]]; then
+        ln -sfnT "$source" "$link"
+    fi
+}
+
 if [[ ${#target_args[@]} -ne 0 ]]; then
     export CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc
     # Scope pkg-config to the target so Cargo's host-side generators use host libraries.
@@ -41,23 +53,20 @@ if [[ ${#target_args[@]} -ne 0 ]]; then
     if [[ -z ${FFMPEG_DIR:-} ]]; then
         # ffmpeg-sys compiles a version probe on the host using these headers.
         # Expose the target FFmpeg API without shadowing the host's libc headers.
-        export FFMPEG_DIR="$work/ffmpeg"
+        # A fresh temporary path would invalidate ffmpeg-sys on every build.
+        export FFMPEG_DIR="$target/mapgyver-ffmpeg-linux-armhf"
         mkdir -p "$FFMPEG_DIR/include"
         for library in avcodec avformat avutil swresample swscale; do
-            ln -s "/usr/include/arm-linux-gnueabihf/lib$library" "$FFMPEG_DIR/include/"
+            link_sdk_path "/usr/include/arm-linux-gnueabihf/lib$library" "$FFMPEG_DIR/include/lib$library"
         done
-        ln -s /usr/lib/arm-linux-gnueabihf "$FFMPEG_DIR/lib"
+        link_sdk_path /usr/lib/arm-linux-gnueabihf "$FFMPEG_DIR/lib"
     fi
 fi
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-cd "$root"
 npm run build:mapgyver
 cd apps/mapgyver
 GC_UI_ASSUME_BUILT=1 npm exec -- tauri build --no-bundle "${mode[@]}" "${target_args[@]}" -- --locked
 
-target=$(cargo metadata --locked --no-deps --format-version 1 |
-    node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).target_directory")
 binary="$target/$target_subdirectory$profile/mapgyver2"
 
 mkdir -p "$work/debian/map-gyver-2/usr/bin"
