@@ -284,7 +284,7 @@ jobs:
         run: |
           $installers = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe)
           if ($installers.Count -ne 1) { throw 'Expected one MapGyver Windows x64 installer.' }
-          ./apps/mapgyver/tests/package/silent-install.ps1 -Installer $installers[0].FullName
+          ./apps/mapgyver/tests/package/silent-install.ps1 -Installer $installers[0].FullName -ExpectOmt
           Copy-Item -LiteralPath $installers[0].FullName -Destination "target/MapGyver2-$env:MAPGYVER_PACKAGE_ID-windows-x64-setup.exe"
           tar -czf "target/MapGyver2-$env:MAPGYVER_PACKAGE_ID-ffmpeg-source.tar.gz" -C target/ffmpeg-source/source-kit .
           if ($LASTEXITCODE) { exit $LASTEXITCODE }

@@ -117,6 +117,10 @@ try {
             & (Join-Path $taskRoot 'tools/mapgyver/ndi/prepare-runtime.ps1')
             $taskBundleOptions += @('--config', 'tauri.ndi.conf.json')
         }
+        if (!$taskArm64 -and $taskBundle) {
+            & (Join-Path $taskRoot 'tools/mapgyver/omt/prepare-runtime.ps1')
+            $taskBundleOptions += @('--config', 'tauri.omt.conf.json')
+        }
         if ($taskBundleOptions.Count) {
             # Keep Tauri options before the literal separator for Cargo's --locked.
             $taskTauriArguments = @($taskTauriArguments[0]) + $taskBundleOptions + @($taskTauriArguments | Select-Object -Skip 1)
