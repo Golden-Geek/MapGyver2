@@ -26,6 +26,7 @@ use std::{
 
 const MAX_SOURCES: usize = 8;
 const MAX_BYTES: u64 = 768 * 1024 * 1024;
+const PREVIEW_IDLE_GRACE: Duration = Duration::from_secs(1);
 mod diagnostics;
 #[cfg(all(windows, feature = "native-video"))]
 mod hardware;
@@ -218,6 +219,7 @@ pub(crate) struct Files {
     root: PathBuf,
     project: Option<uuid::Uuid>,
     entries: HashMap<ChannelReference, Entry>,
+    idle_until: Option<Instant>,
     pool: RetirementPool,
     budget: Arc<Budget>,
     changes: Arc<golden_io::RevisionSource>,
@@ -302,6 +304,7 @@ impl Files {
             root: root.into(),
             project: None,
             entries: Default::default(),
+            idle_until: None,
             pool: RetirementPool::new(NonZeroUsize::new(MAX_SOURCES).unwrap()),
             budget: Default::default(),
             changes: Default::default(),
@@ -324,6 +327,7 @@ impl Files {
         }
         // Existing worker/lease retirement continues to charge the same admission pools.
         self.entries.clear();
+        self.idle_until = None;
         hardware.adapter = adapter;
         true
     }
@@ -332,18 +336,27 @@ impl Files {
             return false;
         }
         self.entries.clear();
+        self.idle_until = None;
         self.root = root.into();
         true
     }
-    pub fn sync(&mut self, capture: &CapturedChannels, demanded: &[ChannelReference]) -> Result<(), String> {
+    pub fn sync(
+        &mut self,
+        capture: &CapturedChannels,
+        demanded: &[ChannelReference],
+        keep_preview_warm: bool,
+    ) -> Result<(), String> {
         // Capture before cancellation or admission: a release between failure and subscription
         // must invalidate this guard and wake immediately rather than strand the replacement.
         let availability = self.pool.availability();
         let available_at = availability.current();
         if self.project != Some(capture.project) {
             self.entries.clear();
+            self.idle_until = None;
             self.project = Some(capture.project);
         }
+        let now = Instant::now();
+        self.expire_idle(now);
         let demanded: HashSet<_> = demanded.iter().copied().collect();
         let mut wanted = HashMap::new();
         for channel in capture
@@ -367,6 +380,23 @@ impl Files {
         if wanted.len() > MAX_SOURCES {
             return Err("Video demand exceeds eight admitted file workers".into());
         }
+        // A tab can briefly withdraw all its sources. Keep only the single already-ready
+        // file worker, inside its original allocation budgets and off the hidden render plan.
+        // Never delay opening another file or extend the deadline on repeated empty layouts.
+        if keep_preview_warm
+            && wanted.is_empty()
+            && self.entries.len() == 1
+            && self.entries.iter().all(|(reference, entry)| {
+                entry.contents.is_current()
+                    && !capture.channels.iter().any(|channel| channel.reference == *reference)
+                    && entry.output.lock().is_ok_and(|output| output.stream.is_some())
+            })
+        {
+            self.idle_until.get_or_insert(now + PREVIEW_IDLE_GRACE);
+            self.capacity_wait = None;
+            return Ok(());
+        }
+        self.idle_until = None;
         self.entries.retain(|reference, entry| {
             entry.contents.is_current()
                 && wanted.get(reference).is_some_and(|(file, control, binding, sequence)| {
@@ -480,6 +510,7 @@ impl Files {
         }
     }
     pub fn service(&mut self) -> bool {
+        self.expire_idle(Instant::now());
         let revision = self.changes.reader().current();
         let changed = self.observed != revision
             || self.entries.values().any(|entry| !entry.contents.is_current())
@@ -489,6 +520,13 @@ impl Files {
                 .is_some_and(|waiting| !waiting.guard.is_current());
         self.observed = revision;
         changed
+    }
+
+    fn expire_idle(&mut self, now: Instant) {
+        if self.idle_until.is_some_and(|deadline| now >= deadline) {
+            self.entries.clear();
+            self.idle_until = None;
+        }
     }
 }
 struct Run {

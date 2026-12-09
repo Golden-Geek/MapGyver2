@@ -15,6 +15,15 @@ verification remain.
 
 [Implementation plan](../plan/MapGyver_Implementation_Plan.md) · [Detailed progress and evidence](mapgyver-ledger.md)
 
+## Native preview switching, 9 December 2026
+
+Screen Warping returns to a live local Video without repeatedly opening the decoder on quick tab
+changes. The workbench checks frame installation as soon as the native window accepts the frame.
+Matrix Layers and Media Preview keep showing the previous image while a newly selected source
+prepares. The Windows fixture sampled the actual composited window, including switches to a
+cold decoder.
+[Workbench pixel check](../../apps/mapgyver/tests/browser/preview-tab-handoff.mjs)
+
 ## Empty media editors, 9 December 2026
 
 When no media is open, the Matrix, Sequence and Composition editors offer **Add a new Matrix**,
@@ -59,7 +68,7 @@ the editor hidden. Two overlapping blocks can play the same movie at different o
 through a nested Sequence and Composition. The library movie keeps its own playhead.
 Embedded movie audio follows block offsets, fades, overlap weights, mute and sequence loops.
 Curve layers publish their sampled value and trigger layers fire when playback crosses a flag,
-including through loops and cue jumps. Each layer?s Seek Behavior controls how it responds
+including through loops and cue jumps. Each layer's Seek Behavior controls how it responds
 to scrubbing. Dedicated Audio and App Control layers, layer/group blending and channel exposure,
 and external timecode remain open.
 [Workbench check](../../apps/mapgyver/tests/browser/timeline.mjs)

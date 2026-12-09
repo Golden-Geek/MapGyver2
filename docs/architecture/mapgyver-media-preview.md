@@ -90,6 +90,17 @@ prepares the replacement. The old decoder or receiver can retire while its GPU i
 visible. The first ready replacement supersedes the retained image. A small status message sits
 over the image during the wait.
 
+Composition and Matrix Layers keep their viewport when changing to another target of the same
+kind in the same project. The previous projection stays painted while the replacement resolves,
+but its controls cannot edit the previous target. A composite with only waiting inputs can use
+this same preview handoff. Its authored output is unchanged, and an intentionally empty
+composition still clears the preview.
+
+The desktop renderer can keep one already-ready Video decoder for up to one second when it
+loses all local Video demand during a tab switch. No hidden view or render pass stays active.
+The grace uses the existing worker and storage limits, is not renewed by empty layouts, and
+ends on conflicting file demand or a project, device or binding change.
+
 `ChannelPreview` fits native geometry to the available panel while preserving source aspect.
 The shared `NativePreview` retires registration when explicitly hidden or outside its viewport,
 and re-registers on return. Its existing retirement covers remain alive until the host confirms
@@ -113,6 +124,10 @@ a task after an animation callback, allowing the browser's rendering task to fin
 see the [HTML rendering order](https://html.spec.whatwg.org/multipage/webappapis.html#update-the-rendering).
 This is a rendering opportunity, not a compositor-present receipt. Stale source/session work
 is cancelled before dispatch; disposal and empty-layout withdrawal bypass the rendering wait.
+A view returning from an empty native layout can reuse its geometry measurement callback for
+that rendering opportunity. Once the native output accepts a matching frame, MapGyver wakes
+the workbench to check the current revision immediately. The hint cannot acknowledge a frame
+by itself, and the bounded status timer still covers lost notifications.
 A suppressed frame has a bounded timeout and uses the existing unavailable/reconnect path.
 The native host separately reports when its own retained HWND owns a Windows menu loop:
 WebView rendering opportunities, IPC and debugging can stall during that loop. The worker pauses

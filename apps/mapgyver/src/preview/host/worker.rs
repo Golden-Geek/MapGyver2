@@ -3,7 +3,7 @@ use crate::{
     media::rendering::{ChannelRenderer, PreviewLayout},
     preview::{
         capture::{CapturedPreview, capture_presentation_at, capture_presentation_with_time},
-        protocol::{PREVIEW_STATUS_EVENT, PreviewSource, PreviewStatus},
+        protocol::{PREVIEW_INSTALLATION_EVENT, PREVIEW_STATUS_EVENT, PreviewSource, PreviewStatus},
     },
 };
 use golden_core::{app::NativePresentationStop, application::ProductionRuntime};
@@ -748,6 +748,9 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                                 renderer.channels().len()
                             );
                             confirmed = Some(*generation);
+                            // Wake the workbench on the acceptance edge. The session verifies
+                            // its own current layout with the ordinary native Status request.
+                            let _ = input.window.emit(PREVIEW_INSTALLATION_EVENT, ());
                         }
                     }
                 }

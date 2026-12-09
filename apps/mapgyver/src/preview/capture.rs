@@ -82,6 +82,8 @@ impl CapturedPreview {
                     video_message
                 } else if availability != ChannelAvailability::Ready {
                     Some(format!("Source {availability:?}"))
+                } else if channel.preview_waiting {
+                    Some("Waiting for preview source".into())
                 } else if editor.is_some() && self.channels.editor_dependency(channel.reference).is_none() {
                     Some("No source assigned".into())
                 } else {

@@ -7,7 +7,7 @@
 		type PanelProps,
 		type PanelState
 	} from 'golden_ui';
-	import { spatialPanelState, sameTarget, targetKey, type SpatialPanelState } from './targets';
+	import { spatialPanelState, sameTarget, type SpatialPanelState } from './targets';
 	import { createSpatialBinding } from './binding.svelte';
 	import { followPanelTitle } from '../panel-title.svelte';
 	import EmptyMediaEditor from '../media/EmptyMediaEditor.svelte';
@@ -78,7 +78,7 @@
 </script>
 
 {#if binding?.document_matches && target && (binding.present || choice.locked)}
-	{#key targetKey(target)}
+	{#key binding.document}
 		{#if target.kind === 'Composition'}
 			<CompositionAdapter
 				panelId={props.panelId}
