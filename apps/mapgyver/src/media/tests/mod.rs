@@ -20,6 +20,7 @@ mod script;
 mod scripting;
 mod sender_defaults;
 mod sender_selection;
+mod sequence;
 mod source_api;
 mod source_node;
 mod time_controls;
@@ -33,7 +34,7 @@ use golden_core::ui_sync::{UiAck, UiEditIntent};
 use super::protocol::*;
 use crate::app::AppEngine;
 
-pub(super) fn fixture() -> AppEngine {
+pub(crate) fn fixture() -> AppEngine {
     let mut engine = create_new_project_engine().unwrap();
     engine.apply_edits().unwrap();
     golden_core::app::prepare_engine_for_runtime(&mut engine).unwrap();
@@ -51,13 +52,13 @@ pub(super) fn invoke(engine: &mut AppEngine, edit: MediaEdit) -> UiAck {
     )
 }
 
-pub(super) fn apply(engine: &mut AppEngine, edit: MediaEdit) -> MediaEditResult {
+pub(crate) fn apply(engine: &mut AppEngine, edit: MediaEdit) -> MediaEditResult {
     let ack = invoke(engine, edit);
     assert!(ack.success, "{ack:?}");
     serde_json::from_value(ack.result.unwrap().value).unwrap()
 }
 
-pub(super) fn create(engine: &mut AppEngine, kind: MediaKind) -> ChannelReference {
+pub(crate) fn create(engine: &mut AppEngine, kind: MediaKind) -> ChannelReference {
     let MediaEditResult::Created { reference } = apply(
         engine,
         MediaEdit::CreateMedia {

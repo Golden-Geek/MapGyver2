@@ -131,6 +131,11 @@ impl Sources {
         (admitted != 0 || file_active, changed || file_changed)
     }
 
+    pub fn remaining_voices(&self) -> usize {
+        self.capacity
+            .saturating_sub(self.voices.values().filter(|voice| voice.active.is_some()).count() + self.files.len())
+    }
+
     pub fn mix(
         &mut self,
         output: &mut [f32],

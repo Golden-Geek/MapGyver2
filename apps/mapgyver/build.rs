@@ -30,8 +30,8 @@ fn main() -> std::io::Result<()> {
     std::fs::copy(web_manifest, out_dir.join("web-runtime-pins.json"))?;
     let workspace_root = Path::new("../..");
     let golden_packages = workspace_root.join("golden/packages");
-    let shared_input_roots =
-        ["golden-ui", "golden-graph-ui", "golden-video-ui"].map(|package| golden_packages.join(package));
+    let shared_input_roots = ["golden-ui", "golden-graph-ui", "golden-video-ui", "golden-timeline-ui"]
+        .map(|package| golden_packages.join(package));
     ui_bundle::prepare(&UiBundleConfig {
         workspace_root,
         ui_root: Path::new("ui"),

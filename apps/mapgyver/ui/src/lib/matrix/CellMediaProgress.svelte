@@ -24,11 +24,54 @@
 		const value = read(field);
 		return value?.kind === 'float' ? value.value : 0;
 	}
+	const playback = $derived(read('video_playing'));
+	const playing = $derived(playback?.kind === 'bool' && playback.value);
+	const speed = $derived(time('video_speed'));
 	const loop = $derived(read('video_looping'));
 	const looping = $derived(loop?.kind === 'bool' && loop.value);
 	const length = $derived(active ? time('video_length_ms') : 0);
 	const position = $derived(length > 0 ? Math.min(length, time('video_current_position_ms')) : 0);
 	const loopProgress = $derived(length > 0 && looping ? time('video_loop_progress') : 0);
+	const range = $derived(
+		[
+			time('video_start_ms'),
+			length,
+			looping,
+			time('video_loop_start_ms'),
+			time('video_auto_smooth_loop_ms')
+		].join(':')
+	);
+
+	function paintProgress(element: HTMLElement) {
+		function sample() {
+			return { media, range, playing, speed, position, loopProgress };
+		}
+		let previous: ReturnType<typeof sample> | undefined;
+		$effect(() => {
+			const current = sample();
+			// Video publishes transport feedback about every 100 ms. Ease toward each
+			// nearby sample without predicting time or tweening across a discontinuity.
+			const advance = previous ? (current.position - previous.position) / current.speed : 0;
+			const continuous =
+				previous?.media === current.media &&
+				previous.range === current.range &&
+				previous.playing &&
+				current.playing &&
+				previous.speed === current.speed &&
+				advance > 0 &&
+				advance <= 175;
+			element.style.setProperty('--video-motion', continuous ? 'transform 100ms linear' : 'none');
+			element.style.setProperty(
+				'--loop-motion',
+				continuous && previous && current.loopProgress >= previous.loopProgress
+					? 'transform 100ms linear'
+					: 'none'
+			);
+			element.style.setProperty('--video-fill', `scaleX(${length > 0 ? position / length : 0})`);
+			element.style.setProperty('--loop-fill', `scaleX(${current.loopProgress})`);
+			previous = current;
+		});
+	}
 </script>
 
 {#if looping}
@@ -46,19 +89,24 @@
 	</span>
 {/if}
 {#if length > 0}
-	<span class="progress">
-		<progress
-			aria-label="Video position"
-			title={`Position ${(position / 1000).toFixed(1)} / ${(length / 1000).toFixed(1)} s`}
-			max={length}
-			value={position}></progress>
-		{#if looping}
+	<span class="progress" use:paintProgress>
+		<span class="bar">
 			<progress
-				class="loop"
-				aria-label="Loop position"
-				title={`Loop ${Math.round(loopProgress * 100)}%`}
-				max="1"
-				value={loopProgress}></progress>
+				aria-label="Video position"
+				title={`Position ${(position / 1000).toFixed(1)} / ${(length / 1000).toFixed(1)} s`}
+				max={length}
+				value={position}></progress>
+			<span class="fill" aria-hidden="true"></span>
+		</span>
+		{#if looping}
+			<span class="bar loop">
+				<progress
+					aria-label="Loop position"
+					title={`Loop ${Math.round(loopProgress * 100)}%`}
+					max="1"
+					value={loopProgress}></progress>
+				<span class="fill" aria-hidden="true"></span>
+			</span>
 		{/if}
 	</span>
 {/if}
@@ -88,28 +136,42 @@
 		display: grid;
 		gap: 0.1rem;
 	}
-	progress {
+	.bar {
 		--progress-fill: var(--gc-color-node-enabled);
-		--progress-track: var(--gc-color-panel);
-		appearance: none;
+		--progress-motion: var(--video-motion, none);
+		--progress-transform: var(--video-fill, scaleX(0));
+		position: relative;
+		border-radius: 0.1rem;
+		background: var(--gc-color-panel);
+		overflow: hidden;
+	}
+	.bar.loop {
+		--progress-fill: var(--gc-color-focus);
+		--progress-motion: var(--loop-motion, none);
+		--progress-transform: var(--loop-fill, scaleX(0));
+	}
+	progress {
+		/* Keep the exact sampled value and native tooltip/accessibility semantics. */
 		display: block;
 		width: 100%;
 		height: max(3px, 0.2rem);
-		border: 0;
-		border-radius: 0.1rem;
-		background: var(--progress-track);
-		overflow: hidden;
+		opacity: 0;
 	}
-	progress.loop {
-		--progress-fill: var(--gc-color-focus);
-	}
-	progress::-webkit-progress-bar {
-		background: var(--progress-track);
-	}
-	progress::-webkit-progress-value {
+	.fill {
+		position: absolute;
+		inset: 0;
 		background: var(--progress-fill);
+		transform-origin: left center;
+		transform: var(--progress-transform);
+		transition: var(--progress-motion);
+		pointer-events: none;
 	}
-	progress::-moz-progress-bar {
-		background: var(--progress-fill);
+	.fill:dir(rtl) {
+		transform-origin: right center;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.fill {
+			transition: none;
+		}
 	}
 </style>

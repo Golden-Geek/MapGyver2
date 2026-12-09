@@ -37,6 +37,10 @@ fn authored_graph(engine: &AppEngine) -> Result<HashMap<ChannelReference, Vec<Ch
             result.insert(reference, vec![parent]);
             continue;
         }
+        if node.kind() == super::protocol::MediaKind::Sequence {
+            result.insert(reference, super::sequence::sources(engine, media.id())?);
+            continue;
+        }
         if node.kind() != super::protocol::MediaKind::Composition {
             continue;
         }

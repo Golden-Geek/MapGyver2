@@ -27,7 +27,8 @@ export function mediaIconKind(
 		'Ndi',
 		'Omt',
 		'Composition',
-		'Matrix'
+		'Matrix',
+		'Sequence'
 	].includes(kind)
 		? (kind as MediaKind)
 		: null;

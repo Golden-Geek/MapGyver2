@@ -293,6 +293,7 @@
 {/snippet}
 {@render defaultHeader?.(channelActions)}
 {#snippet content()}
+	{@render defaultChildren?.('', (child) => child.node_type === 'golden.timeline.sequence')}
 	{#if node.node_type === 'mapgyver.matrix.cell'}
 		{@render defaultChildren?.(
 			'',

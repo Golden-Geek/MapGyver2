@@ -23,6 +23,7 @@
 	import { nodeColorMenuItems } from 'golden_ui/components/common/node-color-menu.ts';
 	import { matrixColorTarget } from './color-target';
 	import { createCellTransfers, type CellDrag } from './cell-transfer';
+	import EmptyMediaEditor from '../media/EmptyMediaEditor.svelte';
 	import type { MatrixViewRow } from '../media/generated/MatrixViewRow';
 	import type { ColumnSnapshot } from '../media/generated/ColumnSnapshot';
 	import type { ColumnGroupSnapshot } from '../media/generated/ColumnGroupSnapshot';
@@ -269,11 +270,13 @@
 							});
 					}} />
 			{/key}
-		{:else}<p class="editor-empty">
-				{choice.locked
-					? 'Locked Matrix unavailable in this project.'
-					: 'Select a Matrix in Medias.'}
-			</p>{/if}
+		{:else if choice.locked}
+			<p class="editor-empty">Locked Matrix unavailable in this project.</p>
+		{:else if view.refreshing && !view.page}
+			<p class="editor-empty" role="status">Loading Matrix…</p>
+		{:else}
+			<EmptyMediaEditor kind="Matrix" message="Select a Matrix in Medias." />
+		{/if}
 	</div>
 </section>
 <ContextMenu

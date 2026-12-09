@@ -59,7 +59,10 @@ use std::sync::{
             label = "Connection", enum_options = super::oscquery::connection_options()
         );
         oscquery_connected: bool = false (label = "Connected", read_only = true);
-        oscquery_server: Enum = "" (label = "Server", description = "Server in Select Server mode", can_be_disabled = false);
+        oscquery_server: Enum = "" (
+            label = "Server", description = "Auto matches the app filename without its extension. Select Server lets you choose an advertised server.",
+            enabled = false, can_be_disabled = false
+        );
         oscquery_port: i32 = 0 [0..65535] (label = "Local port", constraint_policy = "reject",
             enabled = false, can_be_disabled = false);
         oscquery_refresh: ParamValue = ParamValue::Trigger() (label = "Refresh parameters");
@@ -140,12 +143,8 @@ impl AppControlNode {
         )
         .map(Some)
     }
-    pub(crate) fn osc_service(&self) -> (NodeId, &str, &str) {
-        (
-            self.oscquery_server.id(),
-            self.oscquery_server.get_ref().as_str(),
-            self.osc_service_name(),
-        )
+    pub(crate) fn osc_service(&self) -> (NodeId, &str) {
+        (self.oscquery_server.id(), self.osc_service_name())
     }
 
     fn osc_service_name(&self) -> &str {
@@ -161,8 +160,11 @@ impl AppControlNode {
     }
 
     fn sync_oscquery_editability(&self, ctx: &mut ProcessCtx) {
-        let local = self.oscquery_mode.get_ref().as_str() == "LocalPort";
-        for (parameter, enabled) in [(self.oscquery_port.id(), local), (self.oscquery_server.id(), !local)] {
+        let mode = self.oscquery_mode.get_ref().as_str();
+        for (parameter, enabled) in [
+            (self.oscquery_port.id(), mode == "LocalPort"),
+            (self.oscquery_server.id(), mode == "Service"),
+        ] {
             if parameter != NodeId(0) {
                 ctx.patch_node_meta(
                     parameter,
@@ -450,7 +452,6 @@ impl Node for AppControlNode {
                 .invoke(ctx, &self.node_data, crate::matrix::controls::Action::KillApp);
         } else if node == self.state.id()
             || self.osc_connected_parameter() == Some(node)
-            || (node == self.oscquery_server.id() && self.oscquery_mode.get_ref().as_str() != "Service")
             || ctx.current_event().is_some_and(|event| {
                 matches!(event.kind, golden_core::events::EventKind::ParamChanged { source: Some(source), .. }
                     if ctx.tree_snapshot().and_then(|tree| tree.node(source))
@@ -495,13 +496,18 @@ impl Node for AppControlNode {
                 if let Some(status) = self.osc_connected_parameter() {
                     ctx.set_param_feedback_from(self.id(), status, None);
                 }
-                if !self.configured() && self.state.is_bound() && self.state.get_ref().as_str() != "Offline" {
-                    ctx.set_param_from(
-                        self.id(),
-                        self.state.id(),
-                        ParamValue::Enum("Offline".into()),
-                        ParameterEventBehaviour::Coalesce,
-                    );
+                if !self.configured() {
+                    if node == self.app_file.id() {
+                        super::oscquery::graph::clear_server_hint(ctx, self.osc_service());
+                    }
+                    if self.state.is_bound() && self.state.get_ref().as_str() != "Offline" {
+                        ctx.set_param_from(
+                            self.id(),
+                            self.state.id(),
+                            ParamValue::Enum("Offline".into()),
+                            ParameterEventBehaviour::Coalesce,
+                        );
+                    }
                 }
                 ctx.clear_node_warning(self.id(), Some(super::oscquery::graph::WARNING));
             }

@@ -43,7 +43,7 @@ fn texture_reference(target: Option<NodeUuid>) -> NodeReference {
 #[children(
     folder(parameters, label = "Channel Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
         source_kind: Enum = "SolidColor" (label = "Source kind", read_only = true, persist_read_only_value = true,
-            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix"]));
+            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence"]));
         webcam_settings: String = String::new() (label = "Webcam Settings", show_in_nested_inspector = false, show_in_inspector_content = false,
             dependency = |node: &Self| node.kind() == MediaKind::Webcam);
         kinect_mode: Enum = "RGB" (label = "Stream", enum_options = crate::parameters::enum_options(KinectMode::LABELS),
@@ -352,7 +352,7 @@ impl ChannelNode {
                     File::new(file.as_ref().map(super::assets::locator_path).unwrap_or_default())
                 );
             }
-            ChannelSource::Composition { .. } => {}
+            ChannelSource::Composition { .. } | ChannelSource::Sequence { .. } => {}
             ChannelSource::Spout { sender } => {
                 let name = sender.unwrap_or_default();
                 seed!(sender, name.clone());
@@ -473,6 +473,7 @@ impl ChannelNode {
                 file: super::assets::parse_file(self.file.get_ref().as_str()).expect("validated Picture File"),
             },
             "Composition" => ChannelSource::Composition { canvas },
+            "Sequence" => ChannelSource::Sequence { canvas },
             kind @ ("SharedTexture" | "Ndi" | "Omt") => {
                 let name = self.sender_name(media.sender_selection().unwrap());
                 let sender = (!name.is_empty()).then_some(name);
@@ -606,7 +607,10 @@ impl ChannelNode {
                         .to_owned(),
                 ),
             )),
-            ChannelSource::Reference { .. } | ChannelSource::Composition { .. } | ChannelSource::Matrix { .. } => {
+            ChannelSource::Reference { .. }
+            | ChannelSource::Composition { .. }
+            | ChannelSource::Sequence { .. }
+            | ChannelSource::Matrix { .. } => {
                 return Err("derived outputs have no authored channel settings".into());
             }
             ChannelSource::Spout { sender } | ChannelSource::Ndi { sender } | ChannelSource::Omt { sender } => {
@@ -641,6 +645,9 @@ impl ChannelNode {
     pub(crate) fn guard(&self) -> RevisionGuard {
         let reader = self.revision.reader();
         reader.guard_at(reader.current())
+    }
+    pub(super) fn preview_revision(&self) -> u64 {
+        self.revision.reader().current()
     }
     pub(crate) fn route_guard(&self) -> RevisionGuard {
         let reader = self.source_lifecycle.reader();
@@ -1189,6 +1196,7 @@ impl Node for ChannelNode {
                     "Omt",
                     "Composition",
                     "Matrix",
+                    "Sequence",
                 ][..],
             ),
             (self.output_kind.get_ref().as_str(), &["Final", "Layer", "Group"][..]),

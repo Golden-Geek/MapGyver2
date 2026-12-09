@@ -92,7 +92,9 @@ pub(super) fn ordered(
                     .definition
                     .as_ref()
                     .is_some_and(|definition| match definition.source {
-                        ChannelSource::Composition { .. } => channel.instances.is_some(),
+                        ChannelSource::Composition { .. } | ChannelSource::Sequence { .. } => {
+                            channel.instances.is_some()
+                        }
                         ChannelSource::Matrix { .. } => channel.matrix.is_some(),
                         _ => true,
                     }) {
