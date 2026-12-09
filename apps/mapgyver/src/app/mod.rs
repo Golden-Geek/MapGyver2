@@ -163,6 +163,14 @@ impl ProjectLifecycle for AppNode {
         crate::screens::validate_project(engine)
     }
 
+    fn settle_pending_operations(engine: &mut AppEngine) -> Result<(), String> {
+        #[cfg(feature = "video-files")]
+        crate::media::sequence::settle_video_lengths(engine)?;
+        #[cfg(not(feature = "video-files"))]
+        let _ = engine;
+        Ok(())
+    }
+
     fn validate_ui_intent(engine: &AppEngine, intent: &golden_core::ui_sync::UiEditIntent) -> Result<(), String> {
         crate::media::structure::validate_ui_intent(engine, intent)?;
         crate::matrix::validate_ui_intent(engine, intent)?;

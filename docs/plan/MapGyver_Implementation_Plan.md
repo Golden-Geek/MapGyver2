@@ -2122,6 +2122,10 @@ Verify that updates addressed to the previous page are discarded after a source 
    with one bounded background seek at a time and no thumbnail work during playback. Preserve the
    whole picture, show movie perforations and readable media-type labels, and use timed Shader
    previews or a reusable still for other renderable media.
+6. **Video clip lengths.** A new Video clip uses the available source duration once metadata
+   arrives, aligned to the Sequence frame grid. A shorter replacement clamps the existing
+   length and source offset to what fits. A longer replacement preserves the authored timing.
+   Verify these writes through the ordinary host with no editor or preview open.
 
 ## Verification and status maintenance
 

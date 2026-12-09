@@ -1,6 +1,10 @@
 //! MapGyver's visual layer. Timing and transport are shared Golden document nodes.
 #[cfg(feature = "video-files")]
 pub(crate) mod audio;
+#[cfg(feature = "video-files")]
+mod video_lengths;
+#[cfg(feature = "video-files")]
+pub(crate) use video_lengths::settle_video_lengths;
 pub(super) mod instances;
 use super::protocol::{ChannelId, ChannelReference, MediaId, MediaKind};
 use crate::app::{AppEngine, AppNode};
@@ -80,11 +84,51 @@ impl Node for MediaLayerNode {
     folder(parameters, label = "Media Parameters", short_name = "parameters") {
     output: NodeReference = NodeReference::empty() (label = "Output", description = "Empty follows the first available output of this block's media.", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.media.channel".into(), super::reference::OUTPUT_TYPE.into()]);
     mute: bool = false (label = "Mute Audio");
+    fit_imported_video: bool = false (label = "Pending Video Fit", show_in_nested_inspector = false, show_in_inspector_content = false);
     }
 )]
-pub struct MediaBlockNode {}
+pub struct MediaBlockNode {
+    #[cfg(feature = "video-files")]
+    #[state(default = None)]
+    length_registration: Option<std::sync::Arc<()>>,
+}
 #[node("mapgyver.sequence.media_block", from_struct)]
 impl Node for MediaBlockNode {
+    #[cfg(feature = "video-files")]
+    fn on_node_ready(
+        &mut self,
+        ctx: &mut golden_core::process_ctx::ProcessCtx,
+        _: golden_core::node::NodeCreationContext,
+    ) {
+        self.register_length_work(ctx);
+    }
+    #[cfg(feature = "video-files")]
+    fn destroy(&mut self, _: &mut golden_core::process_ctx::ProcessCtx) {
+        self.length_registration = None;
+    }
+    #[cfg(feature = "video-files")]
+    fn on_structure_changed(&mut self, ctx: &mut golden_core::process_ctx::ProcessCtx) {
+        if self.length_registration.is_some() {
+            self.register_length_work(ctx);
+        }
+    }
+    fn parameter_companion_changes(
+        &self,
+        change: &ParameterValidationContext<'_>,
+    ) -> Result<Vec<(NodeId, ParamValue)>, String> {
+        if self.fit_imported_video.get()
+            && !matches!(
+                change.proposed_value(self.fit_imported_video.id()),
+                Some(ParamValue::Bool(false))
+            )
+            && change.node(change.parameter).is_some_and(|node| {
+                node.node_data().parent == self.timing.current_id() && node.node_data().meta.decl_id.0 == "length_ms"
+            })
+        {
+            return Ok(vec![(self.fit_imported_video.id(), ParamValue::Bool(false))]);
+        }
+        Ok(Vec::new())
+    }
     fn user_container_rules(&self) -> Option<UserContainerRules> {
         Some(UserContainerRules::new(&[
             "mapgyver.media",
@@ -167,6 +211,23 @@ impl Node for MediaBlockNode {
     }
 }
 impl MediaBlockNode {
+    #[cfg(feature = "video-files")]
+    fn register_length_work(&mut self, ctx: &mut golden_core::process_ctx::ProcessCtx) {
+        let lifetime =
+            std::sync::Arc::downgrade(self.length_registration.get_or_insert_with(|| std::sync::Arc::new(())));
+        let block = self.node_data().meta.uuid;
+        ctx.register_ancestor_runtime(self.id(), move |owner| {
+            let Some(manager) = owner.as_any().downcast_ref::<super::MediaManagerNode>() else {
+                return Ok(false);
+            };
+            manager.videos.register_sequence_block(block, lifetime.clone());
+            Ok(true)
+        });
+    }
+
+    fn fit_on_import(&mut self, video: bool) {
+        self.fit_imported_video = golden_core::node::ParameterHandle::new(video);
+    }
     fn validation_source(&self, change: &ParameterValidationContext<'_>) -> Option<ChannelReference> {
         let mut next = self.node_data().first_child;
         let output = self.output.get_ref().uuid;
@@ -501,6 +562,13 @@ pub(super) fn create_block(
     let layer = media_layer(engine, layer, start_ms)?;
     let media = MediaId(source.node.node_data().meta.uuid);
     let mut block = MediaBlockNode::new();
+    block.fit_on_import(
+        source
+            .node
+            .as_any()
+            .downcast_ref::<super::MediaNode>()
+            .is_some_and(|media| media.kind() == MediaKind::Video),
+    );
     let label = source.node.node_data().meta.label.clone();
     block.node_data_mut().meta.label = crate::app::labels::unique(engine, layer, Some(label), "Media Block", &[])?;
     let block = attach_block(engine, layer, NodeTree::new(block).with_child(source.as_user_item()))?;
@@ -590,6 +658,13 @@ pub(super) fn drop_source(
         .ok_or("missing source media")?;
     let label = engine.nodes.get(source_id).unwrap().node_data().meta.label.clone();
     let mut block = MediaBlockNode::new();
+    let video = super::reference::Resolver::new(engine)
+        .leaf(selection.media)?
+        .and_then(|media| engine.node_id_by_uuid(media.0))
+        .is_some_and(
+            |id| matches!(engine.nodes.get(id), Some(AppNode::Media(media)) if media.kind() == MediaKind::Video),
+        );
+    block.fit_on_import(video);
     block.node_data_mut().meta.label = label;
     let mut tree = NodeTree::new(block);
     let project = if copy {
