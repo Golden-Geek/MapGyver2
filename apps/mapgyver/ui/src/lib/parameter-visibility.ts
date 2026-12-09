@@ -16,6 +16,14 @@ function visible(child: UiNodeDto) {
 		session = appState.session;
 	if (!folder || !owner || !session) return true;
 	const field = child.decl_id.split('/').at(-1);
+	function value(name: string) {
+		for (const id of folder!.children) {
+			const node = session!.getNodeData(id);
+			if (node?.decl_id === `parameters/${name}` && node.data.kind === 'parameter')
+				return node.data.param.value;
+		}
+		return null;
+	}
 	if (
 		field === 'fit_mode' &&
 		(owner.node_type === 'mapgyver.media' || owner.node_type === 'mapgyver.media.reference')
@@ -26,25 +34,13 @@ function visible(child: UiNodeDto) {
 		});
 	}
 	function choice(name: string) {
-		for (const id of folder!.children) {
-			const node = session!.getNodeData(id);
-			if (node?.decl_id === `parameters/${name}` && node.data.kind === 'parameter') {
-				const value = node.data.param.value;
-				return value.kind === 'enum' ? value.value : null;
-			}
-		}
-		return null;
+		const current = value(name);
+		return current?.kind === 'enum' ? current.value : null;
 	}
 	if (owner.node_type === 'mapgyver.app_control.osc_action' && field === 'target_parameter') {
 		return !!choice('target_app');
 	}
 	if (owner.node_type === 'mapgyver.app_control') {
-		function value(name: string) {
-			const parameter = folder!.children
-				.map((id) => session!.getNodeData(id))
-				.find((node) => node?.decl_id === `parameters/${name}`);
-			return parameter?.data.kind === 'parameter' ? parameter.data.param.value : null;
-		}
 		if (field === 'app_file' || field === 'state') return true;
 		if (['pre', 'post'].includes(field ?? '') && parent(owner)?.node_type === 'mapgyver.media')
 			return false;
@@ -97,7 +93,21 @@ function visible(child: UiNodeDto) {
 	}
 	if (owner.node_type === 'mapgyver.media') {
 		if (child.node_type === 'mapgyver.matrix.presets') return choice('media_kind') === 'Matrix';
-		if (field?.startsWith('video_')) return choice('media_kind') === 'Video';
+		if (field?.startsWith('video_')) {
+			if (choice('media_kind') !== 'Video') return false;
+			if (
+				(field === 'video_start_ms' || field === 'video_end_ms') &&
+				parent(owner)?.node_type === 'mapgyver.sequence.media_block'
+			) {
+				// Keep an authored or Alt-copied source crop editable. Otherwise the only
+				// trim controls for clip-owned media are its generic Block Timing fields.
+				return ['video_start_ms', 'video_end_ms'].some((key) => {
+					const crop = value(key);
+					return crop?.kind === 'float' && crop.value !== 0;
+				});
+			}
+			return true;
+		}
 		if (field === 'media_kind') return false;
 		return field !== 'empty_cell' || choice('media_kind') === 'Matrix';
 	}

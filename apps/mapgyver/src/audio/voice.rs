@@ -1,7 +1,13 @@
 //! The channel node owns routing values. Workers consume these typed, replaceable snapshots.
 use super::{ndi_route::RouteBinding, preferences};
 use golden_audio::{AudioChannelId, GainDb};
-use golden_core::{engine::NodeWaker, parameter::ParameterEnumOptions};
+use golden_core::{
+    edit::Edit,
+    engine::NodeWaker,
+    node::{NodeId, ParameterHandle},
+    parameter::{Enum, ParamValue, ParameterEnumOptions},
+    process_ctx::ProcessCtx,
+};
 use std::sync::{Arc, Mutex, Weak};
 
 pub(crate) const LEFT: &str = "8fe83692-442b-4bc0-92b8-87256dfe0001";
@@ -35,6 +41,40 @@ pub(crate) fn parse_route(choice: &str) -> Result<Option<AudioChannelId>, String
             .parse()
             .map(Some)
             .map_err(|_| "Invalid virtual audio output".into())
+    }
+}
+
+pub(crate) fn refresh_route_parameters(
+    owner: NodeId,
+    binding: &Binding,
+    routes: &[&ParameterHandle<Enum>],
+    ctx: &mut ProcessCtx,
+) {
+    let Some(options) = binding.options() else { return };
+    for route in routes {
+        let id = route.id();
+        let Some(parameter) = ctx.tree_snapshot().and_then(|tree| tree.node(id)) else {
+            continue;
+        };
+        let choice = route.get_ref().as_str();
+        let options = option_set(&options, choice);
+        if parameter
+            .param_constraints
+            .as_ref()
+            .is_some_and(|constraints| constraints.enum_options == options)
+        {
+            continue;
+        }
+        ctx.edits.push_from(
+            owner,
+            Edit::SetParamEnumOptions {
+                node: id,
+                expected_uuid: parameter.uuid,
+                expected_value: ParamValue::Enum(choice.into()),
+                selected_value: None,
+                options,
+            },
+        );
     }
 }
 

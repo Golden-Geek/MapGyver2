@@ -12,7 +12,7 @@ import { verifyGroupRails } from './matrix-group-rails.mjs';
 const directory = path.resolve(process.argv[2]);
 const contextMenus = process.argv.includes('--context-menus');
 await mkdir(directory, { recursive: true });
-const native = await openNativeEditor();
+const native = await openNativeEditor({ development: process.argv.includes('--dev') });
 const { page } = native;
 const errors = [];
 page.on('pageerror', (error) => errors.push(String(error)));
@@ -162,7 +162,7 @@ try {
 	const paint = () =>
 		empty.evaluate((element) => {
 			const addButton = element.parentElement.querySelector('button[aria-label^="Add Media"]');
-			const cell = getComputedStyle(element);
+			const cell = getComputedStyle(element, '::before');
 			const button = getComputedStyle(addButton);
 			return [cell.backgroundColor, cell.filter, button.backgroundColor, button.filter];
 		});

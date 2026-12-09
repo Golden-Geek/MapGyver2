@@ -154,6 +154,7 @@
 	.thumbnail {
 		position: absolute;
 		background: #000;
+		overflow: hidden;
 	}
 	.thumbnail img {
 		display: block;

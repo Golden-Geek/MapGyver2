@@ -7,9 +7,10 @@ use super::warp_nodes::{self, WarpNodes};
 use crate::app::AppEngine;
 use crate::media::protocol::{ChannelId, ChannelReference, MediaId};
 use golden_core::{
+    edit::Edit,
     node,
     node::{Node, NodeId, NodeMeta, NodeReference, ParameterHandle, ParameterValidationContext, ParameterValueType},
-    parameter::{Enum, ParamValue, ReferenceTargetKind, Vec2},
+    parameter::{Enum, ParamValue, ParameterEventBehaviour, ReferenceTargetKind, Vec2},
     process_ctx::ProcessCtx,
 };
 use golden_io::{RevisionGuard, RevisionSource};
@@ -261,6 +262,15 @@ impl SurfaceNode {
             (self.source_media.id(), ParamValue::Reference(media)),
             (self.source_channel.id(), ParamValue::Reference(channel)),
         ]
+    }
+
+    pub(super) fn assign_initial_source(&self, ctx: &mut ProcessCtx, source: ChannelReference) {
+        if self.source_media.get_ref().uuid.0.is_nil() && self.source_channel.get_ref().uuid.0.is_nil() {
+            ctx.edits.push(Edit::SetParamsAtomic {
+                values: self.source_parameter_values(Some(source)).into(),
+                behaviour: ParameterEventBehaviour::Append,
+            });
+        }
     }
 
     pub fn guard(&self) -> RevisionGuard {

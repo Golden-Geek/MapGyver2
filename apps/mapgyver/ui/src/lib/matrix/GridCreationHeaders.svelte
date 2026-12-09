@@ -22,8 +22,8 @@
 	role="columnheader"
 	style:left={`${projection.columnOrigin + columns * projection.column}rem`}
 	style:top={`${projection.top + projection.groupHeight}rem`}
-	style:width={`${gridSize.creation}rem`}
-	style:height={`${gridSize.header}rem`}>
+	style:width={`calc(${gridSize.creation}rem - 2 * var(--matrix-gap))`}
+	style:height={`calc(${gridSize.header}rem - 2 * var(--matrix-gap))`}>
 	<IconButton
 		icon={addIcon}
 		label="Add Column or Column Group"
@@ -38,8 +38,8 @@
 		class="creation layer"
 		role="rowheader"
 		style:left={`${projection.left}rem`}
-		style:width={`${gridSize.label}rem`}
-		style:height={`${gridSize.creation}rem`}>
+		style:width={`calc(${gridSize.label}rem - 2 * var(--matrix-gap))`}
+		style:height={`calc(${gridSize.creation}rem - 2 * var(--matrix-gap))`}>
 		<IconButton
 			icon={addIcon}
 			label="Add Layer or Layer Group"
@@ -59,11 +59,12 @@
 		align-items: center;
 		justify-content: center;
 		box-sizing: border-box;
-		background: var(--gc-color-header);
-		border: 0.05rem solid var(--gc-color-border);
+		margin: var(--matrix-gap);
+		background: var(--matrix-card);
+		border: 0.05rem solid var(--matrix-edge);
 	}
 	.column {
-		z-index: 3;
+		z-index: 4;
 	}
 	.layer {
 		z-index: 2;

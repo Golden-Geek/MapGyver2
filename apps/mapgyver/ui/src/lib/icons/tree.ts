@@ -1,6 +1,6 @@
 import { appState, type NodeIconSet } from 'golden_ui';
 import trigger from 'golden_ui/style/icons/parameter/trigger.svg';
-import curve from 'golden_ui/style/icons/node/curve/key.svg';
+import curve from './nodes/curve-layer.svg';
 import audio from './nodes/audio-layer.svg';
 import sequence from './nodes/sequence.svg';
 import folder from 'golden_ui/style/icons/node/folder.svg';
@@ -47,11 +47,14 @@ export const treeIcons: NodeIconSet = {
 	},
 	nodeTypes: {
 		'golden.timeline.sequence': sequence,
+		'golden.timeline.cues': folder,
 		'golden.timeline.group': folder,
 		'golden.timeline.curve': curve,
 		'golden.timeline.triggers': trigger,
 		'golden.timeline.trigger': trigger,
 		'golden.timeline.audio': audio,
+		'mapgyver.sequence.audio_layer': audio,
+		'mapgyver.sequence.audio_block': audio,
 		'golden.timeline.video': video,
 		'mapgyver.sequence.media_layer': media,
 		'mapgyver.media.solid_color': mediaIcons.SolidColor,

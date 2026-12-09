@@ -2,12 +2,13 @@
 use super::{
     ChannelNode, MediaFolderNode,
     authoring::media_tree,
-    protocol::{ChannelDefinition, ChannelReference, ChannelSource, MediaKind},
+    protocol::{ChannelDefinition, ChannelId, ChannelReference, ChannelSource, MediaId, MediaKind},
 };
 use crate::app::AppEngine;
 use golden_core::{
     edit::NodeTree,
     node::{Node, UserCreatableItem, UserItemCreationContext},
+    process_ctx::ProcessCtx,
 };
 
 const SOURCES: [(&str, MediaKind); 13] = [
@@ -95,6 +96,52 @@ pub(super) fn tree_with_context(node_type: &str, context: &UserItemCreationConte
             .pick_source_on_creation();
     }
     Some(tree)
+}
+
+/// Route the first newly authored manager media, not media owned by another editor.
+pub(super) fn assign_first_media(ctx: &mut ProcessCtx, media: &dyn Node) {
+    let Some(tree) = ctx.tree_snapshot() else { return };
+    let Some(manager) = tree.child_ids_slice(tree.root()).iter().copied().find(|&id| {
+        tree.node(id)
+            .is_some_and(|node| node.node_type == "mapgyver.media.manager")
+    }) else {
+        return;
+    };
+
+    let mut pending = vec![tree.child_ids_slice(manager).iter()];
+    let mut found = false;
+    while let Some(children) = pending.last_mut() {
+        let Some(&id) = children.next() else {
+            pending.pop();
+            continue;
+        };
+        let Some(node) = tree.node(id) else { continue };
+        match node.node_type.as_str() {
+            "mapgyver.media.folder" => pending.push(tree.child_ids_slice(id).iter()),
+            "mapgyver.media" | super::reference::NODE_TYPE if node.id == media.id() => found = true,
+            "mapgyver.media" | super::reference::NODE_TYPE => return,
+            _ => {}
+        }
+    }
+    if found
+        && let Some(channels) = tree.find_child_by_decl_id(media.id(), "channels")
+        && let Some(output) = tree
+            .child_ids_slice(channels)
+            .iter()
+            .filter_map(|&id| tree.node(id))
+            .find(|node| {
+                matches!(
+                    node.node_type.as_str(),
+                    "mapgyver.media.channel" | super::reference::OUTPUT_TYPE
+                )
+            })
+    {
+        let source = ChannelReference {
+            media: MediaId(media.node_data().meta.uuid),
+            channel: ChannelId(output.uuid),
+        };
+        crate::screens::creation::assign_initial_source(ctx, source);
+    }
 }
 
 fn sender_catalog(context: &UserItemCreationContext<'_>, kind: MediaKind) -> super::sender_catalog::Snapshot {

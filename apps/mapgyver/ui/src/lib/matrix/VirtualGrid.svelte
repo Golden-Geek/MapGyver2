@@ -30,7 +30,7 @@
 	import type { MatrixEdit } from '../media/generated/MatrixEdit';
 	import type { MatrixFileTarget } from '../media/generated/MatrixFileTarget';
 	import type { MatrixState } from './authoring';
-	import { columnAtAxis, gridSize, projectGrid, rowOffset } from './viewport';
+	import { columnAtAxis, columnGroupInset, gridSize, projectGrid, rowOffset } from './viewport';
 	import GridCreationHeaders from './GridCreationHeaders.svelte';
 	import type { MatrixRenderStatus } from '../preview/generated/MatrixRenderStatus';
 	import GridLabel from './GridLabel.svelte';
@@ -110,6 +110,9 @@
 	} = $props();
 	const session = $derived(appState.session);
 	const selectedNodes = $derived(new Set(session?.selectedNodesIds ?? []));
+	const groupDepths = $derived(
+		new Map(snapshot.column_groups.map((group) => [group.id, group.depth]))
+	);
 	// Coordinates retain the sparse edit/clipboard address; only document identities select paint.
 	function isSelected(uuid: string | undefined) {
 		const node = uuid ? session?.graph.state.nodesById.getByUuid(uuid) : null;
@@ -256,6 +259,9 @@
 		const right = viewportRect.left + element.clientWidth;
 		const left = viewportRect.left + gridSize.label * metrics.rem;
 		const groups = snapshot.column_groups;
+		const axisEdge = (slot: number) =>
+			viewportRect.left +
+			(projection.columnOrigin - projection.left + slot * projection.column) * metrics.rem;
 		let target: ColumnItemDropTarget;
 		let parent: string | null;
 		let top = viewportRect.top;
@@ -266,14 +272,9 @@
 			const sibling: ColumnItemId = { kind: 'Group', id: group.id };
 			// Offer sibling placement only near a real edge, including when the band is clipped.
 			const edge = Math.min(metrics.rem, rect.width / 3);
-			if (group.axis_start >= snapshot.axis_start && rect.left >= left - 1 && x < rect.left + edge)
+			if (axisEdge(group.axis_start) >= left - 1 && x < rect.left + edge)
 				target = { kind: 'Before', item: sibling };
-			else if (
-				group.axis_start + group.axis_count <=
-					snapshot.axis_start + projection.viewport.axis_count &&
-				rect.right <= right + 1 &&
-				x >= rect.right - edge
-			)
+			else if (axisEdge(group.axis_start + group.axis_count) <= right + 1 && x >= rect.right - edge)
 				target = { kind: 'After', item: sibling };
 			else target = { kind: 'Inside', group: group.id };
 			parent = target.kind === 'Inside' ? group.id : group.parent;
@@ -281,9 +282,10 @@
 		} else {
 			const column = snapshot.columns.find((column) => column.id === header.dataset.columnId);
 			if (!column || column.id === item.id) return null;
-			const before =
-				rect.left >= left - 1 && (rect.right > right || x < rect.left + rect.width / 2);
-			if (!before && rect.right > right + 1) return null;
+			const start = axisEdge(column.axis_index);
+			const end = axisEdge(column.axis_index + 1);
+			const before = start >= left - 1 && (end > right || x < (start + end) / 2);
+			if (!before && end > right + 1) return null;
 			target = {
 				kind: before ? 'Before' : 'After',
 				item: { kind: 'Column', id: column.id }
@@ -825,6 +827,14 @@
 				style:--group-height-limit={`${projection.groupHeightLimit}rem`}
 				style:--maximum-extent={`${gridSize.maximum}rem`}>
 				<div
+					class="header-bed"
+					aria-hidden="true"
+					style:top={`${projection.top}rem`}
+					style:left={`${projection.left}rem`}
+					style:width={`${metrics.width}px`}
+					style:height={`${projection.header}rem`}>
+				</div>
+				<div
 					class="corner"
 					data-matrix-drop="Root"
 					title="Drop a row here to move it to Matrix root"
@@ -872,8 +882,9 @@
 					{edit}
 					drag={(event, group) => startDrag(event, { kind: 'ColumnGroup', group })} />
 				<div role="row" aria-rowindex="1">
-					{#each snapshot.columns as column, index (column.id)}
+					{#each snapshot.columns as column (column.id)}
 						{@const lines = weights.columns.get(column.id)}
+						{@const depth = groupDepths.get(column.parent ?? '')}
 						<div
 							class="heading"
 							data-matrix-drop="Column"
@@ -884,6 +895,9 @@
 							data-column-id={column.id}
 							aria-selected={isSelected(column.id)}
 							style:--matrix-item-color={itemColor(column.id)}
+							style:--heading-inset={depth === undefined
+								? undefined
+								: `${columnGroupInset(depth) + 0.1}rem`}
 							class:custom-color={itemColor(column.id) != null}
 							class:disabled-item={!isEnabled(column.id)}
 							use:selectOnPress={{ disabled, select: (event) => selectColumn(column, event) }}
@@ -913,12 +927,14 @@
 									owner={column.id}
 									field="play"
 									icon={playIcon}
-									label={`Launch ${column.label}`} />
+									label={`Launch ${column.label}`}
+									tinted />
 								<ParameterTrigger
 									owner={column.id}
 									field="stop"
 									label={`Stop ${column.label}`}
-									disabled={transportDisabled} />
+									disabled={transportDisabled}
+									tinted />
 								{#if snapshot.playback.desired_column === column.id}
 									<span
 										class="request-marker"
@@ -995,6 +1011,13 @@
 								(cell || extending) && isEnabled(row.item.id.id)
 									? weights.cell(row.item.id.id, column.id)
 									: undefined}
+							{@const requested =
+								(layerRequests.has(row.item.id.id)
+									? layerRequests.get(row.item.id.id)?.column
+									: snapshot.playback.desired_column) === column.id}
+							{@const submitted = (submittedLayers.get(row.item.id.id)?.columns ?? []).includes(
+								column.id
+							)}
 							<SourceDropZone
 								disabled={disabled || row.item.id.kind !== 'Layer'}
 								addLabel="Set media"
@@ -1042,24 +1065,18 @@
 									ondblclick={() => {
 										if (row.item.id.kind === 'Layer') trigger(row, column);
 									}}
-									data-requested={(layerRequests.has(row.item.id.id)
-										? layerRequests.get(row.item.id.id)?.column
-										: snapshot.playback.desired_column) === column.id}
-									data-submitted={(submittedLayers.get(row.item.id.id)?.columns ?? []).includes(
-										column.id
-									)}
+									data-requested={requested}
+									data-submitted={submitted}
 									title={`${row.item.label} / ${column.label}`}>
+									{#if requested || submitted}<span class="cell-markers" aria-hidden="true"></span
+										>{/if}
 									{#if cell}<span class="cell-lifecycle"
 											><OscQueryStatus owner={cell.cell.definition.application} hideOffline /></span
 										>{/if}
 									{#if cell?.source_video}
 										<CellMediaProgress
 											media={cell.source_video}
-											active={isEnabled(cell.cell.id) &&
-												(lines != null ||
-													(layerRequests.has(row.item.id.id)
-														? layerRequests.get(row.item.id.id)?.column
-														: snapshot.playback.desired_column) === column.id)} />
+											active={isEnabled(cell.cell.id) && (lines != null || requested)} />
 									{/if}
 									{#if extendPreview || removingExtension}<span
 											class="extend-preview-fill"
@@ -1145,12 +1162,14 @@
 											field="play"
 											icon={playIcon}
 											label={`Play ${row.item.label} / ${column.label}`}
-											disabled={transportDisabled} />
+											disabled={transportDisabled}
+											tinted />
 										<ParameterTrigger
 											owner={cell.cell.id}
 											field="stop"
 											label={`Stop ${row.item.label} / ${column.label}`}
-											disabled={transportDisabled} />
+											disabled={transportDisabled}
+											tinted />
 									</span>
 								{:else if extending}
 									<span class="cell-controls">
@@ -1200,6 +1219,12 @@
 			</div>
 		</div>
 		<CellPreviews {snapshot} {metrics} />
+		<div
+			class="label-bed"
+			aria-hidden="true"
+			style:width={`min(100%, ${gridSize.label}rem)`}
+			style:height={`${metrics.height}px`}>
+		</div>
 		{#if columnInsertion}
 			<div
 				class="column-drop-guide"
@@ -1238,7 +1263,7 @@
 		overflow: auto;
 		scrollbar-gutter: stable;
 		position: relative;
-		background: transparent;
+		background: var(--matrix-bed);
 		color: var(--gc-color-text);
 	}
 	.canvas {
@@ -1254,19 +1279,37 @@
 		/* A stale virtual window or a Cell's UI must not enlarge the scroll range. */
 		overflow: clip;
 	}
+	.header-bed,
+	.label-bed {
+		position: absolute;
+		background: var(--matrix-bed);
+		pointer-events: none;
+	}
+	.header-bed {
+		/* Keep scrolling rows out of the gaps between sticky Column cards. */
+		z-index: 3;
+		pointer-events: auto;
+	}
+	.label-bed {
+		/* The Group wraps and sticky row cards paint above this backing. */
+		z-index: 1;
+		inset: 0 auto auto 0;
+	}
 	.corner,
 	.heading {
 		position: absolute;
-		height: var(--header);
+		height: calc(var(--header) - 2 * var(--matrix-gap));
+		margin: var(--matrix-gap);
 		box-sizing: border-box;
-		background: var(--gc-color-header);
-		z-index: 3;
-		padding: 0.25rem;
-		border: 0.05rem solid var(--gc-color-border);
+		--heading-fill: var(--matrix-card);
+		background: var(--heading-fill);
+		z-index: 4;
+		padding: 0.2rem 0.4rem;
+		border: 0.05rem solid var(--matrix-edge);
 	}
 	.corner {
-		width: var(--label);
-		z-index: 5;
+		width: calc(var(--label) - 2 * var(--matrix-gap));
+		z-index: 6;
 		display: flex;
 		align-items: center;
 		gap: 0.25rem;
@@ -1277,7 +1320,8 @@
 		padding-inline-end: 0;
 	}
 	.heading {
-		width: var(--column);
+		margin-inline: var(--heading-inset, var(--matrix-gap));
+		width: calc(var(--column) - 2 * var(--heading-inset, var(--matrix-gap)));
 		display: flex;
 		align-items: center;
 		gap: 0.2rem;
@@ -1316,10 +1360,11 @@
 		max-width: 100%;
 	}
 	.requested {
-		background: color-mix(in srgb, var(--gc-color-selection) 20%, var(--gc-color-header));
+		background: color-mix(in srgb, var(--gc-color-selection) 14%, var(--heading-fill));
 	}
 	.installed {
-		box-shadow: inset 0 -0.15rem var(--gc-color-node-inactive);
+		--matrix-header-state-shadow:
+			inset 0 -0.15rem var(--gc-color-node-inactive), var(--matrix-shadow);
 	}
 	.row {
 		position: absolute;
@@ -1332,7 +1377,7 @@
 		right: 0;
 	}
 	.heading.custom-color {
-		background: color-mix(in srgb, var(--matrix-item-color) 18%, var(--gc-color-header));
+		--heading-fill: color-mix(in srgb, var(--matrix-item-color) 17%, var(--matrix-card));
 	}
 	.group .cell {
 		padding-block: 0;
@@ -1346,54 +1391,68 @@
 		overflow: hidden;
 		overflow-wrap: anywhere;
 		white-space: normal;
-		background: var(--gc-color-panel);
+		background: transparent;
 		color: inherit;
-		border: 0.05rem solid var(--gc-color-border);
+		border: 0.05rem solid var(--matrix-edge);
+		/* Keep Golden's live contour on the button, but only paint it on the inset face. */
+		border-image: linear-gradient(transparent, transparent) 1;
 		padding: 1.25rem 0.5rem;
+	}
+	.cell::before {
+		content: '';
+		position: absolute;
+		inset: 0.08rem;
+		border: inherit;
+		border-radius: inherit;
+		background: var(--cell-fill, var(--matrix-card));
+		pointer-events: none;
+	}
+	.cell.empty-cell {
+		--gc-viewport-contour-idle: color-mix(in srgb, var(--gc-color-text) 10%, transparent);
+		--cell-fill: color-mix(in srgb, var(--gc-color-panel) 65%, transparent);
 	}
 	.cell.empty-cell:hover:not(:disabled),
 	.add :global(button:hover:not(:disabled)) {
 		filter: none;
 	}
-	.group-cell {
-		background: repeating-linear-gradient(
-			135deg,
-			var(--gc-color-header),
-			var(--gc-color-header) 0.5rem,
-			var(--gc-color-panel) 0.5rem,
-			var(--gc-color-panel) 1rem
-		);
-		opacity: 0.6;
+	.cell.group-cell {
+		--cell-fill: color-mix(in srgb, var(--gc-color-text) 4%, transparent);
+		--gc-viewport-contour-idle: transparent;
 	}
-	.cell[data-requested='true']::before,
-	.cell[data-submitted='true']::after {
-		content: '';
+	.cell-markers {
 		position: absolute;
-		top: 0.35rem;
+		inset: 0.34rem auto auto 50%;
+		transform: translateX(-50%);
+		display: flex;
+		gap: 0.2rem;
+		padding: 0.12rem 0.22rem;
+		border-radius: 1rem;
+		background: var(--gc-color-panel);
+		pointer-events: none;
+	}
+	.cell[data-requested='true'] .cell-markers::before,
+	.cell[data-submitted='true'] .cell-markers::after {
+		content: '';
 		width: 0.35rem;
 		height: 0.35rem;
 		border: 0.08rem solid var(--gc-color-focus);
 		border-radius: 50%;
 	}
-	.cell[data-requested='true']::before {
-		left: 0.35rem;
-	}
-	.cell[data-submitted='true']::after {
-		left: 1rem;
+	.cell[data-submitted='true'] .cell-markers::after {
 		background: var(--gc-color-node-enabled);
 		border-color: var(--gc-color-node-enabled);
 	}
 	.cell.custom-color {
-		background: color-mix(in srgb, var(--matrix-item-color) 14%, var(--gc-color-panel));
+		--cell-fill: color-mix(in srgb, var(--matrix-item-color) 16%, var(--matrix-card));
 	}
 	.cell.has-preview {
-		background: transparent;
+		--cell-fill: transparent;
 	}
-	.cell.video-cell {
-		/* Keep the transport marks above the sibling thumbnail layer, even on hover. */
+	.cell:is(.video-cell, [data-requested='true']) {
+		/* Keep transport and playback marks above the sibling thumbnail layer. */
 		z-index: 1;
 	}
-	.cell.extending {
+	.cell.extending::before {
 		border-inline-start: 0.15rem solid var(--gc-color-focus);
 		background: color-mix(in srgb, var(--gc-color-focus) 10%, var(--gc-color-panel));
 	}
@@ -1452,18 +1511,23 @@
 	}
 	.cell[data-extend-preview] {
 		--extend-preview-color: var(--gc-color-focus);
-		border-block-end: 0.22rem solid var(--extend-preview-color);
 	}
 	.cell[data-extend-preview='override'] {
 		--extend-preview-color: var(--gc-color-warning);
 	}
 	.cell[data-extend-preview='removed'] {
 		--extend-preview-color: var(--gc-color-border);
+	}
+	.cell[data-extend-preview]::before {
+		border-block-end: 0.22rem solid var(--extend-preview-color);
+	}
+	.cell[data-extend-preview='removed']::before {
 		border-block-end-style: dashed;
 	}
 	.extend-preview-fill {
 		position: absolute;
-		inset: 0;
+		inset: 0.08rem;
+		border-radius: inherit;
 		background: color-mix(in srgb, var(--extend-preview-color) 20%, transparent);
 		pointer-events: none;
 	}
@@ -1501,7 +1565,8 @@
 	}
 	.source-label {
 		position: absolute;
-		inset: auto 0.15rem 0.15rem;
+		inset: auto 0.26rem 0.24rem;
+		padding-inline: 0.25rem;
 		max-height: var(--preview-label-height);
 		overflow: hidden;
 		font-size: 0.8em;
@@ -1511,7 +1576,11 @@
 		-webkit-line-clamp: 2;
 		line-clamp: 2;
 		white-space: pre-line;
+		text-wrap: balance;
 		background: var(--gc-color-panel);
+	}
+	.source-label:empty {
+		display: none;
 	}
 	.custom-color .source-label {
 		background: color-mix(in srgb, var(--matrix-item-color) 20%, var(--gc-color-panel));
@@ -1563,11 +1632,10 @@
 		display: flex;
 		gap: 0.15rem;
 	}
-	:global([data-matrix-drop-position='before']) {
-		box-shadow: inset 0 0.2rem var(--gc-color-focus);
-	}
-	:global([data-matrix-drop-position='after']) {
-		box-shadow: inset 0 -0.2rem var(--gc-color-focus);
+	.has-preview ~ :is(.cell-controls, .remove) {
+		border-radius: 0.3rem;
+		background: color-mix(in srgb, var(--gc-color-panel) 92%, transparent);
+		box-shadow: var(--matrix-shadow);
 	}
 	:global([data-matrix-drop-position='inside']) {
 		outline: 0.15rem solid var(--gc-color-focus);
@@ -1579,7 +1647,7 @@
 	}
 	.column-drop-guide {
 		position: absolute;
-		z-index: 6;
+		z-index: 7;
 		pointer-events: none;
 		width: 0.2rem;
 		transform: translateX(-50%);

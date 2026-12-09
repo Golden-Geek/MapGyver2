@@ -1,5 +1,5 @@
 //! Live NDI sources share the project receiver with the renderer and mix off the realtime worker.
-use super::{Layout, frame_nanos};
+use super::{BlockTime, Layout, frame_nanos};
 use crate::{
     app::AppNode,
     audio::voice::Binding,
@@ -34,7 +34,7 @@ pub(super) struct Mix {
     scratch_lanes: Vec<(usize, usize)>,
 }
 
-struct Selected {
+pub(super) struct Selected {
     reference: ChannelReference,
     sender: String,
     binding: Arc<Binding>,
@@ -58,11 +58,9 @@ impl Mix {
 
     pub fn observe(
         &mut self,
-        runtime: &ProductionRuntime<AppNode>,
         inputs: &Inputs,
         layout: &Layout,
-        options: &ParameterEnumOptions,
-        refresh: bool,
+        selected: Option<Vec<Selected>>,
         now: Instant,
     ) -> (bool, bool) {
         let mut changed = false;
@@ -101,63 +99,18 @@ impl Mix {
             }
             true
         });
-        if refresh {
-            changed |= self.reconcile(runtime, inputs, layout, options);
+        if let Some(mut selected) = selected {
+            selected.retain(|voice| {
+                voice.channel.is_current()
+                    && voice.media.is_current()
+                    && map_routes(&voice.binding, layout, &mut self.scratch_lanes).is_some()
+            });
+            changed |= self.reconcile(inputs, selected);
         }
         (!self.voices.is_empty(), changed)
     }
 
-    fn reconcile(
-        &mut self,
-        runtime: &ProductionRuntime<AppNode>,
-        inputs: &Inputs,
-        layout: &Layout,
-        options: &ParameterEnumOptions,
-    ) -> bool {
-        let mut bindings = Vec::new();
-        for (id, binding) in inputs.audio_bindings() {
-            binding.update_options(options);
-            if bindings.len() < MAX_SOURCES && map_routes(&binding, layout, &mut self.scratch_lanes).is_some() {
-                bindings.push((id, binding));
-            }
-        }
-        let desired = if bindings.is_empty() {
-            Vec::new()
-        } else {
-            let Ok(desired) = runtime.capture_app(move |engine| {
-                bindings
-                    .into_iter()
-                    .filter_map(|(uuid, binding)| {
-                        let id = engine.node_id_by_uuid(NodeUuid(uuid))?;
-                        let AppNode::MediaChannel(channel) = engine.nodes.get(id)? else {
-                            return None;
-                        };
-                        let owner = crate::media::channels::owner(engine, channel.as_ref())?;
-                        let AppNode::Media(media) = engine.nodes.get(owner)? else {
-                            return None;
-                        };
-                        let ChannelSource::Ndi { sender: Some(sender) } =
-                            effective_definition(engine, channel.as_ref()).ok()?.source
-                        else {
-                            return None;
-                        };
-                        Some(Selected {
-                            reference: ChannelReference {
-                                media: MediaId(media.node_data().meta.uuid),
-                                channel: ChannelId(NodeUuid(uuid)),
-                            },
-                            sender,
-                            binding,
-                            channel: channel.guard(),
-                            media: media.guard(),
-                        })
-                    })
-                    .collect::<Vec<_>>()
-            }) else {
-                return false;
-            };
-            desired
-        };
+    fn reconcile(&mut self, inputs: &Inputs, desired: Vec<Selected>) -> bool {
         let before = self.voices.len();
         self.voices.retain(|reference, voice| {
             desired.iter().any(|wanted| {
@@ -188,14 +141,65 @@ impl Mix {
         changed
     }
 
-    pub fn render(&mut self, output: &mut [f32], present: Instant, frames: usize, rate: u32) {
+    pub fn render(&mut self, output: &mut [f32], present: BlockTime, frames: usize) {
         for voice in self.voices.values_mut() {
             if voice.lanes.is_empty() || !voice.selected.channel.is_current() || !voice.selected.media.is_current() {
                 continue;
             }
-            voice.render(output, present, frames, rate);
+            voice.render(output, present, frames);
         }
     }
+}
+
+pub(super) fn capture(
+    runtime: &ProductionRuntime<AppNode>,
+    inputs: &Inputs,
+    layout: &Layout,
+    options: &ParameterEnumOptions,
+) -> Option<Vec<Selected>> {
+    let mut bindings = Vec::new();
+    let mut lanes = Vec::new();
+    for (id, binding) in inputs.audio_bindings() {
+        binding.update_options(options);
+        if bindings.len() < MAX_SOURCES && map_routes(&binding, layout, &mut lanes).is_some() {
+            bindings.push((id, binding));
+        }
+    }
+    if bindings.is_empty() {
+        return Some(Vec::new());
+    }
+    runtime
+        .capture_app(move |engine| {
+            bindings
+                .into_iter()
+                .filter_map(|(uuid, binding)| {
+                    let id = engine.node_id_by_uuid(NodeUuid(uuid))?;
+                    let AppNode::MediaChannel(channel) = engine.nodes.get(id)? else {
+                        return None;
+                    };
+                    let owner = crate::media::channels::owner(engine, channel.as_ref())?;
+                    let AppNode::Media(media) = engine.nodes.get(owner)? else {
+                        return None;
+                    };
+                    let ChannelSource::Ndi { sender: Some(sender) } =
+                        effective_definition(engine, channel.as_ref()).ok()?.source
+                    else {
+                        return None;
+                    };
+                    Some(Selected {
+                        reference: ChannelReference {
+                            media: MediaId(media.node_data().meta.uuid),
+                            channel: ChannelId(NodeUuid(uuid)),
+                        },
+                        sender,
+                        binding,
+                        channel: channel.guard(),
+                        media: media.guard(),
+                    })
+                })
+                .collect::<Vec<_>>()
+        })
+        .ok()
 }
 
 fn map_routes(binding: &Binding, layout: &Layout, lanes: &mut Vec<(usize, usize)>) -> Option<GainDb> {
@@ -216,13 +220,13 @@ fn packet_end(start: Instant, packet: &NdiAudioFrame) -> Instant {
 }
 
 impl Voice {
-    fn render(&mut self, output: &mut [f32], present: Instant, frames: usize, rate: u32) {
+    fn render(&mut self, output: &mut [f32], present: BlockTime, frames: usize) {
         if self.packets.is_empty() {
             return;
         }
         let mut packet_index = 0;
         for frame in 0..frames {
-            let instant = present + Duration::from_nanos(frame_nanos(frame as u64, rate));
+            let instant = present.at(frame);
             while self
                 .packets
                 .get(packet_index)

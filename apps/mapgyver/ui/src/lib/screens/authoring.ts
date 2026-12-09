@@ -39,7 +39,7 @@ export const screenEditorState = () => ({
 	presentedHistory: undefined as unknown,
 	presentedGeneration: null as number | null
 });
-export type ScreenEditorState = ReturnType<typeof screenEditorState>;
+type ScreenEditorState = ReturnType<typeof screenEditorState>;
 
 /** One bounded reader and gesture owner per panel; no manager or media catalog reads. */
 export class ScreenEditorController<S extends EditorConnection> {

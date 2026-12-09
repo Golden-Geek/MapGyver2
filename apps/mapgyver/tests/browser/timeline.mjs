@@ -277,25 +277,28 @@ try {
 		await page.getByRole('menuitem', { name: label, exact: true }).click();
 	}
 	await addLayer(editor, 'Media Layer');
-	await editor.getByRole('button', { name: 'Media Layer', exact: true }).click();
-	await seek.waitFor();
-	await editor.locator('.row').getByRole('button', { name: 'Add child item', exact: true }).click();
-	async function renameLabel(control, field, value) {
-		await control.dblclick();
+	await editor.getByRole('button', { name: 'Media Layer', exact: true }).click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Add', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'Media Block', exact: true }).click();
+	async function finishRename(field, value) {
 		const name = editor.getByRole('textbox', { name: field, exact: true });
 		await name.fill(value);
 		await name.press('Enter');
 		await editor.getByRole('button', { name: value, exact: true }).waitFor();
 	}
+	async function renameLabel(control, field, value) {
+		await control.dblclick();
+		await finishRename(field, value);
+	}
 	const block = editor.getByRole('group', { name: 'Media Block', exact: true });
 	await block.waitFor();
 	const body = block.getByRole('button', { name: 'Media Block', exact: true });
-	await renameLabel(body.locator('[data-block-label]'), 'Block name', 'Clip');
-	await renameLabel(
-		editor.getByRole('button', { name: 'Clip', exact: true }).locator('[data-block-label]'),
-		'Block name',
-		'Media Block'
-	);
+	await body.locator('[data-block-label]').dblclick();
+	assert.equal(await editor.getByRole('textbox', { name: 'Block name', exact: true }).count(), 0);
+	await body.press('F2');
+	await finishRename('Block name', 'Clip');
+	await editor.getByRole('button', { name: 'Clip', exact: true }).press('F2');
+	await finishRename('Block name', 'Media Block');
 	const bounds = await body.boundingBox();
 	await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
 	await page.mouse.down();
@@ -340,19 +343,34 @@ try {
 			) < 4,
 		bounds.width
 	);
-	const fade = block.getByRole('button', { name: 'Fade in', exact: true });
-	const handle = await fade.boundingBox();
-	await page.mouse.move(handle.x + handle.width - 2, handle.y + handle.height - 2);
-	await page.mouse.down();
-	await page.mouse.move(handle.x + 16, handle.y + handle.height - 2, { steps: 4 });
-	await page.mouse.up();
-	await page.waitForFunction(() =>
-		document.querySelector('[data-panel-id="timeline"] .track .fade-areas polygon')
-	);
-	await page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
-	await page.waitForFunction(
-		() => !document.querySelector('[data-panel-id="timeline"] .track .fade-areas polygon')
-	);
+	for (const [edge, direction] of [
+		['in', 1],
+		['out', -1]
+	]) {
+		const fade = block.getByRole('button', { name: 'Fade ' + edge, exact: true });
+		const handle = await fade.boundingBox();
+		const x = handle.x + handle.width / 2;
+		const y = handle.y + handle.height / 2;
+		await page.mouse.move(x, y);
+		assert.equal(await fade.evaluate((node) => getComputedStyle(node).cursor), 'ew-resize');
+		await page.mouse.down();
+		await page.mouse.move(x + direction * 8, y, { steps: 4 });
+		const line = block.locator(`[data-fade="${edge}"]`);
+		await line.waitFor();
+		const tip = await fade
+			.locator('.fade-grip path')
+			.evaluate((node) => new DOMPoint(1, 9).matrixTransform(node.getScreenCTM()).toJSON());
+		const end = await line.evaluate((node) =>
+			new DOMPoint(node.x2.baseVal.value, node.y2.baseVal.value)
+				.matrixTransform(node.getScreenCTM())
+				.toJSON()
+		);
+		assert.ok(Math.hypot(tip.x - end.x, tip.y - end.y) < 1, 'Fade line meets the grip tip');
+		await page.mouse.up();
+		await line.waitFor();
+		await page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
+		await line.waitFor({ state: 'detached' });
+	}
 	const parked = await seek.getAttribute('aria-valuenow');
 	const ruler = await seek.boundingBox();
 	const nav = await overview.boundingBox();
@@ -456,6 +474,12 @@ try {
 		'Opening cue'
 	);
 	const originalCue = await cue.boundingBox();
+	assert.ok(
+		await cue.evaluate((element) => {
+			const style = getComputedStyle(element);
+			return parseFloat(style.borderRadius) >= 5 && style.boxShadow !== 'none';
+		})
+	);
 	await page.mouse.move(originalCue.x + 5, originalCue.y + 8);
 	await page.mouse.down();
 	await page.mouse.move(originalCue.x + 60, originalCue.y + 8, { steps: 6 });
@@ -473,6 +497,10 @@ try {
 			const moved = nodes.find(
 				(n) => n.node_type === 'golden.timeline.cue' && n.meta.label === 'Opening cue'
 			);
+			assert.ok(moved, 'Expected a cue authored through the Timeline ruler');
+			const manager = nodes.find((n) => n.children?.includes(moved.node_id));
+			assert.equal(manager.node_type, 'golden.timeline.cues');
+			assert.equal(manager.meta.label, 'Cues');
 			const time = nodes.find((n) => moved.children.includes(n.node_id) && n.decl_id === 'time_ms')
 				.data.param.value.Float;
 			if (time > 7500 + (15000 * 190) / ruler.width) break;
@@ -504,16 +532,31 @@ try {
 	await editor.getByRole('button', { name: 'Pause', exact: true }).click();
 	await editor.getByRole('button', { name: 'Play', exact: true }).waitFor();
 	await addLayer(editor, 'Layer Group');
-	await editor.getByRole('button', { name: 'Layer Group', exact: true }).click();
-	await addLayer(editor, 'Audio Layer');
-	const audio = editor.getByRole('button', { name: 'Audio Layer', exact: true });
-	await audio.waitFor();
 	const groupLabel = editor.getByRole('button', { name: 'Layer Group', exact: true });
 	const groupRow = editor
 		.locator('.row')
 		.filter({ has: page.getByRole('button', { name: 'Layer Group', exact: true }) });
+	await groupRow.locator('.label').click({ position: { x: 120, y: 13 } });
+	assert.equal(await groupLabel.getAttribute('aria-current'), 'true');
+	await addLayer(editor, 'Audio Layer');
+	const audio = editor.getByRole('button', { name: 'Audio Layer', exact: true });
+	await audio.waitFor();
 	const groupChildren = groupRow.locator('xpath=following-sibling::*[1]');
-	await groupRow.locator('xpath=..').locator(':scope > .group-rail').waitFor();
+	const groupPanel = groupRow.locator('xpath=..').locator(':scope > .group-panel');
+	await groupPanel.waitFor();
+	const expectGroupWrap = () =>
+		groupPanel.evaluate((panel) => {
+			const bounds = panel.getBoundingClientRect();
+			const group = panel.parentElement.getBoundingClientRect();
+			const label = panel.parentElement.querySelector('.label').getBoundingClientRect();
+			return (
+				Math.abs(bounds.top - group.top - 1) < 0.5 &&
+				Math.abs(bounds.bottom - group.bottom + 1) < 0.5 &&
+				Math.abs(bounds.right - label.right) < 0.5 &&
+				parseFloat(getComputedStyle(panel).borderBottomRightRadius) >= 5
+			);
+		});
+	assert.ok(await expectGroupWrap());
 	const groupNameBox = await groupLabel.boundingBox();
 	const groupAddBox = await groupRow.getByRole('button', { name: 'Add child item' }).boundingBox();
 	assert.ok(
@@ -532,14 +575,60 @@ try {
 		}
 	});
 	await page.waitForFunction(() => {
-		const rail = document.querySelector('[data-panel-id="timeline"] .group-rail');
-		return rail && /51, 17[89], 128/.test(getComputedStyle(rail).getPropertyValue('--group-color'));
+		const panel = document.querySelector('[data-panel-id="timeline"] .group-panel');
+		return (
+			panel && /51, 17[89], 128/.test(getComputedStyle(panel).getPropertyValue('--group-color'))
+		);
 	});
 	const layerLabel = editor.getByRole('button', { name: 'Media Layer', exact: true });
 	const groupDrop = groupRow.locator('.label');
 	const groupHeight = (await groupDrop.boundingBox()).height;
 	await layerLabel.dragTo(groupDrop, { targetPosition: { x: 50, y: groupHeight / 2 } });
 	await groupChildren.getByRole('button', { name: 'Media Layer', exact: true }).waitFor();
+	assert.ok(await expectGroupWrap());
+	const wrap = await groupPanel.boundingBox();
+	const groupTrack = await groupRow.locator('.track').boundingBox();
+	const nestedCards = groupChildren.locator('.row > .label');
+	assert.equal(await nestedCards.count(), 2);
+	for (const card of await nestedCards.all()) {
+		const bounds = await card.boundingBox();
+		assert.ok(bounds.x >= wrap.x + 8 && bounds.x + bounds.width <= wrap.x + wrap.width - 5);
+		assert.ok(bounds.y >= wrap.y && bounds.y + bounds.height <= wrap.y + wrap.height - 4);
+		assert.notEqual(await card.evaluate((element) => getComputedStyle(element).boxShadow), 'none');
+		assert.equal((await card.locator('xpath=..').locator('.track').boundingBox()).x, groupTrack.x);
+	}
+	const audioCard = nestedCards.filter({ has: page.getByRole('button', { name: 'Audio Layer' }) });
+	const audioName = await audio.boundingBox();
+	const audioAdd = await audioCard.getByRole('button', { name: 'Add child item' }).boundingBox();
+	assert.ok(Math.abs(audioAdd.y + audioAdd.height / 2 - audioName.y - audioName.height / 2) < 3);
+	const cardFill = () =>
+		audioCard.evaluate(async (card) => {
+			await Promise.all(card.getAnimations().map((animation) => animation.finished));
+			return getComputedStyle(card).backgroundColor;
+		});
+	await page.mouse.move(0, 0);
+	const restFill = await cardFill();
+	await audioCard.hover({ position: { x: 90, y: 40 } });
+	assert.notEqual(await cardFill(), restFill);
+	await page.mouse.move(0, 0);
+	assert.equal(await cardFill(), restFill);
+	await audioCard.click({ position: { x: 90, y: 40 } });
+	assert.equal(await audio.getAttribute('aria-current'), 'true');
+	await inspector.locator('.inspector-header').getByText('Audio Layer', { exact: true }).waitFor();
+	assert.ok(
+		await audioCard.evaluate((card) => {
+			const theme = document.createElement('span');
+			theme.style.color = 'var(--gc-color-selection)';
+			card.append(theme);
+			const style = getComputedStyle(card);
+			const outlined =
+				style.outlineStyle === 'solid' && style.outlineColor === getComputedStyle(theme).color;
+			theme.remove();
+			return outlined;
+		})
+	);
+	if (process.env.MAPGYVER_SEQUENCE_GROUP_SCREENSHOT)
+		await editor.screenshot({ path: process.env.MAPGYVER_SEQUENCE_GROUP_SCREENSHOT });
 	await layerLabel.dragTo(groupDrop, { targetPosition: { x: 50, y: 2 } });
 	await groupChildren
 		.getByRole('button', { name: 'Media Layer', exact: true })
@@ -558,8 +647,10 @@ try {
 			const group = document.querySelector('[data-panel-id="timeline"] .group-children.closed');
 			return group?.getBoundingClientRect().height <= 1;
 		});
+		assert.ok(await expectGroupWrap());
 	};
 	await groupRow.getByRole('button', { name: 'Compact row' }).click();
+	assert.equal(await groupLabel.getAttribute('aria-current'), null);
 	await collapsedGroup();
 	await groupRow.getByRole('button', { name: 'Expand row' }).click();
 	await audio.waitFor();
@@ -580,16 +671,48 @@ try {
 	});
 
 	await row.getByRole('button', { name: 'Expand row' }).click();
-	await page.waitForFunction(
-		(initial) =>
-			document
-				.querySelector('[aria-label="Resize Audio Layer"]')
-				?.closest('.row')
-				.getBoundingClientRect().height >=
-			initial - 0.5,
-		initialHeight
+	await page.waitForFunction((initial) => {
+		const row = document.querySelector('[aria-label="Resize Audio Layer"]')?.closest('.row');
+		return row && Math.abs(row.getBoundingClientRect().height - initial) < 0.01;
+	}, initialHeight);
+	const divider = row.getByRole('separator');
+	const edge = await divider.boundingBox();
+	const expectDividerOpacity = (opacity) =>
+		page.waitForFunction(
+			(expected) =>
+				Number(
+					getComputedStyle(document.querySelector('[aria-label="Resize Audio Layer"]'), '::after')
+						.opacity
+				) === expected,
+			opacity
+		);
+	await page.mouse.move(edge.x + 8, edge.y - 8);
+	await expectDividerOpacity(0);
+	const hoverTransitions = await divider.evaluateHandle((element) => {
+		const transitions = [];
+		function onTransition(event) {
+			if (event.pseudoElement === '::after' && event.propertyName === 'opacity')
+				transitions.push(getComputedStyle(element, '::after').opacity);
+		}
+		element.addEventListener('transitionrun', onTransition);
+		return {
+			transitions,
+			disconnect: () => element.removeEventListener('transitionrun', onTransition)
+		};
+	});
+	await page.mouse.move(edge.x + 8, edge.y + 2);
+	await expectDividerOpacity(1);
+	assert.deepEqual(await divider.boundingBox(), edge);
+	await page.mouse.move(edge.x + 8, edge.y - 8);
+	await expectDividerOpacity(0);
+	assert.equal(
+		await hoverTransitions.evaluate(({ transitions, disconnect }) => {
+			disconnect();
+			return transitions.length;
+		}),
+		2
 	);
-	const edge = await row.getByRole('separator').boundingBox();
+	await hoverTransitions.dispose();
 	await page.mouse.move(edge.x + 8, edge.y + 2);
 	await page.mouse.down();
 	await page.mouse.move(edge.x + 8, edge.y + 30);
@@ -1017,6 +1140,9 @@ try {
 	await page.mouse.up();
 	await rangeIs(7500, 22500);
 	const destination = rulerNodes.find((n) => n.node_type === 'golden.timeline.cue');
+	const rulerCues = rulerNodes.find(
+		(n) => rulerSequence.children.includes(n.node_id) && n.node_type === 'golden.timeline.cues'
+	);
 	const cueAction = rulerNodes.find(
 		(n) => destination.children.includes(n.node_id) && n.decl_id === 'action'
 	);
@@ -1028,7 +1154,7 @@ try {
 	});
 	await intent({
 		kind: 'createUserItem',
-		parent: rulerSequence.node_id,
+		parent: rulerCues.node_id,
 		node_type: 'golden.timeline.cue',
 		label: 'Return',
 		initial_params: [
@@ -1040,10 +1166,25 @@ try {
 	const lane = strip.getByRole('group', { name: 'Cue bar', exact: true });
 	await lane.locator('.pause svg').waitFor();
 	await lane.locator('.jump svg').waitFor();
+	assert.ok((await lane.boundingBox()).height > (await seek.boundingBox()).height);
 	const connection = lane.locator('.jump-link.backward');
 	await connection.waitFor();
 	assert.equal(await connection.getAttribute('data-target'), destination.uuid);
 	assert.ok((await connection.boundingBox()).width > 40);
+	const expectArrow = (link, backward) =>
+		link.evaluate((element, backward) => {
+			const head = getComputedStyle(element, '::after');
+			const bounds = element.getBoundingClientRect();
+			const lane = element.parentElement.getBoundingClientRect();
+			return (
+				bounds.height >= 2 &&
+				lane.bottom - bounds.bottom >= 4 &&
+				parseFloat(head.borderTopWidth) >= 2 &&
+				parseFloat(head.width) >= 6 &&
+				(backward ? head.left : head.right) === '1px'
+			);
+		}, backward);
+	assert.ok(await expectArrow(connection, true));
 	assert.notEqual(
 		await lane.locator('.pause').evaluate((n) => getComputedStyle(n).borderLeftColor),
 		await lane.locator('.jump').evaluate((n) => getComputedStyle(n).borderLeftColor)
@@ -1051,9 +1192,30 @@ try {
 	if (process.env.MAPGYVER_CUE_SCREENSHOT)
 		await strip.screenshot({ path: process.env.MAPGYVER_CUE_SCREENSHOT });
 	const jumpId = await connection.getAttribute('data-source');
-	const jump = (await post('/api/ui/snapshot', { scope: 'wholeGraph' })).nodes.find(
-		(n) => n.uuid === jumpId
+	const { nodes: jumpNodes } = await post('/api/ui/snapshot', { scope: 'wholeGraph' });
+	const jump = jumpNodes.find((n) => n.uuid === jumpId);
+	const jumpTime = jumpNodes.find(
+		(n) => jump.children.includes(n.node_id) && n.decl_id === 'time_ms'
 	);
+	await intent({
+		kind: 'setParam',
+		node: jumpTime.node_id,
+		value: { Float: 9000 },
+		behaviour: 'Append'
+	});
+	const forward = lane.locator('.jump-link:not(.backward)');
+	await forward.waitFor();
+	assert.ok(await expectArrow(forward, false));
+	await lane.getByRole('button', { name: /^Return - Jump/ }).press('Enter');
+	const targetField = inspector.locator('.parameter-inspector').filter({
+		has: page.getByText('Jump to Cue', { exact: true })
+	});
+	await targetField.locator('button.picker-trigger').click();
+	const picker = page.getByRole('dialog', { name: 'Select reference target', exact: true });
+	await picker.getByRole('treeitem', { name: 'Cues', exact: true }).waitFor();
+	await picker.getByRole('treeitem', { name: destination.meta.label, exact: true }).waitFor();
+	assert.equal(await picker.getByRole('treeitem', { name: 'Root', exact: true }).count(), 0);
+	await picker.getByRole('button', { name: 'Close', exact: true }).click();
 	await intent({ kind: 'removeNode', node: jump.node_id });
 	await intent({
 		kind: 'setParam',
@@ -1253,7 +1415,7 @@ try {
 	}
 	await intent({
 		kind: 'createUserItem',
-		parent: timeline.node_id,
+		parent: child(timeline, 'cues').node_id,
 		node_type: 'golden.timeline.cue',
 		initial_params: [
 			{ decl_id: 'time_ms', value: { Float: starts[0] + 1050 } },
@@ -1432,7 +1594,7 @@ try {
 	await expectCenter(screenCanvas, [255, 0, 0]);
 	await intent({
 		kind: 'createUserItem',
-		parent: inner.timeline.node_id,
+		parent: field(await graph(), inner.timeline, 'cues').node_id,
 		node_type: 'golden.timeline.cue',
 		initial_params: [
 			{ decl_id: 'time_ms', value: { Float: 3650 } },

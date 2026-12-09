@@ -1,6 +1,6 @@
 import type { BlockTiming, TimeView } from 'golden_timeline_ui';
 
-export type FilmTile = { from: number; to: number; sample: number; left: number; width: number };
+type FilmTile = { from: number; to: number; sample: number; left: number; width: number };
 export type FilmFrame = { time: number; to: number; url: string };
 export type FilmMode = 'video' | 'shader' | 'still';
 

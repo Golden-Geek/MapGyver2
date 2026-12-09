@@ -1,4 +1,4 @@
-use super::{decoder::Decoder, frame_nanos, matrix::Files};
+use super::{BlockTime, decoder::Decoder, matrix::Files};
 use crate::media::{
     protocol::ChannelId,
     video::{
@@ -139,7 +139,7 @@ impl Sources {
     pub fn mix(
         &mut self,
         output: &mut [f32],
-        present: Instant,
+        present: BlockTime,
         frames: usize,
         rate: u32,
         guard: &RevisionGuard,
@@ -272,7 +272,7 @@ impl Voice {
     fn mix(
         &mut self,
         output: &mut [f32],
-        present: Instant,
+        present: BlockTime,
         frames: usize,
         rate: u32,
         guard: &RevisionGuard,
@@ -284,7 +284,7 @@ impl Voice {
         };
         let Some(timeline) = self
             .control
-            .audio_timeline_at(present)
+            .audio_timeline_at(present.start)
             .filter(|timeline| timeline.epoch() == active.epoch)
         else {
             return;
@@ -299,7 +299,7 @@ impl Voice {
         let repeat_duration = self.repeat.as_ref().map(|(_, duration)| *duration);
         for frame in 0..frames {
             let mut stereo = (0.0, 0.0);
-            let offset = frame_nanos(frame as u64, rate);
+            let offset = present.offset(frame);
             let positions = timeline.samples(offset, self.duration, repeat_duration);
             for (head, sample) in positions.into_iter().enumerate() {
                 let Some(sample) = sample else {
@@ -314,7 +314,7 @@ impl Voice {
             // Shared Video tracks can be present in more than one Cell. Combine their
             // weights without emitting extra copies of the one transport's audio.
             let matrix = weights.map_or(1.0, |weights| {
-                let time = present + Duration::from_nanos(offset);
+                let time = present.at(frame);
                 weights.iter().map(|weight| weight.at(time)).sum::<f32>().min(1.0)
             });
             let gain = self.gain.next_gain() * matrix;

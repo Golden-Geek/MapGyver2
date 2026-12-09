@@ -19,7 +19,7 @@ use std::{
 
 pub(crate) struct Service {
     #[cfg(feature = "video-files")]
-    _playback: BoundedWorker<(), ()>,
+    _playback: super::playback::Service,
     _worker: BoundedWorker<(), ()>,
 }
 

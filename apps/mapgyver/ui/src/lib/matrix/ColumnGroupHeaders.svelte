@@ -5,7 +5,7 @@
 	import OscQueryStatus from '../applications/OscQueryStatus.svelte';
 	import MatrixTransport from './MatrixTransport.svelte';
 	import playIcon from 'golden_ui/style/icons/play.svg';
-	import { gridSize, groupHeaderRow } from './viewport';
+	import { columnGroupInset, gridSize, groupHeaderRow } from './viewport';
 	import type { ColumnGroupSnapshot } from '../media/generated/ColumnGroupSnapshot';
 	import type { MatrixEdit } from '../media/generated/MatrixEdit';
 	import type { MatrixRenderStatus } from '../preview/generated/MatrixRenderStatus';
@@ -56,16 +56,51 @@
 		edit(value: MatrixEdit): Promise<unknown>;
 		drag(event: DragEvent, group: string): void;
 	} = $props();
+	let scrollTop = $state(0);
+	const bands = $derived(
+		groups.flatMap((group) => {
+			const first = Math.max(start, group.axis_start);
+			const last = Math.min(end, group.axis_start + group.axis_count);
+			if (last <= first) return [];
+			return [
+				{
+					group,
+					x: origin + first * columnSize - left - gridSize.label,
+					width: (last - first) * columnSize,
+					inset: columnGroupInset(group.depth)
+				}
+			];
+		})
+	);
 </script>
 
 {#if depth > 0}
+	<div
+		class="column-wraps"
+		aria-hidden="true"
+		style:top={`${top}rem`}
+		style:left={`${left + gridSize.label}rem`}
+		style:width={`${Math.max(0, width - gridSize.label)}rem`}
+		style:height={`${height + gridSize.header}rem`}>
+		{#each bands as band (band.group.id)}
+			<div
+				class="column-wrap"
+				class:disabled-item={!isEnabled(band.group.id)}
+				style:--group-color={itemColor(band.group.id)}
+				style:top={`calc(${band.group.depth * groupHeaderRow}rem - ${scrollTop}px + 0.04rem)`}
+				style:left={`${band.x + band.inset}rem`}
+				style:width={`${band.width - band.inset * 2}rem`}>
+			</div>
+		{/each}
+	</div>
 	<div
 		class="group-headers"
 		aria-label="Column Groups"
 		style:top={`${top}rem`}
 		style:left={`${left}rem`}
 		style:width={`${width}rem`}
-		style:height={`${height}rem`}>
+		style:height={`${height}rem`}
+		onscroll={(event) => (scrollTop = event.currentTarget.scrollTop)}>
 		<div class="bands" style:height={`${depth * groupHeaderRow}rem`}>
 			<div
 				class="group-transport"
@@ -77,9 +112,7 @@
 				{/each}
 			</div>
 			<div class="column-bands">
-				{#each groups as group (group.id)}
-					{@const first = Math.max(start, group.axis_start)}
-					{@const last = Math.min(end, group.axis_start + group.axis_count)}
+				{#each bands as { group, x, width: bandWidth, inset } (group.id)}
 					<div
 						class="band"
 						use:selectOnPress={{ disabled, select: (event) => select(group, event) }}
@@ -102,8 +135,8 @@
 						draggable={!disabled}
 						ondragstart={(event) => drag(event, group.id)}
 						style:top={`${group.depth * groupHeaderRow}rem`}
-						style:left={`${origin + first * columnSize - left - gridSize.label}rem`}
-						style:width={`${(last - first) * columnSize}rem`}>
+						style:left={`calc(${x + inset}rem + var(--matrix-gap))`}
+						style:width={`calc(${bandWidth - inset * 2}rem - 2 * var(--matrix-gap))`}>
 						<OscQueryStatus owner={group.application} />
 						<GridLabel
 							label={group.label}
@@ -122,7 +155,8 @@
 							owner={group.id}
 							field="stop"
 							label={`Stop ${group.label}`}
-							disabled={transportDisabled} />
+							disabled={transportDisabled}
+							tinted />
 						{#if requested.includes(group.id)}<span
 								class="marker requested"
 								role="img"
@@ -143,15 +177,8 @@
 {/if}
 
 <style>
-	.band.custom-color {
-		--column-group-background: color-mix(
-			in srgb,
-			var(--matrix-item-color) 18%,
-			var(--gc-color-header)
-		);
-	}
 	.band[data-group-requested='true'] {
-		background: color-mix(in srgb, var(--gc-color-selection) 20%, var(--column-group-background));
+		background: color-mix(in srgb, var(--gc-color-selection) 15%, var(--column-group-background));
 	}
 	.marker {
 		width: 0.35rem;
@@ -169,8 +196,24 @@
 		position: absolute;
 		overflow-x: hidden;
 		overflow-y: auto;
-		z-index: 4;
-		background: var(--gc-color-header);
+		z-index: 5;
+	}
+	.column-wraps {
+		position: absolute;
+		z-index: 3;
+		overflow: clip;
+		pointer-events: none;
+	}
+	.column-wrap {
+		--wrap-color: var(--group-color, var(--gc-color-accent));
+		position: absolute;
+		inset-block-end: 0.04rem;
+		box-sizing: border-box;
+		border: 0.05rem solid color-mix(in srgb, var(--wrap-color) 24%, transparent);
+		border-block-start: 0.11rem solid color-mix(in srgb, var(--wrap-color) 65%, transparent);
+		border-radius: var(--matrix-wrap-radius);
+		background: color-mix(in srgb, var(--wrap-color) 9%, var(--matrix-bed));
+		box-shadow: var(--matrix-shadow);
 	}
 	.bands {
 		position: relative;
@@ -179,7 +222,7 @@
 	.group-transport {
 		inline-size: var(--label);
 		box-sizing: border-box;
-		border-inline: 0.05rem solid var(--gc-color-border);
+		background: var(--matrix-bed);
 	}
 	.column-bands {
 		position: absolute;
@@ -187,15 +230,20 @@
 		overflow: clip;
 	}
 	.band {
-		--column-group-background: var(--gc-color-header);
+		--column-group-background: color-mix(
+			in srgb,
+			var(--matrix-item-color, var(--gc-color-accent)) 17%,
+			var(--matrix-card)
+		);
 		position: absolute;
-		height: 1.8rem;
+		margin-block-start: var(--matrix-gap);
+		height: calc(1.8rem - 2 * var(--matrix-gap));
 		display: flex;
 		align-items: center;
 		padding-inline: 0.3rem;
 		box-sizing: border-box;
 		background: var(--column-group-background);
-		border: 0.05rem solid var(--gc-color-border);
+		border: 0.05rem solid var(--matrix-edge);
 		overflow: hidden;
 	}
 	.band :global(button) {

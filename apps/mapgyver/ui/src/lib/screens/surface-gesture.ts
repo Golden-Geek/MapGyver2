@@ -22,11 +22,10 @@ export type SurfacePresentation = import('golden_ui/store/latest-edit-gesture').
 	SurfaceHandle,
 	Point
 >;
-export type EditGroup = GestureEditGroup;
-export type SurfaceGestureState = LatestEditGestureState;
+type SurfaceGestureState = LatestEditGestureState;
 export const createSurfaceGestureState = createLatestEditGestureState;
 interface Client<S> {
-	group(host: S, handle: SurfaceHandle): EditGroup;
+	group(host: S, handle: SurfaceHandle): GestureEditGroup;
 	move(host: S, reference: SurfaceReference, edit: SurfaceGeometryEdit): Promise<SurfaceSnapshot>;
 	accepted(snapshot: SurfaceSnapshot): void;
 	active(value: boolean): void;

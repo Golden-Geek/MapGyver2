@@ -1,14 +1,18 @@
-//! MapGyver's visual layer. Timing and transport are shared Golden document nodes.
+//! MapGyver's media and audio layers. Timing and transport are shared Golden document nodes.
 #[cfg(feature = "video-files")]
 pub(crate) mod audio;
+pub(crate) mod audio_clip;
+mod block_layers;
 #[cfg(feature = "video-files")]
 mod video_lengths;
+pub(super) mod waveforms;
 #[cfg(feature = "video-files")]
 pub(crate) use video_lengths::settle_video_lengths;
 pub(super) mod instances;
 pub(super) mod positioning;
 use super::protocol::{ChannelId, ChannelReference, MediaEditResult, MediaId, MediaKind};
 use crate::app::{AppEngine, AppNode};
+use audio_clip::{AUDIO_BLOCK, AUDIO_LAYER};
 use golden_core::{
     edit::NodeTree,
     node,
@@ -40,16 +44,18 @@ pub(super) fn timeline() -> SequenceNode {
     SequenceNode::with_layers(LAYERS.get_or_init(|| {
         GENERIC_LAYERS
             .iter()
-            .map(|layer| {
-                if layer.node_type == "golden.timeline.video" {
-                    LayerFactory {
-                        node_type: MEDIA_LAYER,
-                        label: "Media Layer",
-                        create: || Box::new(MediaLayerNode::new()),
-                    }
-                } else {
-                    *layer
-                }
+            .map(|layer| match layer.node_type {
+                "golden.timeline.video" => LayerFactory {
+                    node_type: MEDIA_LAYER,
+                    label: "Media Layer",
+                    create: || Box::new(MediaLayerNode::new()),
+                },
+                "golden.timeline.audio" => LayerFactory {
+                    node_type: AUDIO_LAYER,
+                    label: "Audio Layer",
+                    create: || Box::new(audio_clip::AudioLayerNode::new()),
+                },
+                _ => *layer,
             })
             .collect()
     }))
@@ -85,14 +91,14 @@ impl Node for MediaLayerNode {
 #[node("mapgyver.sequence.media_block", label = "Media Block", user_permissions = editable())]
 #[children(
     folder(parameters, label = "Parameters", short_name = "parameters", can_be_disabled = false) {
-    node timing: BlockNode = (Self::create_timing()) (label = "Block Timing");
+    node timing: BlockNode = (block_layers::create_timing()) (label = "Block Timing");
     node positioning: PositioningNode = PositioningNode::new() (label = "Positioning", can_be_disabled = false);
     output: NodeReference = NodeReference::empty() (label = "Output", show_in_nested_inspector = false, show_in_inspector_content = false, reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.media.channel".into(), super::reference::OUTPUT_TYPE.into()]);
     fit_imported_video: bool = false (label = "Pending Video Fit", show_in_nested_inspector = false, show_in_inspector_content = false);
     }
 )]
 pub struct MediaBlockNode {
-    #[cfg(feature = "video-files")]
+    #[cfg_attr(not(feature = "video-files"), allow(dead_code))]
     #[state(default = None)]
     length_registration: Option<std::sync::Arc<()>>,
 }
@@ -149,10 +155,10 @@ impl Node for MediaBlockNode {
         &self,
         change: &ParameterValidationContext<'_>,
     ) -> Result<Option<ParamValue>, String> {
-        let ParamValue::Float(value) = *change.value else {
+        let ParamValue::Float(_) = *change.value else {
             return Ok(None);
         };
-        let Some(timing) = self.timing.current_id().filter(|id| {
+        let Some(_) = self.timing.current_id().filter(|id| {
             change
                 .node(change.parameter)
                 .is_some_and(|node| node.node_data().parent == Some(*id))
@@ -173,30 +179,12 @@ impl Node for MediaBlockNode {
         ) else {
             return Ok(None);
         };
-        let mut parent = self.node_data().parent;
-        let fps = loop {
-            let Some(node) = parent.and_then(|id| change.node(id)) else {
-                return Ok(None);
-            };
-            if let Some(sequence) = node.as_any().downcast_ref::<SequenceNode>() {
-                break f64::from(sequence.fps());
-            }
-            parent = node.node_data().parent;
-        };
-        let frame = 1000. / fps;
-        let offset = field_value(change, timing, "offset_ms").unwrap_or(0.0);
-        let max = if name == "length_ms" {
-            duration - offset
-        } else {
-            duration - frame
-        };
-        let aligned = (max.max(0.0) * fps / 1000. + 1e-8).floor() * 1000. / fps;
-        let value = value.min(if name == "length_ms" {
-            aligned.max(frame)
-        } else {
-            aligned
-        });
-        Ok(Some(ParamValue::Float(value)))
+        Ok(block_layers::normalize_timing(
+            self.node_data().parent,
+            self.timing.current_id(),
+            Some(duration),
+            change,
+        ))
     }
     fn validate_parameter_change(&self, change: &ParameterValidationContext<'_>) -> Result<(), String> {
         if change.parameter == self.output.id()
@@ -274,24 +262,13 @@ impl MediaBlockNode {
         None
     }
 
-    fn create_timing() -> BlockNode {
-        let mut node = BlockNode::new();
-        node.node_data_mut().meta.user_permissions = NodeUserPermissions::none();
-        node.node_data_mut().meta.can_be_disabled = false;
-        node
-    }
     pub(super) fn timing(&self, engine: &AppEngine) -> Result<golden_timeline::Block, String> {
         let Some(AppNode::SequenceBlock(timing)) = self.timing.current_id().and_then(|id| engine.nodes.get(id)) else {
             return Err("Media Block has no Timing".into());
         };
         let mut block = timing.block();
         block.id = self.node_data().meta.uuid.0;
-        if let (_, Some(duration)) = self.source_duration(engine)? {
-            let end = (duration * 1_000_000.0).round() as u64;
-            block.source_offset = block.source_offset.min(end.saturating_sub(1));
-            block.length = block.length.min(end.saturating_sub(block.source_offset)).max(1);
-        }
-        Ok(block)
+        Ok(block_layers::bound(block, self.source_duration(engine)?.1))
     }
     pub(super) fn content(&self, engine: &AppEngine) -> Result<Option<NodeId>, String> {
         let mut source = None;
@@ -350,14 +327,11 @@ pub(super) fn set_block_timing(
     engine: &mut AppEngine,
     block: NodeUuid,
     timing_changes: [(&str, Option<f64>); 5],
+    duration_extension: Option<(NodeId, f64)>,
 ) -> Result<MediaEditResult, String> {
-    let Some(AppNode::SequenceMediaBlock(block)) = engine.node_id_by_uuid(block).and_then(|id| engine.nodes.get(id))
-    else {
-        return Err("Sequence media block is missing".into());
-    };
-    let timing = block
-        .timing
-        .current_id()
+    let timing = engine
+        .node_id_by_uuid(block)
+        .and_then(|id| block_layers::timing_id(engine, id))
         .and_then(|id| engine.nodes.get(id))
         .ok_or("Block Timing is missing")?;
     let mut child = timing.node_data().first_child;
@@ -370,6 +344,7 @@ pub(super) fn set_block_timing(
         }
         child = metadata.next_sibling;
     }
+    values.extend(duration_extension.map(|(id, end)| (id, ParamValue::Float(end))));
     if !values.is_empty() {
         // A left trim changes source offset and length together, so source validation sees both.
         engine.edits.push(golden_core::edit::Edit::SetParamsAtomic {
@@ -378,21 +353,6 @@ pub(super) fn set_block_timing(
         });
     }
     Ok(MediaEditResult::Changed)
-}
-
-fn field_value(change: &ParameterValidationContext<'_>, parent: NodeId, key: &str) -> Option<f64> {
-    let mut child = change.node(parent)?.node_data().first_child;
-    while let Some(id) = child {
-        let node = change.node(id)?;
-        if node.node_data().meta.decl_id.0 == key {
-            let ParamValue::Float(value) = change.parameter_value(id)? else {
-                return None;
-            };
-            return Some(value);
-        }
-        child = node.node_data().next_sibling;
-    }
-    None
 }
 
 fn duration_from_node<'a>(
@@ -422,6 +382,7 @@ fn duration_from_node<'a>(
 pub(super) fn inspect_block(engine: &AppEngine, id: NodeUuid) -> Result<super::protocol::MediaEditResult, String> {
     let (source, duration_ms) = match engine.node_id_by_uuid(id).and_then(|id| engine.nodes.get(id)) {
         Some(AppNode::SequenceMediaBlock(block)) => block.source_duration(engine)?,
+        Some(AppNode::SequenceAudioBlock(block)) => (None, block.duration_ms(engine)),
         _ => (None, None),
     };
     let thumbnail_revision = source.and_then(|(reference, kind)| {
@@ -459,6 +420,23 @@ pub(crate) fn visit_blocks<'a>(
     budget: &mut usize,
     mut visit: impl FnMut(NodeId, &'a MediaBlockNode) -> Result<(), String>,
 ) -> Result<bool, String> {
+    visit_block_nodes(owner, lookup, enabled_only, false, budget, |layer, node| {
+        let block = node
+            .as_any()
+            .downcast_ref::<MediaBlockNode>()
+            .ok_or("invalid Media Block")?;
+        visit(layer, block)
+    })
+}
+
+fn visit_block_nodes<'a>(
+    owner: NodeId,
+    lookup: impl Fn(NodeId) -> Option<&'a dyn Node>,
+    enabled_only: bool,
+    include_audio: bool,
+    budget: &mut usize,
+    mut visit: impl FnMut(NodeId, &'a dyn Node) -> Result<(), String>,
+) -> Result<bool, String> {
     let mut pending = Vec::new();
     if let Some(first) = lookup(owner).and_then(|node| node.node_data().first_child) {
         pending.push(first);
@@ -471,8 +449,11 @@ pub(crate) fn visit_blocks<'a>(
         if enabled_only && !node.node_data().effective_enabled {
             continue;
         }
-        match node.get_type() {
-            "golden.timeline.sequence" | "golden.timeline.group" | MEDIA_LAYER => {
+        let kind = node.get_type();
+        match kind {
+            "golden.timeline.sequence" | "golden.timeline.group" | MEDIA_LAYER | AUDIO_LAYER
+                if kind != AUDIO_LAYER || include_audio =>
+            {
                 if *budget == 0 {
                     return Ok(false);
                 }
@@ -481,16 +462,12 @@ pub(crate) fn visit_blocks<'a>(
                     pending.push(first);
                 }
             }
-            MEDIA_BLOCK => {
+            MEDIA_BLOCK | AUDIO_BLOCK if kind != AUDIO_BLOCK || include_audio => {
                 if *budget == 0 {
                     return Ok(false);
                 }
                 *budget -= 1;
-                let block = node
-                    .as_any()
-                    .downcast_ref::<MediaBlockNode>()
-                    .ok_or("invalid Media Block")?;
-                visit(node.node_data().parent.ok_or("missing Media Layer")?, block)?;
+                visit(node.node_data().parent.ok_or("missing block layer")?, node)?;
             }
             _ => {}
         }
@@ -547,6 +524,8 @@ pub(super) fn spatial_output(engine: &AppEngine, id: NodeId) -> Option<ChannelRe
 pub(super) struct VisualInstances {
     pub instances: Vec<super::composition::protocol::InstanceDefinition>,
     pub placements: Vec<positioning::Placement>,
+    #[cfg(feature = "video-files")]
+    pub video_warmup: Option<instances::VideoWarmup>,
 }
 
 fn placement(
@@ -609,7 +588,28 @@ pub(super) fn capture(
         }
     };
     let position = timeline.frame_position_ns(position);
-    let mut active = VisualInstances::default();
+    let mut active = VisualInstances {
+        #[cfg(feature = "video-files")]
+        video_warmup: {
+            const VIDEO_PREROLL_NS: u64 = 500_000_000;
+            let mut upcoming = layers
+                .iter()
+                .flat_map(|(_, blocks)| blocks)
+                .filter_map(|block| {
+                    let delay = block.start.checked_sub(position)?;
+                    (delay <= VIDEO_PREROLL_NS).then_some((delay, block))
+                })
+                .collect::<Vec<_>>();
+            upcoming.sort_by_key(|(delay, _)| *delay);
+            upcoming.into_iter().find_map(|(delay, block)| {
+                let (selection, _) = selections[&block.id];
+                let time = instances::BlockTime::new(parent, block.id, block.source_offset, block.start);
+                instances.warm_video(selection, time, delay, guards)
+            })
+        },
+        instances: Vec::new(),
+        placements: Vec::new(),
+    };
     let mut samples = Vec::new();
     for (layer, blocks) in layers {
         let Some(AppNode::SequenceMediaLayer(node)) = engine.nodes.get(layer) else {
@@ -671,14 +671,89 @@ pub(super) fn create_block(
     Ok(super::protocol::MediaEditResult::SequenceBlockCreated { block, media })
 }
 
-fn media_layer(engine: &AppEngine, layer: NodeUuid, start_ms: f64) -> Result<NodeId, String> {
-    if !start_ms.is_finite() || !(0.0..=9_000_000_000_000.0).contains(&start_ms) {
-        return Err("invalid media block start time".into());
+pub(super) fn drop_file(
+    engine: &mut AppEngine,
+    layer: NodeUuid,
+    path: golden_assets::AbsoluteAssetPath,
+    start_ms: f64,
+) -> Result<MediaEditResult, String> {
+    if let Some(id) = engine.node_id_by_uuid(layer)
+        && matches!(engine.nodes.get(id), Some(AppNode::SequenceFileAudioLayer(_)))
+    {
+        return audio_clip::create(engine, id, start_ms, path);
     }
+    let source = super::importing::FileMedia::new(path)?.tree(engine, None)?.0;
+    create_block(engine, layer, start_ms, source)
+}
+
+pub(super) fn replace_file(
+    engine: &mut AppEngine,
+    block: NodeUuid,
+    path: golden_assets::AbsoluteAssetPath,
+) -> Result<MediaEditResult, String> {
+    if engine
+        .node_id_by_uuid(block)
+        .and_then(|id| engine.nodes.get(id))
+        .is_some_and(|node| matches!(node, AppNode::SequenceAudioBlock(_)))
+    {
+        return audio_clip::replace(engine, block, path);
+    }
+    replace_video_file(engine, block, path)
+}
+
+pub(super) fn replace_video_file(
+    engine: &mut AppEngine,
+    block: NodeUuid,
+    path: golden_assets::AbsoluteAssetPath,
+) -> Result<MediaEditResult, String> {
+    use golden_core::{edit::Edit, parameter::ParameterEventBehaviour};
+    let Some(AppNode::SequenceMediaBlock(block)) = engine.node_id_by_uuid(block).and_then(|id| engine.nodes.get(id))
+    else {
+        return Err("Sequence media block is missing".into());
+    };
+    let (Some((reference, MediaKind::Video)), _) = block.source_duration(engine)? else {
+        return Err("A Video block is required to replace its file".into());
+    };
+    let source = block.content(engine)?.ok_or("Video source is missing")?;
+    let file = super::importing::FileMedia::video(path.clone())?;
+    if engine.node_id_by_uuid(reference.media.0) == Some(source) {
+        // Keep the block's owned Video and its existing channel settings.
+        super::video::authoring::file(engine, reference, path.as_str())?;
+    } else {
+        // A linked Video belongs to another node. Give this block its own file without
+        // changing the library Video or any other block that references it.
+        let (tree, _) = file.tree(engine, None)?;
+        let parent = block.id();
+        if !block.output.get_ref().uuid.0.is_nil() {
+            engine.edits.push(Edit::SetParam {
+                node: block.output.id(),
+                value: ParamValue::Reference(NodeReference::empty()),
+                behaviour: ParameterEventBehaviour::Append,
+            });
+        }
+        engine.edits.push(Edit::RemoveNode { node: source });
+        engine.edits.push(Edit::AddUserItemTree {
+            parent,
+            prev_sibling: None,
+            tree,
+        });
+    }
+    Ok(MediaEditResult::Changed)
+}
+
+fn media_layer(engine: &AppEngine, layer: NodeUuid, start_ms: f64) -> Result<NodeId, String> {
+    validate_start(start_ms)?;
     let id = engine.node_id_by_uuid(layer).ok_or("missing Media Layer")?;
     matches!(engine.nodes.get(id), Some(AppNode::SequenceMediaLayer(_)))
         .then_some(id)
         .ok_or_else(|| "drop media on a Media Layer".into())
+}
+
+fn validate_start(start_ms: f64) -> Result<(), String> {
+    if !start_ms.is_finite() || !(0.0..=9_000_000_000_000.0).contains(&start_ms) {
+        return Err("invalid sequence block start time".into());
+    }
+    Ok(())
 }
 
 fn attach_block(engine: &mut AppEngine, layer: NodeId, tree: NodeTree) -> Result<NodeUuid, String> {
@@ -695,25 +770,18 @@ fn attach_block(engine: &mut AppEngine, layer: NodeId, tree: NodeTree) -> Result
 }
 
 fn set_block_start(engine: &mut AppEngine, block: NodeUuid, start_ms: f64) -> Result<(), String> {
-    let id = engine.node_id_by_uuid(block).ok_or("missing Media Block")?;
-    let Some(AppNode::SequenceMediaBlock(block)) = engine.nodes.get(id) else {
-        return Err("invalid Media Block".into());
-    };
-    let timing = block.timing.current_id().ok_or("missing Timing")?;
-    let start = crate::parameters::domain_children(engine, timing)?
-        .into_iter()
-        .find(|&id| {
-            engine
-                .nodes
-                .get(id)
-                .is_some_and(|node| node.node_data().meta.decl_id.0 == "start_ms")
-        })
-        .ok_or("missing block start time")?;
-    engine.edits.push(golden_core::edit::Edit::SetParam {
-        node: start,
-        value: ParamValue::Float(start_ms),
-        behaviour: golden_core::parameter::ParameterEventBehaviour::Append,
-    });
+    set_block_timing(
+        engine,
+        block,
+        [
+            ("start_ms", Some(start_ms)),
+            ("length_ms", None),
+            ("offset_ms", None),
+            ("fade_in_ms", None),
+            ("fade_out_ms", None),
+        ],
+        None,
+    )?;
     Ok(())
 }
 

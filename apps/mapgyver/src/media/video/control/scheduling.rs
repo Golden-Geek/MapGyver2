@@ -30,6 +30,9 @@ impl VideoControl {
         image: GpuImage,
         frame: Neighbours,
     ) -> Result<bool, String> {
+        if self.is_block() {
+            return self.publish_block_frame(channel, owner, expected, frame, || stream.replace(Some(image)));
+        }
         let mut state = self.0.lock().map_err(|_| "Video control poisoned")?;
         let now = state.transport.sample().map_err(|e| e.to_string())?;
         if !state.frames.owns(channel, owner) || now.epoch != expected.epoch {

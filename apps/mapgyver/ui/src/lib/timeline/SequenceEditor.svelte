@@ -1,3 +1,19 @@
+<script module lang="ts">
+	import { SvelteSet } from 'svelte/reactivity';
+	import type { WorkbenchSession } from 'golden_ui';
+
+	// Timeline locks are workbench state, shared across Sequence Editor panels.
+	const locksBySession = new WeakMap<WorkbenchSession, SvelteSet<string>>();
+	function timelineLocks(session: WorkbenchSession) {
+		let locks = locksBySession.get(session);
+		if (!locks) {
+			locks = new SvelteSet<string>();
+			locksBySession.set(session, locks);
+		}
+		return locks;
+	}
+</script>
+
 <script lang="ts">
 	import {
 		TimelineBlock,
@@ -6,15 +22,21 @@
 		TimelineTransport,
 		snapTime,
 		frameTime,
+		timeAt,
+		zoomAt,
 		pixelAlignedOffset,
 		pixelAlignedWidth,
 		boundBlockTiming,
+		dragBlockTiming,
+		type BlockHandle,
 		type BlockTiming,
 		type TimeView
 	} from 'golden_timeline_ui';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, tick } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
 	import SequenceFilmstrip from './SequenceFilmstrip.svelte';
+	import SequenceClipEnvelope from './SequenceClipEnvelope.svelte';
+	import SequenceWaveform from './SequenceWaveform.svelte';
 	import { FilmstripCache } from './filmstrip-cache.svelte';
 	import { mediaIcons } from '../icons/tree';
 	import type { MediaKind } from '../media/generated/MediaKind';
@@ -25,25 +47,36 @@
 		ContextMenu,
 		type ContextMenuAnchor,
 		type ContextMenuItem,
+		registerCommandHandler,
 		requestRemoveNodesById,
-		type UiNodeDto,
-		type WorkbenchSession
+		type UiNodeDto
 	} from 'golden_ui';
 	import type { UiEditIntent, ParamValue } from 'golden_ui/types';
 	import { sendPatchMetaIntent } from 'golden_ui/store/ui-intents';
+	import { openLiveNumericEdit } from 'golden_ui/store/live-numeric-edit';
 	import { getContainerColorForNode, getIconURLForNodeType } from 'golden_ui/store/node-types';
-	import { openDesktopFileDialog } from 'golden_ui/host/desktop';
+	import { hasDesktopHost, openDesktopFileDialog } from 'golden_ui/host/desktop';
 	import { mediaFileDrop } from '../media/file-drop';
 	import { chooseNewMediaSource } from '../media/choose-source';
 	import { useDocumentSelection } from '../selection.svelte';
 	import type { MediaEdit } from '../media/generated/MediaEdit';
 	import magnetIcon from '../screens/icons/magnet.svg';
+	import envelopeIcon from '../icons/nodes/curve-layer.svg';
+	import audioIcon from '../icons/nodes/audio-layer.svg';
+	import { AUDIO_FILE_SUFFIXES } from '../media/generated/constants';
 	import SourceDropZone from '../media/SourceDropZone.svelte';
 	import { invokeMediaEdit } from '../media/operations';
-	import { overlapRanges, sameTiming, stableList } from './sequence-layout';
+	import { clipTrimEdges, overlapRanges, sameTiming, stableList } from './sequence-layout';
+	import {
+		audioBlock,
+		audioLayer,
+		genericBlock,
+		isFileBlock,
+		isFileLayer,
+		mediaLayer
+	} from './block-layers';
 	type ParameterEdit = Extract<UiEditIntent, { kind: 'setParam' }>;
-	const mediaLayer = 'mapgyver.sequence.media_layer';
-	const mediaBlock = 'mapgyver.sequence.media_block';
+	type EditPhase = 'drag' | 'commit' | 'cancel';
 	let { sequence, session }: { sequence: UiNodeDto; session: WorkbenchSession } = $props();
 	const selectedId = $derived(session.selectedNodeId);
 	function select(node: UiNodeDto) {
@@ -52,15 +85,22 @@
 	const children = (node: UiNodeDto) =>
 		node.children.map((id) => session.getNodeData(id)).filter((n): n is UiNodeDto => !!n);
 	const param = (node: UiNodeDto, key: string) => children(node).find((n) => n.decl_id === key);
-	const timingNode = (block: UiNodeDto) => {
+	const blockParameter = (block: UiNodeDto, key: string) => {
 		const parameters = param(block, 'parameters');
-		return (parameters && param(parameters, 'parameters/timing')) ?? block;
+		return parameters && param(parameters, 'parameters/' + key);
 	};
+	const timingNode = (block: UiNodeDto) => blockParameter(block, 'timing') ?? block;
 	function read(node: UiNodeDto, key: string) {
 		const child = param(node, key);
 		return child?.data.kind === 'parameter'
 			? (session.editOperations.get(child.node_id, child.uuid) ?? child.data.param.value)
 			: null;
+	}
+	function audioFile(block: UiNodeDto) {
+		const file = blockParameter(block, 'file')?.data;
+		return file?.kind === 'parameter' && file.param.value.kind === 'file'
+			? file.param.value.value
+			: '';
 	}
 	function scalar(node: UiNodeDto, key: string, fallback = 0) {
 		const value = read(node, key);
@@ -71,25 +111,69 @@
 		return value?.kind === 'bool' && value.value;
 	}
 	let camera = $state<TimeView | null>(null);
+	let rulerGeneration = $state(0);
+	let ruler = $state<HTMLDivElement>();
 	let magnet = $state(true);
+	let allEnvelopes = $state(false);
+	const envelopeOverrides = new SvelteMap<string, boolean>();
+	const editingEnvelope = (block: string) => envelopeOverrides.get(block) ?? allEnvelopes;
+	function toggleEnvelopes() {
+		allEnvelopes = !allEnvelopes;
+		envelopeOverrides.clear();
+	}
 
 	let folded = $state<string[]>([]);
 	let minimized = $state<string[]>([]);
 	const rowDragType = 'application/x-mapgyver-sequence-layer';
 	type DropZone = 'before' | 'after' | 'inside';
+	type RowDropZone = DropZone | 'after-group';
 	let dragged = $state<UiNodeDto | null>(null);
-	let rowDrop = $state<{ uuid: string; zone: DropZone } | null>(null);
+	let rowDrop = $state<{ uuid: string; zone: RowDropZone } | null>(null);
 	let message = $state('');
 	let editor = $state<HTMLDivElement>();
 	const selection = useDocumentSelection();
-	let mediaMenu = $state<{ anchor: ContextMenuAnchor; items: ContextMenuItem[] } | null>(null);
-	let mediaMenuOpen = $state(false);
+	let menu = $state<{
+		anchor: ContextMenuAnchor;
+		items: ContextMenuItem[];
+		trigger?: HTMLElement;
+	} | null>(null);
+	let menuOpen = $state(false);
+	const lockedLayers = $derived(timelineLocks(session));
+	function isTimelineLocked(id: number | undefined): boolean {
+		while (id != null && id !== sequence.node_id) {
+			const node = session.getNodeData(id);
+			if (node && lockedLayers.has(node.uuid)) return true;
+			id = session.graph.state.parentById.get(id);
+		}
+		return false;
+	}
+	function toggleLayerLock(node: UiNodeDto) {
+		if (isTimelineLocked(session.graph.state.parentById.get(node.node_id))) return;
+		if (!lockedLayers.delete(node.uuid)) lockedLayers.add(node.uuid);
+		menuOpen = false;
+	}
+	$effect(() => {
+		const unregister = (
+			['edit.deleteSelection', 'edit.cut', 'edit.duplicate', 'edit.paste'] as const
+		).map((command) =>
+			registerCommandHandler(
+				command,
+				() =>
+					!!editor?.contains(document.activeElement) &&
+					session.selectedNodesIds.some(isTimelineLocked),
+				// Let focused controls handle their own shortcuts before guarding graph edits.
+				{ priority: 100 }
+			)
+		);
+		return () => unregister.forEach((remove) => remove());
+	});
 	function clearOnBackground(event: PointerEvent) {
 		const target = event.target;
 		if (event.button !== 0 || !editor || !(target instanceof Element)) return;
 		const inside = editor.contains(target);
 		const belongsHere = selectedId != null && isInSequence(selectedId);
 		if (!belongsHere || (!inside && !target.closest('[data-panel-id], [role="tab"]'))) return;
+		if (target.closest('[data-sequence-layer-row]')) return;
 		if (
 			!target.closest('[role="tab"]') &&
 			target.closest(
@@ -110,7 +194,12 @@
 	}
 
 	const duration = $derived(scalar(sequence, 'duration_ms', 30000));
-	const position = $derived(scalar(sequence, 'position_ms'));
+	let seekFeedback = $state.raw<{ generation: number; value: number } | null>(null);
+	const position = $derived(
+		seekFeedback?.generation === session.snapshotGeneration
+			? seekFeedback.value
+			: scalar(sequence, 'position_ms')
+	);
 	const fps = $derived(scalar(sequence, 'fps', 60));
 	const playing = $derived(flag('playing'));
 	const view = $derived(
@@ -135,9 +224,12 @@
 			a.action === b.action &&
 			a.target === b.target
 	);
+	const cueManager = $derived(
+		children(sequence).find((n) => n.node_type === 'golden.timeline.cues') ?? sequence
+	);
 	const cues = $derived(
 		stableCues(
-			children(sequence)
+			children(cueManager)
 				.filter((n) => n.node_type === 'golden.timeline.cue')
 				.map((n) => {
 					const action = read(n, 'action');
@@ -176,14 +268,10 @@
 		const result: Row[] = [];
 		function walk(parent: UiNodeDto) {
 			for (const node of children(parent)) {
-				if (
-					(!node.node_type.startsWith('golden.timeline.') && node.node_type !== mediaLayer) ||
-					node.node_type === 'golden.timeline.cue'
-				)
-					continue;
 				const group = node.node_type === 'golden.timeline.group';
+				if (!group && node.user_item_kind !== 'golden.timeline.layer') continue;
 				const blocks = children(node)
-					.filter((n) => n.node_type === 'golden.timeline.block' || n.node_type === mediaBlock)
+					.filter((n) => n.node_type === genericBlock || isFileBlock(n.node_type))
 					.map((block) => {
 						const n = timingNode(block);
 						return {
@@ -206,7 +294,7 @@
 	});
 	const rowsByParent = $derived(Map.groupBy(rows, (row) => row.parent));
 	function startRowDrag(event: DragEvent, node: UiNodeDto) {
-		if (!event.dataTransfer) return;
+		if (!event.dataTransfer || isTimelineLocked(node.node_id)) return;
 		dragged = node;
 		event.dataTransfer.setData(rowDragType, node.uuid);
 		event.dataTransfer.effectAllowed = 'move';
@@ -215,62 +303,62 @@
 		dragged = null;
 		rowDrop = null;
 	}
-	function rowDragOver(event: DragEvent, row: (typeof rows)[number]) {
-		if (
-			!dragged ||
-			!event.dataTransfer?.types.includes(rowDragType) ||
-			!(event.currentTarget instanceof HTMLElement)
-		)
-			return;
-		const bounds = event.currentTarget.getBoundingClientRect();
+	function rowDropZoneAt(event: DragEvent, row: Row): DropZone {
+		const bounds = (event.currentTarget as HTMLElement).getBoundingClientRect();
 		const fraction = (event.clientY - bounds.top) / bounds.height;
-		const zone =
-			row.group && fraction >= 1 / 3 && fraction <= 2 / 3
-				? 'inside'
-				: fraction < 0.5
-					? 'before'
-					: 'after';
-		let parent = zone === 'inside' ? row.node.node_id : row.parent;
-		while (parent !== sequence.node_id) {
-			if (parent === dragged.node_id) return;
-			const next = session.graph.state.parentById.get(parent);
-			if (next == null) return;
-			parent = next;
+		return row.group && fraction >= 1 / 3 && fraction <= 2 / 3
+			? 'inside'
+			: fraction < 0.5
+				? 'before'
+				: 'after';
+	}
+	function rowDropOwner(source: UiNodeDto, row: Row, zone: RowDropZone) {
+		if (source.node_id === row.node.node_id || isTimelineLocked(source.node_id)) return;
+		const owner = zone === 'inside' ? row.node : session.getNodeData(row.parent);
+		if (!owner || isTimelineLocked(owner.node_id)) return;
+		for (
+			let id: number | undefined = owner.node_id;
+			id != null;
+			id = session.graph.state.parentById.get(id)
+		) {
+			if (id === source.node_id) return;
+			if (id === sequence.node_id) return owner;
 		}
-		if (row.node.node_id === dragged.node_id) return;
+	}
+	function rowDragOver(event: DragEvent, row: Row, zone: RowDropZone = rowDropZoneAt(event, row)) {
+		if (!dragged || !event.dataTransfer?.types.includes(rowDragType)) return;
+		if (!rowDropOwner(dragged, row, zone)) {
+			rowDrop = null;
+			return;
+		}
 		event.preventDefault();
 		event.dataTransfer.dropEffect = 'move';
 		rowDrop = { uuid: row.node.uuid, zone };
 	}
-	function leaveRow(event: DragEvent, uuid: string) {
+	function leaveRow(event: DragEvent, uuid: string, groupEnd = false) {
 		if (
 			rowDrop?.uuid === uuid &&
+			(rowDrop.zone === 'after-group') === groupEnd &&
 			event.currentTarget instanceof HTMLElement &&
 			!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))
 		)
 			rowDrop = null;
 	}
-	function dropRow(event: DragEvent, row: (typeof rows)[number]) {
+	function dropRow(event: DragEvent, row: Row, zone: RowDropZone = rowDropZoneAt(event, row)) {
 		const source = dragged;
-		const drop = rowDrop;
+		if (!source || event.dataTransfer?.getData(rowDragType) !== source.uuid) return;
 		clearRowDrag();
-		if (
-			!source ||
-			drop?.uuid !== row.node.uuid ||
-			event.dataTransfer?.getData(rowDragType) !== source.uuid
-		)
-			return;
-		event.preventDefault();
-		const owner = drop.zone === 'inside' ? row.node : session.getNodeData(row.parent);
+		const owner = rowDropOwner(source, row, zone);
 		if (!owner) return;
+		event.preventDefault();
 		const siblings = owner.children.filter((id) => id !== source.node_id);
 		const previous =
-			drop.zone === 'inside'
+			zone === 'inside'
 				? siblings.at(-1)
-				: drop.zone === 'after'
-					? row.node.node_id
-					: siblings[siblings.indexOf(row.node.node_id) - 1];
-		if (drop.zone === 'inside') {
+				: zone === 'before'
+					? siblings[siblings.indexOf(row.node.node_id) - 1]
+					: row.node.node_id;
+		if (zone === 'inside') {
 			folded = folded.filter((id) => id !== row.node.uuid);
 			minimized = minimized.filter((id) => id !== row.node.uuid);
 		}
@@ -281,14 +369,26 @@
 			new_prev_sibling: previous
 		});
 	}
+	const mediaDurations = new SvelteMap<string, number>();
+	const mediaKinds = new SvelteMap<string, MediaKind>();
 	const edges = $derived(
 		rows.flatMap((row) =>
-			row.blocks.map((b) => ({
-				id: b.node.uuid,
-				start: b.timing.start,
-				end: b.timing.start + b.timing.length
-			}))
+			row.blocks.map(({ node, timing }) => {
+				const { start, length } = boundBlockTiming(timing, mediaDurations.get(node.uuid), fps);
+				return { id: node.uuid, start, end: start + length };
+			})
 		)
+	);
+	function curveKeys(curve: UiNodeDto) {
+		return children(curve)
+			.filter((key) => key.node_type === 'animation_curve_key')
+			.map((key) => ({ id: key.uuid, nodeId: key.node_id, time: 1000 * scalar(key, 'position') }));
+	}
+	const keyTimes = $derived(
+		rows.flatMap(({ node }) => {
+			const curve = node.node_type === 'golden.timeline.curve' ? param(node, 'curve') : null;
+			return curve ? curveKeys(curve).map(({ time }) => time) : [];
+		})
 	);
 	const targets = (exclude: string) =>
 		[
@@ -304,17 +404,18 @@
 			duration,
 			...edges.filter((e) => e.id !== exclude).flatMap((e) => [e.start, e.end])
 		].sort((a, b) => a - b);
-	const mediaDurations = new SvelteMap<string, number>();
-	const mediaKinds = new SvelteMap<string, MediaKind>();
+	const seekTargets = $derived(
+		[...targets(''), ...keyTimes]
+			.filter((time) => time >= view.start && time <= view.end)
+			.sort((a, b) => a - b)
+	);
 	const filmstrips = new FilmstripCache();
+	const editingClips = new SvelteSet<string>();
 	onDestroy(() => filmstrips.destroy());
-	const clipPreviews = new SvelteMap<string, BlockTiming>();
 	function overlaps(row: Row) {
 		return overlapRanges(
-			row.blocks.map(
-				({ node, timing }) =>
-					clipPreviews.get(node.uuid) ??
-					boundBlockTiming(timing, mediaDurations.get(node.uuid), fps)
+			row.blocks.map(({ node, timing }) =>
+				boundBlockTiming(timing, mediaDurations.get(node.uuid), fps)
 			),
 			view
 		);
@@ -344,6 +445,7 @@
 		}
 	}
 	function create(parent: UiNodeDto, type: string, key?: string, time = position, flagY?: number) {
+		if (isTimelineLocked(parent.node_id)) return;
 		void send({
 			kind: 'createUserItem',
 			parent: parent.node_id,
@@ -367,12 +469,16 @@
 		return frameTime(magnet ? snapTime(time, targets(''), (7 * span) / rect.width) : time, fps);
 	}
 	async function authorMedia(edit: MediaEdit, pickSource = false) {
+		const target = 'layer' in edit ? edit.layer : 'block' in edit ? edit.block : null;
+		if (target && isTimelineLocked(session.graph.state.nodesById.getByUuid(target)?.node_id))
+			return;
 		try {
 			const selectCreated = selection.capture();
 			const result = await invokeMediaEdit(session, edit);
-			if (result.kind === 'SequenceBlockCreated') {
+			if (result.kind === 'SequenceBlockCreated' || result.kind === 'SequenceAudioBlockCreated') {
 				selectCreated(result.block);
-				if (pickSource) void chooseNewMediaSource(session, result.media);
+				if (pickSource && result.kind === 'SequenceBlockCreated')
+					void chooseNewMediaSource(session, result.media);
 			}
 			message = '';
 		} catch (error) {
@@ -423,15 +529,65 @@
 						);
 				}
 			}));
-		mediaMenu = { anchor: { kind: 'point', x: event.clientX, y: event.clientY }, items };
-		mediaMenuOpen = true;
+		menu = { anchor: { kind: 'point', x: event.clientX, y: event.clientY }, items };
+		menuOpen = true;
 	}
-	async function chooseMediaFile(layer: UiNodeDto, event: MouseEvent) {
-		if (event.target instanceof Element && event.target.closest('input,[data-block-label]')) return;
+	function showBlockLayerMenu(layer: UiNodeDto, event: MouseEvent) {
+		if (isTimelineLocked(layer.node_id)) return;
+		if (layer.node_type !== audioLayer) {
+			showMediaMenu(layer, event);
+			return;
+		}
+		if (event.defaultPrevented) return;
+		event.preventDefault();
+		event.stopPropagation();
+		const target = event.target as Element;
+		const clip = target.closest<HTMLElement>('[data-audio-block]');
+		const block = clip?.dataset.audioBlock;
+		let items: ContextMenuItem[];
+		if (block) {
+			const editing = editingEnvelope(block);
+			items = [
+				{
+					label: editing ? 'Done Editing Envelope' : 'Edit Envelope',
+					icon: envelopeIcon,
+					action: async () => {
+						const node = session.graph.state.nodesById.getByUuid(block);
+						if (node?.node_type !== audioBlock || isTimelineLocked(node.node_id)) return;
+						select(node);
+						envelopeOverrides.set(block, !editing);
+						await tick();
+						if (!editing)
+							clip
+								?.querySelector<HTMLCanvasElement>('[data-sequence-envelope-editor] canvas')
+								?.focus();
+					}
+				}
+			];
+		} else {
+			const start = positionAt(event);
+			if (start == null) return;
+			items = [
+				{ label: 'Add Audio File', icon: audioIcon, action: () => void pickFile(layer, start) }
+			];
+		}
+		menu = { anchor: { kind: 'point', x: event.clientX, y: event.clientY }, items };
+		menuOpen = true;
+	}
+	function chooseBlockFile(layer: UiNodeDto, event: MouseEvent) {
+		if (event.target !== event.currentTarget) return;
 		const start_ms = positionAt(event);
-		if (start_ms == null) return;
+		if (start_ms != null) void pickFile(layer, start_ms);
+	}
+	const audioFilter = { allowedExtensions: [...AUDIO_FILE_SUFFIXES], filterLabel: 'Audio Files' };
+	async function pickFile(layer: UiNodeDto, start_ms: number) {
+		if (isTimelineLocked(layer.node_id)) return;
 		const project = session.projectGeneration;
-		const path = await openDesktopFileDialog({ title: 'Choose Timeline Media File' });
+		const path = await openDesktopFileDialog(
+			layer.node_type === audioLayer
+				? { title: 'Choose Timeline Audio File', ...audioFilter }
+				: { title: 'Choose Timeline Media File' }
+		);
 		if (
 			path &&
 			session.projectGeneration === project &&
@@ -439,12 +595,38 @@
 		)
 			await authorMedia({ kind: 'DropSequenceFile', layer: layer.uuid, path, start_ms });
 	}
+	async function chooseReplacementFile(node: UiNodeDto) {
+		if (!hasDesktopHost() || isTimelineLocked(node.node_id)) return;
+		const block = node.uuid;
+		const audio = node.node_type === audioBlock;
+		const project = session.projectGeneration;
+		const current = () =>
+			session.projectGeneration === project &&
+			session.graph.state.nodesById.getByUuid(block)?.node_type === node.node_type;
+		try {
+			if (!audio) {
+				const source = await invokeMediaEdit(session, { kind: 'InspectSequenceBlock', block });
+				if (!current() || source.kind !== 'SequenceBlock' || !source.video) return;
+			}
+			const path = await openDesktopFileDialog(
+				audio ? { title: 'Replace Audio File', ...audioFilter } : { title: 'Replace Video File' }
+			);
+			if (path && current()) await authorMedia({ kind: 'ReplaceSequenceFile', block, path });
+		} catch (error) {
+			if (current()) message = String(error);
+		}
+	}
 	function fileDestination(layer: UiNodeDto, area: HTMLDivElement, event: DragEvent) {
 		const start_ms = positionAt(event, area);
 		return start_ms == null
 			? null
-			: mediaFileDrop({ bounds: area, label: 'Add media block', action: 'add' }, (path) =>
-					authorMedia({ kind: 'DropSequenceFile', layer: layer.uuid, path, start_ms })
+			: mediaFileDrop(
+					{
+						bounds: area,
+						label: layer.node_type === audioLayer ? 'Add audio block' : 'Add media block',
+						action: 'add'
+					},
+					(path) => authorMedia({ kind: 'DropSequenceFile', layer: layer.uuid, path, start_ms })
 				);
 	}
 	let scrubGeneration: number | null = null;
@@ -459,8 +641,10 @@
 		});
 		// Preview points can coalesce within a scrub, but never across its release.
 		if (final) seekFinished = sent;
+		return sent;
 	}
 	function cancelSeek() {
+		seekFeedback = null;
 		const generation = scrubGeneration;
 		scrubGeneration = null;
 		if (
@@ -478,7 +662,9 @@
 		}
 		const generation = session.snapshotGeneration;
 		scrubGeneration = phase === 'drag' ? generation : null;
-		queueSeek(
+		const feedback = { generation, value };
+		seekFeedback = feedback;
+		const sent = queueSeek(
 			set(sequence, phase === 'drag' ? 'preview_position_ms' : 'position_ms', {
 				kind: 'float',
 				value
@@ -486,6 +672,104 @@
 			generation,
 			phase === 'commit'
 		);
+		if (phase === 'commit')
+			void sent.then(() => {
+				if (seekFeedback === feedback) seekFeedback = null;
+			});
+	}
+	// Golden owns scrubbing and range zoom. The editor adds its own Shift snap targets
+	// and distinguishes a ruler context click from Golden's right-button drag.
+	let shiftScrub = false;
+	let rulerPress: {
+		id: number;
+		x: number;
+		y: number;
+		time: number;
+		scale: HTMLElement;
+		dragged: boolean;
+	} | null = null;
+	function readScrubModifier(event: PointerEvent) {
+		shiftScrub = event.shiftKey && (event.button === 0 || (event.buttons & 1) !== 0);
+	}
+	function seekFromHeader(value: number, phase: 'drag' | 'commit' | 'cancel') {
+		if (phase !== 'cancel' && shiftScrub && width) {
+			value = Math.max(
+				0,
+				Math.min(
+					duration,
+					frameTime(snapTime(value, seekTargets, (7 * (view.end - view.start)) / width), fps)
+				)
+			);
+		}
+		if (phase !== 'drag') shiftScrub = false;
+		seek(value, phase);
+	}
+	function changeDuration(value: number) {
+		void editTogether('Edit sequence duration', [
+			set(sequence, 'duration_ms', { kind: 'float', value })
+		]);
+	}
+	function editDuration(value: number, phase: EditPhase) {
+		if (phase !== 'drag' && !liveEdits.has(sequence.uuid)) {
+			if (phase === 'commit') changeDuration(value);
+			return;
+		}
+		editLive(sequence.uuid, 'Edit sequence duration', sequence, { duration_ms: value }, phase);
+	}
+	function startRulerMenu(event: PointerEvent) {
+		const scale = (event.target as Element).closest<HTMLElement>(
+			'[aria-label="Sequence playhead"]'
+		);
+		if (!scale) return;
+		menuOpen = false;
+		if (event.button !== 2 || rulerPress) return;
+		const rect = scale.getBoundingClientRect();
+		if (!rect.width) return;
+		const time = timeAt(view, (event.clientX - rect.left) / rect.width);
+		rulerPress = {
+			id: event.pointerId,
+			x: event.clientX,
+			y: event.clientY,
+			time,
+			scale,
+			dragged: false
+		};
+	}
+	function moveRulerMenu(event: PointerEvent) {
+		if (
+			rulerPress?.id === event.pointerId &&
+			Math.hypot(event.clientX - rulerPress.x, event.clientY - rulerPress.y) >= 4
+		)
+			rulerPress.dragged = true;
+	}
+	function finishRulerMenu(event: PointerEvent) {
+		if (rulerPress?.id !== event.pointerId) return;
+		moveRulerMenu(event);
+		const { x, y, time, scale, dragged } = rulerPress;
+		rulerPress = null;
+		if (!dragged) showRulerMenu(scale, x, y, time);
+	}
+	function cancelRulerMenu(event: PointerEvent) {
+		if (rulerPress?.id === event.pointerId) rulerPress = null;
+	}
+	function showRulerMenu(trigger: HTMLElement, x: number, y: number, time: number) {
+		const end = Math.max(1000 / fps, frameTime(time, fps));
+		const generation = session.snapshotGeneration;
+		menu = {
+			anchor: { kind: 'point', x, y },
+			// Some platforms dispatch contextmenu after pointerup. That native event
+			// belongs to this same click, so it must not dismiss the menu we just opened.
+			trigger,
+			items: [
+				{
+					label: 'Set end here',
+					action: () => {
+						if (generation === session.snapshotGeneration) changeDuration(end);
+					}
+				}
+			]
+		};
+		menuOpen = true;
 	}
 	function action(kind: 'previous' | 'next' | 'play' | 'pause' | 'stop' | 'loop' | 'magnet') {
 		if (kind === 'magnet') {
@@ -508,23 +792,254 @@
 			)
 		);
 	}
+	function transportKey(event: KeyboardEvent) {
+		const target = event.target;
+		if (
+			event.key !== ' ' ||
+			event.defaultPrevented ||
+			event.isComposing ||
+			event.altKey ||
+			event.ctrlKey ||
+			event.metaKey ||
+			event.shiftKey ||
+			(target instanceof HTMLElement && target.isContentEditable) ||
+			(target instanceof Element &&
+				target.closest('button, input, select, textarea, a[href], [role="button"], [role="menu"]'))
+		)
+			return;
+		event.preventDefault();
+		if (!event.repeat) action(playing ? 'pause' : 'play');
+	}
+	const curveSelections = new Map<string, { keys: number[]; segments: number[] }>();
+	function frameSelection(focused: HTMLElement) {
+		const selected = new Set(session.selectedNodesIds);
+		const curveRow =
+			focused instanceof HTMLCanvasElement
+				? focused.closest('[data-sequence-layer-row]')?.getAttribute('data-sequence-layer-row')
+				: null;
+		const curveSelection = curveRow ? curveSelections.get(curveRow) : undefined;
+		if (!selected.size && !curveSelection) return;
+		const inSelection = (id: number | undefined) => {
+			while (id != null && id !== sequence.node_id) {
+				if (selected.has(id)) return true;
+				id = session.graph.state.parentById.get(id);
+			}
+			return false;
+		};
+		let start = Infinity;
+		let end = -Infinity;
+		function include(from: number, to = from) {
+			if (to < 0 || from > duration) return;
+			start = Math.min(start, Math.max(0, from));
+			end = Math.max(end, Math.min(duration, to));
+		}
+		if (!curveSelection) {
+			for (const edge of edges)
+				if (inSelection(session.graph.state.nodesById.getByUuid(edge.id)?.node_id))
+					include(edge.start, edge.end);
+			for (const cue of cues)
+				if (inSelection(session.graph.state.nodesById.getByUuid(cue.id)?.node_id))
+					include(cue.time);
+		}
+		for (const { node } of rows) {
+			if (curveSelection && node.uuid !== curveRow) continue;
+			if (node.node_type === 'golden.timeline.triggers') {
+				for (const marker of markers(node))
+					if (inSelection(session.graph.state.nodesById.getByUuid(marker.id)?.node_id))
+						include(marker.time);
+			} else if (node.node_type === 'golden.timeline.curve') {
+				const curve = param(node, 'curve');
+				if (!curve) continue;
+				const keys = curveKeys(curve).sort((a, b) => a.time - b.time);
+				for (const [index, key] of keys.entries()) {
+					if (curveSelection?.segments.includes(key.nodeId))
+						include(key.time, keys[index + 1]?.time ?? key.time);
+					else if (
+						curveSelection ? curveSelection.keys.includes(key.nodeId) : inSelection(key.nodeId)
+					)
+						include(key.time);
+				}
+			}
+		}
+		if (start > end) return;
+		const padding =
+			start === end ? Math.min(500, duration / 20) : Math.max(1000 / fps, (end - start) / 10);
+		return zoomAt({ start: start - padding, end: end + padding }, 0.5, 1, duration, fps);
+	}
+	function setShortcutView(next: TimeView | null, focused: HTMLElement) {
+		const hadRulerFocus = ruler?.contains(focused);
+		const slider = focused.matches('[role="slider"]') ? focused.getAttribute('aria-label') : null;
+		camera = next;
+		// Recreate the ruler to cancel any in-flight wheel or range animation.
+		rulerGeneration++;
+		if (hadRulerFocus) {
+			void tick().then(() => {
+				if (document.activeElement !== document.body) return;
+				const control = slider
+					? ruler?.querySelector<HTMLElement>(`[role="slider"][aria-label="${slider}"]`)
+					: editor;
+				control?.focus({ preventScroll: true });
+			});
+		}
+	}
+	$effect(() => {
+		const unregister = (['view.frame', 'view.home'] as const).map((command) =>
+			registerCommandHandler(
+				command,
+				({ event }) => {
+					const focused = document.activeElement;
+					if (
+						!(focused instanceof HTMLElement) ||
+						!editor?.contains(focused) ||
+						focused.isContentEditable ||
+						focused.closest('input, textarea, select, [role="menu"]') ||
+						menuOpen ||
+						event?.isComposing
+					)
+						return false;
+					if (!event?.repeat && scrubGeneration === null && !rulerPress && !liveEdits.size) {
+						if (command === 'view.home') setShortcutView(null, focused);
+						else {
+							const next = frameSelection(focused);
+							if (next) setShortcutView(next, focused);
+						}
+					}
+					return true;
+				},
+				// Use the enclosing timeline's horizontal camera even when a curve lane has focus.
+				{ priority: 250 }
+			)
+		);
+		return () => unregister.forEach((remove) => remove());
+	});
+	function fileBlockDoubleClick(
+		block: UiNodeDto,
+		previous: BlockTiming,
+		handle: BlockHandle,
+		timing: BlockTiming
+	) {
+		if (isTimelineLocked(block.node_id)) return;
+		if (handle === 'move') {
+			void chooseReplacementFile(block);
+			return;
+		}
+		if (handle !== 'left' && handle !== 'right') return;
+		const sourceDuration = mediaDurations.get(block.uuid);
+		const fullLength = boundBlockTiming(
+			{ ...timing, length: Infinity },
+			sourceDuration,
+			fps
+		).length;
+		if (!clipTrimEdges(timing, fullLength)[handle]) return;
+		// Reset to the same legal extent as a trim drag, without snapping to nearby items.
+		const frame = 1000 / fps;
+		const delta = handle === 'left' ? -timing.offset - frame : fullLength - timing.length + frame;
+		const next = dragBlockTiming(timing, handle, delta, fps, [], 0, sourceDuration, duration);
+		if (next.length > timing.length + 1e-6) void edit(block, previous, next);
+	}
+	const timingFields = {
+		start: 'start_ms',
+		length: 'length_ms',
+		offset: 'offset_ms',
+		fadeIn: 'fade_in_ms',
+		fadeOut: 'fade_out_ms'
+	} as const;
+	const handleFields: Record<BlockHandle, readonly (keyof BlockTiming)[]> = {
+		move: ['start'],
+		left: ['start', 'length', 'offset'],
+		right: ['length'],
+		fadeIn: ['fadeIn'],
+		fadeOut: ['fadeOut']
+	};
+	const liveEdits = new Map<string, ReturnType<typeof openLiveNumericEdit>>();
+	$effect(() => {
+		// Retire gestures if the layer is locked from another editor panel.
+		void lockedLayers.size;
+		for (const [uuid, edit] of liveEdits) {
+			if (!isTimelineLocked(session.graph.state.nodesById.getByUuid(uuid)?.node_id)) continue;
+			liveEdits.delete(uuid);
+			edit?.finish(true);
+		}
+	});
+	onDestroy(() => {
+		for (const edit of liveEdits.values()) edit?.finish(true);
+		liveEdits.clear();
+	});
+	function editLive(
+		key: string,
+		label: string,
+		owner: UiNodeDto,
+		values: Record<string, number>,
+		phase: EditPhase,
+		write?: Parameters<typeof openLiveNumericEdit>[4]
+	) {
+		if (isTimelineLocked(owner.node_id)) phase = 'cancel';
+		if (phase === 'drag' && !liveEdits.has(key)) {
+			const targets = Object.keys(values).map((field) => param(owner, field)?.node_id);
+			liveEdits.set(
+				key,
+				targets.every((id) => id !== undefined)
+					? openLiveNumericEdit(
+							session,
+							label,
+							targets,
+							(error) => (message = String(error)),
+							write
+						)
+					: null
+			);
+		}
+		const active = liveEdits.get(key);
+		if (phase !== 'cancel') active?.update(Object.values(values));
+		if (phase !== 'drag') {
+			liveEdits.delete(key);
+			active?.finish(phase === 'cancel');
+		}
+	}
+	function editBlockGesture(
+		block: UiNodeDto,
+		handle: BlockHandle,
+		next: BlockTiming,
+		phase: EditPhase
+	) {
+		const owner = timingNode(block);
+		const values = Object.fromEntries(
+			handleFields[handle].map((key) => [timingFields[key], next[key]])
+		);
+		// A file's left trim must present the new offset and length to source validation together.
+		const atomic: Parameters<typeof editLive>[5] =
+			isFileBlock(block.node_type) && handle === 'left'
+				? (edits, applied) => {
+						const value = (key: keyof BlockTiming) =>
+							edits.find(({ node }) => session.getNodeData(node)?.decl_id === timingFields[key])
+								?.value.value ?? null;
+						return invokeMediaEdit(
+							session,
+							{
+								kind: 'SetSequenceBlockTiming',
+								block: block.uuid,
+								start_ms: value('start'),
+								length_ms: value('length'),
+								offset_ms: value('offset'),
+								fade_in_ms: null,
+								fade_out_ms: null
+							},
+							applied
+						);
+					}
+				: undefined;
+		editLive(block.uuid, 'Edit sequence block', owner, values, phase, atomic);
+	}
 	async function edit(block: UiNodeDto, previous: BlockTiming, next: BlockTiming) {
-		const fields = {
-			start: 'start_ms',
-			length: 'length_ms',
-			offset: 'offset_ms',
-			fadeIn: 'fade_in_ms',
-			fadeOut: 'fade_out_ms'
-		} as const;
 		const changed = (key: keyof BlockTiming) => Math.abs(previous[key] - next[key]) > 1e-8;
 		const value = (key: keyof BlockTiming) => (changed(key) ? next[key] : null);
-		const intents = (Object.keys(fields) as (keyof BlockTiming)[])
+		const intents = (Object.keys(timingFields) as (keyof BlockTiming)[])
 			.filter(changed)
-			.map((key) => set(timingNode(block), fields[key], { kind: 'float', value: next[key] }));
+			.map((key) => set(timingNode(block), timingFields[key], { kind: 'float', value: next[key] }));
 		return editTogether(
 			'Edit sequence block',
 			intents,
-			block.node_type === mediaBlock
+			isFileBlock(block.node_type)
 				? (applied) =>
 						invokeMediaEdit(
 							session,
@@ -552,7 +1067,10 @@
 		const owners = intents.map(({ node }) => session.getNodeData(node)?.uuid);
 		const current = () =>
 			session.snapshotGeneration === generation &&
-			intents.every(({ node }, index) => session.getNodeData(node)?.uuid === owners[index]);
+			intents.every(
+				({ node }, index) =>
+					session.getNodeData(node)?.uuid === owners[index] && !isTimelineLocked(node)
+			);
 
 		async function apply(applied?: Parameters<WorkbenchSession['sendIntents']>[1]) {
 			if (commit) {
@@ -612,9 +1130,19 @@
 			intents.push(set(node, 'flag_y', { kind: 'float', value: flagY }));
 		void editTogether('Move ' + node.meta.label, intents);
 	}
+	function markerGesture(id: string, phase: EditPhase, time: number, flagY?: number) {
+		const node = session.graph.state.nodesById.getByUuid(id);
+		if (!node) {
+			liveEdits.delete(id);
+			return;
+		}
+		const values: Record<string, number> = { time_ms: time };
+		if (flagY !== undefined) values.flag_y = flagY;
+		editLive(id, 'Move ' + node.meta.label, node, values, phase);
+	}
 	function rename(id: string, label: string) {
 		const node = session.graph.state.nodesById.getByUuid(id);
-		if (node?.meta.user_permissions.can_edit_name)
+		if (node?.meta.user_permissions.can_edit_name && !isTimelineLocked(node.node_id))
 			void sendPatchMetaIntent(node.node_id, { label });
 	}
 	function markerSelect(id: string) {
@@ -623,7 +1151,7 @@
 	}
 	function markerRemove(id: string) {
 		const n = session.graph.state.nodesById.getByUuid(id);
-		if (n) void requestRemoveNodesById([n.node_id]);
+		if (n && !isTimelineLocked(n.node_id)) void requestRemoveNodesById([n.node_id]);
 	}
 	function snapMarker(time: number, id: string) {
 		return magnet && width
@@ -636,8 +1164,24 @@
 
 <svelte:window onpointerdown={clearOnBackground} bind:devicePixelRatio={pixelRatio} />
 
-<div class="editor" bind:this={editor} style:--playhead-width={pixelAlignedWidth(pixelRatio)}>
-	<div class="header">
+<!-- The timeline editing surface receives keyboard focus independently of its controls. -->
+<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+<div
+	class="editor"
+	role="group"
+	aria-label="Sequence timeline"
+	aria-keyshortcuts="Space F H"
+	tabindex="0"
+	onkeydown={transportKey}
+	bind:this={editor}
+	style:--playhead-width={pixelAlignedWidth(pixelRatio)}>
+	<div
+		class="header"
+		role="presentation"
+		onpointerdowncapture={readScrubModifier}
+		onpointermovecapture={readScrubModifier}
+		onpointerupcapture={readScrubModifier}
+		onkeydowncapture={() => (shiftScrub = false)}>
 		<div class="corner">
 			<TimelineTransport
 				{position}
@@ -647,96 +1191,188 @@
 				looping={flag('looping')}
 				{magnet}
 				{magnetIcon}
-				onseek={seek}
-				onduration={(value) => void send(set(sequence, 'duration_ms', { kind: 'float', value }))}
+				onseek={seekFromHeader}
+				ondurationedit={editDuration}
 				onaction={action} />
-			<div class="add" role="group" aria-label="Add layer">
-				<NodeAddButton
-					node={layerParent}
-					items={choices}
-					onCreateItem={(i) => create(layerParent, i.node_type)} />
+			<div class="add">
+				<button
+					class="envelope-toggle"
+					type="button"
+					title="Edit all clip envelopes"
+					aria-label="Edit all clip envelopes"
+					aria-pressed={allEnvelopes}
+					onclick={toggleEnvelopes}>
+					<img src={envelopeIcon} alt="" />
+				</button>
+				<div role="group" aria-label="Add layer">
+					<NodeAddButton
+						node={layerParent}
+						items={choices}
+						disabled={isTimelineLocked(layerParent.node_id)}
+						onCreateItem={(i) => create(layerParent, i.node_type)} />
+				</div>
 			</div>
 		</div>
-		<div bind:clientWidth={width}>
-			<TimelineRuler
-				{view}
-				{duration}
-				{position}
-				{fps}
-				{cues}
-				onview={(next) => (camera = next)}
-				onseek={seek}
-				oncue={markerSelect}
-				oncreatecue={(time) => create(sequence, 'golden.timeline.cue', 'time_ms', time)}
-				onmovecue={markerMove}
-				onrenamecue={rename}
-				onremovecue={markerRemove}
-				snap={snapMarker} />
+		<div
+			bind:clientWidth={width}
+			bind:this={ruler}
+			role="presentation"
+			data-local-context-menu
+			onpointerdowncapture={startRulerMenu}
+			onpointermovecapture={moveRulerMenu}
+			onpointerupcapture={finishRulerMenu}
+			onpointercancelcapture={cancelRulerMenu}
+			onlostpointercapture={cancelRulerMenu}
+			oncontextmenu={(event) => {
+				const target = (event.target as Element).closest<HTMLElement>(
+					'[aria-label="Sequence playhead"]'
+				);
+				if (!target) return;
+				event.preventDefault();
+				if (event.button !== 2 && !rulerPress) {
+					const rect = target.getBoundingClientRect();
+					showRulerMenu(target, rect.left, rect.bottom, position);
+				}
+			}}>
+			{#key rulerGeneration}
+				<TimelineRuler
+					{view}
+					{duration}
+					{position}
+					{fps}
+					{cues}
+					onview={(next) => (camera = next)}
+					onseek={seekFromHeader}
+					oncue={markerSelect}
+					oncreatecue={(time) => create(cueManager, 'golden.timeline.cue', 'time_ms', time)}
+					onmovecue={markerMove}
+					onmovecuegesture={markerGesture}
+					onrenamecue={rename}
+					onremovecue={markerRemove}
+					snap={snapMarker} />
+			{/key}
 		</div>
 	</div>
-	{@render drawRows(sequence.node_id, 0)}
+	{@render drawRows(sequence.node_id, 0, false)}
 	<ContextMenu
-		bind:open={mediaMenuOpen}
-		anchor={mediaMenu?.anchor}
-		items={mediaMenu?.items ?? []}
+		bind:open={menuOpen}
+		anchor={menu?.anchor}
+		items={menu?.items ?? []}
+		insideElements={[menu?.trigger ?? null]}
 		minWidthRem={10} />
 	{#if message}<p role="alert">{message}</p>{/if}
 </div>
 
-{#snippet drawRows(parent: number, depth: number)}
+{#snippet compactMarkers(items: { id: string; time: number }[], type: 'trigger' | 'key')}
+	{#each items as item (item.id)}
+		{#if item.time >= view.start && item.time <= view.end}
+			<span
+				class="compact-marker"
+				data-compact-marker={type}
+				style:left={((item.time - view.start) / (view.end - view.start)) * 100 + '%'}
+				aria-hidden="true">
+			</span>
+		{/if}
+	{/each}
+{/snippet}
+
+{#snippet drawRows(parent: number, depth: number, parentLocked: boolean)}
 	{#each rowsByParent.get(parent) ?? [] as row (row.node.uuid)}
 		{@const mini = minimized.includes(row.node.uuid)}
+		{@const locked = parentLocked || lockedLayers.has(row.node.uuid)}
 		{@const closed = folded.includes(row.node.uuid) || mini}
+		{@const inset = Math.min(depth * 10, 38) + 2 + 'px'}
 		<div
 			class:layer-group={row.group}
-			style:--group-inset={Math.min(depth * 10, 38) + 1 + 'px'}
-			style:--group-color={getContainerColorForNode(row.node)}>
-			{#if row.group}<div class="group-rail" aria-hidden="true"></div>{/if}
+			style:--row-inset={inset}
+			style:--row-end-inset={Math.min(depth, 4) * 6 + 3 + 'px'}>
+			{#if row.group}
+				<div
+					class="group-panel"
+					style:--group-color={getContainerColorForNode(row.node)}
+					aria-hidden="true">
+				</div>
+			{/if}
 			{#snippet contents()}
 				{@const spans = overlaps(row)}
 				{#each row.blocks as block (block.node.uuid)}
 					{@const mediaKind = mediaKinds.get(block.node.uuid)}
-					<TimelineBlock
-						timing={block.timing}
-						sourceDuration={mediaDurations.get(block.node.uuid)}
-						timelineDuration={duration}
-						{view}
-						label={block.node.meta.label}
-						labelIcon={mediaKind ? mediaIcons[mediaKind] : undefined}
-						{width}
-						{magnet}
-						{fps}
-						targets={targets(block.node.uuid)}
-						selected={selectedId === block.node.node_id}
-						onselect={() => select(block.node)}
-						onrename={block.node.meta.user_permissions.can_edit_name
-							? (label) => rename(block.node.uuid, label)
-							: undefined}
-						onpreview={(timing) =>
-							timing
-								? clipPreviews.set(block.node.uuid, timing)
-								: clipPreviews.delete(block.node.uuid)}
-						onedit={(next) => void edit(block.node, block.timing, next)}>
-						{#snippet filmstrip(timing)}
-							{#if block.node.node_type === mediaBlock}
-								<SequenceFilmstrip
-									block={block.node.uuid}
-									{timing}
-									{view}
-									{width}
-									{session}
-									{playing}
-									cache={filmstrips}
-									editing={clipPreviews.has(block.node.uuid)}
-									onmetadata={(duration, kind) => {
-										if (duration == null) mediaDurations.delete(block.node.uuid);
-										else mediaDurations.set(block.node.uuid, duration);
-										if (kind == null) mediaKinds.delete(block.node.uuid);
-										else mediaKinds.set(block.node.uuid, kind);
-									}} />
-							{/if}
-						{/snippet}
-					</TimelineBlock>
+					{@const audio = block.node.node_type === audioBlock}
+					{@const editEnvelope = audio && !locked && editingEnvelope(block.node.uuid)}
+					<div
+						class="clip-item"
+						class:editing-envelope={editEnvelope}
+						data-audio-block={audio ? block.node.uuid : undefined}>
+						<TimelineBlock
+							timing={block.timing}
+							sourceDuration={mediaDurations.get(block.node.uuid)}
+							timelineDuration={duration}
+							{view}
+							label={block.node.meta.label}
+							labelIcon={audio ? audioIcon : mediaKind ? mediaIcons[mediaKind] : undefined}
+							{width}
+							{magnet}
+							{fps}
+							targets={targets(block.node.uuid)}
+							selected={selectedId === block.node.node_id}
+							onselect={() => select(block.node)}
+							onrename={block.node.meta.user_permissions.can_edit_name
+								? (label) => rename(block.node.uuid, label)
+								: undefined}
+							ondoubleclick={isFileBlock(block.node.node_type)
+								? (handle, timing) => fileBlockDoubleClick(block.node, block.timing, handle, timing)
+								: undefined}
+							onpreview={(timing) =>
+								timing ? editingClips.add(block.node.uuid) : editingClips.delete(block.node.uuid)}
+							oneditgesture={(handle, next, phase) =>
+								editBlockGesture(block.node, handle, next, phase)}>
+							{#snippet filmstrip(timing)}
+								{#if isFileBlock(block.node.node_type)}
+									{@const fullLength = boundBlockTiming(
+										{ ...timing, length: Infinity },
+										mediaDurations.get(block.node.uuid),
+										fps
+									).length}
+									{@const trimmed = clipTrimEdges(timing, fullLength)}
+									<SequenceFilmstrip
+										block={block.node.uuid}
+										{timing}
+										{view}
+										{width}
+										{session}
+										{playing}
+										{audio}
+										cache={filmstrips}
+										editing={editingClips.has(block.node.uuid)}
+										onmetadata={(duration, kind) => {
+											if (duration == null) mediaDurations.delete(block.node.uuid);
+											else mediaDurations.set(block.node.uuid, duration);
+											if (kind == null) mediaKinds.delete(block.node.uuid);
+											else mediaKinds.set(block.node.uuid, kind);
+										}} />
+									{#if trimmed.left}<span class="trim-edge left" aria-hidden="true"></span>{/if}
+									{#if trimmed.right}<span class="trim-edge right" aria-hidden="true"></span>{/if}
+								{/if}
+								{#if audio}
+									{@const curve = blockParameter(block.node, 'envelope')}
+									<SequenceWaveform
+										{session}
+										block={block.node.uuid}
+										file={audioFile(block.node)}
+										{timing}
+										{view}
+										{width} />
+									{#if curve}
+										<SequenceClipEnvelope
+											{curve}
+											{session}
+											editing={editEnvelope}
+											onclose={() => envelopeOverrides.set(block.node.uuid, false)} />
+									{/if}
+								{/if}
+							{/snippet}
+						</TimelineBlock>
+					</div>
 				{/each}
 				{#each spans as span (span.start)}
 					<div
@@ -757,10 +1393,15 @@
 			{/snippet}
 			<SequenceLayerRow
 				node={row.node}
-				{depth}
 				{mini}
-				dropZone={rowDrop?.uuid === row.node.uuid ? rowDrop.zone : undefined}
+				{locked}
+				{parentLocked}
+				selected={selectedId === row.node.node_id}
+				dropZone={rowDrop?.uuid === row.node.uuid && rowDrop.zone !== 'after-group'
+					? rowDrop.zone
+					: undefined}
 				onmini={() => (minimized = toggle(minimized, row.node.uuid))}
+				onlock={() => toggleLayerLock(row.node)}
 				ondragstart={(event) => startRowDrag(event, row.node)}
 				ondragend={clearRowDrag}
 				ondragover={(event) => rowDragOver(event, row)}
@@ -775,50 +1416,62 @@
 					} else folded = toggle(folded, row.node.uuid);
 				}}
 				onselect={() => select(row.node)}
-				onadd={(type) =>
-					create(
-						row.node,
-						type,
-						[mediaBlock, 'golden.timeline.block'].includes(type) ? 'start_ms' : undefined
-					)}>
-				{#if row.node.node_type === mediaLayer}
+				onadd={(type) => create(row.node, type, type === genericBlock ? 'start_ms' : undefined)}>
+				{#if isFileLayer(row.node.node_type)}
 					<SourceDropZone
-						addLabel="Add media block"
+						addLabel={row.node.node_type === audioLayer ? 'Add audio block' : 'Add media block'}
+						disabled={locked}
 						data-local-context-menu
-						oncontextmenu={(event) => showMediaMenu(row.node, event)}
-						ondblclick={(event) => void chooseMediaFile(row.node, event)}
+						oncontextmenu={(event) => showBlockLayerMenu(row.node, event)}
+						ondblclick={(event) => chooseBlockFile(row.node, event)}
 						fileDestination={(area, event) => fileDestination(row.node, area, event)}
-						onsource={(source, _, event) => void dropSource(row.node, source, event)}>
+						onsource={row.node.node_type === mediaLayer
+							? (source, _, event) => void dropSource(row.node, source, event)
+							: undefined}>
 						{@render contents()}
 					</SourceDropZone>
 				{:else if row.node.node_type === 'golden.timeline.curve'}
 					{@const curve = param(row.node, 'curve')}
 					{#if curve}
-						<AnimationCurveNodeEditor
-							curveNode={curve}
-							positionStep={1 / fps}
-							horizontalView={{ start: view.start / 1000, end: view.end / 1000 }}
-							fill
-							showNumbers={false}
-							showBounds={false} />
+						{#if mini}
+							{@render compactMarkers(curveKeys(curve), 'key')}
+						{:else}
+							{#key locked}
+								<AnimationCurveNodeEditor
+									curveNode={curve}
+									onselectioninput={(next) => curveSelections.set(row.node.uuid, next)}
+									onselectionclear={() =>
+										curveSelections.set(row.node.uuid, { keys: [], segments: [] })}
+									positionStep={1 / fps}
+									horizontalView={{ start: view.start / 1000, end: view.end / 1000 }}
+									fill
+									showNumbers={false}
+									showBounds={false} />
+							{/key}
+						{/if}
 					{/if}
 					{@render contents()}
 				{:else if row.node.node_type === 'golden.timeline.triggers'}
-					<MarkerLane
-						label="Trigger lane"
-						flags
-						selected={selectedId != null ? session.getNodeData(selectedId)?.uuid : undefined}
-						markers={markers(row.node)}
-						{view}
-						{position}
-						{fps}
-						oncreate={(time, flagY) =>
-							create(row.node, 'golden.timeline.trigger', 'time_ms', time, flagY)}
-						onselect={markerSelect}
-						onmove={markerMove}
-						onrename={rename}
-						onremove={markerRemove}
-						snap={snapMarker} />
+					{#if mini}
+						{@render compactMarkers(markers(row.node), 'trigger')}
+					{:else}
+						<MarkerLane
+							label="Trigger lane"
+							flags
+							selected={selectedId != null ? session.getNodeData(selectedId)?.uuid : undefined}
+							markers={markers(row.node)}
+							{view}
+							{position}
+							{fps}
+							oncreate={(time, flagY) =>
+								create(row.node, 'golden.timeline.trigger', 'time_ms', time, flagY)}
+							onselect={markerSelect}
+							onmove={markerMove}
+							onmovegesture={markerGesture}
+							onrename={rename}
+							onremove={markerRemove}
+							snap={snapMarker} />
+					{/if}
 					{@render contents()}
 				{:else}
 					{@render contents()}
@@ -827,39 +1480,192 @@
 			{#if row.group}
 				<div class="group-children" class:closed inert={closed}>
 					<div class="group-rows">
-						{@render drawRows(row.node.node_id, depth + 1)}
+						{@render drawRows(row.node.node_id, depth + 1, locked)}
 					</div>
 				</div>
 			{/if}
 		</div>
+		{#if row.group && !closed && rowsByParent.has(row.node.node_id)}
+			<div
+				class="group-end"
+				class:available={dragged && rowDropOwner(dragged, row, 'after-group')}
+				class:active={rowDrop?.uuid === row.node.uuid && rowDrop.zone === 'after-group'}
+				style:--row-inset={inset}
+				role="presentation"
+				data-sequence-group-end
+				ondragover={(event) => rowDragOver(event, row, 'after-group')}
+				ondragleave={(event) => leaveRow(event, row.node.uuid, true)}
+				ondrop={(event) => dropRow(event, row, 'after-group')}>
+			</div>
+		{/if}
 	{/each}
 {/snippet}
 
 <style>
+	.trim-edge {
+		position: absolute;
+		inset-block: 0;
+		width: 4px;
+		z-index: 1;
+		background: repeating-linear-gradient(135deg, #ffe2a6 0 2px, #48331b 2px 4px);
+		pointer-events: none;
+	}
+	.trim-edge.left {
+		left: 0;
+	}
+	.trim-edge.right {
+		right: 0;
+	}
 	.editor {
 		width: 100%;
 		height: 100%;
 		overflow: auto;
 		--label-width: clamp(190px, 25%, 240px);
+		--timeline-divider: #a9b5c21c;
+		--timeline-soft-shadow: 0 2px 6px #0005, 0 1px 2px #0003;
 		font-size: 12px;
 	}
 	.header {
 		display: grid;
 		grid-template-columns: var(--label-width) minmax(0, 1fr);
-		border-bottom: 1px solid #8886;
+		border-bottom: 1px solid var(--timeline-divider);
 	}
 	.corner {
 		position: relative;
+		z-index: 5;
 		min-width: 0;
+		margin: 0 3px 3px 0;
 		padding: 4px 7px;
 		border-radius: 7px;
-		background: #8881;
-		border-right: 1px solid #8884;
+		background: #aaa1;
+		box-shadow: var(--timeline-soft-shadow);
 	}
 	.add {
 		position: absolute;
 		right: 2px;
-		bottom: 2px;
+		/* Align with Total time so the actions cannot cover the transport's Magnet. */
+		bottom: 30px;
+		display: flex;
+		align-items: center;
+		gap: 3px;
+	}
+	.envelope-toggle {
+		display: grid;
+		place-items: center;
+		padding: 2px;
+		width: 22px;
+		height: 22px;
+		border: 1px solid transparent;
+		border-radius: 4px;
+		background: transparent;
+		cursor: pointer;
+	}
+	.envelope-toggle img {
+		width: 14px;
+		height: 14px;
+		opacity: 0.65;
+	}
+	.envelope-toggle:is(:hover, :focus-visible, [aria-pressed='true']) {
+		background: #90e7d426;
+		border-color: #90e7d46e;
+	}
+	.envelope-toggle[aria-pressed='true'] img {
+		opacity: 1;
+	}
+	.clip-item {
+		display: contents;
+	}
+	.compact-marker {
+		position: absolute;
+		background: var(--gc-color-selection, #8dd7ec);
+		pointer-events: none;
+	}
+	.compact-marker[data-compact-marker='trigger'] {
+		inset-block: 4px;
+		width: 2px;
+		transform: translateX(-50%);
+	}
+	.compact-marker[data-compact-marker='key'] {
+		top: 50%;
+		width: 7px;
+		height: 7px;
+		transform: translate(-50%, -50%) rotate(45deg);
+	}
+	.clip-item[data-audio-block] :global([data-block-label]) {
+		position: absolute;
+		top: 2px;
+		left: 10px;
+		max-width: calc(100% - 20px);
+	}
+	.clip-item.editing-envelope :global([data-block-label]) {
+		max-width: calc(100% - 44px);
+	}
+	/* The shared timeline controls keep their behavior, with a MapGyver-specific finish. */
+	.header :global(.ruler) {
+		grid-template-rows: minmax(18px, 1fr) minmax(23px, 1.15fr) minmax(27px, 1.25fr);
+	}
+	.header :global(.scale) {
+		border-block-color: var(--timeline-divider);
+	}
+	.header :global([aria-label='Cue bar'] .marker) {
+		--marker-accent: var(--cue-color, var(--accent-color, #e4ab59));
+		--marker-panel: var(--panel-bg, var(--gc-color-panel, #292a30));
+		top: 2px;
+		max-height: calc(100% - 5px);
+		padding-block: 0;
+		border-radius: 6px;
+		border-inline-width: 2px 0;
+		border-color: color-mix(in srgb, var(--marker-accent) 65%, var(--marker-panel));
+		background: color-mix(in srgb, var(--marker-accent) 20%, var(--marker-panel));
+		box-shadow: var(--timeline-soft-shadow);
+	}
+	.header :global([aria-label='Cue bar'] .marker.trailing) {
+		border-inline-width: 0 2px;
+	}
+	.header :global([aria-label='Cue bar'] .marker:is(:hover, :focus-visible, .chosen)) {
+		z-index: 1;
+		background: color-mix(in srgb, var(--marker-accent) 32%, var(--marker-panel));
+	}
+	.header :global([aria-label='Cue bar']:has(.jump-link) .marker) {
+		max-height: calc(100% - 11px);
+	}
+	.header :global([aria-label='Cue bar'] .jump-link) {
+		bottom: 4px;
+		height: 2px;
+		border-radius: 2px;
+		color: #83cbbf;
+		background: currentColor;
+		filter: drop-shadow(0 1px 2px #0006);
+	}
+	.header :global([aria-label='Cue bar'] .jump-link::before) {
+		width: 2px;
+		height: 5px;
+		border-radius: 2px;
+	}
+	.header :global([aria-label='Cue bar'] .jump-link::after) {
+		top: 50%;
+		right: 1px;
+		width: 6px;
+		height: 6px;
+		box-sizing: border-box;
+		border-width: 2px;
+		border-color: currentColor;
+		border-radius: 0 1px 0 0;
+		transform: translateY(-50%) rotate(45deg);
+	}
+	.header :global([aria-label='Cue bar'] .jump-link.backward::after) {
+		right: auto;
+		left: 1px;
+		transform: translateY(-50%) rotate(-135deg);
+	}
+	.editor :global(.track .block) {
+		border-color: #9ab8c04d;
+		border-radius: 7px;
+		box-shadow: var(--timeline-soft-shadow);
+	}
+	.editor :global(.track .flag-label) {
+		border-block-color: #ffffff19;
+		box-shadow: var(--timeline-soft-shadow);
 	}
 	.layer-group {
 		position: relative;
@@ -876,17 +1682,38 @@
 		position: relative;
 		min-height: 0;
 		overflow: hidden;
+		--group-bottom-inset: 2px;
 	}
-	.group-rail {
+	.group-panel {
 		position: absolute;
-		z-index: 1;
-		inset: 1px auto 2px var(--group-inset);
-		width: 15px;
-		border: 2px solid color-mix(in srgb, var(--group-color) 82%, transparent);
-		border-left-width: 3px;
-		border-right: 0;
-		border-radius: 6px 0 0 6px;
+		inset: 1px auto var(--group-bottom-inset, 1px) var(--row-inset);
+		width: calc(var(--label-width) - var(--row-inset) - var(--row-end-inset));
+		box-sizing: border-box;
+		border-inline-start: 2px solid color-mix(in srgb, var(--group-color) 70%, transparent);
+		border-radius: 8px;
+		background: linear-gradient(
+			to bottom,
+			color-mix(in srgb, var(--group-color) 25%, transparent) 0 25px,
+			color-mix(in srgb, var(--group-color) 7%, transparent) 29px
+		);
+		box-shadow: var(--timeline-soft-shadow);
 		pointer-events: none;
+	}
+	.group-end {
+		position: relative;
+		height: 10px;
+	}
+	.group-end.available::after {
+		content: '';
+		position: absolute;
+		inset: 4px 3px auto var(--row-inset);
+		height: 2px;
+		border-radius: 2px;
+		background: var(--timeline-divider);
+		pointer-events: none;
+	}
+	.group-end.active::after {
+		background: #72c6e4;
 	}
 	@media (prefers-reduced-motion: reduce) {
 		.group-children {

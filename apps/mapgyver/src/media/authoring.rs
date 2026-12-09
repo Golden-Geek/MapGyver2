@@ -151,6 +151,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
     );
     let result = match edit {
         MediaEdit::InspectSequenceBlock { block } => super::sequence::inspect_block(engine, block)?,
+        MediaEdit::InspectSequenceWaveform { block } => super::sequence::waveforms::inspect(engine, block),
         MediaEdit::SetSequenceBlockTiming {
             block,
             start_ms,
@@ -168,6 +169,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
                 ("fade_in_ms", fade_in_ms),
                 ("fade_out_ms", fade_out_ms),
             ],
+            None,
         )?,
         MediaEdit::SetSequencePositioning {
             media,
@@ -186,9 +188,12 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             super::sequence::create_block(engine, layer, start_ms, source)?
         }
         MediaEdit::DropSequenceFile { layer, path, start_ms } => {
-            let source = super::importing::FileMedia::new(path)?.tree(engine, None)?.0;
-            super::sequence::create_block(engine, layer, start_ms, source)?
+            super::sequence::drop_file(engine, layer, path, start_ms)?
         }
+        MediaEdit::ReplaceSequenceVideoFile { block, path } => {
+            super::sequence::replace_video_file(engine, block, path)?
+        }
+        MediaEdit::ReplaceSequenceFile { block, path } => super::sequence::replace_file(engine, block, path)?,
         MediaEdit::DropSequenceSource {
             layer,
             source,
@@ -805,6 +810,15 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
             super::composition::children::placement(engine, id)?;
         }
         match node {
+            AppNode::SequenceAudioBlock(block) => {
+                if !matches!(
+                    block.node_data().parent.and_then(|id| engine.nodes.get(id)),
+                    Some(AppNode::SequenceFileAudioLayer(_))
+                ) || block.timing_id().is_none()
+                {
+                    return Err("Audio Blocks require Block Timing and belong to Audio Layers".into());
+                }
+            }
             AppNode::SequenceMediaBlock(block) => {
                 if !matches!(
                     block.node_data().parent.and_then(|id| engine.nodes.get(id)),

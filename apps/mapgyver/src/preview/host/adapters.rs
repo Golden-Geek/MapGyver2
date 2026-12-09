@@ -4,7 +4,7 @@ use crate::{
     preferences::native::{Catalog, select},
 };
 use golden_core::application::ProductionRuntime;
-use golden_video::native::{AdapterInfo, AdapterPreference, select_from};
+use golden_video::native::AdapterInfo;
 
 #[derive(Default)]
 pub(super) struct Selection {
@@ -19,11 +19,10 @@ impl Selection {
             self.startup = self.catalog.value.clone();
         }
         if refreshed
-            && let Some(pinned) = self
+            && let Some(current) = self
                 .adapter
                 .as_ref()
-                .and_then(|adapter| adapter.physical_id.as_ref().ok())
-            && let Ok(current) = select_from(&self.catalog.adapters, AdapterPreference::Explicit(pinned.clone()))
+                .and_then(|adapter| adapter.reobserve_in(&self.catalog.adapters))
         {
             self.adapter = Some(current.clone());
         }

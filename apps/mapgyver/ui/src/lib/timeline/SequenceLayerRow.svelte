@@ -12,14 +12,18 @@
 	import { sendPatchMetaIntent } from 'golden_ui/store/ui-intents';
 	import { getContainerColorForNode, getIconURLForNode } from 'golden_ui/store/node-types';
 	import removeIcon from 'golden_ui/style/icons/panels/close.svg';
+	import { audioLayer, isFileLayer } from './block-layers';
 	let {
 		node,
-		depth,
 		group,
 		folded,
 		mini,
+		locked,
+		parentLocked,
+		selected,
 		dropZone,
 		onmini,
+		onlock,
 		ondragstart,
 		ondragend,
 		ondragover,
@@ -31,12 +35,15 @@
 		children
 	}: {
 		node: UiNodeDto;
-		depth: number;
 		group: boolean;
 		folded: boolean;
 		mini: boolean;
+		locked: boolean;
+		parentLocked: boolean;
+		selected: boolean;
 		dropZone?: 'before' | 'after' | 'inside';
 		onmini: () => void;
+		onlock: () => void;
 		ondragstart: (event: DragEvent) => void;
 		ondragend: () => void;
 		ondragover: (event: DragEvent) => void;
@@ -49,13 +56,20 @@
 	} = $props();
 	let height = $state<number | null>(null);
 	const expanded = $derived(
-		height ?? (group ? 30 : node.node_type === 'golden.timeline.curve' ? 100 : 52)
+		height ??
+			(group
+				? 30
+				: node.node_type === 'golden.timeline.curve'
+					? 100
+					: node.node_type === audioLayer
+						? 76
+						: 52)
 	);
 	let editing = $state(false);
 	let draft = $state('');
 	let input = $state<HTMLInputElement>();
 	async function rename() {
-		if (!node.meta.user_permissions.can_edit_name) return;
+		if (locked || !node.meta.user_permissions.can_edit_name) return;
 		draft = node.meta.label;
 		editing = true;
 		await tick();
@@ -65,7 +79,7 @@
 	function commit() {
 		if (!editing) return;
 		editing = false;
-		if (draft.trim() && draft.trim() !== node.meta.label)
+		if (!locked && draft.trim() && draft.trim() !== node.meta.label)
 			void sendPatchMetaIntent(node.node_id, { label: draft.trim() });
 	}
 	let resize = $state<{ id: number; y: number; original: number } | null>(null);
@@ -79,6 +93,29 @@
 	function move(e: PointerEvent) {
 		if (resize?.id === e.pointerId) height = clamp(resize.original + e.clientY - resize.y);
 	}
+	let card: HTMLDivElement;
+	function isLayerSurface(target: EventTarget | null) {
+		if (!(target instanceof Element)) return false;
+		const control = target.closest(
+			'button, input, select, textarea, a, canvas, [contenteditable], [role="separator"], .block'
+		);
+		// Golden's marker insertion surface is blank lane space for single clicks and drags.
+		return !control || control.matches('button.name, .markers > button.surface');
+	}
+	function armDrag(event: PointerEvent) {
+		(event.currentTarget as HTMLDivElement).draggable =
+			!locked && event.button === 0 && isLayerSurface(event.target);
+	}
+	function beginDrag(event: DragEvent) {
+		if (event.target !== event.currentTarget) return;
+		if (locked) {
+			event.preventDefault();
+			return;
+		}
+		// Keep the drag preview compact even when dragging from far down the lane.
+		event.dataTransfer?.setDragImage(card, 16, 12);
+		ondragstart(event);
+	}
 	const items = $derived(
 		(node.creatable_user_items ?? []).filter((i) => i.node_type !== 'golden.timeline.trigger')
 	);
@@ -86,18 +123,25 @@
 
 <div
 	class="row"
+	role="presentation"
+	data-sequence-layer-row={node.uuid}
+	data-timeline-locked={locked}
+	draggable="false"
+	onpointerdowncapture={armDrag}
+	onclick={(event) => {
+		if (isLayerSurface(event.target)) onselect();
+	}}
+	ondragstart={beginDrag}
+	{ondragend}
+	{ondragover}
+	{ondragleave}
+	{ondrop}
+	class:group-heading={group}
 	class:mini
 	class:resizing={resize !== null}
 	style:--row-color={getContainerColorForNode(node)}
 	style:height={(mini ? 28 : expanded) + 'px'}>
-	<div
-		class="label"
-		role="presentation"
-		data-drop={dropZone}
-		style:padding-left={Math.min(depth * 10, 38) + 4 + 'px'}
-		{ondragover}
-		{ondragleave}
-		{ondrop}>
+	<div bind:this={card} class="label" class:selected data-sequence-layer-card data-drop={dropZone}>
 		<div class="titlebar">
 			{#if group}
 				<button
@@ -106,9 +150,11 @@
 					aria-label="Collapse or expand group"
 					onclick={onfold}>{folded || mini ? '\u25b8' : '\u25be'}</button>
 			{/if}
-			<img class="type-icon" src={getIconURLForNode(node)} alt="" />
-			{#if node.meta.can_be_disabled}<EnableButton {node} />{/if}
-			{#if editing}
+			<img class="type-icon" src={getIconURLForNode(node)} alt="" draggable="false" />
+			{#if node.meta.can_be_disabled}
+				<span class="enable" inert={locked}><EnableButton {node} /></span>
+			{/if}
+			{#if editing && !locked}
 				<input
 					aria-label="Layer name"
 					bind:this={input}
@@ -123,17 +169,14 @@
 				<button
 					class="name"
 					data-local-context-menu
+					aria-current={selected ? 'true' : undefined}
 					title={node.meta.label}
-					draggable="true"
-					{ondragstart}
-					{ondragend}
 					oncontextmenu={(event) => {
 						event.preventDefault();
 						event.stopPropagation();
 						onselect();
-						openNodeContextMenu(node.node_id, event.clientX, event.clientY);
+						if (!locked) openNodeContextMenu(node.node_id, event.clientX, event.clientY);
 					}}
-					onclick={onselect}
 					ondblclick={rename}
 					onkeydown={(e) => {
 						if (e.key === 'F2') {
@@ -143,9 +186,27 @@
 					}}>{node.meta.label}</button>
 			{/if}
 			<span class="space"></span>
-			{#if group && items.length}
-				<NodeAddButton {node} {items} onCreateItem={(i) => onadd(i.node_type)} />
+			{#if items.length && (group || (!mini && !isFileLayer(node.node_type)))}
+				<NodeAddButton {node} {items} disabled={locked} onCreateItem={(i) => onadd(i.node_type)} />
 			{/if}
+			<button
+				class="lock"
+				type="button"
+				title={parentLocked
+					? 'Locked by parent group'
+					: locked
+						? 'Unlock timeline'
+						: 'Lock timeline'}
+				aria-label="Lock timeline"
+				aria-pressed={locked}
+				disabled={parentLocked}
+				onclick={onlock}>
+				<svg viewBox="0 0 16 16" aria-hidden="true">
+					<rect x="3.5" y="7" width="9" height="7" rx="1.5" />
+					<path
+						d={locked ? 'M5.5 7V4.5a2.5 2.5 0 0 1 5 0V7' : 'M5.5 7V4.5a2.5 2.5 0 0 1 4.7-1.2'} />
+				</svg>
+			</button>
 			<button
 				class="compact"
 				title={mini ? 'Expand row' : 'Compact row'}
@@ -161,16 +222,18 @@
 				<IconButton
 					icon={removeIcon}
 					label={'Remove ' + node.meta.label}
-					disabled={appState.session?.hasActiveEditSession}
+					disabled={locked || appState.session?.hasActiveEditSession}
 					onclick={() => requestRemoveNodesById([node.node_id])} />
 			{/if}
 		</div>
-		{#if !group && !mini && items.length}<NodeAddButton
-				{node}
-				{items}
-				onCreateItem={(i) => onadd(i.node_type)} />{/if}
 	</div>
-	<div class="track">{@render children()}</div>
+	<div
+		class="track"
+		class:locked
+		data-drop={dropZone}
+		data-local-context-menu={locked ? '' : undefined}>
+		<div class="lane-content" inert={locked}>{@render children()}</div>
+	</div>
 	{#if !mini}
 		<!-- A focusable separator adjusts the layer height with arrow keys. -->
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -210,21 +273,52 @@
 		display: grid;
 		grid-template-columns: var(--label-width) minmax(0, 1fr);
 		box-sizing: border-box;
-		border-bottom: 1px solid #8884;
 		transition: height 160ms ease;
+	}
+	.row::after {
+		content: '';
+		position: absolute;
+		inset: auto 0 0 var(--label-width);
+		height: 1px;
+		background: var(--timeline-divider);
+		pointer-events: none;
 	}
 	.row.resizing {
 		transition: none;
 	}
 	.label {
+		--layer-card-fill: color-mix(in srgb, var(--row-color) 7%, transparent);
 		min-width: 0;
-		border-right: 1px solid #8884;
-		border-radius: 6px;
+		margin: 1px var(--row-end-inset) 6px var(--row-inset);
+		padding-inline-start: 5px;
+		border-radius: 7px;
 		position: relative;
 		overflow: hidden;
-		background: color-mix(in srgb, var(--row-color) 9%, transparent);
+		background-color: var(--layer-card-fill);
+		box-shadow:
+			0 2px 5px #0004,
+			0 1px 2px #0003;
+		cursor: pointer;
+		transition: background-color 110ms ease-out;
 	}
-	.label[data-drop]::after {
+	.group-heading .label {
+		--layer-card-fill: transparent;
+		margin-block: 0;
+		box-shadow: none;
+	}
+	.label:hover {
+		background-color: color-mix(in srgb, white 5%, var(--layer-card-fill));
+	}
+	.label.selected {
+		background-color: color-mix(in srgb, var(--gc-color-selection) 12%, var(--layer-card-fill));
+		outline: 1px solid var(--gc-color-selection);
+		outline-offset: -2px;
+	}
+	.label.selected:hover {
+		background-color: color-mix(in srgb, var(--gc-color-selection) 17%, var(--layer-card-fill));
+	}
+	.label[data-drop]::after,
+	.track[data-drop]::after {
 		content: '';
 		position: absolute;
 		left: 2px;
@@ -233,14 +327,18 @@
 		border-radius: 4px;
 		background: #72c6e4;
 		pointer-events: none;
+		z-index: 4;
 	}
-	.label[data-drop='before']::after {
+	.label[data-drop='before']::after,
+	.track[data-drop='before']::after {
 		top: 0;
 	}
-	.label[data-drop='after']::after {
+	.label[data-drop='after']::after,
+	.track[data-drop='after']::after {
 		bottom: 0;
 	}
-	.label[data-drop='inside']::after {
+	.label[data-drop='inside']::after,
+	.track[data-drop='inside']::after {
 		inset: 1px;
 		height: auto;
 		border: 1px solid #72c6e4;
@@ -250,7 +348,7 @@
 		display: flex;
 		align-items: center;
 		gap: 3px;
-		height: 27px;
+		height: min(27px, 100%);
 		padding-inline-end: 3px;
 	}
 	.titlebar button {
@@ -260,7 +358,7 @@
 		cursor: pointer;
 		font: inherit;
 	}
-	.titlebar .compact {
+	.titlebar :is(.compact, .lock) {
 		flex: none;
 		display: grid;
 		place-items: center;
@@ -270,7 +368,7 @@
 		border-radius: 5px;
 		background: #ffffff19;
 	}
-	.titlebar .compact:hover,
+	.titlebar :is(.compact, .lock):hover,
 	.titlebar .compact[aria-pressed='true'] {
 		background: #ffffff30;
 	}
@@ -278,6 +376,27 @@
 		width: 100%;
 		height: 100%;
 		fill: currentColor;
+	}
+	.titlebar .lock {
+		opacity: 0.65;
+	}
+	.titlebar .lock[aria-pressed='true'] {
+		opacity: 1;
+		color: var(--accent-color, #e4ab59);
+	}
+	.titlebar .lock:disabled {
+		cursor: default;
+	}
+	.lock svg {
+		width: 100%;
+		height: 100%;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.4;
+		stroke-linecap: round;
+	}
+	.enable {
+		display: flex;
 	}
 	.titlebar .fold {
 		flex: none;
@@ -317,9 +436,17 @@
 	.track {
 		position: relative;
 		overflow: hidden;
-		background: color-mix(in srgb, var(--row-color) 11%, transparent);
-		border-radius: 6px;
+		background: color-mix(in srgb, var(--row-color) 8%, transparent);
+		border-radius: 0 6px 6px 0;
 		min-height: 0;
+	}
+	.lane-content {
+		position: absolute;
+		inset: 0;
+	}
+	.track.locked :global(.block .handle),
+	.track.locked :global(.markers > .surface) {
+		display: none;
 	}
 	.resize {
 		position: absolute;
@@ -331,12 +458,34 @@
 		cursor: ns-resize;
 		touch-action: none;
 	}
-	.resize:hover,
-	.resize:focus-visible {
-		background: #8886;
+	.resize::after {
+		content: '';
+		position: absolute;
+		inset: auto 3px 0 calc(var(--row-inset) + 3px);
+		height: 3px;
+		border-radius: 3px;
+		background: #b6c4ce8c;
+		box-shadow: 0 1px 5px #0005;
+		opacity: 0;
+		transform: scaleY(0.33);
+		transition:
+			opacity 115ms ease-out,
+			transform 115ms ease-out;
+		pointer-events: none;
+	}
+	.resize:hover::after,
+	.resize:focus-visible::after,
+	.row.resizing .resize::after {
+		opacity: 1;
+		transform: scaleY(1);
+	}
+	.resize:focus-visible::after {
+		background: var(--accent-color, #e4ab59);
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.row {
+		.row,
+		.label,
+		.resize::after {
 			transition-duration: 0s;
 		}
 	}

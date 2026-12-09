@@ -47,6 +47,7 @@ pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Val
                 },
         } => crate::matrix::presets::inspect(engine, media, preset, after, count),
         MediaEdit::InspectSequenceBlock { block } => super::sequence::inspect_block(engine, block),
+        MediaEdit::InspectSequenceWaveform { block } => Ok(super::sequence::waveforms::inspect(engine, block)),
         MediaEdit::InspectVideoSource { reference } => super::video::authoring::inspect_source(engine, reference)
             .map(|status| MediaEditResult::VideoSource { status }),
         MediaEdit::InspectVideoFrame { reference } => {

@@ -14,7 +14,7 @@ export type LayerPresentation = import('golden_ui/store/latest-edit-gesture').Ge
 	LayerHandle,
 	Point
 >;
-export type LayerGeometryResult = Extract<MediaEditResult, { kind: 'MatrixLayerGeometryChanged' }>;
+type LayerGeometryResult = Extract<MediaEditResult, { kind: 'MatrixLayerGeometryChanged' }>;
 export function createLayerGesture<S extends GestureHost>(
 	host: () => S | null,
 	state: LatestEditGestureState,

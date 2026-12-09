@@ -74,6 +74,9 @@ export async function verifyMatrixAppearance({
 			].map((value) => Math.round(value * 1000) / 1000);
 		});
 	const originalLayout = await layout();
+	const shadow = () => cell.evaluate((node) => getComputedStyle(node, '::before').boxShadow);
+	const idleShadow = await shadow();
+	assert.notEqual(idleShadow, 'none', 'Sourced Cells have a card shadow before playback');
 	const previewCount = await previews.count(),
 		sources = await sourceCounts();
 	await cell.dblclick({ position: { x: before.width * 0.8, y: before.height * 0.75 } });
@@ -81,10 +84,7 @@ export async function verifyMatrixAppearance({
 		() => cell.getAttribute('data-submitted'),
 		(value) => value === 'true'
 	);
-	await wait(
-		() => cell.evaluate((node) => getComputedStyle(node).boxShadow),
-		(value) => value !== 'none'
-	);
+	await wait(shadow, (value) => value !== idleShadow);
 	assert.equal(await cell.getAttribute('aria-selected'), 'true');
 	assert.equal(
 		await grid.locator('.cell[data-submitted="true"]').count(),
@@ -103,7 +103,7 @@ export async function verifyMatrixAppearance({
 	});
 	await wait(sourceCounts, (value) => value === sources);
 	const active = await cell.evaluate((node) => {
-		const style = getComputedStyle(node);
+		const style = getComputedStyle(node, '::before');
 		return {
 			radius: style.borderRadius,
 			shadow: style.boxShadow,
@@ -126,23 +126,23 @@ export async function verifyMatrixAppearance({
 		() => cell.getAttribute('data-submitted'),
 		(value) => value === 'true'
 	);
-	assert.notEqual(await cell.evaluate((node) => getComputedStyle(node).boxShadow), 'none');
+	assert.notEqual(await shadow(), idleShadow);
 	await page.mouse.move(0, 0);
 	await page.screenshot({ path: path.join(directory, 'matrix-appearance-active-unselected.png') });
 	await cell.click({ position: { x: before.width * 0.8, y: before.height * 0.75 } });
 	assert.equal(await cell.getAttribute('aria-selected'), 'true');
 	await page.emulateMedia({ reducedMotion: 'reduce' });
-	assert.equal(await cell.evaluate((node) => getComputedStyle(node).transitionDuration), '0s');
+	assert.equal(
+		await cell.evaluate((node) => getComputedStyle(node, '::before').transitionDuration),
+		'0s'
+	);
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	await panel.getByRole('button', { name: 'Trigger Stop All', exact: true }).click();
 	await wait(
 		() => cell.getAttribute('data-submitted'),
 		(value) => value === 'false'
 	);
-	await wait(
-		() => cell.evaluate((node) => getComputedStyle(node).boxShadow),
-		(value) => value === 'none'
-	);
+	await wait(shadow, (value) => value === idleShadow);
 	assert.equal(await cell.getAttribute('aria-selected'), 'true');
 	await page.mouse.move(0, 0);
 	await page.screenshot({ path: path.join(directory, 'matrix-appearance-idle.png') });
@@ -156,6 +156,6 @@ export async function verifyMatrixAppearance({
 		sourceGroups: sources,
 		geometryStable: true,
 		reducedMotion: true,
-		normalStopRetiresElevation: true
+		normalStopRestoresRestingShadow: true
 	};
 }

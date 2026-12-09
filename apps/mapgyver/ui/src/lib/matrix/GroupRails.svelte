@@ -40,13 +40,14 @@
 		data-matrix-group-rails
 		viewBox={`0 0 ${width} ${height}`}
 		style:width={`${width}rem`}
-		style:height={`${metrics.height}px`}>
+		style:height={`${metrics.height}px`}
+		style:clip-path={`inset(${projection.header}rem 0 0)`}>
 		{#each rails as { span, geometry } (span.id)}
 			{#if geometry}
 				<path
 					class="wash"
 					d={geometry.fill}
-					style:fill={color(span.id)}
+					style:--group-color={color(span.id)}
 					data-enabled={enabled(span.id)} />
 				<path
 					d={geometry.path}
@@ -80,13 +81,15 @@
 		stroke-linejoin: round;
 	}
 	.wash {
-		stroke: none;
-		opacity: 0.06;
+		fill: color-mix(in srgb, var(--group-color) 9%, var(--matrix-bed));
+		stroke: color-mix(in srgb, var(--group-color) 24%, transparent);
+		stroke-width: 0.04;
+		filter: drop-shadow(0 2px 3px rgb(0 0 0 / 28%));
 	}
 	path[data-enabled='false'] {
 		opacity: 0.45;
 	}
 	.wash[data-enabled='false'] {
-		opacity: 0.025;
+		opacity: 0.45;
 	}
 </style>

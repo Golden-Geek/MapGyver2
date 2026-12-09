@@ -40,11 +40,16 @@ export async function gridSelectionChecks(page) {
 		await page.mouse.up();
 		assert.equal(Number(await count.textContent()), before + 1, 'physical release cannot reselect');
 	};
-	const fill = await cell.evaluate((element) => getComputedStyle(element).backgroundColor);
+	const fill = await cell.evaluate(
+		(element) => getComputedStyle(element, '::before').backgroundColor
+	);
 	await cell.hover({ position: await cellPoint() });
 	assert.equal(await cell.getAttribute('data-viewport-hovered'), 'true');
 	assert.equal(await selected.textContent(), 'none', 'hover does not select');
-	assert.equal(await cell.evaluate((element) => getComputedStyle(element).backgroundColor), fill);
+	assert.equal(
+		await cell.evaluate((element) => getComputedStyle(element, '::before').backgroundColor),
+		fill
+	);
 	await press(cell, 'cell-layer-0-column-0');
 	assert.equal(
 		await grid.locator('[aria-selected="true"]').count(),
@@ -112,7 +117,12 @@ export async function gridSelectionChecks(page) {
 		grid.locator('[role="rowheader"][aria-label="Layer Group"]')
 	];
 	const beforeColors = await Promise.all(
-		colored.map((node) => node.evaluate((element) => getComputedStyle(element).backgroundColor))
+		colored.map((node) =>
+			node.evaluate(
+				(element) =>
+					getComputedStyle(element, element.matches('.cell') ? '::before' : null).backgroundColor
+			)
+		)
 	);
 	await page.getByRole('button', { name: 'Set grid custom colors', exact: true }).click();
 	for (const [index, node] of colored.entries()) {
@@ -127,7 +137,10 @@ export async function gridSelectionChecks(page) {
 				);
 			});
 		assert.notEqual(
-			await node.evaluate((element) => getComputedStyle(element).backgroundColor),
+			await node.evaluate(
+				(element) =>
+					getComputedStyle(element, element.matches('.cell') ? '::before' : null).backgroundColor
+			),
 			beforeColors[index],
 			'Golden metadata change updates grid paint'
 		);
@@ -161,7 +174,7 @@ export async function gridSelectionChecks(page) {
 					return values[0] * 0.2126 + values[1] * 0.7152 + values[2] * 0.0722;
 				}
 				const results = [...document.querySelectorAll('.custom-color')].map((element) => {
-					const style = getComputedStyle(element),
+					const style = getComputedStyle(element, element.matches('.cell') ? '::before' : null),
 						a = luminance(style.color),
 						b = luminance(style.backgroundColor);
 					return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);

@@ -105,45 +105,23 @@ impl CellNode {
         {
             self.audio_binding.options.watch_options(ctx.node_waker().ok());
             let id = self.node_data().meta.uuid.0;
-            let binding = std::sync::Arc::downgrade(&self.audio_binding);
+            let binding = std::sync::Arc::downgrade(&self.audio_binding.options);
             ctx.register_ancestor_runtime(self.id(), move |owner| {
                 let Some(manager) = owner.as_any().downcast_ref::<crate::media::MediaManagerNode>() else {
                     return Ok(false);
                 };
-                manager.matrix_audio.register_cell(id, binding.clone());
+                manager.matrix_audio.register_options(id, binding.clone());
                 Ok(true)
             });
         }
     }
 
     pub(super) fn refresh_audio_options(&self, ctx: &mut ProcessCtx) {
-        let Some(options) = self.audio_binding.options.options() else {
-            return;
-        };
-        for route in [&self.audio_left, &self.audio_right] {
-            let id = route.id();
-            let Some(parameter) = ctx.tree_snapshot().and_then(|tree| tree.node(id)) else {
-                continue;
-            };
-            let choice = route.get_ref().as_str();
-            let options = voice::option_set(&options, choice);
-            if parameter
-                .param_constraints
-                .as_ref()
-                .is_some_and(|constraints| constraints.enum_options == options)
-            {
-                continue;
-            }
-            ctx.edits.push_from(
-                self.id(),
-                Edit::SetParamEnumOptions {
-                    node: id,
-                    expected_uuid: parameter.uuid,
-                    expected_value: ParamValue::Enum(choice.into()),
-                    selected_value: None,
-                    options,
-                },
-            );
-        }
+        voice::refresh_route_parameters(
+            self.id(),
+            &self.audio_binding.options,
+            &[&self.audio_left, &self.audio_right],
+            ctx,
+        );
     }
 }

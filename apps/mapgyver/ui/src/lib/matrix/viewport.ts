@@ -24,6 +24,10 @@ export const gridSize = {
 	maximum: 50000
 };
 export const groupHeaderRow = 1.8;
+/** Share the nesting gutter between decorative Column wraps and the cards inside them. */
+export function columnGroupInset(depth: number) {
+	return Math.min(0.65, 0.06 + depth * 0.13);
+}
 function groupHeaderLimit(depth: number) {
 	return Math.min(depth * groupHeaderRow, 8);
 }

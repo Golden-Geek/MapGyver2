@@ -8,7 +8,7 @@ MapGyver stores the selected device and virtual outputs as typed Preferences in 
 
 The shared Golden desktop host starts the audio service once in desktop and headless sessions. MapGyver projects Preferences into the public Golden Audio configuration on a worker. Golden Audio owns device discovery, stream negotiation, recovery and the render callback. The current service uses Golden Audio's standard 48 kHz engine clock. Its output-control inspection reports stream and route state.
 
-Golden Video decodes and seeks embedded audio as timestamped stereo PCM at the engine rate. A MapGyver audio worker projects the shared Video transport onto Golden Audio's output clock and applies per-channel gain and routing. Golden Audio accepts fixed-size blocks tagged with the render frame and routing generation. Its render cursor supplies the monotonic clock anchor and queued device-bridge frames. Pause, seek and project replacement invalidate pending blocks. MapGyver projects each bus lane onto a virtual output before the physical patch.
+Golden Video decodes and seeks embedded audio as timestamped stereo PCM at the engine rate. A MapGyver audio worker projects source transports onto Golden Audio's output clock and applies per-channel gain and routing. Golden Audio accepts fixed-size blocks tagged with the render frame and routing generation. Its render cursor supplies the monotonic clock anchor and queued device-bridge frames. MapGyver keeps sample positions continuous across queued blocks and gradually follows timing changes from the device. Pause, seek and project replacement invalidate pending blocks. MapGyver projects each bus lane onto a virtual output before the physical patch.
 
 The [M16/1 gate](../plan/MapGyver_Implementation_Plan.md#earlier-sgf-feedback-m1616) tracks the remaining signal and device-recovery qualification.
 
@@ -19,3 +19,7 @@ Right-click a Cell and choose **Inspect Cell settings**, then open **Audio**. **
 Each file starts with the Cell launch and plays once. The source follows the same per-Layer Matrix transition envelope as its picture. Multiple Cells that inherit the same Video channel share the source and combine their weights up to unity. Muting a Cell, Layer or Column removes its contribution. Stopping retires its audio, and a catalog Video started separately still follows its own transport.
 
 Matrix projects committed Cell choices and transition envelopes into the existing MapGyver PCM worker. Local files reuse the Video audio reader and share the mixer's voice ceiling. Video and the audio device retain their existing clock and ownership boundaries. Projects store the typed Cell settings. Launches and active mixes are transient.
+
+## Sequences
+
+A separate worker captures Sequence audio plans from the project actor and publishes the latest completed plan. Audio keeps rendering from the last plan while the actor processes editor work or Golden rebuilds an invalidated timeline score. When a new plan arrives, edits take effect at the next unwritten block without dropping queued audio. For a clip that continues playing from the same source position, differences from layer gain, block volume, or envelope edits ramp out over 10 ms while authored fades and envelopes continue to advance.

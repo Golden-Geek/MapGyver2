@@ -27,7 +27,9 @@ export async function verifyGroupRails({ page, grid, matrix, context, wait, comp
 		(value) => value === 'rgb(56, 184, 176)'
 	);
 	assert.equal(await stroke(outer), sourceColor, 'Nested colors belong to their own Group');
-	const controls = await row(child).locator('[data-matrix-row-controls]').boundingBox();
+	const controls = await row(child)
+		.locator('[data-matrix-row-controls][data-matrix-parameter="blend"]')
+		.boundingBox();
 	const bracket = await rail(nested).boundingBox();
 	assert(
 		controls && bracket && controls.x > bracket.x + 8,

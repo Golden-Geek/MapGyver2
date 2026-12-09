@@ -1,4 +1,6 @@
 use super::*;
+#[cfg(feature = "video-files")]
+mod block;
 mod crop;
 mod matrix;
 mod sequence;

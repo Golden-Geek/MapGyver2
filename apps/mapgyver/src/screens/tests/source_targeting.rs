@@ -54,6 +54,8 @@ fn media_parameter_selects_the_first_ordered_channel_in_one_undoable_operation()
         },
     );
     let (target, channel) = fields(&engine, surface);
+    assert!(set(&mut engine, target, ParamValue::Reference(NodeReference::empty())).success);
+    assert_eq!(definition(&engine, surface).source, None);
     let before = to_sparse_project_json_pretty(&engine).unwrap();
     let history = engine.undo_len();
     assert!(set(&mut engine, target, value(first.media.0)).success);
