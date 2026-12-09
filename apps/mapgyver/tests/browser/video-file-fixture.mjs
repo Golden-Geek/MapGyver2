@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
-export async function videoFile(directory, name, first, second) {
+export async function videoFile(directory, name, first, second, durations = [1.5, 3]) {
 	const file = join(directory, name);
 	await promisify(execFile)(
 		'ffmpeg',
@@ -13,11 +13,11 @@ export async function videoFile(directory, name, first, second) {
 			'-f',
 			'lavfi',
 			'-i',
-			`color=${first}:s=160x120:r=24:d=1.5,format=rgb24`,
+			`color=${first}:s=160x120:r=24:d=${durations[0]},format=rgb24`,
 			'-f',
 			'lavfi',
 			'-i',
-			`color=${second}:s=160x120:r=24:d=3,format=rgb24`,
+			`color=${second}:s=160x120:r=24:d=${durations[1]},format=rgb24`,
 			'-filter_complex',
 			'[0:v][1:v]concat=n=2:v=1:a=0,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[clip]',
 			'-map',

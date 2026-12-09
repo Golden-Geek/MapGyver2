@@ -780,6 +780,20 @@ try {
 		assert.ok(Date.now() < movieDeadline, JSON.stringify(result));
 		await new Promise((resolve) => setTimeout(resolve, 70));
 	}
+	await page.waitForFunction(
+		() => {
+			const view = document.querySelector('[aria-label="Sequence playhead"]');
+			const block = document.querySelector('.block[aria-label="blocks"]');
+			if (!view || !block) return false;
+			// This fixture has a 15-second viewport and a 4.5-second clip.
+			return (
+				Math.abs(block.getBoundingClientRect().width / view.getBoundingClientRect().width - 0.3) <
+				0.01
+			);
+		},
+		null,
+		{ timeout: 10000 }
+	);
 	await intent({
 		kind: 'setParam',
 		node: imported.length.node_id,

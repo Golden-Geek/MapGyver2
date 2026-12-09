@@ -2,11 +2,12 @@
 use super::VideoControl;
 use crate::{
     app::{AppEngine, AppNode},
-    media::protocol::MediaId,
+    media::protocol::{ChannelId, MediaId},
 };
+use golden_core::node::NodeUuid;
 use golden_io::RevisionGuard;
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex, Weak},
 };
 
@@ -14,8 +15,52 @@ use std::{
 pub(crate) struct Registry {
     videos: Mutex<HashMap<MediaId, Weak<VideoControl>>>,
     sequences: Mutex<HashMap<MediaId, golden_io::RevisionReader>>,
+    sequence_lengths: Mutex<SequenceLengths>,
+}
+
+#[derive(Default)]
+struct SequenceLengths {
+    blocks: HashMap<NodeUuid, Weak<()>>,
+    new_blocks: HashSet<NodeUuid>,
+    changed_channels: HashSet<ChannelId>,
+}
+
+pub(crate) struct SequenceLengthWork {
+    pub blocks: Vec<NodeUuid>,
+    pub new_blocks: HashSet<NodeUuid>,
+    pub changed_channels: HashSet<ChannelId>,
 }
 impl Registry {
+    pub(crate) fn register_sequence_block(&self, block: NodeUuid, lifetime: Weak<()>) {
+        let mut lengths = self.sequence_lengths.lock().unwrap();
+        lengths.blocks.insert(block, lifetime);
+        lengths.new_blocks.insert(block);
+    }
+
+    pub(crate) fn video_duration_changed(&self, channel: ChannelId) {
+        self.sequence_lengths.lock().unwrap().changed_channels.insert(channel);
+    }
+
+    pub(crate) fn take_sequence_length_work(&self) -> Option<SequenceLengthWork> {
+        let mut lengths = self.sequence_lengths.lock().unwrap();
+        if lengths.new_blocks.is_empty() && lengths.changed_channels.is_empty() {
+            return None;
+        }
+        lengths.blocks.retain(|_, lifetime| lifetime.strong_count() > 0);
+        let new_blocks = std::mem::take(&mut lengths.new_blocks);
+        let changed_channels = std::mem::take(&mut lengths.changed_channels);
+        let blocks = if changed_channels.is_empty() {
+            new_blocks.iter().copied().collect()
+        } else {
+            lengths.blocks.keys().copied().collect()
+        };
+        Some(SequenceLengthWork {
+            blocks,
+            new_blocks,
+            changed_channels,
+        })
+    }
+
     pub fn register_sequence(&self, media: MediaId, lifetime: golden_io::RevisionReader) {
         self.sequences.lock().unwrap().insert(media, lifetime);
     }
