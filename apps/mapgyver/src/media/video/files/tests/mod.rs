@@ -2,6 +2,59 @@ use super::*;
 mod extent;
 
 #[test]
+fn desktop_preview_reuses_one_ready_worker_and_expires_an_empty_lease() {
+    use crate::media::{capture_channels, protocol::*};
+    use golden_core::{application::apply_project_intent, ui_sync::UiEditIntent};
+
+    let mut engine = golden_core::app::create_new_project_engine::<crate::app::AppNode>().unwrap();
+    engine.apply_edits().unwrap();
+    let mut edit = |edit| {
+        let ack = apply_project_intent(
+            &mut engine,
+            UiEditIntent::InvokeAppOperation {
+                namespace: MEDIA_NAMESPACE.into(),
+                operation: MEDIA_OPERATION.into(),
+                payload: serde_json::to_value(edit).unwrap(),
+            },
+        );
+        assert!(ack.success, "{ack:?}");
+        serde_json::from_value::<MediaEditResult>(ack.result.unwrap().value).unwrap()
+    };
+    let MediaEditResult::Created { reference } = edit(MediaEdit::CreateMedia {
+        media_kind: MediaKind::Video,
+        label: None,
+    }) else {
+        panic!("video creation must provide a channel");
+    };
+    edit(MediaEdit::ConfigureVideoFile {
+        reference,
+        file: "h264.mp4".into(),
+    });
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../golden/crates/golden_video/src/decode/tests/fixtures");
+    let mut files = Files::new(&root, None);
+    let visible = capture_channels(&engine, &[reference], 8).unwrap();
+    let hidden = capture_channels(&engine, &[], 8).unwrap();
+    files.sync(&visible, &[reference], true).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while files.source(reference).is_none() {
+        assert!(Instant::now() < deadline, "Video must publish a prepared source");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let original = files.entries[&reference].output.clone();
+    files.sync(&hidden, &[], true).unwrap();
+    let expires = files.idle_until.unwrap();
+    files.sync(&hidden, &[], true).unwrap();
+    assert_eq!(files.idle_until, Some(expires), "empty layouts do not renew the grace");
+    files.sync(&visible, &[reference], true).unwrap();
+    assert!(Arc::ptr_eq(&files.entries[&reference].output, &original));
+    assert!(files.idle_until.is_none());
+    files.sync(&hidden, &[], true).unwrap();
+    files.expire_idle(files.idle_until.unwrap());
+    assert!(files.entries.is_empty());
+    assert!(files.idle_until.is_none());
+}
+
+#[test]
 fn cpu_admission_survives_cancelled_owner_and_last_image_observer_with_stable_identity() {
     let files = Files::new(Path::new("."), None);
     let observer = files.retirement();
