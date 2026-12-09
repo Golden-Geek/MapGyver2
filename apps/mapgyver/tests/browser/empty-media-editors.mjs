@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { setTimeout as delay } from 'node:timers/promises';
 import { openNativeEditor } from './native-editor.mjs';
 
 const { base, page, close } = await openNativeEditor();
@@ -60,13 +61,26 @@ try {
 		if (target) assert.equal(await panel.getAttribute(target), created[0].uuid);
 		assert.equal(after.history.undo_len, before.history.undo_len + index + 1);
 	}
-	for (const { id, kind } of editors.toReversed()) {
+	for (const [index, { id, kind }] of editors.toReversed().entries()) {
 		const { tab, add } = editor(id, kind);
 		await tab.click();
 		await page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
+		// A newly shown editor can render its empty state before the undo is applied.
+		const expected = before.history.undo_len + editors.length - index - 1;
+		const deadline = Date.now() + 5000;
+		let after = await snapshot();
+		while (after.history.undo_len !== expected && Date.now() < deadline) {
+			await delay(25);
+			after = await snapshot();
+		}
+		assert.equal(after.history.undo_len, expected, `${kind} should undo one edit`);
+		assert.equal(after.history.redo_len, index + 1, `${kind} should add one redo step`);
+		assert.ok(
+			!after.nodes.some((node) => node.node_type === 'mapgyver.media' && node.meta.label === kind),
+			`Undo should remove ${kind}`
+		);
 		await add.waitFor();
 	}
-	assert.equal((await snapshot()).history.undo_len, before.history.undo_len);
 	assert.deepEqual(errors, []);
 	console.log(
 		'Matrix, Sequence and Composition empty-state creation, editor binding and Undo passed.'
