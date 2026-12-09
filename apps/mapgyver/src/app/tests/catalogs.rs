@@ -29,6 +29,7 @@ fn manager_catalogs_expose_document_objects_and_reject_automation_wrappers() {
                 "OMT",
                 "Composition",
                 "Matrix",
+                "Sequence",
             ],
         ),
         (screens, vec!["Screen"]),

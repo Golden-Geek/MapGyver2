@@ -727,8 +727,11 @@ contract M10 Video will consume. M11 never requires implementing Video ahead of 
    Expose a persisted typed application option for automatic preference or an explicit available
    adapter, report the actual active GPU and any restart requirement, and handle missing selected
    devices/recovery truthfully. Respect explicit choice; never silently move a shared-texture
-   connection across incompatible adapters. Verify cold starts, both available GPUs, persisted
-   selection, unavailable preference and recovery; controls must agree with the rendering device.
+   connection across incompatible adapters. If a hardware adapter's persistent identity lookup
+   fails, Automatic may still use its exact live LUID, but cannot follow a replacement LUID
+   without a confirmed physical key. Keep other identifiable GPUs selectable. Verify cold starts,
+   both available GPUs, persisted selection, unavailable preference and recovery; controls must
+   agree with the rendering device.
 4. **Minimal typed media/channel Inspector.** Owner: MapGyver media Params/authoring and Golden
    generic Inspector hooks. Remove user-facing Kind/SourceKind and generic Filter/Sampling
    Parameters, keep backend kinds typed and default to Linear. Use expanded compact channel rows:
@@ -2105,9 +2108,13 @@ Verify that updates addressed to the previous page are discarded after a source 
    independent per-block source times, multi-block crossfades, edge fades and embedded audio.
    Route Final and optionally exposed visual layers and groups to consumers. Verify actual
    Screen pixels and audio samples while the editor is closed, including across exact loops.
-2. **Layer behavior.** Register Golden Curve, Trigger, Audio and Video layers and MapGyver
-   Media, Audio and App Control specializations. Verify per-layer seek policy, editable gain
-   envelopes and shared application demand through overlapping blocks.
+2. **Layer behavior.** Use Golden Curve and Trigger layers and MapGyver Media, Audio and
+   App Control specializations. Media and Audio clips share Golden block timing and editor
+   gestures. Audio clips add file selection, left/right virtual output mapping, and editable
+   gain envelopes, with a separate layer gain. Show the trimmed source waveform on each
+   clip and mark unity, attenuation, and silence in the envelope editor. Escape and a close
+   button leave envelope editing without undoing key edits. Verify per-layer seek policy and
+   shared application demand through overlapping blocks.
 3. **External synchronization.** Receive and send MTC and LTC with selectable rates,
    offsets and endpoints. Follow external position while locked and hold on signal loss.
    Test deterministic signals and independent peers before physical MIDI and audio checks.
@@ -2122,19 +2129,29 @@ Verify that updates addressed to the previous page are discarded after a source 
    with one bounded background seek at a time and no thumbnail work during playback. Preserve the
    whole picture, show movie perforations and readable media-type labels, and use timed Shader
    previews or a reusable still for other renderable media.
-6. **Video clip lengths.** A new Video clip uses the available source duration once metadata
-   arrives, aligned to the Sequence frame grid. A shorter replacement clamps the existing
-   length and source offset to what fits. A longer replacement preserves the authored timing.
+6. **File-backed clip lengths.** A new Video clip uses the available source duration once metadata
+   arrives, aligned to the Sequence frame grid. When a new Video or Audio clip is fitted to
+   its file, extend the Sequence to the clip's end if it would otherwise run past Total Time.
+   A shorter replacement clamps the existing length and source offset to what fits. A longer
+   replacement preserves the authored timing.
    Verify these writes through the ordinary host with no editor or preview open.
 7. **Sequence positioning.** Use typed Position, Rotation, Size and Fit Mode controls for
    media layers and clips. Disabled Position and Size center a full-size box by default.
    The Composition 2D editor can select, move, resize and rotate either item. Verify the
    actual composed pixels and Undo. Keep Block Timing under Parameters and route audio
    through the Video source rather than a second mute on each clip.
-8. **Bounded Sequence gestures.** Clamp movement and trims before drawing the drag preview,
-   using the timeline bounds and the available source range. Moving a block preserves its
-   source timing. Commit the related trim fields as one edit and verify that the released
-   clip matches what was shown while dragging.
+8. **Bounded Sequence gestures.** Clamp movement and trims to the timeline bounds and the
+   available source range. Moving a block preserves its source timing. Write duration, block
+   timing, fades and markers to their Inspector parameters during dragging. Apply related
+   trim fields together and keep each completed gesture in one Undo step.
+9. **Sequence editor workflow.** F frames the timeline selection and H fits the full Sequence.
+   Shift-scrub snaps to authored timeline items. A ruler context
+   click can set the duration without taking over right-drag zoom, and cue-bar double-click
+   inserts in the Sequence's cue container. Mark trimmed source edges and reset each edge on
+   double-click. Double-clicking a Video block body replaces its file in place. Use Block Timing for
+   Video clip trims while preserving existing source crops and nested Sequence behavior. Keep
+   media creation on the Media Layer lane and persist independent editor targets and locks in
+   Golden's existing per-panel layout state.
 
 ## Verification and status maintenance
 

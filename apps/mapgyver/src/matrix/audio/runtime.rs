@@ -24,12 +24,12 @@ use std::{
 #[derive(Default)]
 pub(crate) struct Registry {
     controls: Mutex<HashMap<uuid::Uuid, AudioReader>>,
-    cells: Mutex<CellOptions>,
+    voice_options: Mutex<VoiceOptions>,
 }
 
 #[derive(Default)]
-struct CellOptions {
-    bindings: HashMap<uuid::Uuid, Weak<CellBinding>>,
+struct VoiceOptions {
+    bindings: HashMap<uuid::Uuid, Weak<crate::audio::voice::Binding>>,
     last: Option<ParameterEnumOptions>,
     cleanup: Option<Instant>,
 }
@@ -38,17 +38,17 @@ impl Registry {
     pub fn register_matrix(&self, id: uuid::Uuid, reader: AudioReader) {
         self.controls.lock().unwrap().insert(id, reader);
     }
-    pub fn register_cell(&self, id: uuid::Uuid, binding: Weak<CellBinding>) {
-        let mut state = self.cells.lock().unwrap();
+    pub fn register_options(&self, id: uuid::Uuid, binding: Weak<crate::audio::voice::Binding>) {
+        let mut state = self.voice_options.lock().unwrap();
         if let Some(options) = &state.last
-            && let Some(cell) = binding.upgrade()
+            && let Some(binding) = binding.upgrade()
         {
-            cell.options.update_options(options);
+            binding.update_options(options);
         }
         state.bindings.insert(id, binding);
     }
     pub fn options(&self, options: &ParameterEnumOptions, now: Instant) {
-        let mut state = self.cells.lock().unwrap();
+        let mut state = self.voice_options.lock().unwrap();
         if state.cleanup.is_none_or(|due| due <= now) {
             state.cleanup = Some(now + Duration::from_secs(1));
             state.bindings.retain(|_, binding| binding.strong_count() != 0);
@@ -59,7 +59,7 @@ impl Registry {
         }
         state.bindings.retain(|_, binding| {
             if let Some(binding) = binding.upgrade() {
-                binding.options.update_options(options);
+                binding.update_options(options);
                 true
             } else {
                 false

@@ -1,7 +1,10 @@
 use crate::{app::AppEngine, media::protocol::*};
 use golden_core::{
     node,
-    node::{Node, NodeId, NodeReference, ParameterHandle, ParameterValidationContext, UserContainerRules},
+    node::{
+        Node, NodeCreationContext, NodeId, NodeReference, ParameterHandle, ParameterValidationContext,
+        UserContainerRules,
+    },
     parameter::{Enum, ParamValue, ReferenceTargetKind, Vec2},
     process_ctx::ProcessCtx,
 };
@@ -162,6 +165,12 @@ impl ReferenceNode {
 }
 #[node("mapgyver.media.reference", from_struct)]
 impl Node for ReferenceNode {
+    fn on_node_ready(&mut self, ctx: &mut ProcessCtx, creation: NodeCreationContext) {
+        if creation == NodeCreationContext::Fresh {
+            super::super::creation::assign_first_media(ctx, self);
+        }
+    }
+
     fn needs_update(&self) -> bool {
         false
     }

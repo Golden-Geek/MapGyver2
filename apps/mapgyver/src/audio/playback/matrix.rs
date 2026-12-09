@@ -1,5 +1,5 @@
 //! Cell-owned files use the same bounded PCM reader, virtual lanes and worker as Video.
-use super::{frame_nanos, source::Head};
+use super::{BlockTime, source::Head};
 use crate::{
     matrix::{
         audio::{FileUse, Weight},
@@ -106,7 +106,7 @@ impl Files {
     pub fn mix(
         &mut self,
         output: &mut [f32],
-        present: Instant,
+        present: BlockTime,
         frames: usize,
         rate: u32,
         guard: &RevisionGuard,
@@ -142,7 +142,7 @@ impl Take {
     fn mix(
         &mut self,
         output: &mut [f32],
-        present: Instant,
+        present: BlockTime,
         frames: usize,
         rate: u32,
         guard: &RevisionGuard,
@@ -153,7 +153,7 @@ impl Take {
             self.gain.set_target(self.target_gain.to_linear(), (rate / 100).max(1));
         }
         for frame in 0..frames {
-            let instant = present + Duration::from_nanos(frame_nanos(frame as u64, rate));
+            let instant = present.at(frame);
             let weight = self.weight.at(instant);
             let Some(position) = instant.checked_duration_since(self.start).filter(|_| weight > 0.0) else {
                 continue;

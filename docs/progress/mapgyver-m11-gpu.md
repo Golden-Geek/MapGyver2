@@ -2,6 +2,21 @@
 
 **State: Accepted.** Automatic preference, persisted typed explicit choice and native recovery checks pass.
 
+**2026-12-09 beta 9 startup report.** On a hybrid Dell Precision 3571, the renderer and preview
+both reported `0x80070490`, and the GPU preference listed only Automatic. DXGI had enumerated an
+adapter, but the persistent Plug and Play identity lookup failed. The local fix lets Automatic
+start on that exact runtime LUID and lists other GPUs whose persistent identity is available.
+That LUID is never saved as an explicit preference. Recovery can follow a replacement LUID only
+after obtaining a verified physical key for the pinned GPU. An injected `0x80070490` on the local
+D3D11 startup fixture kept occurring through device creation and the authored plan still reached
+the Spout output. Five cold starts through the ordinary MapGyver desktop and GPU Inspector also
+passed Automatic, explicit Intel, explicit NVIDIA, missing explicit choice without fallback, and
+restart back to Automatic. Independent receivers copied 409 frames with no failed receives.
+The focused Solid Color Media Preview check reported installed and running on Automatic with no
+runtime error. The broader Media Preview fixture reached native installation but timed out later
+at the Matrix Inspector's `Runtime` label on both the pre-fix and patched binaries.
+The reporter's laptop and an updated installer have not been verified.
+
 **2026-11-09 physical-identity correction:** [M10 recovery evidence](evidence/mapgyver-m10-physical-recovery-2026-11-09.json)
 replaces authored LUID preference tokens with exact persistent PnP keys, while runtime observations
 retain current LUIDs. Native NVIDIA stop/start recovery now passes with a changed LUID and the

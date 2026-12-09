@@ -63,7 +63,7 @@
 	use:selectOnPress={{ disabled, select }}
 	use:viewportContour={{ selected, enabled: row.item.settings.enabled, identity }}
 	style:left={`${left + rowInset(row.depth)}rem`}
-	style:width={`${gridSize.label - rowInset(row.depth)}rem`}
+	style:width={`calc(${gridSize.label - rowInset(row.depth)}rem - 0.4rem)`}
 	title={row.item.label}>
 	<div class="row-title">
 		{#if row.item.id.kind === 'Group'}
@@ -102,7 +102,8 @@
 			owner={row.item.id.id}
 			field="stop"
 			label={`Stop ${row.item.label}`}
-			disabled={transportDisabled} />
+			disabled={transportDisabled}
+			tinted />
 	</div>
 	{#if row.item.id.kind === 'Layer'}
 		<RowParameter uuid={row.item.id.id} label={row.item.label} field="blend" />
@@ -118,15 +119,16 @@
 		z-index: 2;
 		box-sizing: border-box;
 		width: var(--label);
-		height: calc(var(--row) - 0.3rem);
-		background: var(--gc-color-header);
+		inset-block-start: var(--matrix-gap);
+		height: calc(var(--row) - 0.38rem);
+		background: var(--matrix-card);
 		padding: 0.5rem;
 		overflow: hidden;
 		display: flex;
 		flex-direction: column;
 		justify-content: flex-start;
 		gap: 0.3rem;
-		border: 0.05rem solid var(--gc-color-border);
+		border: 0.05rem solid var(--matrix-edge);
 	}
 	.row-label img {
 		width: 1.2em;
@@ -154,16 +156,17 @@
 		min-inline-size: 0;
 	}
 	.row-label.custom-color {
-		background: color-mix(in srgb, var(--matrix-item-color) 18%, var(--gc-color-header));
+		background: color-mix(in srgb, var(--matrix-item-color) 17%, var(--matrix-card));
 	}
 	.row-label.group {
+		inset-block-start: 0;
 		height: var(--row);
 		padding-block: 0.15rem;
 		justify-content: center;
 		background: color-mix(
 			in srgb,
-			var(--matrix-item-color, var(--gc-color-accent)) 12%,
-			var(--gc-color-header)
+			var(--matrix-item-color, var(--gc-color-accent)) 17%,
+			var(--matrix-card)
 		);
 	}
 	.row-label.group::before {

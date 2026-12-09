@@ -13,7 +13,7 @@ pub(crate) struct CellAudio {
 #[derive(Default)]
 pub(crate) struct CellBinding {
     state: Mutex<Option<CellAudio>>,
-    pub options: voice::Binding,
+    pub options: std::sync::Arc<voice::Binding>,
 }
 
 impl CellBinding {

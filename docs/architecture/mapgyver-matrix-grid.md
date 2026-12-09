@@ -53,8 +53,8 @@ including ancestors whose headers are offscreen. Reparent/reorder and collapse r
 normal view-index invalidation; no descendant list is transferred for drawing membership.
 `GroupRails` projects those intervals through the shared row geometry, clips them to the
 visible data area and sticky label gutter, and paints softly tinted rounded container wraps.
-The treatment follows Golden Inspector containers: a restrained left accent and quiet lower
-return, with row cards inset into the body. The overlay paints below the row cards, so child
+Like the Sequence Timeline, the wrap includes the Group heading and its inset Layer cards.
+A restrained left accent and soft shadow distinguish nested Groups. The overlay paints below the row cards, so child
 selection and hover contours never cross or compete with an ancestor's wrapping border. Clipped ends
 continue vertically instead of implying that the Group starts or ends at the viewport edge.
 The overlay sits outside the scrollport alongside Cell previews, so a viewport-sized
@@ -78,12 +78,18 @@ Cell collections. Layers, Columns and Groups declare color-edit permission; Cell
 the ordinary user-item permission. Inspector color edits, history, copies and project loading
 therefore use the same metadata as the outliner. Playback markers remain separate.
 
-`grid-appearance.css` scopes Matrix card corners, quiet borders and short active-state
-transitions. Golden's DOM contour action reads optional `--gc-viewport-contour-idle`,
+`ColumnGroupHeaders` projects matching horizontal wraps from each visible Group band to its
+member Column headings. The wraps follow the band scroll offset and are clipped to the
+measured sticky header, without adding scroll extent or hit targets.
+
+`grid-appearance.css` scopes the Timeline-like radius, soft shadows and short active-state
+transitions. Populated Cells use the same card elevation as the headers. Empty addresses
+use a quieter inset face with no resting shadow. Golden's DOM contour action reads optional `--gc-viewport-contour-idle`,
 `-hover`, `-selected` and `-invalid` colors, retaining its established fallbacks elsewhere;
-SVG/native contour paint is unchanged. Cell elevation follows the renderer's explicit
+SVG/native contour paint is unchanged. The additional Cell playback cue follows the renderer's explicit
 per-Layer submitted columns, never the whole-Column union. Reduced motion removes transitions.
-Corners and shadows do not change Cell hit bounds, thumbnail tile geometry or preview ownership.
+Cell contours paint on an inset face without changing the full-slot hit bounds.
+Rounded thumbnail clipping does not change tile geometry or preview ownership.
 
 Layer and Group sibling order in the document and grid is front to back. The Matrix capture
 boundary reverses each immediate sibling set for Golden's back-to-front compositing draw

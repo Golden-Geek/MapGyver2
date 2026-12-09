@@ -7,3 +7,4 @@ export const SENDER_DISCOVERY_EVENT = "mapgyver-sender-discovery";
 export const MATRIX_PLAYBACK_EVENT = "mapgyver.matrix.playback";
 export const APPLICATION_RUNTIME_EVENT = "mapgyver-applications-runtime";
 export const SHADER_LIBRARY_SUFFIXES = [".glsl",".frag",".fs",".isf",".shadertoy.json"] as const;
+export const AUDIO_FILE_SUFFIXES = ["wav","wave","aif","aiff","aifc","caf","flac","mp3","m4a","mp4","ogg","oga","mka","mkv","webm"] as const;

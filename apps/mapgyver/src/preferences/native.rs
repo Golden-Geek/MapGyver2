@@ -17,7 +17,8 @@ pub(crate) struct Catalog {
     due: Instant,
     pub value: Option<String>,
     pub error: Option<String>,
-    pub adapters: Vec<golden_video::native::AdapterInfo>,
+    pub adapters: Vec<AdapterInfo>,
+    identity_warnings: Vec<String>,
 }
 impl Default for Catalog {
     fn default() -> Self {
@@ -26,6 +27,7 @@ impl Default for Catalog {
             value: None,
             error: None,
             adapters: Vec::new(),
+            identity_warnings: Vec::new(),
         }
     }
 }
@@ -40,21 +42,15 @@ impl Catalog {
                 .capture_app(super::Source::capture)
                 .map_err(|error| error.to_string())??;
             self.value = Some(source.value.clone());
-            let adapters = golden_video::native::adapters().map_err(|error| error.to_string())?;
-            let available = adapters
-                .iter()
-                .filter(|adapter| !adapter.software)
-                .map(|adapter| {
-                    adapter
-                        .physical_id
-                        .as_ref()
-                        .map(|key| (key.key(), adapter.description.clone()))
-                        .map_err(|error| format!("{} GPU identity unavailable: {error:#x}", adapter.description))
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            source.publish(&available)?;
-            self.adapters = adapters;
-            Ok(())
+            self.adapters = golden_video::native::adapters().map_err(|error| error.to_string())?;
+            let (available, warnings) = observed_choices(&self.adapters);
+            if warnings != self.identity_warnings {
+                for warning in &warnings {
+                    eprintln!("[mapgyver-gpu] {warning}");
+                }
+                self.identity_warnings = warnings;
+            }
+            source.publish(&available)
         })();
         let error = result.err();
         if error != self.error
@@ -66,3 +62,24 @@ impl Catalog {
         true
     }
 }
+
+fn observed_choices(adapters: &[AdapterInfo]) -> (Vec<(String, String)>, Vec<String>) {
+    let mut available = Vec::new();
+    let mut warnings = Vec::new();
+    for adapter in adapters.iter().filter(|adapter| !adapter.software) {
+        match &adapter.physical_id {
+            Ok(key) => available.push((key.key(), adapter.description.clone())),
+            // This adapter can still be selected automatically by its live LUID. The authored
+            // preference only lists physical keys, and one failed lookup must not hide the rest.
+            Err(error) => warnings.push(format!(
+                "{} ({}) has no persistent GPU identity (HRESULT {error:#x})",
+                adapter.description,
+                adapter.id.key(),
+            )),
+        }
+    }
+    (available, warnings)
+}
+
+#[cfg(test)]
+mod tests;

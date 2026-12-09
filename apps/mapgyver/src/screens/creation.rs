@@ -30,6 +30,43 @@ pub(crate) fn initial_tree(displays: &[DisplayInfo]) -> NodeTree {
     with_surface("Screen".into(), fullscreen_target(display), display, None)
 }
 
+/// Bind only the first Screen's initial Surface, without replacing an authored source.
+pub(crate) fn assign_initial_source(ctx: &mut ProcessCtx, source: ChannelReference) {
+    let Some(tree) = ctx.tree_snapshot() else { return };
+    let first_of_type = |parent, kind| {
+        tree.child_ids_slice(parent)
+            .iter()
+            .filter_map(|&id| tree.node(id))
+            .find(|node| node.node_type == kind)
+            .map(|node| node.id)
+    };
+    let Some(screen) = first_of_type(tree.root(), "mapgyver.screen.manager")
+        .and_then(|manager| first_of_type(manager, "mapgyver.screen"))
+    else {
+        return;
+    };
+    if let Some(surface) = first_of_type(screen, "mapgyver.surface") {
+        ctx.call_node_mutation_without_snapshot(surface, move |node, ctx| {
+            if let Some(surface) = node.as_any().downcast_ref::<SurfaceNode>() {
+                surface.assign_initial_source(ctx, source);
+            }
+            Ok(())
+        });
+    } else {
+        ctx.add_user_item(
+            screen,
+            SurfaceNode::from_definition(
+                "Surface 1".into(),
+                SurfaceDefinition {
+                    source: Some(source),
+                    ..Default::default()
+                },
+            ),
+            None,
+        );
+    }
+}
+
 fn fullscreen_target(display: Option<&DisplayInfo>) -> ScreenTarget {
     ScreenTarget::Fullscreen {
         display: display.map(|display| display.id.clone()).unwrap_or_default(),

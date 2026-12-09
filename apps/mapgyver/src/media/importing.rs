@@ -43,6 +43,14 @@ impl FileMedia {
     ) -> Result<(NodeTree, ChannelReference), String> {
         prepare_tree(engine, parent, self.source, self.label)
     }
+
+    pub(super) fn video(path: AbsoluteAssetPath) -> Result<Self, String> {
+        let file = Self::new(path)?;
+        if !matches!(file.source, ChannelSource::Video { .. }) {
+            return Err("Choose a supported Video file".into());
+        }
+        Ok(file)
+    }
 }
 
 pub(super) fn picture(

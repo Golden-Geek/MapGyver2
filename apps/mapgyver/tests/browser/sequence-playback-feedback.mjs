@@ -191,9 +191,13 @@ try {
 		const rect = await handle.boundingBox();
 		await page.mouse.down();
 		await page.mouse.move(rect.x + 28, rect.y + rect.height / 2);
-		await block(0).locator('.fade-areas polygon').waitFor({ state: 'attached' });
+		await block(0).locator('[data-fade="in"]').waitFor({ state: 'attached' });
 		await page.mouse.up();
-		await block(0).locator('.fade-areas polygon').waitFor({ state: 'attached' });
+		await block(0).locator('[data-fade="in"]').waitFor({ state: 'attached' });
+		if (process.env.MAPGYVER_SEQUENCE_FADE_SCREENSHOT) {
+			await page.mouse.move(0, 0);
+			await block(0).screenshot({ path: process.env.MAPGYVER_SEQUENCE_FADE_SCREENSHOT });
+		}
 	}
 
 	// Click real transport controls while two videos and a shader share a media layer.

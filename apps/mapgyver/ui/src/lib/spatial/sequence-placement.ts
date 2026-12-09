@@ -19,7 +19,7 @@ const rotate = (p: Point, degrees: number) => {
 		cos = Math.cos(angle);
 	return { x: p.x * cos - p.y * sin, y: p.x * sin + p.y * cos };
 };
-export const centerOf = (box: SequenceBox) =>
+const centerOf = (box: SequenceBox) =>
 	add(box.position, { x: box.size.width / 2, y: box.size.height / 2 });
 export const boxPoint = (box: SequenceBox, x: number, y: number) =>
 	add(centerOf(box), rotate({ x: x * box.size.width, y: y * box.size.height }, box.rotation));

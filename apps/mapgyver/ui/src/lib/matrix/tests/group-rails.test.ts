@@ -23,12 +23,13 @@ test('nested rails use mixed-height Group intervals and distinct restrained gutt
 		metrics.height / metrics.rem,
 		1
 	)!;
-	assert.equal(outer.top, view.header + gridSize.group - 0.1);
+	assert.equal(outer.top, view.header + 0.04);
 	assert.equal(outer.bottom, view.header + view.rowExtent - 0.08);
 	assert(inner.x > outer.x);
 	assert(inner.top > outer.top);
 	assert.equal(inner.bottom, outer.bottom);
 	assert(!outer.startClipped && !outer.endClipped);
+	assert.match(outer.fill, /Q.*Z$/, 'The wrap has real rounded corners and a closed body');
 });
 
 test('an offscreen Group header retains a clipped rail across a middle virtual window', () => {
@@ -47,8 +48,8 @@ test('an offscreen Group header retains a clipped rail across a middle virtual w
 test('collapsed/empty Group rails stay within the compact header and vanished ranges paint nothing', () => {
 	const view = projectGrid(metrics, 4, 2, 0, 2);
 	const rail = groupRail({ ...span, end: 1, end_groups: 1 }, view, 100, 0)!;
-	assert.equal(rail.top, view.header + 0.35);
-	assert.equal(rail.bottom, view.header + gridSize.group - 0.3);
+	assert.equal(rail.top, view.header + 0.04);
+	assert.equal(rail.bottom, view.header + gridSize.group - 0.08);
 	assert.equal(groupRail({ ...span, start: 1000, end: 1001, start_groups: 2 }, view, 20, 0), null);
 });
 

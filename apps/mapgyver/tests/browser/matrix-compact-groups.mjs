@@ -68,11 +68,15 @@ export async function verifyCompactGroups({ page, grid, matrix, group, wait }) {
 		await parameter('Opacity').locator('input.number-field').waitFor();
 		await parameter('Blend Mode').locator('select').waitFor();
 	}
-	assert.equal(
-		await row(child).locator('[data-matrix-row-controls]').count(),
-		1,
-		'Layers retain their existing inline controls'
-	);
+	for (const field of ['blend', 'opacity']) {
+		assert.equal(
+			await row(child)
+				.locator(`[data-matrix-row-controls][data-matrix-parameter="${field}"]`)
+				.count(),
+			1,
+			`Layers retain their inline ${field} control`
+		);
+	}
 	await select(group);
 	await parameter('Opacity').locator('input.number-field').fill('0.625');
 	await parameter('Opacity').locator('input.number-field').press('Enter');

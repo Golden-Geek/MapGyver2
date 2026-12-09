@@ -112,7 +112,7 @@ try {
 	browser = await chromium.launch({ headless: true });
 	page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
 	page.setDefaultTimeout(7000);
-	page.on('pageerror', (error) => errors.push(String(error)));
+	page.on('pageerror', (error) => errors.push(error.stack ?? String(error)));
 	page.on('websocket', (socket) =>
 		socket.on('framereceived', ({ payload }) => {
 			try {
@@ -157,9 +157,19 @@ try {
 	const canvas = page.locator('.inspector canvas.curve-canvas').first();
 	await canvas.waitFor();
 	await canvas.scrollIntoViewIfNeeded();
-	const owned = page.locator(`.inspector .node-inspector[data-node-id="${curve.node_id}"]`).first();
-	await owned.getByTitle('Select Node in Outliner', { exact: true }).first().click();
-	await canvas.waitFor();
+	const header = page
+		.locator(`.inspector .node-inspector[data-node-id="${curve.node_id}"] > .node-header`)
+		.first();
+	await header.getByText('Curve', { exact: true }).waitFor();
+	assert.equal(await header.locator('.curve-key-pill').count(), 0);
+	assert.equal(await header.getByTitle('Select Node in Outliner', { exact: true }).count(), 0);
+	checks.push({ stage: 'plain nested Curve Inspector header' });
+	await canvas.focus();
+	await page.keyboard.press('Escape');
+	await page
+		.locator('.inspector-header .title-text')
+		.filter({ hasText: /^Curve$/ })
+		.waitFor();
 	await canvas.scrollIntoViewIfNeeded();
 	await wait(
 		() => page.locator('.curve-bounds-readout').first().textContent(),

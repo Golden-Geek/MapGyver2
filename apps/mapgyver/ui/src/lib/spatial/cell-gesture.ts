@@ -15,7 +15,7 @@ export type CellPresentation = import('golden_ui/store/latest-edit-gesture').Ges
 	CellHandle,
 	Point
 >;
-export type CellGeometryResult = Extract<MediaEditResult, { kind: 'MatrixCellGeometryChanged' }>;
+type CellGeometryResult = Extract<MediaEditResult, { kind: 'MatrixCellGeometryChanged' }>;
 export function createCellGesture<S extends GestureHost>(
 	host: () => S | null,
 	state: LatestEditGestureState,

@@ -13,6 +13,82 @@ NVIDIA 1080p within the same budget. [Checks](mapgyver-m14-antialiasing.md#direc
 
 Internal execution/evidence ledger. The user-facing checklist is `mapgyver-status.md`.
 
+**Sequence audio continuity (9 December).** Sequence gain edits used to invalidate the PCM
+queue. Inspector metadata edits could also clear Golden's cached timeline score and make the
+producer treat that brief gap as a stop. The mixer now retains playback during score refresh,
+ramps live gain edits at the next unwritten block, and receives snapshots without waiting on the
+project actor. Contiguous PCM blocks use a continuous presentation clock with gradual drift
+correction. The locked Windows audio tests passed (16), including sample comparisons through
+all three gain edits, clip moves, Inspector collapse/expand, seeks and a stalled actor. The five
+Sequence audio tests passed five additional runs. The MapGyver UI check, locked Windows app build
+and Sequence workbench playback smoke passed. The wider Audio Layer browser fixture hit the same
+replacement-undo failure on the earlier executable and an intermediate audio build.
+Physical listening verification remains open. No Golden pin or acceptance count changed.
+[PCM regressions](../../apps/mapgyver/src/audio/playback/tests/sequence.rs) ·
+[Workbench playback](../../apps/mapgyver/tests/browser/sequence-playback-feedback.mjs)
+
+**Sequence fit on file import (9 December).** A new Video or Audio clip fitted to its
+source extends the Sequence's typed Duration to its frame-aligned end when needed.
+The Windows headless test covers delayed Video metadata shared by two clips, an
+in-bounds import, manual trims, replacements and Undo/Redo for a linked Video.
+The workbench Audio test adds an overflowing clip through the file-picker workflow
+and verifies that Undo/Redo restores the clip and Duration together. The locked Windows
+build and MapGyver UI check passed. No Golden pin or acceptance count changed.
+[Video test](../../apps/mapgyver/tests/headless/sequence-video-length.mjs) ·
+[Audio test](../../apps/mapgyver/tests/browser/sequence-audio-layer.mjs)
+
+**Sequence Audio Block feedback (9 December).** Audio Blocks show decoded source peaks at
+their trimmed offsets. A bounded background worker keeps decoding off the engine and audio
+threads. The clip envelope shows relative dB guides, closes with Escape or its close button,
+and leaves committed keys intact. Golden's shared Curve Inspector uses the standard header.
+The Audio Layer workbench fixture, isolated shared-header check, Golden decoder and Inspector
+browser tests, UI checks and production build passed. The longer app Curve Inspector test still reproduces
+a pointer-capture failure on the unchanged executable. No Golden pin or acceptance count changed.
+[Audio Layer fixture](../../apps/mapgyver/tests/browser/sequence-audio-layer.mjs)
+[Shared header check](../../apps/mapgyver/tests/browser/curve-selection.mjs)
+
+**Matrix styling (9 December).** The Grid adopts the Sequence Timeline's inset cards, quiet
+shadows and tinted Group wraps. Cell thumbnails keep the same tile geometry and source leases.
+The Windows workbench checks nested Group colors, clipping and collapse, selection, Undo/Redo,
+project reopen and per-Layer playback paint. The browser fixture checks both themes, device
+scaling, reduced motion and Column Group wrap geometry. No Golden pin or acceptance count changed.
+[Workbench fixture](../../apps/mapgyver/tests/browser/native-matrix-grid-colors.mjs)
+
+**Sequence layer drag and ungroup (9 December).** The production UI, tested against the Windows
+Workbench host, selects layers from empty lanes and moves them from either the lane or the card.
+The browser fixture sends a layer into a folded group, then drops it immediately after that group
+when no root layer follows it. Undo/Redo and the existing label and before-row gestures pass.
+The full timeline browser replay, UI type check, production build and Sequence layout tests pass.
+No Golden pin change.
+[Layer reorder fixture](../../apps/mapgyver/tests/browser/sequence-row-drag.mjs)
+
+**Sequence block double-click (9 December).** The Windows browser workbench verified independent
+trim-edge resets and Undo, Video picker cancellation, in-place Video replacement, and preserving
+the library source when replacing a linked Video. Non-Video bodies and untrimmed edges do not
+open a picker or change timing. The fixture stubs the native picker and exercises real authoring.
+The full timeline replay, locked Windows x64 build, production UI build, affected npm checks and
+tests, regenerated protocol comparison, and headless Video length checks passed.
+The Golden pin is unchanged.
+[Editor workflow fixture](../../apps/mapgyver/tests/browser/sequence-editor-workflow.mjs)
+
+**Sequence editor workflow (9 December).** The Windows browser fixture exercises cue insertion,
+Shift snapping to cues, curve keys and both clip edges, right-drag zoom, **Set end here** and Undo.
+It checks both trim borders, the Media Layer's context menu, and the difference between default
+clip-owned Video timing and an existing source crop in the Inspector. Two panels retain different
+Sequences through UI reload and saved-project reopen, including a locked panel in another project
+and unlocking to follow selection again. The bundled Windows workbench passed this fixture, the
+full timeline replay (including nested Sequences) and the keyboard transport fixture. The locked
+Windows x64 Cargo build and npm checks, production UI build, clip layout unit tests and headless
+Video length checks passed. No Golden pin or acceptance count changed.
+[Editor workflow fixture](../../apps/mapgyver/tests/browser/sequence-editor-workflow.mjs)
+
+**Sequence view shortcuts (9 December).** F frames timed selections and H fits the full
+Sequence. The rebuilt frontend passed the Windows keyboard and editor workflow fixtures against
+the headless MapGyver runtime. The fixtures cover clip and curve-key framing, a cue near the
+timeline start, text entry, held scrubs, and resetting during wheel zoom. The npm type check and
+production UI build passed. No Golden pin or acceptance count changed.
+[Keyboard fixture](../../apps/mapgyver/tests/browser/sequence-transport-keyboard.mjs)
+
 **Sequence drag limits (9 December).** A 4.5-second Video trimmed to a 3.5-second block previewed
 a left extension, then the old editor silently saved the shorter length against the old offset.
 The bundled Windows workbench now checks that the left trim stops at the source start and saves

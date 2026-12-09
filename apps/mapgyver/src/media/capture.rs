@@ -17,6 +17,8 @@ pub struct CapturedChannels {
     pub(crate) guards: Arc<[RevisionGuard]>,
     pub(super) channels: Vec<CapturedChannel>,
     pub(super) assets: Vec<CapturedAsset>,
+    #[cfg(feature = "video-files")]
+    pub(super) video_warmups: Vec<(ChannelReference, super::sequence::instances::VideoWarmup)>,
     sources: Arc<super::retention::RuntimeSources>,
     pub(super) resolutions: Arc<super::resolution::RuntimeResolutions>,
     #[cfg(all(windows, feature = "native-video"))]
@@ -305,6 +307,8 @@ pub(crate) fn capture_channels_with_time(
     let mut seen = HashSet::new();
     let mut channels = Vec::new();
     let mut assets = Vec::new();
+    #[cfg(feature = "video-files")]
+    let mut video_warmups = Vec::new();
     let mut seen_assets = HashSet::<AssetId>::new();
     let mut guarded_matrices = HashSet::new();
     let mut retained_matrices = HashSet::new();
@@ -488,6 +492,10 @@ pub(crate) fn capture_channels_with_time(
             if let Some(sequence) = sequence {
                 instances = Some(sequence.instances);
                 sequence_placements = Some(sequence.placements);
+                #[cfg(feature = "video-files")]
+                if let Some(warmup) = sequence.video_warmup {
+                    video_warmups.push((output, warmup));
+                }
             }
             let additions = instances
                 .iter()
@@ -865,6 +873,8 @@ pub(crate) fn capture_channels_with_time(
         guards: Arc::from(guards),
         channels,
         assets,
+        #[cfg(feature = "video-files")]
+        video_warmups,
     };
     let demand = captured.application_demand();
     if !demand.is_empty() {

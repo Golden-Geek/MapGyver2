@@ -16,6 +16,7 @@
 		session,
 		playing,
 		editing,
+		audio = false,
 		cache,
 		onmetadata
 	}: {
@@ -26,6 +27,7 @@
 		session: WorkbenchSession;
 		playing: boolean;
 		editing: boolean;
+		audio?: boolean;
 		cache: FilmstripCache;
 		onmetadata: (duration: number | undefined, kind: MediaKind | null) => void;
 	} = $props();
@@ -56,7 +58,7 @@
 		const revision = history;
 		const project = generation;
 		if (!panel.visible || !visible || editing || session.status !== 'connected') return;
-		if (playing && observation?.project === project) return;
+		if (!audio && playing && observation?.project === project) return;
 		let disposed = false;
 		let timer: ReturnType<typeof setTimeout>;
 		async function inspect() {

@@ -18,24 +18,33 @@ export function groupRail(
 		origin + rowOffset({ visible_index: span.start, groups_before: span.start_groups }, projection);
 	const end =
 		origin + rowOffset({ visible_index: span.end, groups_before: span.end_groups }, projection);
-	const empty = span.end === span.start + 1;
-	const first = start + (empty ? 0.35 : projection.groupRow - 0.1);
-	const last = end - (empty ? 0.3 : 0.08);
+	const first = start + 0.04;
+	const last = end - 0.08;
 	const top = Math.max(projection.header, first),
 		bottom = Math.min(height, last);
 	if (bottom <= top) return null;
 	const startClipped = first < projection.header,
 		endClipped = last > height;
 	const spacing = Math.min(0.8, (gridSize.label * 0.4 - 0.4) / Math.max(1, depth + 1));
-	const x = 0.35 + span.depth * spacing,
-		right = gridSize.label - 0.2,
-		radius = Math.min(0.45, (bottom - top) / 2);
-	// Like Inspector containers: a tinted body with a left edge and a quiet lower return.
+	const x = 0.08 + span.depth * spacing,
+		right = gridSize.label - 0.12 - Math.min(span.depth * 0.04, 0.15),
+		radius = Math.min(0.5, (bottom - top) / 2);
+	const upper = startClipped ? 0 : radius;
+	const lower = endClipped ? 0 : radius;
+	// Draw the left accent separately from the full rounded panel. Clip ends straight at the viewport.
 	const path =
-		`M${x},${top}` +
-		(endClipped
-			? ` V${bottom}`
-			: ` V${bottom - radius} Q${x},${bottom} ${x + radius},${bottom} H${right}`);
-	const fill = `${path} H${right} V${top} Z`;
+		(startClipped ? `M${x},${top}` : `M${x + upper},${top} Q${x},${top} ${x},${top + upper}`) +
+		` V${bottom - lower}` +
+		(endClipped ? '' : ` Q${x},${bottom} ${x + lower},${bottom} H${x + lower + 0.45}`);
+	const fill =
+		`M${x + upper},${top} H${right - upper}` +
+		(startClipped ? '' : ` Q${right},${top} ${right},${top + upper}`) +
+		` V${bottom - lower}` +
+		(endClipped ? '' : ` Q${right},${bottom} ${right - lower},${bottom}`) +
+		` H${x + lower}` +
+		(endClipped ? '' : ` Q${x},${bottom} ${x},${bottom - lower}`) +
+		` V${top + upper}` +
+		(startClipped ? '' : ` Q${x},${top} ${x + upper},${top}`) +
+		' Z';
 	return { path, fill, top, bottom, x, startClipped, endClipped };
 }

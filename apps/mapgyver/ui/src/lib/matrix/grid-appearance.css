@@ -1,29 +1,61 @@
 .matrix-viewport-shell {
-	--gc-viewport-contour-idle: var(--gc-color-border);
+	--matrix-bed: color-mix(in srgb, var(--gc-color-header) 55%, var(--gc-color-panel));
+	--matrix-card: color-mix(in srgb, var(--gc-color-text) 7%, var(--gc-color-panel));
+	--matrix-edge: color-mix(in srgb, var(--gc-color-text) 14%, transparent);
+	--matrix-radius: 0.44rem;
+	--matrix-wrap-radius: 0.5rem;
+	--matrix-gap: 0.14rem;
+	--matrix-shadow: 0 0.12rem 0.36rem rgb(0 0 0 / 22%), 0 0.05rem 0.12rem rgb(0 0 0 / 16%);
+	--gc-viewport-contour-idle: var(--matrix-edge);
 	--gc-viewport-contour-hover: color-mix(in srgb, var(--gc-color-focus) 65%, transparent);
 	--gc-viewport-contour-selected: var(--gc-color-selection);
 }
 
 .matrix-viewport-shell .viewport-container,
-.matrix-viewport-shell :is(.cell, .row-label, .heading, .band, .corner) {
-	border-radius: 0.3rem;
+.matrix-viewport-shell :is(.cell, .row-label, .heading, .band, .corner, .creation) {
+	border-radius: var(--matrix-radius);
 }
 
-.matrix-viewport-shell :is(.cell, .row-label, .heading, .band) {
+.matrix-viewport-shell :is(.row-label, .heading, .band, .corner) {
+	box-shadow: var(--matrix-header-state-shadow, var(--matrix-shadow));
+}
+
+.matrix-viewport-shell [data-matrix-drop-position='before'] {
+	--matrix-header-state-shadow: inset 0 0.2rem var(--gc-color-focus), var(--matrix-shadow);
+}
+
+.matrix-viewport-shell [data-matrix-drop-position='after'] {
+	--matrix-header-state-shadow: inset 0 -0.2rem var(--gc-color-focus), var(--matrix-shadow);
+}
+
+.matrix-viewport-shell :is(.row-label, .heading, .band),
+.matrix-viewport-shell .cell::before {
 	transition:
 		box-shadow 120ms ease,
 		border-color 120ms ease;
 }
 
-.matrix-viewport-shell .cell[data-submitted='true'] {
-	z-index: 1;
-	box-shadow:
-		inset 0 0 0 0.08rem color-mix(in srgb, var(--gc-color-node-enabled) 45%, transparent),
-		0 0.1rem 0.3rem var(--gc-color-dock-shadow, rgb(0 0 0 / 25%));
+.matrix-viewport-shell .cell::before {
+	--matrix-cell-shadow: none;
+	box-shadow: var(--matrix-cell-shadow);
 }
 
-.matrix-viewport-shell .source-label {
-	border-radius: 0.2rem;
+.matrix-viewport-shell .cell:not(.empty-cell, .group-cell)::before {
+	--matrix-cell-shadow: var(--matrix-shadow);
+}
+
+.matrix-viewport-shell .cell[data-submitted='true'] {
+	z-index: 1;
+}
+
+.matrix-viewport-shell .cell[data-submitted='true']::before {
+	box-shadow:
+		inset 0 0 0 0.1rem color-mix(in srgb, var(--gc-color-node-enabled) 65%, transparent),
+		var(--matrix-shadow);
+}
+
+.matrix-viewport-shell :is(.source-label, .thumbnail) {
+	border-radius: 0.3rem;
 }
 
 .matrix-viewport-shell .disabled-item {
@@ -31,7 +63,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.matrix-viewport-shell :is(.cell, .row-label, .heading, .band) {
+	.matrix-viewport-shell :is(.row-label, .heading, .band),
+	.matrix-viewport-shell .cell::before {
 		transition: none;
 	}
 }

@@ -1,5 +1,5 @@
 /** Fence asynchronous creation selection against user input, project replacement and disconnect. */
-export interface SelectionSession {
+interface SelectionSession {
 	readonly snapshotGeneration: number;
 	readonly selectionRevision: number;
 	readonly status: string;

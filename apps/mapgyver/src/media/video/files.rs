@@ -25,6 +25,7 @@ use std::{
 };
 
 const MAX_SOURCES: usize = 8;
+const MAX_SEQUENCE_WARMUPS: usize = 2;
 const MAX_BYTES: u64 = 768 * 1024 * 1024;
 const PREVIEW_IDLE_GRACE: Duration = Duration::from_secs(1);
 mod diagnostics;
@@ -380,6 +381,31 @@ impl Files {
         if wanted.len() > MAX_SOURCES {
             return Err("Video demand exceeds eight admitted file workers".into());
         }
+        let mut warmups = capture
+            .video_warmups
+            .iter()
+            .filter(|(sequence, warmup)| demanded.contains(sequence) && !wanted.contains_key(&warmup.reference))
+            .map(|(_, warmup)| warmup)
+            .collect::<Vec<_>>();
+        warmups.sort_by_key(|warmup| warmup.delay);
+        let mut optional = HashSet::new();
+        let warmup_limit = MAX_SEQUENCE_WARMUPS.min(MAX_SOURCES - wanted.len());
+        for warmup in warmups {
+            if optional.len() == warmup_limit {
+                break;
+            }
+            if optional.insert(warmup.reference) {
+                wanted.insert(
+                    warmup.reference,
+                    (
+                        warmup.file.resolve(&self.root),
+                        warmup.control.clone(),
+                        warmup.file.clone(),
+                        None,
+                    ),
+                );
+            }
+        }
         // A tab can briefly withdraw all its sources. Keep only the single already-ready
         // file worker, inside its original allocation budgets and off the hidden render plan.
         // Never delay opening another file or extend the deadline on repeated empty layouts.
@@ -407,6 +433,8 @@ impl Files {
                 })
         });
         let mut pending = false;
+        let mut wanted = wanted.into_iter().collect::<Vec<_>>();
+        wanted.sort_by_key(|(reference, _)| optional.contains(reference));
         for (reference, (file, control, binding, sequence)) in wanted {
             if self.entries.contains_key(&reference) {
                 continue;
@@ -450,7 +478,8 @@ impl Files {
                 Err(WorkerStartError::Capacity(_)) => {
                     // Retiring workers keep their slots. The desired capture remains admitted,
                     // with this source preparing until actual retirement makes a slot available.
-                    pending = true;
+                    control.release_channel(reference.channel, owner);
+                    pending |= !optional.contains(&reference);
                     continue;
                 }
                 Err(error) => {
@@ -496,6 +525,17 @@ impl Files {
                 .as_ref()?
                 .source(),
         )
+    }
+    pub fn block_frame_pending(&self, reference: ChannelReference) -> Result<bool, String> {
+        let Some(entry) = self.entries.get(&reference) else {
+            // An admitted source may still be waiting for a retiring worker's slot.
+            return Ok(true);
+        };
+        let (ready, failed) = {
+            let output = entry.output.lock().map_err(|_| "Video output poisoned")?;
+            (output.stream.is_some(), output.error.is_some())
+        };
+        Ok(!failed && entry.control.block_frame_pending(ready)?)
     }
     #[cfg(all(windows, feature = "native-video"))]
     pub fn subtitles(&self, reference: ChannelReference) -> Option<ImageStream> {
@@ -580,6 +620,10 @@ impl Run {
                 .enable_precise_deadlines()
                 .map_err(|error| Failure(VideoSourceError::new(VideoSourceErrorKind::Io, error.to_string())))
                 .and_then(|()| self.play(&worker, self.owner));
+            // An interrupt from retiring a decoder is not a source failure.
+            if worker.cancellation().is_cancelled() {
+                break;
+            }
             if let Err(error) = result {
                 let _ = self
                     .control
@@ -600,6 +644,7 @@ impl Run {
         {
             match self.play_hardware(worker, owner, hardware) {
                 Ok(()) => return Ok(()),
+                Err(_) if worker.cancellation().is_cancelled() => return Ok(()),
                 Err(hardware::NativeFailure::Retry(error)) => return Err(error),
                 Err(hardware::NativeFailure::Fallback(error)) => {
                     let _ = self
@@ -671,6 +716,7 @@ impl Run {
         let mut loop_pair: Option<loop_pair::LoopPair> = None;
         let mut loop_cursor: Option<golden_video::scheduling::FrameWindow> = None;
         let mut publication_scope = None;
+        let block = self.control.is_block();
         #[cfg(all(windows, feature = "native-video"))]
         let mut subtitles = subtitles::Overlay::default();
         while !worker.cancellation().is_cancelled() {
@@ -686,7 +732,9 @@ impl Run {
             let scope = (sample.epoch, sample.cycle, sample.playing);
             if publication_scope != Some(scope) {
                 publication_scope = Some(scope);
-                reader.invalidate_publication();
+                if !block || sample.source_range.is_none() {
+                    reader.invalidate_publication();
+                }
                 if sample.source_range.is_none() {
                     loop_pair = None;
                     loop_cursor = None;
@@ -759,11 +807,16 @@ impl Run {
                         loop_cursor = Some(super::frames::loop_window(sample, neighbours)?);
                     }
                     let mut output = self.output.lock().unwrap();
-                    if output.stream.is_none() {
+                    let installed = output.stream.is_none();
+                    if installed {
                         output.stream = Some(Stream::Software(next.clone()));
                         output.error = None;
-                        drop(output);
+                    }
+                    drop(output);
+                    if installed {
                         self.report_cpu_layouts(&reader, &lease, next.descriptor().byte_len().ok());
+                    }
+                    if self.control.take_block_ready_wake() || installed {
                         self.changed();
                     }
                 } else {
@@ -774,7 +827,7 @@ impl Run {
                 self.control
                     .observe_neighbours(self.reference.channel, owner, sample, frame)?;
             }
-            if !sample.playing {
+            if !sample.playing && !block {
                 reader.prepare_previous()?;
             }
             let deadline = pacing::deadline(turn_started, sample.playing, reader.catching_up);
@@ -787,7 +840,12 @@ impl Run {
 }
 impl Drop for Run {
     fn drop(&mut self) {
-        self.withdraw(None);
+        // A superseded Sequence worker can retire before the renderer installs the
+        // new plan. The old plan owns its stream clone and may still draw from it.
+        // Do not turn that last image into an explicit withdrawal during handoff.
+        if !self.control.is_block() {
+            self.withdraw(None);
+        }
         self.control.release_channel(self.reference.channel, self.owner);
     }
 }

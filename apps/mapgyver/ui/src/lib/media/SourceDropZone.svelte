@@ -23,7 +23,7 @@
 		replaceOnly?: string | null;
 		hitTest?(event: DragEvent): string | null;
 		fileDestination?(area: HTMLDivElement, event: DragEvent): FileDropDestination | null;
-		onsource(source: string, target: string | null, event: DragEvent): void;
+		onsource?(source: string, target: string | null, event: DragEvent): void;
 		children: Snippet;
 	} = $props();
 	let element: HTMLDivElement | undefined = $state();
@@ -34,6 +34,7 @@
 		const session = appState.session;
 		if (
 			!element ||
+			!onsource ||
 			disabled ||
 			session?.status !== 'connected' ||
 			session.loading.visible ||
@@ -123,7 +124,7 @@
 		reset();
 		event.preventDefault();
 		event.stopPropagation();
-		onsource(node.uuid, target, event);
+		onsource?.(node.uuid, target, event);
 	}}>
 	{@render children()}
 	{#if fileDestination}

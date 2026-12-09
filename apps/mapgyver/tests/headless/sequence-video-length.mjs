@@ -51,6 +51,9 @@ try {
 		nodes.find((n) => n.uuid === reference.media),
 		'timeline'
 	);
+	const sequenceDuration = async () =>
+		field(await graph(), timeline, 'duration_ms').data.param.value.Float;
+	await set(field(nodes, timeline, 'duration_ms'), { Float: 5000 });
 	await intent({
 		kind: 'createUserItem',
 		parent: timeline.node_id,
@@ -95,9 +98,10 @@ try {
 		kind: 'DropSequenceFile',
 		layer: layer.uuid,
 		path: initial,
-		start_ms: 0
+		start_ms: 1010
 	});
 	const timing = await expectTiming(block, 4500, 4500);
+	assert.equal(await sequenceDuration(), 5500 + 1000 / 60);
 	const source = (await edit({ kind: 'InspectSequenceBlock', block })).video;
 
 	// Dropping a Video already in the project uses its known duration as well.
@@ -105,7 +109,7 @@ try {
 		kind: 'DropSequenceSource',
 		layer: layer.uuid,
 		source: source.channel,
-		start_ms: 7000,
+		start_ms: 5000,
 		copy: false
 	});
 	nodes = await graph();
@@ -114,6 +118,13 @@ try {
 		nodes.find((n) => n.uuid === layer.uuid)
 	).find((n) => n.node_type === 'mapgyver.sequence.media_block' && n.uuid !== block);
 	await expectTiming(linked.uuid, 4500, 4500);
+	assert.equal(await sequenceDuration(), 9500);
+	await intent({ kind: 'undo' });
+	assert.equal(await sequenceDuration(), 5500 + 1000 / 60);
+	assert.ok(!(await graph()).some((n) => n.uuid === linked.uuid));
+	await intent({ kind: 'redo' });
+	await expectTiming(linked.uuid, 4500, 4500);
+	assert.equal(await sequenceDuration(), 9500);
 	await set(timing.offset, { Float: 250 });
 	await set(timing.length, { Float: 3500 });
 	const replace = (file) => edit({ kind: 'ConfigureVideoFile', reference: source, file });
@@ -136,15 +147,48 @@ try {
 		kind: 'DropSequenceFile',
 		layer: layer.uuid,
 		path: late,
-		start_ms: 15000
+		start_ms: 9000
 	});
 	await set((await load(pending)).length, { Float: 1250 });
 	await copyFile(initial, late);
 	await expectTiming(pending, 4500, 1250);
 	await delay(250);
 	await expectTiming(pending, 4500, 1250);
+	assert.equal(await sequenceDuration(), 9500);
+	const unprobed = resolve(directory, 'full-length-later.mp4');
+	const { block: pendingFull } = await edit({
+		kind: 'DropSequenceFile',
+		layer: layer.uuid,
+		path: unprobed,
+		start_ms: 8000
+	});
+	const lateSource = (await edit({ kind: 'InspectSequenceBlock', block: pendingFull })).video;
+	const existing = new Set((await graph()).map((n) => n.uuid));
+	await edit({
+		kind: 'DropSequenceSource',
+		layer: layer.uuid,
+		source: lateSource.channel,
+		start_ms: 9000,
+		copy: false
+	});
+	const pendingLinked = (await graph()).find(
+		(n) => n.node_type === 'mapgyver.sequence.media_block' && !existing.has(n.uuid)
+	);
+	assert.equal(await sequenceDuration(), 9500);
+	await copyFile(initial, unprobed);
+	await expectTiming(pendingFull, 4500, 4500);
+	await expectTiming(pendingLinked.uuid, 4500, 4500);
+	assert.equal(await sequenceDuration(), 13500);
+	const { block: inBounds } = await edit({
+		kind: 'DropSequenceFile',
+		layer: layer.uuid,
+		path: initial,
+		start_ms: 0
+	});
+	await expectTiming(inBounds, 4500, 4500);
+	assert.equal(await sequenceDuration(), 13500);
 	console.log(
-		'Headless Video import fits once, shorter replacements clamp owned and linked clips, and longer replacements preserve trims.'
+		'Headless Video import extends the Sequence only when a new full-length clip needs it. File replacement and manual trims keep the Sequence duration.'
 	);
 } finally {
 	await host.close();

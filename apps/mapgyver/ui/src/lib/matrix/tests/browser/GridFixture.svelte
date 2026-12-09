@@ -83,7 +83,7 @@
 			snapshot.columns.map((column) => ({
 				cell: {
 					id: `cell-${row.item.id.id}-${column.id}`,
-					media: null,
+					media: row.visible_index === 1 && column.axis_index === 0 ? 'fixture-source' : null,
 					layer: row.item.id.id,
 					definition: {
 						column: column.id,
@@ -100,11 +100,11 @@
 						}
 					}
 				},
-				source_label: null,
+				source_label: row.visible_index === 1 && column.axis_index === 0 ? 'Aurora' : null,
 				source_preview: null,
 				audio_only: false,
 				source_video: null,
-				source_missing: true
+				source_missing: false
 			}))
 		)
 		.filter((value) => value.cell.id !== 'cell-layer-0-column-1');
@@ -402,6 +402,7 @@
 		display: flex;
 	}
 	section {
+		display: flex;
 		flex: 1;
 		min-height: 0;
 	}

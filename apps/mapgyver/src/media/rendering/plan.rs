@@ -222,6 +222,8 @@ pub(super) fn build(
                 Some(entry) => entry.clone(),
                 None => Entry {
                     target: allocate(next)?,
+                    #[cfg(feature = "video-files")]
+                    sequence_frame: None,
                     source: None,
                     #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
                     subtitles: None,
@@ -237,12 +239,20 @@ pub(super) fn build(
                 availability: ChannelAvailability::Missing,
             };
             let mut operation = RenderOperation::Clear(LinearColor::TRANSPARENT);
+            #[cfg(feature = "video-files")]
+            let mut retained_sequence = false;
             let mut alias = None;
             let source = channel
                 .definition
                 .as_ref()
                 .filter(|_| channel.enabled)
                 .map(|definition| &definition.source);
+            #[cfg(feature = "video-files")]
+            let mut block_video_waiting = channel.dependencies().any(|reference| {
+                prepared_channels
+                    .get(&reference)
+                    .is_some_and(|input: &PreparedChannel| input.block_video_waiting)
+            });
             match source {
                 Some(configured @ ChannelSource::Web { input: _input, .. }) => {
                     entry.source = None;
@@ -359,6 +369,13 @@ pub(super) fn build(
                 }
                 Some(configured @ ChannelSource::Video { .. }) => {
                     entry.source = None;
+                    #[cfg(feature = "video-files")]
+                    if matches!(configured, ChannelSource::Video { file: Some(_) })
+                        && channel.video.as_ref().is_some_and(|control| control.is_block())
+                        && let Some(videos) = videos
+                    {
+                        block_video_waiting = videos.block_frame_pending(reference)?;
+                    }
                     #[cfg(feature = "video-files")]
                     let stream = videos.and_then(|videos| videos.source(reference));
                     #[cfg(not(feature = "video-files"))]
@@ -615,6 +632,17 @@ pub(super) fn build(
                                 };
                                 resolution = resolution::resolve(definition, SourceObservation::Available(descriptor))?;
                                 operation = RenderOperation::Composite { layers };
+                                #[cfg(feature = "video-files")]
+                                if matches!(source, Some(ChannelSource::Sequence { .. })) {
+                                    if block_video_waiting {
+                                        // Keep the last complete Sequence canvas, including for Screens
+                                        // and nested consumers. An authored gap is not pending decode.
+                                        retained_sequence = entry.sequence_frame == Some(descriptor.extent);
+                                        operation = RenderOperation::Retain;
+                                    } else {
+                                        entry.sequence_frame = Some(descriptor.extent);
+                                    }
+                                }
                             }
                             Err(_) => {
                                 resolution.availability = ChannelAvailability::Incompatible;
@@ -703,6 +731,13 @@ pub(super) fn build(
                 }
             }
             let extent = resolution.extent.unwrap_or(Extent2D::new(1, 1).unwrap());
+            #[cfg(feature = "video-files")]
+            if resolution.availability != ChannelAvailability::Ready
+                || !matches!(source, Some(ChannelSource::Sequence { .. }))
+                || entry.sequence_frame != Some(extent)
+            {
+                entry.sequence_frame = None;
+            }
             let descriptor = TextureDescriptor {
                 extent,
                 format: PixelFormat::Rgba8Unorm,
@@ -737,15 +772,20 @@ pub(super) fn build(
                 entry.effects.clear();
                 target
             };
+            let preview_waiting = resolution.availability == ChannelAvailability::Ready
+                && channel.effects.is_empty()
+                && super::derived::waiting_for_preview_inputs(channel, &prepared_channels);
+            #[cfg(feature = "video-files")]
+            let preview_waiting = preview_waiting && !retained_sequence;
             let prepared = PreparedChannel {
                 reference,
                 resolution,
                 target,
                 raw_target,
                 source: entry.source.as_ref().map(|(id, _)| *id),
-                preview_waiting: resolution.availability == ChannelAvailability::Ready
-                    && channel.effects.is_empty()
-                    && super::derived::waiting_for_preview_inputs(channel, &prepared_channels),
+                preview_waiting,
+                #[cfg(feature = "video-files")]
+                block_video_waiting: block_video_waiting && resolution.availability != ChannelAvailability::Disabled,
             };
             prepared_channels.insert(reference, prepared);
             channels.push(prepared);

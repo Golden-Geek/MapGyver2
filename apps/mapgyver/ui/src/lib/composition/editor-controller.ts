@@ -21,7 +21,7 @@ export const createCompositionEditorState = () => ({
 	presentedGeneration: null as number | null,
 	presentedHistory: undefined as unknown
 });
-export type CompositionEditorState = ReturnType<typeof createCompositionEditorState>;
+type CompositionEditorState = ReturnType<typeof createCompositionEditorState>;
 
 /** One panel's bounded reads, immutable replies and mutations; domain decisions stay in Rust. */
 export class CompositionEditorController<S extends Connection> {

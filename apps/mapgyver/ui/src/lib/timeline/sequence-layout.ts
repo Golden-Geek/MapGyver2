@@ -1,5 +1,14 @@
 import type { BlockTiming, TimeView } from 'golden_timeline_ui';
 
+/** Use the same whole-frame source bound as the trim handles. */
+export function clipTrimEdges(timing: BlockTiming, fullLength: number | undefined) {
+	const epsilon = 1e-6;
+	return {
+		left: timing.offset > epsilon,
+		right: fullLength != null && Number.isFinite(fullLength) && timing.length + epsilon < fullLength
+	};
+}
+
 /** Reuse the layout through telemetry updates when no authored values changed. */
 export function stableList<T>(same: (before: T, after: T) => boolean) {
 	let previous: readonly T[] = [];

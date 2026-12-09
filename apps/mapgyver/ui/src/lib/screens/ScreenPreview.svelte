@@ -7,6 +7,7 @@
 	import type { PreviewSource } from '../preview/generated/PreviewSource';
 	import { usePreview } from '../preview/context.svelte';
 	import { useViewSource } from '../preview/view-source.svelte';
+	import PreviewMessage from '../preview/PreviewMessage.svelte';
 	import SurfaceHandles from './SurfaceHandles.svelte';
 	import MaskGuides from './MaskGuides.svelte';
 	import type { SurfaceId } from './generated/SurfaceId';
@@ -196,7 +197,11 @@
 			browserFill
 			overlays={status?.error ? [] : decorations}
 			label={`Preview of ${screen.label}`}>
-			{#if status?.error}<div class="error" role="alert">{status.error}</div>{/if}
+			{#if !screen.definition.enabled}
+				<PreviewMessage message="Screen disabled, enable it to show content" />
+			{:else if status?.error}
+				<div class="error" role="alert">{status.error}</div>
+			{/if}
 			{#key documentIdentity}
 				<SurfaceHandles
 					{snapping}

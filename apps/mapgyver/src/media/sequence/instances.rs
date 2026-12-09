@@ -9,6 +9,17 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashMap, time::Instant};
 use uuid::Uuid;
 
+/// An upcoming file claims the same block path as the visible instance, but does not
+/// join the render graph until the playhead actually enters the clip.
+#[cfg(feature = "video-files")]
+#[derive(Clone)]
+pub(in crate::media) struct VideoWarmup {
+    pub delay: u64,
+    pub reference: ChannelReference,
+    pub file: super::super::protocol::AssetLocator,
+    pub control: std::sync::Arc<super::super::video::VideoControl>,
+}
+
 #[derive(Clone, Copy)]
 pub(in crate::media) struct BlockTime {
     path: Uuid,
@@ -100,5 +111,54 @@ impl<'a> PlaybackChannels<'a> {
         };
         self.aliases.insert(output, (source, time));
         Ok(output)
+    }
+
+    #[cfg(feature = "video-files")]
+    pub(super) fn warm_video(
+        &mut self,
+        selection: super::super::MediaSource,
+        time: BlockTime,
+        delay: u64,
+        guards: &mut Vec<golden_io::RevisionGuard>,
+    ) -> Option<VideoWarmup> {
+        use super::super::{authoring, protocol::ChannelSource, routing_enabled};
+        use golden_core::node::Node;
+        let engine = self.engine;
+        let mut source_guards = Vec::new();
+        let source = selection.capture(engine, &mut source_guards).ok()??;
+        let source = self.resolver.canonical(source).ok()?;
+        let AppNode::Media(media) = engine.nodes.get(engine.node_id_by_uuid(source.media.0)?)? else {
+            return None;
+        };
+        let AppNode::MediaChannel(channel) = engine.nodes.get(engine.node_id_by_uuid(source.channel.0)?)? else {
+            return None;
+        };
+        if channel.kind() != MediaKind::Video
+            || channel.node_data().parent != media.channels_node()
+            || !routing_enabled(engine, channel.as_ref())
+        {
+            return None;
+        }
+        let ChannelSource::Video { file: Some(file) } =
+            authoring::effective_definition(engine, channel.as_ref()).ok()?.source
+        else {
+            return None;
+        };
+        let reference = ChannelReference {
+            media: MediaId(NodeUuid(time.path)),
+            channel: source.channel,
+        };
+        let (control, guard) = media
+            .video_control()?
+            .block_control(reference, &file, time.position)
+            .ok()?;
+        guards.extend(source_guards);
+        guards.extend([media.guard(), channel.guard(), guard]);
+        Some(VideoWarmup {
+            delay,
+            reference,
+            file,
+            control,
+        })
     }
 }

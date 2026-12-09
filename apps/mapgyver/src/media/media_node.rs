@@ -420,6 +420,12 @@ impl MediaNode {
 }
 #[node("mapgyver.media", from_struct)]
 impl Node for MediaNode {
+    fn project_migrate_children<'a>(
+        &self,
+        children: &'a [golden_core::engine::ProjectNodeRecord],
+    ) -> Result<std::borrow::Cow<'a, [golden_core::engine::ProjectNodeRecord]>, String> {
+        Ok(super::sequence::audio_clip::migrate(children))
+    }
     fn inbox_requires_tree_snapshot(&self, _: &golden_core::events::EventFrame) -> bool {
         false
     }
@@ -474,6 +480,9 @@ impl Node for MediaNode {
         self.source_lifecycle.advance();
     }
     fn on_node_ready(&mut self, ctx: &mut ProcessCtx, creation: golden_core::node::NodeCreationContext) {
+        if !creation.has_loaded_data() {
+            super::creation::assign_first_media(ctx, self);
+        }
         if std::mem::take(&mut self.pick_source_on_creation) && !creation.has_loaded_data() {
             let _ = ctx.emit_latest_custom_payload("mapgyver.media.choose-file", None, &self.node_data().meta.uuid);
         }

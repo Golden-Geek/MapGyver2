@@ -28,6 +28,8 @@ struct State {
     source_duration: Duration,
     block_position: Option<Duration>,
     block_controls: block::Controls,
+    #[cfg(feature = "video-files")]
+    block_presentation: block::Presentation,
     separate_repeat: bool,
     repeat_duration: Duration,
     shortest_repeat_duration: Option<Duration>,
@@ -68,6 +70,8 @@ impl Default for VideoControl {
                 source_duration: Duration::ZERO,
                 block_position: None,
                 block_controls: Default::default(),
+                #[cfg(feature = "video-files")]
+                block_presentation: Default::default(),
                 separate_repeat: false,
                 repeat_duration: Duration::ZERO,
                 shortest_repeat_duration: None,
@@ -521,6 +525,10 @@ impl VideoControl {
         let contents = binding.contents.reader();
         let contents = contents.guard_at(contents.current());
         state.frames.claim(channel, owner, file);
+        #[cfg(feature = "video-files")]
+        if state.block_position.is_some() {
+            state.block_presentation = Default::default();
+        }
         Ok((subtitles, contents))
     }
 
@@ -630,6 +638,10 @@ impl VideoControl {
         frame: super::frames::Neighbours,
     ) -> Result<bool, String> {
         let window = super::frames::loop_window(expected, frame)?;
+        #[cfg(feature = "video-files")]
+        if self.is_block() {
+            return self.publish_block_frame(channel, owner, expected, frame, || stream.replace_frame(image, window));
+        }
         self.publish_with(channel, owner, expected, || stream.replace_frame(image, window))
     }
     fn publish_with<T>(

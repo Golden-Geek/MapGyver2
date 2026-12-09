@@ -2,7 +2,7 @@
 use super::super::control::scheduling;
 use super::*;
 use golden_video::decode::{DecodeStorage, HapFormat, SoftwareImageConverter};
-use golden_video::native::{GpuFrameError, GpuFrameInput, GpuFramePublisher, GpuFrameSampling};
+use golden_video::native::{GpuFrameError, GpuFrameInput, GpuFramePublisher, GpuFrameSampling, GpuFrameStream};
 use loop_pair::LoopPair;
 
 pub(super) struct SoftwareAdmission {
@@ -145,6 +145,11 @@ impl Run {
         let mut epoch = None;
         let mut software_image: Option<(i64, Arc<golden_video::image::ImageData>)> = None;
         let mut installed = false;
+        let block = self.control.is_block();
+        // The conversion worker withdraws its own stream on drop. A Sequence plan
+        // must be allowed to keep the last completed GPU image through activation
+        // of the replacement plan, independently of the worker's lifetime.
+        let mut block_stream: Option<GpuFrameStream> = None;
         let mut subtitles = subtitles::Overlay::default();
         while !worker.cancellation().is_cancelled() {
             let turn_started = Instant::now();
@@ -162,9 +167,15 @@ impl Run {
                 if let Some(publisher) = &publisher {
                     // Old windows plus a completed rejected image can otherwise pin all three
                     // slots and prevent the new epoch from ever producing its replacement.
-                    drop(publisher.stream().begin_epoch(sample.epoch)?);
+                    if !block {
+                        drop(publisher.stream().begin_epoch(sample.epoch)?);
+                    }
                     if sample.source_range.is_none() {
-                        publisher.stream().publish(None)?;
+                        if let Some(stream) = &block_stream {
+                            stream.publish(None)?;
+                        } else {
+                            publisher.stream().publish(None)?;
+                        }
                         reader.invalidate_publication();
                     }
                 }
@@ -189,7 +200,7 @@ impl Run {
                 }
                 if let Some((expected, image)) = &ready {
                     let expected: &PreparedFrame = expected;
-                    let stream = publisher.stream();
+                    let stream = block_stream.clone().unwrap_or_else(|| publisher.stream());
                     if self.control.publish_gpu_scheduled(
                         self.reference.channel,
                         owner,
@@ -198,6 +209,7 @@ impl Run {
                         image.clone(),
                         expected.frame,
                     )? {
+                        let was_installed = installed;
                         if !installed {
                             let mut output = self.output.lock().unwrap();
                             output.stream = Some(Stream::Hardware(stream));
@@ -221,6 +233,8 @@ impl Run {
                                 self.file.display(),
                                 hardware.adapter
                             );
+                        }
+                        if self.control.take_block_ready_wake() || !was_installed {
                             self.changed();
                         }
                         ready = None;
@@ -316,18 +330,23 @@ impl Run {
                                     Some(worker.wake_notifier()),
                                 )?
                             });
-                            let sampling = if reader.seeks_from_start() {
-                                GpuFrameSampling::ForwardHold
+                            let stream = publisher.as_ref().unwrap().stream();
+                            if block {
+                                block_stream = Some(GpuFrameStream::new(stream.descriptor(), stream.adapter()));
                             } else {
-                                GpuFrameSampling::Due
-                            };
-                            publisher
-                                .as_mut()
-                                .unwrap()
-                                .set_presentation_clock(self.control.clone(), sampling)?;
-                            drop(publisher.as_ref().unwrap().stream().begin_epoch(target.epoch)?);
+                                let sampling = if reader.seeks_from_start() {
+                                    GpuFrameSampling::ForwardHold
+                                } else {
+                                    GpuFrameSampling::Due
+                                };
+                                publisher
+                                    .as_mut()
+                                    .unwrap()
+                                    .set_presentation_clock(self.control.clone(), sampling)?;
+                                drop(stream.begin_epoch(target.epoch)?);
+                            }
                             if hardware.submission_sink.is_some() {
-                                self.report_source(publisher.as_ref().unwrap().stream().id());
+                                self.report_source(block_stream.as_ref().unwrap_or(&stream).id());
                             }
                             if let Some(sink) = &hardware.submission_sink {
                                 publisher.as_mut().unwrap().enable_diagnostics(sink)?;
@@ -445,7 +464,7 @@ impl Run {
                                 )?;
                             }
                         }
-                        if !sample.playing {
+                        if !sample.playing && !block {
                             reader.prepare_previous()?;
                         }
                     }

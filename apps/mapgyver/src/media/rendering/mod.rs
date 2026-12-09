@@ -49,6 +49,8 @@ pub struct PreparedChannel {
     pub source: Option<TextureId>,
     /// An otherwise valid composite whose configured inputs cannot paint yet.
     pub(crate) preview_waiting: bool,
+    #[cfg(feature = "video-files")]
+    block_video_waiting: bool,
 }
 
 #[cfg(portable_preview)]
@@ -108,6 +110,8 @@ pub(crate) fn portable_screen(route: &ScreenRoute, channels: &std::collections::
 #[derive(Clone)]
 struct Entry {
     target: TextureId,
+    #[cfg(feature = "video-files")]
+    sequence_frame: Option<golden_video::Extent2D>,
     source: Option<(TextureId, ChannelSource)>,
     #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
     subtitles: Option<(TextureId, uuid::Uuid)>,

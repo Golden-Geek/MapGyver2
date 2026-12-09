@@ -8,10 +8,14 @@ use crate::{
         protocol::{AssetLocator, ChannelReference, MediaId, MediaKind},
     },
 };
-use golden_core::node::{Node, NodeId};
+use golden_audio::GainDb;
+use golden_core::node::{
+    Node, NodeId,
+    curve::{Curve, CurveKey},
+};
 use golden_io::RevisionGuard;
-use golden_timeline::{Block, BlockLayer, BlockSample, Cue, nodes::PlaybackCursor};
-use std::{collections::HashMap, time::Duration};
+use golden_timeline::{BlockLayer, BlockSample, Cue, nodes::PlaybackCursor};
+use std::{collections::HashMap, sync::Arc, time::Duration};
 use uuid::Uuid;
 
 pub(crate) struct Plan {
@@ -26,8 +30,9 @@ pub(crate) struct Plan {
 enum Shape {
     Sequence(Uuid, u64, bool),
     Cue(Cue),
-    Layer(NodeId),
+    Layer(NodeId, GainDb),
     Block(Uuid, [u64; 5]),
+    Envelope(Vec<CurveKey>),
     Composition(Uuid),
     Child(Uuid),
     File(usize),
@@ -78,8 +83,16 @@ enum Input {
 
 struct Layer {
     timing: BlockLayer,
-    inputs: HashMap<Uuid, Input>,
+    gain: f32,
+    inputs: HashMap<Uuid, Clip>,
     samples: Vec<BlockSample>,
+}
+
+struct Clip {
+    input: Input,
+    envelope: Option<Arc<Curve>>,
+    start: u64,
+    length: u64,
 }
 
 impl Input {
@@ -108,9 +121,19 @@ impl Input {
                     layer.timing.sample(position, &mut layer.samples);
                     for sample in &layer.samples {
                         if sample.weight > 0.0
-                            && let Some(input) = layer.inputs.get_mut(&sample.id)
+                            && let Some(clip) = layer.inputs.get_mut(&sample.id)
                         {
-                            input.visit(sample.source_time, gain * sample.weight as f32, visit);
+                            let progress = position.saturating_sub(clip.start) as f64 / clip.length as f64;
+                            let envelope = clip
+                                .envelope
+                                .as_ref()
+                                .and_then(|curve| curve.sample(progress))
+                                .map_or(1.0, |attenuation| 1.0 + attenuation.clamp(-1.0, 0.0) as f32);
+                            clip.input.visit(
+                                sample.source_time,
+                                gain * layer.gain * sample.weight as f32 * envelope,
+                                visit,
+                            );
                         }
                     }
                 }
@@ -126,15 +149,21 @@ impl Plan {
             && self.files.len() == other.files.len()
             && self.files.iter().zip(&other.files).all(|(a, b)| a.same(b))
     }
-    pub fn visit(&mut self, position: u64, mut visit: impl FnMut(&File, u64, f32)) {
+    pub fn visit<'a>(&'a mut self, position: u64, mut visit: impl FnMut(&'a File, u64, f32)) {
         let files = &self.files;
         self.tree
             .visit(position, 1.0, &mut |index, time, gain| visit(&files[index], time, gain));
     }
 }
 
-pub(crate) fn capture(engine: &AppEngine, owners: &[MediaId]) -> Result<Vec<Plan>, String> {
-    let mut plans = Vec::new();
+#[derive(Default)]
+pub(crate) struct Capture {
+    pub plans: Vec<Plan>,
+    pub pending_score: Vec<MediaId>,
+}
+
+pub(crate) fn capture(engine: &AppEngine, owners: &[MediaId]) -> Result<Capture, String> {
+    let mut capture = Capture::default();
     let mut budget = 4096;
     for &owner in owners {
         let Some(id) = engine.node_id_by_uuid(owner.0) else {
@@ -147,9 +176,18 @@ pub(crate) fn capture(engine: &AppEngine, owners: &[MediaId]) -> Result<Vec<Plan
             continue;
         }
         let sequence = super::sequence_node(engine, id)?;
-        let Some(cursor) = sequence.playback_cursor().filter(PlaybackCursor::is_playing) else {
+        if !sequence.node_data().effective_enabled {
+            continue;
+        }
+        // Golden drops its compiled score on metadata/structure edits and rebuilds it
+        // on the next tick. A temporarily missing cursor is not a stop command.
+        let Some(cursor) = sequence.playback_cursor() else {
+            capture.pending_score.push(owner);
             continue;
         };
+        if !cursor.is_playing() {
+            continue;
+        }
         let mut builder = Builder {
             engine,
             path: vec![owner.0.0],
@@ -157,16 +195,18 @@ pub(crate) fn capture(engine: &AppEngine, owners: &[MediaId]) -> Result<Vec<Plan
             files: Vec::new(),
             budget: &mut budget,
         };
-        for id in crate::parameters::domain_children(engine, sequence.id())? {
-            if let Some(AppNode::SequenceCue(cue)) = engine.nodes.get(id)
-                && cue.node_data().effective_enabled
-            {
-                builder.shape.push(Shape::Cue(cue.cue()));
+        if let Some(manager) = sequence.cue_manager_id() {
+            for id in crate::parameters::domain_children(engine, manager)? {
+                if let Some(AppNode::SequenceCue(cue)) = engine.nodes.get(id)
+                    && cue.node_data().effective_enabled
+                {
+                    builder.shape.push(Shape::Cue(cue.cue()));
+                }
             }
         }
         let tree = builder.sequence(id)?;
         if !builder.files.is_empty() {
-            plans.push(Plan {
+            capture.plans.push(Plan {
                 owner,
                 cursor,
                 tree,
@@ -175,7 +215,7 @@ pub(crate) fn capture(engine: &AppEngine, owners: &[MediaId]) -> Result<Vec<Plan
             });
         }
     }
-    Ok(plans)
+    Ok(capture)
 }
 
 struct Builder<'a> {
@@ -184,6 +224,11 @@ struct Builder<'a> {
     shape: Vec<Shape>,
     files: Vec<File>,
     budget: &'a mut usize,
+}
+
+enum LayerClip<'a> {
+    Media(&'a super::MediaBlockNode),
+    Audio(&'a super::audio_clip::AudioBlockNode),
 }
 
 impl Builder<'_> {
@@ -196,24 +241,25 @@ impl Builder<'_> {
             score.duration(),
             score.looping,
         ));
-        let mut grouped = Vec::<(NodeId, Vec<(Block, Option<MediaSource>)>)>::new();
-        if !super::visit_blocks(
+        let mut grouped = Vec::<(NodeId, Vec<LayerClip<'_>>)>::new();
+        if !super::visit_block_nodes(
             owner,
             |id| engine.nodes.get(id).map(|n| n as &dyn Node),
             true,
+            true,
             self.budget,
             |layer, block| {
-                let Some(source) = block.selection(engine)? else {
-                    return Ok(());
+                let clip = if let Some(node) = block.as_any().downcast_ref::<super::MediaBlockNode>() {
+                    LayerClip::Media(node)
+                } else if let Some(node) = block.as_any().downcast_ref::<super::audio_clip::AudioBlockNode>() {
+                    LayerClip::Audio(node)
+                } else {
+                    return Err("invalid Sequence block".into());
                 };
                 if grouped.last().is_none_or(|(id, _)| *id != layer) {
                     grouped.push((layer, Vec::new()));
                 }
-                grouped
-                    .last_mut()
-                    .unwrap()
-                    .1
-                    .push((block.timing(engine)?, Some(source)));
+                grouped.last_mut().unwrap().1.push(clip);
                 Ok(())
             },
         )? {
@@ -221,10 +267,54 @@ impl Builder<'_> {
         }
         let mut layers = Vec::new();
         for (layer, blocks) in grouped {
-            self.shape.push(Shape::Layer(layer));
+            let gain = match engine.nodes.get(layer) {
+                Some(AppNode::SequenceFileAudioLayer(layer)) => layer.gain(),
+                _ => GainDb::UNITY,
+            };
+            self.shape.push(Shape::Layer(layer, gain));
             let mut timing = Vec::with_capacity(blocks.len());
             let mut inputs = HashMap::new();
-            for (block, source) in blocks {
+            for clip in blocks {
+                let (block, input, envelope) = match clip {
+                    LayerClip::Media(node) => {
+                        let Some(source) = node.selection(engine)? else {
+                            continue;
+                        };
+                        let block = node.timing(engine)?;
+                        self.path.push(block.id);
+                        let input = self.source(source)?;
+                        self.path.pop();
+                        (block, input, None)
+                    }
+                    LayerClip::Audio(node) => {
+                        let Some((block, locator, routing, contents)) = node.playback(engine)? else {
+                            continue;
+                        };
+                        let mut path = self.path.clone();
+                        path.push(block.id);
+                        let index = self.files.len();
+                        self.files.push(File {
+                            path,
+                            locator,
+                            routing,
+                            contents,
+                            generation: block.id,
+                            track: None,
+                            start: Duration::ZERO,
+                            end: None,
+                        });
+                        self.shape.push(Shape::File(index));
+                        let envelope = node.envelope();
+                        if let Some(curve) = &envelope {
+                            *self.budget = self
+                                .budget
+                                .checked_sub(curve.key_count())
+                                .ok_or("Sequence audio exceeds the playback capture budget")?;
+                            self.shape.push(Shape::Envelope(curve.keys().to_vec()));
+                        }
+                        (block, Input::File(index), envelope)
+                    }
+                };
                 self.shape.push(Shape::Block(
                     block.id,
                     [
@@ -235,15 +325,20 @@ impl Builder<'_> {
                         block.fade_out,
                     ],
                 ));
-                if let Some(source) = source {
-                    self.path.push(block.id);
-                    inputs.insert(block.id, self.source(source)?);
-                    self.path.pop();
-                }
+                inputs.insert(
+                    block.id,
+                    Clip {
+                        input,
+                        envelope,
+                        start: block.start,
+                        length: block.length,
+                    },
+                );
                 timing.push(block);
             }
             layers.push(Layer {
                 timing: BlockLayer::new(timing)?,
+                gain: gain.to_linear(),
                 inputs,
                 samples: Vec::new(),
             });

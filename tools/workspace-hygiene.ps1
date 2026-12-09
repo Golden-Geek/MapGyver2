@@ -28,6 +28,11 @@ $rootPrefix = $repositoryRoot.TrimEnd(
 ) + [System.IO.Path]::DirectorySeparatorChar
 $candidates = @{}
 $inspectionFailures = [System.Collections.Generic.List[string]]::new()
+$otherWorktreeRoots = @(git -C $repositoryRoot worktree list --porcelain)
+if ($LASTEXITCODE -ne 0) { throw "Cannot verify Git worktree paths before cleanup." }
+$otherWorktreeRoots = @($otherWorktreeRoots | Where-Object { $_.StartsWith("worktree ") } | ForEach-Object {
+    [System.IO.Path]::GetFullPath($_.Substring(9))
+} | Where-Object { -not $_.Equals($repositoryRoot, $pathComparison) })
 
 function Get-RelativePath {
     param(
@@ -83,11 +88,18 @@ function Add-Candidate {
 
     $key = $fullPath.ToLowerInvariant()
     if (-not $candidates.ContainsKey($key)) {
+        # A registered worktree can live under target/. Preserve any candidate that contains
+        # it, even if ignored by Git, and skip its generated children by default.
+        $candidatePrefix = $fullPath + [System.IO.Path]::DirectorySeparatorChar
+        $overlapsWorktree = @($otherWorktreeRoots | Where-Object {
+            $_.Equals($fullPath, $pathComparison) -or $_.StartsWith($candidatePrefix, $pathComparison) -or
+                (-not $IncludeAgentWorktrees -and $fullPath.StartsWith($_ + [System.IO.Path]::DirectorySeparatorChar, $pathComparison))
+        }).Count -gt 0
         $candidates[$key] = [pscustomobject]@{
             Path = $fullPath
             RelativePath = Get-RelativePath -BasePath $repositoryRoot -Path $fullPath
             Category = $Category
-            Cleanable = $Cleanable
+            Cleanable = $Cleanable -and -not $overlapsWorktree
             CanonicalCargoTarget = $CanonicalCargoTarget
         }
     }
@@ -152,8 +164,18 @@ $canonicalTarget = Join-Path $repositoryRoot "target"
 if ($KeepSdks -and (Test-Path -LiteralPath $canonicalTarget -PathType Container)) {
     # These inputs are consumed directly by normal MapGyver builds, including
     # corresponding-source/license packaging. Preserve the complete prepared SDK.
+    $preparedInputs = @(
+        "ffmpeg-source",
+        "mapgyver-ffmpeg-runtime",
+        "mapgyver-ffmpeg-runtime-arm64",
+        "mapgyver-ffmpeg-macos",
+        "mapgyver-ffmpeg-linux-armhf",
+        "mapgyver-ndi-runtime",
+        "mapgyver-omt-runtime",
+        "mapgyver-spout-arm64"
+    )
     foreach ($entry in Get-ChildItem -LiteralPath $canonicalTarget -Directory -Force) {
-        $keepSdk = $entry.Name -in @("ffmpeg-source", "mapgyver-ffmpeg-runtime", "mapgyver-ffmpeg-macos", "mapgyver-ffmpeg-linux-armhf")
+        $keepSdk = $entry.Name -in $preparedInputs
         Add-Candidate -Path $entry.FullName -Category "cargo-target" -Cleanable (-not $keepSdk)
     }
 } else {

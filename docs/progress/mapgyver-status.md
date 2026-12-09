@@ -15,14 +15,36 @@ verification remain.
 
 [Implementation plan](../plan/MapGyver_Implementation_Plan.md) · [Detailed progress and evidence](mapgyver-ledger.md)
 
+## Sequence audio continuity, 9 December 2026
+
+Layer gain, block volume and envelope edits ramp into playback over 10 ms without discarding
+queued sound. Moving a different clip or collapsing an Inspector section no longer restarts
+the audio queue. The audio producer keeps rendering while the project actor handles editor work.
+
+## Matrix styling, 9 December 2026
+
+Layers, Columns and populated Cells use the Sequence Timeline's rounded cards and soft shadows.
+Tinted Group panels wrap their members on both axes. Empty slots stay subdued, and Cell
+controls remain readable over bright thumbnails. Selection and playback have separate cues.
+[Workbench check](../../apps/mapgyver/tests/browser/native-matrix-grid-colors.mjs)
+
+## First media on a Screen, 9 December 2026
+
+Creating the first media in Medias assigns it to the first Screen's first Surface if that Surface
+has no source. If the Screen has no Surface, MapGyver adds one. Creating media never creates a
+Screen or replaces an existing source. Undo removes the media and its automatic assignment together.
+[Workbench check](../../apps/mapgyver/tests/browser/first-media-screen.mjs)
+
 ## Native preview switching, 9 December 2026
 
 Screen Warping returns to a live local Video without repeatedly opening the decoder on quick tab
 changes. The workbench checks frame installation as soon as the native window accepts the frame.
 Matrix Layers and Media Preview keep showing the previous image while a newly selected source
 prepares. The Windows fixture sampled the actual composited window, including switches to a
-cold decoder.
+cold decoder. Screen Warping shows a notice when its Screen is disabled and clears it when
+the Screen is enabled again.
 [Workbench pixel check](../../apps/mapgyver/tests/browser/preview-tab-handoff.mjs)
+[Disabled Screen check](../../apps/mapgyver/tests/browser/screen-disabled-preview.mjs)
 
 ## Empty media editors, 9 December 2026
 
@@ -35,32 +57,54 @@ opens it in the editor. Undo removes the new media in one step.
 
 Select Sequence media to edit its Timeline node in the standard Inspector. Set FPS there
 (whole numbers from 1 to 1000, default 60). The playhead, cue and trigger times, curve keys and block timing use its frame grid.
-Open the docked Sequence Editor for track editing. Drag its blue overview horizontally to pan
-or downward to zoom in. Double-click or right-click the overview to reset. Right-drag on either
-bar to select a range and zoom to it. Scroll over either bar to zoom smoothly, or Shift-scroll to pan.
-Scrub on the numbered ruler or drag the current time to scrub in frames. Playback holds while
-the pointer is down and resumes on release only if it was playing. The Magnet icon turns gray
+Open the docked Sequence Editor for track editing. Press Space in the focused timeline to toggle
+playback. Press F to frame selected blocks, cues, triggers or curve keys, and H to fit the full
+Sequence. Drag its blue overview horizontally to pan or downward to zoom in. Double-click or
+right-click the overview to reset. Right-drag on either bar to select a range and zoom to it.
+Scroll over either bar to zoom smoothly, or Shift-scroll to pan.
+Scrub on the numbered ruler or drag the current time to scrub in frames. Hold Shift to snap to
+cues, triggers, curve keys and clip edges. Right-click the numbered ruler without dragging and
+choose **Set end here** to change the Sequence duration. Playback holds while the pointer is down
+and resumes on release only if it was playing. The Magnet icon turns gray
 when snapping is off. Drag the total time to adjust duration in frames, or double-click either
-clock to type a value. Both clocks use fixed-width digits for hours, minutes, seconds and milliseconds.
-Double-click the cue bar or a trigger lane to place a marker. Pause and jump cues have distinct
-icons and colors. An arrow connects each jump to its destination. Double-click the name of a cue, trigger, block, layer, or
-group to rename it in place. Each trigger has a full-height pole and a rounded flag.
+clock to type a value. Duration, clip timing and fades, cues, and trigger flags update their
+Inspector parameters while you drag. Each completed drag is one Undo step. Both clocks use
+fixed-width digits for hours, minutes, seconds and milliseconds.
+Double-click the cue bar or a trigger lane to place a marker. Cues have rounded labels with soft
+shadows. Pause and jump cues keep distinct icons and colors. The taller cue bar leaves room to show
+each jump's destination with a thicker arrow. Double-click the name of a cue, trigger, layer, or
+group to rename it in place.
+Select a Media or Audio Block and press F2 to rename it. Each trigger has a full-height pole and a rounded flag.
 Drag horizontally to retime it or vertically to move its label along the pole. Edit curve keys
-directly in the layer. Drag a layer label above or below a row to sort it, or onto the center of a
-group to nest it. Right-click a label for its node menu. Group rails follow the group color.
-Compact mode animates the row height and hides a group's children. Right-click a Media Layer to
-add media at the pointer, or double-click the lane to choose a file in the desktop app. Video
-blocks show frames sampled along the clip. A new Video clip fits its source when the duration
-is known. Replacing the file shortens the clip if its current trim no longer fits. A longer
-file leaves the clip length unchanged. Sources with a known duration limit block trims.
+directly in the layer. Click a layer card or empty lane to select it in the Inspector. Drag from
+either area to reorder the layer, or onto the center of a group to nest it. Drop below the group's
+last child to move a layer out, even when the group is the last row. Clips, markers, and resize
+handles keep their own gestures. Right-click a label for its node menu. Layer groups keep their
+inset layer cards and soft shadows inside one tinted panel. Resize dividers thicken and fade back on hover.
+Compact mode animates the row height, shows only timing lines for triggers and diamonds for curve
+keys, and hides a group's children. Use the layer's padlock to prevent Timeline edits without
+affecting playback. Locking a group also locks its child lanes. Right-click a Media Layer lane
+to add media at the pointer, or double-click an empty spot to choose a file in the desktop app.
+Double-click a Video block to replace its file in place. Replacing a linked Video leaves the
+library Video unchanged. Double-clicking other Media Blocks leaves them unchanged. Video blocks
+show frames sampled along the clip. A new Video clip fits its source when the duration
+is known. New Video and Audio clips fitted to a file extend Total Time if their end would
+otherwise run past it. Replacing the file shortens the clip if its current trim no longer fits.
+A longer file leaves the clip length unchanged. Sources with a known duration limit block trims.
 The pointer preview stops at the source or Sequence boundary. Moving preserves the clip's
-length, offset and fades. A trim commits its related timing fields as one edit.
+length, offset and fades. A trim updates its related timing fields together. Striped borders
+show which source edges were trimmed. Double-click a striped edge to restore that end of the
+source as far as the Sequence bounds allow, keeping the opposite edge fixed.
+New clip-owned Videos use the clip's Block Timing controls
+for trims. Existing source crops and reusable Video crops remain editable. Nested Sequence timing
+is unchanged.
 Filmstrip requests yield during playback. Moving another clip leaves loaded frames alone, and
 zooming reuses existing frames until finer ones are ready. Thumbnails keep the full picture,
 with perforated borders for movies and a readable name and media icon on each sourced clip.
 Shader strips sample Sequence time. Other renderable media reuse a still. Fade handles
-highlight under the pointer with a resize cursor. Dark triangles show each manual fade and
-diagonal stripes show where clips overlap, including as you drag. A Shader clip uses its
+highlight under the pointer with a resize cursor. The diagonal meets the rounded grip at
+its tip, inset from the clip border. Dark triangles show each manual fade and diagonal
+stripes show where clips overlap, including as you drag. A Shader clip uses its
 Sequence's playhead for shader time, including on seeks, pauses and loops. The same
 Shader opened on its own still uses the renderer's clock.
 The Windows workbench
@@ -70,16 +114,47 @@ selected output. The workbench check reads the crossfade pixels from Media Previ
 a mapped Screen, then follows that Screen through a pause cue and repeated loops with
 the editor hidden. Two overlapping blocks can play the same movie at different offsets, including
 through a nested Sequence and Composition. The library movie keeps its own playhead.
+Sequences prepare the next nearby Video before the cut when a decoder slot is available. The
+clip stays hidden until its authored start and uses the prepared decoder when it becomes visible.
+During a scrub or cue jump, the playhead responds immediately. Media Preview and Screen
+rendering keep the last complete Sequence image while the destination video decodes.
+Playing jumps keep running on the Sequence clock and discard completed frames that no longer
+match the requested source time. An authored gap still clears the output.
+The Windows pixel regression covers cold cuts, backward seeks and a cue jump while playing.
+The reported project showed no black frames in 20 paused jumps across 720p, 1080p and 4K
+Sequence canvases at 24–120 FPS. Cold files can still take time to reach the exact requested frame.
+Cues live under Timeline → Cues. The Jump to Cue picker is scoped to that container.
 Embedded movie audio follows block offsets, fades, overlap weights, the Video source's Audio
-setting and Sequence loops. Block Timing lives under Parameters, next to Positioning.
+setting and Sequence loops. Audio Layers share the Media Layer's move, trim, fade, overlap and
+trim-reset gestures. Double-click empty space in an Audio Layer to choose a file, or double-click
+an Audio Block to replace it. The block Inspector exposes Audio File, Volume and left/right
+virtual outputs. The layer Inspector has its own Gain. Audio Blocks show the waveform for the
+visible part of the source, including after a trim or file replacement.
+Right-click a clip and choose **Edit Envelope** to add or move keys, or use the curve button to
+edit all clip envelopes. The editor marks 0 dB (unity), attenuation, and silence. Press Escape
+while focused on the editor or click its close button to return to the clip. Curve Inspectors
+use the standard header without a key count or a shortcut to select the node.
+Envelope positions are relative to the clip's current length. A trim rescales the curve to the
+new length, and moving the clip keeps its shape. Playback combines the curve with clip volume,
+layer gain and timing fades.
+Block Timing lives under Parameters, next to Positioning on Media Blocks.
 Media Layers have Positioning too. Both start with a centered, full-size box in Fit mode.
 Select a Sequence, layer or clip and open the Composition panel to move, resize or rotate
 layers and clips in 2D. Undo also restores the values shown in the Inspector.
 Curve layers publish their sampled value and trigger layers fire when playback crosses a flag,
 including through loops and cue jumps. Each layer's Seek Behavior controls how it responds
-to scrubbing. Dedicated Audio and App Control layers, layer/group blending and channel exposure,
+to scrubbing. Dedicated App Control layers, layer/group blending and channel exposure,
 and external timecode remain open.
+Each docked Sequence Editor remembers its last Sequence on UI reload and when reopening the saved
+project. Use the tab's content lock to keep it on that Sequence while selecting another one.
+[Editor workflow check](../../apps/mapgyver/tests/browser/sequence-editor-workflow.mjs)
+[Audio Layer workflow check](../../apps/mapgyver/tests/browser/sequence-audio-layer.mjs)
+[Layer reorder check](../../apps/mapgyver/tests/browser/sequence-row-drag.mjs)
+[Compact rows and layer locks check](../../apps/mapgyver/tests/browser/sequence-layer-locks.mjs)
 [Workbench check](../../apps/mapgyver/tests/browser/timeline.mjs)
+[Native Video cut check](../../apps/mapgyver/tests/browser/native-sequence-video-cut.mjs)
+[Native Video seek check](../../apps/mapgyver/tests/browser/native-sequence-video-seek.mjs)
+[Transport shortcut check](../../apps/mapgyver/tests/browser/sequence-transport-keyboard.mjs)
 [2D positioning check](../../apps/mapgyver/tests/browser/sequence-positioning.mjs)
 
 ## OMT video, 8 December 2026
@@ -568,6 +643,9 @@ remain open.
 
 ### Engineering and release checks
 
+- **Beta 9 Windows GPU startup.** The local fix lets Automatic render on the exact live GPU when
+  persistent identity is unavailable. Reporter hardware and an updated installer still need a retest.
+  [GPU startup notes](mapgyver-m11-gpu.md)
 - **Editor and Matrix.** Finish wider shared-consumer retirement and Matrix stress.
   [Recovery cases](evidence/mapgyver-request-lifetime-deferred-2026-11-17.json)
 - **Video, GPU and long-run resources.** Finish device recovery, sustained codec and
