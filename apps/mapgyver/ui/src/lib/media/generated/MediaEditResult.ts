@@ -29,6 +29,7 @@ import type { MatrixViewportSnapshot } from "./MatrixViewportSnapshot";
 import type { MediaChannelsPage } from "./MediaChannelsPage";
 import type { MediaCommandCatalogItem } from "./MediaCommandCatalogItem";
 import type { MediaId } from "./MediaId";
+import type { MediaKind } from "./MediaKind";
 import type { MediaManagerSnapshot } from "./MediaManagerSnapshot";
 import type { MediaPreviewPage } from "./MediaPreviewPage";
 import type { NodeUuid } from "./NodeUuid";
@@ -44,7 +45,11 @@ import type { VideoTransportSnapshot } from "./VideoTransportSnapshot";
 import type { WebControlRow } from "./WebControlRow";
 import type { WebcamCatalog } from "./WebcamCatalog";
 
-export type MediaEditResult = { "kind": "WebcamCatalog", catalog: WebcamCatalog, } | { "kind": "WebControls", document: string | null, rows: Array<WebControlRow>, } | { "kind": "ShaderUniforms", rows: Array<ShaderUniformRow>, revision: string | null, } | { "kind": "MatrixPresetMembers", page: MatrixPresetMembers, } | { "kind": "MatrixPresetCreated", preset: string, } | { "kind": "Video", snapshot: VideoTransportSnapshot, } | { "kind": "VideoFrame", frame: VideoFrameState | null, } | { "kind": "VideoSource",
+export type MediaEditResult = { "kind": "SequenceBlock", video: ChannelReference | null, duration_ms: number | null, preview: ChannelReference | null, preview_kind: MediaKind | null,
+/**
+ * Identity of the still image source, independent of clip edits and playback.
+ */
+thumbnail_revision: string | null, } | { "kind": "SequenceBlockCreated", block: string, media: MediaId, } | { "kind": "WebcamCatalog", catalog: WebcamCatalog, } | { "kind": "WebControls", document: string | null, rows: Array<WebControlRow>, } | { "kind": "ShaderUniforms", rows: Array<ShaderUniformRow>, revision: string | null, } | { "kind": "MatrixPresetMembers", page: MatrixPresetMembers, } | { "kind": "MatrixPresetCreated", preset: string, } | { "kind": "Video", snapshot: VideoTransportSnapshot, } | { "kind": "VideoFrame", frame: VideoFrameState | null, } | { "kind": "VideoSource",
 /**
  * None when the authored media/channel has retired before this bounded read.
  */

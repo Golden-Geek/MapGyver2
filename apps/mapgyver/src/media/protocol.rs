@@ -106,6 +106,7 @@ pub enum MediaKind {
     Omt,
     Composition,
     Matrix,
+    Sequence,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -130,6 +131,7 @@ impl MediaKind {
             Self::Omt => "OMT",
             Self::Composition => "Composition",
             Self::Matrix => "Matrix",
+            Self::Sequence => "Sequence",
         }
     }
 
@@ -275,6 +277,9 @@ pub struct LibraryShader {
 #[serde(tag = "kind")]
 #[serde(deny_unknown_fields)]
 pub enum ChannelSource {
+    Sequence {
+        canvas: Extent2D,
+    },
     Reference {
         target: Option<ChannelReference>,
     },
@@ -363,6 +368,31 @@ impl MediaFitMode {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum MediaEdit {
+    InspectSequenceBlock {
+        #[ts(type = "string")]
+        block: NodeUuid,
+    },
+    CreateSequenceMedia {
+        #[ts(type = "string")]
+        layer: NodeUuid,
+        media_type: String,
+        start_ms: f64,
+    },
+    DropSequenceFile {
+        #[ts(type = "string")]
+        layer: NodeUuid,
+        path: golden_assets::AbsoluteAssetPath,
+        start_ms: f64,
+    },
+    DropSequenceSource {
+        #[ts(type = "string")]
+        layer: NodeUuid,
+        #[ts(type = "string")]
+        source: NodeUuid,
+        start_ms: f64,
+        #[serde(default)]
+        copy: bool,
+    },
     InspectWebcam {
         reference: ChannelReference,
         refresh: bool,
@@ -653,6 +683,22 @@ pub struct PictureFileBinding {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum MediaEditResult {
+    SequenceBlock {
+        video: Option<ChannelReference>,
+        duration_ms: Option<f64>,
+        #[serde(default)]
+        preview: Option<ChannelReference>,
+        #[serde(default)]
+        preview_kind: Option<MediaKind>,
+        /// Identity of the still image source, independent of clip edits and playback.
+        #[serde(default)]
+        thumbnail_revision: Option<String>,
+    },
+    SequenceBlockCreated {
+        #[ts(type = "string")]
+        block: NodeUuid,
+        media: MediaId,
+    },
     WebcamCatalog {
         catalog: WebcamCatalog,
     },

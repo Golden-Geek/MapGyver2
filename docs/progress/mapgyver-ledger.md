@@ -13,6 +13,96 @@ NVIDIA 1080p within the same budget. [Checks](mapgyver-m14-antialiasing.md#direc
 
 Internal execution/evidence ledger. The user-facing checklist is `mapgyver-status.md`.
 
+**Reusable Sequence filmstrips (9 December).** Filmstrips share a bounded cache keyed by
+source revision and sample time. Video samples stay on a source-time grid through moves and
+trims. Zooming out can reuse finer samples, and zooming in keeps cached coarser frames visible
+while missing detail loads. One low-quality seek runs at a time after the view settles.
+Playback suspends thumbnail requests. Movie frames show the full image and perforated borders.
+The label has a contrasting background and uses the media type icon. Shader strips sample
+the containing Sequence clock. Other renderable media reuse a still from one request.
+The browser regression preserved the movie's image URLs across another block's edit and
+showed cached frames through a zoom with new responses blocked. It checked the Solid Color
+still, Shader colors at different times, and no new thumbnail requests during playback.
+The locked Windows build, generated contracts, UI type checks, grid tests, and native
+WebView2 playback check passed.
+[Workbench regression](../../apps/mapgyver/tests/browser/timeline.mjs) ·
+[Shader and playback check](../../apps/mapgyver/tests/browser/sequence-playback-feedback.mjs)
+
+**Sequence playback feedback (9 December).** A Windows browser fixture with two Video clips
+and a Shader on one Media Layer measured four Pause inputs at 111–114 ms from click to
+visible control update versus 124–226 ms in the prior build. This measures the test fixture,
+not playback latency on an installed system. Playhead feedback no longer rebuilds the authored
+clip layout. Filmstrip fetches yield during playback, even when zoom requests new thumbnails.
+A native WebView2 run measured 40–70 ms for the same four inputs and kept the installed
+preview geometry stable while the clips played. The ordinary timeline browser regression
+and six focused Rust tests passed. The PCM fixture sets FPS explicitly to preserve its
+32/64/96 ms frame boundaries.
+A shader's time uniform follows the containing Sequence playhead. Readback verified forward
+and backward seeks, paused time, a loop and the standalone clock. Frame counters and feedback
+buffers still follow the renderer. Fade corners indicate their hit areas and show translucent
+ramps. Stripes show the visible span of clip overlaps without intercepting input. Golden
+revision `5beb4819` is published on the Sequence branch.
+[Mixed playback check](../../apps/mapgyver/tests/browser/sequence-playback-feedback.mjs)
+
+**Empty media editors (9 December).** Matrix, Sequence and Composition offer creation when
+unbound. The Windows workbench check verified that each button creates one media, opens it
+in its editor and undoes in one step. The UI type check and production build passed.
+[Workbench check](../../apps/mapgyver/tests/browser/empty-media-editors.mjs)
+
+**Sequence Media authoring (9 December).** Golden revision `97bad513` passes fifteen Rust
+tests covering timing, block evaluation, authored nodes, history and reopen. A 48 kHz
+presentation cursor follows the same cues, jumps and loop phase as the event-producing
+transport. Six UI navigation tests passed. MapGyver's ordinary Windows host and browser passed
+Sequence creation, scrubbing and zoom, rewind after a seek, cue navigation, block move/trim/fade
+with undo and collapsing, expanding and compacting grouped rows. The 156 `media::tests::` tests passed.
+The Sequence test covers a referenced output and a copied output in a group, atomic undo
+and redo, rejection of self-references and sparse project reopen. The workbench test drags
+the same Solid Color twice, changes its library color, then reads blue, mixed and red pixels
+from both Final and a mapped Screen. The Screen follows a pause cue and repeated playback
+loops while the Sequence Editor is hidden. Changing the first block's fade at a parked playhead also
+changes the Screen pixel. Two blocks referencing the same nested Sequence, Composition and
+movie produced red, half-red/half-blue and blue pixels on the mapped Screen, then red on
+a backwards seek. The nested Sequence stayed at 3600 ms and the library movie at 3200 ms.
+Changing the child to a 1500 ms loop wrapped the incoming block's offset and changed the
+mixed pixel to red. A single playing block crossed the movie's color change before the pause
+cue. A Rust check covers nanosecond seek before decoder metadata arrives, clamping at the file end, stable
+decoder identity across repeated captures, and file relink. A 48 kHz stereo PCM fixture verifies
+embedded movie audio across source offsets, a crossfade, mute and a loop boundary. The Sequence
+Editor stays in its dock and leaves the Media Inspector available for properties. The browser check
+zoomed and panned the overview without moving playback, scrubbed the numbered ruler and created
+a cue at a different time from the playhead. It moved a trigger in time and height, undid and
+redid that drag, inserted a curve key at 15 seconds in a zoomed view,
+resized and renamed a layer, toggled its enable switch and restored a removed curve layer using undo.
+The Sequence media Inspector renders its Timeline node with Golden's default node inspector.
+The browser edited FPS from 60 to 25 and back there, confirmed both engine values and checked
+that the scrub-preview commands were hidden. The same workbench verified range selection on
+both bars, both zoom resets, minute badge contrast at different zoom levels and a backward
+jump arrow between a jump cue and a pause cue. Direct engine tests covered frame alignment
+of keys, cues, triggers and block edges, one-step undo after FPS changes, newly created blocks on the frame grid, migration from the old numerator/denominator format, and
+rounding older fractional rates to the nearest supported integer. The docked ruler held an
+OnCommit curve's output during pointer drag and published its new value on release. Engine tests
+covered live, committed and canceled seeks, moving a nested trigger, and delivering delayed
+loop crossings in order across updates, including when a flag is removed.
+The later workbench run verified fixed-width editable clocks, wheel zoom and Shift-scroll pan,
+source-timed thumbnails from both color segments of a Video, and a 4500 ms cap on that block.
+It exercised browser authoring through the desktop dialog bridge, renaming in place, the node
+context menu, moving a layer into and back out of a group, compact group height, and tracking
+the cue's rendered position across pointer release. The test substitutes only the OS file dialog.
+Dedicated Audio layers, layer/group blending and output exposure, App Control and MTC/LTC remain open.
+
+The transport follow-up desaturates Magnet when snapping is off and holds the Sequence clock
+through playhead and current-time scrubbing. Releasing resumes prior playback, while cancelling
+restores the original position. The 16 Golden Timeline Rust tests and six UI tests passed.
+The full [Sequence workbench check](../../apps/mapgyver/tests/browser/timeline.mjs) passed with
+the current production frontend and the Windows headless runtime, including a fast double-click
+while playing. The subsequent bundled rebuild hit a Windows file lock during FFmpeg staging.
+
+**Matrix Video fill smoothing (9 December).** The Cell interpolates the painted Video and
+loop fills between nearby transport samples without changing playback or the reported values.
+Windows WebView2 with the freshly built UI verified forward and reverse interpolation, exact
+paused fills, a forward loop wrap, reduced motion, scrollbar fit, and Play at Load on reopen.
+No acceptance gate closed. [Workbench check](../../apps/mapgyver/tests/browser/matrix-video-progress.mjs)
+
 **Matrix Cell authoring (8 December).** Disabled Size now follows the Layer canvas in playback,
 inactive preview and the geometry editor. Fit/Fill/Stretch and authored Size continue to work.
 The Matrix remove action deletes the sparse Cell subtree in one history entry. Audio Only uses

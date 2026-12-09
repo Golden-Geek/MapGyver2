@@ -105,6 +105,38 @@ fn edges(change: &ParameterValidationContext<'_>, source: NodeUuid) -> Result<Ve
         return Ok(pending);
     };
     match channel.kind() {
+        MediaKind::Sequence => {
+            if let Some(media) = crate::media::channels::output_owner(node, |id| change.node(id)) {
+                let mut budget = usize::MAX;
+                crate::media::sequence::visit_blocks(
+                    media,
+                    |id| change.node(id),
+                    false,
+                    &mut budget,
+                    |_, block| {
+                        use golden_core::node::Node;
+                        let Some(ParamValue::Reference(output)) = change.parameter_value(block.output_parameter())
+                        else {
+                            return Ok(());
+                        };
+                        for child in children(change, block.id()) {
+                            if let Some(owner) = change.node(child).filter(|child| {
+                                matches!(child.get_type(), "mapgyver.media" | "mapgyver.media.reference")
+                            }) && let Some(source) = canonical(
+                                change,
+                                crate::media::protocol::ChannelReference {
+                                    media: crate::media::protocol::MediaId(owner.node_data().meta.uuid),
+                                    channel: crate::media::protocol::ChannelId(output.uuid),
+                                },
+                            )? {
+                                pending.push(source);
+                            }
+                        }
+                        Ok(())
+                    },
+                )?;
+            }
+        }
         MediaKind::Composition => {
             if let Some(media) = crate::media::channels::output_owner(node, |id| change.node(id)) {
                 for child in children(change, media) {

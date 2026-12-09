@@ -58,6 +58,8 @@ pub(super) struct CapturedChannel {
     pub web_texture: Option<ChannelReference>,
     #[cfg(all(windows, feature = "native-video"))]
     pub shader_uniforms: super::shader::uniforms::Values,
+    #[cfg(all(windows, feature = "native-video"))]
+    pub shader_position: Option<golden_time::ShowPosition>,
     #[cfg(web_runtime)]
     pub web_control: Option<super::web::runtime::Binding>,
     #[cfg(kinect_runtime)]
@@ -92,6 +94,7 @@ impl CapturedChannel {
                 matches!(
                     definition.source,
                     ChannelSource::Composition { .. }
+                        | ChannelSource::Sequence { .. }
                         | ChannelSource::Matrix { .. }
                         | ChannelSource::Reference { .. }
                         | ChannelSource::Shader { .. }
@@ -101,13 +104,28 @@ impl CapturedChannel {
 }
 
 impl CapturedChannels {
+    #[cfg(all(windows, feature = "native-video"))]
+    pub(crate) fn set_thumbnail_shader_position(&mut self, reference: ChannelReference, nanos: u64) {
+        if let Some(channel) = self.channels.iter_mut().find(|channel| channel.reference == reference)
+            && matches!(
+                channel.definition.as_ref().map(|definition| &definition.source),
+                Some(ChannelSource::Shader { .. })
+            )
+        {
+            channel.shader_position = Some(golden_time::ShowPosition::from_nanos(nanos.min(i64::MAX as u64) as i64));
+        }
+    }
+
     #[cfg(all(browser_preview, feature = "video-files"))]
-    pub(crate) fn isolate_thumbnail_videos(&mut self) -> Result<(), String> {
+    pub(crate) fn isolate_thumbnail_videos(&mut self, position: Option<std::time::Duration>) -> Result<(), String> {
         let mut guards = self.guards.to_vec();
         for channel in self.channels.iter_mut().filter(|channel| channel.enabled) {
             if let Some(ChannelSource::Video { file: Some(file) }) = channel.definition.as_ref().map(|d| &d.source) {
                 let live = channel.video.as_ref().ok_or("Video capture has no transport owner")?;
                 let (still, contents) = live.thumbnail_control(channel.reference.channel, file)?;
+                if let Some(position) = position {
+                    still.set_block_time(position, None)?;
+                }
                 channel.video = Some(still);
                 guards.push(contents);
             }
@@ -268,7 +286,9 @@ pub(crate) fn capture_channels_with_time(
     }
     // Authored graphs may be much larger than one active renderer scene.
     let mut instance_budget = 4096usize;
-    while let Some(reference) = pending.pop_front() {
+    let mut playback = super::sequence::instances::PlaybackChannels::new(engine);
+    while let Some(output) = pending.pop_front() {
+        let (reference, block_time) = playback.resolve(output);
         let media = engine
             .node_id_by_uuid(reference.media.0)
             .and_then(|id| engine.nodes.get(id));
@@ -383,8 +403,45 @@ pub(crate) fn capture_channels_with_time(
             }
             *target = None;
         }
+        if let Some(time) = block_time
+            && let Some(ChannelDefinition {
+                source: ChannelSource::Reference { target: Some(target) },
+                ..
+            }) = &mut definition
+        {
+            *target = playback.source(*target, time)?;
+        }
         let mut instances = frozen.and_then(|channel| channel.instances.clone());
         let mut instance_guards = Vec::new();
+        if frozen.is_none()
+            && enabled
+            && let Some(ChannelSource::Sequence { canvas }) = definition.as_ref().map(|channel| &channel.source)
+            && let Some(owner) = engine.node_id_by_uuid(reference.media.0)
+        {
+            instances = super::sequence::capture(
+                engine,
+                owner,
+                *canvas,
+                block_time,
+                &mut playback,
+                &mut instance_budget,
+                &mut instance_guards,
+            )?;
+            let additions = instances
+                .iter()
+                .flatten()
+                .filter_map(|instance| instance.source)
+                .filter(|source| !seen.contains(source))
+                .collect::<HashSet<_>>();
+            if seen.len().saturating_add(additions.len()) > limit {
+                instances = None;
+            } else {
+                for source in additions {
+                    seen.insert(source);
+                    pending.push_back(source);
+                }
+            }
+        }
         let public_output = publicly_exposed(reference);
         #[cfg(not(all(windows, feature = "native-video")))]
         let effects = Vec::new();
@@ -470,7 +527,10 @@ pub(crate) fn capture_channels_with_time(
                     .capture(engine, &mut instance_guards)?;
                 }
                 if node.node_data().effective_enabled && definition.opacity > 0.0 && definition.source.is_some() {
-                    active.push(definition.clone());
+                    if let (Some(time), Some(source)) = (block_time, definition.source) {
+                        definition.source = Some(playback.source(source, time)?);
+                    }
+                    active.push(definition);
                 }
             }
             let additions = active
@@ -649,16 +709,24 @@ pub(crate) fn capture_channels_with_time(
             }
             ancestor = node.node_data().parent;
         }
+        let mut video = match media {
+            Some(AppNode::Media(node)) => node.video_control(),
+            _ => frozen.and_then(|channel| channel.video.clone()),
+        };
+        if let (Some(time), Some(live), Some(ChannelSource::Video { file: Some(file) })) =
+            (block_time, video.as_ref(), definition.as_ref().map(|d| &d.source))
+        {
+            let (control, guard) = live.block_control(output, file, time.position)?;
+            instance_guards.push(guard);
+            video = Some(control);
+        }
         channels.push(CapturedChannel {
-            video: match media {
-                Some(AppNode::Media(node)) => node.video_control(),
-                _ => frozen.and_then(|channel| channel.video.clone()),
-            },
+            video,
             picture_reload,
             sender_external_only,
-            public_output,
+            public_output: public_output && block_time.is_none(),
             owned,
-            reference,
+            reference: output,
             definition,
             enabled,
             instances,
@@ -671,6 +739,9 @@ pub(crate) fn capture_channels_with_time(
             web_texture,
             #[cfg(all(windows, feature = "native-video"))]
             shader_uniforms,
+            #[cfg(all(windows, feature = "native-video"))]
+            shader_position: block_time
+                .map(|time| golden_time::ShowPosition::from_nanos(time.sequence_position.min(i64::MAX as u64) as i64)),
             #[cfg(web_runtime)]
             web_control,
             #[cfg(kinect_runtime)]
@@ -697,6 +768,8 @@ pub(crate) fn capture_channels_with_time(
             web_texture: None,
             #[cfg(all(windows, feature = "native-video"))]
             shader_uniforms: Default::default(),
+            #[cfg(all(windows, feature = "native-video"))]
+            shader_position: None,
             #[cfg(web_runtime)]
             web_control: None,
             #[cfg(kinect_runtime)]

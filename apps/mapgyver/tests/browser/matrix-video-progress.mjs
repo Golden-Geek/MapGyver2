@@ -81,6 +81,39 @@ async function assertVisibleFill(bar, fraction, name) {
 	assert.deepEqual(pixel(fraction + 0.06), track, `${name} fill should stop at ${fraction}`);
 }
 
+function progressFrames(cell, duration) {
+	return cell.evaluate(async (element, duration) => {
+		const bars = [...element.querySelectorAll('progress')];
+		const frames = [];
+		const until = performance.now() + duration;
+		do {
+			await new Promise(requestAnimationFrame);
+			frames.push(
+				bars.map((bar) => ({
+					target: bar.value / bar.max,
+					paint: bar.nextElementSibling
+						? bar.nextElementSibling.getBoundingClientRect().width /
+							bar.getBoundingClientRect().width
+						: bar.position
+				}))
+			);
+		} while (performance.now() < until);
+		return frames;
+	}, duration);
+}
+
+function assertBetweenSamples(frames, index, direction, name) {
+	const moving = frames.filter((frame, i) => {
+		const previous = frames[i - 1]?.[index];
+		const { target, paint } = frame[index];
+		return previous?.target === target && (paint - previous.paint) * direction > 0.0001;
+	});
+	assert(
+		moving.length >= 3,
+		`${name} should move on multiple frames without a new transport sample`
+	);
+}
+
 async function assertScrollbarFit(grid) {
 	const { failures, positions } = await grid.evaluate(async (element) => {
 		const root = document.documentElement;
@@ -252,11 +285,49 @@ try {
 		async () => [await value(position), await value(repeat)],
 		([position, progress]) => position > 1850 && progress > 0.28
 	);
+	const forward = await progressFrames(cell, 500);
+	assertBetweenSamples(forward, 0, 1, 'forward Video fill');
+	assertBetweenSamples(forward, 1, 1, 'forward loop fill');
+	await video({ kind: 'Pause' });
+	await video({ kind: 'Seek', position_ms: 3700 });
 	await wait(
-		async () => [await value(position), await value(repeat)],
-		([position, progress]) => position >= 1000 && position < 1500 && progress < 1 / 6
+		() => value(position),
+		(position) => position === 3700
 	);
+	await video({ kind: 'Play' });
+	const wrapping = await progressFrames(cell, 800);
+	const seam = wrapping.find((frame, i) => wrapping[i - 1]?.[0].target - frame[0].target > 0.5);
+	assert(
+		seam,
+		`forward playback crosses the loop seam: ${[...new Set(wrapping.map(([position]) => position.target))]}`
+	);
+	assert(seam[1].target < 0.1, 'loop progress also wraps at the seam');
+	for (const { paint, target } of seam) {
+		assert(
+			Math.abs(paint - target) < 0.001,
+			`loop wrap snaps to the new sample instead of rewinding: ${JSON.stringify(seam)}`
+		);
+	}
 	await assertScrollbarFit(grid);
+	await video({ kind: 'Pause' });
+	await video({ kind: 'Seek', position_ms: 3500 });
+	await video({ kind: 'Speed', speed: -1 });
+	await video({ kind: 'Play' });
+	const reverse = await progressFrames(cell, 500);
+	assertBetweenSamples(reverse, 0, -1, 'reverse Video fill');
+	assertBetweenSamples(reverse, 1, 1, 'reverse loop fill');
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	const reduced = await progressFrames(cell, 350);
+	assert(
+		new Set(reduced.map(([position]) => position.target)).size > 1,
+		'reduced motion still receives feedback'
+	);
+	assert(
+		reduced.every((frame) => frame.every(({ paint, target }) => Math.abs(paint - target) < 0.001)),
+		'reduced motion always paints the exact sampled fills'
+	);
+	await page.emulateMedia({ reducedMotion: null });
+	await video({ kind: 'Speed', speed: 1 });
 	await video({ kind: 'Loop', looping: false });
 	await repeat.waitFor({ state: 'detached' });
 	await cell.getByRole('img', { name: 'Loop enabled' }).waitFor({ state: 'detached' });
@@ -303,7 +374,7 @@ try {
 	assert.equal(await loadSetting(), true, 'the saved Matrix retains Play at Load');
 	await wait(playing, (id) => id === column.id);
 	console.log(
-		'Matrix Video fills paint, advance and wrap, scrollbars stay fitted during playback and resizing, and Play at Load launches on reopen'
+		'Matrix Video fills paint exact pauses, animate between samples in both directions, snap at loop wrap, respect reduced motion, and preserve scrollbar fit and Play at Load'
 	);
 } finally {
 	try {

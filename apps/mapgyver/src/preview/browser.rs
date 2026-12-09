@@ -39,6 +39,8 @@ use std::{
 const OUTPUT_SLOTS: usize = BrowserPreviews::SOURCE_LIMIT;
 const MAX_BUDGET: u64 = 768 * 1024 * 1024;
 const THUMBNAIL_PREFIX: &str = "matrix-thumbnail:";
+const TIMED_THUMBNAIL_PREFIX: &str = "sequence-thumbnail:";
+const STILL_THUMBNAIL_PREFIX: &str = "sequence-still:";
 const THUMBNAIL_TIMEOUT: Duration = Duration::from_secs(4);
 
 #[cfg(web_runtime)]
@@ -55,6 +57,7 @@ struct Route {
     sink: Sink,
     source: PreviewSource,
     thumbnail: bool,
+    thumbnail_position: Option<Duration>,
 }
 
 enum Sink {
@@ -83,13 +86,26 @@ fn routes(previews: &BrowserPreviews, generation: u64) -> Vec<Route> {
         .into_iter()
         .filter_map(|stream| {
             let key = stream.source();
-            let thumbnail_key = key.strip_prefix(THUMBNAIL_PREFIX);
-            let source_key = match thumbnail_key {
-                Some(key) => key.split_once(':')?.1,
-                None => key,
+            let timed = key.strip_prefix(TIMED_THUMBNAIL_PREFIX);
+            let thumbnail_key = key
+                .strip_prefix(THUMBNAIL_PREFIX)
+                .or_else(|| key.strip_prefix(STILL_THUMBNAIL_PREFIX));
+            let (source_key, thumbnail_position) = if let Some(timed) = timed {
+                let (_, timed) = timed.split_once(':')?;
+                let (nanos, source) = timed.split_once(':')?;
+                (source, Some(Duration::from_nanos(nanos.parse::<u64>().ok()?)))
+            } else {
+                (
+                    match thumbnail_key {
+                        Some(key) => key.split_once(':')?.1,
+                        None => key,
+                    },
+                    None,
+                )
             };
             let source = serde_json::from_str(source_key).ok()?;
-            if thumbnail_key.is_some() && !matches!(source, PreviewSource::Channel { .. }) {
+            let thumbnail = timed.is_some() || thumbnail_key.is_some();
+            if thumbnail && !matches!(source, PreviewSource::Channel { .. }) {
                 return None;
             }
             #[cfg(not(all(windows, feature = "native-video")))]
@@ -104,11 +120,11 @@ fn routes(previews: &BrowserPreviews, generation: u64) -> Vec<Route> {
                 PreviewSource::Calibration { mode, extent } => validate_calibration(mode, extent).ok()?,
                 _ => {}
             }
-            let thumbnail = thumbnail_key.is_some();
             Some(Route {
                 sink: Sink::Preview(stream),
                 source,
                 thumbnail,
+                thumbnail_position,
             })
         })
         .collect()
@@ -663,10 +679,20 @@ impl Owner {
             } else {
                 capture
             };
-            #[cfg(feature = "video-files")]
+            #[cfg(any(feature = "video-files", all(windows, feature = "native-video")))]
             let capture = if thumbnail {
                 let mut capture = capture;
-                capture.channels.isolate_thumbnail_videos()?;
+                let position = routes.first().and_then(|route| route.thumbnail_position);
+                #[cfg(feature = "video-files")]
+                capture.channels.isolate_thumbnail_videos(position)?;
+                #[cfg(all(windows, feature = "native-video"))]
+                if let Some(position) = position
+                    && let Some(reference) = routes.first().and_then(|route| route.source.reference())
+                {
+                    capture
+                        .channels
+                        .set_thumbnail_shader_position(reference, position.as_nanos() as u64);
+                }
                 capture
             } else {
                 capture

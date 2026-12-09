@@ -30,6 +30,7 @@ pub(crate) mod retention;
 mod script_templates;
 mod scripting;
 pub(crate) mod sender_catalog;
+pub(crate) mod sequence;
 pub(crate) mod shader;
 mod source_api;
 mod source_identity;
@@ -72,4 +73,4 @@ pub use source_node::resolve_source_node;
 pub(crate) use source_node::{MediaSource, VideoRoute, routing_enabled, source_selection};
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

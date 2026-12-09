@@ -27,6 +27,7 @@
 	import SurfaceSourcePanel from '../lib/screens/SurfaceSourcePanel.svelte';
 	import CompositionPanel from '../lib/spatial/SpatialPanel.svelte';
 	import MatrixPanel from '../lib/matrix/MatrixPanel.svelte';
+	import SequenceEditorPanel from '../lib/timeline/SequenceEditorPanel.svelte';
 	import MatrixConfigurationInspector from '../lib/matrix/MatrixConfigurationInspector.svelte';
 	import DomainInspector from '../lib/DomainInspector.svelte';
 	import VideoRuntimeFooter from '../lib/runtime/VideoRuntimeFooter.svelte';
@@ -118,6 +119,7 @@
 			component: CompositionPanel
 		},
 		matrix: { title: 'Matrix', icon: panelIcons.matrix, component: MatrixPanel },
+		timeline: { title: 'Sequence Editor', icon: panelIcons.sequence, component: SequenceEditorPanel },
 		...(hasDesktopHost()
 			? {
 					fileExplorer: {
@@ -169,6 +171,12 @@
 			panelId: 'matrix',
 			panelType: 'matrix',
 			required: true,
+			position: { referencePanelId: 'screen-warp', direction: 'within' }
+		},
+		{
+			panelId: 'timeline',
+			panelType: 'timeline',
+			inactive: true,
 			position: { referencePanelId: 'screen-warp', direction: 'within' }
 		},
 		{

@@ -10,6 +10,7 @@
 	import { spatialPanelState, sameTarget, targetKey, type SpatialPanelState } from './targets';
 	import { createSpatialBinding } from './binding.svelte';
 	import { followPanelTitle } from '../panel-title.svelte';
+	import EmptyMediaEditor from '../media/EmptyMediaEditor.svelte';
 	import CompositionAdapter from '../composition/CompositionAdapter.svelte';
 	import MatrixLayoutAdapter from './MatrixLayoutAdapter.svelte';
 	import MatrixCellLayoutAdapter from './MatrixCellLayoutAdapter.svelte';
@@ -76,7 +77,7 @@
 	);
 </script>
 
-{#if binding?.document_matches && target}
+{#if binding?.document_matches && target && (binding.present || choice.locked)}
 	{#key targetKey(target)}
 		{#if target.kind === 'Composition'}
 			<CompositionAdapter
@@ -131,8 +132,11 @@
 			{:else if choice.locked}<p class="editor-empty">
 					Locked {choice.locked.kind} unavailable in this project.
 				</p>
-			{:else if owner.state.refreshing}<p class="editor-empty" role="status">Loading layout…</p>
-			{:else}<p class="editor-empty">Select a Composition or Matrix in Medias.</p>{/if}
+			{:else if owner.state.refreshing && !binding}
+				<p class="editor-empty" role="status">Loading layout…</p>
+			{:else}
+				<EmptyMediaEditor kind="Composition" message="Select a Composition or Matrix in Medias." />
+			{/if}
 		</div>
 	</section>
 {/if}

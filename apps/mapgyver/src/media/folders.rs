@@ -111,9 +111,15 @@ pub(crate) fn contains_parent(engine: &AppEngine, mut parent: Option<NodeId>, ma
             AppNode::Media(media)
                 if matches!(
                     media.kind(),
-                    super::protocol::MediaKind::Composition | super::protocol::MediaKind::Matrix
+                    super::protocol::MediaKind::Composition
+                        | super::protocol::MediaKind::Matrix
+                        | super::protocol::MediaKind::Sequence
                 ) => {}
             AppNode::MatrixCell(_) | AppNode::MatrixElement(_) | AppNode::MediaChannels(_) => {}
+            AppNode::Sequence(_)
+            | AppNode::SequenceGroup(_)
+            | AppNode::SequenceMediaLayer(_)
+            | AppNode::SequenceMediaBlock(_) => {}
             AppNode::MediaChannel(channel) if channel.is_matrix_final() => {}
             _ => return false,
         }
@@ -154,10 +160,16 @@ pub(crate) fn entries(engine: &AppEngine) -> Result<Vec<NodeId>, String> {
             stack.push(next);
         }
         if (matches!(node, AppNode::MediaFolder(_))
-            || matches!(node, AppNode::Media(media) if matches!(media.kind(), super::protocol::MediaKind::Composition | super::protocol::MediaKind::Matrix))
+            || matches!(node, AppNode::Media(media) if matches!(media.kind(), super::protocol::MediaKind::Composition | super::protocol::MediaKind::Matrix | super::protocol::MediaKind::Sequence))
             || matches!(
                 node,
-                AppNode::MatrixCell(_) | AppNode::MatrixElement(_) | AppNode::MediaChannels(_)
+                AppNode::MatrixCell(_)
+                    | AppNode::MatrixElement(_)
+                    | AppNode::MediaChannels(_)
+                    | AppNode::Sequence(_)
+                    | AppNode::SequenceGroup(_)
+                    | AppNode::SequenceMediaLayer(_)
+                    | AppNode::SequenceMediaBlock(_)
             )
             || matches!(node, AppNode::MediaChannel(channel) if channel.is_matrix_final()))
             && let Some(child) = node.node_data().first_child

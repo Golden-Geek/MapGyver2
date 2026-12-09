@@ -27,12 +27,14 @@ fn float_pass_uses_an_ordered_budgeted_target_and_one_effect_clock() {
     let mut buffers = Vec::new();
     let mut next = 1;
     let mut plan = RenderPlan::default();
+    let position = Some(golden_time::ShowPosition::from_nanos(1_250_000_000));
     let operation = passes
         .append(
             &mut plan.passes,
             target,
             &mut buffers,
             [None; TEXTURE_INPUTS],
+            position,
             &mut next,
         )
         .unwrap();
@@ -70,17 +72,27 @@ fn float_pass_uses_an_ordered_budgeted_target_and_one_effect_clock() {
         panic!("expected two ordered draws")
     };
     assert_eq!(temporary.descriptor.extent, Extent2D::new(4, 2).unwrap());
-    let RenderOperation::Shader { clock, index, .. } = &temporary.operation else {
+    let RenderOperation::Shader {
+        clock,
+        index,
+        show_position,
+        ..
+    } = &temporary.operation
+    else {
         panic!()
     };
-    assert_eq!((*clock, *index), (final_id, 0));
+    assert_eq!((*clock, *index, *show_position), (final_id, 0, position));
     let RenderOperation::Shader {
-        clock, index, inputs, ..
+        clock,
+        index,
+        show_position,
+        inputs,
+        ..
     } = &final_pass.operation
     else {
         panic!()
     };
-    assert_eq!((*clock, *index), (final_id, 1));
+    assert_eq!((*clock, *index, *show_position), (final_id, 1, position));
     assert_eq!(inputs[TEXTURE_INPUTS], Some(ShaderTexture::Current(temporary.output)));
 }
 
@@ -105,7 +117,14 @@ fn a_single_named_persistent_pass_reads_its_own_final_target() {
     let mut buffers = Vec::new();
     let mut intermediates = Vec::new();
     let operation = passes
-        .append(&mut intermediates, target, &mut buffers, [None; TEXTURE_INPUTS], &mut 1)
+        .append(
+            &mut intermediates,
+            target,
+            &mut buffers,
+            [None; TEXTURE_INPUTS],
+            None,
+            &mut 1,
+        )
         .unwrap();
     assert!(intermediates.is_empty());
     let RenderOperation::Shader { inputs, .. } = operation else {

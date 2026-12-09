@@ -25,7 +25,7 @@ use std::sync::OnceLock;
     node channels: super::channels::ChannelsNode = (super::channels::ChannelsNode::new()) (label = "Channels");
     folder(parameters, label = "Media Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
         media_kind: Enum = "SolidColor" (label = "Kind", read_only = true, persist_read_only_value = true,
-            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix"]));
+            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence"]));
         resolution: Vec2 = Vec2::new(1920.0, 1080.0) [(1.0, 1.0)..(16384.0, 16384.0)] (
             label = "Resolution", description = "Output width and height in pixels. Disable to use each source's native size.",
             enabled = false, can_be_disabled = true, step = 1.0, constraint_policy = "reject");
@@ -404,6 +404,9 @@ impl MediaNode {
         let reader = self.membership.reader();
         reader.guard_at(reader.current())
     }
+    pub(super) fn preview_revision(&self) -> u64 {
+        self.membership.reader().current()
+    }
     pub(crate) fn route_guard(&self) -> RevisionGuard {
         let reader = self.source_lifecycle.reader();
         reader.guard_at(reader.current())
@@ -421,7 +424,12 @@ impl Node for MediaNode {
         false
     }
     fn init(&mut self, ctx: &mut ProcessCtx) {
-        ctx.add_event_listener_subtree(self.id(), self.id(), 2);
+        let depth = if self.kind() == MediaKind::Sequence {
+            u32::MAX
+        } else {
+            2
+        };
+        ctx.add_event_listener_subtree(self.id(), self.id(), depth);
     }
     fn on_meta_changed(
         &mut self,
@@ -429,7 +437,7 @@ impl Node for MediaNode {
         node: golden_core::node::NodeId,
         patch: golden_core::node::NodeMetaPatch,
     ) {
-        if node == self.resolution.id() && patch.enabled.is_some() {
+        if (node == self.resolution.id() || self.kind() == MediaKind::Sequence) && patch.enabled.is_some() {
             self.invalidate();
         }
     }
@@ -446,7 +454,11 @@ impl Node for MediaNode {
             "mapgyver.media",
             super::reference::NODE_TYPE,
             super::composition::PLACEMENT_TYPE,
+            "golden.timeline.sequence",
         ]))
+    }
+    fn create_user_item(&self, kind: &str) -> Option<Box<dyn Node>> {
+        (kind == "golden.timeline.sequence").then(|| Box::new(super::sequence::timeline()) as Box<dyn Node>)
     }
     fn destroy(&mut self, _: &mut ProcessCtx) {
         self.video_feedback.close();
@@ -492,11 +504,24 @@ impl Node for MediaNode {
         }
         self.publish_video(ctx, None);
         #[cfg(feature = "video-files")]
+        if self.kind() == MediaKind::Sequence {
+            let media = super::protocol::MediaId(self.node_data().meta.uuid);
+            let lifetime = self.source_lifecycle.reader();
+            ctx.register_ancestor_runtime(self.id(), move |owner| {
+                let Some(manager) = owner.as_any().downcast_ref::<super::MediaManagerNode>() else {
+                    return Ok(false);
+                };
+                manager.videos.register_sequence(media, lifetime.clone());
+                Ok(true)
+            });
+        }
+        #[cfg(feature = "video-files")]
         if let Some(control) = self.video_control() {
             let control = std::sync::Arc::downgrade(&control);
             let media = super::protocol::MediaId(self.node_data().meta.uuid);
             ctx.register_ancestor_runtime(self.id(), move |owner| {
-                if owner.as_any().is::<crate::matrix::CellNode>()
+                if (owner.as_any().is::<crate::matrix::CellNode>()
+                    || owner.as_any().is::<super::sequence::MediaBlockNode>())
                     && let Some(control) = control.upgrade()
                 {
                     control.matrix_owned_audio(true);
@@ -670,6 +695,7 @@ impl Node for MediaNode {
             "Omt",
             "Composition",
             "Matrix",
+            "Sequence",
         ]
         .contains(&self.media_kind.get_ref().as_str())
         {
@@ -825,6 +851,7 @@ pub(super) fn kind_name(kind: MediaKind) -> &'static str {
         MediaKind::Omt => "Omt",
         MediaKind::Composition => "Composition",
         MediaKind::Matrix => "Matrix",
+        MediaKind::Sequence => "Sequence",
     }
 }
 pub(super) fn parse_kind(kind: &str) -> MediaKind {
@@ -840,6 +867,7 @@ pub(super) fn parse_kind(kind: &str) -> MediaKind {
         "Omt" => MediaKind::Omt,
         "Composition" => MediaKind::Composition,
         "Matrix" => MediaKind::Matrix,
+        "Sequence" => MediaKind::Sequence,
         _ => MediaKind::SolidColor,
     }
 }

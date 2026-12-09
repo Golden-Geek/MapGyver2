@@ -67,6 +67,9 @@ impl Default for ChannelDefinition {
 impl ChannelDefinition {
     pub fn for_media(kind: MediaKind) -> Self {
         let source = match kind {
+            MediaKind::Sequence => ChannelSource::Sequence {
+                canvas: default_canvas(),
+            },
             MediaKind::Reference => ChannelSource::Reference { target: None },
             MediaKind::Picture => ChannelSource::Picture { file: None },
             MediaKind::Video => ChannelSource::Video { file: None },
@@ -109,6 +112,7 @@ impl ChannelDefinition {
 
     pub fn media_kind(&self) -> MediaKind {
         match self.source {
+            ChannelSource::Sequence { .. } => MediaKind::Sequence,
             ChannelSource::Reference { .. } => MediaKind::Reference,
             ChannelSource::Picture { .. } => MediaKind::Picture,
             ChannelSource::Video { .. } => MediaKind::Video,
@@ -148,7 +152,7 @@ impl ChannelDefinition {
                 input: super::protocol::ShaderInput::File { .. },
                 ..
             } => {}
-            ChannelSource::Composition { canvas } => validate_extent(*canvas)?,
+            ChannelSource::Composition { canvas } | ChannelSource::Sequence { canvas } => validate_extent(*canvas)?,
             ChannelSource::SolidColor { rgba } => {
                 LinearColor::from_straight(rgba[0], rgba[1], rgba[2], rgba[3]).map_err(|e| e.to_string())?;
             }
@@ -232,7 +236,7 @@ pub fn resolve(definition: &ChannelDefinition, observed: SourceObservation) -> R
                 ChannelAvailability::Unavailable,
             ),
         },
-        ChannelSource::Composition { canvas } => (
+        ChannelSource::Composition { canvas } | ChannelSource::Sequence { canvas } => (
             Some(*canvas),
             match observed {
                 SourceObservation::Available(actual)

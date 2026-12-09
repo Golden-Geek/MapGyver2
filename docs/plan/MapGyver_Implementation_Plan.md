@@ -2098,6 +2098,31 @@ Verify that an exposed page control can be added in the workbench, changes Scree
 the Inspector and Golden automation, and restores its authored value after reload or reopening.
 Verify that updates addressed to the previous page are discarded after a source change.
 
+## Sequence Media
+
+1. **Playable editor.** Add Sequence to Add Media and edit the selected Sequence in a dockable Sequence Editor. Use
+   Golden Sequence, cue, folder and block nodes. Adopt Matrix reference and Alt-copy drops,
+   independent per-block source times, multi-block crossfades, edge fades and embedded audio.
+   Route Final and optionally exposed visual layers and groups to consumers. Verify actual
+   Screen pixels and audio samples while the editor is closed, including across exact loops.
+2. **Layer behavior.** Register Golden Curve, Trigger, Audio and Video layers and MapGyver
+   Media, Audio and App Control specializations. Verify per-layer seek policy, editable gain
+   envelopes and shared application demand through overlapping blocks.
+3. **External synchronization.** Receive and send MTC and LTC with selectable rates,
+   offsets and endpoints. Follow external position while locked and hold on signal loss.
+   Test deterministic signals and independent peers before physical MIDI and audio checks.
+4. **Timeline playback feedback.** Keep authored clip layout stable across playhead updates,
+   defer filmstrip fetches during playback, and preserve accepted desktop preview geometry across
+   content-only plans. Verify transport input with two Video clips and a Shader on one Media Layer.
+   The shader time uniform uses the containing Sequence playhead, including while paused, after
+   seeking, and at loop boundaries. Standalone shaders keep their own clock. Show draggable fade
+   corners with a shaded ramp and mark the exact overlap between clips without intercepting input.
+5. **Reusable filmstrips.** Address thumbnails by source revision and time. Keep cached frames
+   visible across unrelated edits, zoom and pan. Reuse coarser frames until missing detail arrives,
+   with one bounded background seek at a time and no thumbnail work during playback. Preserve the
+   whole picture, show movie perforations and readable media-type labels, and use timed Shader
+   previews or a reusable still for other renderable media.
+
 ## Verification and status maintenance
 
 Use the targeted validation cadence above for each coherent feedback milestone. Select checks

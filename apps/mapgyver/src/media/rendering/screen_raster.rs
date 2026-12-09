@@ -204,6 +204,7 @@ pub(super) fn raster_layers(
                     program,
                     inputs: textures,
                     clock: PassId::new(pass.target.get()).unwrap(),
+                    show_position: None,
                     index: 0,
                 },
             );

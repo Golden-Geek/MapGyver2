@@ -18,6 +18,7 @@ golden_codegen_support = { path = "golden/crates/golden_core/support/codegen" }
 golden_core = { path = "golden/crates/golden_core" }
 golden_io = { path = "golden/crates/golden_core/runtime/io" }
 golden_time = { path = "golden/crates/golden_time" }
+golden_timeline = { path = "golden/crates/golden_timeline" }
 golden_video = { path = "golden/crates/golden_video" }
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"

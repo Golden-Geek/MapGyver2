@@ -54,6 +54,8 @@ pub(crate) fn capture_editor_channels(
             web_texture: None,
             #[cfg(all(windows, feature = "native-video"))]
             shader_uniforms: Default::default(),
+            #[cfg(all(windows, feature = "native-video"))]
+            shader_position: None,
             #[cfg(web_runtime)]
             web_control: None,
             #[cfg(kinect_runtime)]
