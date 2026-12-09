@@ -6,7 +6,8 @@ mod video_lengths;
 #[cfg(feature = "video-files")]
 pub(crate) use video_lengths::settle_video_lengths;
 pub(super) mod instances;
-use super::protocol::{ChannelId, ChannelReference, MediaId, MediaKind};
+pub(super) mod positioning;
+use super::protocol::{ChannelId, ChannelReference, MediaEditResult, MediaId, MediaKind};
 use crate::app::{AppEngine, AppNode};
 use golden_core::{
     edit::NodeTree,
@@ -18,6 +19,8 @@ use golden_core::{
     parameter::{Enum, ParamValue, ReferenceTargetKind},
 };
 use golden_timeline::nodes::{BlockNode, GENERIC_LAYERS, LAYER_KIND, LayerFactory, SequenceNode};
+pub use positioning::PositioningNode;
+pub(super) use positioning::set as set_positioning;
 use std::sync::OnceLock;
 
 pub const MEDIA_LAYER: &str = "mapgyver.sequence.media_layer";
@@ -55,6 +58,7 @@ pub(super) fn timeline() -> SequenceNode {
 #[node("mapgyver.sequence.media_layer", label = "Media Layer", user_permissions = editable())]
 #[children(
     seek_policy: Enum = "Live" (label = "Seek Behavior", enum_options = crate::parameters::enum_options(&["Live","OnCommit","OnPlayback"]), constraint_policy = "reject");
+    node positioning: PositioningNode = PositioningNode::new() (label = "Positioning", can_be_disabled = false);
 )]
 pub struct MediaLayerNode {}
 #[node("mapgyver.sequence.media_layer", from_struct)]
@@ -80,10 +84,10 @@ impl Node for MediaLayerNode {
 
 #[node("mapgyver.sequence.media_block", label = "Media Block", user_permissions = editable())]
 #[children(
-    node timing: BlockNode = (Self::create_timing()) (label = "Timing");
-    folder(parameters, label = "Media Parameters", short_name = "parameters") {
-    output: NodeReference = NodeReference::empty() (label = "Output", description = "Empty follows the first available output of this block's media.", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.media.channel".into(), super::reference::OUTPUT_TYPE.into()]);
-    mute: bool = false (label = "Mute Audio");
+    folder(parameters, label = "Parameters", short_name = "parameters", can_be_disabled = false) {
+    node timing: BlockNode = (Self::create_timing()) (label = "Block Timing");
+    node positioning: PositioningNode = PositioningNode::new() (label = "Positioning", can_be_disabled = false);
+    output: NodeReference = NodeReference::empty() (label = "Output", show_in_nested_inspector = false, show_in_inspector_content = false, reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.media.channel".into(), super::reference::OUTPUT_TYPE.into()]);
     fit_imported_video: bool = false (label = "Pending Video Fit", show_in_nested_inspector = false, show_in_inspector_content = false);
     }
 )]
@@ -94,6 +98,12 @@ pub struct MediaBlockNode {
 }
 #[node("mapgyver.sequence.media_block", from_struct)]
 impl Node for MediaBlockNode {
+    fn project_migrate_children<'a>(
+        &self,
+        children: &'a [golden_core::engine::ProjectNodeRecord],
+    ) -> Result<std::borrow::Cow<'a, [golden_core::engine::ProjectNodeRecord]>, String> {
+        positioning::migrate_block(children)
+    }
     #[cfg(feature = "video-files")]
     fn on_node_ready(
         &mut self,
@@ -336,6 +346,40 @@ impl MediaBlockNode {
     }
 }
 
+pub(super) fn set_block_timing(
+    engine: &mut AppEngine,
+    block: NodeUuid,
+    timing_changes: [(&str, Option<f64>); 5],
+) -> Result<MediaEditResult, String> {
+    let Some(AppNode::SequenceMediaBlock(block)) = engine.node_id_by_uuid(block).and_then(|id| engine.nodes.get(id))
+    else {
+        return Err("Sequence media block is missing".into());
+    };
+    let timing = block
+        .timing
+        .current_id()
+        .and_then(|id| engine.nodes.get(id))
+        .ok_or("Block Timing is missing")?;
+    let mut child = timing.node_data().first_child;
+    let mut values = Vec::new();
+    while let Some(id) = child {
+        let node = engine.nodes.get(id).ok_or("Block Timing parameter is missing")?;
+        let metadata = node.node_data();
+        if let Some((_, Some(value))) = timing_changes.iter().find(|(name, _)| *name == metadata.meta.decl_id.0) {
+            values.push((id, ParamValue::Float(*value)));
+        }
+        child = metadata.next_sibling;
+    }
+    if !values.is_empty() {
+        // A left trim changes source offset and length together, so source validation sees both.
+        engine.edits.push(golden_core::edit::Edit::SetParamsAtomic {
+            values,
+            behaviour: golden_core::parameter::ParameterEventBehaviour::Append,
+        });
+    }
+    Ok(MediaEditResult::Changed)
+}
+
 fn field_value(change: &ParameterValidationContext<'_>, parent: NodeId, key: &str) -> Option<f64> {
     let mut child = change.node(parent)?.node_data().first_child;
     while let Some(id) = child {
@@ -484,6 +528,38 @@ fn sequence_node(engine: &AppEngine, owner: NodeId) -> Result<&SequenceNode, Str
         .ok_or_else(|| "Sequence media has no timeline".into())
 }
 
+pub(super) fn spatial_output(engine: &AppEngine, id: NodeId) -> Option<ChannelReference> {
+    let AppNode::Media(node) = engine.nodes.get(id)? else {
+        return None;
+    };
+    if node.kind() != MediaKind::Sequence {
+        return None;
+    }
+    let media = MediaId(node.node_data().meta.uuid);
+    let channel = super::reference::Resolver::new(engine).channels(media).ok()?.next()?;
+    Some(ChannelReference {
+        media,
+        channel: ChannelId(channel.node_data().meta.uuid),
+    })
+}
+
+#[derive(Default)]
+pub(super) struct VisualInstances {
+    pub instances: Vec<super::composition::protocol::InstanceDefinition>,
+    pub placements: Vec<positioning::Placement>,
+}
+
+fn placement(
+    engine: &AppEngine,
+    id: Option<NodeId>,
+    canvas: golden_video::Extent2D,
+) -> Result<positioning::Placement, String> {
+    match id.and_then(|id| engine.nodes.get(id)) {
+        Some(AppNode::SequencePositioning(node)) => node.placement(engine, canvas),
+        _ => Ok(positioning::Placement::automatic(canvas)),
+    }
+}
+
 pub(super) fn capture(
     engine: &AppEngine,
     owner: NodeId,
@@ -492,7 +568,7 @@ pub(super) fn capture(
     instances: &mut instances::PlaybackChannels,
     budget: &mut usize,
     guards: &mut Vec<golden_io::RevisionGuard>,
-) -> Result<Option<Vec<super::composition::protocol::InstanceDefinition>>, String> {
+) -> Result<Option<VisualInstances>, String> {
     use super::composition::protocol::InstanceDefinition;
     let timeline = sequence_node(engine, owner)?;
     let mut layers = Vec::<(NodeId, Vec<golden_timeline::Block>)>::new();
@@ -508,7 +584,7 @@ pub(super) fn capture(
             }
             let timing = block.timing(engine)?;
             if let Some(selection) = block.selection(engine)? {
-                selections.insert(timing.id, selection);
+                selections.insert(timing.id, (selection, block.positioning.current_id()));
                 layers.last_mut().unwrap().1.push(timing);
             }
             Ok(())
@@ -533,21 +609,40 @@ pub(super) fn capture(
         }
     };
     let position = timeline.frame_position_ns(position);
-    let mut active = Vec::new();
+    let mut active = VisualInstances::default();
     let mut samples = Vec::new();
-    for (_, blocks) in layers {
+    for (layer, blocks) in layers {
+        let Some(AppNode::SequenceMediaLayer(node)) = engine.nodes.get(layer) else {
+            continue;
+        };
+        let layer_placement = placement(engine, node.positioning.current_id(), canvas)?;
+        let mut content = VisualInstances::default();
         golden_timeline::BlockLayer::new(blocks)?.sample(position, &mut samples);
         // Front-first within each layer, preserving front-first authored layer order.
         for sample in samples.iter().rev().filter(|sample| sample.opacity > 0.0) {
-            if let Some(source) = selections[&sample.id].capture(engine, guards)? {
+            let (selection, positioning) = selections[&sample.id];
+            if let Some(source) = selection.capture(engine, guards)? {
                 let mut instance = InstanceDefinition::for_canvas(canvas);
                 instance.source = Some(instances.source(
                     source,
                     instances::BlockTime::new(parent, sample.id, sample.source_time, position),
                 )?);
                 instance.opacity = sample.opacity as f32;
-                active.push(instance);
+                content.instances.push(instance);
+                content.placements.push(placement(engine, positioning, canvas)?);
             }
+        }
+        if content.instances.is_empty() {
+            continue;
+        }
+        if layer_placement == positioning::Placement::automatic(canvas) {
+            active.instances.extend(content.instances);
+            active.placements.extend(content.placements);
+        } else {
+            let mut instance = InstanceDefinition::for_canvas(canvas);
+            instance.source = Some(instances.layer(parent, node.node_data().meta.uuid, canvas, content));
+            active.instances.push(instance);
+            active.placements.push(layer_placement);
         }
     }
     Ok(Some(active))

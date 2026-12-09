@@ -53,6 +53,8 @@ add media at the pointer, or double-click the lane to choose a file in the deskt
 blocks show frames sampled along the clip. A new Video clip fits its source when the duration
 is known. Replacing the file shortens the clip if its current trim no longer fits. A longer
 file leaves the clip length unchanged. Sources with a known duration limit block trims.
+The pointer preview stops at the source or Sequence boundary. Moving preserves the clip's
+length, offset and fades. A trim commits its related timing fields as one edit.
 Filmstrip requests yield during playback. Moving another clip leaves loaded frames alone, and
 zooming reuses existing frames until finer ones are ready. Thumbnails keep the full picture,
 with perforated borders for movies and a readable name and media icon on each sourced clip.
@@ -68,12 +70,17 @@ selected output. The workbench check reads the crossfade pixels from Media Previ
 a mapped Screen, then follows that Screen through a pause cue and repeated loops with
 the editor hidden. Two overlapping blocks can play the same movie at different offsets, including
 through a nested Sequence and Composition. The library movie keeps its own playhead.
-Embedded movie audio follows block offsets, fades, overlap weights, mute and sequence loops.
+Embedded movie audio follows block offsets, fades, overlap weights, the Video source's Audio
+setting and Sequence loops. Block Timing lives under Parameters, next to Positioning.
+Media Layers have Positioning too. Both start with a centered, full-size box in Fit mode.
+Select a Sequence, layer or clip and open the Composition panel to move, resize or rotate
+layers and clips in 2D. Undo also restores the values shown in the Inspector.
 Curve layers publish their sampled value and trigger layers fire when playback crosses a flag,
 including through loops and cue jumps. Each layer's Seek Behavior controls how it responds
 to scrubbing. Dedicated Audio and App Control layers, layer/group blending and channel exposure,
 and external timecode remain open.
 [Workbench check](../../apps/mapgyver/tests/browser/timeline.mjs)
+[2D positioning check](../../apps/mapgyver/tests/browser/sequence-positioning.mjs)
 
 ## OMT video, 8 December 2026
 

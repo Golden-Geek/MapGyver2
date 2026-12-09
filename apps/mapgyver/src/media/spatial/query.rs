@@ -29,6 +29,10 @@ fn owner(engine: &AppEngine, selected: Option<NodeUuid>) -> Option<SpatialEditor
                     return super::super::composition::query::output(engine, id)
                         .map(|reference| SpatialEditorTarget::Composition { reference });
                 }
+                MediaKind::Sequence => {
+                    return super::super::sequence::spatial_output(engine, id)
+                        .map(|reference| SpatialEditorTarget::Sequence { reference });
+                }
                 _ => {}
             }
         }
@@ -46,6 +50,11 @@ fn owner(engine: &AppEngine, selected: Option<NodeUuid>) -> Option<SpatialEditor
                         .map(|node| SpatialEditorTarget::Matrix {
                             media: MediaId(node.node_data().meta.uuid),
                         });
+                }
+                MediaKind::Sequence => {
+                    return parent
+                        .and_then(|id| super::super::sequence::spatial_output(engine, id))
+                        .map(|reference| SpatialEditorTarget::Sequence { reference });
                 }
                 _ => {}
             }
@@ -83,7 +92,7 @@ pub(in crate::media) fn inspect(engine: &AppEngine, query: SpatialEditorQuery) -
     let retained_owner = query.retained.filter(|target| {
         matches
             && query.selected.is_some_and(|selected| match target {
-                SpatialEditorTarget::Composition { reference } => {
+                SpatialEditorTarget::Composition { reference } | SpatialEditorTarget::Sequence { reference } => {
                     selected == reference.media.0 || selected == reference.channel.0
                 }
                 SpatialEditorTarget::Matrix { media } => selected == media.0,
@@ -100,6 +109,7 @@ pub(in crate::media) fn inspect(engine: &AppEngine, query: SpatialEditorQuery) -
     binding.target = Some(target);
     let (media, kind) = match target {
         SpatialEditorTarget::Composition { reference } => (reference.media, MediaKind::Composition),
+        SpatialEditorTarget::Sequence { reference } => (reference.media, MediaKind::Sequence),
         SpatialEditorTarget::Matrix { media } => (media, MediaKind::Matrix),
     };
     let Some(node) = engine.node_id_by_uuid(media.0).and_then(|id| engine.nodes.get(id)) else {
@@ -108,12 +118,12 @@ pub(in crate::media) fn inspect(engine: &AppEngine, query: SpatialEditorQuery) -
     if !matches!(node, AppNode::Media(node) if node.kind() == kind) {
         return Err("Spatial binding does not name its declared media kind".into());
     }
-    if let SpatialEditorTarget::Composition { reference } = target {
+    if let SpatialEditorTarget::Composition { reference } | SpatialEditorTarget::Sequence { reference } = target {
         let Some(channel) = crate::media::queries::inspect_channel(engine, reference)? else {
             return Ok(binding);
         };
-        if !matches!(channel.definition.source, ChannelSource::Composition { .. }) {
-            return Err("Spatial Composition binding must name a Composition channel".into());
+        if channel.definition.media_kind() != kind {
+            return Err("Spatial binding must name a channel of the selected media kind".into());
         }
     }
     binding.present = true;

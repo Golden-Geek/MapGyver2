@@ -52,7 +52,10 @@
 	const children = (node: UiNodeDto) =>
 		node.children.map((id) => session.getNodeData(id)).filter((n): n is UiNodeDto => !!n);
 	const param = (node: UiNodeDto, key: string) => children(node).find((n) => n.decl_id === key);
-	const timingNode = (block: UiNodeDto) => param(block, 'timing') ?? block;
+	const timingNode = (block: UiNodeDto) => {
+		const parameters = param(block, 'parameters');
+		return (parameters && param(parameters, 'parameters/timing')) ?? block;
+	};
 	function read(node: UiNodeDto, key: string) {
 		const child = param(node, key);
 		return child?.data.kind === 'parameter'
@@ -505,7 +508,7 @@
 			)
 		);
 	}
-	async function edit(node: UiNodeDto, previous: BlockTiming, next: BlockTiming) {
+	async function edit(block: UiNodeDto, previous: BlockTiming, next: BlockTiming) {
 		const fields = {
 			start: 'start_ms',
 			length: 'length_ms',
@@ -513,12 +516,37 @@
 			fadeIn: 'fade_in_ms',
 			fadeOut: 'fade_out_ms'
 		} as const;
+		const changed = (key: keyof BlockTiming) => Math.abs(previous[key] - next[key]) > 1e-8;
+		const value = (key: keyof BlockTiming) => (changed(key) ? next[key] : null);
 		const intents = (Object.keys(fields) as (keyof BlockTiming)[])
-			.filter((key) => previous[key] !== next[key])
-			.map((key) => set(node, fields[key], { kind: 'float', value: next[key] }));
-		return editTogether('Edit sequence block', intents);
+			.filter(changed)
+			.map((key) => set(timingNode(block), fields[key], { kind: 'float', value: next[key] }));
+		return editTogether(
+			'Edit sequence block',
+			intents,
+			block.node_type === mediaBlock
+				? (applied) =>
+						invokeMediaEdit(
+							session,
+							{
+								kind: 'SetSequenceBlockTiming',
+								block: block.uuid,
+								start_ms: value('start'),
+								length_ms: value('length'),
+								offset_ms: value('offset'),
+								fade_in_ms: value('fadeIn'),
+								fade_out_ms: value('fadeOut')
+							},
+							applied
+						)
+				: undefined
+		);
 	}
-	async function editTogether(label: string, intents: ParameterEdit[]) {
+	async function editTogether(
+		label: string,
+		intents: ParameterEdit[],
+		commit?: (applied?: Parameters<WorkbenchSession['sendIntents']>[1]) => Promise<unknown>
+	) {
 		if (!intents.length) return;
 		const generation = session.snapshotGeneration;
 		const owners = intents.map(({ node }) => session.getNodeData(node)?.uuid);
@@ -527,6 +555,10 @@
 			intents.every(({ node }, index) => session.getNodeData(node)?.uuid === owners[index]);
 
 		async function apply(applied?: Parameters<WorkbenchSession['sendIntents']>[1]) {
+			if (commit) {
+				await commit(applied);
+				return;
+			}
 			const id = intents.length > 1 ? crypto.randomUUID() : null;
 			if (id) await session.sendIntent({ kind: 'beginEdit', client_edit_id: id, label });
 			try {
@@ -667,6 +699,7 @@
 					<TimelineBlock
 						timing={block.timing}
 						sourceDuration={mediaDurations.get(block.node.uuid)}
+						timelineDuration={duration}
 						{view}
 						label={block.node.meta.label}
 						labelIcon={mediaKind ? mediaIcons[mediaKind] : undefined}
@@ -683,7 +716,7 @@
 							timing
 								? clipPreviews.set(block.node.uuid, timing)
 								: clipPreviews.delete(block.node.uuid)}
-						onedit={(next) => void edit(timingNode(block.node), block.timing, next)}>
+						onedit={(next) => void edit(block.node, block.timing, next)}>
 						{#snippet filmstrip(timing)}
 							{#if block.node.node_type === mediaBlock}
 								<SequenceFilmstrip

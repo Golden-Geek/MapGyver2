@@ -2126,6 +2126,15 @@ Verify that updates addressed to the previous page are discarded after a source 
    arrives, aligned to the Sequence frame grid. A shorter replacement clamps the existing
    length and source offset to what fits. A longer replacement preserves the authored timing.
    Verify these writes through the ordinary host with no editor or preview open.
+7. **Sequence positioning.** Use typed Position, Rotation, Size and Fit Mode controls for
+   media layers and clips. Disabled Position and Size center a full-size box by default.
+   The Composition 2D editor can select, move, resize and rotate either item. Verify the
+   actual composed pixels and Undo. Keep Block Timing under Parameters and route audio
+   through the Video source rather than a second mute on each clip.
+8. **Bounded Sequence gestures.** Clamp movement and trims before drawing the drag preview,
+   using the timeline bounds and the available source range. Moving a block preserves its
+   source timing. Commit the related trim fields as one edit and verify that the released
+   clip matches what was shown while dragging.
 
 ## Verification and status maintenance
 

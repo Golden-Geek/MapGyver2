@@ -13,6 +13,21 @@ NVIDIA 1080p within the same budget. [Checks](mapgyver-m14-antialiasing.md#direc
 
 Internal execution/evidence ledger. The user-facing checklist is `mapgyver-status.md`.
 
+**Sequence drag limits (9 December).** A 4.5-second Video trimmed to a 3.5-second block previewed
+a left extension, then the old editor silently saved the shorter length against the old offset.
+The bundled Windows workbench now checks that the left trim stops at the source start and saves
+the new length, start, and offset together. It verifies Undo/Redo, a right trim held at the media
+end, and a move held at the Sequence end with no change to the source timing. Golden timeline
+checks passed on the published pin `dfe0c1c5`.
+[Workbench check](../../apps/mapgyver/tests/browser/timeline.mjs)
+
+**Sequence positioning (9 December).** Sequence layers and clips use typed Golden Position,
+Rotation, Size and Fit Mode values. Untransformed layers still use the existing render pass.
+The bundled Windows workbench verified default layout and sampled the rendered pixels after
+positioning both a layer and a clip. It exercised 2D move, resize and rotate, plus Undo. Focused
+Rust checks passed for legacy Block Timing migration and embedded Video audio routing.
+[Workbench check](../../apps/mapgyver/tests/browser/sequence-positioning.mjs)
+
 **Sequence Video lengths (9 December).** The Windows headless host imported a 4.5-second
 movie at its full length and fit a second clip referencing the same Video. A shorter
 replacement reduced both clips to the available range. A later longer replacement

@@ -177,3 +177,63 @@ fn movie_block_seek_survives_late_metadata_and_relink() {
     let (replacement, _) = library.block_control(output, &second, 20).unwrap();
     assert!(!Arc::ptr_eq(&control, &replacement));
 }
+
+#[test]
+fn legacy_clip_timing_moves_under_parameters_with_its_identity_and_values() {
+    let mut engine = fixture();
+    let source = create(&mut engine, MediaKind::SolidColor);
+    let sequence = create(&mut engine, MediaKind::Sequence);
+    let owner = engine.node_id_by_uuid(sequence.media.0).unwrap();
+    let timeline = child(&engine, owner, "timeline");
+    let layer = add(&mut engine, timeline, MEDIA_LAYER);
+    let layer = engine.nodes.get(layer).unwrap().node_data().meta.uuid;
+    apply(
+        &mut engine,
+        MediaEdit::DropSequenceSource {
+            layer,
+            source: source.channel.0,
+            start_ms: 6250.0,
+            copy: false,
+        },
+    );
+    let mut document: serde_json::Value =
+        serde_json::from_str(&to_sparse_project_json_pretty(&engine).unwrap()).unwrap();
+
+    fn legacy_shape(node: &mut serde_json::Value) -> Option<serde_json::Value> {
+        let is_block = node["type"] == "mapgyver.sequence.media_block";
+        let children = node.get_mut("children")?.as_array_mut()?;
+        if !is_block {
+            return children.iter_mut().find_map(legacy_shape);
+        }
+        let position = children
+            .iter()
+            .position(|node| node["meta"]["decl_id"] == "parameters")?;
+        let folder = children[position]["children"].as_array_mut()?;
+        let timing = folder
+            .iter()
+            .position(|node| node["meta"]["decl_id"] == "parameters/timing")?;
+        let mut timing = folder.remove(timing);
+        timing["meta"]["decl_id"] = "timing".into();
+        timing["meta"]["label"] = "Timing".into();
+        let id = timing["uuid"].clone();
+        if folder.is_empty() {
+            children.remove(position);
+        }
+        children.push(timing);
+        Some(id)
+    }
+
+    let timing = legacy_shape(&mut document["root"]).expect("saved Block Timing");
+    let mut reopened = from_sparse_project_json::<AppNode>(&document.to_string()).unwrap();
+    reopened.apply_edits().unwrap();
+    crate::media::validate_project(&reopened).unwrap();
+    let uuid = serde_json::from_value(timing).unwrap();
+    let id = reopened.node_id_by_uuid(uuid).unwrap();
+    let Some(AppNode::SequenceBlock(node)) = reopened.nodes.get(id) else {
+        panic!("missing migrated timing")
+    };
+    assert_eq!(node.block().start, 6_250_000_000);
+    let parent = reopened.nodes.get(node.node_data().parent.unwrap()).unwrap();
+    assert_eq!(parent.node_data().meta.label, "Parameters");
+    assert_eq!(node.node_data().meta.label, "Block Timing");
+}

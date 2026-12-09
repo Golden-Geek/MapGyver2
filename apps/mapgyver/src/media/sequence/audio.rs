@@ -213,7 +213,7 @@ impl Builder<'_> {
                     .last_mut()
                     .unwrap()
                     .1
-                    .push((block.timing(engine)?, (!block.mute.get()).then_some(source)));
+                    .push((block.timing(engine)?, Some(source)));
                 Ok(())
             },
         )? {

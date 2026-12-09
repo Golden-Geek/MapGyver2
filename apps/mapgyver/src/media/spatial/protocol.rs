@@ -40,6 +40,7 @@ pub struct RectGeometryEdit {
 #[serde(tag = "kind")]
 pub enum SpatialEditorTarget {
     Composition { reference: ChannelReference },
+    Sequence { reference: ChannelReference },
     Matrix { media: MediaId },
 }
 

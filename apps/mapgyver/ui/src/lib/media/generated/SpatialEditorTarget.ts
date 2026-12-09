@@ -2,4 +2,4 @@
 import type { ChannelReference } from "./ChannelReference";
 import type { MediaId } from "./MediaId";
 
-export type SpatialEditorTarget = { "kind": "Composition", reference: ChannelReference, } | { "kind": "Matrix", media: MediaId, };
+export type SpatialEditorTarget = { "kind": "Composition", reference: ChannelReference, } | { "kind": "Sequence", reference: ChannelReference, } | { "kind": "Matrix", media: MediaId, };

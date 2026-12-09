@@ -40,6 +40,7 @@ pub(in crate::media) struct PlaybackChannels<'a> {
     resolver: Resolver<'a>,
     pub observed: Instant,
     aliases: HashMap<ChannelReference, (ChannelReference, BlockTime)>,
+    layers: HashMap<ChannelReference, (golden_video::Extent2D, super::VisualInstances)>,
 }
 
 impl<'a> PlaybackChannels<'a> {
@@ -49,6 +50,7 @@ impl<'a> PlaybackChannels<'a> {
             resolver: Resolver::new(engine),
             observed: Instant::now(),
             aliases: HashMap::new(),
+            layers: HashMap::new(),
         }
     }
 
@@ -56,6 +58,25 @@ impl<'a> PlaybackChannels<'a> {
         self.aliases
             .get(&output)
             .map_or((output, None), |&(source, time)| (source, Some(time)))
+    }
+
+    pub fn take_layer(&mut self, output: ChannelReference) -> Option<(golden_video::Extent2D, super::VisualInstances)> {
+        self.layers.remove(&output)
+    }
+
+    pub(super) fn layer(
+        &mut self,
+        parent: Option<BlockTime>,
+        layer: NodeUuid,
+        canvas: golden_video::Extent2D,
+        content: super::VisualInstances,
+    ) -> ChannelReference {
+        let output = ChannelReference {
+            media: MediaId(NodeUuid(BlockTime::new(parent, layer.0, 0, 0).path)),
+            channel: super::ChannelId(layer),
+        };
+        self.layers.insert(output, (canvas, content));
+        output
     }
 
     pub fn source(&mut self, source: ChannelReference, time: BlockTime) -> Result<ChannelReference, String> {

@@ -372,6 +372,23 @@ pub enum MediaEdit {
         #[ts(type = "string")]
         block: NodeUuid,
     },
+    SetSequenceBlockTiming {
+        #[ts(type = "string")]
+        block: NodeUuid,
+        start_ms: Option<f64>,
+        length_ms: Option<f64>,
+        offset_ms: Option<f64>,
+        fade_in_ms: Option<f64>,
+        fade_out_ms: Option<f64>,
+    },
+    SetSequencePositioning {
+        media: MediaId,
+        #[ts(type = "string")]
+        item: NodeUuid,
+        position: Option<[f32; 2]>,
+        size: Option<Extent2D>,
+        rotation: Option<f64>,
+    },
     CreateSequenceMedia {
         #[ts(type = "string")]
         layer: NodeUuid,

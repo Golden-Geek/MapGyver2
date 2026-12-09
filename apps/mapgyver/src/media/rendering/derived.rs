@@ -173,11 +173,12 @@ pub(super) fn composition_layers(
 ) -> Result<Vec<Layer>, String> {
     let mut result = Vec::new();
     // Authored children are front-first; Golden's compositing passes paint back-to-front.
-    for instance in channel
+    for (index, instance) in channel
         .instances
         .as_ref()
         .ok_or("Composition instance admission failed")?
         .iter()
+        .enumerate()
         .rev()
     {
         // A collapsed item remains authored and inspectable, but has no drawable area.
@@ -192,6 +193,31 @@ pub(super) fn composition_layers(
             continue;
         }
         let extent = source.resolution.extent.ok_or("ready source has no extent")?;
+        if let Some(placement) = channel.sequence_placements.as_ref().and_then(|items| items.get(index)) {
+            let (crop, fitted) = super::fit::geometry(extent, placement.size, placement.fit);
+            let (sin, cos) = placement.rotation.to_radians().sin_cos();
+            let width = f64::from(placement.size.width());
+            let height = f64::from(placement.size.height());
+            let corners = fitted.corners.map(|point| {
+                let x = (f64::from(point.x) - 0.5) * width;
+                let y = (f64::from(point.y) - 0.5) * height;
+                Point {
+                    x: ((f64::from(placement.position[0]) + width / 2.0 + cos * x - sin * y)
+                        / f64::from(canvas.width())) as f32,
+                    y: ((f64::from(placement.position[1]) + height / 2.0 + sin * x + cos * y)
+                        / f64::from(canvas.height())) as f32,
+                }
+            });
+            result.push(Layer {
+                source: source.target.into(),
+                opacity: Opacity::new(instance.opacity).map_err(|error| error.to_string())?,
+                opacity_envelope: None,
+                blend: instance.blend,
+                filter: SampleFilter::Linear,
+                mapping: Some(ProjectiveMapping::new(crop, Quad { corners }).map_err(|error| error.to_string())?),
+            });
+            continue;
+        }
         let transform = instance.transform;
         let (sin, cos) = f64::from(transform.rotation_degrees).to_radians().sin_cos();
         let size = [f64::from(extent.width()), f64::from(extent.height())];
