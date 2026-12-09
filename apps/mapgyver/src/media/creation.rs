@@ -10,7 +10,7 @@ use golden_core::{
     node::{Node, UserCreatableItem, UserItemCreationContext},
 };
 
-const SOURCES: [(&str, MediaKind); 12] = [
+const SOURCES: [(&str, MediaKind); 13] = [
     ("mapgyver.media.solid_color", MediaKind::SolidColor),
     ("mapgyver.media.picture", MediaKind::Picture),
     ("mapgyver.media.video", MediaKind::Video),
@@ -23,7 +23,19 @@ const SOURCES: [(&str, MediaKind); 12] = [
     ("mapgyver.media.omt", MediaKind::Omt),
     ("mapgyver.media.composition", MediaKind::Composition),
     ("mapgyver.media.matrix", MediaKind::Matrix),
+    ("mapgyver.media.sequence", MediaKind::Sequence),
 ];
+
+pub(super) fn kind_for_item(node_type: &str) -> Option<MediaKind> {
+    if node_type == super::reference::NODE_TYPE {
+        Some(MediaKind::Reference)
+    } else {
+        SOURCES
+            .into_iter()
+            .find(|(alias, _)| *alias == node_type)
+            .map(|(_, kind)| kind)
+    }
+}
 
 pub(crate) fn media_choices() -> Vec<super::protocol::MediaCreationChoice> {
     std::iter::once(MediaKind::Reference)

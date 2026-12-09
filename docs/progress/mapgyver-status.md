@@ -24,6 +24,55 @@ prepares. The Windows fixture sampled the actual composited window, including sw
 cold decoder.
 [Workbench pixel check](../../apps/mapgyver/tests/browser/preview-tab-handoff.mjs)
 
+## Empty media editors, 9 December 2026
+
+When no media is open, the Matrix, Sequence and Composition editors offer **Add a new Matrix**,
+**Add a new Sequence** or **Add a new Composition**. The button adds the media to Medias and
+opens it in the editor. Undo removes the new media in one step.
+[Workbench check](../../apps/mapgyver/tests/browser/empty-media-editors.mjs)
+
+## Sequence Media, 9 December 2026
+
+Select Sequence media to edit its Timeline node in the standard Inspector. Set FPS there
+(whole numbers from 1 to 1000, default 60). The playhead, cue and trigger times, curve keys and block timing use its frame grid.
+Open the docked Sequence Editor for track editing. Drag its blue overview horizontally to pan
+or downward to zoom in. Double-click or right-click the overview to reset. Right-drag on either
+bar to select a range and zoom to it. Scroll over either bar to zoom smoothly, or Shift-scroll to pan.
+Scrub on the numbered ruler or drag the current time to scrub in frames. Playback holds while
+the pointer is down and resumes on release only if it was playing. The Magnet icon turns gray
+when snapping is off. Drag the total time to adjust duration in frames, or double-click either
+clock to type a value. Both clocks use fixed-width digits for hours, minutes, seconds and milliseconds.
+Double-click the cue bar or a trigger lane to place a marker. Pause and jump cues have distinct
+icons and colors. An arrow connects each jump to its destination. Double-click the name of a cue, trigger, block, layer, or
+group to rename it in place. Each trigger has a full-height pole and a rounded flag.
+Drag horizontally to retime it or vertically to move its label along the pole. Edit curve keys
+directly in the layer. Drag a layer label above or below a row to sort it, or onto the center of a
+group to nest it. Right-click a label for its node menu. Group rails follow the group color.
+Compact mode animates the row height and hides a group's children. Right-click a Media Layer to
+add media at the pointer, or double-click the lane to choose a file in the desktop app. Video
+blocks show frames sampled along the clip. Sources with a known duration limit block trims.
+Filmstrip requests yield during playback. Moving another clip leaves loaded frames alone, and
+zooming reuses existing frames until finer ones are ready. Thumbnails keep the full picture,
+with perforated borders for movies and a readable name and media icon on each sourced clip.
+Shader strips sample Sequence time. Other renderable media reuse a still. Fade handles
+highlight under the pointer with a resize cursor. Dark triangles show each manual fade and
+diagonal stripes show where clips overlap, including as you drag. A Shader clip uses its
+Sequence's playhead for shader time, including on seeks, pauses and loops. The same
+Shader opened on its own still uses the renderer's clock.
+The Windows workbench
+check exercises pointer gestures, undo, cue navigation and nested rows. Drag a Media
+or Channel onto a Media Layer to reference it. Alt-drag copies its media and preserves the
+selected output. The workbench check reads the crossfade pixels from Media Preview and
+a mapped Screen, then follows that Screen through a pause cue and repeated loops with
+the editor hidden. Two overlapping blocks can play the same movie at different offsets, including
+through a nested Sequence and Composition. The library movie keeps its own playhead.
+Embedded movie audio follows block offsets, fades, overlap weights, mute and sequence loops.
+Curve layers publish their sampled value and trigger layers fire when playback crosses a flag,
+including through loops and cue jumps. Each layer's Seek Behavior controls how it responds
+to scrubbing. Dedicated Audio and App Control layers, layer/group blending and channel exposure,
+and external timecode remain open.
+[Workbench check](../../apps/mapgyver/tests/browser/timeline.mjs)
+
 ## OMT video, 8 December 2026
 
 Windows x64 adds OMT as a Media kind and a Screen target. Media can pick a discovered sender
@@ -65,6 +114,9 @@ contrasting position and loop fills above the thumbnail. Column and Group naviga
 remain available in the Inspector and through automation without occupying the grid headers.
 [App lifetime check](../../apps/mapgyver/tests/browser/matrix-app-lifecycle.mjs) ·
 [Cell progress and reopen check](../../apps/mapgyver/tests/browser/matrix-video-progress.mjs)
+
+Video and loop fills now move between transport updates in both playback directions.
+Pauses and loop wraps still show the exact position, and reduced motion disables the animation.
 
 Video feedback no longer invalidates an owned Cell's source binding during a relaunch.
 The regression checks the advancing transport and the actual rendered pixels through an
@@ -120,7 +172,9 @@ Selecting a Matrix Cell shows its owned Media or Media Reference first in the In
 App Control checks for an OSCQuery connection after the App file is set, even if the
 Column or Column Group was created earlier. **Connected** is read-only Golden feedback in
 the OSCQuery section and drives the status icons in the Inspector and Matrix headers.
-The Port field can be edited only in **Local Port** mode, which locks the Server picker.
+The Port field can be edited only in **Local Port** mode. **Server** is editable only in
+**Select Server** mode. In **Auto**, it shows the connected server name or the expected
+name in angle brackets, such as `<Fixture Player>`, until connected.
 MapGyver retries disconnected OSCQuery endpoints automatically.
 Readable App Control fields and parameters targeted by Parameter Controls follow live
 value changes from OSCQuery servers that advertise LISTEN, including Unity OSCQuery.

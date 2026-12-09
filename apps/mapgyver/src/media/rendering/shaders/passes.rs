@@ -123,6 +123,7 @@ impl Passes {
         channel_target: TextureId,
         temporary: &mut Vec<TextureId>,
         media: [Option<TextureId>; TEXTURE_INPUTS],
+        show_position: Option<golden_time::ShowPosition>,
         next: &mut u64,
     ) -> Result<RenderOperation, String> {
         temporary.truncate(self.buffer_count());
@@ -139,6 +140,7 @@ impl Passes {
                 FragmentInput::PreviousFrame(writer) => Some(ShaderTexture::PreviousFrame(target(writer))),
             }),
             clock,
+            show_position,
             index: index as u8,
         };
         let (last, earlier) = self.stages.split_last().expect("effect has an output stage");
@@ -221,7 +223,14 @@ impl Chain<'_> {
                             buffers: Vec::new(),
                         },
                     };
-                    let operation = draws.append(passes, targets.target, &mut targets.buffers, inputs, next)?;
+                    let operation = draws.append(
+                        passes,
+                        targets.target,
+                        &mut targets.buffers,
+                        inputs,
+                        channel.shader_position,
+                        next,
+                    )?;
                     source = targets.target;
                     passes.push(RenderPass {
                         id: PassId::new(source.get()).unwrap(),

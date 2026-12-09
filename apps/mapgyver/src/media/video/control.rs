@@ -7,6 +7,7 @@ use std::{
 };
 #[cfg(feature = "video-files")]
 mod audio;
+mod block;
 mod matrix;
 #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
 pub(super) mod scheduling;
@@ -25,6 +26,8 @@ struct State {
     files: std::collections::HashMap<super::super::protocol::ChannelId, super::bindings::File>,
     durations: std::collections::BTreeMap<Duration, usize>,
     source_duration: Duration,
+    block_position: Option<Duration>,
+    block_controls: block::Controls,
     separate_repeat: bool,
     repeat_duration: Duration,
     shortest_repeat_duration: Option<Duration>,
@@ -63,6 +66,8 @@ impl Default for VideoControl {
                 files: Default::default(),
                 durations: Default::default(),
                 source_duration: Duration::ZERO,
+                block_position: None,
+                block_controls: Default::default(),
                 separate_repeat: false,
                 repeat_duration: Duration::ZERO,
                 shortest_repeat_duration: None,
@@ -104,6 +109,14 @@ impl VideoControl {
         let state = self.0.lock().map_err(|_| "Video control poisoned")?;
         Ok((!state.source_duration.is_zero()).then(|| super::frames::millis(state.source_duration)))
     }
+    pub(crate) fn sequence_duration_ms(&self, channel: super::super::protocol::ChannelId) -> Option<f64> {
+        let state = self.0.lock().ok()?;
+        let source = super::frames::millis(state.files.get(&channel)?.duration?);
+        let start = state.settings.start_ms.min(source);
+        let end = state.settings.end_ms.unwrap_or(source).min(source);
+        Some((end - start).max(0.0))
+    }
+
     pub(crate) fn bounded_position(&self, position_ms: f64) -> Result<f64, String> {
         if !position_ms.is_finite() {
             return Err("Current Position must be finite".into());
@@ -511,13 +524,27 @@ impl VideoControl {
         Ok((subtitles, contents))
     }
 
+    #[cfg(feature = "video-files")]
+    pub(crate) fn thumbnail_revision(&self, channel: super::super::protocol::ChannelId) -> Option<String> {
+        let state = self.0.lock().ok()?;
+        let binding = state.files.get(&channel)?;
+        binding.locator.as_ref()?;
+        Some(format!(
+            "{}.{}.{:x}.{:x}",
+            binding.generation,
+            binding.contents.reader().current(),
+            state.settings.start_ms.to_bits(),
+            state.settings.end_ms.unwrap_or_default().to_bits()
+        ))
+    }
+
     #[cfg(all(browser_preview, feature = "video-files"))]
     pub(crate) fn thumbnail_control(
         &self,
         channel: super::super::protocol::ChannelId,
         file: &super::super::protocol::AssetLocator,
     ) -> Result<(Arc<Self>, golden_io::RevisionGuard), String> {
-        let (settings, contents) = {
+        let (settings, contents, block_position) = {
             let state = self.0.lock().map_err(|_| "Video control poisoned")?;
             let binding = state
                 .files
@@ -530,7 +557,7 @@ impl VideoControl {
                 end_ms: state.settings.end_ms,
                 ..Default::default()
             };
-            (settings, contents.guard_at(contents.current()))
+            (settings, contents.guard_at(contents.current()), state.block_position)
         };
         // A still decoder must neither claim the live channel's frame slot nor publish
         // playback or track feedback. Sample the first frame of the authored crop.
@@ -544,6 +571,9 @@ impl VideoControl {
             Default::default(),
         )?;
         still.initialize(settings)?;
+        if let Some(position) = block_position {
+            still.set_block_time(position, None)?;
+        }
         Ok((still, contents))
     }
 
@@ -782,6 +812,17 @@ impl State {
     fn apply(&mut self, play_requested: bool) -> Result<(), String> {
         let previously_empty = self.transport.duration().is_zero();
         self.update_source_range()?;
+        if let Some(position) = self.block_position {
+            if !self.transport.duration().is_zero() {
+                let position = position.min(self.transport.duration());
+                if self.transport.sample().map_err(|error| error.to_string())?.position != position {
+                    self.transport
+                        .step_to_timestamp(position)
+                        .map_err(|error| error.to_string())?;
+                }
+            }
+            return Ok(());
+        }
         let play_requested = play_requested || previously_empty;
         // Accepted transport positions never wait outside the currently known timeline.
         self.settings.position_ms = self

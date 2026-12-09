@@ -290,13 +290,27 @@ try {
 	await groupMode.waitFor();
 	assert.equal(await groupMode.inputValue(), 'Auto');
 	assert.equal(await groupPort.isEditable(), false);
+	const selectedServerLabel = () => groupSelect.locator('option:checked').textContent();
+	await waitFor(async () => (await selectedServerLabel()) === '<Group Fixture>');
+	assert.equal(await groupSelect.isDisabled(), true);
+	await edit({
+		kind: 'Applications',
+		edit: { kind: 'SetFile', application: group, executable: null }
+	});
+	await groupSelect.waitFor({ state: 'hidden' });
+	await edit({
+		kind: 'Applications',
+		edit: { kind: 'SetFile', application: group, executable: 'Group Player.exe' }
+	});
+	await waitFor(async () => (await selectedServerLabel()) === '<Group Player>');
 	assert.equal(await groupConnected.isDisabled(), true);
 	assert.equal(await groupConnected.isChecked(), false);
 	await groupMode.selectOption('Service');
 	await groupHeader.getByRole('img', { name: 'OSCQuery not connected', exact: true }).waitFor();
 	assert.equal(await groupHeader.getByRole('img', { name: 'OSCQuery unavailable' }).count(), 0);
 	assert.equal(await groupPort.isEditable(), false);
-	assert.equal(await groupSelect.isEnabled(), true);
+	await waitFor(() => groupSelect.isEnabled());
+	await waitFor(async () => (await selectedServerLabel()) === 'Choose a server');
 	groupServer = createServer((request, response) => {
 		response.setHeader('Content-Type', 'application/json');
 		response.end(

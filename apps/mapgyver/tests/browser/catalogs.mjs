@@ -27,7 +27,8 @@ export async function verifyCreationCatalogsUi({ base }) {
 		'NDI',
 		'OMT',
 		'Composition',
-		'Matrix'
+		'Matrix',
+		'Sequence'
 	];
 	async function mediaMenu() {
 		await panel('Medias')
@@ -70,6 +71,24 @@ export async function verifyCreationCatalogsUi({ base }) {
 			0
 		);
 		assert.equal((await content.innerText()).trim(), '');
+		const transportIcons = [];
+		const loadedIcon = (image) =>
+			image.evaluate(async (element) => {
+				await element.decode();
+				return element.currentSrc;
+			});
+		for (const name of ['Shared Texture', 'NDI', 'OMT']) {
+			await mediaMenu();
+			const option = page.getByRole('menuitem', { name, exact: true });
+			const menuIcon = await loadedIcon(option.locator('img'));
+			await option.click();
+			const row = mediaPanel.locator('.outliner-item-content').filter({
+				has: page.getByRole('button', { name, exact: true })
+			});
+			assert.equal(await loadedIcon(row.locator('.outliner-item-icon')), menuIcon, name);
+			transportIcons.push(menuIcon);
+		}
+		assert.equal(new Set(transportIcons).size, 3, 'each transport should use its own icon');
 		await tab('Screens').click();
 		const screens = panel('Screens');
 		const initial = await screens.getByRole('button', { name: 'Screen', exact: true }).count();
@@ -92,7 +111,7 @@ export async function verifyCreationCatalogsUi({ base }) {
 			JSON.stringify({
 				result: 'pass',
 				scope:
-					'object-only Media/Folder catalogs, plain Medias Inspector and direct Screen creation'
+					'object-only Media/Folder catalogs, distinct transport icons, plain Medias Inspector and direct Screen creation'
 			})
 		);
 	} finally {

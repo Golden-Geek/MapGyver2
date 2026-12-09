@@ -65,7 +65,10 @@ pub(crate) fn portable_channels(channels: &CapturedChannels) -> std::collections
             Some(ChannelSource::Video { .. }) => cfg!(feature = "video-files"),
             Some(ChannelSource::Web { .. }) => cfg!(portable_web),
             Some(
-                ChannelSource::Reference { .. } | ChannelSource::Composition { .. } | ChannelSource::Matrix { .. },
+                ChannelSource::Reference { .. }
+                | ChannelSource::Composition { .. }
+                | ChannelSource::Sequence { .. }
+                | ChannelSource::Matrix { .. },
             ) => {
                 for source in channel.dependencies() {
                     consumers.entry(source).or_default().push(channel.reference);

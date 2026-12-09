@@ -100,7 +100,6 @@ pub(super) struct Binding {
     instance: uuid::Uuid,
     lifecycle: Lifecycle,
     selected: String,
-    saved: String,
     automatic: bool,
     pub(super) connection: Result<Option<Connection>, String>,
     pub(super) guard: RevisionGuard,
@@ -174,7 +173,7 @@ impl Binding {
                 }
                 let group = child(engine, child(engine, id, "parameters")?, "parameters/oscquery")?;
                 let root = child(engine, group, REMOTE_DECL)?;
-                let (server, selected, saved) = control.osc_service();
+                let (server, selected) = control.osc_service();
                 let server_uuid = engine.nodes.get(server)?.node_data().meta.uuid;
                 let (state, instance) = control.state_feedback()?;
                 let automatic = control
@@ -192,7 +191,6 @@ impl Binding {
                     instance,
                     lifecycle: Lifecycle::default(),
                     selected: selected.into(),
-                    saved: saved.into(),
                     automatic,
                     connection: control.oscquery_connection(),
                     guard: control.guard(),
@@ -211,8 +209,9 @@ impl Binding {
         if !self.guard.is_current() {
             return None;
         }
-        let (services, observed) = directory.observe(self.connection.as_ref().ok().and_then(Option::as_ref), false);
-        let choices = service_choices(&services, &self.selected, &self.saved);
+        let connection = self.connection.as_ref().ok().and_then(Option::as_ref);
+        let (services, observed) = directory.observe(connection, false);
+        let choices = service_choices(&services, &self.selected, auto_server_label(connection, &observed));
         let (catalog, warning) = match observed {
             Observation::Ready(endpoint) => (Some(endpoint.catalog), None),
             Observation::Error(error) => (None, Some(error)),
@@ -306,7 +305,17 @@ pub(super) fn projected_parameter(
     Some((id, engine.nodes.get(id)?.node_data().meta.uuid))
 }
 
-fn service_choices(services: &[Discovered], selected: &str, saved: &str) -> ParameterEnumOptions {
+fn auto_server_label(connection: Option<&Connection>, observation: &Observation) -> Option<String> {
+    let Some(Connection::Auto(expected)) = connection else {
+        return None;
+    };
+    Some(match observation {
+        Observation::Ready(endpoint) => endpoint.host.name.as_ref().unwrap_or(expected).clone(),
+        _ => format!("<{expected}>"),
+    })
+}
+
+fn service_choices(services: &[Discovered], selected: &str, auto_label: Option<String>) -> ParameterEnumOptions {
     let mut options = crate::parameters::enum_options(&[""]);
     options[0].label = "Choose a server".into();
     for service in services {
@@ -319,18 +328,37 @@ fn service_choices(services: &[Discovered], selected: &str, saved: &str) -> Para
             ordering: None,
         });
     }
-    for id in [selected, saved] {
-        if !options.iter().any(|option| option.variant_id == id) {
-            options.push(ParameterEnumOption {
-                variant_id: id.into(),
-                value: ParamValue::Enum(id.into()),
-                label: format!("{id} (unavailable)"),
-                tags: vec![],
-                ordering: None,
-            });
+    // Auto changes only what the locked picker displays, not the saved manual selection.
+    if let Some(option) = options.iter_mut().find(|option| option.variant_id == selected) {
+        if let Some(label) = auto_label {
+            option.label = label;
         }
+    } else {
+        options.push(ParameterEnumOption {
+            variant_id: selected.into(),
+            value: ParamValue::Enum(selected.into()),
+            label: auto_label.unwrap_or_else(|| format!("{selected} (unavailable)")),
+            tags: vec![],
+            ordering: None,
+        });
     }
     options.into()
+}
+
+pub(crate) fn clear_server_hint(ctx: &mut ProcessCtx, (server, selected): (NodeId, &str)) {
+    if let Some(uuid) = ctx
+        .tree_snapshot()
+        .and_then(|tree| tree.node(server))
+        .map(|node| node.uuid)
+    {
+        ctx.edits.push(Edit::SetParamEnumOptions {
+            node: server,
+            expected_uuid: uuid,
+            expected_value: ParamValue::Enum(selected.into()),
+            selected_value: None,
+            options: service_choices(&[], selected, None),
+        });
+    }
 }
 
 impl Update {

@@ -1,4 +1,8 @@
 import { appState, type NodeIconSet } from 'golden_ui';
+import trigger from 'golden_ui/style/icons/parameter/trigger.svg';
+import curve from 'golden_ui/style/icons/node/curve/key.svg';
+import audio from './nodes/audio-layer.svg';
+import sequence from './nodes/sequence.svg';
 import folder from 'golden_ui/style/icons/node/folder.svg';
 import application from 'golden_ui/style/icons/settings.svg';
 import screen from './screen.svg';
@@ -8,6 +12,8 @@ import media from './nodes/media.svg';
 import picture from './nodes/picture.svg';
 import solidColor from './nodes/solid_color.svg';
 import sharedTexture from './nodes/shared_texture.svg';
+import ndi from './nodes/ndi.svg';
+import omt from './nodes/omt.png';
 import composition from './nodes/composition.svg';
 import matrix from './nodes/matrix.svg';
 import video from './nodes/video.svg';
@@ -21,24 +27,33 @@ export const mediaIcons = {
 	Picture: picture,
 	SolidColor: solidColor,
 	SharedTexture: sharedTexture,
-	Ndi: sharedTexture,
-	Omt: sharedTexture,
+	Ndi: ndi,
+	Omt: omt,
 	Composition: composition,
 	Matrix: matrix,
+	Sequence: sequence,
 	Video: video,
-	Shader: media,
+	Shader: shader,
 	Web: media,
 	KinectV2: video,
 	Webcam: video,
 	Media: media
 };
-export const panelIcons = { media, screen, surface, composition, matrix };
+export const panelIcons = { media, screen, surface, composition, matrix, sequence };
 export const treeIcons: NodeIconSet = {
 	resolve: (node) => {
 		const kind = mediaIconKind(node, (id) => appState.session?.getNodeData(id));
 		return kind ? mediaIcons[kind] : null;
 	},
 	nodeTypes: {
+		'golden.timeline.sequence': sequence,
+		'golden.timeline.group': folder,
+		'golden.timeline.curve': curve,
+		'golden.timeline.triggers': trigger,
+		'golden.timeline.trigger': trigger,
+		'golden.timeline.audio': audio,
+		'golden.timeline.video': video,
+		'mapgyver.sequence.media_layer': media,
 		'mapgyver.media.solid_color': mediaIcons.SolidColor,
 		'mapgyver.media.picture': mediaIcons.Picture,
 		'mapgyver.media.video': mediaIcons.Video,

@@ -536,6 +536,7 @@ pub(super) fn build(
                                     entry.target,
                                     &mut entry.shader_buffers,
                                     inputs,
+                                    channel.shader_position,
                                     next,
                                 )?;
                             }
@@ -599,7 +600,7 @@ pub(super) fn build(
                         }
                     }
                 }
-                Some(ChannelSource::Composition { canvas }) => {
+                Some(ChannelSource::Composition { canvas } | ChannelSource::Sequence { canvas }) => {
                     entry.source = None;
                     let definition = channel.definition.as_ref().unwrap();
                     resolution = resolution::resolve(definition, SourceObservation::Unavailable)?;

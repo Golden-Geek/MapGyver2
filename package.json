@@ -13,6 +13,7 @@
 		"tools/mapgyver/native-probe/ui",
 		"golden/packages/golden-graph-ui",
 		"golden/packages/golden-ui",
+		"golden/packages/golden-timeline-ui",
 		"golden/packages/golden-video-ui"
 	],
 	"scripts": {

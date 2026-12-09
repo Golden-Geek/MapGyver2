@@ -6,6 +6,10 @@ mod matrix;
 mod ndi;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(super) mod ndi_screen;
+mod sequence;
+#[cfg(test)]
+#[path = "playback/tests/sequence.rs"]
+mod sequence_tests;
 mod source;
 
 use super::{preferences, voice};
@@ -141,6 +145,7 @@ pub(super) fn start(
             #[cfg(not(windows))]
             let _ = &mut context;
             let mut sources = Sources::new(voices);
+            let mut sequence_audio = sequence::Mix::default();
             #[cfg(all(windows, target_arch = "x86_64"))]
             let mut ndi = ndi::Mix::default();
             #[cfg(all(windows, target_arch = "x86_64"))]
@@ -157,6 +162,7 @@ pub(super) fn start(
                 if project.as_ref().is_some_and(|project| !project.guard.is_current()) {
                     writer.invalidate();
                     sources = Sources::new(voices);
+                    sequence_audio = sequence::Mix::default();
                     #[cfg(all(windows, target_arch = "x86_64"))]
                     ndi.clear();
                     #[cfg(all(windows, target_arch = "x86_64"))]
@@ -203,6 +209,9 @@ pub(super) fn start(
                     let playback_lanes = &layout.lanes;
                     let (active, changed) =
                         sources.observe(playback_lanes, now, refresh_sources || layout_changed, mix, &root);
+                    let sequence_changed =
+                        (refresh_sources || layout_changed) && sequence_audio.refresh(&runtime, project, &root);
+                    let (active, changed) = (active || sequence_audio.active(), changed || sequence_changed);
                     #[cfg(all(windows, target_arch = "x86_64"))]
                     let (active, changed) = {
                         let options = output.0.lock().unwrap().options.clone();
@@ -238,6 +247,18 @@ pub(super) fn start(
                                 &project.guard,
                                 context.cancellation(),
                             );
+                            if sequence_audio.active() {
+                                sequence_audio.render(
+                                    &mut samples,
+                                    present,
+                                    frames as usize,
+                                    rate,
+                                    playback_lanes,
+                                    sources.remaining_voices(),
+                                    &project.guard,
+                                    context.cancellation(),
+                                );
+                            }
                             #[cfg(all(windows, target_arch = "x86_64"))]
                             ndi.render(&mut samples, present, frames as usize, rate);
                             if !project.guard.is_current()
@@ -251,6 +272,7 @@ pub(super) fn start(
                     }
                 } else {
                     sources.release_inactive();
+                    sequence_audio = sequence::Mix::default();
                     #[cfg(all(windows, target_arch = "x86_64"))]
                     ndi.clear();
                 }

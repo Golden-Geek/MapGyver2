@@ -32,6 +32,7 @@ golden_io.workspace = true
 uuid.workspace = true
 golden_video = { workspace = true, features = ["ndi", "web-install"] }
 golden_time.workspace = true
+golden_timeline.workspace = true
 serde_json.workspace = true
 serde.workspace = true
 sha2 = "0.10"

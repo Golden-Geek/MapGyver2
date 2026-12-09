@@ -14,6 +14,7 @@ dependencies = [
  "golden_core",
  "golden_io",
  "golden_time",
+ "golden_timeline",
  "golden_video",
  "image",
  "image-webp",
@@ -2225,6 +2226,16 @@ name = "golden_time"
 version = "0.1.0"
 dependencies = [
  "thiserror 2.0.18",
+ "uuid",
+]
+
+[[package]]
+name = "golden_timeline"
+version = "0.1.0"
+dependencies = [
+ "golden_engine",
+ "golden_time",
+ "serde_json",
  "uuid",
 ]
 

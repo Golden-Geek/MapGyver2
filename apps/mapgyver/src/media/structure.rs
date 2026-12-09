@@ -8,6 +8,9 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> Result<(), String> {
     match intent {
+        UiEditIntent::CreateUserItem { node_type, .. } if node_type == "golden.timeline.sequence" => {
+            Err("Create Sequence from the Add Media menu".into())
+        }
         UiEditIntent::MoveNode { node, new_parent, .. } => validate_move(engine, *node, *new_parent),
         UiEditIntent::RemoveNode { node } => validate_removals(engine, &[*node]),
         UiEditIntent::RemoveNodes { nodes } => validate_removals(engine, nodes),
@@ -23,9 +26,12 @@ pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> R
 }
 
 fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> Result<(), String> {
+    if matches!(engine.nodes.get(parent), Some(AppNode::SequenceMediaBlock(_))) {
+        return Err("Drop a source on the Media Layer to create a block".into());
+    }
     if matches!(
         engine.nodes.get(source),
-        Some(AppNode::MediaFx(_) | AppNode::MediaChannels(_))
+        Some(AppNode::MediaFx(_) | AppNode::MediaChannels(_) | AppNode::Sequence(_))
     ) {
         return Err("Copy the media to copy its fixed sections".into());
     }
@@ -65,7 +71,9 @@ pub(super) fn validate_move(engine: &AppEngine, id: NodeId, parent: NodeId) -> R
     let old_parent = node.node_data().parent;
     let destination = engine.nodes.get(parent);
     let valid = match node {
-        AppNode::MediaFx(_) | AppNode::MediaChannels(_) => return Err("This is a fixed part of its media".into()),
+        AppNode::MediaFx(_) | AppNode::MediaChannels(_) | AppNode::Sequence(_) => {
+            return Err("This is a fixed part of its media".into());
+        }
         AppNode::Media(_) | AppNode::ReferenceMedia(_) | AppNode::MediaFolder(_) => {
             let folder = match destination {
                 Some(AppNode::MediaFx(_)) if old_parent == Some(parent) => {
@@ -119,7 +127,7 @@ fn validate_removals(engine: &AppEngine, nodes: &[NodeId]) -> Result<(), String>
     for id in &selected {
         if matches!(
             engine.nodes.get(*id),
-            Some(AppNode::MediaFx(_) | AppNode::MediaChannels(_))
+            Some(AppNode::MediaFx(_) | AppNode::MediaChannels(_) | AppNode::Sequence(_))
         ) {
             return Err("This is a fixed part of its media".into());
         }

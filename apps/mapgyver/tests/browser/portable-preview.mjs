@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { promisify } from 'node:util';
+import { videoFile } from './video-file-fixture.mjs';
 import { chromium } from 'playwright-core';
 import { openInitialScreenHeadless } from '../headless/initial-screen-host.mjs';
 import { createPortableDerivedSources } from './portable-composite-fixture.mjs';
@@ -60,41 +59,6 @@ async function pictureFile(page, name, colors) {
 	}, colors);
 	const file = join(directory, name);
 	await writeFile(file, Buffer.from(data, 'base64'));
-	return file;
-}
-
-async function videoFile(name, first, second) {
-	const file = join(directory, name);
-	await promisify(execFile)(
-		'ffmpeg',
-		[
-			'-hide_banner',
-			'-loglevel',
-			'error',
-			'-f',
-			'lavfi',
-			'-i',
-			`color=${first}:s=160x120:r=24:d=1.5,format=rgb24`,
-			'-f',
-			'lavfi',
-			'-i',
-			`color=${second}:s=160x120:r=24:d=3,format=rgb24`,
-			'-filter_complex',
-			'[0:v][1:v]concat=n=2:v=1:a=0,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[clip]',
-			'-map',
-			'[clip]',
-			'-c:v',
-			'libx264',
-			'-colorspace',
-			'bt709',
-			'-color_range',
-			'tv',
-			'-color_trc',
-			'iec61966-2-1',
-			file
-		],
-		{ windowsHide: true, timeout: 25000 }
-	);
 	return file;
 }
 
@@ -202,7 +166,7 @@ try {
 	});
 	const control = (editRequest) => edit({ kind: 'Video', media: video.media, edit: editRequest });
 	const setVideo = (file) => edit({ kind: 'ConfigureVideoFile', reference: video, file });
-	await setVideo(await videoFile('playback.mp4', 'red', 'lime'));
+	await setVideo(await videoFile(directory, 'playback.mp4', 'red', 'lime'));
 	await preview(videoLabel);
 	try {
 		await waitForPixels([240, 180, red]);
@@ -228,7 +192,7 @@ try {
 	await waitForPixels([240, 180, red]);
 	await delay(1300);
 	await waitForPixels([240, 180, red]);
-	await setVideo(await videoFile('replacement.mp4', 'blue', 'blue'));
+	await setVideo(await videoFile(directory, 'replacement.mp4', 'blue', 'blue'));
 	await waitForPixels([240, 180, [0, 0, 255]]);
 	console.log(
 		'Video preview played decoded frames, held a paused seek and followed a live file relink'
