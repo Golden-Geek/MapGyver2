@@ -47,6 +47,8 @@ pub struct PreparedChannel {
     pub target: TextureId,
     pub(super) raw_target: TextureId,
     pub source: Option<TextureId>,
+    /// An otherwise valid composite whose configured inputs cannot paint yet.
+    pub(crate) preview_waiting: bool,
 }
 
 #[cfg(portable_preview)]
@@ -596,7 +598,7 @@ impl ChannelRenderer {
             }
             #[cfg(feature = "video-files")]
             if let Some(videos) = &mut self.videos {
-                videos.sync(&capture, &demanded)?;
+                videos.sync(&capture, &demanded, matches!(preview, Some(PreviewOutputs::Window(_))))?;
             }
             #[cfg(all(windows, target_arch = "x86_64"))]
             if let Some(ndi) = &mut self.ndi {

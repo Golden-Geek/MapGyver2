@@ -13,6 +13,24 @@ NVIDIA 1080p within the same budget. [Checks](mapgyver-m14-antialiasing.md#direc
 
 Internal execution/evidence ledger. The user-facing checklist is `mapgyver-status.md`.
 
+**Native preview switching (9 December).** The Windows H.264 fixture reproduced
+157–238 ms from a Screen Warping tab click to captured pixels. The replacement path avoids the
+100 ms status polling delay on accepted frames and reuses the rendered measurement turn from
+an empty native layout. One ready Video decoder can survive the short loss of demand within
+its existing budget. Matrix Layers and Composition retain their same-project viewport and
+reject edits through stale geometry. The preview handoff can keep the prior GPU image while
+every drawable input of the replacement composite is preparing, without changing output plans.
+In three final bundled Windows runs, 18 tab returns took 59–98 ms (median 75 ms).
+The 17 observed native acceptance logs arrived in 21–36 ms. An earlier capture recorded one
+231 ms tab return. The 18 Matrix Layer selections and 18 Media Preview selections in the final
+runs showed zero blank samples, including cold Video starts, and the hidden Screen did not
+leak its pixels. This is window capture evidence, not a scanout or installer timing claim.
+Matrix Layer pointer and keyboard edits, independent editor locks,
+reconnect and New/Load passed through the bundled workbench. The spatial-binding fixture uses
+keyboard selection to avoid clicking the Cell Play button at the previous test coordinate.
+No whole acceptance gate closed.
+[Workbench check](../../apps/mapgyver/tests/browser/preview-tab-handoff.mjs)
+
 **Matrix Cell authoring (8 December).** Disabled Size now follows the Layer canvas in playback,
 inactive preview and the geometry editor. Fit/Fill/Stretch and authored Size continue to work.
 The Matrix remove action deletes the sparse Cell subtree in one history entry. Audio Only uses

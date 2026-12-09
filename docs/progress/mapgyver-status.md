@@ -15,6 +15,15 @@ verification remain.
 
 [Implementation plan](../plan/MapGyver_Implementation_Plan.md) · [Detailed progress and evidence](mapgyver-ledger.md)
 
+## Native preview switching, 9 December 2026
+
+Screen Warping returns to a live local Video without repeatedly opening the decoder on quick tab
+changes. The workbench checks frame installation as soon as the native window accepts the frame.
+Matrix Layers and Media Preview keep showing the previous image while a newly selected source
+prepares. The Windows fixture sampled the actual composited window, including switches to a
+cold decoder.
+[Workbench pixel check](../../apps/mapgyver/tests/browser/preview-tab-handoff.mjs)
+
 ## OMT video, 8 December 2026
 
 Windows x64 adds OMT as a Media kind and a Screen target. Media can pick a discovered sender

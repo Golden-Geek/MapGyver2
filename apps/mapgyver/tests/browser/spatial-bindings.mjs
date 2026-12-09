@@ -170,7 +170,7 @@ export async function verifySpatialBindings({ page, edit, post, directory, nativ
 	);
 	await grid
 		.getByTitle(`${initial.items[0].label} / ${initial.columns[0].label}`, { exact: true })
-		.click({ position: { x: 5, y: 5 } });
+		.press('Enter');
 	await target(peer, 'Matrix', matrix.media);
 	await page.waitForFunction(
 		({ peer, layer }) =>

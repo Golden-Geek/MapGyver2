@@ -742,6 +742,9 @@ pub(super) fn build(
                 target,
                 raw_target,
                 source: entry.source.as_ref().map(|(id, _)| *id),
+                preview_waiting: resolution.availability == ChannelAvailability::Ready
+                    && channel.effects.is_empty()
+                    && super::derived::waiting_for_preview_inputs(channel, &prepared_channels),
             };
             prepared_channels.insert(reference, prepared);
             channels.push(prepared);
@@ -937,7 +940,14 @@ pub(super) fn build(
         let availability = channels
             .iter()
             .filter(|channel| captured[&channel.reference].public_output)
-            .map(|channel| (channel.reference, channel.resolution.availability))
+            .map(|channel| {
+                let availability = if channel.preview_waiting {
+                    ChannelAvailability::Unavailable
+                } else {
+                    channel.resolution.availability
+                };
+                (channel.reference, availability)
+            })
             .collect();
         preview.append(
             &mut submission,
