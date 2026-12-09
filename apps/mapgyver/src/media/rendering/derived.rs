@@ -126,6 +126,46 @@ pub(super) fn ordered(
     })
 }
 
+/// A pending-only composite is not ready to replace a different preview. Keep its actual
+/// output plan unchanged, including intentional empty and partially ready compositions.
+pub(super) fn waiting_for_preview_inputs(
+    channel: &CapturedChannel,
+    prepared: &HashMap<ChannelReference, PreparedChannel>,
+) -> bool {
+    let instances = channel
+        .instances
+        .iter()
+        .flatten()
+        .filter(|item| item.opacity > 0. && !item.transform.scale.contains(&0.))
+        .filter_map(|item| item.source);
+    let matrix = channel
+        .matrix
+        .iter()
+        .flat_map(|matrix| &matrix.inputs)
+        .filter(|input| input.opacity > 0.)
+        .map(|input| input.source);
+    let reference = channel
+        .definition
+        .iter()
+        .filter_map(|definition| match definition.source {
+            ChannelSource::Reference { target } => target,
+            _ => None,
+        });
+    let mut waiting = false;
+    for input in instances
+        .chain(matrix)
+        .chain(reference)
+        .filter_map(|reference| prepared.get(&reference))
+    {
+        match input.resolution.availability {
+            ChannelAvailability::Ready if !input.preview_waiting => return false,
+            ChannelAvailability::Ready | ChannelAvailability::Unavailable => waiting = true,
+            _ => {}
+        }
+    }
+    waiting
+}
+
 pub(super) fn composition_layers(
     channel: &CapturedChannel,
     canvas: Extent2D,

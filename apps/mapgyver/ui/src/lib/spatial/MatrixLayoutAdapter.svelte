@@ -48,25 +48,34 @@
 			null
 		)
 	);
+	let requestedMatrix = untrack(() => props.media);
 	$effect(() => {
 		const page = props.page;
-		untrack(() =>
-			owner.controller.setViewport({
+		const media = props.media;
+		untrack(() => {
+			const viewport = {
 				row_start: page * SPATIAL_PAGE_SIZE,
 				row_count: SPATIAL_PAGE_SIZE,
 				axis_start: 0,
 				axis_count: 1
-			})
-		);
+			};
+			if (requestedMatrix !== media) {
+				requestedMatrix = media;
+				owner.controller.restore(viewport, null, null);
+				owner.controller.refresh();
+			} else owner.controller.setViewport(viewport);
+		});
 	});
 	const snapshot = $derived(owner.matrixWindow),
 		source = $derived(snapshot?.final_output.definition.source);
+	const current = $derived(props.present && snapshot?.media === props.media);
+	const busy = $derived(owner.busy || !current);
 	const canvas = $derived(
 		source?.kind === 'Matrix' && source.output.kind === 'Final'
 			? source.output.definition.canvas
 			: null
 	);
-	const geometry = createLayerEditor(owner, () => props.present);
+	const geometry = createLayerEditor(owner, () => current);
 	let snapping = $state(false);
 	const selected = $derived(
 		selectedEditorItem(
@@ -119,16 +128,18 @@
 	const pages = $derived(Math.max(1, Math.ceil((snapshot?.row_total ?? 0) / SPATIAL_PAGE_SIZE)));
 	const selection = useDocumentSelection();
 	function select(id: string) {
+		if (!current) return;
 		const item = rows.find((row) => row.item.id.id === id)?.item.id;
 		if (item && selection.select(id)) owner.controller.select(item, null, id);
 	}
 	function clear() {
-		if (!geometry.state.active && selection.select(props.media))
+		if (current && !geometry.state.active && selection.select(props.media))
 			owner.controller.select(null, null, null);
 	}
 	function start(id: string, mode: RectGeometryMode, point: Point) {
 		const object = objects.find((object) => object.id === id);
 		return (
+			!busy &&
 			!!object &&
 			geometry.start(id, {
 				origin: { position: [...object.position], size: { ...object.size } },
@@ -137,6 +148,9 @@
 			})
 		);
 	}
+	function enter(layer: string) {
+		if (!busy) props.onenterlayer(layer);
+	}
 </script>
 
 <section
@@ -144,11 +158,11 @@
 	aria-label="Matrix layout"
 	data-panel-id={props.panelId}
 	data-spatial-kind="Matrix"
-	data-spatial-media={props.present ? (snapshot?.media ?? '') : ''}
+	data-spatial-media={current ? props.media : ''}
 	data-spatial-level="Layers"
 	data-spatial-selected={selected?.item.id.id ?? ''}
 	data-composition-locked={props.locked}
-	aria-busy={owner.busy || geometry.state.active || !props.present}>
+	aria-busy={busy || geometry.state.active}>
 	<div class="editor-canvas">
 		{#if geometry.state.error || owner.view.error || owner.view.readError}<p
 				class="editor-error"
@@ -161,21 +175,21 @@
 				<IconButton
 					icon={arrowIcon}
 					label="Edit Layer Cells"
-					disabled={owner.busy}
-					onclick={() => props.onenterlayer(selected!.item.id.id)} />
+					disabled={busy}
+					onclick={() => enter(selected!.item.id.id)} />
 			{/if}
 			{#if pages > 1}
 				<IconButton
 					class="previous"
 					icon={arrowIcon}
 					label="Previous Layers"
-					disabled={owner.busy || props.page === 0}
+					disabled={busy || props.page === 0}
 					onclick={() => props.onpagechange(props.page - 1)} />
 				<span>Page {props.page + 1} / {pages}</span>
 				<IconButton
 					icon={arrowIcon}
 					label="Next Layers"
-					disabled={owner.busy || props.page >= pages - 1}
+					disabled={busy || props.page >= pages - 1}
 					onclick={() => props.onpagechange(props.page + 1)} />
 			{/if}
 		{/snippet}
@@ -187,7 +201,7 @@
 				onselectionclear={clear}
 				keyboard={{
 					id: selected?.item.id.id ?? null,
-					disabled: owner.busy,
+					disabled: busy,
 					active: geometry.state.active,
 					start: (mode) => {
 						const id = selected?.item.id.id;
@@ -215,16 +229,17 @@
 					kind="Layer"
 					{canvas}
 					selected={selected?.item.id.id ?? null}
-					disabled={owner.busy}
+					disabled={busy}
 					{select}
-					selectionAvailable={appState.session?.status === 'connected' &&
+					selectionAvailable={current &&
+						appState.session?.status === 'connected' &&
 						!appState.session.loading.visible}
 					active={geometry.state.active}
 					{start}
 					move={(point) => geometry.gesture.move(point)}
 					finish={() => geometry.gesture.finish()}
 					stop={() => geometry.gesture.stop()}
-					enter={props.onenterlayer} />
+					{enter} />
 			</SpatialViewport>
 		{:else if !props.present}<p class="editor-empty">
 				{props.locked

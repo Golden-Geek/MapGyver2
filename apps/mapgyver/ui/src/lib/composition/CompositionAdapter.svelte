@@ -46,7 +46,12 @@
 	const channel = $derived(owner.channel),
 		composition = $derived(owner.composition),
 		instance = $derived(owner.instance),
-		busy = $derived(owner.busy || !props.present);
+		current = $derived(
+			props.present &&
+				channel?.reference.media === props.reference.media &&
+				channel.reference.channel === props.reference.channel
+		),
+		busy = $derived(owner.busy || !current);
 	const pages = $derived(Math.max(1, Math.ceil((view.page?.total ?? 0) / SPATIAL_PAGE_SIZE)));
 	const selection = useDocumentSelection(),
 		preview = usePreview();
@@ -54,7 +59,7 @@
 		selectedInstance = view.page?.selected?.reference.instance ?? null;
 	});
 	$effect(() => {
-		if (view.page?.composition && props.page >= pages) {
+		if (current && view.page?.composition && props.page >= pages) {
 			props.onpagechange(pages - 1);
 		}
 	});
@@ -125,6 +130,7 @@
 		};
 	}
 	function fileDestination(area: HTMLDivElement, event: DragEvent) {
+		if (busy) return null;
 		const position = dropPoint(event, area);
 		const reference = channel?.reference;
 		if (!position || !reference) return null;
@@ -132,6 +138,7 @@
 			{ bounds: area, label: 'Add Media to Composition', action: 'add' },
 			async (path) => {
 				if (
+					busy ||
 					channel?.reference.media !== reference.media ||
 					channel.reference.channel !== reference.channel
 				)
@@ -161,8 +168,8 @@
 	aria-label={props.title}
 	data-panel-id={props.panelId}
 	data-spatial-kind="Composition"
-	data-spatial-media={props.present ? (channel?.reference.media ?? '') : ''}
-	data-composition-channel={props.present ? (channel?.reference.channel ?? '') : ''}
+	data-spatial-media={current ? props.reference.media : ''}
+	data-composition-channel={current ? props.reference.channel : ''}
 	data-composition-selected={instance?.reference.instance ?? ''}
 	data-composition-locked={props.locked}
 	data-composition-loading={view.refreshing}
@@ -243,6 +250,7 @@
 		{fileDestination}
 		disabled={busy || gestureState.active || !composition}
 		onsource={async (source, target, event) => {
+			if (busy) return;
 			const position = dropPoint(event);
 			if (!position) return;
 			const selectDropped = selection.capture();
@@ -269,7 +277,8 @@
 				{composition}
 				selected={selectedInstance}
 				disabled={busy}
-				selectionAvailable={appState.session?.status === 'connected' &&
+				selectionAvailable={current &&
+					appState.session?.status === 'connected' &&
 					!appState.session.loading.visible}
 				active={gestureState.active}
 				select={(id) => {
@@ -279,10 +288,10 @@
 					}
 				}}
 				onselectionclear={() => {
-					if (gestureState.active) return;
+					if (!current || gestureState.active) return;
 					if (selection.select(channel.reference.media)) selectedInstance = null;
 				}}
-				start={(reference, handle) => owner.start(reference, handle)}
+				start={(reference, handle) => !busy && owner.start(reference, handle)}
 				move={(point) => gesture.move(point)}
 				finish={() => gesture.finish()}
 				stop={() => gesture.stop()} />
