@@ -13,6 +13,15 @@ NVIDIA 1080p within the same budget. [Checks](mapgyver-m14-antialiasing.md#direc
 
 Internal execution/evidence ledger. The user-facing checklist is `mapgyver-status.md`.
 
+**Sequence Video lengths (9 December).** The Windows headless host imported a 4.5-second
+movie at its full length and fit a second clip referencing the same Video. A shorter
+replacement reduced both clips to the available range. A later longer replacement
+left both trimmed lengths unchanged. The check also clamped a source offset past the new
+end and preserved a manual trim made before the file became available.
+The Windows workbench also showed the full clip width without a manual trim.
+[Headless check](../../apps/mapgyver/tests/headless/sequence-video-length.mjs) ·
+[Workbench check](../../apps/mapgyver/tests/browser/timeline.mjs)
+
 **Native preview switching (9 December).** The Windows H.264 fixture reproduced
 157–238 ms from a Screen Warping tab click to captured pixels. The replacement path avoids the
 100 ms status polling delay on accepted frames and reuses the rendered measurement turn from

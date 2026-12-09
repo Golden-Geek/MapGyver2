@@ -50,7 +50,9 @@ directly in the layer. Drag a layer label above or below a row to sort it, or on
 group to nest it. Right-click a label for its node menu. Group rails follow the group color.
 Compact mode animates the row height and hides a group's children. Right-click a Media Layer to
 add media at the pointer, or double-click the lane to choose a file in the desktop app. Video
-blocks show frames sampled along the clip. Sources with a known duration limit block trims.
+blocks show frames sampled along the clip. A new Video clip fits its source when the duration
+is known. Replacing the file shortens the clip if its current trim no longer fits. A longer
+file leaves the clip length unchanged. Sources with a known duration limit block trims.
 Filmstrip requests yield during playback. Moving another clip leaves loaded frames alone, and
 zooming reuses existing frames until finer ones are ready. Thumbnails keep the full picture,
 with perforated borders for movies and a readable name and media icon on each sourced clip.
