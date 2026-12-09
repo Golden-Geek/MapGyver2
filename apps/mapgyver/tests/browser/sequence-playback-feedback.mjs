@@ -116,7 +116,7 @@ try {
 		const owner = nodes.find(
 			(n) => n.node_type === 'mapgyver.sequence.media_block' && !before.has(n.uuid)
 		);
-		const timing = field(nodes, owner, 'timing');
+		const timing = field(nodes, field(nodes, owner, 'parameters'), 'parameters/timing');
 		await set(field(nodes, timing, 'length_ms'), { Float: [2100, 1700, 3150][i] });
 		blocks.push(owner);
 	}

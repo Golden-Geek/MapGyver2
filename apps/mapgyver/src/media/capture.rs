@@ -49,6 +49,7 @@ pub(super) struct CapturedChannel {
     pub owned: bool,
     /// Admitted active Composition instances; None for leaves or rejected instance admission.
     pub instances: Option<Vec<InstanceDefinition>>,
+    pub sequence_placements: Option<Vec<super::sequence::positioning::Placement>>,
     pub instance_guards: Vec<RevisionGuard>,
     pub matrix: Option<crate::matrix::capture::CapturedMatrix>,
     pub shader_inputs: [Option<ChannelReference>; TEXTURE_INPUTS],
@@ -67,6 +68,44 @@ pub(super) struct CapturedChannel {
 }
 
 impl CapturedChannel {
+    fn sequence_layer(
+        reference: ChannelReference,
+        canvas: golden_video::Extent2D,
+        content: super::sequence::VisualInstances,
+    ) -> Self {
+        Self {
+            video: None,
+            picture_reload: 0,
+            sender_external_only: false,
+            public_output: false,
+            reference,
+            definition: Some(ChannelDefinition {
+                source: ChannelSource::Composition { canvas },
+                size: super::protocol::SizePolicy::Fixed { extent: canvas },
+                fit_mode: super::protocol::MediaFitMode::Fit,
+            }),
+            enabled: true,
+            owned: false,
+            instances: Some(content.instances),
+            sequence_placements: Some(content.placements),
+            instance_guards: Vec::new(),
+            matrix: None,
+            shader_inputs: Default::default(),
+            effects: Vec::new(),
+            fx_parent: None,
+            #[cfg(web_runtime)]
+            web_texture: None,
+            #[cfg(all(windows, feature = "native-video"))]
+            shader_uniforms: Default::default(),
+            #[cfg(all(windows, feature = "native-video"))]
+            shader_position: None,
+            #[cfg(web_runtime)]
+            web_control: None,
+            #[cfg(kinect_runtime)]
+            kinect_control: None,
+        }
+    }
+
     pub fn dependencies(&self) -> impl Iterator<Item = ChannelReference> + '_ {
         self.instances
             .iter()
@@ -288,6 +327,24 @@ pub(crate) fn capture_channels_with_time(
     let mut instance_budget = 4096usize;
     let mut playback = super::sequence::instances::PlaybackChannels::new(engine);
     while let Some(output) = pending.pop_front() {
+        if let Some((canvas, content)) = playback.take_layer(output) {
+            let mut channel = CapturedChannel::sequence_layer(output, canvas, content);
+            let additions = channel
+                .dependencies()
+                .filter(|source| !seen.contains(source))
+                .collect::<HashSet<_>>();
+            if seen.len().saturating_add(additions.len()) > limit {
+                channel.instances = None;
+                channel.sequence_placements = None;
+            } else {
+                for source in additions {
+                    seen.insert(source);
+                    pending.push_back(source);
+                }
+            }
+            channels.push(channel);
+            continue;
+        }
         let (reference, block_time) = playback.resolve(output);
         let media = engine
             .node_id_by_uuid(reference.media.0)
@@ -412,13 +469,14 @@ pub(crate) fn capture_channels_with_time(
             *target = playback.source(*target, time)?;
         }
         let mut instances = frozen.and_then(|channel| channel.instances.clone());
+        let mut sequence_placements = frozen.and_then(|channel| channel.sequence_placements.clone());
         let mut instance_guards = Vec::new();
         if frozen.is_none()
             && enabled
             && let Some(ChannelSource::Sequence { canvas }) = definition.as_ref().map(|channel| &channel.source)
             && let Some(owner) = engine.node_id_by_uuid(reference.media.0)
         {
-            instances = super::sequence::capture(
+            let sequence = super::sequence::capture(
                 engine,
                 owner,
                 *canvas,
@@ -427,6 +485,10 @@ pub(crate) fn capture_channels_with_time(
                 &mut instance_budget,
                 &mut instance_guards,
             )?;
+            if let Some(sequence) = sequence {
+                instances = Some(sequence.instances);
+                sequence_placements = Some(sequence.placements);
+            }
             let additions = instances
                 .iter()
                 .flatten()
@@ -435,6 +497,7 @@ pub(crate) fn capture_channels_with_time(
                 .collect::<HashSet<_>>();
             if seen.len().saturating_add(additions.len()) > limit {
                 instances = None;
+                sequence_placements = None;
             } else {
                 for source in additions {
                     seen.insert(source);
@@ -730,6 +793,7 @@ pub(crate) fn capture_channels_with_time(
             definition,
             enabled,
             instances,
+            sequence_placements,
             instance_guards,
             matrix,
             shader_inputs,
@@ -759,6 +823,7 @@ pub(crate) fn capture_channels_with_time(
             enabled: false,
             owned: false,
             instances: None,
+            sequence_placements: None,
             instance_guards: vec![],
             matrix: None,
             shader_inputs: Default::default(),

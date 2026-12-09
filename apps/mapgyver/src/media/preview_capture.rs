@@ -45,6 +45,7 @@ pub(crate) fn capture_editor_channels(
             enabled: false,
             owned: false,
             instances: None,
+            sequence_placements: None,
             instance_guards: vec![],
             matrix: None,
             shader_inputs: Default::default(),

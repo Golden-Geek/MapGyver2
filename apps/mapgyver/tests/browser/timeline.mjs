@@ -739,8 +739,9 @@ try {
 			nodes.find((n) => parent.children.includes(n.node_id) && n.decl_id === key);
 		return {
 			block,
-			start: child(child(block, 'timing'), 'start_ms'),
-			length: child(child(block, 'timing'), 'length_ms'),
+			start: child(child(child(block, 'parameters'), 'parameters/timing'), 'start_ms'),
+			length: child(child(child(block, 'parameters'), 'parameters/timing'), 'length_ms'),
+			offset: child(child(child(block, 'parameters'), 'parameters/timing'), 'offset_ms'),
 			nodes
 		};
 	}
@@ -801,6 +802,90 @@ try {
 		behaviour: 'Append'
 	});
 	assert.equal((await locateBlock('blocks')).length.data.param.value.Float, 4500);
+	const movieTimingIs = async (start, length, offset) => {
+		const deadline = Date.now() + 5000;
+		for (;;) {
+			const current = await locateBlock('blocks');
+			const actual = [current.start, current.length, current.offset].map(
+				(child) => child.data.param.value.Float
+			);
+			const expected = [start, length, offset];
+			if (actual.every((value, i) => Math.abs(value - expected[i]) < 0.00001)) return;
+			assert.ok(Date.now() < deadline, JSON.stringify({ expected, actual }));
+			await new Promise((resolve) => setTimeout(resolve, 25));
+		}
+	};
+	const movieStart = imported.start.data.param.value.Float;
+	const dragMovie = async (control, delta, atLimit) => {
+		const box = await control.boundingBox();
+		const x = box.x + box.width / 2;
+		const y = box.y + box.height / 2;
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		await page.mouse.move(x + delta, y, { steps: 4 });
+		const preview = await movieBlock.boundingBox();
+		if (atLimit === 'source')
+			assert.ok(
+				Math.abs(preview.width / boundsMedia.width - 4500 / 15000) < 0.01,
+				JSON.stringify({ preview, trackWidth: boundsMedia.width })
+			);
+		if (atLimit === 'sequence end')
+			assert.ok(
+				Math.abs(parseFloat(await movieBlock.evaluate((block) => block.style.left)) - 120) < 0.01
+			);
+		await page.mouse.up();
+	};
+	// A left extension must set source offset and length together, and stop on the source
+	// in-point while the pointer is still down. The right edge stays at the same time.
+	await intent({
+		kind: 'setParam',
+		node: imported.length.node_id,
+		value: { Float: 3500 },
+		behaviour: 'Append'
+	});
+	await intent({
+		kind: 'setParam',
+		node: imported.offset.node_id,
+		value: { Float: 1000 },
+		behaviour: 'Append'
+	});
+	await page.waitForFunction(() => {
+		const block = document.querySelector('.block[aria-label="blocks"]');
+		const ruler = document.querySelector('[aria-label="Sequence playhead"]');
+		return (
+			block &&
+			ruler &&
+			Math.abs(
+				block.getBoundingClientRect().width / ruler.getBoundingClientRect().width - 3500 / 15000
+			) < 0.01
+		);
+	});
+	await dragMovie(
+		movieBlock.getByRole('button', { name: 'Trim start', exact: true }),
+		-500,
+		'source'
+	);
+	await movieTimingIs(movieStart - 1000, 4500, 0);
+	await intent({ kind: 'undo' });
+	await movieTimingIs(movieStart, 3500, 1000);
+	await intent({ kind: 'redo' });
+	await movieTimingIs(movieStart - 1000, 4500, 0);
+	await movieBlock.locator('.filmstrip.movie img').first().waitFor();
+	await page.waitForFunction(() => {
+		const block = document.querySelector('.block[aria-label="blocks"]');
+		return block && Math.abs(parseFloat(block.style.width) - 30) < 0.01;
+	});
+	await dragMovie(movieBlock.getByRole('button', { name: 'Trim end', exact: true }), 170, 'source');
+	await movieTimingIs(movieStart - 1000, 4500, 0);
+	const movieBody = movieBlock.getByRole('button', { name: 'blocks', exact: true });
+	await dragMovie(movieBody, 1000, 'sequence end');
+	await movieTimingIs(30000 - 4500, 4500, 0);
+	await intent({
+		kind: 'setParam',
+		node: imported.start.node_id,
+		value: { Float: movieStart },
+		behaviour: 'Append'
+	});
 	await page.waitForFunction(
 		() => {
 			const images = [
@@ -1081,7 +1166,7 @@ try {
 		.filter(
 			(n) => n.node_type === 'mapgyver.sequence.media_block' && n.meta.label.startsWith(label)
 		)
-		.map((n) => child(child(n, 'timing'), 'start_ms'))
+		.map((n) => child(child(child(n, 'parameters'), 'parameters/timing'), 'start_ms'))
 		.sort((a, b) => a.data.param.value.Float - b.data.param.value.Float);
 	const starts = dropped.map((n) => n.data.param.value.Float);
 	assert.equal(starts.length, 2);
@@ -1285,7 +1370,7 @@ try {
 		const block = nodes.find(
 			(n) => n.node_type === 'mapgyver.sequence.media_block' && !before.has(n.uuid)
 		);
-		const timing = field(nodes, block, 'timing');
+		const timing = field(nodes, field(nodes, block, 'parameters'), 'parameters/timing');
 		await set(field(nodes, timing, 'length_ms'), { Float: length });
 		await set(field(nodes, timing, 'offset_ms'), { Float: offset });
 	}

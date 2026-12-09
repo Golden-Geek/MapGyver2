@@ -65,7 +65,7 @@ try {
 	const load = async (block) => {
 		const nodes = await graph();
 		const entry = nodes.find((n) => n.uuid === block);
-		const timing = field(nodes, entry, 'timing');
+		const timing = field(nodes, field(nodes, entry, 'parameters'), 'parameters/timing');
 		return {
 			length: field(nodes, timing, 'length_ms'),
 			offset: field(nodes, timing, 'offset_ms')

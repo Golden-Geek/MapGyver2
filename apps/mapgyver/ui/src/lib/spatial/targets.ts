@@ -4,7 +4,7 @@ export const targetKey = (target: SpatialEditorTarget | null | undefined): strin
 		? ''
 		: target.kind === 'Matrix'
 			? `matrix:${target.media}`
-			: `composition:${target.reference.media}:${target.reference.channel}`;
+			: `${target.kind.toLowerCase()}:${target.reference.media}:${target.reference.channel}`;
 export const sameTarget = (
 	left: SpatialEditorTarget | null | undefined,
 	right: SpatialEditorTarget | null | undefined
@@ -15,12 +15,12 @@ const uuid = (value: unknown): value is string =>
 function target(value: SpatialEditorTarget | null | undefined): SpatialEditorTarget | null {
 	if (value?.kind === 'Matrix' && uuid(value.media)) return { kind: 'Matrix', media: value.media };
 	if (
-		value?.kind === 'Composition' &&
+		(value?.kind === 'Composition' || value?.kind === 'Sequence') &&
 		uuid(value.reference?.media) &&
 		uuid(value.reference?.channel)
 	)
 		return {
-			kind: 'Composition',
+			kind: value.kind,
 			reference: { media: value.reference.media, channel: value.reference.channel }
 		};
 	return null;

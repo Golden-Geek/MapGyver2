@@ -151,6 +151,31 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
     );
     let result = match edit {
         MediaEdit::InspectSequenceBlock { block } => super::sequence::inspect_block(engine, block)?,
+        MediaEdit::SetSequenceBlockTiming {
+            block,
+            start_ms,
+            length_ms,
+            offset_ms,
+            fade_in_ms,
+            fade_out_ms,
+        } => super::sequence::set_block_timing(
+            engine,
+            block,
+            [
+                ("start_ms", start_ms),
+                ("length_ms", length_ms),
+                ("offset_ms", offset_ms),
+                ("fade_in_ms", fade_in_ms),
+                ("fade_out_ms", fade_out_ms),
+            ],
+        )?,
+        MediaEdit::SetSequencePositioning {
+            media,
+            item,
+            position,
+            size,
+            rotation,
+        } => super::sequence::set_positioning(engine, media, item, position, size, rotation)?,
         MediaEdit::CreateSequenceMedia {
             layer,
             media_type,

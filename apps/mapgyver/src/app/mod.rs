@@ -19,6 +19,7 @@ golden_core::define_node_enum!(
         SequenceBlock(golden_timeline::nodes::BlockNode),
         SequenceMediaLayer(crate::media::sequence::MediaLayerNode),
         SequenceMediaBlock(crate::media::sequence::MediaBlockNode),
+        SequencePositioning(crate::media::sequence::PositioningNode),
         MediaFx(crate::media::FxManagerNode),
         ReferenceMedia(crate::media::ReferenceNode),
         ReferenceOutput(crate::media::ReferenceOutputNode),

@@ -64,7 +64,7 @@ fn stereo_fixture(path: &std::path::Path) {
 }
 
 #[test]
-fn embedded_movie_audio_follows_sequence_samples_crossfade_mute_and_loop() {
+fn embedded_movie_audio_follows_sequence_samples_crossfade_routing_and_loop() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("two-levels.wav");
     stereo_fixture(&file);
@@ -95,7 +95,6 @@ fn embedded_movie_audio_follows_sequence_samples_crossfade_mute_and_loop() {
     .unwrap()
     .node_id;
     let layer_uuid = engine.nodes.get(layer).unwrap().node_data().meta.uuid;
-    let mut blocks = Vec::new();
     for (start, offset) in [(0.0, 0.0), (32.0, 250.0)] {
         apply(
             &mut engine,
@@ -107,8 +106,7 @@ fn embedded_movie_audio_follows_sequence_samples_crossfade_mute_and_loop() {
             },
         );
         let block = engine.nodes.get(layer).unwrap().node_data().last_child.unwrap();
-        blocks.push(block);
-        let timing = child(&engine, block, "timing");
+        let timing = child(&engine, child(&engine, block, "parameters"), "parameters/timing");
         set(&mut engine, timing, "length_ms", ParamValue::Float(64.0));
         set(&mut engine, timing, "offset_ms", ParamValue::Float(offset));
     }
@@ -154,17 +152,21 @@ fn embedded_movie_audio_follows_sequence_samples_crossfade_mute_and_loop() {
             "frame {i}: expected {expected}, decoded {sample}"
         );
     }
-    let params = child(&engine, blocks[1], "parameters");
-    set(&mut engine, params, "parameters/mute", ParamValue::Bool(true));
-    let muted = render(&engine);
-    for (i, sample) in muted.iter().enumerate() {
-        let phase = i % 4608;
-        let expected = 0.25 * (1.0 - ((phase as f32 - 1536.0) / 1536.0).clamp(0.0, 1.0));
-        assert!(
-            (sample - expected).abs() < 0.0001,
-            "muted frame {i}: expected {expected}, decoded {sample}"
-        );
-    }
+    let channel = engine.node_id_by_uuid(movie.channel.0).unwrap();
+    let audio = child(&engine, child(&engine, channel, "parameters"), "parameters/video_audio");
+    let ack = apply_project_intent(
+        &mut engine,
+        UiEditIntent::PatchMeta {
+            node: audio,
+            patch: golden_core::node::NodeMetaPatch {
+                enabled: Some(false),
+                ..Default::default()
+            }
+            .into(),
+        },
+    );
+    assert!(ack.success, "{ack:?}");
+    assert!(sequence::audio::capture(&engine, &owners).unwrap().is_empty());
     set(&mut engine, timeline, "stop", ParamValue::Trigger());
     assert!(sequence::audio::capture(&engine, &owners).unwrap().is_empty());
     let Some(AppNode::Media(media)) = engine.nodes.get(engine.node_id_by_uuid(movie.media.0).unwrap()) else {

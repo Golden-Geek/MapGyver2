@@ -14,6 +14,7 @@
 	import CompositionAdapter from '../composition/CompositionAdapter.svelte';
 	import MatrixLayoutAdapter from './MatrixLayoutAdapter.svelte';
 	import MatrixCellLayoutAdapter from './MatrixCellLayoutAdapter.svelte';
+	import SequenceLayoutAdapter from './SequenceLayoutAdapter.svelte';
 	let props: PanelProps = $props();
 	let choice = $state(
 		untrack(() => spatialPanelState(readPanelPersistedState<SpatialPanelState>(props.params)))
@@ -89,6 +90,11 @@
 				locked={!!choice.locked}
 				{page}
 				onpagechange={setPage} />
+		{:else if target.kind === 'Sequence'}
+			<SequenceLayoutAdapter
+				panelId={props.panelId}
+				reference={target.reference}
+				present={binding.present} />
 		{:else if matrixScope}
 			{#key matrixScope.layer}
 				<MatrixCellLayoutAdapter
@@ -135,7 +141,9 @@
 			{:else if owner.state.refreshing && !binding}
 				<p class="editor-empty" role="status">Loading layout…</p>
 			{:else}
-				<EmptyMediaEditor kind="Composition" message="Select a Composition or Matrix in Medias." />
+				<EmptyMediaEditor
+					kind="Composition"
+					message="Select a Composition, Matrix, or Sequence in Medias." />
 			{/if}
 		</div>
 	</section>
