@@ -87,6 +87,9 @@ Video Cells indicate authored Loop even while idle. Active Cells show position w
 cropped media and a separate repeat-window bar when Loop is enabled. These use Video's
 shared transport feedback, including trim, overlap, reverse playback and pauses, rather than
 estimating media time from transition weights. References resolve to the original Video clock.
+The visible fills interpolate between nearby transport samples in either playback direction.
+Pauses, loop wraps and larger position jumps snap to the sample. Tooltips and
+accessible values always report the sampled position. Reduced motion disables interpolation.
 
 Each visible Layer has a compact Blend Mode selector in its header and a vertical Opacity
 slider at the right edge of the editor. The opacity rail follows the same virtualized row
@@ -237,7 +240,10 @@ native failures remain preserved in the preceding scoped-stop evidence.
 ## OSCQuery App Control
 
 App Control can match the executable name to a discovered OSCQuery server, select a
-specific advertised service, or query a local port. The remote hierarchy appears under
+specific advertised service, or query a local port. In **Auto**, the read-only **Server**
+field shows the connected name or the expected executable stem in angle brackets while
+disconnected. Switching to **Select Server** restores the saved manual choice.
+The remote hierarchy appears under
 **OSCQuery → Remote Parameters** as Golden folders and parameters.
 Columns and Cells store ordered **Parameter Control** nodes for Set, Trigger and Animate.
 **Target App** lists configured App Controls within the owner's Matrix scope. After choosing an

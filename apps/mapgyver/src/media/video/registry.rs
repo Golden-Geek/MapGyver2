@@ -11,10 +11,25 @@ use std::{
 };
 
 #[derive(Default)]
-pub(crate) struct Registry(Mutex<HashMap<MediaId, Weak<VideoControl>>>);
+pub(crate) struct Registry {
+    videos: Mutex<HashMap<MediaId, Weak<VideoControl>>>,
+    sequences: Mutex<HashMap<MediaId, golden_io::RevisionReader>>,
+}
 impl Registry {
+    pub fn register_sequence(&self, media: MediaId, lifetime: golden_io::RevisionReader) {
+        self.sequences.lock().unwrap().insert(media, lifetime);
+    }
+
+    pub(crate) fn sequences(&self) -> Vec<MediaId> {
+        let mut owners = self.sequences.lock().unwrap();
+        owners.retain(|_, reader| reader.guard_at(reader.current()).is_current());
+        let mut ids = owners.keys().copied().collect::<Vec<_>>();
+        ids.sort_unstable_by_key(|media| media.0.0);
+        ids
+    }
+
     pub fn register(&self, media: MediaId, control: Weak<VideoControl>) -> Result<(), String> {
-        let mut owners = self.0.lock().map_err(|_| "Video registry poisoned")?;
+        let mut owners = self.videos.lock().map_err(|_| "Video registry poisoned")?;
         if !owners.contains_key(&media) && owners.len() >= 4096 {
             owners.retain(|_, owner| owner.strong_count() != 0);
             if owners.len() >= 4096 {
@@ -25,7 +40,7 @@ impl Registry {
         Ok(())
     }
     pub(crate) fn controls(&self) -> Vec<Arc<VideoControl>> {
-        let mut owners = self.0.lock().unwrap();
+        let mut owners = self.videos.lock().unwrap();
         owners.retain(|_, owner| owner.strong_count() != 0);
         owners
             .values()

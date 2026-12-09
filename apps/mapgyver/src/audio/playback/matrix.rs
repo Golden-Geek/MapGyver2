@@ -39,6 +39,10 @@ struct Take {
 }
 
 impl Files {
+    pub fn len(&self) -> usize {
+        self.takes.len()
+    }
+
     pub fn reconcile(
         &mut self,
         mut files: Vec<FileUse>,

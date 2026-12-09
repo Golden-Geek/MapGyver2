@@ -31,6 +31,7 @@
 	"dependencies": {
 		"@tauri-apps/api": "^2.11.1",
 		"golden_video_ui": "*",
+		"golden_timeline_ui": "*",
 		"golden_ui": "*"
 	}
 }

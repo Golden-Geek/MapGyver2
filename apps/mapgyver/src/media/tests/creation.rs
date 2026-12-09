@@ -20,6 +20,7 @@ fn manager_catalog_and_api_share_defaults_unique_identity_and_atomic_history() {
         (MediaKind::Omt, "OMT"),
         (MediaKind::Composition, "Composition"),
         (MediaKind::Matrix, "Matrix"),
+        (MediaKind::Sequence, "Sequence"),
     ] {
         let item = engine
             .catalog_creatable_items(manager)

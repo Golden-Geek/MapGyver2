@@ -1,6 +1,7 @@
 //! Video's app-owned transport policy. Golden owns clocks and codec/frame mechanics.
 //!
-//! A Video media has one owner, shared by all channel decoders and Reference consumers.
+//! A Video's library transport serves its channel decoders and References. Sequence blocks
+//! sample the same files through independent transports at their authored offsets.
 //! File workers supply durations and exact timestamp neighbours; transport never invents a
 //! nominal frame rate, counts render callbacks or performs file work. Node/Parameter and worker
 //! integration consume this boundary; this module does not persist authored settings in DTOs.

@@ -56,6 +56,7 @@ impl Service {
                 sink: Sink::Texture(project.clone()),
                 source: PreviewSource::Channel { reference },
                 thumbnail: false,
+                thumbnail_position: None,
             })
             .collect();
         let result = (|| {

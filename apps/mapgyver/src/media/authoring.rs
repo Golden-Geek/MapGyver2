@@ -150,6 +150,29 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         }
     );
     let result = match edit {
+        MediaEdit::InspectSequenceBlock { block } => super::sequence::inspect_block(engine, block)?,
+        MediaEdit::CreateSequenceMedia {
+            layer,
+            media_type,
+            start_ms,
+        } => {
+            let kind = super::creation::kind_for_item(&media_type).ok_or("unknown media type")?;
+            let source = super::creation::owned_tree(engine, kind, kind.default_label().into());
+            super::sequence::create_block(engine, layer, start_ms, source)?
+        }
+        MediaEdit::DropSequenceFile { layer, path, start_ms } => {
+            let source = super::importing::FileMedia::new(path)?.tree(engine, None)?.0;
+            super::sequence::create_block(engine, layer, start_ms, source)?
+        }
+        MediaEdit::DropSequenceSource {
+            layer,
+            source,
+            start_ms,
+            copy,
+        } => {
+            super::sequence::drop_source(engine, layer, source, start_ms, copy)?;
+            MediaEditResult::Changed
+        }
         MediaEdit::Video { media, edit } => super::video::authoring::apply(engine, media, edit)?,
         MediaEdit::InspectVideo { media } => MediaEditResult::Video {
             snapshot: super::video::authoring::inspect(engine, media)?,
@@ -579,7 +602,8 @@ pub(crate) fn media_tree(label: String, definition: ChannelDefinition) -> (NodeT
     };
     let paired_export = !definition.media_kind().has_authored_channel_variants();
     let media = MediaNode::from_definition(label, &definition);
-    let channel_label = if definition.media_kind() == MediaKind::Matrix {
+    let sequence = definition.media_kind() == MediaKind::Sequence;
+    let channel_label = if sequence || definition.media_kind() == MediaKind::Matrix {
         "Final"
     } else {
         "Channel 1"
@@ -600,6 +624,14 @@ pub(crate) fn media_tree(label: String, definition: ChannelDefinition) -> (NodeT
     let mut channels = NodeTree::new(channels).with_child(channel);
     channels.children.extend(exports);
     let mut tree = NodeTree::new(media).with_child(channels);
+    if sequence {
+        let mut sequence = super::sequence::timeline();
+        let meta = &mut sequence.node_data_mut().meta;
+        meta.decl_id = golden_core::node::DeclId("timeline".into());
+        meta.label = "Timeline".into();
+        meta.user_permissions = golden_core::node::NodeUserPermissions::none();
+        tree.children.push(NodeTree::new(sequence).as_user_item());
+    }
     if matrix_canvas.is_some() {
         tree.children.push(NodeTree::new(MediaNode::matrix_app_control()));
     }
@@ -748,6 +780,20 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
             super::composition::children::placement(engine, id)?;
         }
         match node {
+            AppNode::SequenceMediaBlock(block) => {
+                if !matches!(
+                    block.node_data().parent.and_then(|id| engine.nodes.get(id)),
+                    Some(AppNode::SequenceMediaLayer(_))
+                ) {
+                    return Err("Media Blocks belong to Media Layers".into());
+                }
+                block.timing(engine)?;
+                if let Some(source) = block.selection(engine)?
+                    && let Some(output) = source.output(engine)?
+                {
+                    super::targeting::validate_existing_output(engine, output)?;
+                }
+            }
             AppNode::ReferenceMedia(reference) => {
                 if reference.target().is_none() && reference.selected_channel().is_some() {
                     return Err("Reference Channel requires a Media target".into());
@@ -788,7 +834,18 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                     return Err("media is outside its manager".into());
                 }
                 let channels = super::channels::container(engine, id)?;
+                let mut has_timeline = false;
                 for child in crate::parameters::domain_children(engine, id)? {
+                    if let Some(AppNode::Sequence(sequence)) = engine.nodes.get(child) {
+                        if node.kind() != MediaKind::Sequence
+                            || has_timeline
+                            || sequence.node_data().meta.decl_id.0 != "timeline"
+                        {
+                            return Err("invalid Sequence timeline owner".into());
+                        }
+                        has_timeline = true;
+                        continue;
+                    }
                     if child == channels
                         || Some(child) == node.application_node()
                         || matches!(
@@ -808,6 +865,9 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                     }
                 }
                 let children = crate::parameters::domain_children(engine, channels)?;
+                if node.kind() == MediaKind::Sequence && !has_timeline {
+                    return Err("Sequence media requires its Timeline".into());
+                }
                 if children.is_empty()
                     || children
                         .iter()

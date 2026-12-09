@@ -517,8 +517,9 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 {
                     return Ok(());
                 }
-                let mut changed = published != Some(layout.routing_generation)
-                    || capture.as_ref().is_none_or(|capture| !capture.is_current());
+                let mut presentation_changed =
+                    published.is_none_or(|(routing, _)| routing != layout.routing_generation);
+                let mut changed = presentation_changed || capture.as_ref().is_none_or(|capture| !capture.is_current());
                 if changed {
                     let time = owner
                         .as_ref()
@@ -541,9 +542,14 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                         })
                         .map_err(|e| e.to_string())??;
                     next.add_revision_guard(input.displays.guard());
+                    presentation_changed |= published.is_some_and(|(_, project)| project != next.channels.project);
                     if next.allocation_pending {
                         // Pending display metadata is not target removal. Retain the visible
                         // HWND until the allocation commits; its revision wakes this capture.
+                        if presentation_changed {
+                            input.receiver.mark_uninstalled(layout.generation);
+                            confirmed = None;
+                        }
                         _capture_subscriptions = next.subscribe(input.notifier.clone());
                         capture = Some(next);
                         return Ok(());
@@ -563,6 +569,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                             accepted_outputs.clear();
                             installed = None;
                             confirmed = None;
+                            presentation_changed = true;
                         }
                         output_windows.update_bounds(&desired)?;
                         if let Some(owner) = &mut owner {
@@ -584,7 +591,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                             next.channels.application_demand(),
                             next.channels.guards.clone(),
                         )?;
-                        published = Some(layout.routing_generation);
+                        published = Some((layout.routing_generation, next.channels.project));
                         observation_events.publish(layout.generation, vec![], |statuses| {
                             input
                                 .window
@@ -636,6 +643,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     _capture_subscriptions = next.subscribe(input.notifier.clone());
                     capture = Some(next);
                     changed = true;
+                    presentation_changed = true;
                 }
                 let renderer = &mut owner.as_mut().unwrap().renderer;
                 let project = input.runtime.read_model().current_project_file();
@@ -666,10 +674,14 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                         next.screens.clone(),
                         Some(preview),
                     )?;
-                    input.receiver.mark_uninstalled(layout.generation);
-                    published = Some(layout.routing_generation);
+                    // A change to pixels or the Sequence playhead does not invalidate already
+                    // presented geometry. Keep it visible until the replacement frame arrives.
+                    if presentation_changed {
+                        input.receiver.mark_uninstalled(layout.generation);
+                        confirmed = None;
+                    }
+                    published = Some((layout.routing_generation, project));
                     installed = None;
-                    confirmed = None;
                 } else {
                     renderer.refresh()?;
                 }
@@ -694,12 +706,14 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                         OutcomeKind::Installed { generation, .. }
                             if Some(outcome.request) == renderer.latest_request() =>
                         {
-                            eprintln!(
-                                "[mapgyver-presentation] plan installed; channels={} screens={} outputs={}",
-                                renderer.channels().len(),
-                                capture.as_ref().map_or(0, |capture| capture.screens.len()),
-                                topology.len()
-                            );
+                            if confirmed != Some(layout.routing_generation) {
+                                eprintln!(
+                                    "[mapgyver-presentation] plan installed; channels={} screens={} outputs={}",
+                                    renderer.channels().len(),
+                                    capture.as_ref().map_or(0, |capture| capture.screens.len()),
+                                    topology.len()
+                                );
+                            }
                             installed = Some((layout.routing_generation, outcome.request, generation, None));
                         }
                         OutcomeKind::Rejected(failure) if Some(outcome.request) == renderer.latest_request() => {
