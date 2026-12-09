@@ -150,6 +150,7 @@ impl Probe {
             if let Some(control) = job.control.upgrade()
                 && control.metadata_duration(*channel, *generation, duration)?
             {
+                source.registry.video_duration_changed(*channel);
                 let subtitles = metadata
                     .subtitles
                     .into_iter()
