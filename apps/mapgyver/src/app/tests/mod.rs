@@ -18,8 +18,9 @@ fn new_project_contains_the_standard_dashboard_managers_and_project_settings() {
         .iter()
         .filter(|(_, node)| node.node_data().parent == Some(engine.root))
         .collect::<Vec<_>>();
-    assert_eq!(children.len(), 4);
+    assert_eq!(children.len(), 5);
     assert!(children.iter().any(|(_, node)| matches!(node, AppNode::Dashboard(_))));
+    assert!(children.iter().any(|(_, node)| matches!(node, AppNode::Recorder(_))));
     assert!(
         children
             .iter()

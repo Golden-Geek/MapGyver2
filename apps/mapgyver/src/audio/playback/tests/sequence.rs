@@ -364,8 +364,10 @@ fn pcm_producer_keeps_feeding_golden_while_an_authoring_call_holds_the_project_a
         lanes: HashMap::from([(lane, 0)]),
         local_output_ready: true,
         device_buffer_frames: 0,
-        #[cfg(all(windows, target_arch = "x86_64"))]
+        #[cfg(any(browser_preview, all(windows, target_arch = "x86_64")))]
         virtual_lanes: HashMap::from([(lane, 0)]),
+        #[cfg(browser_preview)]
+        virtual_ids: vec![lane],
     }));
     #[cfg(all(windows, target_arch = "x86_64"))]
     let (_unused_tap, ndi_reader) = virtual_output_tap(&config, &limits, 8).unwrap();
@@ -379,6 +381,8 @@ fn pcm_producer_keeps_feeding_golden_while_an_authoring_call_holds_the_project_a
         &pool,
         #[cfg(all(windows, target_arch = "x86_64"))]
         ndi_reader,
+        #[cfg(browser_preview)]
+        crate::recording::AudioHub::default(),
     )
     .unwrap();
     let deadline = Instant::now() + Duration::from_secs(2);

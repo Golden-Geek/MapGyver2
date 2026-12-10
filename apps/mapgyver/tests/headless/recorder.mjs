@@ -1,0 +1,279 @@
+// Ordinary startup, renderer, audio engine, typed Inspector state and four real encoders.
+// MAPGYVER_TEST_BINARY must point to a built app. FFmpeg and ffprobe must be on PATH.
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import { verifyRecorderOutliner } from '../browser/recorder-outliner.mjs';
+import { openInitialScreenHeadless } from './initial-screen-host.mjs';
+
+const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-recorder-'));
+const withUi = process.argv.includes('--ui');
+const host = await openInitialScreenHeadless(directory, { frontend: withUi });
+const execute = promisify(execFile);
+const ffmpeg = process.env.MAPGYVER_RECORDER_FFMPEG ?? 'ffmpeg';
+const exec = (command, args, encoding = 'utf8') =>
+	execute(command, args, { timeout: 18000, windowsHide: true, encoding });
+let browser, toolbar, token, result;
+const receipts = [];
+
+async function post(route, body) {
+	const response = await fetch(host.base + '/api/ui/' + route, {
+		method: 'POST',
+		headers: {
+			'Content-Type': 'application/json',
+			...(token && { Authorization: `Bearer ${token}` })
+		},
+		body: JSON.stringify(body),
+		signal: AbortSignal.timeout(6000)
+	});
+	const result = await response.json();
+	assert(response.ok, JSON.stringify(result));
+	return result;
+}
+async function apply(value) {
+	const ack = await post('intent', value);
+	assert(ack.success, JSON.stringify(ack));
+	return ack;
+}
+const request = (namespace, operation, payload) => ({
+	kind: 'invokeAppOperation', namespace: `mapgyver.${namespace}`, operation, payload
+});
+const op = async (...args) => (await apply(request(...args))).result.value;
+const media = (payload) => op('media', 'edit', payload);
+const screen = (payload) => op('screens', 'edit', payload);
+const recorder = (payload) => op('recorder', 'edit', payload);
+const inspect = () => op('recorder', 'inspect', null);
+const graph = async () => (await post('snapshot', { scope: 'wholeGraph' })).nodes;
+const child = (nodes, parent, declId) => {
+	for (const id of parent.children ?? []) {
+		const node = nodes.find((node) => node.node_id === id);
+		if (!node) continue;
+		if (node.decl_id.split('/').at(-1) === declId) return node;
+	}
+	for (const id of parent.children ?? []) {
+		const node = nodes.find((node) => node.node_id === id);
+		const result = node && child(nodes, node, declId);
+		if (result) return result;
+	}
+};
+async function set(uuid, name, value) {
+	const nodes = await graph();
+	const node = child(nodes, nodes.find((node) => node.uuid === uuid), name);
+	assert(node, name);
+	await apply({ kind: 'setParam', node: node.node_id, value, behaviour: 'Append' });
+}
+const create = async (media_kind, label) =>
+	(await media({ kind: 'CreateMedia', media_kind, label })).reference;
+const rgba = (reference, rgba) =>
+	media({ kind: 'ConfigureChannel', reference, source: { kind: 'SolidColor', rgba } });
+
+async function phase(wanted, timeout = 24000) {
+	const deadline = Date.now() + timeout;
+	for (;;) {
+		const state = (await inspect()).status;
+		if (state.phase === wanted) return state;
+		assert(state.phase !== 'failed' && Date.now() < deadline, JSON.stringify(state));
+		await delay(40);
+	}
+}
+async function probe(file) {
+	return JSON.parse((await exec('ffprobe', [
+		'-v', 'error', '-count_frames', '-show_streams', '-of', 'json', file
+	])).stdout).streams;
+}
+async function pixels(file) {
+	return (await exec(ffmpeg, [
+		'-v', 'error', '-i', file, '-filter_threads', '1', '-vf', 'scale=1:1:flags=area,format=rgb24',
+		'-an', '-c:v', 'rawvideo', '-threads', '1', '-f', 'rawvideo', 'pipe:1'
+	], 'buffer')).stdout;
+}
+function assertColor(bytes, channel) {
+	assert(bytes.length >= 3);
+	assert(bytes[channel] > 170 && bytes[(channel + 1) % 3] < 70 && bytes[(channel + 2) % 3] < 70, [...bytes.subarray(0, 3)].join(','));
+}
+
+try {
+	token = (await post('session', {})).token;
+	const project = path.join(directory, 'recorder.mapgyver');
+	const node = (await inspect()).recorder;
+	assert.equal((await inspect()).supported, true);
+	const settings = (key, value) => set(node, key, value);
+	const take = (kind) => recorder({ kind, recorder: node });
+	const rejected = await post('intent', request('recorder', 'edit', { kind: 'start', recorder: node }));
+	assert.equal(rejected.success, false);
+	const red = await create('SolidColor', 'Direct Red');
+	const green = await create('SolidColor', 'Screen Green');
+	await rgba(red, [1, 0, 0, 1]);
+	await rgba(green, [0, 1, 0, 1]);
+	const entry = (await screen({ kind: 'InspectManager' })).snapshot.screens[0];
+	const surface = entry.surfaces[0];
+	await screen({
+		kind: 'ConfigureSurface', reference: surface.reference,
+		definition: { ...surface.definition, source: green }
+	});
+	await recorder({ kind: 'addTrack', recorder: node, source: red.media });
+	await recorder({ kind: 'addTrack', recorder: node, source: entry.id });
+	const tracks = (await inspect()).tracks;
+	assert.equal(tracks.length, 2);
+	await apply({ kind: 'undo' });
+	assert.equal((await inspect()).tracks.length, 1);
+	await apply({ kind: 'redo' });
+	assert.deepEqual((await inspect()).tracks, tracks);
+	await settings('extent', { Vec2: [160, 96] });
+	await settings('fps', { Int: 24 });
+	await settings('reset_time', { Bool: true });
+
+	const sequenceMedia = await create('Sequence', 'Recording sequence');
+	const matrixMedia = await create('Matrix', 'Recording matrix');
+	const matrix = (edit) => media({ kind: 'Matrix', media: matrixMedia.media, edit });
+	const column = (await matrix({ kind: 'AddColumns', count: 1 })).columns[0];
+	const nodes = await graph();
+	const sequence = nodes.find((node) => node.node_type === 'golden.timeline.sequence');
+	assert(sequence && sequenceMedia);
+	await settings('sequence', { Reference: { uuid: sequence.uuid } });
+	await settings('matrix_column', { Reference: { uuid: column } });
+	assert.equal((await post('project-save', { path: project })).ok, true);
+	assert.equal((await post('project-new', {})).ok, true);
+	assert.equal((await inspect()).tracks.length, 0);
+	await post('project-load', { path: project });
+	assert.equal((await inspect()).recorder, node);
+	assert.deepEqual((await inspect()).tracks, tracks);
+
+	if (withUi) {
+		const { chromium } = createRequire(import.meta.url)('playwright-core');
+		browser = await chromium.launch({ headless: true });
+		const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+		page.on('pageerror', (error) => console.error(`Recorder workbench: ${error}`));
+		await page.goto(host.base);
+		toolbar = await verifyRecorderOutliner({ page, tracks, inspect });
+	}
+
+	const tone = path.join(directory, 'tone.mp4');
+	await exec(ffmpeg, [
+		'-hide_banner', '-loglevel', 'error', '-n', '-f', 'lavfi', '-i', 'color=black:s=160x96:r=24:d=20',
+		'-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=20',
+		'-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', tone
+	]);
+	const audioMedia = await create('Video', 'Recorder routed tone');
+	await media({ kind: 'ConfigureVideoFile', reference: audioMedia, file: tone });
+	const transport = (edit) => media({ kind: 'Video', media: audioMedia.media, edit });
+	await transport({ kind: 'Play' });
+
+	for (const [label, expected] of [['H.264', 'h264'], ['H.265', 'hevc'], ['ProRes', 'prores'], ['HAP', 'hap']]) {
+		const withAudio = expected === 'h264' || expected === 'hap';
+		const moving = expected === 'hap';
+		if (moving) {
+			await settings('sequence_action', { Enum: 'Stop' });
+			await screen({
+				kind: 'ConfigureSurface', reference: surface.reference,
+				definition: { ...surface.definition, source: red }
+			});
+		}
+		await settings('codec', { Enum: label });
+		await settings('audio_left', { Int: withAudio ? 1 : 0 });
+		if (expected === 'h264') await settings('record', { Trigger: [] });
+		else if (expected === 'hevc' && toolbar) await toolbar.getByRole('button', { name: 'Record', exact: true }).click();
+		else await take('start');
+		const running = await phase('recording');
+		assert.equal((await matrix({ kind: 'InspectPlayback' })).snapshot.desired_column, column);
+		if (expected === 'h264' || moving) {
+			const fresh = await graph();
+			assert.deepEqual(child(fresh, fresh.find((node) => node.uuid === sequence.uuid), 'playing').data.param.value, { Bool: !moving });
+		}
+		await delay(expected === 'h264' ? 1400 : 500);
+		if (moving) {
+			await rgba(red, [0, 0, 1, 1]);
+			await delay(500);
+		}
+		if (expected === 'h264') await settings('stop', { Trigger: [] });
+		else if (expected === 'hevc' && toolbar) await toolbar.getByRole('button', { name: 'Stop recording', exact: true }).click();
+		else await take('stop');
+		const saved = await phase('saved');
+		assert(!saved.folder.endsWith('.partial') && running.folder.endsWith('.partial'));
+		const manifest = JSON.parse(await readFile(path.join(saved.folder, 'take.json'), 'utf8'));
+		assert(saved.frames >= 7);
+		assert.equal(manifest.frameCount, saved.frames);
+		assert.equal(manifest.tracks.length, 2);
+		const changes = [];
+		for (const [index, track] of manifest.tracks.entries()) {
+			const file = path.join(saved.folder, track.file);
+			const [stream, mixedAudio] = await probe(file);
+			assert.equal(stream.codec_name, expected);
+			assert.equal(stream.r_frame_rate, '24/1');
+			assert.equal(stream.width, 160);
+			assert.equal(stream.height, 96);
+			assert.equal(Number(stream.nb_read_frames), manifest.frameCount);
+			assert.equal(mixedAudio?.codec_name, withAudio ? (moving ? 'pcm_s16le' : 'aac') : undefined);
+			const color = await pixels(file);
+			assertColor(color, moving ? 0 : index);
+			if (moving) {
+				assertColor(color.subarray(-3), 2);
+				const idx = color.findIndex((value, i) => i % 3 === 2 && value > 170);
+				assert(idx > 2);
+				changes.push((idx - 2) / 3);
+			}
+		}
+		if (moving) assert.equal(changes[0], changes[1], 'A live source change lands on the same frame in Media and Screen files');
+		if (manifest.audio) {
+			const wav = await readFile(path.join(saved.folder, manifest.audio.file));
+			assert.equal(wav.toString('ascii', 0, 4), 'RIFF');
+			assert.equal(wav.readUInt16LE(22), 1);
+			const samples = wav.readUInt32LE(40) / 2;
+			assert(Math.abs(samples - wav.readUInt32LE(24) * manifest.frameCount / 24) <= 1);
+			let peak = 0;
+			for (let i = 44; i < wav.length; i += 2)
+				peak = Math.max(peak, Math.abs(wav.readInt16LE(i)));
+			assert(peak > 100, `The routed tone was silent (peak ${peak})`);
+			assert(manifest.audio.capturedSamplesPerChannel > samples * 0.75);
+		} else assert.equal(withAudio, false);
+		receipts.push({ codec: expected, frames: saved.frames, repeats: manifest.repeatedVideoFrames, changes, audio: manifest.audio });
+	}
+	await settings('codec', { Enum: 'H.264' });
+	await settings('reset_time', { Bool: false });
+	await settings('sequence', { Reference: { uuid: '00000000-0000-0000-0000-000000000000' } });
+	await settings('matrix_column', { Reference: { uuid: '00000000-0000-0000-0000-000000000000' } });
+	await set(tracks[0].id, 'source', { Reference: { uuid: audioMedia.channel } });
+	await take('start');
+	await phase('recording');
+	await delay(500);
+	await take('stop');
+	const video = await phase('saved');
+	const mixed = JSON.parse(await readFile(path.join(video.folder, 'take.json'), 'utf8'));
+	assert.equal(mixed.tracks[0].source.reference.channel, audioMedia.channel);
+	const [recordedVideo, recordedAudio] = await probe(path.join(video.folder, mixed.tracks[0].file));
+	assert.equal(recordedVideo.codec_name, 'h264');
+	assert.equal(recordedAudio.codec_name, 'aac');
+	assert.equal(Number(recordedVideo.nb_read_frames), video.frames);
+	for (const node of (await graph()).filter((node) => tracks.some((track) => track.id === node.uuid))) {
+		await apply({ kind: 'removeNode', node: node.node_id });
+	}
+	await settings('audio_left', { Int: 0 });
+	const recordButton = toolbar?.getByRole('button', { name: 'Record', exact: true });
+	if (recordButton) await recordButton.and(recordButton.page().locator(':disabled')).waitFor();
+	await settings('audio_left', { Int: 1 });
+	await settings('audio_right', { Int: 2 });
+	if (recordButton) await recordButton.click();
+	else await take('start');
+	await phase('recording');
+	await delay(500);
+	await take('stop');
+	const audioOnly = await phase('saved');
+	const stereo = await readFile(path.join(audioOnly.folder, 'Audio.wav'));
+	assert.equal(stereo.readUInt16LE(22), 2);
+	assert.deepEqual((await readdir(audioOnly.folder)).sort(), ['Audio.wav', 'take.json']);
+	receipts.push({ codec: 'h264-file-source', frames: video.frames }, { codec: 'wav-stereo', frames: audioOnly.frames });
+	assert(!(await readdir(path.join(directory, 'Recordings'))).some((name) => name.endsWith('.partial')));
+	result = { result: 'pass', ordinaryStartup: true, outputFolder: directory, takes: receipts };
+	console.log(JSON.stringify(result));
+} finally {
+	await browser?.close();
+	await writeFile(path.join(directory, 'app.log'), host.log());
+	if (result) await writeFile(path.join(directory, 'result.json'), JSON.stringify(result, null, 2));
+	else console.error(`Recorder fixture files and log: ${directory}`);
+	await host.close();
+}

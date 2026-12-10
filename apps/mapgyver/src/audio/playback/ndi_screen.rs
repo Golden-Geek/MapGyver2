@@ -1,19 +1,11 @@
 //! Route Golden's rendered virtual buses into active Screen publishers.
 use super::Layout;
 use crate::screens::{NdiAudioRegistry, ScreenAudio};
-use golden_audio::{AudioChannelId, VirtualOutputTapReader};
+use golden_audio::{AudioChannelId, VirtualOutputBlock};
 use golden_core::parameter::ParameterEnumOptions;
 use std::{collections::HashMap, sync::Arc};
 
-const TAP_SLOTS: usize = 8;
 const SMPTE_REFERENCE: f32 = 10.0;
-
-pub(in crate::audio) fn tap(
-    config: &golden_audio::AudioEngineConfig,
-    limits: &golden_audio::EngineLimits,
-) -> Result<(golden_audio::VirtualOutputTapWriter, VirtualOutputTapReader), golden_audio::AudioError> {
-    golden_audio::virtual_output_tap(config, limits, TAP_SLOTS)
-}
 
 struct Export {
     screen: Arc<ScreenAudio>,
@@ -40,17 +32,15 @@ impl Mix {
         }
     }
 
-    pub fn service(
-        &mut self,
-        layout: Option<&Layout>,
-        reader: &mut VirtualOutputTapReader,
-    ) -> &HashMap<AudioChannelId, usize> {
+    pub fn prepare(&mut self, layout: Option<&Layout>) {
         self.lanes.clear();
+        for export in &mut self.exports {
+            export.channels = 0;
+            export.lanes.clear();
+        }
         if let Some(layout) = layout {
             self.lanes.clone_from(&layout.lanes);
             for export in &mut self.exports {
-                export.channels = 0;
-                export.lanes.clear();
                 if !export.screen.stream.is_connected() {
                     continue;
                 }
@@ -67,29 +57,33 @@ impl Mix {
                 export.lanes.dedup();
             }
         }
-        reader.set_enabled(layout.is_some() && self.exports.iter().any(|export| export.channels != 0));
-        reader.drain(TAP_SLOTS, |block| {
-            if !layout.is_some_and(|layout| block.generation == layout.generation.get()) {
-                return;
-            }
-            for export in self.exports.iter().filter(|export| export.channels != 0) {
-                let mut planes = vec![0.0; export.channels * block.frames];
-                for &(output, lane) in &export.lanes {
-                    let start = lane * block.frames;
-                    let Some(source) = block.samples.get(start..start + block.frames) else {
-                        continue;
-                    };
-                    let target = &mut planes[output * block.frames..(output + 1) * block.frames];
-                    for (target, source) in target.iter_mut().zip(source) {
-                        *target += source * SMPTE_REFERENCE;
-                    }
+    }
+
+    pub fn active(&self) -> bool {
+        self.exports.iter().any(|export| export.channels != 0)
+    }
+
+    pub fn publish(&self, block: &VirtualOutputBlock<'_>) {
+        for export in self.exports.iter().filter(|export| export.channels != 0) {
+            let mut planes = vec![0.0; export.channels * block.frames];
+            for &(output, lane) in &export.lanes {
+                let start = lane * block.frames;
+                let Some(source) = block.samples.get(start..start + block.frames) else {
+                    continue;
+                };
+                let target = &mut planes[output * block.frames..(output + 1) * block.frames];
+                for (target, source) in target.iter_mut().zip(source) {
+                    *target += source * SMPTE_REFERENCE;
                 }
-                export
-                    .screen
-                    .stream
-                    .publish(block.sample_rate, export.channels, block.starts_at, planes);
             }
-        });
+            export
+                .screen
+                .stream
+                .publish(block.sample_rate, export.channels, block.starts_at, planes);
+        }
+    }
+
+    pub fn lanes(&self) -> &HashMap<AudioChannelId, usize> {
         &self.lanes
     }
 }

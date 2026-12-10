@@ -1,0 +1,117 @@
+//! One atlas per rendered tick preserves same-frame identity across all recording tracks.
+use super::{PreviewSource, resolve_texture};
+use crate::{media::protocol::ChannelReference, screens::protocol::ScreenId};
+use golden_video::{
+    Extent2D, Opacity, OutputId, PassId, TextureDescriptor, TextureId,
+    plan::{
+        BlendMode, Layer, PlanOutput, Point, ProjectiveMapping, Quad, RenderOperation, RenderPass, SampleFilter,
+        UnitRect,
+    },
+};
+use std::{collections::HashMap, sync::Arc};
+
+#[derive(Clone)]
+pub(crate) struct RecordingAtlas {
+    pub(crate) sources: Arc<[PreviewSource]>,
+    tile: Extent2D,
+    pub(crate) extent: Extent2D,
+    columns: usize,
+    rows: usize,
+}
+
+impl RecordingAtlas {
+    pub(crate) fn new(tile: Extent2D, sources: Arc<[PreviewSource]>) -> Result<Self, String> {
+        let count = sources.len();
+        let (columns, rows, width, height) = (1..=count)
+            .filter_map(|columns| {
+                let rows = count.div_ceil(columns);
+                let width = tile.width() * columns as u32;
+                let height = tile.height() * rows as u32;
+                (width <= 8192 && height <= 8192).then_some((columns, rows, width, height))
+            })
+            .min_by_key(|&(_, _, width, height)| (width * height, width.max(height)))
+            .ok_or("The selected video tracks cannot fit within the recorder's GPU texture limits")?;
+        let extent = Extent2D::new(width, height).map_err(|error| error.to_string())?;
+        Ok(Self {
+            sources,
+            tile,
+            extent,
+            columns,
+            rows,
+        })
+    }
+
+    pub(crate) fn append(
+        &self,
+        plan: &mut golden_video::plan::RenderPlan,
+        output: OutputId,
+        descriptor: TextureDescriptor,
+        channels: &HashMap<ChannelReference, TextureId>,
+        screens: &HashMap<ScreenId, TextureId>,
+    ) -> Result<(), String> {
+        let mut layers = Vec::new();
+        let empty = HashMap::new();
+        for (index, &source) in self.sources.iter().enumerate() {
+            let Some(source) = resolve_texture(source, channels, screens, &empty) else {
+                continue;
+            };
+            let column = index % self.columns;
+            let row = index / self.columns;
+            let point = |x: usize, y: usize| Point {
+                x: x as f32 / self.columns as f32,
+                y: y as f32 / self.rows as f32,
+            };
+            let quad = Quad {
+                corners: [
+                    point(column, row),
+                    point(column + 1, row),
+                    point(column + 1, row + 1),
+                    point(column, row + 1),
+                ],
+            };
+            layers.push(Layer {
+                source: source.into(),
+                opacity: Opacity::OPAQUE,
+                opacity_envelope: None,
+                blend: BlendMode::Normal,
+                filter: SampleFilter::Linear,
+                mapping: Some(ProjectiveMapping::new(UnitRect::FULL, quad).map_err(|error| error.to_string())?),
+            });
+        }
+        let texture = TextureId::new(1).unwrap(); // Reserved preview-pass namespace.
+        plan.passes.push(RenderPass {
+            id: PassId::new(texture.get()).unwrap(),
+            output: texture,
+            descriptor,
+            operation: RenderOperation::Composite { layers },
+        });
+        plan.outputs.push(PlanOutput {
+            id: output,
+            source: texture,
+        });
+        Ok(())
+    }
+
+    pub(crate) fn unpack(&self, pixels: Vec<u8>, mut collect: impl FnMut(usize, Vec<u8>)) -> Result<(), String> {
+        let width = self.tile.width() as usize * 4;
+        let height = self.tile.height() as usize;
+        let stride = width * self.columns;
+        if pixels.len() != stride * height * self.rows {
+            return Err("Recorder readback returned an unexpected pixel extent".into());
+        }
+        if self.sources.len() == 1 {
+            collect(0, pixels);
+            return Ok(());
+        }
+        for slot in 0..self.sources.len() {
+            let offset = slot / self.columns * height * stride + slot % self.columns * width;
+            let mut tile = Vec::with_capacity(width * height);
+            for row in 0..height {
+                let start = offset + row * stride;
+                tile.extend_from_slice(&pixels[start..start + width]);
+            }
+            collect(slot, tile);
+        }
+        Ok(())
+    }
+}

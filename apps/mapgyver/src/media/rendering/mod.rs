@@ -424,6 +424,16 @@ impl ChannelRenderer {
         self.runtime.read_time()
     }
 
+    #[cfg(browser_preview)]
+    pub(crate) fn reset_recording_time(&mut self) -> Result<RequestId, String> {
+        self.runtime
+            .discontinuity(
+                golden_time::ShowPosition::from_nanos(0),
+                golden_time::PlaybackRate::NORMAL,
+            )
+            .map_err(|error| error.to_string())
+    }
+
     pub fn publish(&mut self, capture: CapturedChannels, routes: Vec<ChannelRoute>) -> Result<RequestId, String> {
         self.publish_targets(capture, routes, None)
     }
@@ -448,6 +458,27 @@ impl ChannelRenderer {
         preview: Option<PreviewLayout>,
     ) -> Result<RequestId, String> {
         self.publish_scene(capture, routes, screens, preview.map(PreviewOutputs::from))
+    }
+
+    #[cfg(browser_preview)]
+    pub(crate) fn publish_recording(
+        &mut self,
+        capture: crate::preview::capture::CapturedPreview,
+        atlas: crate::preview::layout::RecordingAtlas,
+        output: golden_video::OutputId,
+        descriptor: golden_video::TextureDescriptor,
+    ) -> Result<RequestId, String> {
+        let (channels, screens) = capture.into_preview_scene();
+        self.publish_scene(
+            channels,
+            Vec::new(),
+            screens,
+            Some(PreviewOutputs::Recording {
+                atlas,
+                output,
+                descriptor,
+            }),
+        )
     }
 
     #[cfg(browser_preview)]

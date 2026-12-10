@@ -18,6 +18,7 @@ import composition from './nodes/composition.svg';
 import matrix from './nodes/matrix.svg';
 import video from './nodes/video.svg';
 import webcam from './nodes/webcam.svg';
+import recorder from './nodes/recorder.svg';
 import { mediaIconKind } from './media-kind';
 import channel from './channel.svg';
 import reference from 'golden_ui/style/icons/parameter/reference.svg';
@@ -44,7 +45,7 @@ export const mediaIcons = {
 	Webcam: webcam,
 	Media: media
 };
-export const panelIcons = { media, screen, surface };
+export const panelIcons = { media, screen, surface, recorder };
 export const treeIcons: NodeIconSet = {
 	resolve: (node) => {
 		const lookup = (id: number) => appState.session?.getNodeData(id);
@@ -92,6 +93,8 @@ export const treeIcons: NodeIconSet = {
 		'mapgyver.screen': screen,
 		'mapgyver.surface': surface,
 		'mapgyver.screen.mask': mask,
-		'mapgyver.app_control': application
+		'mapgyver.app_control': application,
+		'mapgyver.recorder': recorder,
+		'mapgyver.recorder.track': video
 	}
 };

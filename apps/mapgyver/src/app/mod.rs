@@ -66,6 +66,8 @@ golden_core::define_node_enum!(
         VideoPreferences(crate::preferences::VideoPreferencesNode),
         AudioPreferences(crate::audio::AudioPreferencesNode),
         AudioOutput(crate::audio::OutputNode),
+        Recorder(crate::recording::RecorderNode),
+        RecorderTrack(crate::recording::TrackNode),
     }
 );
 
@@ -123,6 +125,7 @@ impl ProjectLifecycle for AppNode {
     fn initialize_new_project(engine: &mut AppEngine) -> Result<(), String> {
         crate::media::initialize(engine);
         crate::screens::initialize(engine);
+        crate::recording::initialize(engine);
         Ok(())
     }
 
@@ -137,6 +140,7 @@ impl ProjectLifecycle for AppNode {
     fn project_opened(engine: &mut AppEngine) -> Result<(), String> {
         // New candidates may still hold their initialization forest as queued edits.
         engine.apply_edits().map_err(|error| error.to_string())?;
+        crate::recording::ensure(engine)?;
         crate::screens::host_inventory::prepare(engine)?;
         crate::matrix::play_at_load(engine)
     }
@@ -153,6 +157,8 @@ impl ProjectLifecycle for AppNode {
             crate::screens::query_operation(engine, operation, payload)
         } else if namespace == crate::audio::NAMESPACE && operation == "inspect-output" {
             Some(crate::audio::inspect(engine))
+        } else if namespace == crate::recording::NAMESPACE && operation == "inspect" {
+            Some(crate::recording::inspect(engine))
         } else {
             None
         }
@@ -170,6 +176,8 @@ impl ProjectLifecycle for AppNode {
             crate::matrix::controls::apply(engine, operation, payload)
         } else if namespace == crate::screens::protocol::SCREEN_NAMESPACE {
             crate::screens::apply_operation(engine, operation, payload)
+        } else if namespace == crate::recording::NAMESPACE {
+            crate::recording::apply(engine, operation, payload)
         } else {
             Err(format!("unsupported app operation '{namespace}.{operation}'"))
         }
@@ -178,6 +186,7 @@ impl ProjectLifecycle for AppNode {
     fn prepare_project_candidate(engine: &mut AppEngine) -> Result<(), String> {
         crate::media::sequence::outputs::prepare_project(engine)?;
         crate::media::validate_project(engine)?;
+        crate::recording::validate(engine)?;
         crate::screens::validate_project(engine)
     }
 
@@ -241,15 +250,36 @@ pub fn run() -> std::io::Result<()> {
     #[cfg(native_d3d11)]
     let services = services.with_background(move |runtime| {
         let shader_authoring = crate::media::shader::service::start(runtime.clone())?;
+        let recorder_audio = crate::recording::AudioHub::default();
+        let recorder = crate::recording::start(runtime.clone(), recorder_audio.clone())?;
         let oscquery = crate::applications::oscquery::start(runtime.clone())?;
-        let audio = crate::audio::start(runtime.clone())?;
+        let audio = crate::audio::start(
+            runtime.clone(),
+            #[cfg(feature = "video-files")]
+            recorder_audio,
+        )?;
         // The background service runs in both desktop and headless hosts.
         let previews = crate::preview::browser::start(runtime, browser_previews)?;
-        Ok((audio, previews, oscquery, shader_authoring))
+        Ok((audio, previews, oscquery, recorder, shader_authoring))
     });
     #[cfg(not(native_d3d11))]
     let services = services.with_background(|runtime| {
         let oscquery = crate::applications::oscquery::start(runtime.clone())?;
+        #[cfg(portable_preview)]
+        {
+            let recorder_audio = crate::recording::AudioHub::default();
+            let recorder = crate::recording::start(runtime.clone(), recorder_audio.clone())?;
+            Ok((
+                crate::audio::start(
+                    runtime,
+                    #[cfg(feature = "video-files")]
+                    recorder_audio,
+                )?,
+                oscquery,
+                recorder,
+            ))
+        }
+        #[cfg(not(portable_preview))]
         Ok((crate::audio::start(runtime)?, oscquery))
     });
     #[cfg(native_d3d11)]

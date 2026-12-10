@@ -1,0 +1,632 @@
+//! Authored recorder settings and the per-project take mailbox.
+use crate::{
+    app::{AppEngine, AppNode},
+    preview::protocol::PreviewSource,
+};
+use golden_core::{
+    edit::{Edit, NodeTree},
+    node::{Node, NodeId, NodeReference, NodeScriptDescriptor, NodeUuid, UserContainerRules},
+    parameter::{Enum, ParamValue, ParameterEventBehaviour, ReferenceTargetKind},
+    process_ctx::ProcessCtx,
+};
+use golden_video::Extent2D;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::{
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Instant,
+};
+use ts_rs::TS;
+use uuid::Uuid;
+
+#[cfg(browser_preview)]
+mod audio;
+#[cfg(browser_preview)]
+mod encode;
+#[cfg(browser_preview)]
+mod service;
+#[cfg(browser_preview)]
+pub(crate) use service::{AudioHub, start};
+
+pub(crate) const NAMESPACE: &str = "mapgyver.recorder";
+const MAX_TRACKS: usize = 8;
+
+#[golden_core::node("mapgyver.recorder", label = "Recorder")]
+#[children(
+    directory: String = "Recordings" (label = "Output folder", description = "Absolute or relative to the project folder. Each take gets its own folder.");
+    codec: Enum = "H.264" (label = "Video format", enum_options = crate::parameters::enum_options(&["H.264", "H.265", "ProRes", "HAP"]), constraint_policy = "reject");
+    extent: golden_core::parameter::Vec2 = golden_core::parameter::Vec2::new(1920.0, 1080.0) [(16.0, 16.0)..(4096.0, 4096.0)] (label = "Resolution", step = 1.0, constraint_policy = "reject");
+    fps: i32 = 30 [1..120] (label = "Frames per second", constraint_policy = "reject");
+    audio_left: i32 = 0 [0..64] (label = "Audio left / mono", constraint_policy = "reject", description = "Virtual output number in Audio Preferences. 0 is off. One assignment records mono.");
+    audio_right: i32 = 0 [0..64] (label = "Audio right", constraint_policy = "reject", description = "Virtual output number in Audio Preferences. 0 is off. Two assignments record stereo.");
+    embed_audio: bool = true (label = "Embed audio in video files", description = "Copy the same take mix into each video as well as writing the separate WAV.");
+    reset_time: bool = false (label = "Reset render time on start");
+    sequence: NodeReference = NodeReference::empty() (label = "Sequence on start", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["golden.timeline.sequence".into()]);
+    sequence_action: Enum = "Restart" (label = "Sequence action", enum_options = crate::parameters::enum_options(&["Play", "Restart", "Stop"]), constraint_policy = "reject");
+    matrix_column: NodeReference = NodeReference::empty() (label = "Launch Matrix column on start", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.column".into()]);
+    record: ParamValue = ParamValue::Trigger() (label = "Record");
+    stop: ParamValue = ParamValue::Trigger() (label = "Stop");
+)]
+pub struct RecorderNode {
+    #[state(default = Controller::default())]
+    controller: Controller,
+    #[state(default = Arc::new(()))]
+    owner: Arc<()>,
+    #[state(default = false)]
+    ready: bool,
+}
+
+#[golden_core::node("mapgyver.recorder.track", label = "Video Track", user_permissions = golden_core::node::NodeUserPermissions {
+    can_edit_name: true, can_remove_and_duplicate: true, ..Default::default()
+})]
+#[children(
+    source: NodeReference = NodeReference::empty() (label = "Source", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec![
+        "mapgyver.media".into(), "mapgyver.media.reference".into(), "mapgyver.media.channel".into(),
+        crate::media::reference::OUTPUT_TYPE.into(), "mapgyver.screen".into()
+    ]);
+)]
+pub struct TrackNode {}
+
+#[golden_core::node("mapgyver.recorder.track", from_struct)]
+impl Node for TrackNode {
+    fn needs_update(&self) -> bool {
+        false
+    }
+}
+
+#[golden_core::node("mapgyver.recorder", from_struct)]
+impl Node for RecorderNode {
+    fn needs_update(&self) -> bool {
+        false
+    }
+    fn user_container_rules(&self) -> Option<UserContainerRules> {
+        Some(UserContainerRules::new(&["mapgyver.recorder.track"]))
+    }
+    fn on_node_ready(&mut self, _: &mut ProcessCtx, _: golden_core::node::NodeCreationContext) {
+        self.ready = true;
+    }
+    fn on_param_change(&mut self, ctx: &mut ProcessCtx, parameter: NodeId, _: ParamValue) {
+        if self.ready && self.node_data().effective_enabled {
+            let operation = if parameter == self.record.id() {
+                "start"
+            } else if parameter == self.stop.id() {
+                "stop"
+            } else {
+                return;
+            };
+            if let Err(error) = self.enqueue(ctx, operation) {
+                ctx.set_node_warning_with(self.id(), Some("recorder"), error, None);
+            }
+        }
+    }
+    fn engine_script_descriptor(&self) -> NodeScriptDescriptor {
+        let mut descriptor = NodeScriptDescriptor::default();
+        descriptor.add_method("record");
+        descriptor.add_method("stop");
+        descriptor
+    }
+    fn engine_call_custom_script_method(
+        &mut self,
+        ctx: &mut ProcessCtx,
+        method: &str,
+        args: &[ParamValue],
+    ) -> Result<bool, String> {
+        let operation = match method {
+            "record" => "start",
+            "stop" => "stop",
+            _ => return Ok(false),
+        };
+        if !args.is_empty() || !self.ready || !self.node_data().effective_enabled {
+            return Err("recorder methods take no arguments and require an enabled Recorder".into());
+        }
+        self.enqueue(ctx, operation)?;
+        Ok(true)
+    }
+    fn on_custom_event(&mut self, ctx: &mut ProcessCtx, event: golden_core::events::CustomEvent) {
+        if event.topic == golden_core::script::APP_OPERATION_RESULT_TOPIC && event.origin == Some(self.id()) {
+            let reply = &event.payload["args"][0];
+            if reply["status"] == "rejected" {
+                ctx.set_node_warning_with(
+                    self.id(),
+                    Some("recorder"),
+                    reply["message"].as_str().unwrap_or("Recorder request rejected"),
+                    None,
+                );
+            } else {
+                ctx.clear_node_warning(self.id(), Some("recorder"));
+            }
+        }
+    }
+    fn on_effective_enabled_changed(&mut self, _: &mut ProcessCtx, enabled: bool) {
+        if !enabled {
+            self.controller.stop();
+            self.owner = Arc::new(());
+        }
+    }
+    fn destroy(&mut self, _: &mut ProcessCtx) {
+        self.controller.stop();
+        self.ready = false;
+        self.owner = Arc::new(());
+    }
+}
+
+impl RecorderNode {
+    fn enqueue(&self, ctx: &mut ProcessCtx, operation: &str) -> Result<(), String> {
+        let request_id = format!("recorder-{}", Uuid::new_v4());
+        let request = golden_core::script::ScriptAppOperationRequest::reserve(&request_id, NAMESPACE, operation)?
+            .finish(json!({ "recorder": self.node_data().meta.uuid }))
+            .map_err(|error| error.to_string())?;
+        ctx.enqueue_app_operation(self.id(), Arc::downgrade(&self.owner), request);
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize)]
+pub(super) enum Codec {
+    H264,
+    H265,
+    ProRes,
+    Hap,
+}
+
+#[derive(Clone)]
+pub(super) struct Track {
+    label: String,
+    source: PreviewSource,
+}
+
+#[derive(Clone)]
+pub(super) struct Spec {
+    id: Uuid,
+    directory: PathBuf,
+    codec: Codec,
+    extent: Extent2D,
+    fps: u32,
+    tracks: Vec<Track>,
+    audio: Vec<usize>,
+    embed_audio: bool,
+    reset_time: bool,
+    sequence: Option<(NodeUuid, SequenceAction)>,
+    column: Option<NodeUuid>,
+}
+
+#[derive(Clone, Copy)]
+enum SequenceAction {
+    Play,
+    Restart,
+    Stop,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum RecorderPhase {
+    #[default]
+    Idle,
+    Arming,
+    Recording,
+    Finalizing,
+    Saved,
+    Failed,
+}
+
+#[derive(Clone, Default, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct TakeStatus {
+    phase: RecorderPhase,
+    frames: u32,
+    repeated_frames: u32,
+    folder: Option<String>,
+    message: Option<String>,
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Controller(Arc<Mutex<State>>);
+
+#[derive(Default)]
+struct State {
+    spec: Option<Spec>,
+    claimed: bool,
+    activated: bool,
+    stopped_at: Option<Instant>,
+    status: TakeStatus,
+}
+
+impl Controller {
+    fn start(&self, spec: Spec) -> Result<(), String> {
+        let mut state = self.0.lock().unwrap();
+        if state.spec.is_some() {
+            return Err("A take is already in progress".into());
+        }
+        *state = State {
+            spec: Some(spec),
+            status: TakeStatus {
+                phase: RecorderPhase::Arming,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        Ok(())
+    }
+
+    fn stop(&self) {
+        let mut state = self.0.lock().unwrap();
+        if state.spec.is_some() && state.stopped_at.is_none() {
+            state.stopped_at = Some(Instant::now());
+        }
+    }
+}
+
+#[derive(Serialize, TS)]
+pub struct RecorderTrackRow {
+    #[ts(type = "string")]
+    id: NodeUuid,
+    label: String,
+    enabled: bool,
+}
+
+#[derive(Serialize, TS)]
+pub struct RecorderSnapshot {
+    #[ts(type = "string")]
+    recorder: NodeUuid,
+    tracks: Vec<RecorderTrackRow>,
+    status: TakeStatus,
+    supported: bool,
+}
+
+#[derive(Deserialize, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum RecorderEdit {
+    AddTrack {
+        #[ts(type = "string")]
+        recorder: NodeUuid,
+        #[ts(type = "string | null")]
+        source: Option<NodeUuid>,
+    },
+    Start {
+        #[ts(type = "string")]
+        recorder: NodeUuid,
+    },
+    Stop {
+        #[ts(type = "string")]
+        recorder: NodeUuid,
+    },
+}
+
+fn children(engine: &AppEngine, parent: NodeId) -> impl Iterator<Item = &AppNode> {
+    std::iter::successors(
+        engine.nodes.get(parent).and_then(|node| node.node_data().first_child),
+        |&id| engine.nodes.get(id).and_then(|node| node.node_data().next_sibling),
+    )
+    .filter_map(|id| engine.nodes.get(id))
+}
+
+fn recorder(engine: &AppEngine) -> Option<&RecorderNode> {
+    children(engine, engine.root).find_map(|node| match node {
+        AppNode::Recorder(node) => Some(node.as_ref()),
+        _ => None,
+    })
+}
+
+pub(crate) fn initialize(engine: &mut AppEngine) {
+    engine.add_node(RecorderNode::new().into(), None);
+}
+
+pub(crate) fn ensure(engine: &mut AppEngine) -> Result<(), String> {
+    if recorder(engine).is_none() {
+        initialize(engine);
+        engine.apply_edits().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+pub(crate) fn validate(engine: &AppEngine) -> Result<(), String> {
+    let mut managers = 0;
+    for (_, node) in engine.nodes.iter() {
+        match node {
+            AppNode::Recorder(_) => {
+                managers += 1;
+                if managers > 1 || node.node_data().parent != Some(engine.root) {
+                    return Err("A project can only have one root Recorder".into());
+                }
+            }
+            AppNode::RecorderTrack(_)
+                if !node
+                    .node_data()
+                    .parent
+                    .is_some_and(|parent| matches!(engine.nodes.get(parent), Some(AppNode::Recorder(_)))) =>
+            {
+                return Err("Video Tracks must be direct children of the Recorder".into());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn selected(engine: &AppEngine, uuid: NodeUuid) -> Result<&RecorderNode, String> {
+    recorder(engine)
+        .filter(|node| node.node_data().meta.uuid == uuid)
+        .ok_or("Recorder belongs to another project".into())
+}
+
+pub(crate) fn inspect(engine: &AppEngine) -> Result<Value, String> {
+    let node = recorder(engine).ok_or("Project Recorder is missing")?;
+    let snapshot = RecorderSnapshot {
+        recorder: node.node_data().meta.uuid,
+        tracks: children(engine, node.id())
+            .filter_map(|child| {
+                if !matches!(child, AppNode::RecorderTrack(_)) {
+                    return None;
+                }
+                let data = child.node_data();
+                Some(RecorderTrackRow {
+                    id: data.meta.uuid,
+                    label: data.meta.label.clone(),
+                    enabled: data.effective_enabled,
+                })
+            })
+            .collect(),
+        status: node.controller.0.lock().unwrap().status.clone(),
+        supported: cfg!(browser_preview),
+    };
+    serde_json::to_value(snapshot).map_err(|error| error.to_string())
+}
+
+pub(crate) fn apply(engine: &mut AppEngine, operation: &str, payload: Value) -> Result<Value, String> {
+    if operation == "begin-take" {
+        let id = serde_json::from_value(payload).map_err(|error| error.to_string())?;
+        return activate(engine, id);
+    }
+    let edit = match operation {
+        "edit" => serde_json::from_value(payload).map_err(|error| error.to_string())?,
+        "start" | "stop" => {
+            #[derive(Deserialize)]
+            struct Request {
+                recorder: NodeUuid,
+            }
+            let Request { recorder } = serde_json::from_value(payload).map_err(|error| error.to_string())?;
+            if operation == "start" {
+                RecorderEdit::Start { recorder }
+            } else {
+                RecorderEdit::Stop { recorder }
+            }
+        }
+        _ => return Err("Unsupported recorder operation".into()),
+    };
+    match edit {
+        RecorderEdit::AddTrack { recorder, source } => {
+            let parent = selected(engine, recorder)?.id();
+            if children(engine, parent)
+                .filter(|node| matches!(node, AppNode::RecorderTrack(_)))
+                .count()
+                >= MAX_TRACKS
+            {
+                return Err(format!("The Recorder supports {MAX_TRACKS} video tracks per take"));
+            }
+            let label = if let Some(source) = source {
+                resolve_source(engine, source)?;
+                &engine
+                    .nodes
+                    .get(engine.node_id_by_uuid(source).ok_or("Source is missing")?)
+                    .ok_or("Source is missing")?
+                    .node_data()
+                    .meta
+                    .label
+            } else {
+                "Video Track"
+            };
+            let mut track = TrackNode::new();
+            track.node_data_mut().meta.label = crate::app::labels::unique(engine, parent, None, label, &[])?;
+            if let Some(source) = source {
+                track.source = golden_core::node::ParameterHandle::new(NodeReference::new(source));
+            }
+            let id = track.node_data().meta.uuid;
+            engine.edits.push(Edit::AddUserItemTree {
+                parent,
+                prev_sibling: engine.nodes.get(parent).and_then(|node| node.node_data().last_child),
+                tree: NodeTree::new(track),
+            });
+            Ok(json!(id))
+        }
+        RecorderEdit::Start { recorder } => {
+            let node = selected(engine, recorder)?;
+            if !cfg!(browser_preview) {
+                return Err("Recording is unavailable in this build".into());
+            }
+            let spec = capture(engine, node)?;
+            let id = spec.id;
+            node.controller.start(spec)?;
+            Ok(json!(id))
+        }
+        RecorderEdit::Stop { recorder } => {
+            selected(engine, recorder)?.controller.stop();
+            Ok(Value::Null)
+        }
+    }
+}
+
+fn resolve_source(engine: &AppEngine, source: NodeUuid) -> Result<PreviewSource, String> {
+    let node = engine
+        .node_id_by_uuid(source)
+        .and_then(|id| engine.nodes.get(id))
+        .ok_or("Track source is missing")?;
+    if matches!(node, AppNode::Screen(_)) {
+        Ok(PreviewSource::Screen {
+            screen: crate::screens::protocol::ScreenId(source),
+        })
+    } else {
+        Ok(PreviewSource::Channel {
+            reference: crate::media::resolve_source_node(engine, source)?,
+        })
+    }
+}
+
+fn reference(value: &NodeReference) -> Option<NodeUuid> {
+    let uuid = value.uuid();
+    (!uuid.0.is_nil()).then_some(uuid)
+}
+
+fn capture(engine: &AppEngine, node: &RecorderNode) -> Result<Spec, String> {
+    if !node.node_data().effective_enabled {
+        return Err("Enable the Recorder first".into());
+    }
+    let mut tracks = Vec::new();
+    for child in children(engine, node.id()) {
+        if let AppNode::RecorderTrack(track) = child
+            && child.node_data().effective_enabled
+        {
+            let label = &track.node_data().meta.label;
+            let source = reference(track.source.get_ref())
+                .ok_or_else(|| format!("{label} has no source"))
+                .and_then(|source| resolve_source(engine, source).map_err(|error| format!("{label}: {error}")))?;
+            tracks.push(Track {
+                label: label.clone(),
+                source,
+            });
+        }
+    }
+    if tracks.len() > MAX_TRACKS {
+        return Err(format!("At most {MAX_TRACKS} video tracks can be recorded"));
+    }
+    let audio: Vec<_> = [*node.audio_left.get_ref(), *node.audio_right.get_ref()]
+        .into_iter()
+        .filter(|&lane| lane > 0)
+        .map(|lane| (lane - 1) as usize)
+        .collect();
+    if !audio.is_empty() && !cfg!(feature = "video-files") {
+        return Err("Virtual audio capture is unavailable in this build".into());
+    }
+    if tracks.is_empty() && audio.is_empty() {
+        return Err("Add a video track or assign a virtual audio output first".into());
+    }
+    let size = node.extent.get_ref();
+    let width = size.x as u32;
+    let height = size.y as u32;
+    let codec = match node.codec.get_ref().as_str() {
+        "H.265" => Codec::H265,
+        "ProRes" => Codec::ProRes,
+        "HAP" => Codec::Hap,
+        _ => Codec::H264,
+    };
+    if !tracks.is_empty() {
+        let alignment = if matches!(codec, Codec::Hap) { 4 } else { 2 };
+        if size.x != f64::from(width)
+            || size.y != f64::from(height)
+            || width % alignment != 0
+            || height % alignment != 0
+        {
+            return Err(format!(
+                "The selected format needs whole-pixel width and height divisible by {alignment}"
+            ));
+        }
+        if u64::from(width) * u64::from(height) * tracks.len() as u64 > 2 * 3840 * 2160 {
+            return Err("The combined recording resolution exceeds the two-UHD-frame pixel budget".into());
+        }
+    }
+    let extent = Extent2D::new(width, height).map_err(|error| error.to_string())?;
+    let directory = node.directory.get_ref().trim();
+    if directory.is_empty() || directory.len() > 4096 || directory.contains('\0') {
+        return Err("Choose a valid output folder".into());
+    }
+    let spec = Spec {
+        id: Uuid::new_v4(),
+        directory: directory.into(),
+        codec,
+        extent,
+        fps: *node.fps.get_ref() as u32,
+        tracks,
+        audio,
+        embed_audio: *node.embed_audio.get_ref(),
+        reset_time: *node.reset_time.get_ref(),
+        sequence: reference(node.sequence.get_ref()).map(|uuid| {
+            (
+                uuid,
+                match node.sequence_action.get_ref().as_str() {
+                    "Play" => SequenceAction::Play,
+                    "Stop" => SequenceAction::Stop,
+                    _ => SequenceAction::Restart,
+                },
+            )
+        }),
+        column: reference(node.matrix_column.get_ref()),
+    };
+    actions(engine, &spec)?;
+    Ok(spec)
+}
+
+fn actions(engine: &AppEngine, spec: &Spec) -> Result<Vec<Edit>, String> {
+    let pulse = |node| Edit::SetParam {
+        node,
+        value: ParamValue::Trigger(),
+        behaviour: ParameterEventBehaviour::Append,
+    };
+    let mut edits = Vec::new();
+    if let Some((uuid, action)) = spec.sequence {
+        let id = engine.node_id_by_uuid(uuid).ok_or("Sequence start target is missing")?;
+        if !matches!(engine.nodes.get(id), Some(AppNode::Sequence(node)) if node.node_data().effective_enabled) {
+            return Err("Sequence start target must be an enabled Sequence".into());
+        }
+        let child = |name| {
+            children(engine, id)
+                .find(|node| node.node_data().meta.decl_id.0 == name)
+                .map(Node::id)
+                .ok_or("Sequence transport parameter is missing")
+        };
+        if matches!(action, SequenceAction::Restart) {
+            edits.push(Edit::SetParam {
+                node: child("position_ms")?,
+                value: ParamValue::Float(0.0),
+                behaviour: ParameterEventBehaviour::Append,
+            });
+        }
+        edits.push(pulse(child(if matches!(action, SequenceAction::Stop) {
+            "stop"
+        } else {
+            "play"
+        })?));
+    }
+    if let Some(uuid) = spec.column {
+        let id = engine
+            .node_id_by_uuid(uuid)
+            .ok_or("Matrix column start target is missing")?;
+        let Some(AppNode::MatrixColumn(node)) = engine.nodes.get(id).filter(|node| node.node_data().effective_enabled)
+        else {
+            return Err("Matrix launch target must be an enabled column".into());
+        };
+        edits.push(pulse(
+            node.control_parameter(crate::matrix::controls::Action::Play)
+                .ok_or("Matrix column play parameter is missing")?,
+        ));
+    }
+    Ok(edits)
+}
+
+fn activate(engine: &mut AppEngine, id: Uuid) -> Result<Value, String> {
+    let controller = recorder(engine).ok_or("Recorder is missing")?.controller.clone();
+    let spec = {
+        let mut state = controller.0.lock().unwrap();
+        if state.activated || !state.claimed || state.stopped_at.is_some() {
+            return Err("Take is not awaiting activation".into());
+        }
+        let spec = state
+            .spec
+            .as_ref()
+            .filter(|spec| spec.id == id)
+            .ok_or("Take was replaced")?
+            .clone();
+        state.activated = true;
+        spec
+    };
+    for edit in actions(engine, &spec)? {
+        engine.edits.push(edit);
+    }
+    Ok(Value::Null)
+}
+
+pub fn export_typescript(directory: impl AsRef<std::path::Path>) -> Result<(), Box<dyn std::error::Error>> {
+    let config = ts_rs::Config::new().with_out_dir(directory.as_ref());
+    RecorderSnapshot::export_all(&config)?;
+    RecorderEdit::export_all(&config)?;
+    Ok(())
+}

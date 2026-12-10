@@ -31,6 +31,8 @@ use std::{
 };
 
 pub(super) const QUEUE_BLOCKS: usize = 16;
+#[cfg(any(browser_preview, all(windows, target_arch = "x86_64")))]
+pub(super) const TAP_SLOTS: usize = 8;
 const LOOKAHEAD_BLOCKS: u64 = 10;
 const PRIME_BLOCKS: u64 = 2;
 
@@ -38,8 +40,10 @@ pub(super) struct Layout {
     generation: ConfigGeneration,
     lanes: HashMap<AudioChannelId, usize>,
     device_buffer_frames: u64,
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(any(browser_preview, all(windows, target_arch = "x86_64")))]
     virtual_lanes: HashMap<AudioChannelId, usize>,
+    #[cfg(browser_preview)]
+    virtual_ids: Vec<AudioChannelId>,
     local_output_ready: bool,
 }
 
@@ -104,12 +108,14 @@ impl Output {
             generation,
             lanes,
             device_buffer_frames,
-            #[cfg(all(windows, target_arch = "x86_64"))]
+            #[cfg(any(browser_preview, all(windows, target_arch = "x86_64")))]
             virtual_lanes: config
                 .playback_patch
                 .iter()
                 .map(|route| (route.destination, usize::from(route.source_channel)))
                 .collect(),
+            #[cfg(browser_preview)]
+            virtual_ids: config.virtual_outputs.iter().map(|output| output.id).collect(),
             local_output_ready,
         }));
     }
@@ -126,7 +132,8 @@ pub(super) fn start(
     config: &AudioEngineConfig,
     limits: &EngineLimits,
     pool: &RetirementPool,
-    #[cfg(all(windows, target_arch = "x86_64"))] mut ndi_tap: golden_audio::VirtualOutputTapReader,
+    #[cfg(any(browser_preview, all(windows, target_arch = "x86_64")))] mut tap: golden_audio::VirtualOutputTapReader,
+    #[cfg(browser_preview)] recorder_audio: crate::recording::AudioHub,
 ) -> io::Result<Service> {
     let frames = config.internal_block_frames.get() as u64;
     let rate = config.sample_rate.get();
@@ -169,10 +176,13 @@ pub(super) fn start(
                     sequence_audio = sequence::Mix::default();
                     #[cfg(all(windows, target_arch = "x86_64"))]
                     ndi.clear();
+                    #[cfg(any(browser_preview, all(windows, target_arch = "x86_64")))]
+                    {
+                        tap.set_enabled(false);
+                        tap.drain(TAP_SLOTS, |_| {});
+                    }
                     #[cfg(all(windows, target_arch = "x86_64"))]
                     {
-                        ndi_tap.set_enabled(false);
-                        ndi_tap.drain(8, |_| {});
                         ndi_screens = ndi_screen::Mix::default();
                     }
                     project = None;
@@ -211,12 +221,55 @@ pub(super) fn start(
                     current_layout = layout.clone();
                     next_frame = None;
                 }
+                #[cfg(browser_preview)]
+                let recorder = project
+                    .as_ref()
+                    .zip(layout.as_ref())
+                    .and_then(|(project, layout)| recorder_audio.active(project.instance, layout.virtual_ids.len()));
                 #[cfg(all(windows, target_arch = "x86_64"))]
-                let playback_lanes = ndi_screens.service(layout.as_deref(), &mut ndi_tap);
+                ndi_screens.prepare(layout.as_deref());
+                #[cfg(any(browser_preview, all(windows, target_arch = "x86_64")))]
+                {
+                    let enabled = false;
+                    #[cfg(browser_preview)]
+                    let enabled = enabled || recorder.is_some();
+                    #[cfg(all(windows, target_arch = "x86_64"))]
+                    let enabled = enabled || ndi_screens.active();
+                    tap.set_enabled(enabled);
+                    tap.drain(TAP_SLOTS, |block| {
+                        if !layout
+                            .as_ref()
+                            .is_some_and(|layout| block.generation == layout.generation.get())
+                        {
+                            return;
+                        }
+                        #[cfg(browser_preview)]
+                        if let Some(recorder) = &recorder {
+                            recorder.publish(&block);
+                        }
+                        #[cfg(all(windows, target_arch = "x86_64"))]
+                        ndi_screens.publish(&block);
+                    });
+                }
                 if let (Some(layout), Some(project)) = (layout.as_deref(), &project) {
                     let mix = project.matrix_audio.collect(now);
+                    #[cfg(all(windows, target_arch = "x86_64"))]
+                    let playback_lanes = ndi_screens.lanes();
                     #[cfg(not(all(windows, target_arch = "x86_64")))]
                     let playback_lanes = &layout.lanes;
+                    #[cfg(browser_preview)]
+                    let recording_lanes = recorder.as_ref().map(|recording| {
+                        let mut lanes = playback_lanes.clone();
+                        for &lane in recording.lanes.iter() {
+                            let id = layout.virtual_ids[lane];
+                            if let Some(&route) = layout.virtual_lanes.get(&id) {
+                                lanes.insert(id, route);
+                            }
+                        }
+                        lanes
+                    });
+                    #[cfg(browser_preview)]
+                    let playback_lanes = recording_lanes.as_ref().unwrap_or(playback_lanes);
                     let (active, changed) =
                         sources.observe(playback_lanes, now, refresh_sources || layout_changed, mix, &root);
                     let (active, changed) = (active || sequence_audio.active(), changed || sequence_changed);
