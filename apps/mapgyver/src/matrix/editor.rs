@@ -138,10 +138,23 @@ pub(crate) fn inspect(engine: &AppEngine, query: MatrixEditorQuery) -> Result<Ma
                 node
             }
             Focus::Cell(layer, column, node) => {
-                current = MatrixSelection {
-                    item: Some(MatrixItemId::Layer { id: layer }),
-                    column: Some(column),
+                let item = MatrixItemId::Layer { id: layer };
+                // A derived address has no node of its own. Preserve it only while it
+                // still points at the selected authored Cell in this editor.
+                let inherited = if selected_node == Some(node)
+                    && current.item == Some(item)
+                    && let Some(address) = current.column.filter(|address| *address != column)
+                {
+                    super::view::index(engine, media)?.inherits_cell(layer, address, CellId(node))
+                } else {
+                    false
                 };
+                if !inherited {
+                    current = MatrixSelection {
+                        item: Some(item),
+                        column: Some(column),
+                    };
+                }
                 node
             }
         });

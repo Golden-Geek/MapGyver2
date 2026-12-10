@@ -84,6 +84,7 @@ export async function verifyMatrixGridLifetime({ page, post, edit, directory, ma
 		await manager.locator('input[type="search"]').fill('');
 		const group = mediasTab.locator('xpath=ancestor::*[contains(@class,"dv-groupview")][1]');
 		await group.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
+		await page.getByRole('menuitem', { name: 'Media Editors', exact: true }).hover();
 		await page
 			.getByRole('menuitem')
 			.filter({ has: page.getByText('Matrix', { exact: true }) })

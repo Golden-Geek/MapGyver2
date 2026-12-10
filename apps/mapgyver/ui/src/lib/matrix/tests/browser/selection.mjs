@@ -66,6 +66,26 @@ export async function gridSelectionChecks(page) {
 	assert.equal(await selected.textContent(), 'cell-layer-0-column-0');
 	assert.equal(await count.textContent(), beforeEmpty, 'empty Cell body does not select the Layer');
 	assert.equal(await cell.getAttribute('aria-selected'), 'true');
+	const toggleInherited = page.getByRole('button', { name: 'Toggle inherited Cell' });
+	await toggleInherited.click();
+	await empty.getByText('From Column A', { exact: true }).waitFor();
+	await empty.click({ position: { x: emptyBounds.width * 0.2, y: emptyBounds.height * 0.75 } });
+	assert.equal(await selected.textContent(), 'cell-layer-0-column-0');
+	assert.equal(await empty.getAttribute('aria-selected'), 'true', 'Highlight the clicked slot');
+	assert.equal(
+		await cell.getAttribute('aria-selected'),
+		'false',
+		'Do not also highlight the origin'
+	);
+	assert.equal(await grid.locator('[aria-selected="true"]').count(), 1);
+	assert.equal(
+		await grid
+			.getByRole('button', { name: 'Add Media to Layer A / Column B', exact: true })
+			.count(),
+		0
+	);
+	await toggleInherited.click();
+	await empty.hover({ position: { x: emptyBounds.width * 0.2, y: emptyBounds.height * 0.75 } });
 	await grid.getByRole('button', { name: 'Add Media to Layer A / Column B', exact: true }).click();
 	assert.equal(await selected.textContent(), 'layer-0');
 	await press(grid.getByRole('button', { name: 'Layer A', exact: true }), 'layer-0');

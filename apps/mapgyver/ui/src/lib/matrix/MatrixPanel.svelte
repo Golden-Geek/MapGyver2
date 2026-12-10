@@ -175,6 +175,7 @@
 				<VirtualGrid
 					snapshot={matrixWindow}
 					selected={view.selected}
+					node={view.node}
 					{observation}
 					observationReceivedAt={owner.observationReceivedAt}
 					disabled={busy}
@@ -228,13 +229,9 @@
 						controller.select(null, null, group.id);
 						selectDocumentNode(group.id, nodeSelectionMode(event));
 					}}
-					select={(row, column, event) => {
-						const cell = matrixWindow?.cells.find(
-							(cell) =>
-								cell.cell.layer === row.item.id.id && cell.cell.definition.column === column.id
-						);
-						controller.select(row.item.id, column.id, cell?.cell.id ?? row.item.id.id);
-						selectDocumentNode(cell?.cell.id ?? row.item.id.id, nodeSelectionMode(event));
+					select={(row, column, event, uuid = row.item.id.id) => {
+						controller.select(row.item.id, column.id, uuid);
+						selectDocumentNode(uuid, nodeSelectionMode(event));
 					}}
 					drop={async (row, column, source, copy) => {
 						if (row.item.id.kind !== 'Layer') return;

@@ -54,6 +54,7 @@
 	let {
 		snapshot,
 		selected,
+		node,
 		observation,
 		observationReceivedAt = 0,
 		disabled,
@@ -79,6 +80,7 @@
 	}: {
 		snapshot: MatrixViewportSnapshot;
 		selected: MatrixState['selected'];
+		node: MatrixState['node'];
 		observation: MatrixRenderStatus | null;
 		observationReceivedAt?: number;
 		disabled: boolean;
@@ -86,7 +88,7 @@
 		viewport(value: MatrixViewport): void;
 		scroll?: { top: number; left: number };
 		onscrollposition?(value: { top: number; left: number }, media: string): void;
-		select(row: MatrixViewRow, column: ColumnSnapshot, event: SelectionInput): void;
+		select(row: MatrixViewRow, column: ColumnSnapshot, event: SelectionInput, uuid?: string): void;
 		selectRow(row: MatrixViewRow, event: SelectionInput): void;
 		selectColumn(column: ColumnSnapshot, event: SelectionInput): void;
 		selectGroup(group: ColumnGroupSnapshot, event: SelectionInput): void;
@@ -113,7 +115,7 @@
 	const groupDepths = $derived(
 		new Map(snapshot.column_groups.map((group) => [group.id, group.depth]))
 	);
-	// Coordinates retain the sparse edit/clipboard address; only document identities select paint.
+	// Coordinates retain the sparse edit/clipboard address. Selection still requires a document node.
 	function isSelected(uuid: string | undefined) {
 		const node = uuid ? session?.graph.state.nodesById.getByUuid(uuid) : null;
 		return node != null && selectedNodes.has(node.node_id);
@@ -995,13 +997,21 @@
 								? undefined
 								: (authoredExtension ??
 									(extendPreview && extendingCell && !resizingOrigin
-										? { origin_label: extendingCell.label }
+										? { origin: extendingCell.cell, origin_label: extendingCell.label }
 										: undefined))}
 							{@const original =
 								(resizingOrigin ? extendDraft : null) ?? cell?.cell.definition.settings.extend ?? 0}
 							{@const handles = extendHandles(row.item.id.id, column, ordinal, cell)}
 							{@const conflict = extension && cell?.cell.media}
 							{@const extending = extension && !conflict}
+							{@const selectionId = cell?.cell.id ?? extension?.origin}
+							{@const atFocusedAddress =
+								selected?.item?.id === row.item.id.id && selected.column === column.id}
+							{@const cellSelected =
+								isSelected(selectionId) &&
+								(cell
+									? selectionId !== node || atFocusedAddress
+									: selectionId === node && atFocusedAddress)}
 							{@const emptyCell =
 								row.item.id.kind === 'Layer' &&
 								!cell?.cell.media &&
@@ -1049,16 +1059,16 @@
 									class:group-cell={row.item.id.kind === 'Group'}
 									role="gridcell"
 									{disabled}
-									aria-selected={isSelected(cell?.cell.id)}
+									aria-selected={cellSelected}
 									style:--matrix-item-color={itemColor(cell?.cell.id)}
 									class:custom-color={itemColor(cell?.cell.id) != null}
 									aria-colindex={column.axis_index + 2}
 									use:selectOnPress={{
 										disabled: disabled || (!cell && !extending && row.item.id.kind === 'Layer'),
-										select: (event) => select(row, column, event)
+										select: (event) => select(row, column, event, selectionId)
 									}}
 									use:viewportContour={{
-										selected: isSelected(cell?.cell.id),
+										selected: cellSelected,
 										hoverWithin: '[data-cell-drop]',
 										identity: documentIdentity
 									}}
@@ -1068,7 +1078,8 @@
 									data-requested={requested}
 									data-submitted={submitted}
 									title={`${row.item.label} / ${column.label}`}>
-									{#if requested || submitted}<span class="cell-markers" aria-hidden="true"></span
+									{#if requested && !submitted}<span class="cell-request-marker" aria-hidden="true"
+										></span
 										>{/if}
 									{#if cell}<span class="cell-lifecycle"
 											><OscQueryStatus owner={cell.cell.definition.application} hideOffline /></span
@@ -1193,14 +1204,14 @@
 														layer: row.item.id.id,
 														column: column.id
 													})} /></span>
-									{:else}
+									{:else if !extending}
 										<span class="add"
 											><IconButton
 												icon={addIcon}
 												label={`Add Media to ${row.item.label} / ${column.label}`}
 												{disabled}
 												onclick={(event) => {
-													select(row, column, event);
+													select(row, column, event, selectionId);
 													menu(event, row, column, true);
 												}} /></span>
 									{/if}
@@ -1383,12 +1394,13 @@
 		padding-block: 0;
 	}
 	.cell {
+		/* Leave the playback rail inside the inset face even when the face lifts. */
+		--matrix-playback-bottom: 0.4rem;
 		position: absolute;
 		inset: 0;
 		box-sizing: border-box;
 		height: var(--row);
 		width: var(--column);
-		overflow: hidden;
 		overflow-wrap: anywhere;
 		white-space: normal;
 		background: transparent;
@@ -1402,16 +1414,17 @@
 		content: '';
 		position: absolute;
 		inset: 0.08rem;
-		border: inherit;
+		border: 0.0625rem solid;
+		border-color: inherit;
 		border-radius: inherit;
-		background: var(--cell-fill, var(--matrix-card));
+		background-color: var(--cell-fill, var(--matrix-card));
 		pointer-events: none;
 	}
 	.cell.empty-cell {
 		--gc-viewport-contour-idle: color-mix(in srgb, var(--gc-color-text) 10%, transparent);
 		--cell-fill: color-mix(in srgb, var(--gc-color-panel) 65%, transparent);
 	}
-	.cell.empty-cell:hover:not(:disabled),
+	.cell:hover:not(:disabled),
 	.add :global(button:hover:not(:disabled)) {
 		filter: none;
 	}
@@ -1419,28 +1432,16 @@
 		--cell-fill: color-mix(in srgb, var(--gc-color-text) 4%, transparent);
 		--gc-viewport-contour-idle: transparent;
 	}
-	.cell-markers {
+	.cell-request-marker {
 		position: absolute;
 		inset: 0.34rem auto auto 50%;
 		transform: translateX(-50%);
-		display: flex;
-		gap: 0.2rem;
-		padding: 0.12rem 0.22rem;
-		border-radius: 1rem;
 		background: var(--gc-color-panel);
 		pointer-events: none;
-	}
-	.cell[data-requested='true'] .cell-markers::before,
-	.cell[data-submitted='true'] .cell-markers::after {
-		content: '';
 		width: 0.35rem;
 		height: 0.35rem;
 		border: 0.08rem solid var(--gc-color-focus);
 		border-radius: 50%;
-	}
-	.cell[data-submitted='true'] .cell-markers::after {
-		background: var(--gc-color-node-enabled);
-		border-color: var(--gc-color-node-enabled);
 	}
 	.cell.custom-color {
 		--cell-fill: color-mix(in srgb, var(--matrix-item-color) 16%, var(--matrix-card));
@@ -1452,9 +1453,11 @@
 		/* Keep transport and playback marks above the sibling thumbnail layer. */
 		z-index: 1;
 	}
-	.cell.extending::before {
+	.cell.extending {
+		--cell-fill: color-mix(in srgb, var(--gc-color-focus) 10%, var(--gc-color-panel));
+	}
+	.cell.extending:not([aria-selected='true'])::before {
 		border-inline-start: 0.15rem solid var(--gc-color-focus);
-		background: color-mix(in srgb, var(--gc-color-focus) 10%, var(--gc-color-panel));
 	}
 	.resizing-extend,
 	.resizing-extend .cell,
@@ -1564,13 +1567,15 @@
 		mask-repeat: no-repeat;
 	}
 	.source-label {
+		--caption-bottom: calc(var(--matrix-playback-bottom) + var(--matrix-playback-height) + 0.05rem);
+		--caption-height: calc(var(--preview-label-height) + 0.24rem - var(--caption-bottom));
 		position: absolute;
-		inset: auto 0.26rem 0.24rem;
+		inset: auto 0.26rem var(--caption-bottom);
 		padding-inline: 0.25rem;
-		max-height: var(--preview-label-height);
+		max-height: var(--caption-height);
 		overflow: hidden;
 		font-size: 0.8em;
-		line-height: calc(var(--preview-label-height) / 2);
+		line-height: calc(var(--caption-height) / 2);
 		display: -webkit-box;
 		-webkit-box-orient: vertical;
 		-webkit-line-clamp: 2;

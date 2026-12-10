@@ -69,8 +69,12 @@ handling. Layer and Group titles sit at the top left. A bounded hierarchy gutter
 whole row card, including its selection contour and controls, inside ancestor wraps. A small
 gap under Layer cards exposes the container's lower return without crossing their controls.
 
-Grid selection paint reads Golden's explicit document selection by UUID, independently of
-the retained row/Column edit address. A selected Cell does not select its headers; labels
+Medias shows each Matrix as a single row. Its Layers, Columns, Groups and owned Cells are
+available in the Matrix editor and Inspector.
+
+Grid selection paint reads Golden's explicit document selection by UUID. Clicking an inherited
+slot without its own Cell selects the original Cell for the Inspector and highlights the clicked
+address. A selected Cell does not select its headers; labels
 have no additional selection outline. Golden's modifier policy handles additive/toggle
 selection, shared across panels. Visible objects read `presentation.color` through the graph
 index and Golden's color resolver; the grid never stores a separate authored color or scans
@@ -86,9 +90,11 @@ measured sticky header, without adding scroll extent or hit targets.
 transitions. Populated Cells use the same card elevation as the headers. Empty addresses
 use a quieter inset face with no resting shadow. Golden's DOM contour action reads optional `--gc-viewport-contour-idle`,
 `-hover`, `-selected` and `-invalid` colors, retaining its established fallbacks elsewhere;
-SVG/native contour paint is unchanged. The additional Cell playback cue follows the renderer's explicit
-per-Layer submitted columns, never the whole-Column union. Reduced motion removes transitions.
-Cell contours paint on an inset face without changing the full-slot hit bounds.
+SVG/native contour paint is unchanged. Hover changes the contour without lifting the card or
+shifting its contents. A Cell's card face lifts slightly and casts a stronger shadow when the
+renderer submits that Layer/Column address, never the whole-Column union. The request dot is
+only shown while the address is pending. Reduced motion removes transitions. Cell contours
+paint on an inset face without changing the full-slot hit bounds.
 Rounded thumbnail clipping does not change tile geometry or preview ownership.
 
 Layer and Group sibling order in the document and grid is front to back. The Matrix capture
@@ -100,7 +106,8 @@ The Matrix Layer canvas also paints SVG hit regions back to front, using the bac
 row ordinals for visible and independently selected offscreen Layers. Selection cannot
 silently promote a back Layer above a front Layer in overlap hit testing.
 
-Empty Cells show a subtle outline. Add and X removal actions appear on pointer hover or
+Empty Cells show a subtle outline. Inherited slots do not show the empty-slot Add button.
+Add and X removal actions appear on pointer hover or
 keyboard focus, retaining accessible labels, tooltips and context-menu equivalents.
 Golden's public `registerActionIcon` lets the app choose the same X for built-in node menus
 without changing other applications' default removal icon. Composition and Matrix actions

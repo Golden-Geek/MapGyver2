@@ -103,6 +103,78 @@ fn retained(page: &MatrixEditorPage, selected: NodeUuid) -> MatrixEditorQuery {
 }
 
 #[test]
+fn selected_cell_keeps_a_derived_address_until_it_no_longer_inherits_from_the_cell() {
+    let mut engine = fixture();
+    let media = create(&mut engine, MediaKind::Matrix).media;
+    let item = layers(&mut engine, media, None, 1)[0];
+    let layer = layer(item);
+    let [first, inherited, occupied] = columns(&mut engine, media, 3).try_into().unwrap();
+    let source = create(&mut engine, MediaKind::SolidColor);
+    edit(
+        &mut engine,
+        media,
+        MatrixEdit::SetCells {
+            assignments: [first, occupied]
+                .map(|column| CellAssignment {
+                    layer,
+                    column,
+                    source: Some(source),
+                })
+                .into(),
+        },
+    );
+    edit(
+        &mut engine,
+        media,
+        MatrixEdit::ConfigureCell {
+            layer,
+            column: first,
+            settings: CellSettings {
+                extend: 2,
+                ..Default::default()
+            },
+        },
+    );
+    let cell = inspect(&mut engine, media)
+        .cells
+        .into_iter()
+        .find(|cell| cell.definition.column == first)
+        .unwrap()
+        .id;
+    let page = read(&mut engine, query(cell.0));
+    let original = MatrixSelection {
+        item: Some(item),
+        column: Some(first),
+    };
+    assert_eq!(page.selection, Some(original));
+    let at = |column| MatrixSelection {
+        item: Some(item),
+        column: Some(column),
+    };
+    let mut request = retained(&page, cell.0);
+    request.viewport.axis_start = 1;
+    request.viewport.axis_count = 1;
+    request.selection = Some(at(inherited));
+    let projected = read(&mut engine, request);
+    assert_eq!(projected.node, Some(cell.0));
+    assert_eq!(projected.selection, Some(at(inherited)));
+    let mut overridden = retained(&projected, cell.0);
+    overridden.selection = Some(at(occupied));
+    assert_eq!(read(&mut engine, overridden).selection, Some(original));
+    let request = retained(&projected, cell.0);
+    edit(
+        &mut engine,
+        media,
+        MatrixEdit::ConfigureCell {
+            layer,
+            column: first,
+            settings: CellSettings::default(),
+        },
+    );
+    assert_eq!(read(&mut engine, request).selection, Some(original));
+}
+
+#[test]
 fn independent_targets_follow_descendants_retain_unrelated_and_merge_axes_without_launching() {
     let mut engine = fixture();
     let a = create(&mut engine, MediaKind::Matrix);
