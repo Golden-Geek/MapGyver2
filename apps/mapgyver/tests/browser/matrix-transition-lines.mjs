@@ -121,17 +121,32 @@ try {
 		grid.evaluate(
 			(element, { layer, columns, reference }) => {
 				const readLines = (container) => {
-					const lines = { incoming: 0, outgoing: 0, anchored: true };
+					const lines = { incoming: 0, outgoing: 0, anchored: true, insideCard: true };
 					if (!container) return null;
-					for (const bar of container.querySelectorAll('[data-matrix-weight]')) {
+					const rail = container.querySelector('.playback-rail');
+					if (!rail) return lines;
+					const bounds = rail.getBoundingClientRect();
+					const card = container.getBoundingClientRect();
+					const style = getComputedStyle(container);
+					let faceBottom = card.bottom - parseFloat(style.borderBottomWidth);
+					if (container.matches('[role="gridcell"]')) {
+						const face = getComputedStyle(container, '::before');
+						const lift = face.transform === 'none' ? 0 : new DOMMatrix(face.transform).m42;
+						faceBottom += lift - parseFloat(face.bottom) - parseFloat(face.borderBottomWidth);
+					}
+					const caption = container.querySelector('.source-label:not(:empty)');
+					lines.insideCard =
+						bounds.left - card.left >= parseFloat(style.borderTopLeftRadius) &&
+						card.right - bounds.right >= parseFloat(style.borderTopRightRadius) &&
+						bounds.bottom < faceBottom &&
+						(!caption || caption.getBoundingClientRect().bottom <= bounds.top);
+					for (const bar of rail.querySelectorAll('[data-matrix-weight]')) {
 						const rect = bar.getBoundingClientRect();
-						const bounds = container.getBoundingClientRect();
 						const side = bar.dataset.matrixWeight;
-						const width = bar.offsetWidth;
-						lines[side] = width > 0 ? rect.width / width : 0;
+						lines[side] = bounds.width > 0 ? rect.width / bounds.width : 0;
 						lines.anchored &&=
 							Math.abs(side === 'incoming' ? rect.left - bounds.left : rect.right - bounds.right) <=
-							2;
+							0.5;
 					}
 					return lines;
 				};
@@ -160,6 +175,11 @@ try {
 		);
 	const row = (id) => grid.locator(`[role="row"][data-row-id="${id}"]`);
 	await row(near).waitFor();
+	const selected = grid.locator(
+		`[data-cell-layer="${near}"][data-cell-column="${a}"] [role="gridcell"]`
+	);
+	await selected.click();
+	assert.equal(await selected.getAttribute('aria-selected'), 'true');
 	assert.equal(await row(far).count(), 0, 'far row is unmounted before the transition');
 	await matrix(input(a, 'Cut'));
 	samples.first = await wait(
@@ -173,7 +193,8 @@ try {
 		null,
 		'a tiled editor observes playback without submitting a Final output'
 	);
-	checks.push('editor-only playback and full-width Cut');
+	assert(samples.first.headers[0].insideCard && samples.first.cells[0].insideCard);
+	checks.push('editor-only playback and full-width inset Cut on a selected Cell and its Column');
 
 	await matrix(input(b));
 	samples.fade = await wait(
@@ -186,7 +207,7 @@ try {
 	);
 	const [outgoing, incoming] = samples.fade.headers;
 	assert(
-		outgoing.anchored && incoming.anchored && samples.fade.cells.every((cell) => cell.anchored)
+		[outgoing, incoming, ...samples.fade.cells].every((line) => line.anchored && line.insideCard)
 	);
 	assert(Math.abs(outgoing.outgoing + incoming.incoming - 1) < 0.03);
 	assert(Math.abs(samples.fade.cells[0].outgoing - outgoing.outgoing) < 0.03);
@@ -283,6 +304,7 @@ try {
 	assert(
 		Math.abs(samples.submitted.cells[1].incoming - samples.submitted.headers[1].incoming) < 0.03
 	);
+	assert(samples.submitted.headers[1].insideCard && samples.submitted.cells[1].insideCard);
 	samples.settled = await wait(
 		() => read(far),
 		(value) =>

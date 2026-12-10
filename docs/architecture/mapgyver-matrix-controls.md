@@ -71,9 +71,10 @@ remain available in the Inspector and through automation. Compact grid Play and 
 buttons send Parameter intents to their exact nodes using Golden's declaration-only child
 index. Runtime submission markers report frames independently of these triggers.
 
-The green bottom lines use the Matrix timeline's transport weights. Incoming lines grow from
-the left edge, and outgoing lines shrink toward the right edge. A Cell follows its Layer's
-effective mix. A Column displays the highest incoming or outgoing weight among the Layers
+Thin green lines inside the rounded Cell and Column cards show the Matrix timeline's transport
+weights. Incoming lines grow from the left end of the inset rail, and outgoing lines shrink
+toward its right end. A Cell follows its Layer's effective mix. A Column displays the highest
+incoming or outgoing weight among the Layers
 carrying its Column launch. Independent Cell launches affect their Cell lines. On an
 interruption, the next envelopes start from the weights sampled by the runtime.
 

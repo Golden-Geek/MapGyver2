@@ -5,7 +5,9 @@
 	--matrix-radius: 0.44rem;
 	--matrix-wrap-radius: 0.5rem;
 	--matrix-gap: 0.14rem;
+	--matrix-playback-height: 0.125rem;
 	--matrix-shadow: 0 0.12rem 0.36rem rgb(0 0 0 / 22%), 0 0.05rem 0.12rem rgb(0 0 0 / 16%);
+	--matrix-playing-shadow: 0 0.42rem 0.84rem rgb(0 0 0 / 42%), 0 0.1rem 0.24rem rgb(0 0 0 / 24%);
 	--gc-viewport-contour-idle: var(--matrix-edge);
 	--gc-viewport-contour-hover: color-mix(in srgb, var(--gc-color-focus) 65%, transparent);
 	--gc-viewport-contour-selected: var(--gc-color-selection);
@@ -20,6 +22,11 @@
 	box-shadow: var(--matrix-header-state-shadow, var(--matrix-shadow));
 }
 
+/* Golden's contour changes color on hover. Keep its inline width from moving content. */
+.matrix-viewport-shell :is(.row-label, .heading, .band, .cell)[data-viewport-contour] {
+	border-width: 0.0625rem !important;
+}
+
 .matrix-viewport-shell [data-matrix-drop-position='before'] {
 	--matrix-header-state-shadow: inset 0 0.2rem var(--gc-color-focus), var(--matrix-shadow);
 }
@@ -32,7 +39,8 @@
 .matrix-viewport-shell .cell::before {
 	transition:
 		box-shadow 120ms ease,
-		border-color 120ms ease;
+		border-color 120ms ease,
+		transform 150ms ease-out;
 }
 
 .matrix-viewport-shell .cell::before {
@@ -44,14 +52,20 @@
 	--matrix-cell-shadow: var(--matrix-shadow);
 }
 
-.matrix-viewport-shell .cell[data-submitted='true'] {
+.matrix-viewport-shell .cell:is([aria-selected='true'], [data-submitted='true']) {
 	z-index: 1;
 }
 
+.matrix-viewport-shell .cell[aria-selected='true']::before {
+	--matrix-selection-tint: color-mix(in srgb, var(--gc-color-selection) 16%, transparent);
+	background-image: linear-gradient(var(--matrix-selection-tint), var(--matrix-selection-tint));
+	border-width: 0.1rem;
+}
+
 .matrix-viewport-shell .cell[data-submitted='true']::before {
-	box-shadow:
-		inset 0 0 0 0.1rem color-mix(in srgb, var(--gc-color-node-enabled) 65%, transparent),
-		var(--matrix-shadow);
+	/* Lift only the card face. The button, controls and preview tiles keep their bounds. */
+	box-shadow: var(--matrix-playing-shadow);
+	transform: translateY(-0.15rem);
 }
 
 .matrix-viewport-shell :is(.source-label, .thumbnail) {

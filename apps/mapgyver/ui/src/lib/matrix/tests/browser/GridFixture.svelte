@@ -5,6 +5,7 @@
 	import VirtualGrid from '../../VirtualGrid.svelte';
 	import { viewportResult } from '../fixture';
 	import type { MatrixSelection } from '../../../media/generated/MatrixSelection';
+	import type { MatrixViewportSnapshot } from '../../../media/generated/MatrixViewportSnapshot';
 	import type { ColumnSnapshot } from '../../../media/generated/ColumnSnapshot';
 	import type { MatrixViewCell } from '../../../media/generated/MatrixViewCell';
 	import type { MatrixViewRow } from '../../../media/generated/MatrixViewRow';
@@ -215,6 +216,20 @@
 		launches = $state(0);
 	let disabled = $state(false),
 		comparison = $state(false);
+	let inherited = $state(false);
+	const gridSnapshot = $derived<MatrixViewportSnapshot>({
+		...snapshot,
+		cell_extensions: inherited
+			? [
+					{
+						layer: uuid('layer-0'),
+						column: uuid('column-1'),
+						origin: uuid('cell-layer-0-column-0'),
+						origin_label: 'Column A'
+					}
+				]
+			: []
+	});
 	let active = $state(false);
 	const plan = {
 		revision: 1,
@@ -237,7 +252,17 @@
 					desired: plan,
 					installed: plan,
 					submitted: plan,
-					mix: null,
+					mix: {
+						base: { interval: null, weights: [] },
+						base_in_use: false,
+						layers: plan.layers.map(({ layer }) => ({
+							layer,
+							mix: {
+								interval: null,
+								weights: [{ column: plan.columns[0], from: 1, to: 1, individual: false }]
+							}
+						}))
+					},
 					observed_at_ms: null,
 					stage: 'Published',
 					availability: 'Ready',
@@ -257,15 +282,11 @@
 	function cell(
 		row: MatrixViewRow,
 		column: ColumnSnapshot,
-		event: PointerEvent | MouseEvent | KeyboardEvent
+		event: PointerEvent | MouseEvent | KeyboardEvent,
+		uuid = row.item.id.id
 	) {
 		selected = { item: row.item.id, column: column.id };
-		choose(
-			snapshot.cells.find(
-				(value) => value.cell.layer === row.item.id.id && value.cell.definition.column === column.id
-			)?.cell.id ?? row.item.id.id,
-			event
-		);
+		choose(uuid, event);
 	}
 	fixture.handleIntent((intent) => {
 		if (intent.kind === 'patchMeta') return null;
@@ -311,6 +332,7 @@
 			onclick={() => {
 				active = !active;
 			}}>Toggle submitted Cell</button>
+		<button onclick={() => (inherited = !inherited)}>Toggle inherited Cell</button>
 		<button onclick={() => fixture.session.selectNode(byUuid.get('layer-1')!.node_id, 'REPLACE')}
 			>Select Layer B externally</button>
 		<button
@@ -342,8 +364,9 @@
 	{#each comparison ? ['A', 'B'] : ['A'] as id (id)}
 		<section aria-label={`Grid editor ${id}`} class:comparison={id === 'B'}>
 			<VirtualGrid
-				{snapshot}
+				snapshot={gridSnapshot}
 				{selected}
+				node={selectedNode}
 				{disabled}
 				{observation}
 				viewport={() => {}}

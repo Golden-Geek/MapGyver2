@@ -37,10 +37,15 @@ export async function verifyMatrixCellExtend({ base, edit, post, directory }) {
 			.getByRole('tab')
 			.filter({ hasText: /^Medias$/ })
 			.click();
-		await page
-			.getByRole('region', { name: 'Medias', exact: true })
-			.getByRole('button', { name: 'Matrix Extend', exact: true })
-			.click();
+		const manager = page.getByRole('region', { name: 'Medias', exact: true });
+		const matrixRow = manager.getByRole('treeitem', { name: 'Matrix Extend', exact: true });
+		await matrixRow.getByRole('button', { name: 'Matrix Extend', exact: true }).click();
+		assert.equal(await matrixRow.getAttribute('aria-expanded'), null, 'Matrix is a leaf in Medias');
+		const search = manager.getByPlaceholder('Search media…');
+		await search.fill('Layer 1');
+		await matrixRow.waitFor({ state: 'detached' });
+		await search.clear();
+		await matrixRow.waitFor();
 		await page
 			.getByRole('tab')
 			.filter({ hasText: /^Matrix(?::|$)/ })
@@ -97,6 +102,29 @@ export async function verifyMatrixCellExtend({ base, edit, post, directory }) {
 		await tile(1).getByText('From Column 1', { exact: true }).waitFor();
 		await tile(2).getByTitle('Media set here overrides the extension from Column 1.').waitFor();
 		await tile(3).getByText('From Column 1', { exact: true }).waitFor();
+		await tile(1).click({ position: { x: 8, y: 55 } });
+		await tile(1).and(grid.locator('[aria-selected="true"]')).waitFor();
+		await extend.waitFor();
+		assert.equal(await extend.inputValue(), '3', 'Inherited slot inspects its original Cell');
+		assert.equal(await tile(0).getAttribute('aria-selected'), 'false');
+		assert.equal(
+			await grid.getByRole('rowheader', { name: 'Layer 1' }).getAttribute('aria-selected'),
+			'false'
+		);
+		assert.equal(
+			await grid.getByRole('button', { name: 'Add Media to Layer 1 / Column 2' }).count(),
+			0,
+			'Inherited media does not show the empty-slot add button'
+		);
+		await tile(2).click({ position: { x: 8, y: 55 } });
+		await tile(2).and(grid.locator('[aria-selected="true"]')).waitFor();
+		await page.waitForFunction(() =>
+			Array.from(document.querySelectorAll('.parameter-inspector')).some(
+				(parameter) =>
+					parameter.querySelector('.parameter-label')?.textContent?.trim() === 'Extend' &&
+					parameter.querySelector('input.number-field')?.value === '0'
+			)
+		);
 		await handleAt(3).waitFor();
 		assert.equal(await handleAt(0).count(), 0, 'only the last cell has the handle');
 		const { snapshot: after } = await matrix({ kind: 'Inspect' });

@@ -24,7 +24,11 @@ export async function gridAppearanceChecks(page) {
 			return {
 				radius: parseFloat(style.borderRadius),
 				border: style.borderColor,
+				borderImage: style.borderImageSource,
 				shadow: style.boxShadow,
+				transform: style.transform,
+				tint: style.backgroundImage,
+				filter: getComputedStyle(node).filter,
 				transition: style.transitionDuration,
 				fill: style.backgroundColor
 			};
@@ -32,6 +36,17 @@ export async function gridAppearanceChecks(page) {
 	const idle = await styles();
 	assert(idle.radius >= 6 && idle.radius <= 8, 'Timeline-like relative-unit corners');
 	assert.notEqual(idle.shadow, 'none', 'Populated Cells start as raised cards');
+	await cell.hover({ position: { x: before.width * 0.8, y: before.height * 0.75 } });
+	const hover = await styles();
+	assert.equal(hover.transform, idle.transform, 'Hover does not lift a Cell');
+	assert.equal(hover.shadow, idle.shadow, 'Hover does not deepen the Cell shadow');
+	assert.equal(hover.filter, 'none', 'Hover does not brighten the Cell');
+	assert.deepEqual(await cell.boundingBox(), before, 'Hover leaves hit bounds unchanged');
+	await page.mouse.move(0, 0);
+	await page.waitForFunction(
+		({ node, baseline }) => node && getComputedStyle(node, '::before').borderColor === baseline,
+		{ node: await cell.elementHandle(), baseline: idle.border }
+	);
 	assert.equal(
 		await empty.evaluate((node) => getComputedStyle(node, '::before').boxShadow),
 		'none',
@@ -73,8 +88,9 @@ export async function gridAppearanceChecks(page) {
 	await page.waitForFunction(
 		({ node, baseline }) =>
 			node?.getAttribute('data-submitted') === 'true' &&
-			getComputedStyle(node, '::before').boxShadow !== baseline,
-		{ node: await cell.elementHandle(), baseline: idle.shadow }
+			getComputedStyle(node, '::before').transform !== 'none' &&
+			new DOMMatrix(getComputedStyle(node, '::before').transform).m42 < baseline,
+		{ node: await cell.elementHandle(), baseline: -1 }
 	);
 	assert.equal(
 		await other.getAttribute('data-submitted'),
@@ -86,18 +102,38 @@ export async function gridAppearanceChecks(page) {
 		before,
 		'Elevation cannot change hit bounds or preview placement'
 	);
-	assert.equal((await styles()).fill, idle.fill, 'Active feedback preserves authored color');
+	const playing = await styles();
+	assert.equal(playing.fill, idle.fill, 'Active feedback preserves authored color');
+	assert.notEqual(playing.shadow, idle.shadow, 'Playing Cells cast a stronger shadow');
+	assert(!playing.shadow.includes('inset'), 'Playing Cells do not gain a separate border');
+	assert.equal(playing.border, idle.border, 'Playing Cells keep their normal contour');
+	assert.equal(await cell.locator('.cell-markers, .cell-request-marker').count(), 0);
 	await cell.click({ position: { x: before.width * 0.8, y: before.height * 0.75 } });
 	assert.equal(await cell.getAttribute('aria-selected'), 'true');
+	assert.equal((await styles()).borderImage, 'none', 'Selection contour is visible on the face');
+	assert.notEqual((await styles()).tint, idle.tint, 'Selection adds the ordinary theme tint');
 	assert.notEqual((await styles()).shadow, idle.shadow, 'Selection and active feedback coexist');
+	for (const item of [cell, grid.locator('.heading').first()]) {
+		const rail = item.locator('.playback-rail');
+		const [card, bar] = await Promise.all([item.boundingBox(), rail.boundingBox()]);
+		assert(card && bar, 'The submitted Cell and Column show a playback rail');
+		assert(bar.x > card.x && bar.x + bar.width < card.x + card.width);
+		assert(bar.y + bar.height < card.y + card.height);
+		assert.equal(await rail.evaluate((node) => getComputedStyle(node).pointerEvents), 'none');
+	}
+	assert.equal(await other.locator('.playback-rail').count(), 0);
 	await toggle.click();
 	await toggle.click();
 	await toggle.click();
 	await page.waitForFunction(
 		({ node, baseline }) =>
 			node?.getAttribute('data-submitted') === 'false' &&
-			getComputedStyle(node, '::before').boxShadow === baseline,
-		{ node: await cell.elementHandle(), baseline: idle.shadow }
+			getComputedStyle(node, '::before').boxShadow === baseline.shadow &&
+			getComputedStyle(node, '::before').transform === baseline.transform,
+		{
+			node: await cell.elementHandle(),
+			baseline: { shadow: idle.shadow, transform: idle.transform }
+		}
 	);
 	assert.equal(
 		await cell.getAttribute('aria-selected'),

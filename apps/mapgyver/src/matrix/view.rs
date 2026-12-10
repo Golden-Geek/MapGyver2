@@ -43,6 +43,14 @@ struct ViewRow {
     has_children: bool,
 }
 impl ViewIndex {
+    pub(super) fn inherits_cell(&self, layer: LayerId, column: ColumnId, cell: CellId) -> bool {
+        !self.cells.contains_key(&(layer, column))
+            && self
+                .extensions
+                .at(layer, column)
+                .is_some_and(|origin| origin.cell == cell)
+    }
+
     fn build(engine: &AppEngine, document: Document) -> Self {
         let positions = document
             .snapshot

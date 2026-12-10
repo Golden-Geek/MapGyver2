@@ -250,6 +250,7 @@ export async function verifyMatrixLayoutSelection({ base, edit, post, page: nati
 		await managerGroup
 			.getByRole('button', { name: 'Add panel in this group', exact: true })
 			.click();
+		await page.getByRole('menuitem', { name: 'Media Editors', exact: true }).hover();
 		await page
 			.getByRole('menuitem')
 			.filter({ has: page.getByText('Composition', { exact: true }) })
