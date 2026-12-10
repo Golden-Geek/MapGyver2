@@ -1,0 +1,61 @@
+{
+  "scope": "Ubuntu 24.04 amd64 checkout-free debug qualification kit. Software smoke in a private Ubuntu 24.04 WSL environment, not physical GPU or display qualification.",
+  "source": {
+    "mapgyverBuild": "0512c8d0e1406e36e8a771e467bb2551ab5fe1fe",
+    "goldenBuild": "be17d41d5df3755ec88bdb9a512f4d01190bc78c",
+    "runner": "c23303b8a3c87cc6d4544c1e1923b44a1a142ec1"
+  },
+  "build": {
+    "ubuntuBase": "24.04.5",
+    "ubuntuBaseSha256": "e77b6f10c2590cef872b33ee9f635a0e3fd1f57fb074c0e52b5c7f56147a0c86",
+    "packageTarget": "amd64",
+    "profile": "debug",
+    "maximumRequiredGlibc": "2.39",
+    "locked": true,
+    "rust": "1.97.0",
+    "node": "26.5.0",
+    "npm": "11.17.0"
+  },
+  "sha256": {
+    "package": "65de0dd22f824e8be527f4b8deb8f1b5457faa5259d40e82c32a290b9b5b85ba",
+    "packagedApp": "afb38537b9b0b061b8d2a06e5b2d1cf2e7fc1529ca038fc5972e55b9a53886a3",
+    "packagedExample": "243fd5d8bee988189d9039c1aaa711d0638b6acf380da5960de7c9bd0c3a2492"
+  },
+  "softwareSmoke": [
+    {
+      "output": "x11",
+      "drawable": {
+        "width": 640,
+        "height": 360
+      },
+      "adapter": "llvmpipe (LLVM 20.1.2, 256 bits)",
+      "driver": "Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)",
+      "packageOrigin": "installed",
+      "cohorts": 6,
+      "liveRetirements": 3,
+      "reopenedCapacity": 768
+    },
+    {
+      "output": "wayland",
+      "drawable": {
+        "width": 640,
+        "height": 480
+      },
+      "adapter": "llvmpipe (LLVM 20.1.2, 256 bits)",
+      "driver": "Mesa 25.2.8-0ubuntu0.24.04.5 (LLVM 20.1.2)",
+      "packageOrigin": "installed",
+      "cohorts": 6,
+      "liveRetirements": 3,
+      "reopenedCapacity": 768
+    }
+  ],
+  "hardwareModeRejectedSoftwareWithoutReceipt": true,
+  "physicalGpuRun": false,
+  "archive": {
+    "file": "MapGyver2-Ubuntu2404-particle-qualification.tar.gz",
+    "sha256": "dc2342a4e1950548f99eb93af8203d1ef3163c10db6e9e54725844148144f774",
+    "bytes": 43346102,
+    "manifestFiles": 18
+  },
+  "freshExtractionAndTamperCheckPassed": true
+}
