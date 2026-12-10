@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { release } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { adapterKey, observeNativeAdapter } from './native-adapter.mjs';
@@ -11,13 +12,33 @@ import { traceRows } from './native-particle-lifecycle.mjs';
 import { analyzeParticleQualification, poolBytes } from './particle-qualification-analysis.mjs';
 
 const root = path.resolve(process.argv[2] ?? 'target/mapgyver-particle-qualification');
-const example = path.resolve('apps/mapgyver/examples/particle-spirals.mapgyver');
+const bundledExample = path.resolve('apps/mapgyver/examples/particle-spirals.mapgyver');
+const example = path.resolve(process.env.MAPGYVER_PARTICLE_EXAMPLE ?? bundledExample);
 const legacy = path.resolve('apps/mapgyver/tests/fixtures/particle-phase3.mapgyver');
+const app = path.resolve(process.env.MAPGYVER_TEST_BINARY ?? 'target/debug/MapGyver.exe');
 const executable = path.resolve(
 	process.env.MAPGYVER_NATIVE_QUALIFICATION_BINARY ?? 'target/debug/native_qualification.exe'
 );
 const args = { windowsHide: true, encoding: 'utf8', timeout: 15000 };
 const run = (binary, values) => execFileSync(binary, values, args);
+const hash = async (file) =>
+	createHash('sha256')
+		.update(await readFile(file))
+		.digest('hex');
+const exampleHash = await hash(example);
+if (example !== bundledExample) {
+	assert.equal(
+		exampleHash,
+		await hash(bundledExample),
+		'Installed Particle Spirals differs from the checked-in project'
+	);
+}
+const sha256 = {
+	example: exampleHash,
+	historical: await hash(legacy),
+	app: await hash(app),
+	receiver: await hash(executable)
+};
 const hardware = JSON.parse(run(executable, ['--role', 'hardware']));
 const adapters = hardware.adapters.filter((adapter) => !adapter.software);
 const scope = 'mapgyver.particle.';
@@ -558,19 +579,17 @@ const available = adapters.map(({ description, vendor_id, device_id }) => ({
 	vendor_id,
 	device_id
 }));
-const hash = async (file) =>
-	createHash('sha256')
-		.update(await readFile(file))
-		.digest('hex');
 const results = [];
 for (const index of selected) results.push(await qualify(index));
+assert.equal(await hash(example), exampleHash, 'Qualification changed the packaged project');
 await writeFile(
 	path.join(root, 'qualification.json'),
 	JSON.stringify(
 		{
+			host: { platform: process.platform, arch: process.arch, release: release() },
 			method: { settleMs, sampleMs, extents, counts, power: hardware.ac_line_status },
 			available,
-			sha256: { example: await hash(example), historical: await hash(legacy) },
+			sha256,
 			results
 		},
 		null,

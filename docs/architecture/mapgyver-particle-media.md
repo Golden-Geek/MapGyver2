@@ -453,3 +453,28 @@ the broad run was stopped.
 
 Qualification remains open for physical desktop Linux GPUs and displays, macOS Metal, and
 native Windows ARM64. The x64 D3D11 qualification above remains the hardware baseline.
+
+### Windows ARM64 qualification handoff
+
+The Windows ARM64 workflow has an opt-in particle qualification on the installed app. It opens
+the copy of Particle Spirals from the installer, checks its bytes against the checked-in project,
+and runs the same native D3D11 and independent Spout measurements as Windows x64. The receipt
+identifies the app, receiver, project files, host architecture and observed GPU. The workflow
+retains the aggregate receipt and failure details without changing the default installer check.
+
+After the candidate revision is available on GitHub, dispatch the test with
+`gh workflow run mapgyver-windows-arm64.yml --ref <candidate> -f particle_qualification=true`.
+Use the `mapgyver-windows-arm64-install-evidence` artifact to verify Media Preview and Screen
+fan-out, the six 1080p and 4K cohorts, and live retirement after repeated create and delete.
+The earlier hosted ARM64 run exercised Spout color and video output, not particles.
+[Prior ARM64 installer run](https://github.com/Golden-Geek/MapGyver2/actions/runs/48497066296)
+
+The updated fixture rejected a mismatched package resource before launch. It passed on the RTX
+5080 Laptop GPU on Windows x64 using the example extracted from the installer, with all six
+cohorts, 1,812 paired single-update frames, and three pools retired before shutdown.
+
+The locked ARM64 target check and cross-build passed for both app and receiver from the clean
+product source. Extraction from the unsigned debug NSIS installer recovered the exact example
+and five pinned FFmpeg libraries. Its ARM64 executable differed from the linked app only by
+Tauri's NSIS marker. This verifies the payload, not native installation, GPU execution, or
+performance. [ARM64 build receipt](../progress/evidence/mapgyver-particle-phase7-windows-arm64-build-2026-12-10.json)
