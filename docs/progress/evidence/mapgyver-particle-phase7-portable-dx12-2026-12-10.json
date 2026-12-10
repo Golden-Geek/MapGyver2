@@ -1,0 +1,259 @@
+{
+  "product": "75eaa1e4f5d7051bf07d9e8062ab54320aa7b3fc",
+  "golden": "4f2f906171f227b21ac4f8c628cf56132d4f549b",
+  "scope": "Local Windows x64 RTX hardware with the app portable wgpu renderer in headless preview-only mode. Not Windows D3D11, native scanout, ARM64, Metal, or Linux GPU qualification.",
+  "adapter": {
+    "name": "NVIDIA GeForce RTX 5080 Laptop GPU",
+    "driver": "32.0.16.1656",
+    "driver_info": "",
+    "backend": "Dx12",
+    "device_type": "DiscreteGpu",
+    "timestamp_mode": "Encoder"
+  },
+  "host": {
+    "platform": "win32",
+    "arch": "x64",
+    "version": "10.0.26300",
+    "nvidiaVersion": "616.56"
+  },
+  "sha256": {
+    "app": "6ffccd88d9b3ba58c2e2fa8f00e597fa7b6a4bd7b3cb8bed8b605048b8da2aa4",
+    "project": "243fd5d8bee988189d9039c1aaa711d0638b6acf380da5960de7c9bd0c3a2492"
+  },
+  "build": {
+    "toolchain": "1.97.0-x86_64-pc-windows-msvc",
+    "node": "26.5.0",
+    "npm": "11.17.0",
+    "command": "cargo build --locked --package MapGyver --bin MapGyver --no-default-features --features wgpu-preview"
+  },
+  "method": {
+    "command": "node apps/mapgyver/tests/headless/portable-particle-benchmark.mjs",
+    "expectedAdapter": "NVIDIA GeForce RTX 5080 Laptop GPU",
+    "expectedBackend": "Dx12",
+    "output": "preview-only",
+    "scheduledFps": 15,
+    "settleMs": 1800,
+    "sampleMs": 5000
+  },
+  "cohorts": [
+    {
+      "extent": {
+        "width": 1920,
+        "height": 1080
+      },
+      "count": 768,
+      "batches": 76,
+      "steps": 76,
+      "pairedSteps": 76,
+      "poolBytes": 49728,
+      "gpuBatchMs": {
+        "samples": 76,
+        "median": 0.275776,
+        "p95": 0.277056,
+        "max": 0.2776
+      },
+      "timingGaps": {
+        "Unsupported": 0,
+        "Busy": 0,
+        "Invalid": 0
+      },
+      "allocationSamples": 5,
+      "maxAllocatedBytes": 11993088,
+      "maxReservedBytes": 268435456
+    },
+    {
+      "extent": {
+        "width": 1920,
+        "height": 1080
+      },
+      "count": 16384,
+      "batches": 75,
+      "steps": 75,
+      "pairedSteps": 75,
+      "poolBytes": 1049152,
+      "gpuBatchMs": {
+        "samples": 75,
+        "median": 0.28384,
+        "p95": 0.284832,
+        "max": 0.384352
+      },
+      "timingGaps": {
+        "Unsupported": 0,
+        "Busy": 0,
+        "Invalid": 0
+      },
+      "allocationSamples": 5,
+      "maxAllocatedBytes": 13041664,
+      "maxReservedBytes": 268435456
+    },
+    {
+      "extent": {
+        "width": 1920,
+        "height": 1080
+      },
+      "count": 65536,
+      "batches": 76,
+      "steps": 76,
+      "pairedSteps": 76,
+      "poolBytes": 4194880,
+      "gpuBatchMs": {
+        "samples": 76,
+        "median": 0.312384,
+        "p95": 0.31472,
+        "max": 0.316896
+      },
+      "timingGaps": {
+        "Unsupported": 0,
+        "Busy": 0,
+        "Invalid": 0
+      },
+      "allocationSamples": 5,
+      "maxAllocatedBytes": 16187392,
+      "maxReservedBytes": 268435456
+    },
+    {
+      "extent": {
+        "width": 3840,
+        "height": 2160
+      },
+      "count": 768,
+      "batches": 76,
+      "steps": 76,
+      "pairedSteps": 76,
+      "poolBytes": 49728,
+      "gpuBatchMs": {
+        "samples": 76,
+        "median": 0.278048,
+        "p95": 0.27888,
+        "max": 0.279008
+      },
+      "timingGaps": {
+        "Unsupported": 0,
+        "Busy": 0,
+        "Invalid": 0
+      },
+      "allocationSamples": 5,
+      "maxAllocatedBytes": 36569088,
+      "maxReservedBytes": 268435456
+    },
+    {
+      "extent": {
+        "width": 3840,
+        "height": 2160
+      },
+      "count": 16384,
+      "batches": 74,
+      "steps": 74,
+      "pairedSteps": 74,
+      "poolBytes": 1049152,
+      "gpuBatchMs": {
+        "samples": 74,
+        "median": 0.285536,
+        "p95": 0.286816,
+        "max": 0.441472
+      },
+      "timingGaps": {
+        "Unsupported": 0,
+        "Busy": 0,
+        "Invalid": 0
+      },
+      "allocationSamples": 5,
+      "maxAllocatedBytes": 37617664,
+      "maxReservedBytes": 268435456
+    },
+    {
+      "extent": {
+        "width": 3840,
+        "height": 2160
+      },
+      "count": 65536,
+      "batches": 76,
+      "steps": 76,
+      "pairedSteps": 76,
+      "poolBytes": 4194880,
+      "gpuBatchMs": {
+        "samples": 76,
+        "median": 0.313664,
+        "p95": 0.316704,
+        "max": 0.31696
+      },
+      "timingGaps": {
+        "Unsupported": 0,
+        "Busy": 0,
+        "Invalid": 0
+      },
+      "allocationSamples": 4,
+      "maxAllocatedBytes": 40763392,
+      "maxReservedBytes": 268435456
+    }
+  ],
+  "cycles": [
+    {
+      "count": 768,
+      "provisioned": {
+        "device": {
+          "runtime": "5d7465f6-d5c8-4604-b444-42a6d4742c45",
+          "generation": 1
+        },
+        "serial": 653
+      },
+      "retired": {
+        "device": {
+          "runtime": "5d7465f6-d5c8-4604-b444-42a6d4742c45",
+          "generation": 1
+        },
+        "serial": 656
+      },
+      "twoPoolsBytes": 58176,
+      "retainedSentinelBytes": 8448
+    },
+    {
+      "count": 16384,
+      "provisioned": {
+        "device": {
+          "runtime": "5d7465f6-d5c8-4604-b444-42a6d4742c45",
+          "generation": 1
+        },
+        "serial": 662
+      },
+      "retired": {
+        "device": {
+          "runtime": "5d7465f6-d5c8-4604-b444-42a6d4742c45",
+          "generation": 1
+        },
+        "serial": 666
+      },
+      "twoPoolsBytes": 1057600,
+      "retainedSentinelBytes": 8448
+    },
+    {
+      "count": 65536,
+      "provisioned": {
+        "device": {
+          "runtime": "5d7465f6-d5c8-4604-b444-42a6d4742c45",
+          "generation": 1
+        },
+        "serial": 671
+      },
+      "retired": {
+        "device": {
+          "runtime": "5d7465f6-d5c8-4604-b444-42a6d4742c45",
+          "generation": 1
+        },
+        "serial": 674
+      },
+      "twoPoolsBytes": 4203328,
+      "retainedSentinelBytes": 8448
+    }
+  ],
+  "reopened": {
+    "capacity": 768,
+    "frame": {
+      "device": {
+        "runtime": "b438480f-ed63-4b2b-a189-287d99006cf3",
+        "generation": 1
+      },
+      "serial": 3
+    }
+  }
+}
