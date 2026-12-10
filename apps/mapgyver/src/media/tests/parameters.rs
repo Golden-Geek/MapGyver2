@@ -259,11 +259,14 @@ fn media_channel_parameters_are_the_document_and_hidden_settings_keep_stable_ide
                 MediaKind::Picture => 6,
                 MediaKind::Video | MediaKind::SharedTexture => 7,
                 MediaKind::Ndi => 8,
-                MediaKind::Shader => 13,
+                MediaKind::Shader => 14,
                 _ => 5,
             },
             "{fields:?}"
         );
+        if kind == MediaKind::Shader {
+            assert!(fields.contains_key("parameters/shader_detected_format"));
+        }
         for removed in [
             "maximum_width",
             "maximum_height",
