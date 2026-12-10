@@ -8,7 +8,9 @@
 		FileExplorerPanel,
 		useApplicationHost,
 		registerNodeInspector,
+		registerNodeInspectorMatcher,
 		registerActionIcon,
+		type PanelComponent,
 		type PanelSpawnRequest,
 		type UserPanelDefinitionMap
 	} from 'golden_ui';
@@ -17,6 +19,7 @@
 	import explorerIcon from 'golden_ui/style/icons/node/folder.svg';
 	import { providePreview } from '../lib/preview/context.svelte';
 	import MediaManagerPanel from '../lib/media/MediaManagerPanel.svelte';
+	import ChannelsInspector from '../lib/media/ChannelsInspector.svelte';
 	import MediaPreviewPanel from '../lib/media/MediaPreviewPanel.svelte';
 	import WebInteractionPanel from '../lib/media/WebInteractionPanel.svelte';
 	import ShaderEditorPanel from '../lib/shader/ShaderEditorPanel.svelte';
@@ -39,6 +42,7 @@
 	import { ASSET_NODE_TYPE } from '../lib/media/generated/constants';
 	import { registerMatrixContextMenu } from '../lib/matrix/context-menu';
 	import { registerMediaContextMenus } from '../lib/media/context-menu';
+	import { mediaEditors } from '../lib/media/editors';
 	import { registerCompositionContextMenu } from '../lib/composition/context-menu';
 	import removeIcon from 'golden_ui/style/icons/panels/close.svg';
 	import '../lib/workbench.css';
@@ -56,9 +60,32 @@
 	registerMediaContextMenus();
 	registerCompositionContextMenu();
 	registerActionIcon('remove', removeIcon);
-	registerNodeInspector(channelsType, {
-		childFilter: (node) => visibleChannel(node, appState.session)
-	});
+	registerNodeInspectorMatcher(
+		'mapgyver.sequence.channels',
+		(node) => {
+			if (node.node_type !== channelsType) return false;
+			const session = appState.session;
+			const owner = session?.graph.state.parentById.get(node.node_id);
+			return (
+				owner != null &&
+				session
+					?.getNodeData(owner)
+					?.children.some(
+						(id) => session.getNodeData(id)?.node_type === 'golden.timeline.sequence'
+					) === true
+			);
+		},
+		{ component: ChannelsInspector }
+	);
+	registerNodeInspectorMatcher(
+		'mapgyver.ordinary.channels',
+		(node) => node.node_type === channelsType,
+		{
+			childFilter: (node) => visibleChannel(node, appState.session)
+		}
+	);
+	for (const type of ['mapgyver.sequence.media_layer', 'golden.timeline.group'])
+		registerNodeInspector(type, { childFilter: (child) => child.decl_id !== 'channel_output' });
 	for (const type of ['mapgyver.matrix.presets', 'mapgyver.matrix.preset'])
 		registerNodeInspector(type, { component: MatrixConfigurationInspector });
 	let lastSourceRequest: { session: typeof appState.session; sequence: number } | null = null;
@@ -98,15 +125,16 @@
 	registerNodeInspector('mapgyver.matrix.column_group', {
 		childFilter: (child) => child.decl_id === 'parameters' || child.decl_id === 'app_control'
 	});
+	const { Composition, Matrix, ParticleSystem, Sequence, Shader, Web } = mediaEditors;
+	const mediaEditorPanel = (
+		{ title, icon }: (typeof mediaEditors)[keyof typeof mediaEditors],
+		component: PanelComponent
+	) => ({ title, icon, component, category: 'Media Editors' });
 	const userPanels: UserPanelDefinitionMap = {
 		mediaManager: { title: 'Medias', icon: panelIcons.media, component: MediaManagerPanel },
 		mediaPreview: { title: 'Media Preview', icon: panelIcons.media, component: MediaPreviewPanel },
-		webInteraction: {
-			title: 'Web Interaction',
-			icon: panelIcons.media,
-			component: WebInteractionPanel
-		},
-		shaderEditor: { title: 'Shader Editor', icon: shaderIcon, component: ShaderEditorPanel },
+		[Web.panelType]: mediaEditorPanel(Web, WebInteractionPanel),
+		[Shader.panelType]: mediaEditorPanel(Shader, ShaderEditorPanel),
 		screenManager: { title: 'Screens', icon: panelIcons.screen, component: ScreenManagerPanel },
 		screenWarp: { title: 'Screen Warping', icon: panelIcons.screen, component: ScreenWarpPanel },
 		surfaceSource: {
@@ -114,22 +142,10 @@
 			icon: panelIcons.surface,
 			component: SurfaceSourcePanel
 		},
-		composition: {
-			title: 'Composition',
-			icon: panelIcons.composition,
-			component: CompositionPanel
-		},
-		matrix: { title: 'Matrix', icon: panelIcons.matrix, component: MatrixPanel },
-		timeline: {
-			title: 'Sequence Editor',
-			icon: panelIcons.sequence,
-			component: SequenceEditorPanel
-		},
-		particleEditor: {
-			title: 'Particle Editor',
-			icon: panelIcons.media,
-			component: ParticleEditorPanel
-		},
+		[Composition.panelType]: mediaEditorPanel(Composition, CompositionPanel),
+		[Matrix.panelType]: mediaEditorPanel(Matrix, MatrixPanel),
+		[Sequence.panelType]: mediaEditorPanel(Sequence, SequenceEditorPanel),
+		[ParticleSystem.panelType]: mediaEditorPanel(ParticleSystem, ParticleEditorPanel),
 		...(hasDesktopHost()
 			? {
 					fileExplorer: {
@@ -172,20 +188,20 @@
 			position: { referencePanelId: 'screen-warp', direction: 'within' }
 		},
 		{
-			panelId: 'composition',
-			panelType: 'composition',
+			panelId: Composition.panelId,
+			panelType: Composition.panelType,
 			required: true,
 			position: { referencePanelId: 'screen-warp', direction: 'within' }
 		},
 		{
-			panelId: 'matrix',
-			panelType: 'matrix',
+			panelId: Matrix.panelId,
+			panelType: Matrix.panelType,
 			required: true,
 			position: { referencePanelId: 'screen-warp', direction: 'within' }
 		},
 		{
-			panelId: 'timeline',
-			panelType: 'timeline',
+			panelId: Sequence.panelId,
+			panelType: Sequence.panelType,
 			inactive: true,
 			position: { referencePanelId: 'screen-warp', direction: 'within' }
 		},
@@ -201,14 +217,14 @@
 			position: { referencePanelId: 'screen-warp', direction: 'within' }
 		},
 		{
-			panelId: 'shader-editor',
-			panelType: 'shaderEditor',
+			panelId: Shader.panelId,
+			panelType: Shader.panelType,
 			inactive: true,
 			position: { referencePanelId: 'screen-warp', direction: 'within' }
 		},
 		{
-			panelId: 'particle-editor',
-			panelType: 'particleEditor',
+			panelId: ParticleSystem.panelId,
+			panelType: ParticleSystem.panelType,
 			inactive: true,
 			position: { referencePanelId: 'screen-warp', direction: 'within' }
 		},
@@ -241,7 +257,9 @@
 		nodeIcons={treeIcons}
 		httpBaseUrl={host.endpoints.httpBaseUrl}
 		wsUrl={host.endpoints.wsUrl}>
-		{#snippet header()}{#if !hasDesktopHost()}<BrowserPreviewQuality />{/if}{/snippet}
+		{#snippet header()}
+			{#if !hasDesktopHost()}<BrowserPreviewQuality />{/if}
+		{/snippet}
 		{#snippet footer()}<VideoRuntimeFooter />{/snippet}
 	</MainWindow>
 </div>

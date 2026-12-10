@@ -1,3 +1,5 @@
+#[cfg(all(windows, feature = "native-video"))]
+use super::shaders::passes::PreparationIssue;
 use super::{ChannelRoute, Entry, PreparedChannel, ScreenEntry, ScreenRoute, SourceObservations};
 use crate::media::capture::CapturedChannels;
 use crate::media::protocol::{ChannelReference, ChannelSource};
@@ -106,6 +108,21 @@ pub(super) fn build(
     });
     let channel_passes = super::derived::base_passes(capture) + usize::from(hidden_route);
     let preview_passes = preview.map(PreviewOutputs::pass_count).transpose()?.unwrap_or(0);
+    #[cfg(particle_gpu)]
+    let pool_count = |reference| {
+        captured
+            .get(&reference)
+            .filter(|channel| channel.enabled && observations.gpu_procedures)
+            .and_then(|channel| channel.particle.as_ref())
+            .map_or(0, |scene| scene.pool_count())
+    };
+    #[cfg(particle_gpu)]
+    let (preview_passes, particle_preview_dependencies) = {
+        let (passes, dependencies) = preview.map_or((0, 0), |preview| preview.particle_overhead(pool_count));
+        (preview_passes + passes, dependencies)
+    };
+    #[cfg(not(particle_gpu))]
+    let particle_preview_dependencies = 0;
     if routes
         .len()
         .saturating_add(screens.iter().filter(|route| route.output.is_some()).count())
@@ -174,7 +191,8 @@ pub(super) fn build(
         + preview
             .map(PreviewOutputs::maximum_dependencies)
             .transpose()?
-            .unwrap_or(0);
+            .unwrap_or(0)
+        + particle_preview_dependencies;
     let mut images = HashSet::new();
     let image_guards = capture
         .assets
@@ -201,6 +219,13 @@ pub(super) fn build(
             .saturating_sub(screen_count)
             .saturating_sub(preview_passes),
         |_channel| {
+            #[cfg(particle_gpu)]
+            {
+                let pools = pool_count(_channel.reference);
+                if pools > 1 {
+                    return (pools, 2 * pools - 1);
+                }
+            }
             #[cfg(all(windows, feature = "native-video"))]
             if let Some(Ok(passes)) = shader_passes.get(&_channel.reference) {
                 return passes.work(&_channel.shader_inputs);
@@ -234,6 +259,8 @@ pub(super) fn build(
                     sender_external_only: false,
                     scratch: None,
                     shader_buffers: Vec::new(),
+                    #[cfg(particle_gpu)]
+                    particle_pools: Vec::new(),
                     #[cfg(all(windows, feature = "native-video"))]
                     effects: HashMap::new(),
                 },
@@ -243,8 +270,11 @@ pub(super) fn build(
                 availability: ChannelAvailability::Missing,
             };
             let mut operation = RenderOperation::Clear(LinearColor::TRANSPARENT);
+            let mut picture_failure = None;
             #[cfg(feature = "video-files")]
             let mut retained_sequence = false;
+            #[cfg(all(windows, feature = "native-video"))]
+            let mut shader_pending = None;
             let mut alias = None;
             let source = channel
                 .definition
@@ -320,7 +350,7 @@ pub(super) fn build(
                         ChannelSource::Webcam { settings } => observations
                             .webcam
                             .get(&reference)
-                            .filter(|observed| observed.settings.as_ref() == settings)
+                            .filter(|observed| observed.settings.same_capture(settings))
                             .map(|observed| &observed.stream),
                         #[cfg(kinect_runtime)]
                         ChannelSource::KinectV2 { settings } => observations
@@ -353,6 +383,10 @@ pub(super) fn build(
                             Some((id, ChannelSource::KinectV2 { settings: previous })) if matches!(configured, ChannelSource::KinectV2 { settings } if settings.mode == previous.mode) => {
                                 *id
                             }
+                            #[cfg(webcam_runtime)]
+                            Some((id, ChannelSource::Webcam { settings: previous })) if matches!(configured, ChannelSource::Webcam { settings } if settings.same_capture(previous)) => {
+                                *id
+                            }
                             Some((id, old)) if old == configured => *id,
                             _ => allocate(next)?,
                         };
@@ -362,12 +396,13 @@ pub(super) fn build(
                             source: Some(golden_video::plan::ExternalSource::Frames(stream.clone())),
                         });
                         entry.source = Some((id, configured.clone()));
-                        operation = super::fit::operation(
+                        operation = super::fit::operation_with_flip(
                             id,
                             descriptor.extent,
                             resolution.extent.expect("ready frame stream extent"),
                             definition.fit_mode,
                             None,
+                            matches!(configured, ChannelSource::Webcam { settings } if settings.flip),
                         )?;
                     }
                 }
@@ -512,17 +547,17 @@ pub(super) fn build(
                             definition.fit_mode,
                             None,
                         )?;
-                    } else if asset
-                        .and_then(|id| pictures.and_then(|pictures| pictures.failure(id)))
-                        .is_some_and(|error| {
-                            matches!(
-                                error,
+                    } else {
+                        picture_failure = asset.and_then(|id| pictures.and_then(|pictures| pictures.failure(id)));
+                        if matches!(
+                            picture_failure,
+                            Some(
                                 golden_assets::PreparationFailure::Decode
                                     | golden_assets::PreparationFailure::SourceTooLarge
                             )
-                        })
-                    {
-                        resolution.availability = ChannelAvailability::Incompatible;
+                        ) {
+                            resolution.availability = ChannelAvailability::Incompatible;
+                        }
                     }
                 }
                 Some(ChannelSource::SolidColor { rgba }) => {
@@ -543,7 +578,34 @@ pub(super) fn build(
                         && !rejected.contains(&reference)
                         && let Some(scene) = &channel.particle
                     {
-                        operation = scene.operation(particles.and_then(|worker| worker.active(reference)))?;
+                        let mut pools = scene.operations(particles.and_then(|worker| worker.active(reference)))?;
+                        if pools.len() == 1 {
+                            entry.particle_pools.clear();
+                            operation = pools.pop().unwrap();
+                        } else {
+                            entry.particle_pools.truncate(pools.len());
+                            while entry.particle_pools.len() < pools.len() {
+                                entry.particle_pools.push(allocate(next)?);
+                            }
+                            let mut descriptor =
+                                linear_target(resolution.extent.ok_or("missing Particle System extent")?);
+                            descriptor.format = PixelFormat::Rgba16Float;
+                            submission
+                                .plan
+                                .passes
+                                .extend(entry.particle_pools.iter().zip(pools).map(|(&output, operation)| {
+                                    RenderPass {
+                                        id: PassId::new(output.get()).unwrap(),
+                                        output,
+                                        descriptor,
+                                        operation,
+                                    }
+                                }));
+                            operation = crate::media::particle::composite_pools(
+                                entry.particle_pools.iter().copied(),
+                                scene.additive,
+                            );
+                        }
                         resolution.availability = ChannelAvailability::Ready;
                     }
                 }
@@ -574,7 +636,10 @@ pub(super) fn build(
                                     next,
                                 )?;
                             }
-                            Some(Err(availability)) => resolution.availability = *availability,
+                            Some(Err(PreparationIssue::Pending(pending))) => shader_pending = Some(*pending),
+                            Some(Err(PreparationIssue::Unavailable(availability))) => {
+                                resolution.availability = *availability;
+                            }
                             None => {}
                         }
                     }
@@ -755,11 +820,17 @@ pub(super) fn build(
             {
                 entry.sequence_frame = None;
             }
-            let descriptor = TextureDescriptor {
-                extent,
-                format: PixelFormat::Rgba8Unorm,
-                color_encoding: ColorEncoding::Linear,
-                alpha_mode: AlphaMode::Premultiplied,
+            let descriptor = linear_target(extent);
+            #[cfg(particle_gpu)]
+            let descriptor = if matches!(source, Some(ChannelSource::ParticleSystem))
+                && resolution.availability == ChannelAvailability::Ready
+            {
+                TextureDescriptor {
+                    format: PixelFormat::Rgba16Float,
+                    ..descriptor
+                }
+            } else {
+                descriptor
             };
             if alias.is_none() {
                 submission.plan.passes.push(RenderPass {
@@ -801,6 +872,9 @@ pub(super) fn build(
                 raw_target,
                 source: entry.source.as_ref().map(|(id, _)| *id),
                 preview_waiting,
+                picture_failure,
+                #[cfg(all(windows, feature = "native-video"))]
+                shader_pending,
                 #[cfg(feature = "video-files")]
                 block_video_waiting: block_video_waiting && resolution.availability != ChannelAvailability::Disabled,
             };
@@ -816,9 +890,14 @@ pub(super) fn build(
     let targets = entries
         .values()
         .flat_map(|entry| {
+            #[cfg(particle_gpu)]
+            let pools = entry.particle_pools.as_slice();
+            #[cfg(not(particle_gpu))]
+            let pools: &[TextureId] = &[];
             std::iter::once(entry.target)
                 .chain(entry.scratch)
                 .chain(entry.shader_buffers.iter().copied())
+                .chain(pools.iter().copied())
         })
         .collect::<HashSet<_>>();
     #[cfg(all(windows, feature = "native-video"))]
@@ -1001,7 +1080,21 @@ pub(super) fn build(
                 channel.resolution.availability == ChannelAvailability::Ready
                     && captured[&channel.reference].particle.is_some()
             })
-            .map(|channel| (channel.reference, channel.raw_target))
+            .map(|channel| {
+                let pools = &entries[&channel.reference].particle_pools;
+                let sources = if pools.is_empty() {
+                    std::slice::from_ref(&channel.raw_target)
+                } else {
+                    pools.as_slice()
+                };
+                (
+                    channel.reference,
+                    crate::preview::layout::ParticleDraws {
+                        sources,
+                        additive: captured[&channel.reference].particle.as_ref().unwrap().additive,
+                    },
+                )
+            })
             .collect();
         #[cfg(not(particle_gpu))]
         let particles = HashMap::new();
@@ -1056,4 +1149,13 @@ pub(super) fn build(
         screens: screen_entries,
         preview_images,
     })
+}
+
+fn linear_target(extent: Extent2D) -> TextureDescriptor {
+    TextureDescriptor {
+        extent,
+        format: PixelFormat::Rgba8Unorm,
+        color_encoding: ColorEncoding::Linear,
+        alpha_mode: AlphaMode::Premultiplied,
+    }
 }

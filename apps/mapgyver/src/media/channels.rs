@@ -114,6 +114,9 @@ pub(crate) fn output_container(engine: &AppEngine, media: NodeId) -> Result<Node
 }
 
 pub(crate) fn output_owner<'a>(node: &dyn Node, lookup: impl Fn(NodeId) -> Option<&'a dyn Node>) -> Option<NodeId> {
+    if let Some(row) = super::sequence::outputs::row(node) {
+        return super::sequence::outputs::row_owner(row, lookup);
+    }
     let parent = lookup(node.node_data().parent?)?;
     let owner = lookup(parent.node_data().parent?)?;
     if node.as_any().is::<super::ReferenceOutputNode>() {
@@ -125,4 +128,13 @@ pub(crate) fn output_owner<'a>(node: &dyn Node, lookup: impl Fn(NodeId) -> Optio
 }
 pub(crate) fn owner(engine: &AppEngine, node: &dyn Node) -> Option<NodeId> {
     output_owner(node, |id| engine.nodes.get(id).map(|node| node as &dyn Node))
+}
+
+pub(crate) fn label<'a>(engine: &'a AppEngine, channel: &'a dyn Node) -> &'a str {
+    super::sequence::outputs::row(channel)
+        .and_then(|id| engine.nodes.get(id))
+        .map_or_else(
+            || crate::matrix::outputs::label(engine, channel),
+            |row| row.node_data().meta.label.as_str(),
+        )
 }

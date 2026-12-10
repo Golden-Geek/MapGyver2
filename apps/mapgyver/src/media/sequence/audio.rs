@@ -204,7 +204,7 @@ pub(crate) fn capture(engine: &AppEngine, owners: &[MediaId]) -> Result<Capture,
                 }
             }
         }
-        let tree = builder.sequence(id)?;
+        let tree = builder.sequence(id, None)?;
         if !builder.files.is_empty() {
             capture.plans.push(Plan {
                 owner,
@@ -232,7 +232,7 @@ enum LayerClip<'a> {
 }
 
 impl Builder<'_> {
-    fn sequence(&mut self, owner: NodeId) -> Result<Input, String> {
+    fn sequence(&mut self, owner: NodeId, row: Option<NodeId>) -> Result<Input, String> {
         let engine = self.engine;
         let node = super::sequence_node(engine, owner)?;
         let score = node.compile(Vec::new())?;
@@ -243,7 +243,7 @@ impl Builder<'_> {
         ));
         let mut grouped = Vec::<(NodeId, Vec<LayerClip<'_>>)>::new();
         if !super::visit_block_nodes(
-            owner,
+            row.unwrap_or(owner),
             |id| engine.nodes.get(id).map(|n| n as &dyn Node),
             true,
             true,
@@ -388,7 +388,13 @@ impl Builder<'_> {
                 }
                 AppNode::Media(media) => {
                     return match media.kind() {
-                        MediaKind::Sequence => self.sequence(id),
+                        MediaKind::Sequence => {
+                            let row = engine
+                                .node_id_by_uuid(output.channel.0)
+                                .and_then(|id| engine.nodes.get(id))
+                                .and_then(|node| super::outputs::row(node));
+                            self.sequence(id, row)
+                        }
                         MediaKind::Composition => self.composition(id),
                         MediaKind::Video => self.movie(media, output),
                         _ => Ok(Input::Silent),

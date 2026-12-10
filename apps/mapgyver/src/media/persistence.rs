@@ -1,9 +1,7 @@
 //! Product schema admission before Golden's recoverable node codec can skip records.
-use crate::app::AppNode;
-use golden_core::{app::ProjectNode, engine::ProjectFile};
+use golden_core::engine::ProjectFile;
 
 pub(crate) fn validate_project_file(project: &ProjectFile) -> Result<(), String> {
-    let mut verified_types = std::collections::HashSet::new();
     let mut pending = vec![(&project.root, None)];
     while let Some((record, parent_type)) = pending.pop() {
         if record.node_type == "mapgyver.media"
@@ -98,15 +96,6 @@ pub(crate) fn validate_project_file(project: &ProjectFile) -> Result<(), String>
             && record.data.as_ref().is_some_and(|data| !data.is_null())
         {
             return Err("Matrix Cell settings require Parameter children; opaque Cell data is unsupported".into());
-        }
-        if (record.node_type.starts_with("mapgyver.") || record.node_type.starts_with("mapgyver_"))
-            && verified_types.insert(record.node_type.as_str())
-            && AppNode::project_create_node(&record.node_type).is_none()
-        {
-            return Err(format!(
-                "Unsupported MapGyver node type '{}'. Create a new MapGyver project.",
-                record.node_type
-            ));
         }
         pending.extend(
             record

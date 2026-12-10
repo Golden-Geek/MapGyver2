@@ -2,10 +2,9 @@ use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use golden_core::{
-    edit::{Edit, NodeTree},
     node::{DeclId, Node, NodeId},
     parameter::{ParamValue, Parameter, ParameterChangeCheck, ParameterConstraintPolicy, RangeConstraint},
-    process_ctx::ProcessTreeSnapshot,
+    process_ctx::{ProcessCtx, ProcessTreeSnapshot},
 };
 use golden_io::RevisionGuard;
 use golden_video::web::{Control, ControlKind, ControlValue, DocumentControls, MAX_TEXT_LENGTH};
@@ -15,15 +14,15 @@ use uuid::Uuid;
 
 use crate::app::{AppEngine, AppNode};
 use crate::media::protocol::{ChannelReference, MediaEditResult, MediaKind, WebControlRow, WebSource};
-use crate::media::source_parameters::{children, parameters};
+use crate::media::source_parameters::{self, Declared, children, parameters};
 
-use super::CONTROL_PREFIX;
+use super::{CONTROL_FOLDER, CONTROL_PREFIX};
 
 const MAX_AUTHORED: usize = 128;
 
 pub(super) type Values = Arc<BTreeMap<String, ControlValue>>;
 
-pub(super) struct Declaration {
+pub(in crate::media) struct Declaration {
     pub snapshot: DocumentControls,
     pub guard: RevisionGuard,
     keys: Vec<String>,
@@ -110,13 +109,31 @@ pub(in crate::media) fn validate(
 }
 
 fn authored(engine: &AppEngine, parent: NodeId) -> impl Iterator<Item = (&str, &Parameter)> {
-    children(engine, parent).filter_map(|node| {
-        let AppNode::Parameter(parameter) = node else {
-            return None;
-        };
-        let decl = &parameter.node_data().meta.decl_id.0;
-        super::is_control(decl).then_some((decl.as_str(), parameter.as_ref()))
-    })
+    children(engine, parent)
+        .flat_map(move |node| {
+            if node.get_type() == "folder" && super::is_control(&node.node_data().meta.decl_id.0) {
+                let mut pending = children(engine, node.id()).collect::<Vec<_>>();
+                pending.reverse();
+                Box::new(std::iter::from_fn(move || {
+                    let node = pending.pop()?;
+                    if node.get_type() == "folder" {
+                        let at = pending.len();
+                        pending.extend(children(engine, node.id()));
+                        pending[at..].reverse();
+                    }
+                    Some(node)
+                })) as Box<dyn Iterator<Item = &AppNode>>
+            } else {
+                Box::new(std::iter::once(node))
+            }
+        })
+        .filter_map(|node| {
+            let AppNode::Parameter(parameter) = node else {
+                return None;
+            };
+            let decl = &parameter.node_data().meta.decl_id.0;
+            super::is_control(decl).then_some((decl.as_str(), parameter.as_ref()))
+        })
 }
 
 pub(in crate::media) fn capture(tree: &ProcessTreeSnapshot, channel: NodeId) -> Values {
@@ -124,10 +141,8 @@ pub(in crate::media) fn capture(tree: &ProcessTreeSnapshot, channel: NodeId) -> 
         return Arc::default();
     };
     Arc::new(
-        tree.child_ids_slice(parent)
-            .iter()
-            .filter_map(|id| tree.node(*id))
-            .filter(|node| node.is_parameter() && super::is_control(&node.decl_id))
+        source_parameters::descendants(tree, parent, super::is_control)
+            .filter(|node| node.is_parameter())
             .take(MAX_AUTHORED)
             .filter_map(|node| {
                 if !node.enabled {
@@ -171,55 +186,27 @@ pub(super) fn inspect(engine: &AppEngine, reference: ChannelReference) -> Result
     })
 }
 
-pub(super) fn discover(engine: &AppEngine, reference: ChannelReference) -> Result<(), String> {
-    let channel = channel(engine, reference)?;
-    if !channel.node_data().effective_enabled {
-        return Err("Choose an enabled Web Channel".into());
-    }
-    channel.web_controls().activate();
-    Ok(())
-}
-
-pub(super) fn add(
-    engine: &mut AppEngine,
-    reference: ChannelReference,
-    document: Uuid,
-    id: Option<&str>,
-) -> Result<(), String> {
-    let channel = channel(engine, reference)?;
-    let active = channel.web_controls();
-    let declaration = active
-        .declaration()
-        .filter(|value| value.snapshot.document == document)
-        .ok_or("The Web page changed. Choose a control from the current page.")?;
-    if id.is_some_and(|id| !declaration.controls().any(|(_, control)| control.id == id)) {
-        return Err("The current Web page did not declare that control".into());
-    }
-    let parent = parameters(engine, channel.node_data().id).ok_or("Web Parameters are missing")?;
-    let current = authored(engine, parent).map(|(key, _)| key).collect::<HashSet<_>>();
-    let mut labels = Vec::new();
-    let mut additions = Vec::new();
-    for (key, control) in declaration
-        .controls()
-        .filter(|(key, control)| id.is_none_or(|id| control.id == id) && !current.contains(key))
-    {
-        if current.len() + additions.len() >= MAX_AUTHORED {
-            return Err(format!("A Web Channel can store up to {MAX_AUTHORED} page controls"));
-        }
-        let reserved = labels.iter().map(String::as_str).collect::<Vec<_>>();
-        let label = crate::app::labels::unique(engine, parent, Some(control.label.clone()), &control.id, &reserved)?;
-        additions.push(NodeTree::new(parameter(control, key.to_owned(), &label)));
-        labels.push(label);
-    }
-    for tree in additions {
-        engine.edits.push(Edit::AddNodeTree {
-            parent,
-            prev_sibling: None,
-            tree,
-        });
-    }
-    active.activate();
-    Ok(())
+pub(in crate::media) fn sync(
+    ctx: &mut ProcessCtx,
+    channel: NodeId,
+    declaration: Option<&Declaration>,
+    refresh: bool,
+) -> bool {
+    source_parameters::sync(
+        ctx,
+        channel,
+        CONTROL_FOLDER,
+        "Page Parameters",
+        super::is_control,
+        declaration
+            .into_iter()
+            .flat_map(Declaration::controls)
+            .map(|(key, control)| Declared {
+                label: control.label.clone(),
+                parameter: parameter(control, key.to_owned(), &control.label),
+            }),
+        refresh,
+    )
 }
 
 fn parameter(control: &Control, key: String, label: &str) -> Parameter {

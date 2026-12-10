@@ -10,15 +10,32 @@ pub(super) mod capture;
 #[cfg(webcam_runtime)]
 mod windows;
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Deserialize, Serialize, TS)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, TS)]
 #[serde(default)]
 pub struct WebcamSettings {
     pub device: Option<String>,
     pub mode: Option<WebcamMode>,
     pub controls: BTreeMap<WebcamControl, WebcamControlValue>,
+    pub flip: bool,
+}
+
+impl Default for WebcamSettings {
+    fn default() -> Self {
+        Self {
+            device: None,
+            mode: None,
+            controls: BTreeMap::new(),
+            flip: true,
+        }
+    }
 }
 
 impl WebcamSettings {
+    #[cfg(webcam_runtime)]
+    pub(crate) fn same_capture(&self, other: &Self) -> bool {
+        self.device == other.device && self.mode == other.mode && self.controls == other.controls
+    }
+
     pub(super) fn parse(value: &str) -> Result<Self, String> {
         if value.is_empty() {
             return Ok(Self::default());
@@ -54,6 +71,36 @@ pub struct WebcamMode {
 }
 
 impl WebcamMode {
+    pub(super) fn key(&self) -> String {
+        format!(
+            "{}:{}:{}:{}:{}",
+            self.width, self.height, self.fps_numerator, self.fps_denominator, self.format
+        )
+    }
+
+    pub(super) fn from_key(key: &str) -> Option<Self> {
+        let mut parts = key.splitn(5, ':');
+        let mode = Self {
+            width: parts.next()?.parse().ok()?,
+            height: parts.next()?.parse().ok()?,
+            fps_numerator: parts.next()?.parse().ok()?,
+            fps_denominator: parts.next()?.parse().ok()?,
+            format: parts.next()?.into(),
+        };
+        mode.is_valid().then_some(mode)
+    }
+
+    #[cfg(webcam_runtime)]
+    pub(super) fn label(&self) -> String {
+        format!(
+            "{} × {} · {:.2} fps · {}",
+            self.width,
+            self.height,
+            f64::from(self.fps_numerator) / f64::from(self.fps_denominator),
+            self.format
+        )
+    }
+
     fn is_valid(&self) -> bool {
         (1..=super::resolution::MAX_CHANNEL_DIMENSION).contains(&self.width)
             && (1..=super::resolution::MAX_CHANNEL_DIMENSION).contains(&self.height)

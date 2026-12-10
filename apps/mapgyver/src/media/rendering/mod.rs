@@ -13,7 +13,7 @@ mod plan;
 mod screen_masks;
 mod screen_raster;
 #[cfg(all(windows, feature = "native-video"))]
-mod shaders;
+pub(super) mod shaders;
 mod sources;
 pub use crate::preview::layout::PreviewLayout;
 use crate::preview::layout::{PreviewImages, PreviewOutputs};
@@ -42,6 +42,13 @@ pub struct ChannelRoute {
     pub channel: ChannelReference,
 }
 
+#[cfg(all(windows, feature = "native-video"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ShaderPending {
+    Reading,
+    Compiling,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PreparedChannel {
     pub reference: ChannelReference,
@@ -51,6 +58,9 @@ pub struct PreparedChannel {
     pub source: Option<TextureId>,
     /// An otherwise valid composite whose configured inputs cannot paint yet.
     pub(crate) preview_waiting: bool,
+    pub(crate) picture_failure: Option<golden_assets::PreparationFailure>,
+    #[cfg(all(windows, feature = "native-video"))]
+    pub(crate) shader_pending: Option<ShaderPending>,
     #[cfg(feature = "video-files")]
     block_video_waiting: bool,
 }
@@ -121,6 +131,8 @@ struct Entry {
     sender_external_only: bool,
     scratch: Option<TextureId>,
     shader_buffers: Vec<TextureId>,
+    #[cfg(particle_gpu)]
+    particle_pools: Vec<TextureId>,
     #[cfg(all(windows, feature = "native-video"))]
     effects: HashMap<ChannelReference, shaders::passes::EffectTargets>,
 }

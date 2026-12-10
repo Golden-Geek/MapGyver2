@@ -42,7 +42,8 @@ impl Projection {
             .uuid
             .0;
         let references = channels
-            .into_iter()
+            .keys()
+            .copied()
             .filter_map(|channel| {
                 let node = engine.nodes.get(engine.node_id_by_uuid(channel.0)?)?;
                 let AppNode::MediaChannel(node) = node else { return None };
@@ -73,7 +74,13 @@ impl Projection {
         guards.push(engine.project_directory_guard());
         guards.extend(captured.guards.iter().cloned());
         let root = engine.project_directory().unwrap_or(fallback);
-        let requests = runtime::requests(&captured, &references, root);
+        let requests = runtime::requests(&captured, &references, root)
+            .into_iter()
+            .map(|mut request| {
+                request.authoring_only = channels.get(&request.reference.channel).copied().unwrap_or(false);
+                request
+            })
+            .collect();
         Ok(Self {
             project,
             document,
@@ -92,6 +99,7 @@ pub(crate) struct InputService {
     last_error: Option<String>,
     fallback: Option<PathBuf>,
     requested: bool,
+    project: Option<Arc<Project>>,
 }
 
 impl InputService {
@@ -101,6 +109,9 @@ impl InputService {
         notifier: &WorkerNotifier,
         adapter: impl FnOnce() -> Result<Adapter, String>,
     ) -> bool {
+        if let Some(project) = &self.project {
+            project.expire_probes();
+        }
         let generation = runtime.current_project_generation().get();
         if self.generation == Some(generation) && self.guards.iter().all(RevisionGuard::is_current) {
             return self.requested;
@@ -116,6 +127,7 @@ impl InputService {
             // Watch even an empty root set. An interaction arriving during capture invalidates
             // the guard and will be collected on the next pass.
             projection.project.watch_interactions(notifier.clone());
+            self.project = Some(projection.project.clone());
             if runtime.current_project_generation().get() != generation
                 || !projection.guards.iter().all(RevisionGuard::is_current)
             {

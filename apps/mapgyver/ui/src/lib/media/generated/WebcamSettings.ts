@@ -3,4 +3,4 @@ import type { WebcamControl } from "./WebcamControl";
 import type { WebcamControlValue } from "./WebcamControlValue";
 import type { WebcamMode } from "./WebcamMode";
 
-export type WebcamSettings = { device: string | null, mode: WebcamMode | null, controls: { [key in WebcamControl]?: WebcamControlValue }, };
+export type WebcamSettings = { device: string | null, mode: WebcamMode | null, controls: { [key in WebcamControl]?: WebcamControlValue }, flip: boolean, };

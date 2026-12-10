@@ -169,5 +169,5 @@ fn disabled_reference_creation_uses_media_metadata_and_previous_parameter_schema
         Ok(_) => panic!("old duplicate-enabled schema must not be silently reinterpreted"),
         Err(error) => error,
     };
-    assert!(error.to_string().contains("Unsupported MapGyver node type"), "{error}");
+    assert!(error.to_string().contains("unsupported node type"), "{error}");
 }

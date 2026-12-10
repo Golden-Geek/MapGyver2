@@ -14,9 +14,55 @@ export function mediaChannels(media: UiNodeDto | null | undefined, read: ReadNod
 export function channelOwner(session: WorkbenchSession | null | undefined, channel: UiNodeDto) {
 	const parents = session?.graph.state.parentById;
 	const container = parents?.get(channel.node_id);
-	if (container == null || session?.getNodeData(container)?.node_type !== channelsType) return null;
+	if (container == null) return null;
+	if (channel.decl_id === 'channel_output') {
+		let id = container;
+		while (id != null) {
+			const node = session?.getNodeData(id);
+			if (node?.node_type === 'mapgyver.media') return node;
+			const parent = parents?.get(id);
+			if (parent == null) break;
+			id = parent;
+		}
+		return null;
+	}
+	if (session?.getNodeData(container)?.node_type !== channelsType) return null;
 	const id = parents?.get(container);
 	return id == null ? null : (session?.getNodeData(id) ?? null);
+}
+
+export function sequenceOutputRows(
+	channels: UiNodeDto,
+	session: WorkbenchSession | null | undefined
+) {
+	const read = (id: number) => session?.getNodeData(id);
+	const owner = session?.graph.state.parentById.get(channels.node_id);
+	const timeline =
+		owner == null
+			? null
+			: read(owner)
+					?.children.map(read)
+					.find((child) => child?.node_type === 'golden.timeline.sequence');
+	const result: { row: UiNodeDto; output: UiNodeDto }[] = [];
+	const pending = [...(timeline?.children ?? [])].reverse();
+	while (pending.length) {
+		const row = read(pending.pop()!);
+		if (!row) continue;
+		if (row.node_type === 'golden.timeline.group') {
+			for (let i = row.children.length - 1; i >= 0; i--) pending.push(row.children[i]);
+		} else if (row.node_type !== 'mapgyver.sequence.media_layer') continue;
+		const children = row.children.map(read);
+		const exposed = children.find((child) => child?.decl_id === 'expose_channel');
+		const output = children.find((child) => child?.decl_id === 'channel_output');
+		if (
+			output &&
+			exposed?.data.kind === 'parameter' &&
+			exposed.data.param.value.kind === 'bool' &&
+			exposed.data.param.value.value
+		)
+			result.push({ row, output });
+	}
+	return result;
 }
 
 /** The normal Inspector shows only the public Matrix outputs, matching the source picker. */

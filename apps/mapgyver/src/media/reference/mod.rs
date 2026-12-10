@@ -5,7 +5,7 @@ use crate::{
     app::{AppEngine, AppNode},
     media::protocol::*,
 };
-use golden_core::node::Node;
+use golden_core::node::{Node, NodeId};
 pub use node::ReferenceNode;
 pub(crate) use output::OUTPUT_TYPE;
 pub use output::ReferenceOutputNode;
@@ -113,25 +113,36 @@ impl<'a> Resolver<'a> {
         Ok(result)
     }
     pub fn channels(&mut self, owner: MediaId) -> Result<Channels<'a>, String> {
-        let next = self
-            .engine
-            .node_id_by_uuid(owner.0)
-            .and_then(|id| self.engine.nodes.get(id))
-            .and_then(|node| match node {
-                AppNode::Media(media) => self.engine.nodes.get(media.channels_node()?)?.node_data().first_child,
-                AppNode::ReferenceMedia(reference) => reference.output_node(),
-                _ => None,
-            });
-        Ok(Channels {
-            engine: self.engine,
-            next,
-        })
+        Ok(Channels::new(self.engine, self.engine.node_id_by_uuid(owner.0), false))
     }
 }
 
 pub(super) struct Channels<'a> {
     engine: &'a AppEngine,
-    next: Option<golden_core::node::NodeId>,
+    next: Option<NodeId>,
+    rows: super::sequence::outputs::Rows,
+    include_hidden: bool,
+}
+impl<'a> Channels<'a> {
+    pub fn new(engine: &'a AppEngine, owner: Option<NodeId>, include_hidden: bool) -> Self {
+        let mut rows = super::sequence::outputs::Rows::default();
+        let next = owner.and_then(|id| match engine.nodes.get(id)? {
+            AppNode::Media(media) => {
+                if media.kind() == MediaKind::Sequence {
+                    rows = super::sequence::outputs::Rows::new(engine, id);
+                }
+                engine.nodes.get(media.channels_node()?)?.node_data().first_child
+            }
+            AppNode::ReferenceMedia(reference) => reference.output_node(),
+            _ => None,
+        });
+        Self {
+            engine,
+            next,
+            rows,
+            include_hidden,
+        }
+    }
 }
 impl<'a> Iterator for Channels<'a> {
     type Item = &'a dyn Node;
@@ -140,11 +151,21 @@ impl<'a> Iterator for Channels<'a> {
             let node = self.engine.nodes.get(id)?;
             self.next = node.node_data().next_sibling;
             match node {
-                AppNode::MediaChannel(channel) if crate::matrix::outputs::exposed(self.engine, channel) => {
+                AppNode::MediaChannel(channel)
+                    if self.include_hidden || super::visibility::channel_exposed(self.engine, channel) =>
+                {
                     return Some(channel.as_ref());
                 }
                 AppNode::ReferenceOutput(output) => return Some(output.as_ref()),
                 _ => {}
+            }
+        }
+        while let Some(node) = self.rows.next(self.engine) {
+            if self.include_hidden
+                || super::sequence::outputs::row(node)
+                    .is_some_and(|row| super::sequence::outputs::exposed(self.engine, row))
+            {
+                return Some(node);
             }
         }
         None

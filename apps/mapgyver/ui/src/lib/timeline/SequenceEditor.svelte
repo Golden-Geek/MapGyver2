@@ -33,6 +33,8 @@
 		type TimeView
 	} from 'golden_timeline_ui';
 	import { onDestroy, tick } from 'svelte';
+	import { cubicOut } from 'svelte/easing';
+	import { Tween, prefersReducedMotion } from 'svelte/motion';
 	import { SvelteMap } from 'svelte/reactivity';
 	import SequenceFilmstrip from './SequenceFilmstrip.svelte';
 	import SequenceClipEnvelope from './SequenceClipEnvelope.svelte';
@@ -111,6 +113,9 @@
 		return value?.kind === 'bool' && value.value;
 	}
 	let camera = $state<TimeView | null>(null);
+	let shortcutFrom = $state.raw<TimeView | null>(null);
+	const shortcutMotion = new Tween(1, { duration: 180, easing: cubicOut });
+	onDestroy(() => void shortcutMotion.set(1, { duration: 0 }));
 	let rulerGeneration = $state(0);
 	let ruler = $state<HTMLDivElement>();
 	let magnet = $state(true);
@@ -202,9 +207,19 @@
 	);
 	const fps = $derived(scalar(sequence, 'fps', 60));
 	const playing = $derived(flag('playing'));
+	const movingView = $derived.by(() => {
+		const destination = camera ?? { start: 0, end: duration };
+		const progress = shortcutMotion.current;
+		return shortcutFrom && progress < 1
+			? {
+					start: shortcutFrom.start + (destination.start - shortcutFrom.start) * progress,
+					end: shortcutFrom.end + (destination.end - shortcutFrom.end) * progress
+				}
+			: destination;
+	});
 	const view = $derived(
-		camera && camera.start < duration
-			? { start: camera.start, end: Math.min(camera.end, duration) }
+		movingView.start < duration
+			? { start: movingView.start, end: Math.min(movingView.end, duration) }
 			: { start: 0, end: duration }
 	);
 	type Cue = {
@@ -866,10 +881,27 @@
 			start === end ? Math.min(500, duration / 20) : Math.max(1000 / fps, (end - start) / 10);
 		return zoomAt({ start: start - padding, end: end + padding }, 0.5, 1, duration, fps);
 	}
+	function stopShortcutView() {
+		if (shortcutMotion.current === 1) return;
+		camera = view;
+		void shortcutMotion.set(1, { duration: 0 });
+	}
 	function setShortcutView(next: TimeView | null, focused: HTMLElement) {
 		const hadRulerFocus = ruler?.contains(focused);
 		const slider = focused.matches('[role="slider"]') ? focused.getAttribute('aria-label') : null;
+		const from = view;
+		const destination = next ?? { start: 0, end: duration };
 		camera = next;
+		if (
+			prefersReducedMotion.current ||
+			(from.start === destination.start && from.end === destination.end)
+		) {
+			void shortcutMotion.set(1, { duration: 0 });
+		} else {
+			shortcutFrom = from;
+			void shortcutMotion.set(0, { duration: 0 });
+			void shortcutMotion.set(1);
+		}
 		// Recreate the ruler to cancel any in-flight wheel or range animation.
 		rulerGeneration++;
 		if (hadRulerFocus) {
@@ -1172,6 +1204,7 @@
 	aria-label="Sequence timeline"
 	aria-keyshortcuts="Space F H"
 	tabindex="0"
+	onpointerdowncapture={stopShortcutView}
 	onkeydown={transportKey}
 	bind:this={editor}
 	style:--playhead-width={pixelAlignedWidth(pixelRatio)}>
@@ -1223,6 +1256,7 @@
 			onpointerupcapture={finishRulerMenu}
 			onpointercancelcapture={cancelRulerMenu}
 			onlostpointercapture={cancelRulerMenu}
+			onwheelcapture={stopShortcutView}
 			oncontextmenu={(event) => {
 				const target = (event.target as Element).closest<HTMLElement>(
 					'[aria-label="Sequence playhead"]'
@@ -1241,7 +1275,10 @@
 					{position}
 					{fps}
 					{cues}
-					onview={(next) => (camera = next)}
+					onview={(next) => {
+						stopShortcutView();
+						camera = next;
+					}}
 					onseek={seekFromHeader}
 					oncue={markerSelect}
 					oncreatecue={(time) => create(cueManager, 'golden.timeline.cue', 'time_ms', time)}

@@ -90,7 +90,7 @@ pub(super) fn inspect(engine: &AppEngine, node: NodeUuid) -> Result<Option<Scree
                         (Some(media), Some(channel)) => format!(
                             "{} / {}",
                             media.node_data().meta.label,
-                            crate::matrix::outputs::label(engine, channel)
+                            crate::media::channels::label(engine, channel)
                         ),
                         _ => "Missing source".into(),
                     }

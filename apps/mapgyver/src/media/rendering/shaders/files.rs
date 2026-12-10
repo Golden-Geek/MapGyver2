@@ -165,6 +165,10 @@ impl Files {
         self.entries.get(file)?.result.as_ref()
     }
 
+    pub(super) fn is_loading(&self, file: &AssetLocator) -> bool {
+        self.entries.get(file).is_some_and(|entry| entry.result.is_none())
+    }
+
     pub(super) fn service(&mut self) -> Result<bool, String> {
         let now = Instant::now();
         let notices = std::mem::take(&mut *self.notices.lock().unwrap_or_else(|error| error.into_inner()));

@@ -8,8 +8,8 @@ use crate::media::capture::{CapturedChannel, CapturedChannels};
 use crate::media::protocol::{ChannelReference, ChannelSource};
 use crate::media::resolution::{self, ChannelAvailability, SourceObservation};
 
-use super::super::{Entry, PreparedChannel, plan};
-use super::Shaders;
+use super::super::{Entry, PreparedChannel, ShaderPending, plan};
+use super::{Program, Shaders};
 
 #[cfg(test)]
 mod tests;
@@ -19,11 +19,16 @@ pub(in crate::media::rendering) struct Passes {
     resolve_output: bool,
 }
 
+pub(in crate::media::rendering) enum PreparationIssue {
+    Pending(ShaderPending),
+    Unavailable(ChannelAvailability),
+}
+
 pub(in crate::media::rendering) fn prepare(
     shaders: Option<&Shaders>,
     capture: &CapturedChannels,
     dimension_limit: u32,
-) -> HashMap<ChannelReference, Result<Passes, ChannelAvailability>> {
+) -> HashMap<ChannelReference, Result<Passes, PreparationIssue>> {
     let Some(shaders) = shaders else {
         return HashMap::new();
     };
@@ -37,9 +42,10 @@ pub(in crate::media::rendering) fn prepare(
                 return None;
             };
             let prepared = match shaders.program(*format, input) {
-                Ok(None) => return None,
-                Err(problem) => Err(problem),
-                Ok(Some(program)) => resolution::resolve(definition, SourceObservation::Unavailable)
+                Ok(Program::Idle) => return None,
+                Ok(Program::Pending(pending)) => Err(PreparationIssue::Pending(pending)),
+                Err(problem) => Err(PreparationIssue::Unavailable(problem)),
+                Ok(Program::Ready(program)) => resolution::resolve(definition, SourceObservation::Unavailable)
                     .ok()
                     .and_then(|value| value.extent)
                     .ok_or(ChannelAvailability::Incompatible)
@@ -55,7 +61,8 @@ pub(in crate::media::rendering) fn prepare(
                             dimension_limit,
                             &channel.shader_uniforms,
                         )
-                    }),
+                    })
+                    .map_err(PreparationIssue::Unavailable),
             };
             Some((channel.reference, prepared))
         })
@@ -199,9 +206,9 @@ impl Chain<'_> {
     ) -> Result<TextureId, String> {
         let mut previous = std::mem::take(&mut entry.effects);
         for effect in &channel.effects {
-            if let Some(program) = self
+            if let Some(Program::Ready(program)) = self
                 .shaders
-                .and_then(|shaders| shaders.program(effect.format, &effect.input).ok().flatten())
+                .and_then(|shaders| shaders.program(effect.format, &effect.input).ok())
                 && let Ok(draws) = Passes::new(program, descriptor, self.dimension_limit, &effect.uniforms)
             {
                 let mut inputs = effect.inputs.map(|input| {

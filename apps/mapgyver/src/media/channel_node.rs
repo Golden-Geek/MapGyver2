@@ -22,6 +22,7 @@ use std::sync::{Arc, OnceLock};
 
 mod audio;
 mod subtitles;
+mod webcam;
 
 fn texture_targets() -> Vec<String> {
     [
@@ -39,13 +40,86 @@ fn texture_reference(target: Option<NodeUuid>) -> NodeReference {
     target.map_or_else(NodeReference::empty, NodeReference::new)
 }
 
+#[cfg(native_d3d11)]
+type ShaderStatus = Arc<super::shader::service::Inbox>;
+#[cfg(not(native_d3d11))]
+type ShaderStatus = ();
+
 #[node("mapgyver.media.channel", label = "Channel", collapsed = false)]
 #[children(
     folder(parameters, label = "Channel Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
         source_kind: Enum = "SolidColor" (label = "Source kind", read_only = true, persist_read_only_value = true,
             enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence", "ParticleSystem"]));
-        webcam_settings: String = String::new() (label = "Webcam Settings", show_in_nested_inspector = false, show_in_inspector_content = false,
+        webcam_device: Enum = "" (label = "Camera", dependency = |node: &Self| node.kind() == MediaKind::Webcam,
+            enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_device_options());
+        webcam_capture_mode: Enum = "" (label = "Capture Resolution", dependency = |node: &Self| node.kind() == MediaKind::Webcam,
+            enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_capture_mode_options());
+        webcam_flip: bool = true (label = "Flip", description = "Flip the webcam image horizontally.",
             dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        folder(webcam_brightness, label = "Brightness", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Brightness), can_be_disabled = true) {
+            webcam_brightness_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_brightness_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_contrast, label = "Contrast", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Contrast), can_be_disabled = true) {
+            webcam_contrast_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_contrast_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_hue, label = "Hue", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Hue), can_be_disabled = true) {
+            webcam_hue_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_hue_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_saturation, label = "Saturation", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Saturation), can_be_disabled = true) {
+            webcam_saturation_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_saturation_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_sharpness, label = "Sharpness", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Sharpness), can_be_disabled = true) {
+            webcam_sharpness_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_sharpness_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_gamma, label = "Gamma", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Gamma), can_be_disabled = true) {
+            webcam_gamma_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_gamma_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_white_balance, label = "White Balance", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::WhiteBalance), can_be_disabled = true) {
+            webcam_white_balance_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_white_balance_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_backlight_compensation, label = "Backlight Compensation", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::BacklightCompensation), can_be_disabled = true) {
+            webcam_backlight_compensation_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_backlight_compensation_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_gain, label = "Gain", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Gain), can_be_disabled = true) {
+            webcam_gain_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_gain_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_exposure, label = "Exposure", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Exposure), can_be_disabled = true) {
+            webcam_exposure_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_exposure_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_focus, label = "Focus", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Focus), can_be_disabled = true) {
+            webcam_focus_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_focus_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_zoom, label = "Zoom", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Zoom), can_be_disabled = true) {
+            webcam_zoom_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_zoom_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_pan, label = "Pan", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Pan), can_be_disabled = true) {
+            webcam_pan_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_pan_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_tilt, label = "Tilt", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Tilt), can_be_disabled = true) {
+            webcam_tilt_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_tilt_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_roll, label = "Roll", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Roll), can_be_disabled = true) {
+            webcam_roll_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_roll_value: i32 = 0 (label = "Value");
+        }
+        folder(webcam_iris, label = "Iris", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Iris), can_be_disabled = true) {
+            webcam_iris_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
+            webcam_iris_value: i32 = 0 (label = "Value");
+        }
         kinect_mode: Enum = "RGB" (label = "Stream", enum_options = crate::parameters::enum_options(KinectMode::LABELS),
             dependency = |node: &Self| node.kind() == MediaKind::KinectV2);
         kinect_brightness: i32 = 0 [-100..100] (label = "Brightness", unit = "%", constraint_policy = "reject",
@@ -63,14 +137,16 @@ fn texture_reference(target: Option<NodeUuid>) -> NodeReference {
         kinect_mask: Enum = "Colored" (label = "User Mask", enum_options = crate::parameters::enum_options(KinectMask::LABELS),
             dependency = |node: &Self| node.kind() == MediaKind::KinectV2);
         rgba: Color = Color::new(1.0, 1.0, 1.0, 1.0) [0.0..1.0] (label = "Color", description = "Straight linear-light RGBA.", constraint_policy = "reject");
-        shader_format: Enum = "GLSL" (label = "Format",
+        shader_format: Enum = "GLSL" (label = "Legacy Shader Format", read_only = true, persist_read_only_value = true,
             enum_options = crate::parameters::enum_options(&FragmentFormat::ALL.map(FragmentFormat::name)),
+            dependency = |node: &Self| node.kind() == MediaKind::Shader);
+        shader_detected_format: String = String::new() (label = "Detected Shader Format", read_only = true, transient_value = true,
             dependency = |node: &Self| node.kind() == MediaKind::Shader);
         shader_input: Enum = "Embedded" (label = "Source", enum_options = crate::parameters::enum_options(&["Embedded", "File"]),
             dependency = |node: &Self| node.kind() == MediaKind::Shader);
         // Both source values belong to the channel even while the other source is active.
         shader_code: String = String::new() (label = "Shader Code", widget = "code",
-            description = "Fragment source in the selected Format.",
+            description = "Fragment source. The shader format is detected automatically.",
             dependency = |node: &Self| node.kind() == MediaKind::Shader);
         shader_file: File = File::default() (label = "Shader File", file_allowed_extensions = vec!["glsl".into(), "frag".into(), "fs".into(), "isf".into(), "json".into()],
             description = "Project-relative or absolute fragment source. Changes reload automatically.",
@@ -166,12 +242,28 @@ fn texture_reference(target: Option<NodeUuid>) -> NodeReference {
     }
 )]
 pub struct ChannelNode {
+    #[state(default = Default::default())]
+    webcam_initial_controls: std::collections::BTreeSet<super::webcam::WebcamControl>,
+    #[cfg(webcam_runtime)]
+    #[state(default = Default::default())]
+    webcam_discovery: webcam::Discovery,
     #[state(default = super::sender_catalog::Snapshot::default().options)]
     sender_options: golden_core::parameter::ParameterEnumOptions,
     #[state(default = RevisionSource::default())]
     revision: RevisionSource,
     #[state(default = RevisionSource::default())]
     source_lifecycle: RevisionSource,
+    #[state(default = Default::default())]
+    shader_schema: super::shader::SchemaState,
+    #[state(default = Default::default())]
+    #[cfg_attr(not(native_d3d11), allow(dead_code))]
+    shader_status: ShaderStatus,
+    #[cfg(web_runtime)]
+    #[state(default = Default::default())]
+    web_schema: Option<Arc<super::web::declarations::Declaration>>,
+    #[cfg(web_runtime)]
+    #[state(default = Default::default())]
+    web_schema_pending: bool,
     #[state(default = Default::default())]
     #[cfg_attr(not(web_runtime), allow(dead_code))]
     web_controls: super::web::ChannelInput,
@@ -292,10 +384,7 @@ impl ChannelNode {
                 );
             }
             ChannelSource::Webcam { settings } => {
-                seed!(
-                    webcam_settings,
-                    serde_json::to_string(&settings).expect("serializable Webcam settings")
-                );
+                node.seed_webcam(settings);
             }
             ChannelSource::KinectV2 { settings } => {
                 seed!(kinect_mode, Enum::new(settings.mode.label()));
@@ -430,8 +519,7 @@ impl ChannelNode {
         let settings = media.matrix_settings();
         let source = match self.source_kind.get_ref().as_str() {
             "Webcam" => ChannelSource::Webcam {
-                settings: super::webcam::WebcamSettings::parse(self.webcam_settings.get_ref())
-                    .expect("validated Webcam settings"),
+                settings: self.webcam_settings(engine),
             },
             "KinectV2" => ChannelSource::KinectV2 {
                 settings: self.kinect_settings().expect("validated Kinect settings"),
@@ -448,24 +536,26 @@ impl ChannelNode {
                     }
                 },
             },
-            "Shader" => ChannelSource::Shader {
-                format: FragmentFormat::from_name(self.shader_format.get_ref().as_str())
-                    .expect("validated Shader Format"),
-                textures: self.shader_textures().map(|parameter| {
-                    let target = parameter.get_ref();
-                    (!target.is_empty()).then_some(target.uuid)
-                }),
-                input: if self.shader_input.get_ref().as_str() == "File" {
-                    ShaderInput::File {
-                        file: super::assets::parse_file(self.shader_file.get_ref().as_str())
-                            .expect("validated Shader File"),
-                    }
-                } else {
-                    ShaderInput::Embedded {
-                        code: Arc::from(self.shader_code.get_ref().as_str()),
-                    }
-                },
-            },
+            "Shader" => {
+                let (hint, input) = self.shader_source();
+                let format = match &input {
+                    ShaderInput::Embedded { code } => self
+                        .shader_schema
+                        .source
+                        .as_ref()
+                        .filter(|(_, cached, _)| cached == &input)
+                        .map_or_else(|| super::shader::detect(code, None, hint), |(format, _, _)| *format),
+                    ShaderInput::File { .. } => hint,
+                };
+                ChannelSource::Shader {
+                    format,
+                    input,
+                    textures: self.shader_textures().map(|parameter| {
+                        let target = parameter.get_ref();
+                        (!target.is_empty()).then_some(target.uuid)
+                    }),
+                }
+            }
             "Video" => ChannelSource::Video {
                 file: super::assets::parse_file(self.file.get_ref().as_str()).expect("validated Video File"),
             },
@@ -515,15 +605,14 @@ impl ChannelNode {
     }
     pub(crate) fn parameter_edits(
         &self,
+        engine: &crate::app::AppEngine,
         source: ChannelSource,
         mode: super::protocol::SenderSelectionMode,
     ) -> Result<Vec<Edit>, String> {
         let mut values = Vec::new();
         match source {
             ChannelSource::Webcam { settings } => {
-                settings.validate()?;
-                let value = serde_json::to_string(&settings).map_err(|error| error.to_string())?;
-                values.push((self.webcam_settings.id(), ParamValue::Str(value)));
+                return self.webcam_edits(engine, settings);
             }
             ChannelSource::KinectV2 { settings } => {
                 return Ok(vec![Edit::SetParamsAtomic {
@@ -721,79 +810,201 @@ impl ChannelNode {
         }
     }
 
-    fn clear_replaced_source_parameters(&self, ctx: &mut ProcessCtx) {
-        use golden_core::events::EventKind;
+    pub(super) fn shader_source(&self) -> (FragmentFormat, ShaderInput) {
+        let legacy = FragmentFormat::from_name(self.shader_format.get_ref().as_str()).unwrap_or_default();
+        if self.shader_input.get_ref().as_str() == "File" {
+            let file = super::assets::parse_file(self.shader_file.get_ref().as_str()).unwrap_or_default();
+            let hint = file.as_ref().and_then(super::shader::file_hint).unwrap_or_default();
+            let hint = if legacy == FragmentFormat::FragCoord && hint == FragmentFormat::Glsl {
+                legacy
+            } else {
+                hint
+            };
+            (hint, ShaderInput::File { file })
+        } else {
+            (
+                legacy,
+                ShaderInput::Embedded {
+                    code: Arc::from(self.shader_code.get_ref().as_str()),
+                },
+            )
+        }
+    }
 
-        let kind = self.kind();
-        let Some(tree) = ctx.tree_snapshot() else { return };
-        let selected = |selector| match tree.node(selector).and_then(|node| node.param_value.as_ref()) {
-            Some(ParamValue::Enum(value)) => value.as_str(),
-            _ => "",
-        };
-        let (selector, active, format) = match kind {
-            MediaKind::Shader => (
-                self.shader_input.id(),
-                if selected(self.shader_input.id()) == "File" {
-                    self.shader_file.id()
-                } else {
-                    self.shader_code.id()
-                },
-                Some(self.shader_format.id()),
-            ),
-            MediaKind::Web => (
-                self.web_input.id(),
-                if selected(self.web_input.id()) == "Local HTML" {
-                    self.web_file.id()
-                } else {
-                    self.web_url.id()
-                },
-                None,
-            ),
-            _ => return,
-        };
-        if !ctx.events.iter().any(|event| {
-            matches!(&event.kind, EventKind::ParamChanged { param, old_value, new_value, .. }
-                if (*param == selector || *param == active || Some(*param) == format) && old_value != new_value)
-        }) {
+    #[cfg(all(windows, feature = "native-video"))]
+    pub(super) fn shader_status(&self) -> Arc<super::shader::service::Inbox> {
+        self.shader_status.clone()
+    }
+
+    #[cfg(all(windows, feature = "native-video"))]
+    pub(super) fn shader_file_revision(&self) -> Option<uuid::Uuid> {
+        let (hint, input) = self.shader_source();
+        self.shader_status
+            .get()
+            .filter(|status| status.input == input && status.hint == hint)?
+            .file_revision
+    }
+
+    fn sync_shader_source(&mut self, ctx: &mut ProcessCtx) {
+        if self.kind() != MediaKind::Shader {
             return;
         }
-        let Some(parent) = tree.find_child_by_decl_id(self.id(), "parameters") else {
+        let (hint, input) = self.shader_source();
+        #[cfg(all(windows, feature = "native-video"))]
+        let status = self
+            .shader_status
+            .get()
+            .filter(|status| status.input == input && status.hint == hint);
+        let format = match &input {
+            ShaderInput::Embedded { code } => super::shader::detect(code, None, hint),
+            #[cfg(all(windows, feature = "native-video"))]
+            ShaderInput::File { .. } => status.as_ref().map_or(hint, |status| status.format),
+            #[cfg(not(all(windows, feature = "native-video")))]
+            ShaderInput::File { .. } => hint,
+        };
+        let name = match &input {
+            ShaderInput::File { file: None } => "",
+            ShaderInput::Embedded { code } if code.trim().is_empty() => "",
+            _ => format.name(),
+        };
+        if self.shader_detected_format.get_ref() != name {
+            self.shader_detected_format.set(ctx, name.to_owned());
+        }
+        let revision = match &input {
+            #[cfg(all(windows, feature = "native-video"))]
+            ShaderInput::File { .. } => status.as_ref().and_then(|status| status.file_revision),
+            _ => None,
+        };
+        let changed = self.shader_schema.source.as_ref() != Some(&(format, input.clone(), revision));
+        if changed {
+            self.shader_schema.declarations = match &input {
+                ShaderInput::Embedded { code } => Some(super::shader::uniforms::declarations(format, code)),
+                ShaderInput::File { file: None } => Some(Ok(Arc::default())),
+                #[cfg(all(windows, feature = "native-video"))]
+                ShaderInput::File { .. } => status.as_ref().and_then(|status| status.declarations.clone()),
+                #[cfg(not(all(windows, feature = "native-video")))]
+                ShaderInput::File { .. } => None,
+            };
+            self.shader_schema.source = Some((format, input, revision));
+        }
+        let id = self.id();
+        if let Some(Ok(declarations)) = &self.shader_schema.declarations
+            && (changed || self.shader_schema.pending || ctx.has_structure_changed())
+        {
+            self.shader_schema.pending =
+                super::shader::uniforms::sync(ctx, id, declarations, changed || self.shader_schema.pending);
+        }
+        let declaration_error = self
+            .shader_schema
+            .declarations
+            .as_ref()
+            .and_then(|declarations| declarations.as_ref().err());
+        #[cfg(all(windows, feature = "native-video"))]
+        let error = status
+            .as_ref()
+            .and_then(|status| status.error.as_ref())
+            .or(declaration_error);
+        #[cfg(not(all(windows, feature = "native-video")))]
+        let error = declaration_error;
+        if self.shader_schema.error.as_ref() != error {
+            let error = error.cloned();
+            if let Some(detail) = &error {
+                ctx.set_node_warning_with(id, Some("shader-compile"), "Shader could not be compiled", Some(detail));
+            } else {
+                ctx.clear_node_warning(id, Some("shader-compile"));
+            }
+            self.shader_schema.error = error;
+        }
+    }
+
+    #[cfg(web_runtime)]
+    fn activate_web_source(&self) {
+        if self.node_data().effective_enabled
+            && if self.web_input.get_ref().as_str() == "Local HTML" {
+                !self.web_file.get_ref().as_str().is_empty()
+            } else {
+                !self.web_url.get_ref().is_empty()
+            }
+        {
+            self.web_controls.probe();
+        }
+    }
+
+    #[cfg(web_runtime)]
+    fn sync_web_source(&mut self, ctx: &mut ProcessCtx) {
+        if self.kind() != MediaKind::Web {
+            return;
+        }
+        let Some(declaration) = self.web_controls.declaration() else {
             return;
         };
-        let removals = if kind == MediaKind::Shader {
-            tree.find_child_by_decl_id(parent, super::shader::uniforms::FOLDER)
-                .into_iter()
-                .collect::<Vec<_>>()
+        let changed = self
+            .web_schema
+            .as_ref()
+            .is_none_or(|current| !Arc::ptr_eq(current, &declaration));
+        if changed || self.web_schema_pending || ctx.has_structure_changed() {
+            self.web_schema_pending =
+                super::web::declarations::sync(ctx, self.id(), Some(&declaration), changed || self.web_schema_pending);
+            self.web_schema = Some(declaration);
+        }
+    }
+
+    #[cfg(web_runtime)]
+    fn web_source_changed(&mut self, ctx: &mut ProcessCtx) {
+        use golden_core::events::EventKind;
+        if self.kind() != MediaKind::Web {
+            return;
+        }
+        let active = if self.web_input.get_ref().as_str() == "Local HTML" {
+            self.web_file.id()
         } else {
-            self.source_lifecycle.advance();
-            #[cfg(web_runtime)]
-            self.web_controls.clear();
-            tree.child_ids_slice(parent)
-                .iter()
-                .copied()
-                .filter(|id| {
-                    tree.node(*id)
-                        .is_some_and(|node| node.is_parameter() && super::web::is_control(&node.decl_id))
-                })
-                .collect()
+            self.web_url.id()
         };
-        for node in removals {
-            ctx.edits.push(Edit::RemoveNode { node });
+        if ctx.events.iter().any(|event| {
+            matches!(&event.kind, EventKind::ParamChanged { param, old_value, new_value, .. }
+            if (*param == self.web_input.id() || *param == active) && old_value != new_value)
+        }) {
+            self.source_lifecycle.advance();
+            self.web_controls.clear();
+            self.web_schema = None;
+            self.web_schema_pending = false;
+            super::web::declarations::sync(ctx, self.id(), None, false);
+            self.activate_web_source();
         }
     }
 }
 #[node("mapgyver.media.channel", from_struct)]
 impl Node for ChannelNode {
+    fn project_migrate_children<'a>(
+        &self,
+        children: &'a [golden_core::engine::ProjectNodeRecord],
+    ) -> Result<std::borrow::Cow<'a, [golden_core::engine::ProjectNodeRecord]>, String> {
+        webcam::migrate(children)
+    }
+
+    fn project_preserve_identity(&self) -> bool {
+        super::sequence::outputs::row(self).is_some()
+    }
+
     fn init(&mut self, ctx: &mut ProcessCtx) {
         if matches!(
             self.kind(),
-            MediaKind::Video | MediaKind::Ndi | MediaKind::Omt | MediaKind::Shader | MediaKind::Web
+            MediaKind::Video | MediaKind::Ndi | MediaKind::Omt | MediaKind::Shader | MediaKind::Web | MediaKind::Webcam
         ) {
-            ctx.add_event_listener_subtree(self.id(), self.id(), 3);
+            let depth = if matches!(self.kind(), MediaKind::Shader | MediaKind::Web) {
+                10
+            } else {
+                3
+            };
+            ctx.add_event_listener_subtree(self.id(), self.id(), depth);
         }
     }
 
     fn on_meta_changed(&mut self, ctx: &mut ProcessCtx, node: NodeId, patch: golden_core::node::NodeMetaPatch) {
+        // Device overrides are part of the capture request, even when only their node metadata changes.
+        if self.kind() == MediaKind::Webcam && patch.enabled.is_some() {
+            self.revision.advance();
+        }
         if patch.enabled.is_some() && self.video_subtitle_binding.is_some_and(|(folder, _)| node == folder) {
             self.publish_video_subtitles(ctx);
         }
@@ -817,16 +1028,36 @@ impl Node for ChannelNode {
         {
             self.kinect_live.set(settings);
         }
+        if self.kind() == MediaKind::Shader {
+            #[cfg(all(windows, feature = "native-video"))]
+            if let Ok(waker) = ctx.node_waker() {
+                self.shader_status.bind(waker);
+            }
+            self.shader_schema = Default::default();
+            self.sync_shader_source(ctx);
+        }
         #[cfg(web_runtime)]
         if self.kind() == MediaKind::Web {
             self.publish_web_values(ctx);
             let controls = self.web_controls();
+            if let Ok(waker) = ctx.node_waker() {
+                controls.bind_authoring(waker);
+            }
+            let enabled = self.node_data().effective_enabled;
+            let configured = if self.web_input.get_ref().as_str() == "Local HTML" {
+                !self.web_file.get_ref().as_str().is_empty()
+            } else {
+                !self.web_url.get_ref().is_empty()
+            };
             let channel = super::protocol::ChannelId(self.node_data().meta.uuid);
             ctx.register_ancestor_runtime(self.id(), move |owner| {
                 let Some(manager) = owner.as_any().downcast_ref::<super::MediaManagerNode>() else {
                     return Ok(false);
                 };
                 controls.bind_project(&manager.web, channel);
+                if enabled && configured {
+                    controls.probe();
+                }
                 Ok(true)
             });
         }
@@ -856,6 +1087,10 @@ impl Node for ChannelNode {
                 "Kinect v2 capture requires Windows x64 and the Kinect for Windows Runtime 2.0",
                 None,
             );
+        }
+        #[cfg(webcam_runtime)]
+        if self.kind() == MediaKind::Webcam {
+            self.start_webcam_discovery(ctx);
         }
         self.bind_audio_options(ctx);
         self.bind_subtitles(ctx);
@@ -887,6 +1122,13 @@ impl Node for ChannelNode {
         }
     }
     fn on_worker_wake(&mut self, ctx: &mut ProcessCtx) {
+        #[cfg(webcam_runtime)]
+        if self.kind() == MediaKind::Webcam {
+            self.sync_webcam_options(ctx);
+        }
+        self.sync_shader_source(ctx);
+        #[cfg(web_runtime)]
+        self.sync_web_source(ctx);
         self.refresh_audio_options(ctx);
         self.refresh_subtitle_tracks(ctx);
         if let Some(control) = self.matrix_playback() {
@@ -898,6 +1140,9 @@ impl Node for ChannelNode {
             control.request_video_refresh(ctx, self.id(), self.node_data().meta.uuid);
             control.request_scheduled_navigation(ctx, self.id(), self.node_data().meta.uuid);
         }
+    }
+    fn worker_wake_requires_tree_snapshot(&self) -> bool {
+        matches!(self.kind(), MediaKind::Shader | MediaKind::Web | MediaKind::Webcam)
     }
     fn worker_wake_when_disabled(&self) -> bool {
         true
@@ -930,8 +1175,26 @@ impl Node for ChannelNode {
         golden_core::engine::NodeExecutionRule::passive()
     }
     fn on_inbox(&mut self, ctx: &mut ProcessCtx) {
-        self.clear_replaced_source_parameters(ctx);
+        use golden_core::events::EventKind;
         self.dispatch_inbox(ctx);
+        #[cfg(webcam_runtime)]
+        if self.kind() == MediaKind::Webcam
+            && ctx.events.iter().any(|event| matches!(&event.kind,
+                EventKind::ParamChanged { param, .. } if self.is_webcam_parameter(*param) && *param != self.webcam_flip.id()))
+        {
+            self.sync_webcam_options(ctx);
+        }
+        if self.kind() == MediaKind::Shader
+            && (ctx.has_structure_changed() || ctx.events.iter().any(|event| matches!(&event.kind,
+                EventKind::ParamChanged { param, .. } if [self.shader_input.id(), self.shader_code.id(), self.shader_file.id(), self.shader_format.id()].contains(param))))
+        {
+            self.sync_shader_source(ctx);
+        }
+        #[cfg(web_runtime)]
+        {
+            self.web_source_changed(ctx);
+            self.sync_web_source(ctx);
+        }
     }
     fn on_structure_changed(&mut self, ctx: &mut ProcessCtx) {
         use golden_core::events::EventKind;
@@ -945,10 +1208,6 @@ impl Node for ChannelNode {
                     .and_then(|tree| tree.find_child_by_decl_id(owner, "parameters"))
             })
             .flatten();
-        let shader_parameters = parameters.filter(|_| kind == MediaKind::Shader).and_then(|parent| {
-            ctx.tree_snapshot()?
-                .find_child_by_decl_id(parent, super::shader::uniforms::FOLDER)
-        });
         let structure_changed = |relevant: &dyn Fn(NodeId) -> bool| {
             ctx.events.iter().any(|event| match event.kind {
                 EventKind::ChildAdded { parent, .. }
@@ -962,18 +1221,26 @@ impl Node for ChannelNode {
                 _ => false,
             })
         };
+        let source_folder = |parent| {
+            parameters == Some(parent)
+                || ctx
+                    .tree_snapshot()
+                    .and_then(|tree| tree.node(parent))
+                    .is_some_and(|node| match kind {
+                        MediaKind::Web => super::web::is_control(&node.decl_id),
+                        MediaKind::Shader => super::shader::uniforms::is_uniform(&node.decl_id),
+                        _ => false,
+                    })
+        };
         #[cfg(web_runtime)]
-        if kind == MediaKind::Web && structure_changed(&|parent| parent == owner || parameters == Some(parent)) {
+        if kind == MediaKind::Web && structure_changed(&|parent| parent == owner || source_folder(parent)) {
             self.publish_web_values(ctx);
         }
-        if structure_changed(&|parent| {
-            parent == owner
-                || (kind == MediaKind::Shader && parameters == Some(parent))
-                || shader_parameters == Some(parent)
-        }) {
+        if structure_changed(&|parent| parent == owner || (kind == MediaKind::Shader && source_folder(parent))) {
             self.invalidate();
         }
     }
+
     fn on_param_change(&mut self, ctx: &mut ProcessCtx, parameter: NodeId, _: ParamValue) {
         let kinect_pixels = [
             self.kinect_brightness.id(),
@@ -1030,7 +1297,6 @@ impl Node for ChannelNode {
         if [
             self.source_kind.id(),
             self.kinect_mode.id(),
-            self.webcam_settings.id(),
             self.rgba.id(),
             self.shader_format.id(),
             self.shader_input.id(),
@@ -1050,6 +1316,7 @@ impl Node for ChannelNode {
             self.output_item.id(),
         ]
         .contains(&parameter)
+            || (self.kind() == MediaKind::Webcam && self.is_webcam_parameter(parameter))
             || (self.kind() == MediaKind::Shader
                 && (self.shader_textures().iter().any(|texture| texture.id() == parameter)
                     || ctx
@@ -1070,6 +1337,7 @@ impl Node for ChannelNode {
         if self.kind() == MediaKind::Web {
             if enabled {
                 self.publish_web_values(ctx);
+                self.activate_web_source();
             } else {
                 self.web_controls.deactivate();
             }
@@ -1147,6 +1415,9 @@ impl Node for ChannelNode {
         &self,
         change: &ParameterValidationContext<'_>,
     ) -> Result<Vec<(NodeId, ParamValue)>, String> {
+        if self.kind() == MediaKind::Webcam {
+            return Ok(self.webcam_companion_changes(change));
+        }
         if !self.sender_external_only()
             || ![
                 self.sender_parameter(SenderSelectionMode::Manual),
@@ -1222,7 +1493,7 @@ impl Node for ChannelNode {
             self.kinect_settings()?.validate()?;
         }
         if self.kind() == MediaKind::Webcam {
-            super::webcam::WebcamSettings::parse(self.webcam_settings.get_ref())?;
+            self.webcam_capture_settings(None)?;
         }
         super::shader::validate_code(self.shader_code.get_ref())?;
         super::assets::parse_file(self.shader_file.get_ref().as_str())?;
@@ -1266,11 +1537,17 @@ impl Node for ChannelNode {
         Ok(())
     }
 
+    #[cfg(webcam_runtime)]
+    fn normalize_parameter_change(
+        &self,
+        change: &ParameterValidationContext<'_>,
+    ) -> Result<Option<ParamValue>, String> {
+        Ok(self.normalize_webcam_value(change))
+    }
+
     fn validate_parameter_change(&self, change: &ParameterValidationContext<'_>) -> Result<(), String> {
-        if change.parameter == self.webcam_settings.id()
-            && let ParamValue::Str(settings) = change.value
-        {
-            super::webcam::WebcamSettings::parse(settings)?;
+        if self.kind() == MediaKind::Webcam {
+            self.validate_webcam_change(change)?;
         }
         if self.kind() == MediaKind::KinectV2
             && [self.kinect_min_depth_mm.id(), self.kinect_max_depth_mm.id()].contains(&change.parameter)

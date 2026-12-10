@@ -1,6 +1,7 @@
 use super::protocol::{AssetLocator, WebSource};
 use super::protocol::{ChannelReference, MediaEditResult};
 
+const CONTROL_FOLDER: &str = "parameters/web_page";
 const CONTROL_PREFIX: &str = "parameters/web_page/";
 
 #[cfg(web_runtime)]
@@ -20,7 +21,7 @@ pub(super) type ChannelInput = std::sync::Arc<input::Controls>;
 pub(super) type ChannelInput = ();
 
 pub(super) fn is_control(decl_id: &str) -> bool {
-    decl_id.starts_with(CONTROL_PREFIX)
+    decl_id.starts_with(CONTROL_PREFIX) || decl_id == CONTROL_FOLDER
 }
 
 pub(super) fn inspect_controls(
@@ -36,31 +37,6 @@ pub(super) fn inspect_controls(
             document: None,
             rows: Vec::new(),
         })
-    }
-}
-
-pub(super) fn discover_controls(engine: &crate::app::AppEngine, reference: ChannelReference) -> Result<(), String> {
-    #[cfg(web_runtime)]
-    return declarations::discover(engine, reference);
-    #[cfg(not(web_runtime))]
-    {
-        let _ = (engine, reference);
-        Err("Page controls require a live Web runtime".into())
-    }
-}
-
-pub(super) fn add_controls(
-    engine: &mut crate::app::AppEngine,
-    reference: ChannelReference,
-    document: uuid::Uuid,
-    id: Option<&str>,
-) -> Result<(), String> {
-    #[cfg(web_runtime)]
-    return declarations::add(engine, reference, document, id);
-    #[cfg(not(web_runtime))]
-    {
-        let _ = (engine, reference, document, id);
-        Err("Page controls require a live Web runtime".into())
     }
 }
 

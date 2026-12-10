@@ -1,31 +1,22 @@
 import type { UiNodeDto } from 'golden_ui';
+import { mediaIconKind } from '../icons/media-kind.ts';
 import { ASSET_NODE_TYPE } from './generated/constants.ts';
-
-const structuralTypes = [
-	'mapgyver.matrix.layer',
-	'mapgyver.matrix.group',
-	'mapgyver.matrix.column',
-	'mapgyver.matrix.column_group',
-	'mapgyver.matrix.cell'
-];
 
 export const isMediaTreeNode = (node: UiNodeDto | null): node is UiNodeDto =>
 	!!node &&
-	[
-		'mapgyver.media.reference',
-		'mapgyver.media',
-		'mapgyver.media.folder',
-		ASSET_NODE_TYPE,
-		...structuralTypes
-	].includes(node.node_type);
+	['mapgyver.media.reference', 'mapgyver.media', 'mapgyver.media.folder', ASSET_NODE_TYPE].includes(
+		node.node_type
+	);
 
-/** Channels bridge the real Matrix hierarchy; Parameters and placement metadata stay hidden. */
-export const canRenderMediaTreeChildren = (node: UiNodeDto): boolean =>
+/** Matrix internals are authored in the editor, not in the Medias tree. */
+export const canRenderMediaTreeChildren = (
+	node: UiNodeDto,
+	read: (id: number) => UiNodeDto | null | undefined
+): boolean =>
 	[
 		'mapgyver.media.folder',
 		'mapgyver.media',
 		'mapgyver.media.channels',
 		'mapgyver.media.channel',
-		'mapgyver.media.reference.output',
-		...structuralTypes
-	].includes(node.node_type);
+		'mapgyver.media.reference.output'
+	].includes(node.node_type) && mediaIconKind(node, read) !== 'Matrix';

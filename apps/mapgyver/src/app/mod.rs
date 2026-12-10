@@ -9,9 +9,15 @@ golden_core::define_node_enum!(
         MediaFolder(crate::media::MediaFolderNode),
         Media(crate::media::MediaNode),
         ParticleScene(crate::media::particle::SceneNode),
+        Particles(crate::media::particle::ParticlesNode),
+        ParticleFolder(crate::media::particle::FolderNode),
         ParticleEmitter(crate::media::particle::EmitterNode),
         ParticleDirectionalForce(crate::media::particle::DirectionalForceNode),
         ParticleVortex(crate::media::particle::VortexNode),
+        ParticleFieldForce(crate::media::particle::forces::FieldNode),
+        ParticleEmitterGroup(crate::media::particle::groups::EmitterGroupNode),
+        ParticleForceGroup(crate::media::particle::groups::ForceGroupNode),
+        ParticleGroupPattern(crate::media::particle::groups::PatternNode),
         ParticleCamera(crate::media::particle::CameraNode),
         ParticleBehaviorDefinition(crate::media::particle::behavior::DefinitionNode),
         ParticleBehaviorInstance(crate::media::particle::behavior::InstanceNode),
@@ -170,6 +176,7 @@ impl ProjectLifecycle for AppNode {
     }
 
     fn prepare_project_candidate(engine: &mut AppEngine) -> Result<(), String> {
+        crate::media::sequence::outputs::prepare_project(engine)?;
         crate::media::validate_project(engine)?;
         crate::screens::validate_project(engine)
     }
@@ -233,11 +240,12 @@ pub fn run() -> std::io::Result<()> {
     }
     #[cfg(native_d3d11)]
     let services = services.with_background(move |runtime| {
+        let shader_authoring = crate::media::shader::service::start(runtime.clone())?;
         let oscquery = crate::applications::oscquery::start(runtime.clone())?;
         let audio = crate::audio::start(runtime.clone())?;
         // The background service runs in both desktop and headless hosts.
         let previews = crate::preview::browser::start(runtime, browser_previews)?;
-        Ok((audio, previews, oscquery))
+        Ok((audio, previews, oscquery, shader_authoring))
     });
     #[cfg(not(native_d3d11))]
     let services = services.with_background(|runtime| {

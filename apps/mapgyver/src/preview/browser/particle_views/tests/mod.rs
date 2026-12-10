@@ -41,6 +41,14 @@ fn desktop_camera_control_is_scoped_to_the_view_and_project() {
     let mut invalid = moved;
     invalid[0][3] = 0.0;
     assert!(views.control(1, &camera(first, 1, invalid)).is_err());
+    let mut ortho = invalid;
+    ortho[1][3] = -2.0;
+    ortho[2][3] = -410.0;
+    ortho[3][3] = 730.0;
+    assert_eq!(views.control(1, &camera(first, 1, ortho)).unwrap(), "null");
+    let mut invalid_viewport = ortho;
+    invalid_viewport[3][3] = 0.0;
+    assert!(views.control(1, &camera(first, 1, invalid_viewport)).is_err());
     views.report(1, reference, first, Some("GLSL error".into()));
     assert_eq!(views.control(1, &status(first, 1)).unwrap(), "\"GLSL error\"");
     assert_eq!(views.control(1, &status(second, 1)).unwrap(), "null");

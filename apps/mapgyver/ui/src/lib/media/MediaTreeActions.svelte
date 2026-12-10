@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { appState, IconButton, type UiNodeDto } from 'golden_ui';
 	import NodeAddButton from 'golden_ui/components/common/NodeAddButton.svelte';
-	import frameIcon from 'golden_ui/style/icons/viewport/frame.svg';
-	import { openParticleEditor, sceneOf } from '../particle/scene';
+	import { mediaEditorFor, openEditorIcon, openMediaEditor } from './editors';
 	let { node }: { node: UiNodeDto } = $props();
 	const session = $derived(appState.session);
+	const editor = $derived(session && mediaEditorFor(session, node));
 </script>
 
 {#if node.node_type === 'mapgyver.media.folder'}
@@ -13,12 +13,12 @@
 		disabled={appState.session?.status !== 'connected' ||
 			appState.session.loading.visible ||
 			appState.session.hasActiveEditSession} />
-{:else if session && sceneOf(session, node)}
+{:else if editor}
 	<IconButton
-		icon={frameIcon}
-		label="Open Particle Editor"
+		icon={openEditorIcon}
+		label={editor.label}
 		onclick={(event) => {
 			event.stopPropagation();
-			if (session) openParticleEditor(session, node);
+			if (session) openMediaEditor(session, node);
 		}} />
 {/if}

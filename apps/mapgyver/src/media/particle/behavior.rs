@@ -30,10 +30,26 @@ const TEMPLATE: &str = "vec3 force(Particle p, Context ctx, Parameters inputs) {
     hook: Enum = "Force" (label = "Hook", enum_options = crate::parameters::enum_options(&["Spawn", "Force"]), constraint_policy = "reject");
     source: String = TEMPLATE.to_string() (label = "GLSL Source", show_in_inspector_content = false);
 )]
-pub struct DefinitionNode {}
+pub struct DefinitionNode {
+    #[state(default = false)]
+    legacy_z: bool,
+}
 
 #[node("mapgyver.particle.behavior_definition", from_struct)]
 impl Node for DefinitionNode {
+    fn project_encode_data(&self) -> Result<serde_json::Value, String> {
+        Ok(if self.legacy_z {
+            serde_json::json!({ "legacy_z": true })
+        } else {
+            serde_json::Value::Null
+        })
+    }
+
+    fn project_decode_data(&mut self, data: &serde_json::Value) -> Result<(), String> {
+        self.legacy_z = data.get("legacy_z").and_then(serde_json::Value::as_bool) == Some(true);
+        Ok(())
+    }
+
     fn validate_parameter_change(&self, change: &ParameterValidationContext<'_>) -> Result<(), String> {
         if change.parameter == self.source.id()
             && let ParamValue::Str(code) = change.value
@@ -149,9 +165,7 @@ fn definition(engine: &AppEngine, uuid: NodeUuid) -> Result<(NodeId, &Definition
 
 fn scene_of(engine: &AppEngine, definition: &DefinitionNode) -> Result<NodeId, String> {
     let id = definition.node_data().parent.ok_or("GLSL definition has no scene")?;
-    matches!(engine.nodes.get(id), Some(AppNode::ParticleScene(_)))
-        .then_some(id)
-        .ok_or_else(|| "GLSL definition must belong to a Particle Scene".into())
+    super::scene_for_container(engine, id).ok_or_else(|| "GLSL definition must belong to a Particle Scene".into())
 }
 
 pub(in crate::media) fn validate_child(engine: &AppEngine, scene: NodeId, child: &AppNode) -> Result<(), String> {
@@ -168,7 +182,12 @@ pub(in crate::media) fn validate_child(engine: &AppEngine, scene: NodeId, child:
                 let Some(AppNode::ParticleBehaviorDefinition(def)) = engine.nodes.get(id) else {
                     return Err("GLSL reference must select a definition".into());
                 };
-                if def.node_data().parent != Some(scene) {
+                if def
+                    .node_data()
+                    .parent
+                    .and_then(|id| super::scene_for_container(engine, id))
+                    != Some(scene)
+                {
                     return Err("GLSL instances must use definitions from their own scene".into());
                 }
                 let declarations = inputs(engine, id)?;
@@ -189,7 +208,7 @@ pub(in crate::media) fn validate_child(engine: &AppEngine, scene: NodeId, child:
 }
 
 fn instance_ids(engine: &AppEngine, scene: NodeId, uuid: NodeUuid) -> Result<Vec<NodeId>, String> {
-    Ok(crate::parameters::domain_children(engine, scene)?.into_iter().filter(|id| {
+    Ok(super::scene_contents(engine, scene)?.into_iter().filter(|id| {
         matches!(engine.nodes.get(*id), Some(AppNode::ParticleBehaviorInstance(item)) if item.definition.get_ref().uuid() == uuid)
     }).collect())
 }
@@ -197,12 +216,13 @@ fn instance_ids(engine: &AppEngine, scene: NodeId, uuid: NodeUuid) -> Result<Vec
 pub(in crate::media) fn instantiate(engine: &mut AppEngine, uuid: NodeUuid) -> Result<NodeUuid, String> {
     let (definition_id, def) = definition(engine, uuid)?;
     let scene = scene_of(engine, def)?;
+    let parent = def.node_data().parent.ok_or("GLSL definition has no container")?;
     ObjectCounts::from_scene(engine, scene)?.add(INSTANCE)?;
     let mut instance = InstanceNode::new();
     instance.definition = ParameterHandle::new(NodeReference::new(uuid));
     instance.node_data_mut().meta.label = crate::app::labels::unique(
         engine,
-        scene,
+        parent,
         None,
         &format!("{} Instance", def.node_data().meta.label),
         &[],
@@ -213,8 +233,8 @@ pub(in crate::media) fn instantiate(engine: &mut AppEngine, uuid: NodeUuid) -> R
         tree.push_child(copy_input(name, param));
     }
     engine.edits.push(Edit::AddUserItemTree {
-        parent: scene,
-        prev_sibling: engine.nodes.get(scene).and_then(|node| node.node_data().last_child),
+        parent,
+        prev_sibling: engine.nodes.get(parent).and_then(|node| node.node_data().last_child),
         tree,
     });
     Ok(id)

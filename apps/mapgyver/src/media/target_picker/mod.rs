@@ -100,7 +100,7 @@ fn current(engine: &AppEngine, binding: &Binding) -> Option<TargetPickerCurrent>
     Some(TargetPickerCurrent {
         id: value.uuid,
         label: node
-            .map(|node| crate::matrix::outputs::label(engine, node).to_owned())
+            .map(|node| crate::media::channels::label(engine, node).to_owned())
             .or(value.cached_name)
             .unwrap_or_else(|| value.uuid.0.to_string()),
         present: node.is_some()
@@ -196,6 +196,11 @@ pub(super) fn inspect(engine: &AppEngine, query: TargetPickerQuery) -> Result<Ta
     if query.limit == 0 {
         return Ok(page);
     }
+    if matches!(binding.kind, TargetPickerKind::Channel)
+        && matches!(engine.nodes.get(owner), Some(AppNode::Media(media)) if media.kind() == super::protocol::MediaKind::Sequence)
+    {
+        return sequence_page(engine, owner, query, page);
+    }
     let owner = if matches!(binding.kind, TargetPickerKind::Channel) {
         super::channels::output_container(engine, owner)?
     } else {
@@ -246,7 +251,7 @@ pub(super) fn inspect(engine: &AppEngine, query: TargetPickerQuery) -> Result<Ta
         if allowed {
             page.entries.push(TargetPickerEntry {
                 id: node.node_data().meta.uuid,
-                label: crate::matrix::outputs::label(engine, node).into(),
+                label: crate::media::channels::label(engine, node).into(),
                 folder: matches!(node, AppNode::MediaFolder(_)),
             });
         }
@@ -264,6 +269,69 @@ pub(super) fn inspect(engine: &AppEngine, query: TargetPickerQuery) -> Result<Ta
         page.before = first.prev_sibling.map(|_| first.meta.uuid);
         page.after = last.next_sibling.map(|_| last.meta.uuid);
     }
+    Ok(page)
+}
+
+fn sequence_page(
+    engine: &AppEngine,
+    owner: NodeId,
+    query: TargetPickerQuery,
+    mut page: TargetPickerPage,
+) -> Result<TargetPickerPage, String> {
+    // Keep only the requested window plus one row to determine whether there is another page.
+    let limit = usize::from(query.limit);
+    let mut window = std::collections::VecDeque::with_capacity(limit + 1);
+    let mut found = query.cursor.is_none();
+    let mut previous = false;
+    for node in super::reference::Channels::new(engine, Some(owner), true) {
+        let id = node.node_data().meta.uuid;
+        if query.cursor == Some(id) {
+            found = true;
+            if query.backwards {
+                break;
+            }
+            continue;
+        }
+        let Some(channel) = node.as_any().downcast_ref::<super::ChannelNode>() else {
+            continue;
+        };
+        if !super::visibility::channel_exposed(engine, channel) {
+            continue;
+        }
+        if query.backwards {
+            if window.len() == limit {
+                window.pop_front();
+                previous = true;
+            }
+        } else if !found {
+            previous = true;
+            continue;
+        } else if window.len() == limit {
+            page.after = window.back().copied();
+            break;
+        }
+        window.push_back(id);
+    }
+    if !found {
+        return Err("Picker cursor belongs to another scope or no longer exists".into());
+    }
+    if previous {
+        page.before = window.front().copied();
+    }
+    if query.backwards && query.cursor.is_some() {
+        page.after = window.back().copied();
+    }
+    page.entries = window
+        .into_iter()
+        .filter_map(|id| {
+            let node = engine.nodes.get(engine.node_id_by_uuid(id)?)?;
+            Some(TargetPickerEntry {
+                id,
+                label: super::channels::label(engine, node).into(),
+                folder: false,
+            })
+        })
+        .collect();
     Ok(page)
 }
 

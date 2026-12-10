@@ -11,6 +11,13 @@ use std::collections::HashMap;
 mod handoff;
 pub(crate) use handoff::{Handoff, PreviewImages};
 
+#[derive(Clone, Copy)]
+#[cfg_attr(not(particle_gpu), allow(dead_code))]
+pub(crate) struct ParticleDraws<'a> {
+    pub sources: &'a [TextureId],
+    pub additive: bool,
+}
+
 pub(super) fn particle_extent() -> Extent2D {
     Extent2D::new(800, 450).unwrap()
 }
@@ -119,12 +126,44 @@ impl PreviewOutputs {
         }
     }
 
+    #[cfg(particle_gpu)]
+    pub(crate) fn particle_overhead(&self, pool_count: impl Fn(ChannelReference) -> usize) -> (usize, usize) {
+        let mut extra = (0, 0);
+        let mut count = |reference| {
+            let pools = pool_count(reference);
+            if pools > 1 {
+                extra.0 += pools;
+                extra.1 += 2 * pools - 1;
+            }
+        };
+        match self {
+            Self::Window(layout) => {
+                for view in &layout.layout.views {
+                    if view.tile_groups.is_none()
+                        && let Ok(PreviewSource::ParticleView { reference }) = serde_json::from_str(&view.source)
+                    {
+                        count(reference);
+                    }
+                }
+            }
+            #[cfg(browser_preview)]
+            Self::Frames { routes, .. } => {
+                for route in routes {
+                    if let PreviewSource::BrowserParticleView { reference, .. } = route.source {
+                        count(reference);
+                    }
+                }
+            }
+        }
+        extra
+    }
+
     pub(crate) fn append(
         &self,
         submission: &mut PlanSubmission,
         channels: &HashMap<ChannelReference, TextureId>,
         screens: &HashMap<ScreenId, TextureId>,
-        particles: &HashMap<ChannelReference, TextureId>,
+        particles: &HashMap<ChannelReference, ParticleDraws<'_>>,
         assets: &mut crate::screens::CalibrationAssets,
         handoff: Handoff<'_>,
     ) -> Result<PreviewImages, String> {
@@ -141,19 +180,19 @@ impl PreviewOutputs {
                 for route in routes {
                     #[cfg(portable_preview)]
                     if let PreviewSource::BrowserParticleView { reference, .. } = route.source {
-                        if let Some((&source, parameters)) =
-                            particles.get(&reference).zip(route.particle_camera.clone())
+                        if let Some((&draws, parameters)) = particles.get(&reference).zip(route.particle_camera.clone())
                         {
-                            let view = TextureId::new((1 << 62) + route.output.get()).unwrap();
-                            submission.plan.passes.push(RenderPass {
-                                id: PassId::new(view.get()).unwrap(),
-                                output: view,
-                                descriptor: TextureDescriptor {
+                            let view = append_particle_view(
+                                submission,
+                                route.output.get(),
+                                draws,
+                                parameters,
+                                TextureDescriptor {
                                     extent: particle_extent(),
+                                    format: golden_video::PixelFormat::Rgba16Float,
                                     ..*descriptor
                                 },
-                                operation: RenderOperation::ProcedureView { source, parameters },
-                            });
+                            );
                             submission.plan.outputs.push(PlanOutput {
                                 id: route.output,
                                 source: view,
@@ -309,7 +348,7 @@ impl PreviewLayout {
         submission: &mut PlanSubmission,
         channels: &HashMap<ChannelReference, TextureId>,
         screens: &HashMap<ScreenId, TextureId>,
-        _particles: &HashMap<ChannelReference, TextureId>,
+        _particles: &HashMap<ChannelReference, ParticleDraws<'_>>,
         assets: &mut crate::screens::CalibrationAssets,
         handoff: Option<Handoff<'_>>,
     ) -> Result<PreviewImages, String> {
@@ -416,7 +455,7 @@ impl PreviewLayout {
     fn append_particle_views(
         &self,
         _submission: &mut PlanSubmission,
-        _owners: &HashMap<ChannelReference, TextureId>,
+        _owners: &HashMap<ChannelReference, ParticleDraws<'_>>,
     ) -> HashMap<uuid::Uuid, TextureId> {
         #[cfg(all(windows, feature = "native-video"))]
         return self
@@ -431,28 +470,68 @@ impl PreviewLayout {
                 let PreviewSource::ParticleView { reference } = serde_json::from_str(&view.source).ok()? else {
                     return None;
                 };
-                let source = *_owners.get(&reference)?;
+                let draws = *_owners.get(&reference)?;
                 let parameters = self.layout.raster_parameters(view.id)?;
                 if parameters.len() != 4 {
                     return None;
                 }
-                // Separate from ordinary monotonic channel IDs and calibration IDs (bit 63).
-                let texture = TextureId::new((1 << 62) + slot as u64).unwrap();
-                _submission.plan.passes.push(RenderPass {
-                    id: PassId::new(texture.get()).unwrap(),
-                    output: texture,
-                    descriptor: TextureDescriptor {
+                let texture = append_particle_view(
+                    _submission,
+                    slot as u64,
+                    draws,
+                    parameters,
+                    TextureDescriptor {
                         extent: particle_extent(),
-                        format: golden_video::PixelFormat::Rgba8Unorm,
+                        format: golden_video::PixelFormat::Rgba16Float,
                         color_encoding: golden_video::ColorEncoding::Linear,
                         alpha_mode: golden_video::AlphaMode::Premultiplied,
                     },
-                    operation: RenderOperation::ProcedureView { source, parameters },
-                });
+                );
                 Some((view.id, texture))
             })
             .collect();
         #[cfg(not(all(windows, feature = "native-video")))]
         HashMap::new()
     }
+}
+
+#[cfg(particle_gpu)]
+fn append_particle_view(
+    submission: &mut PlanSubmission,
+    slot: u64,
+    pools: ParticleDraws<'_>,
+    parameters: golden_video::plan::RasterParameters,
+    descriptor: TextureDescriptor,
+) -> TextureId {
+    // Separate from ordinary channel IDs and calibration IDs (bit 63). Lane zero is
+    // the editor output, and lanes 1–8 are raster-only draws when the scene is sharded.
+    let base = (1 << 62) + slot * u64::from(crate::media::particle::MAX_POOLS + 1);
+    let view = TextureId::new(base).unwrap();
+    let mut draws = Vec::new();
+    for (pool, &source) in pools.sources.iter().enumerate() {
+        let output = if pools.sources.len() == 1 {
+            view
+        } else {
+            TextureId::new(base + 1 + pool as u64).unwrap()
+        };
+        submission.plan.passes.push(RenderPass {
+            id: PassId::new(output.get()).unwrap(),
+            output,
+            descriptor,
+            operation: RenderOperation::ProcedureView {
+                source,
+                parameters: parameters.clone(),
+            },
+        });
+        draws.push(output);
+    }
+    if draws.len() > 1 {
+        submission.plan.passes.push(RenderPass {
+            id: PassId::new(view.get()).unwrap(),
+            output: view,
+            descriptor,
+            operation: crate::media::particle::composite_pools(draws, pools.additive),
+        });
+    }
+    view
 }

@@ -36,6 +36,7 @@ struct Definition {
     hook: Hook,
     source: Arc<str>,
     fields: Arc<[(String, ParticleInputType)]>,
+    legacy_z: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -59,7 +60,7 @@ impl BehaviorScene {
     pub(in crate::media) fn capture(engine: &AppEngine, scene: NodeId) -> Option<Self> {
         let mut definitions = Vec::new();
         let mut instances = Vec::new();
-        for id in crate::parameters::domain_children(engine, scene).ok()? {
+        for id in super::super::scene_contents(engine, scene).ok()? {
             match engine.nodes.get(id)? {
                 AppNode::ParticleBehaviorDefinition(def) if def.node_data().effective_enabled => {
                     definitions.push(Definition {
@@ -70,6 +71,7 @@ impl BehaviorScene {
                             Hook::Force
                         },
                         source: Arc::from(def.source.get_ref().as_str()),
+                        legacy_z: def.legacy_z,
                         fields: inputs(engine, id)
                             .ok()?
                             .into_iter()
@@ -82,10 +84,13 @@ impl BehaviorScene {
                             .collect(),
                     })
                 }
-                AppNode::ParticleBehaviorInstance(instance) if instance.node_data().effective_enabled => instances
-                    .push(Instance {
+                AppNode::ParticleBehaviorInstance(instance) if instance.node_data().effective_enabled => {
+                    let definition = instance.definition.get_ref().uuid();
+                    let legacy_z = matches!(engine.node_id_by_uuid(definition).and_then(|id| engine.nodes.get(id)),
+                        Some(AppNode::ParticleBehaviorDefinition(definition)) if definition.legacy_z);
+                    instances.push(Instance {
                         id: instance.node_data().meta.uuid,
-                        definition: instance.definition.get_ref().uuid(),
+                        definition,
                         target: super::super::TARGETS
                             .iter()
                             .position(|name| *name == instance.target.get_ref().as_str())
@@ -94,11 +99,23 @@ impl BehaviorScene {
                             .ok()?
                             .into_iter()
                             .map(|(name, param)| {
-                                let (kind, value) = vector(param.get());
+                                let (kind, mut value) = vector(param.get());
+                                if legacy_z
+                                    && kind == ParticleInputType::Vec3
+                                    && param
+                                        .node_data()
+                                        .meta
+                                        .tags
+                                        .iter()
+                                        .any(|tag| tag == "mapgyver.spatial.translation")
+                                {
+                                    value[2] = -value[2];
+                                }
                                 (name.to_owned(), kind, value)
                             })
                             .collect(),
-                    }),
+                    });
+                }
                 _ => {}
             }
         }
@@ -144,12 +161,12 @@ impl BehaviorScene {
                 continue;
             }
             let first = count * (1 + MAX_INPUTS);
-            dst[first] = [
+            // W is reserved for shared raster settings.
+            dst[first][..3].copy_from_slice(&[
                 (index + 1) as f32,
                 item.target,
                 if definition.hook == Hook::Force { 1. } else { 0. },
-                0.,
-            ];
+            ]);
             dst[first + 1..first + 1 + MAX_INPUTS].copy_from_slice(&values);
             count += 1;
         }
@@ -226,11 +243,17 @@ fn hook_source(definition: &Definition) -> Result<(String, usize), String> {
     source.push_str(&definition.source);
     source.push('\n');
     let inputs = args.join(", ");
-    let arguments =
-        "Particle(position, velocity, age, lifetime, tint), Context(time, elapsed, dt, seed, index, group, emitter)";
+    // Older authored GLSL keeps its coordinate ABI even though the simulation is +Z forward.
+    let reflect = if definition.legacy_z {
+        " * vec3(1.0, 1.0, -1.0)"
+    } else {
+        ""
+    };
+    let particle = format!("Particle(position{reflect}, velocity{reflect}, age, lifetime, tint)");
+    let context = format!("Context(time, elapsed, dt, seed, index, group, emitter{reflect})");
     match definition.hook {
-        Hook::Spawn => writeln!(source, "void mgAbi(inout vec3 position, inout vec3 velocity, inout float lifetime, inout vec4 tint, {ARGUMENTS}) {{\n    Particle particle = Particle(position, velocity, age, lifetime, tint);\n    spawn(particle, Context(time, elapsed, dt, seed, index, group, emitter), Parameters({inputs}));\n    position = particle.position; velocity = particle.velocity; lifetime = particle.lifetime; tint = particle.tint;\n}}").unwrap(),
-        Hook::Force => writeln!(source, "vec3 mgAbi(vec3 position, vec3 velocity, float lifetime, vec4 tint, {ARGUMENTS}) {{ return force({arguments}, Parameters({inputs})); }}").unwrap(),
+        Hook::Spawn => writeln!(source, "void mgAbi(inout vec3 position, inout vec3 velocity, inout float lifetime, inout vec4 tint, {ARGUMENTS}) {{\n    Particle particle = {particle};\n    spawn(particle, {context}, Parameters({inputs}));\n    position = particle.position{reflect}; velocity = particle.velocity{reflect}; lifetime = particle.lifetime; tint = particle.tint;\n}}").unwrap(),
+        Hook::Force => writeln!(source, "vec3 mgAbi(vec3 position, vec3 velocity, float lifetime, vec4 tint, {ARGUMENTS}) {{ return force({particle}, {context}, Parameters({inputs})){reflect}; }}").unwrap(),
     }
     Ok((source, first_user_line))
 }

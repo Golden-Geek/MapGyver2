@@ -311,6 +311,8 @@ pub enum ChannelSource {
         texture: Option<NodeUuid>,
     },
     Shader {
+        // Old projects and providers may carry a dialect hint; ordinary authoring detects it.
+        #[serde(default)]
         format: FragmentFormat,
         input: ShaderInput,
         #[serde(default)]
@@ -451,26 +453,8 @@ pub enum MediaEdit {
     InspectWebControls {
         reference: ChannelReference,
     },
-    DiscoverWebControls {
-        reference: ChannelReference,
-    },
-    AddWebControl {
-        reference: ChannelReference,
-        document: uuid::Uuid,
-        id: Option<String>,
-    },
     InspectShaderUniforms {
         reference: ChannelReference,
-    },
-    AddShaderUniforms {
-        reference: ChannelReference,
-        name: Option<String>,
-        #[ts(type = "string | null")]
-        revision: Option<uuid::Uuid>,
-    },
-    RemoveSourceParameters {
-        reference: ChannelReference,
-        parameter: Option<NodeUuid>,
     },
     Video {
         media: MediaId,

@@ -140,7 +140,7 @@ impl Presenter {
                 WAIT_OBJECT_0 => Ok(true),
                 WAIT_TIMEOUT => Ok(false),
                 result if result == windows::Win32::Foundation::WAIT_FAILED => {
-                    Err(windows::core::Error::from_win32().into())
+                    Err(windows::core::Error::from_thread().into())
                 }
                 _ => Err("unexpected DXGI readiness wait result".into()),
             }

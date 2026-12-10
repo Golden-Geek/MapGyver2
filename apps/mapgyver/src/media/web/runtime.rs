@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -27,10 +27,13 @@ use crate::media::{
 
 pub(crate) const MAX_PAGES: usize = 16;
 const RETRY: Duration = Duration::from_secs(2);
+const PROBE_WINDOW: Duration = Duration::from_secs(25);
+const FIRST_FRAME_TIMEOUT: Duration = Duration::from_secs(20);
 
 #[derive(Clone)]
 pub(super) struct Request {
-    reference: ChannelReference,
+    pub(super) reference: ChannelReference,
+    pub(super) authoring_only: bool,
     source: Arc<PageSource>,
     extent: Extent2D,
     binding: Binding,
@@ -71,18 +74,28 @@ impl Observation {
     }
 
     pub fn matches(&self, authored: &WebSource) -> bool {
-        match (self.source.as_ref(), authored) {
-            (PageSource::Url { url }, WebSource::Url { url: authored }) => url == authored,
-            (PageSource::LocalHtml { directory, entry }, WebSource::LocalHtml { file: Some(file) }) => match file {
-                AssetLocator::ProjectRelative { path } => entry == path,
-                AssetLocator::Absolute { path } => directory.join(entry.as_str()) == Path::new(path.as_str()),
-            },
-            _ => false,
-        }
+        matches_source(&self.source, authored)
+    }
+}
+
+fn matches_source(source: &PageSource, authored: &WebSource) -> bool {
+    match (source, authored) {
+        (PageSource::Url { url }, WebSource::Url { url: authored }) => url == authored,
+        (PageSource::LocalHtml { directory, entry }, WebSource::LocalHtml { file: Some(file) }) => match file {
+            AssetLocator::ProjectRelative { path } => entry == path,
+            AssetLocator::Absolute { path } => directory.join(entry.as_str()) == Path::new(path.as_str()),
+        },
+        _ => false,
     }
 }
 
 type Observations = HashMap<ChannelReference, Observation>;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum PreviewState {
+    Loading,
+    Failed(String),
+}
 
 pub(crate) fn texture_project(engine: &crate::app::AppEngine) -> Result<Arc<Project>, String> {
     let id = crate::media::authoring::manager(engine)?;
@@ -134,6 +147,7 @@ pub(super) fn requests(capture: &CapturedChannels, demanded: &[ChannelReference]
                 SizePolicy::Fixed { extent } => extent,
             };
             Some(Request {
+                authoring_only: false,
                 reference: channel.reference,
                 source: Arc::new(source),
                 extent,
@@ -170,6 +184,7 @@ struct State {
     demands: HashMap<Uuid, Demand>,
     interactions: Vec<Request>,
     streams: Observations,
+    preview: HashMap<ChannelReference, (Arc<PageSource>, PreviewState)>,
     texture_input: bool,
     textures: HashMap<ChannelReference, (Instant, Arc<String>)>,
     texture_notifier: Option<WorkerNotifier>,
@@ -180,8 +195,27 @@ struct State {
 #[derive(Default)]
 struct InteractionRoots {
     channels: HashSet<ChannelId>,
+    probes: VecDeque<(ChannelId, Option<Instant>)>,
+    timer: Option<golden_io::DelayedNotifier>,
     notifier: Option<WorkerNotifier>,
     revision: RevisionSource,
+}
+
+impl InteractionRoots {
+    fn changed(&self) {
+        self.revision.advance();
+        if let Some(notifier) = &self.notifier {
+            notifier.notify();
+        }
+    }
+
+    fn arm(&self) {
+        if let Some(timer) = &self.timer
+            && let Some(next) = self.probes.iter().filter_map(|(_, deadline)| *deadline).min()
+        {
+            timer.wake_after(next.saturating_duration_since(Instant::now()));
+        }
+    }
 }
 
 #[derive(Default)]
@@ -192,6 +226,18 @@ pub(crate) struct Project {
 }
 
 impl Project {
+    pub(crate) fn preview_state(&self, reference: ChannelReference, input: &WebSource) -> Option<PreviewState> {
+        let state = self.state.lock().unwrap();
+        let (source, status) = state.preview.get(&reference)?;
+        let current = state.demands.values().any(|demand| {
+            demand
+                .requests
+                .iter()
+                .any(|request| request.reference == reference && request.current() && request.source == *source)
+        });
+        (current && matches_source(source, input)).then(|| status.clone())
+    }
+
     pub(crate) fn texture_sources(&self, notifier: &WorkerNotifier) -> Vec<ChannelReference> {
         let mut state = self.state.lock().unwrap();
         state.texture_notifier = Some(notifier.clone());
@@ -244,14 +290,79 @@ impl Project {
         wanted
     }
 
-    pub(super) fn watch_interactions(&self, notifier: WorkerNotifier) {
-        self.roots.lock().unwrap().notifier = Some(notifier);
+    pub(super) fn probe(&self, channel: ChannelId) {
+        let mut roots = self.roots.lock().unwrap();
+        if roots.channels.contains(&channel) || roots.probes.iter().any(|(id, _)| *id == channel) {
+            return;
+        }
+        roots.probes.push_back((channel, None));
+        roots.changed();
     }
 
-    pub(super) fn interaction_roots(&self) -> (HashSet<ChannelId>, RevisionGuard) {
-        let roots = self.roots.lock().unwrap();
+    pub(super) fn finish_probe(&self, channel: ChannelId) {
+        let mut roots = self.roots.lock().unwrap();
+        let before = roots.probes.len();
+        roots.probes.retain(|(id, _)| *id != channel);
+        if before != roots.probes.len() {
+            roots.changed();
+        }
+    }
+
+    pub(super) fn watch_interactions(&self, notifier: WorkerNotifier) {
+        let mut roots = self.roots.lock().unwrap();
+        if roots.timer.is_none() {
+            roots.timer = golden_io::DelayedNotifier::new(notifier.clone()).ok();
+        }
+        roots.notifier = Some(notifier);
+        roots.arm();
+    }
+
+    pub(super) fn expire_probes(&self) {
+        let mut roots = self.roots.lock().unwrap();
+        let now = Instant::now();
+        let before = roots.probes.len();
+        if roots
+            .probes
+            .iter()
+            .any(|(_, deadline)| deadline.is_some_and(|deadline| deadline <= now))
+            && matches!(
+                provisioning::status(),
+                crate::media::protocol::WebRuntimeStatus::Downloading { .. }
+                    | crate::media::protocol::WebRuntimeStatus::Installing
+            )
+        {
+            // A first-use download is not time spent waiting on the page.
+            for (_, deadline) in &mut roots.probes {
+                if deadline.is_some_and(|deadline| deadline <= now) {
+                    *deadline = Some(now + PROBE_WINDOW);
+                }
+            }
+        }
+        roots
+            .probes
+            .retain(|(_, deadline)| deadline.is_none_or(|deadline| deadline > now));
+        if before != roots.probes.len() {
+            roots.changed();
+        }
+        roots.arm();
+    }
+
+    pub(super) fn interaction_roots(&self) -> (HashMap<ChannelId, bool>, RevisionGuard) {
+        let mut roots = self.roots.lock().unwrap();
+        let mut channels = roots
+            .channels
+            .iter()
+            .map(|channel| (*channel, false))
+            .collect::<HashMap<_, _>>();
+        // Probe a few documents at a time without reserving the normal interaction budget.
+        let count = MAX_PAGES.saturating_sub(channels.len()).min(4);
+        for (channel, deadline) in roots.probes.iter_mut().take(count) {
+            channels.entry(*channel).or_insert(true);
+            deadline.get_or_insert_with(|| Instant::now() + PROBE_WINDOW);
+        }
+        roots.arm();
         let revision = roots.revision.reader();
-        (roots.channels.clone(), revision.guard_at(revision.current()))
+        (channels, revision.guard_at(revision.current()))
     }
 
     fn update_demand(
@@ -437,6 +548,8 @@ struct Page {
     visible: bool,
     publisher: Option<Publisher>,
     failure: Option<String>,
+    frame_deadline: Instant,
+    reload_revision: u64,
     declaration: Option<Arc<Declaration>>,
     sent: BTreeMap<String, ControlValue>,
     sent_texture: Option<Arc<String>>,
@@ -447,11 +560,17 @@ struct WantedPage {
     visible: bool,
 }
 
+struct FailedPage {
+    source: Arc<PageSource>,
+    reload_revision: u64,
+    message: String,
+}
+
 #[derive(Default)]
 struct Browsers {
     pages: HashMap<ChannelReference, Page>,
     refs: HashMap<Uuid, ChannelReference>,
-    failed: HashMap<ChannelReference, Arc<PageSource>>,
+    failed: HashMap<ChannelReference, FailedPage>,
     ready: bool,
     texture_input: bool,
 }
@@ -462,6 +581,7 @@ fn run(state: Arc<Mutex<State>>, document: Uuid, adapter: Adapter, worker: Worke
     let mut browsers = Browsers::default();
     let mut retry = Instant::now();
     let mut handshake = Instant::now();
+    let mut launch_failure = None;
     let mut previous_device = None;
     let mut frames = Frames::new(wake.clone());
     while !worker.cancellation().is_cancelled() {
@@ -504,12 +624,18 @@ fn run(state: Arc<Mutex<State>>, document: Uuid, adapter: Adapter, worker: Worke
             reset_connection(&mut browsers, &mut connection, &mut frames, &state, &wake);
             previous_device = device;
             retry = Instant::now();
+            launch_failure = None;
         }
         if let Some(device) = device {
             if connection.is_none() && !wanted.is_empty() && Instant::now() >= retry {
-                connection = launch(document, device, wake.clone(), || worker.cancellation().is_cancelled())
-                    .inspect_err(|error| trace(error))
-                    .ok();
+                connection = match launch(document, device, wake.clone(), || worker.cancellation().is_cancelled()) {
+                    Ok(connection) => Some(connection),
+                    Err(error) => {
+                        trace(&error);
+                        launch_failure = Some(format!("Web runtime unavailable. {error}"));
+                        None
+                    }
+                };
                 handshake = Instant::now() + Duration::from_secs(20);
                 retry = Instant::now() + RETRY;
             }
@@ -526,11 +652,16 @@ fn run(state: Arc<Mutex<State>>, document: Uuid, adapter: Adapter, worker: Worke
                 if result.is_err() {
                     reset_connection(&mut browsers, &mut connection, &mut frames, &state, &wake);
                     retry = Instant::now() + RETRY;
+                    launch_failure = Some("The Web runtime stopped responding. Retrying automatically.".into());
+                } else if browsers.ready {
+                    launch_failure = None;
                 }
             }
         } else if !wanted.is_empty() {
             transport::report_unavailable(&adapter);
+            launch_failure = Some("Web playback requires a compatible GPU renderer.".into());
         }
+        browsers.publish_preview(&state, &wanted, launch_failure.as_deref());
         #[cfg(portable_web)]
         {
             state.lock().unwrap().open_pages = browsers.pages.len();
@@ -609,6 +740,61 @@ fn set_streams(state: &Mutex<State>, update: impl FnOnce(&mut Observations) -> b
 }
 
 impl Browsers {
+    fn publish_preview(
+        &self,
+        state: &Mutex<State>,
+        wanted: &HashMap<ChannelReference, WantedPage>,
+        launch_failure: Option<&str>,
+    ) {
+        let mut state = state.lock().unwrap();
+        let now = Instant::now();
+        let preview = wanted
+            .iter()
+            .filter(|(_, wanted)| wanted.visible)
+            .filter_map(|(&reference, wanted)| {
+                let source = &wanted.request.source;
+                let status = if let Some(error) = launch_failure {
+                    PreviewState::Failed(error.into())
+                } else if let Some(failed) = self.failed.get(&reference).filter(|failed| &failed.source == source) {
+                    PreviewState::Failed(failed.message.clone())
+                } else if let Some(page) = self.pages.get(&reference).filter(|page| &page.request.source == source) {
+                    if page.loaded
+                        && state
+                            .streams
+                            .get(&reference)
+                            .is_some_and(|stream| &stream.source == source)
+                    {
+                        return None;
+                    }
+                    if let Some(error) = &page.failure {
+                        PreviewState::Failed(format!("Could not render the Web page. {error}"))
+                    } else if now >= page.frame_deadline {
+                        PreviewState::Failed(if page.loaded {
+                            "The Web page loaded but produced no frames. Reload Web Media to retry.".into()
+                        } else {
+                            "The Web page did not finish loading. Reload Web Media to retry.".into()
+                        })
+                    } else {
+                        PreviewState::Loading
+                    }
+                } else if self.pages.len() >= MAX_PAGES {
+                    PreviewState::Failed(format!(
+                        "Web page limit reached ({MAX_PAGES}). Close an unused Web source."
+                    ))
+                } else {
+                    PreviewState::Loading
+                };
+                Some((reference, (source.clone(), status)))
+            })
+            .collect();
+        if state.preview != preview {
+            state.preview = preview;
+            for demand in state.demands.values() {
+                demand.notify.notify();
+            }
+        }
+    }
+
     fn sync(
         &mut self,
         pipe: &Connection,
@@ -618,16 +804,24 @@ impl Browsers {
         state: &Mutex<State>,
         wake: &WorkerNotifier,
     ) -> Result<(), ()> {
-        self.failed
-            .retain(|reference, source| wanted.get(reference).is_some_and(|page| &page.request.source == source));
+        self.failed.retain(|reference, failure| {
+            wanted.get(reference).is_some_and(|page| {
+                page.request.source == failure.source
+                    && page.request.binding.controls.reload_revision() == failure.reload_revision
+            })
+        });
         let obsolete: Vec<_> = self
             .pages
             .iter()
             .filter_map(|(&reference, page)| {
                 (!page.request.binding.lifecycle.is_current()
-                    || wanted
-                        .get(&reference)
-                        .is_some_and(|wanted| wanted.request.source != page.request.source))
+                    || (page.request.authoring_only && !wanted.contains_key(&reference))
+                    || wanted.get(&reference).is_some_and(|wanted| {
+                        wanted.request.source != page.request.source
+                            || (!page.loaded
+                                && Instant::now() >= page.frame_deadline
+                                && wanted.request.binding.controls.reload_revision() != page.reload_revision)
+                    }))
                 .then_some(reference)
             })
             .collect();
@@ -645,7 +839,9 @@ impl Browsers {
             if page.visible != visible {
                 send(pipe, Command::Visibility { page: page.id, visible })?;
                 page.visible = visible;
-                if !visible {
+                if visible {
+                    page.frame_deadline = Instant::now() + FIRST_FRAME_TIMEOUT;
+                } else {
                     page.clear_publisher();
                     set_streams(state, |streams| streams.remove(&reference).is_some());
                 }
@@ -654,6 +850,7 @@ impl Browsers {
                 && page.request.extent != request.extent
             {
                 page.revision = page.revision.checked_add(1).ok_or(())?;
+                page.frame_deadline = Instant::now() + FIRST_FRAME_TIMEOUT;
                 page.clear_publisher();
                 set_streams(state, |streams| streams.remove(&reference).is_some());
                 send(
@@ -669,11 +866,13 @@ impl Browsers {
                 page.request = request.clone();
             }
             if page.loaded && page.request.current() {
-                page.loaded = !page.request.binding.controls.send(pipe, page.id)?;
-                if page.loaded {
-                    page.send_values(pipe)?;
-                } else {
+                if let Some(revision) = page.request.binding.controls.send(pipe, page.id)? {
+                    page.loaded = false;
+                    page.reload_revision = revision;
+                    page.frame_deadline = Instant::now() + FIRST_FRAME_TIMEOUT;
                     page.set_declaration(None);
+                } else {
+                    page.send_values(pipe)?;
                 }
             }
             if self.texture_input && page.loaded {
@@ -689,6 +888,7 @@ impl Browsers {
             }
             let id = Uuid::new_v4();
             request.binding.controls.bind(wake.clone());
+            let reload_revision = request.binding.controls.opening();
             send(
                 pipe,
                 Command::Open {
@@ -717,6 +917,8 @@ impl Browsers {
                     visible: *visible,
                     publisher: None,
                     failure: None,
+                    frame_deadline: Instant::now() + FIRST_FRAME_TIMEOUT,
+                    reload_revision,
                     declaration: None,
                     sent: BTreeMap::new(),
                     sent_texture: None,
@@ -784,12 +986,7 @@ impl Browsers {
                     page: Some(page),
                     message,
                 } => {
-                    trace(message);
-                    if let Some(reference) = self.refs.get(&page).copied() {
-                        let source = self.pages[&reference].request.source.clone();
-                        self.close(pipe, reference, state)?;
-                        self.failed.insert(reference, source);
-                    }
+                    self.fail(pipe, page, state, message)?;
                 }
                 Event::Closed { page } => {
                     if let Some(reference) = self.refs.remove(&page) {
@@ -798,7 +995,9 @@ impl Browsers {
                     }
                 }
                 Event::Loaded { page, status } => {
-                    if let Some(reference) = self.refs.get(&page) {
+                    if status >= 400 {
+                        self.fail(pipe, page, state, format!("Web page returned HTTP {status}."))?;
+                    } else if let Some(reference) = self.refs.get(&page) {
                         self.pages.get_mut(reference).unwrap().loaded = true;
                     }
                     trace(format_args!("page loaded with HTTP status {status}"));
@@ -806,6 +1005,9 @@ impl Browsers {
                 Event::Controls { page, controls } => {
                     if let Some(reference) = self.refs.get(&page).copied() {
                         let current = self.pages.get_mut(&reference).ok_or(())?;
+                        if !current.request.binding.lifecycle.is_current() {
+                            continue;
+                        }
                         let declaration = controls.and_then(|controls| {
                             Declaration::new(
                                 &current.request.authored,
@@ -822,6 +1024,24 @@ impl Browsers {
         }
         #[cfg(portable_web)]
         self.frame_events(pipe, device, frames, state)?;
+        Ok(())
+    }
+
+    fn fail(&mut self, pipe: &Connection, id: Uuid, state: &Mutex<State>, message: String) -> Result<(), ()> {
+        trace(&message);
+        if let Some(reference) = self.refs.get(&id).copied() {
+            let page = &self.pages[&reference];
+            let failure = FailedPage {
+                source: page.request.source.clone(),
+                reload_revision: page.reload_revision,
+                message: format!(
+                    "{} Reload Web Media to retry.",
+                    message.chars().take(512).collect::<String>().trim()
+                ),
+            };
+            self.close(pipe, reference, state)?;
+            self.failed.insert(reference, failure);
+        }
         Ok(())
     }
 

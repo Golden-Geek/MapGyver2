@@ -12,6 +12,8 @@ use crate::{
 use golden_io::{RevisionGuard, RevisionSubscription, WorkerNotifier};
 use std::collections::HashSet;
 
+mod warnings;
+
 #[derive(Clone)]
 pub struct CapturedPreview {
     pub channels: CapturedChannels,
@@ -59,36 +61,24 @@ impl CapturedPreview {
                 .iter()
                 .find(|source| source.reference() == Some(channel.reference))
                 .copied();
-            let availability = editor
-                .and_then(|_| self.channels.editor_dependency(channel.reference))
+            let editor_dependency = editor.and_then(|_| self.channels.editor_dependency(channel.reference));
+            let source_channel = editor_dependency
                 .and_then(|reference| channels.iter().find(|channel| channel.reference == reference))
-                .map_or(channel.resolution.availability, |channel| {
-                    channel.resolution.availability
-                });
-            let source_reference = editor
-                .and_then(|_| self.channels.editor_dependency(channel.reference))
-                .unwrap_or(channel.reference);
-            let video = self.channels.video_source_status(source_reference);
-            let video_message = video.as_ref().and_then(|status| status.preview_message());
+                .unwrap_or(channel);
+            let (error, message) = if editor.is_some() && editor_dependency.is_none() {
+                (Some("Assign media to this cell to see a preview.".into()), None)
+            } else {
+                warnings::channel(&self.channels, channels, source_channel)
+            };
             statuses.push(PreviewStatus {
                 source: editor.unwrap_or(PreviewSource::Channel {
                     reference: channel.reference,
                 }),
                 extent: channel.resolution.extent,
-                error: None,
+                error,
                 matrix: None,
                 shader_file_revision: self.channels.shader_file_revision(channel.reference),
-                message: if video_message.is_some() {
-                    video_message
-                } else if availability != ChannelAvailability::Ready {
-                    Some(format!("Source {availability:?}"))
-                } else if channel.preview_waiting {
-                    Some("Waiting for preview source".into())
-                } else if editor.is_some() && self.channels.editor_dependency(channel.reference).is_none() {
-                    Some("No source assigned".into())
-                } else {
-                    None
-                },
+                message,
             });
         }
         for route in &self.screens {

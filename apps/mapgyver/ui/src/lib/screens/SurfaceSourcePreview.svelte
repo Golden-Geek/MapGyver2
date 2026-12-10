@@ -177,7 +177,7 @@
 					? []
 					: [...relatedOverlays, ...(editingPoints ? pointOverlays : overlays)]}
 				label={`Full source for ${surface.label}`}>
-				{#if message}<PreviewMessage {message} />{/if}
+				{#if message}<PreviewMessage {message} warning={!!status?.error} />{/if}
 				{@render controls()}
 			</VideoPreview>
 		{:else}

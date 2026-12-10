@@ -1,6 +1,6 @@
 use super::*;
 use crate::app::AppNode;
-use crate::media::particle::{DIRECTIONAL, EMITTER, VORTEX};
+use crate::media::particle::{DIRECTIONAL, EMITTER, FOLDER, VORTEX};
 use golden_core::{
     app::{from_sparse_project_json, to_sparse_project_json_pretty},
     node::{Node, NodeId},
@@ -8,15 +8,76 @@ use golden_core::{
 };
 
 fn child(engine: &AppEngine, parent: NodeId, declaration: &str) -> NodeId {
-    let mut next = engine.nodes.get(parent).unwrap().node_data().first_child;
-    while let Some(id) = next {
-        let node = engine.nodes.get(id).unwrap().node_data();
-        if node.meta.decl_id.0 == declaration {
-            return id;
-        }
-        next = node.next_sibling;
+    let tree = engine.process_tree_snapshot();
+    tree.find_child_by_decl_id(parent, declaration)
+        .or_else(|| {
+            tree.child_ids(parent).into_iter().find_map(|folder| {
+                (engine.nodes.get(folder)?.get_type() == "folder")
+                    .then(|| tree.find_child_by_decl_id(folder, declaration))
+                    .flatten()
+            })
+        })
+        .unwrap_or_else(|| panic!("missing {declaration}"))
+}
+
+#[test]
+fn particle_folders_roundtrip_typed_fields_and_preserve_ids() {
+    let mut engine = fixture();
+    let reference = create(&mut engine, MediaKind::ParticleSystem);
+    let media = engine.node_id_by_uuid(reference.media.0).unwrap();
+    let scene = child(&engine, media, "particle_scene");
+    let camera = child(&engine, scene, "camera");
+    let emitter = child(&engine, scene, "emitter");
+    let read = |engine: &AppEngine, id| engine.nodes.get(id).unwrap().engine_param_snapshot().unwrap().value;
+    assert_eq!(
+        read(&engine, child(&engine, camera, "position")),
+        ParamValue::Vec3(0.0, 0.5, -6.0)
+    );
+    for (node, field, value) in [
+        (camera, "position", ParamValue::Vec3(1.0, 2.0, 9.0)),
+        (emitter, "position", ParamValue::Vec3(-3.0, 1.0, -4.0)),
+        (camera, "pan", ParamValue::Float(37.0)),
+    ] {
+        let node = child(&engine, node, field);
+        assert!(
+            apply_project_intent(
+                &mut engine,
+                UiEditIntent::SetParam {
+                    node,
+                    value,
+                    behaviour: ParameterEventBehaviour::Append,
+                }
+            )
+            .success
+        );
     }
-    panic!("missing {declaration}");
+    let positioning = child(&engine, camera, "positioning");
+    assert_eq!(engine.nodes.get(positioning).unwrap().get_type(), "folder");
+    let pan = child(&engine, camera, "pan");
+    let pan = engine.nodes.get(pan).unwrap();
+    assert_eq!(pan.node_data().parent, Some(positioning));
+    let pan_uuid = pan.node_data().meta.uuid;
+    let mut json = to_sparse_project_json_pretty(&engine).unwrap();
+    for _ in 0..2 {
+        let mut loaded = from_sparse_project_json::<AppNode>(&json).unwrap();
+        loaded.apply_edits().unwrap();
+        let media = loaded.node_id_by_uuid(reference.media.0).unwrap();
+        let scene = child(&loaded, media, "particle_scene");
+        let camera = child(&loaded, scene, "camera");
+        let emitter = child(&loaded, scene, "emitter");
+        assert_eq!(
+            read(&loaded, child(&loaded, camera, "position")),
+            ParamValue::Vec3(1.0, 2.0, 9.0)
+        );
+        assert_eq!(
+            read(&loaded, child(&loaded, emitter, "position")),
+            ParamValue::Vec3(-3.0, 1.0, -4.0)
+        );
+        let pan = child(&loaded, camera, "pan");
+        assert_eq!(read(&loaded, pan), ParamValue::Float(37.0));
+        assert_eq!(loaded.nodes.get(pan).unwrap().node_data().meta.uuid, pan_uuid);
+        json = to_sparse_project_json_pretty(&loaded).unwrap();
+    }
 }
 
 #[test]
@@ -74,8 +135,8 @@ fn particle_transport_parameters_enforce_capacity_and_keep_an_independent_pause(
             "particle_scene",
         )
     };
-    let first = scene(&engine, reference);
-    let second = scene(&engine, other);
+    let first = child(&engine, scene(&engine, reference), "particles");
+    let second = child(&engine, scene(&engine, other), "particles");
     let pause = child(&engine, first, "paused");
     let other_pause = child(&engine, second, "paused");
     let capacity = child(&engine, first, "capacity");
@@ -94,8 +155,8 @@ fn particle_transport_parameters_enforce_capacity_and_keep_an_independent_pause(
     assert_eq!(read(&engine, capacity), ParamValue::Int(768));
     // The standard UI write adapts to range metadata. Even if that metadata is relaxed,
     // the owner must still enforce the physical pool limit.
-    assert!(write(&mut engine, capacity, ParamValue::Int(65_537)).success);
-    assert_eq!(read(&engine, capacity), ParamValue::Int(65_536));
+    assert!(write(&mut engine, capacity, ParamValue::Int(2_000_001)).success);
+    assert_eq!(read(&engine, capacity), ParamValue::Int(2_000_000));
     assert!(
         apply_project_intent(
             &mut engine,
@@ -106,10 +167,10 @@ fn particle_transport_parameters_enforce_capacity_and_keep_an_independent_pause(
         )
         .success
     );
-    assert!(!write(&mut engine, capacity, ParamValue::Int(65_537)).success);
-    assert_eq!(read(&engine, capacity), ParamValue::Int(65_536));
+    assert!(!write(&mut engine, capacity, ParamValue::Int(2_000_001)).success);
+    assert_eq!(read(&engine, capacity), ParamValue::Int(2_000_000));
     assert!(write(&mut engine, capacity, ParamValue::Int(1)).success);
-    assert!(write(&mut engine, capacity, ParamValue::Int(65_536)).success);
+    assert!(write(&mut engine, capacity, ParamValue::Int(2_000_000)).success);
     assert!(write(&mut engine, pause, ParamValue::Bool(true)).success);
     assert!(write(&mut engine, reset, ParamValue::Trigger()).success);
     assert_eq!(read(&engine, pause), ParamValue::Bool(true));
@@ -119,7 +180,14 @@ fn particle_transport_parameters_enforce_capacity_and_keep_an_independent_pause(
     loaded.apply_edits().unwrap();
     crate::media::validate_project(&loaded).unwrap();
     assert_eq!(
-        read(&loaded, child(&loaded, scene(&loaded, reference), "paused")),
+        read(
+            &loaded,
+            child(
+                &loaded,
+                child(&loaded, scene(&loaded, reference), "particles"),
+                "paused"
+            )
+        ),
         ParamValue::Bool(true)
     );
 }
@@ -174,6 +242,63 @@ fn particle_scene_admits_named_emitters_and_forces_with_bounded_group_membership
         loaded.nodes.get(group).unwrap().engine_param_snapshot().unwrap().value,
         ParamValue::Enum("Group 2".into())
     );
+}
+
+#[test]
+fn nested_particle_folders_inherit_enablement_without_editing_the_emitter() {
+    let mut engine = fixture();
+    let reference = create(&mut engine, MediaKind::ParticleSystem);
+    let scene = child(
+        &engine,
+        engine.node_id_by_uuid(reference.media.0).unwrap(),
+        "particle_scene",
+    );
+    let add_folder = |engine: &mut AppEngine, parent| {
+        apply_project_intent(
+            engine,
+            UiEditIntent::CreateUserItem {
+                parent,
+                node_type: FOLDER.into(),
+                label: None,
+                initial_params: vec![],
+            },
+        )
+        .created_node
+        .unwrap()
+        .node_id
+    };
+    let folder = add_folder(&mut engine, scene);
+    let nested = add_folder(&mut engine, folder);
+    let emitter = child(&engine, scene, "emitter");
+    assert!(
+        apply_project_intent(
+            &mut engine,
+            UiEditIntent::MoveNode {
+                node: emitter,
+                new_parent: nested,
+                new_prev_sibling: None
+            },
+        )
+        .success
+    );
+    assert!(
+        apply_project_intent(
+            &mut engine,
+            UiEditIntent::PatchMeta {
+                node: folder,
+                patch: golden_core::ui_sync::NodeMetaPatch {
+                    enabled: Some(false),
+                    ..Default::default()
+                },
+            },
+        )
+        .success
+    );
+    let data = engine.nodes.get(emitter).unwrap().node_data();
+    assert!(data.meta.enabled);
+    assert!(!data.effective_enabled);
+    assert!(engine.undo().unwrap());
+    assert!(engine.nodes.get(emitter).unwrap().node_data().effective_enabled);
 }
 
 #[test]

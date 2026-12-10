@@ -12,7 +12,7 @@ impl PhysicalDpiScope {
         // SAFETY: changes only this calling thread; the original context is restored on drop.
         let previous = unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
         if previous.0.is_null() {
-            return Err(windows::core::Error::from_win32().into());
+            return Err(windows::core::Error::from_thread().into());
         }
         Ok(Self(previous))
     }
