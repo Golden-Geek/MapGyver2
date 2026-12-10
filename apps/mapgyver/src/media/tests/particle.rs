@@ -175,3 +175,108 @@ fn particle_scene_admits_named_emitters_and_forces_with_bounded_group_membership
         ParamValue::Enum("Group 2".into())
     );
 }
+
+#[test]
+fn glsl_behavior_inputs_reload_with_stable_identity_and_independent_values() {
+    let mut engine = fixture();
+    let media = create(&mut engine, MediaKind::ParticleSystem).media;
+    let scene = child(&engine, engine.node_id_by_uuid(media.0).unwrap(), "particle_scene");
+    let definition = apply_project_intent(
+        &mut engine,
+        UiEditIntent::CreateUserItem {
+            parent: scene,
+            node_type: crate::media::particle::behavior::DEFINITION.into(),
+            label: Some("Attractor".into()),
+            initial_params: vec![],
+        },
+    )
+    .created_node
+    .unwrap();
+    let apply = |engine: &mut AppEngine, edit: MediaEdit| {
+        let ack = apply_project_intent(
+            engine,
+            UiEditIntent::InvokeAppOperation {
+                namespace: MEDIA_NAMESPACE.into(),
+                operation: MEDIA_OPERATION.into(),
+                payload: serde_json::to_value(edit).unwrap(),
+            },
+        );
+        assert!(ack.success, "{ack:?}");
+        serde_json::from_value::<MediaEditResult>(ack.result.unwrap().value).unwrap()
+    };
+    let instantiate = |engine: &mut AppEngine| {
+        let MediaEditResult::ParticleBehaviorInstantiated { instance } = apply(
+            engine,
+            MediaEdit::InstantiateParticleBehavior {
+                definition: definition.uuid,
+            },
+        ) else {
+            panic!()
+        };
+        instance
+    };
+    let first = instantiate(&mut engine);
+    apply(
+        &mut engine,
+        MediaEdit::DeclareParticleBehaviorInput {
+            definition: definition.uuid,
+            symbol: "center".into(),
+            input_type: ParticleInputType::Vec3,
+            role: ParticleInputRole::Center,
+        },
+    );
+    let second = instantiate(&mut engine);
+    let center = |engine: &AppEngine, instance| child(engine, engine.node_id_by_uuid(instance).unwrap(), "glsl/center");
+    let first_input = center(&engine, first);
+    let stable = engine.nodes.get(first_input).unwrap().node_data().meta.uuid;
+    assert!(
+        apply_project_intent(
+            &mut engine,
+            UiEditIntent::SetParam {
+                node: first_input,
+                value: ParamValue::Vec3(1., 2., 3.),
+                behaviour: ParameterEventBehaviour::Append
+            }
+        )
+        .success
+    );
+    let source = child(&engine, definition.node_id, "source");
+    assert!(
+        apply_project_intent(
+            &mut engine,
+            UiEditIntent::SetParam {
+                node: source,
+                value: ParamValue::Str("// authored draft".into()),
+                behaviour: ParameterEventBehaviour::Append
+            }
+        )
+        .success
+    );
+    let mut loaded = from_sparse_project_json::<AppNode>(&to_sparse_project_json_pretty(&engine).unwrap()).unwrap();
+    loaded.apply_edits().unwrap();
+    crate::media::validate_project(&loaded).unwrap();
+    let loaded_first = loaded.nodes.get(center(&loaded, first)).unwrap();
+    assert_eq!(loaded_first.node_data().meta.uuid, stable);
+    assert!(
+        loaded_first
+            .node_data()
+            .meta
+            .tags
+            .iter()
+            .any(|tag| tag == "mapgyver.spatial.translation")
+    );
+    assert_eq!(
+        loaded_first.engine_param_snapshot().unwrap().value,
+        ParamValue::Vec3(1., 2., 3.)
+    );
+    assert_eq!(
+        loaded
+            .nodes
+            .get(center(&loaded, second))
+            .unwrap()
+            .engine_param_snapshot()
+            .unwrap()
+            .value,
+        ParamValue::Vec3(0., 0., 0.)
+    );
+}

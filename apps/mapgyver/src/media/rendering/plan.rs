@@ -539,7 +539,7 @@ pub(super) fn build(
                         && !rejected.contains(&reference)
                         && let Some(scene) = &channel.particle
                     {
-                        operation = scene.operation()?;
+                        operation = scene.operation(shaders.and_then(|worker| worker.particle_program(reference)))?;
                         resolution.availability = ChannelAvailability::Ready;
                     }
                 }

@@ -49,7 +49,7 @@ Phase handoffs and checks are in the [particle media integration note](docs/arch
 
 Use only a percentage and three short lines. Increase the percentage after a phase passes and its commit exists. On a blocked turn, name the obstacle on Current. At completion use “Complete” and “None” for Current and Next.
 
-**75% complete**\
-**Previous** — Added the 3D particle editor, shared selection, and Golden gizmos.\
-**Current** — Verified gizmo undo and cancel, camera isolation, and one shared GPU step per tick on Windows.\
-**Next** — Add reusable GLSL spawn and force behaviors with live diagnostics.
+**90% complete**\
+**Previous** — Added reusable GLSL spawn and force behaviors with typed inputs.\
+**Current** — Verified independent instances, shared gizmos, error recovery, and reload on Windows D3D11.\
+**Next** — Ship the example and qualify performance and supported targets.

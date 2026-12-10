@@ -784,6 +784,11 @@ impl ChannelRenderer {
     }
 
     /// Latest admitted desired metadata; reliable Installed outcomes identify the live generation.
+    #[cfg(all(windows, feature = "native-video"))]
+    pub(crate) fn particle_status(&self, reference: ChannelReference) -> Option<String> {
+        self.shaders.as_ref()?.particle_status(reference)
+    }
+
     pub fn channels(&self) -> &[PreparedChannel] {
         &self.channels
     }

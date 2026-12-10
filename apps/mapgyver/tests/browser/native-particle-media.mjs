@@ -11,13 +11,16 @@ import { openNativeEditor } from './native-editor.mjs';
 import { particleLifecycle, verifyParticleTraces } from './native-particle-lifecycle.mjs';
 import { verifyParticleScene } from './native-particle-scene.mjs';
 import { verifyParticleEditor, verifyParticleEditorTraces } from './native-particle-editor.mjs';
+import { verifyParticleBehaviors } from './native-particle-behavior.mjs';
 
 const execFile = promisify(execFileCallback);
 const lifecycle = process.argv.includes('--lifecycle');
 const composition = process.argv.includes('--scene');
 const editor = process.argv.includes('--editor');
+const behavior = process.argv.includes('--behavior');
 const visiblePreview =
-	(!lifecycle && !composition && !editor) || process.argv.includes('--visible-preview');
+	(!lifecycle && !composition && !editor && !behavior) ||
+	process.argv.includes('--visible-preview');
 const root = path.resolve(
 	process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'target/mapgyver-native-particle'
 );
@@ -179,6 +182,17 @@ try {
 		assert(new Set(preview.map(({ hash }) => hash)).size > 1, 'preview particle positions change');
 	}
 	result = { adapter, autowiredSurface: true, preview, output: samples };
+	if (behavior) {
+		result.behavior = await verifyParticleBehaviors({
+			page,
+			manager,
+			post,
+			scene,
+			captureScreen,
+			directory,
+			setStage: (value) => (stage = value)
+		});
+	}
 	if (editor) {
 		result.editor = await verifyParticleEditor({
 			page,
@@ -232,7 +246,7 @@ try {
 		});
 	}
 } catch (error) {
-	if (editor)
+	if (editor || behavior)
 		await page.screenshot({ path: path.join(directory, 'failed-editor-dom.png') }).catch(() => {});
 	await writeFile(
 		path.join(directory, 'failure.json'),

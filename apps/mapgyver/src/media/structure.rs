@@ -66,6 +66,9 @@ fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> R
     if let Some(node) = engine.nodes.get(source)
         && super::particle::is_object(node.get_type())
     {
+        if matches!(node, AppNode::ParticleBehaviorInstance(_)) && node.node_data().parent != Some(parent) {
+            return Err("Copy the Particle System to copy instances together with their definitions".into());
+        }
         return particle_admission(engine, parent)?.add(node.get_type());
     }
     if matches!(engine.nodes.get(parent), Some(AppNode::MediaFx(_))) {
@@ -112,6 +115,9 @@ pub(super) fn validate_move(engine: &AppEngine, id: NodeId, parent: NodeId) -> R
             return Err("This is a fixed part of its media".into());
         }
         AppNode::ParticleEmitter(_) | AppNode::ParticleDirectionalForce(_) | AppNode::ParticleVortex(_) => {
+            old_parent == Some(parent) && matches!(destination, Some(AppNode::ParticleScene(_)))
+        }
+        AppNode::ParticleBehaviorDefinition(_) | AppNode::ParticleBehaviorInstance(_) => {
             old_parent == Some(parent) && matches!(destination, Some(AppNode::ParticleScene(_)))
         }
         AppNode::Media(_) | AppNode::ReferenceMedia(_) | AppNode::MediaFolder(_) => {

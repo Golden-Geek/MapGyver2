@@ -17,6 +17,7 @@ pub const SENDER_DISCOVERY_EVENT: &str = "mapgyver-sender-discovery";
 
 pub use super::commands::{MediaCommandCatalogItem, MediaCommandKind};
 pub use super::kinect::{KinectGradient, KinectMask, KinectMode, KinectSettings};
+pub use super::particle::behavior::{ParticleInputRole, ParticleInputType};
 pub use super::target_picker::protocol::*;
 pub use super::webcam::{WebcamCatalog, WebcamSettings};
 
@@ -371,6 +372,22 @@ impl MediaFitMode {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum MediaEdit {
+    InstantiateParticleBehavior {
+        #[ts(type = "string")]
+        definition: NodeUuid,
+    },
+    DeclareParticleBehaviorInput {
+        #[ts(type = "string")]
+        definition: NodeUuid,
+        symbol: String,
+        input_type: ParticleInputType,
+        role: ParticleInputRole,
+    },
+    RemoveParticleBehaviorInput {
+        #[ts(type = "string")]
+        definition: NodeUuid,
+        symbol: String,
+    },
     InspectSequenceBlock {
         #[ts(type = "string")]
         block: NodeUuid,
@@ -717,6 +734,10 @@ pub struct PictureFileBinding {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum MediaEditResult {
+    ParticleBehaviorInstantiated {
+        #[ts(type = "string")]
+        instance: NodeUuid,
+    },
     SequenceWaveform {
         pending: bool,
         bin_ms: f64,

@@ -150,6 +150,22 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         }
     );
     let result = match edit {
+        MediaEdit::InstantiateParticleBehavior { definition } => MediaEditResult::ParticleBehaviorInstantiated {
+            instance: super::particle::behavior::instantiate(engine, definition)?,
+        },
+        MediaEdit::DeclareParticleBehaviorInput {
+            definition,
+            symbol,
+            input_type,
+            role,
+        } => {
+            super::particle::behavior::declare(engine, definition, &symbol, input_type, role)?;
+            MediaEditResult::Changed
+        }
+        MediaEdit::RemoveParticleBehaviorInput { definition, symbol } => {
+            super::particle::behavior::remove_input(engine, definition, &symbol)?;
+            MediaEditResult::Changed
+        }
         MediaEdit::InspectSequenceBlock { block } => super::sequence::inspect_block(engine, block)?,
         MediaEdit::InspectSequenceWaveform { block } => super::sequence::waveforms::inspect(engine, block),
         MediaEdit::SetSequenceBlockTiming {
@@ -939,6 +955,8 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
             | AppNode::ParticleCamera(_)
             | AppNode::ParticleDirectionalForce(_)
             | AppNode::ParticleVortex(_)
+            | AppNode::ParticleBehaviorDefinition(_)
+            | AppNode::ParticleBehaviorInstance(_)
                 if !matches!(
                     node.node_data().parent.and_then(|id| engine.nodes.get(id)),
                     Some(AppNode::ParticleScene(_))

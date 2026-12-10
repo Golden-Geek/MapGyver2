@@ -265,3 +265,65 @@ Software checks passed for the locked native build, 20 MapGyver particle/preview
 tests, three viewport geometry tests, 80 Golden Video tests, 68 Golden history-related tests,
 and 75 Golden Video UI tests. MapGyver and Golden formatting and the pinned npm type checks
 were clean.
+
+## Phase 6 GLSL behavior definitions
+
+In the Particle Editor, create a **GLSL Behavior Definition**, choose its Hook in the standard
+Inspector, and edit its embedded source in the drawer. Declare up to four Float, Vec3 or Color
+inputs there. The Inspector edits their defaults. **Add instance** creates independent Golden
+parameter nodes initialized from those defaults, with a persistent reference to the definition
+and a target of All or a group. One definition can drive multiple instances. A Vec3 declaration
+can expose a Center, Rotation or Extent role, and a Float can expose a Radius. The same 3D
+handles used for built-in objects edit those instance parameters. Declarations and embedded
+source use the same project-owned Golden persistence as embedded Shader Media. Saving needs no
+external GLSL files, and instances never persist GPU state or compiled bytecode.
+
+```glsl
+void spawn(inout Particle p, Context ctx, Parameters inputs);
+vec3 force(Particle p, Context ctx, Parameters inputs);
+```
+
+Each definition supplies one of these GLSL 450 functions. `Particle` exposes world-space
+`position` and `velocity`, `age` and `lifetime` in seconds, and straight linear RGBA `tint`.
+Spawn can change position, velocity, lifetime and tint before the particle begins moving.
+`force` returns world-space acceleration in units per second squared. `Context` exposes show
+seconds `time`, simulated seconds `elapsed`, timestep `dt`, deterministic unsigned `seed`,
+zero-based pool-slot `index`, and the inherited `group` (1–8). `emitter` is the world-space
+emitter origin for Spawn and zero for Force. `Parameters` exposes the declared symbols as
+`inputs.symbol`. Hooks cannot modify the pool, run their own dispatch, declare globals or
+resources, preprocess source, loop or synchronize. MapGyver bounds the results before use.
+The shader compiler limits local value sizes and expanded work and bounds dynamic indexing.
+
+On Windows D3D11, Golden validates GLSL function libraries with Naga and lowers their functions
+to HLSL. MapGyver links them into its engine-owned compute shader on a bounded preparation
+worker. The normal native procedure still owns emission, lifetime, integration and clock.
+The compiled program is keyed by definition source and schema, not values or targeting.
+Parameter edits only populate the fixed constant block. A new valid program leaves the same
+pool and clock intact. On invalid GLSL the editor shows the compiler report and the last working
+program stays active. On a fresh load with no previously compiled source, the built-in simulation
+remains available until the embedded source compiles. The portable backend does not execute
+these hooks yet.
+
+MapGyver pins the verified Golden revision `19f62d7e9ca6dcf5825f16b80616eda9bcac5d07`.
+The [native behavior fixture](../../apps/mapgyver/tests/browser/native-particle-behavior.mjs),
+invoked as `native-particle-media.mjs --behavior`, authored both shaders in the shared editor
+and checked their output through an independent 640 × 360 Spout Screen. On an RTX 5080 Laptop GPU
+the spiral increased the colored footprint of each stream from 64 pixels to over 3,700. Two
+instances of one attractor, targeting different groups, moved the red centroid from Y=213 to 148
+and the green centroid from Y=213 to 264. A center drag moved only the green attractor by 0.81
+world units, and its radius changed from 3.10 to 3.67 without advancing the compile revision.
+
+A bad edit produced diagnostics and both instances kept pulling with the previous program.
+A valid edit reversed the forces, moving the red centroid to Y=286 and the green to Y=166.
+The held mapped RGBA frame was byte-identical across the failure and the successful swap.
+Saving and reopening preserved the definitions, instances, Inspector binding and reversed motion.
+
+The lifecycle rerun observed 295 shared Preview and Screen ticks and retired all five pools.
+With the fixed hook registers reserved up front the allocation payload was 2,704 bytes for one
+particle and 51,792 bytes at default capacity. The 3D editor still shared the exact simulation
+on 232 advancing and 226 held presentations.
+
+Pinned software checks passed for the locked native build, 16 MapGyver tests, and 92 Golden
+Video shader, procedure, plan and preview tests with both D3D11 and wgpu features enabled.
+Three opt-in Golden hardware tests remained ignored. Both workspace npm type checks, Rust
+formatting in each repository, and formatting for the changed Svelte and TypeScript files passed.

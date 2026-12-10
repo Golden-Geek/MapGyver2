@@ -4,7 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const poolBytes = (capacity) => (capacity + 9) * 64 + 89 * 16; // Global plus eight emitter counters and 89 float4 constants.
+const poolBytes = (capacity) => (capacity + 9) * 64 + 129 * 16; // Global plus eight emitter counters and fixed float4 constants.
 const oneSlotBytes = poolBytes(1);
 const defaultPoolBytes = poolBytes(768);
 const within = async (label, observe, condition, timeout = 5000) => {

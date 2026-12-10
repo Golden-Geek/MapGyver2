@@ -45,7 +45,7 @@ import type { VideoTransportSnapshot } from "./VideoTransportSnapshot";
 import type { WebControlRow } from "./WebControlRow";
 import type { WebcamCatalog } from "./WebcamCatalog";
 
-export type MediaEditResult = { "kind": "SequenceWaveform", pending: boolean, bin_ms: number, peaks: Array<[number, number]>, } | { "kind": "SequenceBlock", video: ChannelReference | null, duration_ms: number | null, preview: ChannelReference | null, preview_kind: MediaKind | null,
+export type MediaEditResult = { "kind": "ParticleBehaviorInstantiated", instance: string, } | { "kind": "SequenceWaveform", pending: boolean, bin_ms: number, peaks: Array<[number, number]>, } | { "kind": "SequenceBlock", video: ChannelReference | null, duration_ms: number | null, preview: ChannelReference | null, preview_kind: MediaKind | null,
 /**
  * Identity of the still image source, independent of clip edits and playback.
  */

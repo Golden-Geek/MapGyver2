@@ -18,6 +18,8 @@ import {
 } from './geometry';
 
 export const sceneType = 'mapgyver.particle.scene';
+export const behaviorDefinitionType = 'mapgyver.particle.behavior_definition';
+export const behaviorInstanceType = 'mapgyver.particle.behavior_instance';
 const kinds = {
 	'mapgyver.particle.emitter': 'emitter',
 	'mapgyver.particle.directional_force': 'directional',
@@ -98,6 +100,7 @@ export function objectFor(
 	node: UiNodeDto,
 	directionIndex: number
 ): SpatialObject | null {
+	if (node.node_type === behaviorDefinitionType) return null;
 	const params: SpatialObject['params'] = {};
 	const values = new Map<string, ParamValue>();
 	for (const child of children(session, node)) {
