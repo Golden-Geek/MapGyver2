@@ -578,3 +578,12 @@ run `node apps/mapgyver/tests/headless/portable-particle-benchmark.mjs` with
 headless preview-only benchmarking. Set `MAPGYVER_PARTICLE_BENCHMARK_ARTIFACTS` to preserve the
 receipt and trace outside the disposable targets. These software Vulkan results do not qualify
 Linux hardware or Metal, and the Windows ARM64 D3D11 qualification remains open.
+
+The candidate's lifecycle follow-up `4b0faf93506c87240dad2b432a19ffcfc1a47a13` passed on X11,
+Wayland and headless preview with the same app binary. It created, published and deleted scenes
+with 768, 16,384 and 65,536 slots while an independent 123-slot preview kept the renderer live.
+After each deletion, the same device and project continued delivering the preview and returned
+to exactly one 8,448-byte pool. The typed capacity field admitted 1 for a request of 0 and
+65,536 for a request of 65,537. Reopening the bundled example then restored its own 768-slot pool
+and Screen route. The trace analyzer rejects a device or project restart as evidence of live
+retirement. [Portable lifecycle receipt](../progress/evidence/mapgyver-particle-phase7-portable-lifecycle-2026-12-10.json)
