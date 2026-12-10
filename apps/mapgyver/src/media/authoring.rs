@@ -935,13 +935,16 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 }
             }
             AppNode::ParticleScene(scene) => scene.validate(engine)?,
-            AppNode::ParticleEmitter(_) | AppNode::ParticleCamera(_)
+            AppNode::ParticleEmitter(_)
+            | AppNode::ParticleCamera(_)
+            | AppNode::ParticleDirectionalForce(_)
+            | AppNode::ParticleVortex(_)
                 if !matches!(
                     node.node_data().parent.and_then(|id| engine.nodes.get(id)),
                     Some(AppNode::ParticleScene(_))
                 ) =>
             {
-                return Err("Particle emitters and output cameras belong to a Particle Scene".into());
+                return Err("Particle objects belong to a Particle Scene".into());
             }
             AppNode::MediaFx(node) => {
                 if node

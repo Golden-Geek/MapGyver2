@@ -15,12 +15,27 @@ from window_capture import client_geometry, visible_owned_window
 def metrics(image):
     image = image.convert("RGBA")
     # Default particles are cyan, including partially covered and composited pixels.
-    mask = bytes(b > r + 15 and g > r + 10 and a > 10 for r, g, b, a in image.getdata())
+    rgba = image.tobytes()
+    pixels = zip(rgba[0::4], rgba[1::4], rgba[2::4], rgba[3::4])
+    mask = bytearray()
+    groups = {"red": [0, 0, 0], "green": [0, 0, 0]}
+    for index, (r, g, b, a) in enumerate(pixels):
+        mask.append(b > r + 15 and g > r + 10 and a > 10)
+        if a <= 24:
+            continue
+        group = "red" if r > max(g, b) + 32 else ("green" if g > max(r, b) + 32 else None)
+        if group:
+            sample = groups[group]
+            sample[0] += 1
+            sample[1] += index % image.width
+            sample[2] += index // image.width
     return {
         "particles": sum(mask),
         "transparent": image.getchannel("A").histogram()[0],
         "hash": hashlib.sha256(mask).hexdigest(),
-        "rgbaHash": hashlib.sha256(image.tobytes()).hexdigest(),
+        "rgbaHash": hashlib.sha256(rgba).hexdigest(),
+        **{name: {"count": count, "x": x / count if count else None, "y": y / count if count else None}
+           for name, (count, x, y) in groups.items()},
     }
 
 

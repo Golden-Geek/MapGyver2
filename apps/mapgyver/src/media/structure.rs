@@ -11,18 +11,40 @@ pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> R
         UiEditIntent::CreateUserItem { node_type, .. } if node_type == "golden.timeline.sequence" => {
             Err("Create Sequence from the Add Media menu".into())
         }
+        UiEditIntent::CreateUserItem { node_type, parent, .. } if super::particle::is_object(node_type) => {
+            particle_admission(engine, *parent)?.add(node_type)
+        }
         UiEditIntent::MoveNode { node, new_parent, .. } => validate_move(engine, *node, *new_parent),
         UiEditIntent::RemoveNode { node } => validate_removals(engine, &[*node]),
         UiEditIntent::RemoveNodes { nodes } => validate_removals(engine, nodes),
         UiEditIntent::DuplicateNode { source, new_parent, .. } => validate_source_copy(engine, *source, *new_parent),
         UiEditIntent::DuplicateNodes { nodes, .. } => {
+            let mut particle_counts = HashMap::new();
             for node in nodes {
                 validate_source_copy(engine, node.source, node.new_parent)?;
+                if let Some(source) = engine.nodes.get(node.source)
+                    && super::particle::is_object(source.get_type())
+                {
+                    let counts = match particle_counts.entry(node.new_parent) {
+                        std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                        std::collections::hash_map::Entry::Vacant(entry) => {
+                            entry.insert(particle_admission(engine, node.new_parent)?)
+                        }
+                    };
+                    counts.add(source.get_type())?;
+                }
             }
             Ok(())
         }
         _ => Ok(()),
     }
+}
+
+fn particle_admission(engine: &AppEngine, parent: NodeId) -> Result<super::particle::ObjectCounts, String> {
+    if !matches!(engine.nodes.get(parent), Some(AppNode::ParticleScene(_))) {
+        return Err("Particle objects belong to a Particle Scene".into());
+    }
+    super::particle::ObjectCounts::from_scene(engine, parent)
 }
 
 fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> Result<(), String> {
@@ -31,9 +53,20 @@ fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> R
     }
     if matches!(
         engine.nodes.get(source),
-        Some(AppNode::MediaFx(_) | AppNode::MediaChannels(_) | AppNode::Sequence(_))
+        Some(
+            AppNode::MediaFx(_)
+                | AppNode::MediaChannels(_)
+                | AppNode::Sequence(_)
+                | AppNode::ParticleScene(_)
+                | AppNode::ParticleCamera(_)
+        )
     ) {
         return Err("Copy the media to copy its fixed sections".into());
+    }
+    if let Some(node) = engine.nodes.get(source)
+        && super::particle::is_object(node.get_type())
+    {
+        return particle_admission(engine, parent)?.add(node.get_type());
     }
     if matches!(engine.nodes.get(parent), Some(AppNode::MediaFx(_))) {
         return super::fx::accepts_shader(engine, source, parent)
@@ -71,8 +104,15 @@ pub(super) fn validate_move(engine: &AppEngine, id: NodeId, parent: NodeId) -> R
     let old_parent = node.node_data().parent;
     let destination = engine.nodes.get(parent);
     let valid = match node {
-        AppNode::MediaFx(_) | AppNode::MediaChannels(_) | AppNode::Sequence(_) => {
+        AppNode::MediaFx(_)
+        | AppNode::MediaChannels(_)
+        | AppNode::Sequence(_)
+        | AppNode::ParticleScene(_)
+        | AppNode::ParticleCamera(_) => {
             return Err("This is a fixed part of its media".into());
+        }
+        AppNode::ParticleEmitter(_) | AppNode::ParticleDirectionalForce(_) | AppNode::ParticleVortex(_) => {
+            old_parent == Some(parent) && matches!(destination, Some(AppNode::ParticleScene(_)))
         }
         AppNode::Media(_) | AppNode::ReferenceMedia(_) | AppNode::MediaFolder(_) => {
             let folder = match destination {

@@ -49,7 +49,7 @@ Phase handoffs and checks are in the [particle media integration note](docs/arch
 
 Use only a percentage and three short lines. Increase the percentage after a phase passes and its commit exists. On a blocked turn, name the obstacle on Current. At completion use “Complete” and “None” for Current and Next.
 
-**40% complete**\
-**Previous** — Added bounded birth, expiry, pause, resume, and reset.\
-**Current** — Verified shared ticks, independent copies, and GPU pool retirement on Windows.\
-**Next** — Add multiple emitters, targeted forces, camera controls, and appearance settings.
+**55% complete**\
+**Previous** — Added multiple emitters, group-targeted forces, and camera and appearance controls.\
+**Current** — Verified group targeting, live binding, camera continuity, and reload on Windows.\
+**Next** — Build the dedicated 3D particle viewport and gizmos.
