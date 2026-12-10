@@ -5,33 +5,30 @@ behavior. Golden owns reusable engine, worker, GPU and workbench mechanisms. Win
 the existing native rendering target.
 See the [architecture](../architecture/mapgyver.md) and [current status](../progress/mapgyver-status.md).
 
-The 8 December Matrix follow-up updates the transport, transition inheritance and OSCQuery
-playback contracts. Reopen current projects with their typed Layer timing and saved remote targets intact.
-Verify nested navigation, destination-scoped process demand and late endpoint discovery through
-the normal Windows workbench and headless hosts before qualifying a new package.
-[Matrix playback contract](../architecture/mapgyver-matrix-controls.md)
+## Delivery and qualification
 
-The Medias root uses the standard Golden Inspector without nested items or special forms.
-Picture files use the ordinary Media creation, File parameter, and drop workflows.
-Saved scripts and commands remain available through automation and the project Outliner.
+Start from [current status](../progress/mapgyver-status.md) and the [qualification queue](../progress/mapgyver-ledger.md#execution-board-and-return-queue).
+This plan defines requirements. The ledger records what passed, what remains, and when to return.
+
+For small changes, validate the changed behavior and owning contracts with pinned, locked tools
+and an ordinary app smoke where relevant. Reuse unchanged passing evidence. Fix reproduced
+correctness, ownership or integrity defects on the active dependency path. Unrelated physical,
+performance and recovery checks can wait for qualification but remain open until verified.
+
+Final Windows x64 qualification (M09) requires all retained Windows prerequisites, including
+M10/4. Extended Video formats (M10/3) stay deferred until requested. Track qualification on other
+platforms separately under M19.
+
+The 8 November user decision accepts M12/8 Raw/Smooth AA and M13/4 smoothness in their existing
+scopes. Earlier failed measurements are not passes. Reopen either scope only for new feedback
+or a reproduced dependency defect. This does not close M14/8 4× AA.
+[Acceptance record](../progress/evidence/mapgyver-user-acceptance-2026-11-08.json)
 
 ## M19 — Cross-platform delivery
 
-Work on macOS first, then desktop Linux, then Raspberry Pi (armhf and aarch64). Track Windows
-ARM64 separately. The existing Windows x64 qualification queue resumes at its recorded return
-triggers. The desktop workbench and project format stay shared across all hosts. When the
-current platform's remaining qualification requires unavailable hardware, record the missing
-checks and return trigger before starting the next platform's dependency-ready work.
-Mac and desktop Linux continue their physical qualification when external displays are available.
-Begin Raspberry Pi aarch64 with a native ARM64 package and software checks on the matching Debian
-userland. The hosted desktop Linux rerun can finish independently. Raspberry Pi OS and HDMI
-qualification remain required on Pi hardware.
-The armhf package installs and supports headless authoring under emulation. Return to its
-desktop and media checks on a Pi running 32-bit Raspberry Pi OS. While that hardware is
-unavailable, begin the Windows ARM64 package through its native FFmpeg SDK.
-The Windows x64 M14/8 direct-compositing checkpoint ran while the installed Windows ARM64
-H.264 Spout check completed in CI. M14/8 retains the remaining timing and physical checks.
-M19/6 returns for the remaining interactive, Media Preview, physical and SDK checks.
+Keep the desktop workbench and project format shared across platforms. Complete
+dependency-ready software work while unavailable hardware holds a physical check open.
+Emulation and virtual displays do not qualify physical output or recovery.
 
 | Gate | Acceptance |
 | --- | --- |
@@ -45,321 +42,6 @@ M19/6 returns for the remaining interactive, Media Preview, physical and SDK che
 Golden owns GPU execution and host presentation. MapGyver continues to submit its media and
 Screen plans through those shared contracts. Spout is a Windows integration. Qualify platform
 texture-sharing and NDI support against their native SDKs before advertising these capabilities.
-
-## User feedback delivery cadence — 2026-11-17
-
-- The simple status file above is the user's single progress view. Keep exact gates, evidence,
-  return triggers and the execution board in the [agent ledger](../progress/mapgyver-ledger.md).
-  Reconcile both before continuing; update both at each delivered milestone.
-- Deliver functional **M15 color/Group feedback (12–15) → geometry alignment (M15/9) →
-  Video fade-loop (M10/9) → Shared Texture defaults (M15/11) → Video time cropping (M10/10) →
-  subtitles (M10/8) → SGF Matrix feedback (M16/7–14) → earlier SGF feedback (M16/1–6) →
-  extended Video formats (M10/3) →
-  Golden Gradient (M15/10) → NDI Media and Screen Output (M17) → Feedback.md tasks (M18) →
-  deferred deep verification → M09**.
-  This user revision supersedes older per-feedback full-matrix and acceptance-first ordering.
-- For each small feedback slice, finish all owning-layer changes and run one targeted validation
-  cycle: formatting, relevant behavior/type/contract checks and a short app smoke when needed.
-  Compile the required target once; reuse compiled artifacts and passing unchanged-layer evidence.
-- Batch full cross-app regressions, Intel/other-GPU profiles, sustained performance, physical
-  combinations, recovery and edge-case matrices later. Do not make them routine prerequisites
-  for every UI or parameter tweak. Broaden checks when the actual changed contract warrants it.
-- Functional milestones may advance to the next feature with deep qualification explicitly Pending.
-  Deferred requirements remain release-blocking and are never represented as Accepted.
-- Reproduced ordinary-use crashes, data loss or broken required behavior still interrupt delivery.
-  Fix the owning behavior without turning the slice into an unrelated optimization investigation.
-- No existing requirement, failure record, resource/timing budget or final release check is waived.
-  Commit and push each coherent milestone before the next implementation batch.
-
-This is the single execution entrypoint. The revised proposal is merged here as of
-**2026-11-02** and takes precedence over conflicting earlier requirements.
-The **2026-11-03 feedback** is incorporated in **M11** below and supersedes conflicting
-presentation, source-authoring and resource-capacity requirements. **All M11 gates take
-priority over M10 and M09**. Earlier acceptance is evidence for its tested contract; changed
-behavior requires M11 acceptance. This planning update claims no implementation or new acceptance.
-Implementation is active under the user's MapGyver goal. Planning awards no acceptance.
-
-The user's **2026-11-05 feedback**, supplied with recordings/screenshots dated 2026-11-04,
-is incorporated in **M12**. **M12 was prioritized ahead of Video (M10) and final
-qualification (M09)**, and supersedes conflicting M06/M07/M08/M11 presentation and authoring
-contracts. M11's accepted evidence retains its original tested scope; the newly reported
-regressions and changed behavior require M12 acceptance. No implementation is claimed here.
-
-The user's **2026-11-06 feedback** is incorporated in **M13** as fourteen acceptance gates
-covering all 22 bullets. M13 supersedes conflicting source defaults/ownership, Matrix controls,
-transition authoring, picker and presentation contracts in M04–M12. **All M13 gates precede
-Video (M10) and final qualification (M09).** Earlier acceptance retains its tested scope;
-this plan update implements nothing and accepts no gate. Preserve the ledger's current active
-gate and suspended desktop state; select M13/1 at the next product-delivery boundary after
-checkpointing that gate, retaining every unfinished qualification gate and its return trigger.
-
-The user's **2026-11-08 feedback** is incorporated in **M14** as ten acceptance gates.
-**Video first pass (M10/1,2,4: common codecs, HAP and bundled integration)
-comes first, then M14, then extended formats (M10/3) and remaining acceptance closure.**
-This explicit priority overrides the earlier all-feedback-before-Video ordering above and below.
-Unrelated M03/9, M08/4, M12/8 and M13 qualification no longer prevent first-pass Video product
-delivery; their complete requirements, failures and investigation limits remain in the return
-queue and still gate M09. A reproduced correctness, ownership or integrity defect on Video's
-actual dependency path must be fixed before building on it. M14 supersedes conflicting older
-editor selection/navigation, Composition ordering/enabled, Screen defaults/targets and Matrix
-enabled/stop contracts. Earlier evidence retains only its tested scope. Planning accepts no gate.
-
-**User acceptance revision, 2026-11-08:** existing smoothness (M13/4) and existing
-Raw/Smooth anti-aliasing qualification (M12/8) are accepted for now. Preserve the failed
-numerical measurements as historical limits, without representing them as passing tests.
-Do not schedule further qualification of those accepted scopes unless new user feedback or a
-reproduced dependency defect warrants it. This supersedes their older return requirements and
-closes two fixed gates by explicit user decision. M14/8's new 4x AA implementation and functional
-checks remain required; this acceptance does not implement that feature. Continue M10 first
-pass, M14 and extended formats in the order above. Other ownership, recovery, correctness,
-memory and final-product requirements remain unchanged.
-
-The user's **2026-11-09 Video feedback** is incorporated in **M10/5–8** below.
-**High priority: transport Parameters (5), smooth paused/playing seek (6) and Matrix transport
-policy (7), all required before first-pass Video acceptance. Low priority: subtitles (8), after
-M14 and extended formats, before M09.** Keep M10/4 as the sole active gate and checkpoint its
-current work before selecting the new high-priority gates at the next product boundary.
-Earlier M10/1–2 evidence retains its tested scope; it does not verify the changed controls or
-reported seek regression. This planning amendment adds four pending gates and implements nothing.
-
-**User execution-order revision, 2026-11-14:** implement **M14 next**, after the accepted
-M10/1,2,5,6,7 functional contracts. M10/4 remains unfinished and release-blocking, with every
-original age, complete GPU-path, shared-consumer, profile/repeated/performance-tier, memory,
-retirement and recovery requirement retained. This explicitly supersedes gate-4-before-M14
-ordering above and below; it accepts no gate and changes no budget. Return M10/4 at a scheduled
-qualification boundary after M14 and M15 or for a reproduced blocker on the active product path,
-using its recorded binaries/source identities and the original environment prerequisites.
-Keep exactly one gate Active. The 2026-11-16 user priority revision parks noncritical
-Chataigne-only Curve/Spatializer and other consumer improvements until Chataigne work resumes;
-their findings and local patch are recorded in [the deferred handoff](../progress/chataigne-editor-followups.md).
-M14/1 retains MapGyver editor acceptance and the shared contracts required by MapGyver, but
-Chataigne-only qualification no longer blocks MapGyver feature delivery. M14/4 zero-scale
-Composition and M14/5 enabled metadata are now
-[Accepted](../progress/evidence/mapgyver-m14-composition-acceptance-2026-11-16.json), including
-corrected shared write/history admission, the full actual-app browser contract and independent
-output/preview pixels with resource retirement on both GPUs. On2026-11-16 the user checked Overlay Off and established
-standing Off state until they report or authoritative evidence shows a change; do not request
-confirmation before each cohort. M14/3 Composition actions/front-first order is now
-[Accepted](../progress/evidence/mapgyver-m14-actions-acceptance-2026-11-16.json), including
-all-caller actions, bounded paint/hits, both-GPU raster/retirement and the complete seven-type
-creation contract after correcting Video status reads across authored-target retirement.
-M14/6 allocation and inventory are functionally verified, including both-GPU no-external
-desktop checks. Its one/multiple-external physical cases and native shortcut remain
-[Blocked with return triggers](../progress/mapgyver-m14-screen-defaults.md): the active native
-and WMI catalogs expose only an internal panel, and supported desktop input cannot connect.
-M14/7 optional sender names is now [Accepted](../progress/mapgyver-m14-sender-names.md):
-typed optional metadata, all-caller/history/copy/reload parity, actual Inspector and both-GPU
-SDK discovery/pixels, exact collision/retry and old-owner retirement pass. Return to M14/1's
-remaining MapGyver native/independent/lifetime acceptance, retaining every M14/6 requirement
-before M09. Chataigne-only consumers stay deferred.
-The recorded default-parallel
-Video software failures remain required correction/rerun work before M09; sequential passing
-evidence does not establish a full parallel-suite pass.
-Retain unfinished MapGyver selection/navigation and every other gate in the return queue.
-M14/3–5,7 acceptance adds four verified gates; the denominator is unchanged.
-Then finish extended formats,
-subtitles and retained acceptance before M09, subject to the M15 priority below. The user also
-freshly observed native NVIDIA Overlay Off on this date; record that observation with any
-actual run, not as qualification.
-
-**Latest feedback and execution-order revision, 2026-11-17:**
-[Latest Feedback.md](../../Latest%20Feedback.md) is incorporated in **M15** as eleven fixed
-acceptance gates. **All remaining Video work follows this feedback:** M10/3 extended formats,
-M10/8 subtitles and retained M10/4 qualification return after M15. The remaining M14 feature
-order is **9 → 10 → 8 → 2**; all four are functionally delivered with qualification Pending.
-M15/1–4 controls, Matrix selection/colors, appearance and configuration presets are Accepted
-for their owning contracts. M15/5 feedback is functionally delivered with native presentation
-qualification Pending. M15/6 startup and M15/7 Surface display are Accepted; linked Screen handles8 is next.
-Deliver the M15 feedback
-before returning to Video and final acceptance closure. Reproduced correctness defects
-on the active product path remain prerequisites; the reported parameter-control crash is
-M15/1's first correction, not optional optimization or deferred edge-case qualification.
-The user's renewed feature priority keeps sustained performance tuning, recovery and unusual
-scenario matrices in the second pass. Verify ordinary feature behavior before delivery;
-reopen deferred work early only for a reproduced blocker on that behavior. Keep each deferred
-requirement and its concrete return action in the status board; do not turn it into another
-feature-delivery prerequisite or count it as accepted.
-M15 supersedes conflicting Matrix selection/presentation, sender-default, editor-feedback
-and gradient ownership contracts. It extends M14's shared editor work without accepting or
-removing any unfinished M14 requirement. Existing acceptance retains its original tested
-scope; this update adds **eleven gates and one phase**, implements nothing and accepts no gate.
-
-**User priority revision, 2026-11-18:** add four fixed M15 gates (12–15) for custom colors
-on Screens/Surfaces/Medias/Folders, Matrix color-menu actions, compact Layer Groups and readable
-colored nested Groups. **Keep Screen-handle links (M15/8) as the current task through completion.**
-These additions are **next in line afterward: 12 → 13 → 14 → 15**, before remaining
-M15/9–11 or Video work. Do not interrupt or park M15/8 to start this feedback.
-Keep one gate Active. This supersedes older next-feature ordering, adds no implementation or
-acceptance, and preserves every existing requirement and return trigger. M15 now has 15 gates;
-overall scope is **121**, with **99 accepted (82%)** and **8/16 phases complete (50%)**.
-
-**User Video amendment and task order, 2026-11-18:** add **M10/9 Video auto-smooth looping**.
-After the current color/Group tasks M15/12–15, deliver **geometry alignment (M15/9) →
-Video fade-loop (M10/9) → Shared Texture defaults (M15/11) → subtitles (M10/8) →
-extended Video formats (M10/3) → Golden Gradient (M15/10)**, then retained qualification
-and M09. This supersedes the earlier ordering of M15, subtitles and extended formats.
-M15/9 is Accepted. M10/9 is functionally verified, with full qualification
-retained, and M15/11 is Accepted. The amendment adds one gate (**121 → 122**). The 104 accepted
-gates at the geometry checkpoint count as **85%** across this scope. M10 is **5/9 (56%)** and
-phase completion is **8/16 (50%)** before the SGF amendment.
-
-**SGF Feedback priority, 2026-11-18.** Deliver [M16](#m16--deliver-sgf-feedback-after-subtitles)
-immediately after M10/8 subtitles and before M10/3 extended formats. M16 adds six Pending
-gates and one phase, bringing acceptance at that amendment from
-104/122 (85%) to **104/128 (81%)** and phase completion to **8/17 (47%)**.
-
-**User Video time-cropping amendment, 2026-11-18.** Deliver **M10/10** after M15/11 Shared
-Texture defaults and immediately before M10/8 subtitles. This adds one Pending gate within M10.
-Overall acceptance is **104/129 (81%)**, M10 is **5/10 (50%)**, and phase completion is **8/17 (47%)**.
-
-**New SGF Matrix feedback, 2026-11-18.** Deliver **M16/7–14** after the subtitle functional
-checkpoint, followed by **M16/1–6**, starting with audio output and routing. This adds eight gates
-and brings the plan to **137 gates** across **17 phases**.
-
-**NDI amendment, 2026-11-19.** Add [M17](#m17--deliver-ndi-media-and-screen-output) for NDI
-Media and NDI Screen Output, both with audio. Queue it after the current extended Video work and
-before remaining acceptance closure and M09. M17 added two pending gates, bringing the plan to
-**139 gates across 18 phases** at that checkpoint.
-
-**Resume order, 2026-11-19.** Start M17/1 while M10/3 extended Video qualification is deferred.
-M17 builds on the delivered Shared Texture and virtual audio routing paths. M10/3 remains in the
-qualification queue for M09.
-
-**Feedback.md amendment, 2026-11-19.** Deliver [M18](#m18--deliver-feedback-after-ndi) in six
-separate tasks after M17 Media and Screen Output feature delivery and before the deferred
-qualification pass. The six pending gates bring the plan to **145 gates across 19 phases**.
-
-## Entry, order and delivery
-
-1. Read AGENTS.md, this plan and the compact status page. Reconcile the checkout, current
-   shared Golden work and existing evidence. Preserve unrelated edits and completed work.
-2. Use branch `mapgyver` and `origin/mapgyver`. Commit and push each coherent milestone
-   after relevant checks and status updates, under the standing repository authorization.
-   Do not force-push, release or deploy.
-3. Continue the selected gate in the status board. Record its concrete deliverable, owner,
-   proving check and stopping time in the status page's single replaceable batch entry.
-   Default to 45-minute slices; investigations have the AGENTS.md 60-minute/two-experiment
-   cumulative limit. Finish or checkpoint the same gate at cutoff rather than expanding scope.
-4. Execute the revision in this order: **M04 ownership/Resolution/Reference → M04 Media Preview
-   and M05 navigation/Screen interaction → M06 Composition → M08 reusable app-control boundary
-   and M07 Matrix redesign together → delivered M11/M12/M13 functional contracts →
-   M10 functional Video (1 → 2 → 5 → 6 → 7, accepted) →
-   remaining M14 features (9 → 10 → 8 → 2) →
-   current M15/8 Screen-handle links → M15 next color/Group feedback (12 → 13 → 14 → 15) →
-   M15/9 geometry alignment → M10/9 Video fade-loop → M15/11 Shared Texture defaults →
-   M10/10 Video time cropping → M10/8 subtitles → M16/7–14 SGF Matrix feedback →
-   M16/1–6 earlier SGF feedback → M10/3 extended formats (DXV and MKV Video, still WebP Picture) →
-   M15/10 Golden Gradient → M17 NDI Media and Screen Output → M18/1–6 Feedback.md →
-   remaining acceptance closure → M09 final qualification**.
-   M08's shared configuration/runtime contract precedes dependent Matrix app controls; this
-   dependency does not authorize two active gates. Deliver their coherent slices sequentially.
-   M10/1,2,5,6,7 are accepted for their tested scopes. The 2026-11-14 user revision selects
-   M14 now while M10/4 qualification stays in the explicit return queue and blocks M09.
-   The 2026-11-17 revision puts M15 before every remaining M10 gate; it preserves the
-   user-deferred M14/1 and blocked M14/6 return requirements for acceptance closure before M09.
-   M13/4's existing failed numerical evidence remains historical under the user's acceptance
-   above; do not requalify that scope without new feedback or a reproduced dependency defect.
-   Retain every unfinished M12/M13 and qualification gate; this priority change awards no acceptance.
-   M08/4 retains its [blocked complete-retirement qualification](../progress/mapgyver-m08-retirement.md),
-   alongside the named M03/M05 return lanes. M08's functional boundary and ordinary-app integration
-   are verified; independent M11 stability/editor work does not depend on unverified external-target
-   cleanup. This 2026-11-04 ordering change uses rule 6 below and accepts or waives no gate.
-   A reproduced defect blocking the selected product path still takes precedence. Do not start
-   M09 while M08/4 or any M11–M18 gate remains unaccepted. The 2026-11-08 Video priority
-   supersedes the former M10 prerequisite here. The 2026-11-05 user priority
-   moves unfinished M05/8 qualification to Pending with its existing evidence and exact return
-   action; it does not waive that gate or restart its investigation allowance. That historical
-   M12/1 selection is complete; the current ledger and M14 amendment above govern continuation.
-   Finish or hand off any already-running check before changing work.
-5. The unrestricted finite Surface-warp correction is already delivered and manually accepted.
-   Preserve it and its evidence; do not restart that correction.
-6. Functional dependencies permit product implementation before unrelated physical/timing
-   qualification. Retain M03/M05 blockers with concrete return triggers. A reproduced correctness,
-   ownership or integrity defect blocking the selected path must be fixed before building on it.
-   Apply AGENTS.md's product/diagnostic allocation during feature delivery; switch to its
-   acceptance-closure rules once completing the implemented revised scope.
-
-M04/1–8 are now accepted, including the retained source qualification returned to after
-Reference and Preview delivery. [M04/6 and the complete phase audit](../progress/mapgyver-m04-source-parity.md)
-close source caller/Picture/project/resource parity. [M06/1&#39;s child-media model](../progress/mapgyver-m06-model.md)
-now passes the complete degree/structural/API/Parameter/history/project contract.
-[M06/2 dependency/sharing](../progress/mapgyver-m06-dependencies.md) also passes all-media cycles,
-missing/Undo, deep/large graphs and compiled production sharing. The five-producer/six-alias
-software proof satisfied the retained return trigger. [M06/3 native Composition](../progress/mapgyver-m06-native.md)
-now passes all nine original stages on both GPUs, including the active black preview canvas,
-with unchanged scenes/quantization/error tolerance/budgets. [M06/4&#39;s anchored editor](../progress/mapgyver-m06-editor.md)
-also passes actual native resize/rotation/cursor, pointer/history/zoom and tab lifetime.
-[M06/5&#39;s independent panels](../progress/mapgyver-m06-panels.md) now pass bounded selected lookup,
-persisted follow/lock/page choices, actual reconnect/project/tab/native lifetime and the current
-generic Inspector/File Open/New regressions. M06 is complete. [M08/2 configuration/demand](../progress/mapgyver-m08-configuration.md#configuration-and-demand-acceptance--2026-11-03)
-is now accepted, including typed Column/Cell settings, standalone removal, normalized sharing,
-independent activation and retained demand through disabled rendering, interruption, history,
-project replacement and final-use completion. [M07/1 model acceptance](../progress/mapgyver-m07-model.md#m071-acceptance--2026-11-03)
-is complete: typed Layer/Group/Column/Cell ownership, backend 3×3 defaults, actual child media,
-bounded Inspector and complete authored API/history/project/copy behavior.
-[M07/2 playback acceptance](../progress/mapgyver-m07-playback.md) is also complete: precedence,
-independent/atomic activation, disabled/empty policy, interruption and shared-time/final-use
-demand pass, with current native fade observations on both GPUs. [M07/3 grid
-acceptance](../progress/mapgyver-m07-grid.md) is complete: actual contextual creation/removal,
-inline rename, structural copy/delete and virtualized drag sorting/reparenting, bounded shared
-Inspector/keyboard/resize/project lifetime and truthful native submission/retirement feedback pass.
-[M07/4 native/scale/lifetime acceptance](../progress/mapgyver-m07-native.md) completes M07 at 4/4:
-both GPUs pass the complete current raster, source recovery/sharing, sparse bursts/reload,
-interruption and final-retirement matrix. App Control lifecycle requirements now avoid per-owner
-whole-document snapshots during bulk typed creation. [M08/3 actual runtime acceptance](../progress/mapgyver-m08-runtime.md)
-now verifies both native readiness modes, shared owned processes, cancellation, completion-based
-retention and stale-project rejection. [M08 ordinary-app integration](../progress/mapgyver-m08-app-integration.md)
-also verifies picker, commands, scripts/callbacks and project/recovery/shutdown. M08/4 remains
-Blocked on [complete singleton retirement](../progress/mapgyver-m08-retirement.md); remaining M14
-features and M15 own the next product delivery before all remaining Video. Retained physical/timing
-qualification and the original Matrix fixture budgets are unchanged.
-
-[Typed Layer/Group settings](../progress/mapgyver-m07-model.md) use real Parameters and
-the generic Inspector, with atomic Configure/history/copy/project behavior. Layer position,
-canvas and duration now drive actual rendering and per-Layer playback; native position/resize/
-Undo passes on both GPUs. Cell v3 now owns typed relative position/opacity/enabled with no size;
-its verification is recorded in the accepted model report. **M12/7 supersedes the no-Cell-size
-contract with typed Cell placement size.** The accepted M07/1 fixture
-starts with three Layers and three Columns, sparse empty addresses and four paired outputs in
-one backend tree; M11/8 changes default exposed outputs while preserving internal compositing.
-Catalog creation, exact Undo/Redo/reload and whole-Matrix copies pass; queued reads after deletion
-return typed absence and recover on Undo. Full grid/playback/native/scale gates remain unchanged.
-
-M04/7's default Reference/Alt-copy drops established actual Composition/Matrix child-media
-containment before Reference/Preview acceptance. Reuse that ownership/copy/drop foundation.
-M06/M07 retain their complete transform, editor, playback, scale and native acceptance;
-this dependency work does not accept those later gates.
-
-M04/7 verifies the Reference contract below through typed callers, bundled app interaction and
-the production native renderer. Whole-app Q04 qualification remains in M09, including M06's
-bounded Composition providers and M07's revised grid/active-demand workloads. Reference's 10k
-backend receipt fixture supplements its functional evidence; the existing whole-app budgets,
-larger authored counts, UI, memory and output requirements remain required in their owning gates.
-
-The unqualified phrase “implement the plan” still selects Chataigne under AGENTS.md.
-
-M05/10 is [accepted](../progress/evidence/mapgyver-workbench-status-2026-11-03.json): responsive
-bounded Screen/Surface row supplements and native runtime footer are verified. M05/6–7 are now
-[accepted](../progress/evidence/mapgyver-native-zoom-sync-2026-11-03.json): native image/decoration
-paint, an internal Source landmark, output-accepted moving-frame hits and projected DOM events
-are verified alongside the complete bundled editor input/history/lifetime suites. A verified
-owned-foreground desktop capture route supplies native pixels; moving-hit metadata is not a
-physical latency measurement. M05/9 [stable output-window bounds](../progress/evidence/mapgyver-output-bounds-2026-11-03.json)
-is also accepted: one visible HWND through move/resize/Undo and both actual display targets,
-with pending allocation fenced and completion-safe backing replacement. M05/4 [concurrent
-fullscreen/rectangle/Spout](../progress/evidence/mapgyver-concurrent-output-2026-11-03.json) now
-passes actual editor close, OS-confirmed minimize/restore and changed physical/Spout pixels.
-M04/4 [Spout source acceptance](../progress/mapgyver-m04-spout.md) also passes full lifecycle,
-cross-adapter recovery and RGBA pixels on both GPUs, plus declared input capacity/retirement.
-[M04/5 source UI acceptance](../progress/mapgyver-m04-source-ui.md) passes the complete retained
-interaction matrix through typed Channels and generic Inspector controls, including fresh
-permissions, safe deleted-channel reads and context-menu history. [M04/6 source parity](../progress/mapgyver-m04-source-parity.md)
-also passes revised callers, all-source copies/history/project and the complete both-adapter
-native Picture recovery/recreation matrix, completing M04. M05/5,8 remain
-in the physical return queue; every original matrix and acceptance requirement remains unchanged.
-
-Historical batches, pauses and execution instructions in the
-[evidence archive](../progress/mapgyver-evidence-through-2026-11-02.md) are non-operative.
 
 ## Product contracts
 
@@ -377,8 +59,9 @@ Historical batches, pauses and execution instructions in the
 - Keep demand, decode/preparation and GPU work bounded and off the engine/UI thread. Consumers
   share rendered targets and decoder ownership. Endpoint integrations need recovery/backoff,
   cancellation, project/device fencing and completion-based final-use retirement.
-- Use stable, unversioned MapGyver node types. Support the current project structure only and
-  reject unsupported records clearly.
+- Use stable, unversioned MapGyver node types. Do not reinterpret unsupported records. Open the
+  readable parts of a project, report unreadable nodes, and let the user keep or discard the
+  recovered project without overwriting its source.
 - M10/5–10 own the Video feedback; M15 owns the latest feedback contract and explicitly
   supersedes conflicting M04–M14 behavior. Unchanged M13/M14 requirements remain binding.
   Authored/playback controls are real Golden nodes and
@@ -387,12 +70,8 @@ Historical batches, pauses and execution instructions in the
 
 ## Milestones and dependencies
 
-IDs remain stable. Accepted M10 functional gates **1,2,5,6,7 → remaining M14 features →
-M15/12–15 → M15/9 → M10/9 → M15/11 → M10/10 → M10/8 → M16/7–14 → M16/1–6 → M10/3 → M15/10 →
-M17 → M18/1–6 → retained acceptance closure → M09** is the current execution order.
-M10/4 remains unfinished and release-blocking, with return in retained acceptance closure.
-Earlier evidence retains its tested scope. M16 owns the new SGF contracts.
-Counts refer to the numbered acceptance gates below, not commits or elapsed work.
+IDs remain stable. Counts refer to numbered acceptance gates, not commits or
+elapsed work. New or changed behavior does not inherit acceptance from an older test.
 
 | ID  | Outcome                                                           | Functional dependency                                                      | Gates |
 | --- | ----------------------------------------------------------------- | -------------------------------------------------------------------------- | ----- |
@@ -408,13 +87,14 @@ Counts refer to the numbered acceptance gates below, not commits or elapsed work
 | M11 | Feedback: stable rendering, simpler authoring, shared UX          | Existing M04–M08 product contracts; one gate at a time                     | 10    |
 | M12 | Feedback: stable panels, Matrix groups/layout, polish             | Existing M04–M11 contracts; one gate at a time                             | 11    |
 | M13 | Latest feedback: smooth interaction, Matrix controls, media UX    | Existing M04–M12 functional contracts; one gate at a time                  | 14    |
-| M10 | Tiered Video playback, transport, seeking, fade-loop, time cropping and subtitles | Functional 1,2,5,6,7 accepted; remaining features follow the 2026-11-18 task order | 10    |
+| M10 | Tiered Video playback, transport, seeking, fade-loop, time cropping and subtitles | First-pass formats and transport form the baseline for bundled qualification | 10    |
 | M14 | Shared 2D interaction, Composition, Screen and Matrix feedback    | Accepted M10 functional gates 1,2,5–7; retained qualification stays queued | 10    |
-| M15 | Latest feedback: controls, colors/Groups, presets, editors, Gradient | Public Golden contracts; 12–15, then 9; 11 and 10 interleave with Video as ordered above | 15    |
-| M16 | SGF Feedback: Matrix transport and UI, audio, OSCQuery and editor fixes | M10/8 subtitles → M16/7–14 → M16/1–6                                | 14    |
+| M15 | Latest feedback: controls, colors/Groups, presets, editors, Gradient | Public Golden parameter, editor and workbench contracts | 15    |
+| M16 | SGF Feedback: Matrix transport and UI, audio, OSCQuery and editor fixes | Existing Video, Matrix playback and shared audio routing                                | 14    |
 | M17 | NDI Media and Screen Output with audio                            | M04/M05 Shared Texture contracts and M16/1 functional audio routing         | 2     |
-| M18 | File drops, Project Settings, File Explorer, Shader Media, Inspector selection and browser previews | M17 feature delivery, then M18/1–6 in order | 6 |
+| M18 | File drops, Project Settings, File Explorer, Shader Media, Inspector selection and browser previews | Existing media authoring, editor and browser-preview contracts | 6 |
 | M09 | Actual-app qualification and Windows artifact                     | All retained feature/qualification gates, including M10–M18                | 1     |
+| M19 | Shared desktop product and native platform packages | Native SDK, workbench, renderer and display stack on each platform | 6 |
 
 ### M00 — Reconcile and define evidence
 
@@ -457,15 +137,6 @@ Retain the [shell evidence](../progress/mapgyver-m02-shell.md); native quality i
 
 ### M03 — Deliver render/resource and channel foundations
 
-**Manual qualification priority (2026-11-06):** while the user is present, finish physical
-acceptance before returning to autonomous capture work. M05/5 hotplug/live arrangement is
-accepted. M03/4 source/device recovery and completion-safe blocked-work retirement are now
-accepted; M03/9 production qualification remains open. M05/8 translucent Source-menu reference
-passes on both GPUs, with broader reference/timing scope retained. The user has returned to
-autonomous work and explicitly authorizes needed development resets, while retaining the
-acceptance-first order at that time. The 2026-11-08 amendment now prioritizes first-pass Video;
-all original requirements and M12/M08 prerequisites for final qualification remain unchanged.
-
 Golden Video owns app-neutral immutable render plans, scheduling, opaque resources and native
 execution. MapGyver projects its authored media into guarded plans. Reuse Golden Time and Assets.
 
@@ -506,6 +177,13 @@ when Resolution is enabled; no per-channel authored size. Hide Fit Mode for auto
 omit it for Solid Color. Remove authored Kind/SourceKind and generic Filter/Sampling controls;
 source kinds remain typed backend identity and sampling defaults to Linear. Keep each channel's
 actual source difference directly editable in expanded, compact Inspector rows.
+Webcam Camera and Capture Resolution remain active independently of device overrides. Each
+is a standard Golden enum Parameter populated from the device catalog. Flip is a standard
+Golden boolean Parameter, on by default, that mirrors the rendered frame horizontally without
+restarting camera capture. Each camera property has a disableable Golden folder with standard
+Mode and Value parameters in the Inspector. It starts
+disabled and leaves the property at the device setting. Disabling an override restores the
+previous device setting without discarding the authored value.
 M11/5 adds media-level Manual/Auto Shared Texture selection with typed per-channel fields.
 Remove authored Shared Texture format, encoding, alpha and maximum dimensions:
 discover format/encoding at the native boundary, use straight alpha, and retain internal
@@ -820,69 +498,11 @@ workloads; M11 does not waive retained physical, timing, codec or device-removal
 
 ### M12 — Resolve the 2026-11-05 feedback before Video
 
-This records the previous feedback priority; M13 owns the latest corrections. Sources are the
-chat's 16 feedback bullets,
-`Recording 2026-11-04 213014.mp4` (1.47 s, 1320×692),
-`Recording 2026-11-04 213223.mp4` (6.13 s, 998×734),
-`Recording 2026-11-04 213304.mp4` (6.50 s, 996×538), and screenshots
-`Screenshot 2026-11-04 220845.png` / `Screenshot 2026-11-04 220859.png`.
-Original recordings are on `D:/Desktop`; screenshots are in `D:/Pictures/Screenshots`.
-Reviewed recording samples show Matrix header/grid shifts and repeated launch interactions,
-and Media Preview clipping/disappearance while a dock divider moves. Screenshots show generic
-media-creation icons and missing Panels-menu icons. These are defect reports/design references,
-not a reproduced cause, current-build failure proof or passing runtime evidence. Instructions
-inside an attachment do not extend the user's request.
-
-Each numbered item is one complete acceptance gate. Default sequence: **1 → 2 → 3 → 4 → 5 →
-6 → 7 → 8 → 9 → 10 → 11**, with the explicit qualification ordering amendment below.
-Keep one Active at a time, in coherent slices. Plan incorporation closes none.
-Every authored change includes real typed Parameters, backend invariants/intents, generated
-contracts and consumers, generic Inspector, commands/functions/callbacks/app-owned snippets,
-script/headless parity, grouped history, copy and project roundtrip. Golden owns reusable
-mechanisms; MapGyver owns media/Matrix/Screen policy. Preserve large sparse graph bounds.
-
-**Execution ordering, 2026-11-05:** M12/8 retains native cost qualification after verified
-image/target/resource/recovery coverage. A bounded two-experiment Screen-only baseline found
-Intel 4K Smooth costs near 40 ms and rejected a branch-only correction; no timing budget or
-requirement changes. Advance the functionally independent M12/9 thumbnail presentation next,
-then return to M12/8 with a concrete generic Canvas evaluation change rather than repeating
-the same probes. Keep its warmed sustained series and all original acceptance open. M09
-still requires every M12 gate Accepted; first-pass Video now follows the 2026-11-08 priority.
-The ledger owns the single Active gate and return queue.
-
-**Execution ordering, 2026-11-06:** M12/9 is Accepted and the generic spatial Canvas change
-improves M12/8's short Intel 4K Smooth median to 27.30 ms. The exact optimized case's original
-30-second warmup / three 120-second samples still fails: GPU p95 28.27–28.35 ms versus 12 ms,
-with complete timing coverage and definite submission misses. Preserve that series and keep
-M12/8 unaccepted. Advance planned M12/10 typography, whose destination-appropriate text path
-changes this calibration workload; return immediately afterward to M12/8 on the qualified
-implementation. This is an ordering change, not evidence that text alone caused the failure.
-All original budgets, other sustained cohorts and all-gates prerequisites remain required.
-Do not repeat unchanged probes or infer a pass from delivered quality/resource behavior.
-
-**Execution ordering after the M12/10 return:** typography is Accepted, but its exact warmed
-Intel 4K Smooth retest still measures GPU p95 27.95–28.17 ms and fails cadence. A static read
-of the embedded shader does not support unconditional bitmap-font initialization; stop that
-hypothesis without another GPU probe. Keep M12/8 unaccepted and finish independent M12/11
-menu icons while a precise functional-feature versus production-timing gate split is proposed
-to the user. That proposal changes no requirement until explicitly approved. Return to M12/8
-on the scope answer or a justified owning renderer redesign addressing the reproduced cost;
-all other sustained cohorts, original budgets and M09 prerequisites remain required.
-
-After M12/11 acceptance, return to M12/8's still-required canonical cost matrix while the
-scope answer is pending. The known Intel 4K Smooth failure remains unaccepted; measuring
-the remaining independent cases changes neither the original gate nor the proposed split.
-Reuse the exact cost executable only after its selected execution-input hashes still match;
-menu-only UI changes are outside that headless fixture's executed path.
-
-After the complete eight-case sustained matrix (2026-11-06), seven cases pass and Intel
-4K Smooth still fails its original GPU/cadence budgets. M12/8 stays unaccepted, with return
-on the pending explicit feature/production scope answer or an owning renderer correction
-meeting those unchanged limits. Do not repeat the measured cases or extend the rejected
-shader investigation. Resume the retained M05/8 native animation/alignment queue while
-that blocker remains; preserve every remaining DPI/input/physical requirement. This changes
-execution order only: M09 still requires all M12 gates and retained M08/4 acceptance.
-The later 2026-11-08 amendment prioritizes first-pass Video before unrelated qualification.
+Every authored change uses typed Parameters, backend validation, generated contracts,
+the generic Inspector, and normal automation, history, copy and persistence paths.
+Preserve large sparse graph bounds. The user accepted the existing Raw/Smooth AA scope
+under the [8 November decision](../progress/evidence/mapgyver-user-acceptance-2026-11-08.json).
+The measured Intel 4K Smooth failure remains historical evidence.
 
 1. **Recorded glitches, flashes, panel reloads and Media Preview resizing.** Owners: Golden
    docking/Inspector/host/native-preview lifetime and MapGyver panel adapters. Reproduce the
@@ -1021,24 +641,10 @@ The later 2026-11-08 amendment prioritizes first-pass Video before unrelated qua
     Verify all entries/submenus, folder/reference/media variants, theme/scale, keyboard labels
     and menu/tab/outliner parity in browser and actual app against both supplied screenshots.
 
-Close each gate only after its relevant Rust/strict/generated-contract/UI checks and the named
-native behavior pass. Update owning architecture docs with implementation. **All eleven M12
-gates are prerequisites for M09**; the 2026-11-08 amendment removes the former first-pass Video
-prerequisite. M08/4 and retained physical/performance/device gates
-remain required. The new scope adds eleven gates and one phase without awarding acceptance.
-
 ### M13 — Resolve the 2026-11-06 feedback before Video
 
-Source: the user's 22 feedback bullets in this chat. Reported black RGBA Float textures,
-limit-layout scrollbar glitches and roughly 15–20 Hz manipulation on a 240 Hz laptop display
-are defect reports, not diagnosed causes or measured current-build evidence. This milestone
-defines the required corrections; plan incorporation closes none of its fourteen gates.
-
-Default product sequence is **1 → 2 → 3 → 4 → 5 → 6 → 7 → 8 → 9 → 10 → 11 → 12 → 13 → 14**.
-Use one Active gate and bounded reviewable slices. Preserve current M05/8 software evidence,
-its suspended desktop state, cumulative investigation limits and exact return action when
-selecting M13/1 at the next product boundary. M03/9, M08/4 and M12/8 remain required, with
-their existing blockers; this feedback authorizes no timing-budget reduction or gate split.
+Reported black RGBA Float textures, scrollbar glitches and slow manipulation motivated these
+requirements. The reports do not establish causes or measured current-build behavior.
 
 Golden owns reusable Parameter/trigger metadata, Inspector controls, manager selection,
 filtered tree/picker capabilities, pending-operation feedback and viewport/native scheduling
@@ -1220,34 +826,12 @@ independent selected-object inspection, endpoint recovery and completion-safe re
     missing/recovered targets, source/Reference chains and cycles, all callers, copy/history/
     reload, large catalogs and native routing without duplicate rendering/decoding.
 
-Close each gate only after its complete behavioral checks and relevant formatting, Rust tests,
-strict lint, generated-contract/UI checks and named native interaction/pixel validation pass.
-Inspect compile/software results before desktop/hardware work. Update owning architecture
-docs with implementation, including Picture ownership and Reference channel semantics.
-**All fourteen M13 gates remain prerequisites for M09.** The 2026-11-08 amendment prioritizes
-first-pass Video before unfinished M13 qualification. This adds fourteen gates and
-one phase, preserving every older unfinished acceptance requirement and numeric budget.
-
 ### M10 — Deliver Video playback in codec tiers
 
-**2026-11-08 priority:** deliver **gates 1 → 2 → 4** as the first pass before M14; defer
-**gate 3 (extended formats)** until after M14. Gate 4 qualifies the complete first-pass codec set
-independently of gate 3. Gate 3 subsequently includes bundled integration/recovery/performance
-for its added Video formats under the same gate-4 contracts. **2026-11-09 amendment:** add high-priority
-gates **5 → 6 → 7** before gate-4 acceptance; complete low-priority gate **8** after M14 and
-gate 3, before M09. Preserve the current M10/4 checkpoint and sole-active-gate discipline;
-select gate 5 at the next product boundary, retaining gate 4's exact return requirements.
-**Current override, 2026-11-17:** functional gates 1,2,5,6,7 are accepted; all remaining
-Video work (3,8 and retained 4) follows M15. The older first-pass-before-M14 wording above
-does not select the next gate. Preserve every bundled/runtime, recovery and performance
-requirement; a reproduced correctness dependency on the active feature path still takes precedence.
-**Video order override, 2026-11-18:** after M15/12–15, deliver M15/9 → M10/9 → M15/11 →
-M10/10 → M10/8 → M16/7–14 → M16/1–6 → M10/3 → M15/10. See the current execution order above
-for work after M15/10.
-Video time cropping precedes subtitles. M10 has ten gates. Fade-loop and time cropping are
-functionally verified with full qualification Pending.
-Use existing verified functional contracts; retain unrelated open qualification in its explicit
-return queue.
+Gate 4 qualifies the first-pass codec set independently of gate 3. Gate 3 includes bundled
+integration, recovery and performance for the added formats under the same gate-4 contracts.
+Check the ledger for the status of each gate.
+
 Video has **one transport per media and one file per channel**; References only mirror outputs.
 Reuse M11's simplified Channels, shared Fit Mode,
 draggable time-style Parameters, icons and stable-preview contracts, with M13's self-contained
@@ -1292,7 +876,7 @@ Library capability is not acceptance of any codec/profile in MapGyver.
    missing-file relink/retry, device recovery and actual-app sustained 1080p/4K/resource performance
    for all common and HAP codecs. A playable prototype alone does not close the first pass.
    Acceptance also requires the changed transport, seek and Matrix behavior in gates 5–7.
-5. **High priority — typed transport controls and timeline feedback.** Owners: MapGyver Video
+5. **Typed transport controls and timeline feedback.** Owners: MapGyver Video
    Parameters/transport projection on Golden's public Parameter and generic Inspector APIs.
    Expose **Playing** as read-only status and **Play**, **Pause**, **Stop** as trigger Parameters.
    Add authored boolean **Play at Load**, default false; enabling it starts playback on project/
@@ -1311,7 +895,7 @@ Library capability is not acceptance of any codec/profile in MapGyver.
    Verify read-only rejection, triggers, startup/load policy, empty/mixed-duration channels,
    changed duration/clamping, seek feedback arbitration, Inspector slider and UI/script/
    transport/headless parity, callbacks/snippets, independent copy, history and project reload.
-6. **High priority — smooth instant seeking, paused and playing.** Owners: Golden Video's
+6. **Smooth instant seeking, paused and playing.** Owners: Golden Video's
    reusable decode/seek/GPU handoff and MapGyver's shared transport integration. User-reported
    reproducer: all-intraframe file `D:\Documents\MapGyver\test videos\ball_turn.mp4`.
    Paused seeking currently reports **"application made a call that is invalid > Enable D3D
@@ -1331,7 +915,7 @@ Library capability is not acceptance of any codec/profile in MapGyver.
    Record its measured rate/latency and limits; correct latest-frame seeking, transport state,
    continued progress during input, ownership and recovery remain required on Intel. This
    does not revise M10/4's separate rendering/performance budgets.
-7. **High priority — Matrix Video transport policy.** Owner: MapGyver's Video transport and
+7. **Matrix Video transport policy.** Owner: MapGyver's Video transport and
    Matrix activation/transition/demand backend, consuming public Golden runtime contracts.
    Add typed enum Parameters for Video in Matrix: **On Activate = Play from Start (default),
    Resume, Nothing**; **On Deactivate = Stop (default), Pause, Nothing**. Play from Start
@@ -1345,7 +929,7 @@ Library capability is not acceptance of any codec/profile in MapGyver.
    Verify all enum combinations, zero/nonzero/interrupted transitions, same-video reactivation,
    shared consumers, manual transport interaction, Matrix enabled/Layer Stop contracts, and
    UI/script/headless parity, history/copy/reload with actual native playback observations.
-8. **Low priority — subtitles per Video channel.** Deliver after Video time cropping (gate 10).
+8. **Subtitles per Video channel.**
    MapGyver owns typed channel settings and source selection. Golden owns text extraction and
    rasterization. Each Video channel has its own disableable **Subtitles** folder, **Track** enum
    for that channel's source, and typed **Size**, **Font**, **Positioning** and local **File**
@@ -1356,7 +940,7 @@ Library capability is not acceptance of any codec/profile in MapGyver.
    where available. Verify available/absent tracks, local-file selection and missing-file recovery,
    enable/disable, font/size/position rendering, source-time alignment during pause/seek/speed/loop
    on full and cropped ranges, native output/preview parity, shared consumers and all callers/
-   history/copy/project roundtrip. Low priority changes delivery order only; this gate remains
+   history/copy/project roundtrip. This gate remains
    required before M09 unless the user revises it.
 9. **Video auto-smooth looping (fade-loop).** Owners: MapGyver Video's typed transport
    authoring/policy; reusable timestamp sampling, decode preparation and GPU blending belong
@@ -1409,22 +993,9 @@ cross-platform/cross-adapter guarantees remain outside the current scope.
 
 ### M14 — Apply the 2026-11-08 feedback after first-pass Video
 
-Source: the user's editor, Composition, Screen and Matrix feedback in this chat.
-Execute **now, after accepted M10/1,2,5,6,7**, under the explicit 2026-11-14 user revision;
-retain all unfinished M10/4 qualification as release-blocking. M14 and M15 precede all remaining
-Video work in the current task order above, with retained M10/4 qualification before M09.
-The ten gates below cover every requested behavior; incorporation implements nothing and accepts no gate.
-
-**2026-11-17 execution revision:** the user prioritizes feature delivery over further
-interruption/recovery edge-case and optimization qualification. Implement the remaining usable
-features in order9→10→8→2, then M15 and the remaining M10 features, using their functional
-dependencies and relevant correctness checks. Keep incomplete selection, recovery, hardware and performance
-acceptance in the explicit return queue for a second pass before M09; no requirement or budget
-is waived. M14/1 is user-deferred, not accepted. Its current request-lifetime candidate and exact
-failing regressions are preserved in [the deferred handoff](../progress/evidence/mapgyver-request-lifetime-deferred-2026-11-17.json).
-Do not restore that candidate automatically while implementing features. Essential correctness
-needed by a selected feature still belongs in that feature; unrelated qualification does not
-block the next functionally ready feature.
+The [editor recovery handoff](../progress/evidence/mapgyver-request-lifetime-deferred-2026-11-17.json)
+preserves an earlier request-lifetime candidate and failures. Do not restore that candidate
+automatically. The ledger records the verified replacement and the remaining M14/1 scope.
 
 Golden owns reusable 2D selection/input, viewport animation, workbench context menus and
 enabled/optional-Parameter mechanisms. MapGyver owns editor target resolution, Composition
@@ -1508,8 +1079,8 @@ Undo/Redo, copy/reload, bounded offscreen Inspector access and project/connectio
    its corresponding rendering path, not just an Inspector label. Verify generated contracts,
    all callers, switching/history/reload, supported GPU capabilities, independent edge/alpha
    pixels and measured sustained 1080p/4K cost on both GPUs under the existing budgets. Report
-   unsupported hardware explicitly. Keep retained M12/8 Intel4K Smooth failures open; adding
-   4x neither waives them nor silently changes quality modes or performance limits.
+   unsupported hardware explicitly. M12/8's user acceptance does not apply to 4×. Retain the
+   measured Intel 4K Smooth failures as historical evidence without changing the budgets.
 9. **Matrix Layer and Cell use enabled metadata.** Owner: MapGyver Matrix authoring/playback/
    render projection on Golden metadata. Remove Layer **Render Enabled** and Cell **Enabled**
    Parameters. Use each node's **enabled meta** as its sole corresponding state. Disabled Layers
@@ -1538,17 +1109,8 @@ awarding acceptance or changing retained budgets.
 
 ### M15 — Apply the 2026-11-17 latest feedback before remaining Video
 
-Source: [Latest Feedback.md](../../Latest%20Feedback.md) in the repository root, plus the user's
-instruction that remaining Video work follows this feedback. Follow the M14 feature-first
-execution revision above: selected M14 features9,10,8,2 are functionally delivered, with their
-remaining qualification Pending in the return queue. M15/1–4,6–9,12–15 are Accepted; M15/5 is functionally
-delivered with native presentation qualification Pending. The 2026-11-18 amendment retains
-M15/8 as the current task through completion, then selects 12–15 before 9–11. M15/8 is now
-complete; M15/12 custom colors is also complete; M15/13 Matrix color menus is also complete; M15/14 compact Layer Groups is also complete; M15/15 nesting rails is also complete; M15/9 geometry alignment is Accepted.
-The current task order interleaves M15, Video and SGF Feedback. After M15/12–15, deliver
-M15/9 → M10/9 → M15/11 → M10/10 → M10/8 → M16/7–14 → M16/1–6 → M10/3 → M15/10 → M17 → M18.
-Retain user-deferred M14/1, blocked M14/6 and every other unfinished qualification gate with its
-return trigger before M09.
+These gates incorporate the 17 November product feedback and the 18 November color
+and Group additions.
 
 Golden owns parameter admission, reusable gradients/animation, parameter bindings, shared
 selection/viewport interaction and workbench presentation mechanisms. MapGyver owns Matrix
@@ -1772,46 +1334,7 @@ polling, sequential subtree construction or unbounded selection/preset fan-out.
     offscreen/clipped spans, light/dark/selected/disabled/reset states, collapse/reparent/reorder,
     clear controls and pointer transparency in the app. M15/15 is Accepted; retained qualification is unchanged.
 
-M15/1–4,6–9,12–15 are Accepted with their owning software/native proofs;5,10–11 remain open.
-M15/2 covers explicit/shared/modifier selection, nested/disabled/offscreen objects, Inspector
-colors, history/copy/reload, representative theme contrast and independent panels. Wider app
-stress/interruption and retained GPU/resource qualification return in the deferred pass before M09.
-Functional delivery uses the user's targeted-check cadence above, retaining deferred deep
-checks before M09. A gate is Accepted only when its complete owning scope is verified.
-The source mapping is: crash/range → 1; Matrix UI → 2–3;
-Matrix presets → 4; shared transitions/handles → 5; startup → 6; Surface display → 7;
-Screen links → 8; geometry alignment → 9; Gradient → 10; Shared Texture → 11;
-2026-11-18 custom colors → 12; Matrix color menus → 13; compact Groups → 14; nested Group rails → 15.
-Planning changes the fixed scope from **106 to 117 gates** and **15 to 16 phases**; the accepted
-numerator initially stayed **92**, making overall progress **79%** and phase completion **8/16 (50%)**.
-M15/1 acceptance now raises the numerator to **93/117**; rounding still gives **79%**.
-M15/2 acceptance raises it to **94/117 (80%)** and M15 to **2/11 (18%)**; the denominator is unchanged.
-M15/3 presentation acceptance raises it to **95/117 (81%)**, M15 **3/11 (27%)**, with unchanged scope.
-M15/4 preset acceptance raises it to **96/117 (82%)**, M15 **4/11 (36%)**, with unchanged scope.
-M15/6 startup acceptance raises it to **97/117 (83%)**, M15 **5/11 (45%)**, with unchanged scope.
-M15/7 Surface-display acceptance raises it to **98/117 (84%)**, M15 **6/11 (55%)**, with unchanged scope.
-The 2026-11-18 feedback adds four fixed gates: **117 → 121**, with **98 accepted unchanged**;
-overall acceptance becomes **81%**, M15 **6/15 (40%)**, and phase completion remains **8/16 (50%)**.
-This is added scope only; no prior acceptance is removed and no new gate is accepted by planning.
-M15/8 Surface-link acceptance raises the numerator to **99/121 (82%)** and M15 to **7/15 (47%)**;
-phase completion stays **8/16 (50%)**. The denominator and all deferred gates remain unchanged.
-M15/12 object-color acceptance raises this to **100/122 (82%)**, M15 **8/15 (53%)**.
-No phase completes and no retained qualification is waived.
-M15/13 Matrix color-menu acceptance raises this to **101/122 (83%)**, M15 **9/15 (60%)**.
-The fixed denominator and retained qualification are unchanged by this acceptance.
-M15/14 compact Group acceptance raises this to **102/122 (84%)**, M15 **10/15 (67%)**.
-No phase completes; no retained qualification is waived.
-M15/15 Group-rail acceptance raises this to **103/122 (84%)**, M15 **11/15 (73%)**.
-The fixed denominator, remaining phase gates and all qualification budgets remain unchanged.
-M15/9 acceptance raises this to **104/122 (85%)**, M15 **12/15 (80%)**.
-M14/1,6 and all retained correctness, physical, recovery and performance requirements remain
-required before M09. New features follow the user's feature-first cadence; a checkpoint or a
-passing subset of checks never closes a complete gate.
-
 ### M16 — Deliver SGF Feedback after subtitles
-
-After the M10/8 subtitles functional checkpoint, deliver gates **7–14 → 1–6** before returning
-to M10/3 extended formats. Deferred subtitle qualification stays in the Video return queue.
 
 Use typed Parameters and child nodes with the generic Inspector. Apply the existing validation
 cadence and retain full acceptance in the ledger until verified.
@@ -1871,7 +1394,7 @@ and retain the applicable M13/M14 trigger, stop and enablement contracts.
 
 Use the public `golden_audio` API for device I/O, routing and audio playback in gates 1–3.
 MapGyver owns authored routes and Video and Matrix transport policy, and maps its typed
-settings into the audio runtime configuration. [Golden Audio crate documentation](../../crates/golden_audio/README.md)
+settings into the audio runtime configuration. [Golden Audio crate documentation](../../golden/crates/golden_audio/README.md)
 
 The M16/1 functional checkpoint unlocks implementation of gates 2–3. Keep OS-level signal
 capture and physical endpoint disconnect/reconnect in the qualification return queue. Full
@@ -1962,8 +1485,6 @@ platforms and installer qualification are outside the initial functional scope.
 
 ### M18 — Deliver feedback after NDI
 
-Deliver in order, with one acceptance gate and one reviewable task per feedback item.
-
 1. **OS file drag-and-drop.** Golden owns file-drop input and reusable drop feedback. MapGyver
    owns the target-specific import and assignment intents. Dropping on the Medias panel
    background creates and configures a compatible Media. Dropping on an existing compatible
@@ -1988,11 +1509,12 @@ Deliver in order, with one acceptance gate and one reviewable task per feedback 
    both views, the default and custom folder after project reload, and a drag into a Media target.
 4. **Shader Media.** MapGyver owns the Media type, typed settings, Shader Editor and Shader
    Library panels. Golden owns reusable GPU shader execution. Support GLSL, ShaderToy and ISF,
-   including multipass shaders. Allow embedded code edited in the Shader Editor or an external
-   file that reloads automatically when changed. Detect shader parameters and expose them as typed
-   Golden Parameters in the Channel Inspector's **Shader Parameters** folder. For GLSL and
-   ShaderToy, list declared uniforms with individual Add
-   and Add All actions and honor FragCoord.XYZ metadata such as
+   including multipass shaders. The Shader Editor shows only the live canvas. Use the Channel
+   Inspector to edit embedded code or choose an external file that reloads automatically when
+   changed. Detect the format and show it in the Channel Inspector header.
+   Publish compile failures as Shader node warnings. Automatically synchronize declared inputs as typed
+   Golden Parameters in the Channel Inspector's **Shader Parameters** folder. Keep declaration order
+   and support slash-separated label paths. Honor FragCoord.XYZ defaults and bounds such as
    `uniform float u_value1; //0.5 [0, 1]`. Allow other Medias as input textures. The Shader
    Library supports browsing and drag-and-drop from ShaderToy, ISF, FragCoord.XYZ and a local
    library. Verify rendered output for each format, multipass execution, parameter editing,
@@ -2037,71 +1559,64 @@ GPU-work/window-timing proposal becomes operative through this merge.
 A reviewable packaged artifact, onboarding and reproducible app-specific run/package commands
 are required. Release/signing/publication need a separate instruction.
 
-### Web Media
+## Web Media
 
-Add Web as a Media type with HTTP(S) and local HTML sources, a custom viewport
-resolution, Golden pointer parameters, and a dockable Web Interaction panel. Screens,
+Use Web Media with HTTP(S) or local HTML and a dockable Web Interaction panel. The parent
+Media's Resolution controls viewport and texture size. Automatic uses 1920 × 1080. Resizing
+the interaction panel scales the preview without changing the viewport. Screens,
 Composition, Matrix, and previews share each Channel's page. Pause frames without discarding
 page state when visual demand ends. Store browser profiles per project and Channel on this
-machine. Keep browser hosting and GPU interop in Golden Core, with source authoring and panel
+machine. Duplicated Channels use independent profiles. Keep browser hosting and GPU interop in Golden Core, with source authoring and panel
 behavior in MapGyver.
 
 Use the shared Golden file chooser for local HTML. Save files inside the saved project's
 directory as relative paths and files elsewhere as absolute paths. Serve each page and its
 sibling assets from the Channel's secure origin.
 
+Use normalized top-left Mouse Position, Left/Middle/Right Button held states and one-shot
+Click and Reload triggers. Keep pointer input ordered and transient across save, reload and
+Undo. Map clicks, drags and scrolling to the displayed image bounds at any scale.
 Pass the physical DOM key and logical key through the Web Interaction panel. Translate
-the physical key for the helper's platform and release held keys when interaction loses focus.
+the physical key for the helper's platform and release held keys on blur, disconnect or Channel change.
 Keep committed text and IME input on the separate text path.
 
 Let a page declare typed controls with stable IDs, labels, defaults, and value constraints.
-Show the declared controls in the workbench and let authors add selected controls as Golden
-Parameters on the Web Media Channel. Apply Inspector edits and Golden automation to the
-running page using each control's type and constraints. Persist authored values, restore
-them when the page exposes matching controls, and bind updates to the Channel's current page.
+Synchronize the controls automatically as Golden Parameters on the Web Media Channel in
+declaration order and allow label paths to group them. Apply Inspector edits and Golden automation
+to the running page using each control's type and constraints. Persist authored values, restore
+them when the page declares matching controls, and bind updates to the Channel's current page.
 [Page author API](../web-media-controls.md)
 
 Allow a Web Channel to reference a Media or Channel as a live texture input. Deliver a bounded
 low-resolution frame to the configured page's main document while it has visual demand.
 Check live source edits, project round-trip, and direct and derived feedback routes.
 
-Deliver the sandboxed CEF helper as a verified first-use download on Windows, macOS, and Linux
-x64 and ARM64. Use D3D11 shared textures, IOSurface, and DMA-BUF for GPU frame transfer. Leave
-playback muted and reserve per-Channel identity for future Golden Audio routing. Keep Web
-projects editable on Linux armhf and show the runtime availability in the source status.
-
-The Linux x64 archive passed installation and helper startup under WSL and Xvfb. MapGyver's
-portable Screen and headless input path reported missing DMA-BUF capability on Mesa llvmpipe.
-The Screen kept the healthy sibling of a Web source visible through Composition and Matrix,
-and browser previews followed live edits to the same derived graph. Native Linux DMA-BUF pixel
-and cadence checks remain pending on a DRM-capable Vulkan adapter.
-[Linux evidence](../progress/mapgyver-ledger.md)
-
-The macOS helper copies CEF paint buffers into owned IOSurfaces before the paint callback
-returns. Golden's Mach receiver verifies the sender and the surface layout. Golden imports each
-surface on the portable renderer's Metal device and waits for GPU completion before releasing
-the slot. MapGyver connects this stream to Screens, Composition, Matrix, and previews. The
-stager assembles the CEF framework and its sandboxed subprocess bundles for each Mac
-architecture. Native startup, pixel, and cadence checks are pending.
+Deliver the sandboxed CEF helper as an optional, versioned first-use download on Windows,
+macOS and Linux x64 and ARM64. Report progress, verify the pinned digest and install atomically
+in per-user storage. Reuse the cache offline. Projects without Web Media do not download it.
+Use D3D11 shared textures, IOSurface and DMA-BUF for GPU frame transfer. Copy borrowed frames
+into owned storage before returning from the browser callback, share completed images and
+fence stale frames across resize, device recovery and project changes. Keep the helper isolated
+from workbench APIs, mute direct playback and reserve per-Channel Alloy session identity for
+future Golden Audio routing. Keep projects editable on Linux armhf with playback unavailable.
 
 Verify WebGL and WebGPU fixture pixels on a Screen through the ordinary startup and automation
 paths. Cover pointer and keyboard input, resize, hidden panel and page-state retention, profile
 isolation, first-use download and offline reuse, and helper recovery. After software and package
 checks, measure frame-numbered 1080p60 Screen delivery with the editor closed using the cadence
 and latency budgets in the [qualification contract](../progress/mapgyver-qualification-contract.md).
-The Windows development fixture pairs the page's numbered WebGL and WebGPU draws with exact
-versioned frames copied by an independent Spout receiver. It closes the preview editors and
-checks that the workbench is minimized. The Windows Web GPU stream retains one previous frame
-and can sample it up to 35 ms after ingress to recover a single gap. A new renderer, a renderer that
-has not sampled within 25 ms, or a renderer that has fallen further behind takes the latest
-image. This adds one slot to the existing Web texture budget. Use the frame-ID results when
-qualifying the installed app and physical presentation.
+Use the Windows Screen fixture's exact page-frame IDs when qualifying installed delivery
+and physical presentation. See the [Web evidence and open checks](../progress/mapgyver-ledger.md#web-media).
 [Windows Screen fixture](../../apps/mapgyver/tests/browser/native-web-cadence.mjs)
-Verify that an exposed page control can be added in the workbench, changes Screen pixels from
-the Inspector and Golden automation, and restores its authored value after reload or reopening.
+Verify that a declared control appears without manual exposure, changes Screen pixels from the
+Inspector and Golden automation, and restores its authored value after reload or reopening.
 Verify that updates addressed to the previous page are discarded after a source change.
 
 ## Sequence Media
+
+See the [Sequence editor guide](../architecture/mapgyver-sequence.md) for delivered behavior
+and the [Sequence qualification notes](../progress/mapgyver-ledger.md#sequence-media) for
+remaining work and evidence.
 
 1. **Playable editor.** Add Sequence to Add Media and edit the selected Sequence in a dockable Sequence Editor. Use
    Golden Sequence, cue, folder and block nodes. Adopt Matrix reference and Alt-copy drops,
@@ -2144,8 +1659,8 @@ Verify that updates addressed to the previous page are discarded after a source 
    available source range. Moving a block preserves its source timing. Write duration, block
    timing, fades and markers to their Inspector parameters during dragging. Apply related
    trim fields together and keep each completed gesture in one Undo step.
-9. **Sequence editor workflow.** F frames the timeline selection and H fits the full Sequence.
-   Shift-scrub snaps to authored timeline items. A ruler context
+9. **Sequence editor workflow.** F frames the timeline selection and H fits the full Sequence,
+   both with smooth transitions. Shift-scrub snaps to authored timeline items. A ruler context
    click can set the duration without taking over right-drag zoom, and cue-bar double-click
    inserts in the Sequence's cue container. Mark trimmed source edges and reset each edge on
    double-click. Double-clicking a Video block body replaces its file in place. Use Block Timing for
@@ -2153,20 +1668,57 @@ Verify that updates addressed to the previous page are discarded after a source 
    media creation on the Media Layer lane and persist independent editor targets and locks in
    Golden's existing per-panel layout state.
 
-## Verification and status maintenance
+## Particle System authoring
 
-Use the targeted validation cadence above for each coherent feedback milestone. Select checks
-for the changed behavior and contracts; batch full cross-app, Intel/GPU and edge-case matrices
-in the deferred verification lane. Use meaningful tests beside their owner under `tests/`.
-Run formatting at the root and Golden Core manifests. Native/hardware validation follows
-inspected terminal success of its compile/software prerequisites.
+Keep the built-in fields, including bounded Drag and multi-octave Perlin and Curl,
+the normalized Scale Over Life curve, emitter birth color, optional live scene color,
+Color Over Life and Color Over Speed gradients, and
+Emitter and Force Groups as typed Golden authoring. Groups use one template for
+evenly spaced Circle and Line members, with optional motion driven by the particle
+simulation clock. Preserve existing particle targeting, object budgets and old projects.
+Expose emitter and force enable states and group children through the shared Golden Outliner tree.
+Keep the fixed Particles and Output Camera nodes separate from disableable folders.
+Allow the starter emitter to be replaced or removed, and keep budgets scene-wide.
+Keep numeric authoring open-ended where the domain permits it.
+Support up to 2,000,000 live particles per scene and a full-sphere Omni shape for both
+standalone and grouped emitters. Support oriented Plane and Torus emission surfaces.
+Built-in forces apply globally by default. Local Force exposes position, radius and
+independent inside/outside weights with smoothstep fade.
+Keep scene-wide GLSL indices and share the same simulation
+state between the output and editor cameras, including when a scene uses multiple GPU pools.
+Keep camera-facing particles as the default. In Along Velocity mode, align each particle
+to its projected motion and expose its length multiplier under Particles.
+Use standard Golden folders to group particle parameters in the Inspector and retain
+Golden's drag controls for numeric authoring. Particle Blend Mode defaults to Additive,
+with Alpha available for ordinary compositing. Color Boost scales final linear RGB
+without changing coverage. Keep the particle render targets floating-point through
+pool composition. This does not change downstream SDR output formats.
+The Output Camera orbits an authored Target Position with Pan and Tilt. Both axes can
+be animated independently. The editor camera remains independent and uses a feathered
+grid with eased mouse-wheel zoom and immediate precision scrolling.
+Keep depth of field optional on the Output Camera. Expose typed focus distance, blur radius,
+blur style, and blur brightness in its Golden folder. Retain the original Soft style and offer
+Fast, Gaussian, and Bokeh without adding separate blur passes. Blur brightness adjusts
+defocused RGB without changing opacity. Leave the independent editor orbit sharp.
+Verify editor and automation authoring, history and persistence, and rendered behavior
+on the D3D11 and portable particle routes. See the [Particle System guide](../architecture/mapgyver-particle-media.md#authoring-forces-patterns-and-size).
 
-Keep [mapgyver-status.md](../progress/mapgyver-status.md) as the user-facing checklist. Put the
-active feature and any manual action needed now at the top. Group finished capabilities by
-workflow, list upcoming features in execution order, and distinguish later hands-on checks
-from engineering and release checks. Update the relevant summary in place when a feature lands.
-Keep batch cutoffs, the formal phase dashboard, the active gate, exact return triggers,
-individual test results and detailed evidence in [mapgyver-ledger.md](../progress/mapgyver-ledger.md).
-Update both in place at each milestone. Progress counts only complete verified gates;
-partial/checkpointed/unavailable work stays open. Document denominator changes in the ledger
-and retain prior evidence without treating it as proof of changed code.
+## Recorder
+
+Record one or more Media, Channel or composed Screen outputs and optional virtual-output audio
+from a single start. Author sources, format, destination, frame rate, resolution and startup
+actions as typed Golden parameters. Play, restart or stop a Sequence, launch a Matrix column,
+and optionally reset render time at the beginning of a take.
+
+Capture the video tracks from one GPU frame and save H.264 or H.265 MP4, ProRes or Hap MOV, and
+optional mono/stereo WAV. Files in a take share an origin and duration. Verify the four
+formats by decoding recorder files, check Screen and direct Media pixels, and verify audio
+routing, recording with editors closed, automation, Undo and project round-trip. Keep sustained
+throughput and installed platform qualification separate from feature smoke checks.
+[Recorder guide](../architecture/mapgyver-recorder.md)
+
+## Documentation maintenance
+
+Keep product contracts here and in the architecture docs. Update the status and the ledger
+in place when the delivery or acceptance state changes. Keep detailed check results with their
+reports and evidence. Use Git history for superseded plans and session notes.

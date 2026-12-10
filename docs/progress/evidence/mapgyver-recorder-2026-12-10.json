@@ -1,0 +1,26 @@
+{
+	"platform": "Windows x64",
+	"renderer": "D3D11",
+	"startup": "Ordinary MapGyver binary in headless mode, with the bundled workbench used for authoring and Record",
+	"fixture": "apps/mapgyver/tests/headless/recorder.mjs --ui",
+	"withoutFrontend": "The same fixture also passed without --ui, including a same-frame change in both HAP files.",
+	"ffmpeg": "9.1 full build, archive verified against the publisher's SHA-256",
+	"resolution": [160, 96],
+	"framesPerSecond": 24,
+	"takes": [
+		{ "videoCodec": "h264", "videoFiles": 2, "framesPerVideo": 35, "repeatedVideoFrames": 4, "audio": "Mono WAV and AAC in both MP4s" },
+		{ "videoCodec": "hevc", "videoFiles": 2, "framesPerVideo": 13, "repeatedVideoFrames": 4 },
+		{ "videoCodec": "prores", "videoFiles": 2, "framesPerVideo": 13, "repeatedVideoFrames": 4 },
+		{ "videoCodec": "hap", "videoFiles": 2, "framesPerVideo": 25, "repeatedVideoFrames": 6, "sourceChangeFrame": [14, 14], "audio": "Mono WAV and PCM in both MOVs" },
+		{ "videoCodec": "h264", "input": "Video file and composed Screen", "videoFiles": 2, "framesPerVideo": 13 },
+		{ "videoFiles": 0, "audio": "Stereo WAV", "frameGridCount": 13 }
+	],
+	"authoring": ["Generic Inspector", "Recorder panel", "Record/Stop triggers", "Undo/Redo", "Save/New/Load", "Sequence restart and stop", "Configured Matrix column launch"],
+	"outlinerFollowup": {
+		"fixture": "apps/mapgyver/tests/browser/recorder-outliner.mjs, exercised by recorder.mjs --ui",
+		"startup": "Windows headless MapGyver runtime with the rebuilt production frontend in Chromium",
+		"verified": ["Two top-bar icons with a red settings badge", "Open and reopen the Recorder in the existing outliner dock", "Restore a layout with a recreated Medias tab and reopen both Recorder and Inspector", "Track and background selection in Inspector", "Add blank and selected-source tracks with Undo", "Disable Record with no inputs or a missing track source", "Start and stop a real H.265 take from the top bar while the panel is hidden", "Start a stereo audio-only take from the top bar"]
+	},
+	"regressions": ["Locked native Cargo build", "Locked Cargo check with wgpu-preview and video-files", "npm check and bundle", "First Media/Screen browser workflow"],
+	"notQualified": ["Sustained high-resolution encoding", "Installed delivery", "Physical audio latency and scanout", "Other platform runtime execution"]
+}

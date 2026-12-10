@@ -58,7 +58,7 @@ MapGyver inventory rows remain Pending; no fixed gate credit until all required 
 
 **2026-11-16 user priority revision:** this gate selects only remaining MapGyver scope.
 Noncritical Chataigne-only Curve, Spatializer and other consumer improvements are deferred
-until Chataigne work resumes; see the [exact patch and findings handoff](chataigne-editor-followups.md).
+until Chataigne work resumes.
 Historical consumer results below remain evidence, not a queue for MapGyver work. M14/3–5,7
 are Accepted and pushed; their scopes are not being reopened. Shared defects required by a
 current MapGyver path remain actionable; unrelated Chataigne qualification does not block
@@ -672,10 +672,8 @@ final-copy logs. Source ownership requires the public project facade for duplica
 the raw engine's deliberate `duplicate_node_transport_required` rejection.
 
 This persistence milestone closes the reproduced backend defect; it does not accept a fixed
-M14 gate. Investigation began2026-11-15 22:25UTC with a23:25 cutoff; the source correction was
-made before cutoff. The interrupted overnight check had no terminal result or remaining process;
-the source-frozen validation rerun passes. No additional probe variants or investigation scope
-were opened. M14/1 Active, M14 0/10,88/106 (83%).
+M14 gate. The interrupted check had no terminal result. The subsequent validation rerun
+passed against the same source revision.
 
 Gradient selection/cancellation (2026-11-15):66 focused unit cases pass, including Gradient
 ownership, typed-field projection, foreign-target rejection and topology/cache scope. Four

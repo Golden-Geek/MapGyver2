@@ -33,12 +33,12 @@ the active M10 ledger until the original fixture passes.
 
 The desired "hole" is a transparent area in the HTML/WebView revealing a native GPU-rendered
 surface underneath. Opaque workbench chrome and DOM input controls remain above it. Wry's official
-[GPU example](https://github.com/tauri-apps/wry/blob/dev/examples/wgpu.rs) demonstrates native
+[GPU example](https://github.com/tauri-apps/wry/blob/wry-v0.57.4/examples/wgpu.rs) demonstrates native
 rendering behind a transparent child WebView. On Windows it disables child clipping and enables
-WebView transparency. The example is also present in the locally installed, locked Wry 0.55.1.
-The checkout locks Tauri 2.11.5 and tauri-runtime-wry 2.11.4; the native host constrains Tauri
-updates to the validated 2.11 minor while using platform types. The upstream moving example is
-supporting evidence; the packaged probe must run against the repository's actual dependency lock.
+WebView transparency. The checkout locks Tauri 2.12.7, tauri-runtime-wry 2.12.5 and Wry 0.57.4.
+Golden constrains Tauri to the 2.12 minor because the native host shares its platform types.
+Tao 0.37.3 includes the upstream Windows keyboard-message deadlock fix. Wry includes the old
+teardown fix upstream and retains Golden's separate file-drop interoperability patch.
 
 Microsoft documents that transparent web content and a transparent default background reveal
 the host's content. The default background accepts opaque or fully transparent alpha, not an

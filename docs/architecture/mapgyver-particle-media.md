@@ -1,5 +1,149 @@
 # Standalone Particle System media integration
 
+## Million-particle scenes and Omni emitters
+
+Set the Particle Scene's **Capacity** to as many as **2,000,000** live slots and
+enter the emitter's **Rate** directly in particles per second. A steady population
+is approximately Rate × Lifetime, capped by the scene capacity. For example,
+500,000 particles/s and a 4-second lifetime fill the 2-million-slot scene on
+Reset. Start with **Particle Size** at 1–2 px to limit overlapping transparency.
+Frame rate depends on GPU, output resolution, overdraw and active forces or GLSL.
+
+Choose **Omni** under an Emitter's **Shape** to launch evenly in every 3D
+direction from its Position. Omni has no Rotation or Spread controls. It also
+works as the Shared Emitter in Circle and Line groups. Point, Directional and
+Box keep their original behavior.
+
+Large scenes distribute simulation across up to eight backend-bounded pools with
+unique scene-wide GLSL indices. The channel combines their premultiplied images in
+pool order, and the independent editor view draws the same state through its own
+camera without ticking it again. The pool buffers take about 122 MiB total at
+maximum capacity, before render targets or other scene resources.
+
+## Authoring forces, patterns and size
+
+The Inspector uses Golden Folder nodes for Appearance, Emission, Physics, Positioning,
+Simulation and camera settings. In Particles ? Appearance, **Blend Mode** defaults to
+Additive and can be set to Alpha. **Color Boost** multiplies the final linear RGB after
+birth color, overrides and gradients, without increasing alpha. Particle pool and
+channel textures preserve values above 1.0 until a downstream SDR stage clips them.
+
+**Output Camera ? Positioning** has a starting Position and a Target Position. Pan and
+Tilt orbit that target from the starting pose. **Animation** provides independent
+Pan Speed and Tilt Speed on the render clock, in degrees per second. These do not
+move the editor camera.
+
+The **Particles** node contains capacity, transport, appearance, and the lifetime
+and speed modifiers. It and **Output Camera** stay at the root of the scene.
+
+Use **+** in the Particle Editor's **Scene Outliner** to add folders, emitters,
+forces, or behaviors. Select a folder to add items inside it, or drag existing items
+into it. Disabling a folder stops its emitters from spawning and bypasses its forces
+and behaviors without resetting the simulation or changing their own enable switches.
+Expand Emitter and Force Groups to select their Pattern and Shared Template nodes.
+The starter emitter can be removed like any other emitter, and a scene can be empty.
+
+Use the Inspector's relative drags or type exact numbers for positions, rotations,
+force strengths, and other open-ended controls. Values such as speed, damping, and
+size keep only the bounds required by their meaning. Capacity, member and octave counts,
+normalized fractions, and camera and emission angles retain their domain limits.
+
+A force's Target chooses All particles or one of the eight existing emitter tags.
+Positive strength pushes in the direction described below. Negative strength reverses it
+for acceleration fields.
+**Local Force**, the first setting, is off by default. In that mode the force affects
+its target group everywhere and has no move or scale controls. Radial, vortex, and
+other position-based directions use world coordinates in this mode. When Local Force
+is on, **Radius** defines a sphere around **Center**. **Inside Factor**
+and **Outside Factor** multiply the strength on their respective sides of the sphere.
+At **Weight Fade** 0%, each factor applies uniformly in its region. At 100%, smoothstep
+fades the inside weight from the center to the surface, and the outside weight from
+the surface to twice the radius. Intermediate settings blend the flat and eased weights.
+Axial, Orthoaxial and Orthoradial use their local +Z axis for direction, not for weighting.
+
+| Force | Positive strength |
+| --- | --- |
+| Radial | Away from the center in 3D |
+| Orthoradial | Tangentially around the axis |
+| Axial | Parallel to the axis |
+| Orthoaxial | Away from the axis, perpendicular to it |
+| Perlin | Through a smooth, three-channel gradient-noise field |
+| Curl | Along swirls derived from the curl of a Perlin vector field |
+| Drag | Slows existing velocity wherever the field applies, with a nonnegative damping rate |
+
+For Perlin and Curl, Noise Frequency sets the base feature size and Noise Evolution
+morphs the field without translating it: simulation time advances a fourth noise axis,
+and the Curl force uses only spatial derivatives. Set Noise Evolution to zero to freeze
+the noise pattern. Octaves adds up to four finer layers.
+Roughness controls how strongly each successive layer contributes, and Lacunarity
+sets its frequency relative to the preceding layer. A single octave is the default.
+Both kinds normalize the weights so raising the octave count doesn't automatically
+increase strength.
+
+Drag has Damping in inverse seconds instead of signed Strength. Overlapping Drag
+forces add their weighted rates. A Directional Force with Local Force off has uniform
+strength, while the other force types still determine their direction as usual.
+
+An **Emitter Group** or **Force Group** has one **Pattern** and one **Shared Emitter** or
+**Shared Force**. The template's position is the pattern center. A global Force Group
+does not offset its members by the pattern. Circle uses the
+pattern's local XY plane, and Line uses its local X axis. Size is the circle radius or
+full line length. Shared force or emitter rotation remains independent of the pattern's
+rotation. Choose **Along Shape** for a looping orbit or a line that travels back and forth.
+Phase sets the starting layout, which is marked in the editor guide. Simulation pause
+holds the motion, and reset returns it to its starting phase. An emitter's Rate applies
+to each member. Member counts share the existing eight emitter and eight force slots
+per scene, including standalone objects and the primary emitter. These layout groups
+are separate from the emitter tags used for force targeting.
+
+**Plane** places births uniformly across a rectangle in local XY, using **Plane Size**
+for its full width and height. **Torus** distributes births across the ring surface,
+using **Inner Radius** for the hole and **Tube Radius** for the cross-section. Both
+shapes use the emitter's Rotation and launch along local +Z with its selected Spread.
+
+Set **Birth Color** on an emitter or Shared Emitter. It applies to future births only.
+Enable **Particle Color** in the scene Inspector to override that color on every live
+particle, including while paused. Disable it to return to the stored birth colors.
+**Color Boost** is an unrestricted multiplier for the final linear RGB and leaves alpha unchanged.
+
+Select **Particles** in the Scene Outliner to find **Color Over Life**, **Color Over Speed**,
+and **Scale Over Life** in the Inspector. Their editors start folded. Both gradients
+are off by default and use their own enable switches. Life uses
+normalized age (0 at birth, 1 at death). Speed uses the particle's current velocity
+magnitude, from 0 to **Gradient Max Speed** in scene settings. Enabled gradients
+multiply the base RGBA and each other, before end-of-life fade. Use a white base
+color to show gradient colors without tinting. New scenes start with a green-to-yellow-to-red-to-black
+life gradient and a blue-to-red speed gradient.
+
+**Orient Particle** defaults to **Face Camera**. Choose **Along Velocity** to align the
+particle's length with its motion as seen by the current camera. This reveals **Particle
+Stretch**, a length multiplier where 1 keeps the original proportions and 2 doubles
+the length without changing the width. Particles with no visible motion keep the
+camera-facing shape. Both settings redraw live particles, even while paused.
+
+Use the **Scale Over Life** curve's own enable switch in the same Inspector.
+Both axes are locked to 0–1. X is lifetime progress and Y multiplies Particle Size
+(0 is invisible, 1 is unchanged). The default curve eases in from zero, holds near full
+size, then eases back to zero. It is off by default. Toggling or editing any of
+these effects redraws live particles without resetting their simulation.
+Older projects import their saved scene color and emitter tint into emitter birth
+colors, and their previous size-effect toggle into the curve's enable state. Saved scale
+values above 1 are clamped to 1.
+
+The authored state consists of typed Golden nodes and parameters. The renderer packs
+one template per group and derives member offsets from the same clock as the simulation.
+It samples the shared Golden curve into a 30-point lookup. The vertex stage interpolates
+size and samples the gradients. The two gradients share GPU space for up to sixteen
+stops, packed in pairs with their authored positions and interpolation modes. Larger
+gradients are sampled to fit, while the project retains all authored stops. D3D11 and
+portable wgpu use the same bounds and register layout.
+
+Run the [D3D11 editor and mapped Screen fixture](../../apps/mapgyver/tests/browser/native-particle-media.mjs)
+with `--patterns` or the [startup automation fixture](../../apps/mapgyver/tests/headless/particle-patterns.mjs)
+with `--portable-pixels` against a portable build.
+
+## Initial integration
+
 Phase 1 traces Shader Media at MapGyver `7e27c30c2` and Golden
 `f3dd1c36955022f45db20d6380a56c23c9781324`. The
 [particle media goal](../../MapGyver2-Particle-Media-Goal.md) owns acceptance and progress.
@@ -78,10 +222,12 @@ Phase 1 traces Shader Media at MapGyver `7e27c30c2` and Golden
 
 ## Coordinates and compilation
 
-Use a right-handed world with +X right, +Y up, and the default camera on +Z looking toward −Z.
-For nodes with orientation, use local −Z as forward. Store translations in scene units and
-angles in degrees, with local edits converted through the owning node’s transform. Convert
-camera projection and clip depth at the backend boundary. Define the top-left texture boundary
+Use +X right, +Y up, and +Z forward. The default output camera sits on −Z looking into +Z.
+Oriented nodes use local +Z as forward. Translations are in scene units and angles are in
+degrees, with local edits resolved through the owning node’s transform. Legacy projects
+reflect stored spatial Z positions on load once. Authored Euler angles are retained, and
+existing GLSL definitions receive legacy coordinates through a compatibility wrapper.
+Camera projection and clip depth are converted at the backend boundary. The top-left texture boundary is
 as `(0, 0)`, with texture Y down as in MapGyver’s media and Screen layout. Editor and output
 cameras have independent transforms over the same world and simulation. The renderer writes a
 linear, premultiplied-alpha media image with transparent empty pixels.
@@ -159,7 +305,7 @@ content tick, the setup kernel budgets births from the fractional emission rate.
 kernel ages live particles and lets free or expired slots claim that budget. Exhaustion drops
 excess births without replacing live particles or banking a burst. Lifetime is latched at birth.
 Setting the emitter rate to zero stops spawning without deleting live particles. Capacity is
-bounded to 1–65,536 regardless of Inspector range metadata. Resize starts a fresh simulation
+bounded to 1–2,000,000 regardless of Inspector range metadata. Resize starts a fresh simulation
 rather than restoring an older pool of the same size. A duplicate has distinct live state and
 its own deterministic seed. A scene with no remaining output demand may retire its pool, and
 reopening it starts a fresh distribution.
@@ -186,18 +332,46 @@ to be in the foreground. Add `--visible-preview` for the extra owned-window pixe
 ## Phase 4 scene composition
 
 The standard Golden Inspector Add menu offers named Emitters, Directional Forces and Vortices.
-A scene admits up to eight emitters and eight forces. The declared emitter remains in place so
-older projects with no serialized record for it still open with emission. Any emitter can stop
-new births without killing existing particles. Point and Directional emitters spawn at their
-position. Point emission uses an upward cone, and Directional emitters orient the cone. Box
+A scene admits up to eight emitter members and eight force members across all its folders.
+Older projects whose starter emitter was implicit still open with that emitter. Any emitter can stop
+new births without killing existing particles. Point, Directional and Omni emitters spawn at their
+position. Point emission uses an upward cone, Directional emitters orient the cone, and Omni covers
+the whole sphere. Box
 emitters spawn inside their rotated local extents. Particles retain their birth
 group, tint and lifetime. Forces target All or one of eight groups. A directional force adds
 constant acceleration and a vortex adds signed tangential acceleration with radial falloff.
 
-Emitter, force and camera rotations apply X, Y, then Z in a right-handed world with local −Z
-forward. The output camera supports perspective and orthographic projection. Position, rotation,
-projection, particle size, color, shape and end-of-life fade use typed Golden controls. Camera
-and appearance edits redraw the same particles, even while paused. The shared Golden procedure
+Emitter and force rotations apply X, Y, then Z with local +Z forward. The output camera aims at
+its target and supports perspective and orthographic projection. Camera position, target, Pan,
+Tilt and projection use typed Golden controls, as do the particle appearance settings.
+**Particle Size** is the reference diameter in pixels at the default camera framing. Perspective
+makes farther particles smaller in the editor and rendered output. With an orthographic lens,
+depth does not affect size. In **Particles**, enable **Soft Edge** to override the appearance
+preset with a feather from 0 (hard) to 1 (all the way to the center). When off, Soft Disc keeps
+its built-in feather and Disc and Square keep hard edges. Camera and appearance edits redraw
+the same particles, even while paused. The [appearance fixture](../../apps/mapgyver/tests/headless/particle-appearance.mjs)
+checks perspective and orthographic pixels, feathering, depth of field, Undo/Redo, and project reload.
+
+In **Output Camera**, turn on **Depth of Field** and set **Focus Distance** in scene units.
+Particles on that plane stay sharp, while particles in front or behind spread into a softer
+footprint. **Max Blur** limits the radius in output pixels. **Blur Style** offers Soft (the
+original look), Fast (a simpler falloff), Gaussian (a bright core and soft halo), and Bokeh
+(a six-sided aperture). All four draw directly with the particles, without a separate
+blur pass. Fast simplifies the shading, and reducing Max Blur also reduces the number
+of pixels large halos cover.
+
+Wide halos spread the particle's light over more pixels and look dimmer. Raise
+**Blur Brightness** above 1 to restore some of that light without changing opacity.
+It affects defocused particles only. Depth of field applies to perspective and orthographic
+output. The independent editor orbit stays sharp.
+
+Select **Output Camera** and use **Move (W)** to translate the camera or its target independently.
+The target has a labeled round handle and dashed axes. Turn on the link icon in the viewport
+toolbar to move both by the same amount, preserving the camera's aim and distance. Either set
+of handles moves the pair, and a linked drag is one Undo step. These handles edit the rendered
+camera without moving the editor's own view.
+
+The shared Golden procedure
 at `681cb9103bbd437f77b4b784f38a471ad78eecc4` carries a bounded parameter block without changing
 GPU storage on value edits. The D3D11 pool uses 64-byte slots, nine counter slots and a
 1,424-byte constant block. One-slot and default payloads are now 2,064 and 51,152 bytes,
@@ -224,24 +398,32 @@ isolated profile. Rendering acceptance remains Windows D3D11 only.
 
 Use **Open Particle Editor** on the media row or its context menu. The scene list and the
 viewport select the same Golden nodes. Use right drag (or Alt-drag) to orbit, middle drag
-(or Shift-drag) to pan, the wheel to dolly, and **F** to frame the selected object. Home resets
-only the editor camera. The Guides switch controls the viewport's grid, shapes, picking and
-gizmos. The output camera is an ordinary selectable object, with its own position, rotation
-and frustum. The directional force arrow uses a fixed editor-only anchor because the force
-is global in the selected particle groups.
+(or Shift-drag) to pan, the wheel to dolly, and **F** to animate to the selected object. The
+3D view fills the working pane, with a centered floating toolbar. The perspective view cube
+follows camera orientation, dollies into orthographic axis views without resizing the target
+plane, and returns to perspective when you orbit away. The working grid tilts with the move
+and fades toward a circular edge around the scene origin. Its radius follows the zoom.
+**H** or the Home icon frames all scene objects in perspective. In the editor's Home and
+Front views, +Z goes into the scene. The Guides switch fades the grid in and out and
+toggles shapes, picking and gizmos immediately. The output camera is a separate selectable
+object with its own position, rotation and frustum. The directional force arrow uses a fixed
+editor-only anchor because the force is global in the selected particle groups.
 
-The viewport reads `mapgyver.spatial.translation`, `.rotation`, `.extent` and `.radius` tags
-from typed Golden parameters. Translation writes world axes. Box extents use local axes and
-store full widths. Rotation rings follow the actual X-then-Y-then-Z Euler component axes.
-Only parameters in manual control show writable handles. Each drag submits canonical values
-continuously in one Golden edit session. Escape restores the original value and a restored
-gesture does not leave an Undo transaction or discard Redo.
+The toolbar shows only the active tool. **W** moves along world-axis arrows or in the camera
+plane from the yellow center handle. **E** shows a Local/Global switch for the axis rings.
+The outer camera-plane ring remains available in either mode. **R** edits the selected
+object's authored dimensions where available, including
+box faces, plane edges, force sphere radii, torus radii and group patterns. The handles read
+typed Golden parameters tagged `mapgyver.spatial.*`. Only parameters under manual control
+show writable handles. Each drag submits canonical values in one Golden edit session.
+Escape restores the original value without leaving an Undo transaction or discarding Redo.
 
 The native editor uses Golden `cba6b1abf7c18184f26fa7202dbbdae9e6f3b67b` for a raster-only pass
 at 800 × 450. The pass depends on the raw media
 procedure even when the editor is its only consumer. It samples the same GPU buffer and clock
 as the normal output. Four view-local camera registers replace the output-camera registers for
-the second raster only. Camera navigation updates the installed preview binding without
+the second raster only. The pass uses the current viewport dimensions for projection and sprite
+proportions even when the intermediate texture is stretched. Camera navigation updates the installed preview binding without
 changing its route. The editor grid and handles are DOM overlays and never enter the model's
 texture, FX, Matrix or Screen outputs. Native D3D11 is required for live particles in this panel.
 

@@ -91,9 +91,7 @@ destruction. Do not label SDK endpoint teardown the root cause on this evidence.
 
 The two native investigation runs are retained. The subsequent implementation validation uses
 the original workload/assertions after the specific correction below; no unchanged probe,
-new profiler or budget change was added. Cumulative retirement effort starts at 02:20 CET.
-The capacity milestone was delivered at 02:37; correction began at 02:40. The original 02:45
-cutoff arrived during verification, which was finished without adding investigation/scope.
+new profiler or budget change was added.
 Flush is asynchronous and cannot replace the completion barrier; Microsoft's
 [Flush](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-flush)
 and [ClearState](https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-clearstate)
