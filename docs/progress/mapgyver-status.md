@@ -4,7 +4,7 @@
 
 [Implementation plan](../plan/MapGyver_Implementation_Plan.md) ·
 [Qualification ledger](mapgyver-ledger.md) ·
-[Beta 10 release notes](../../apps/mapgyver/releases/1.0.0b10.md)
+[Beta 11 release notes](../../apps/mapgyver/releases/1.0.0b11.md)
 
 ## Current qualification
 
