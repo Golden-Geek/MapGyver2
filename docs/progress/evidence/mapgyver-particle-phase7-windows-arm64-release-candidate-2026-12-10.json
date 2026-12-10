@@ -1,0 +1,51 @@
+{
+  "scope": "Cross-built unsigned Windows ARM64 release installer and independent qualification receiver. Not native installation, GPU execution, display output or performance qualification.",
+  "source": {
+    "mapgyver": "75eaa1e4f5d7051bf07d9e8062ab54320aa7b3fc",
+    "golden": "be17d41d5df3755ec88bdb9a512f4d01190bc78c",
+    "ffmpegSdkActionsRun": 48497066296
+  },
+  "build": {
+    "rust": "1.97.0",
+    "node": "26.5.0",
+    "npm": "11.17.0",
+    "host": "x86_64-pc-windows-msvc",
+    "target": "aarch64-pc-windows-msvc",
+    "cargoProfile": "release",
+    "locked": true,
+    "appFeatures": "default",
+    "receiverFeatures": "--no-default-features --features native-qualification",
+    "signing": false,
+    "formatAndFrontendTypeChecksPassed": true
+  },
+  "artifacts": {
+    "installer": "MapGyver2-1.0.0-beta.10-arm64-qa.exe",
+    "receiver": "native_qualification.exe"
+  },
+  "installerBootstrapMachine": "0x14c",
+  "nativePayloadMachine": "0xaa64",
+  "sha256": {
+    "installer": "d7b43c152a44d753fdf016faa151d1ae935dfaaea9b48a2497a19be1e852aa0e",
+    "packagedApp": "b38c91ad3707e2764cb9fa6f5a192c74cfc7314192085ef527f5a4999e29a644",
+    "receiver": "98c3814c7a306a649bb5b490f58ed6f9bdbb816b8a1f32e2f5ab0c3d44cacfdf",
+    "packagedExample": "243fd5d8bee988189d9039c1aaa711d0638b6acf380da5960de7c9bd0c3a2492",
+    "sdkSourceManifest": "e7f51a7ff17c7ebaf778d10598c34a75239b67c0bc78a5ba13c1a00ea9e1c9b6"
+  },
+  "ffmpegDlls": {
+    "avcodec-63.dll": "4af3ce409770c1c9b4fe18da920bc836155ceb92b6b07d4b0f314c3fa84e4b97",
+    "avformat-63.dll": "51ab956f37f9a08e50d34d037b83e90f563251d087fa985a2cf0a17936f1e505",
+    "avutil-61.dll": "7be96f06471a5379fced1b1541362619c16d2b23c383a040bf617f97ff07792c",
+    "swresample-7.dll": "f41f4ebbea15b3696daab1cab7a86316247fa007b4ab491d52f37cb5f1aed9e6",
+    "swscale-10.dll": "ae6facd3a8e651c4c82037ba89c4ca4af9afb9838f79cf95d742953140762075"
+  },
+  "inspection": {
+    "appImportsD3D11AndDXGI": true,
+    "receiverImportsD3D11AndDXGI": true,
+    "receiverImportsFFmpegRuntime": false,
+    "packagedAppMatchesLinkedRelease": true,
+    "packedFfmpegDllsEqualVerifiedSdk": true,
+    "packedFfmpegManifestEqualsVerifiedSdk": true,
+    "packagedExampleEqualsTrackedProject": true
+  },
+  "nativeInstallerAndParticleRun": false
+}
