@@ -1,0 +1,28 @@
+{
+  "scope": "Local, transferable qualification handoff. No repository checkout or publication is required on the native tester. Installer and benchmark were not executed here.",
+  "source": {
+    "mapgyverBuild": "75eaa1e4f5d7051bf07d9e8062ab54320aa7b3fc",
+    "goldenBuild": "be17d41d5df3755ec88bdb9a512f4d01190bc78c",
+    "handoffRunner": "0512c8d0e1406e36e8a771e467bb2551ab5fe1fe"
+  },
+  "archive": {
+    "name": "MapGyver2-ARM64-particle-qualification.zip",
+    "bytes": 48175690,
+    "sha256": "5233600bc8e1133e1ff3b48b4cd490719d6f30b2033c898dcc0339ad8113e894",
+    "manifestFiles": 141
+  },
+  "verified": {
+    "freshArchiveExtractionAndManifest": true,
+    "modifiedProjectRejected": true,
+    "x64RunRejectedBeforeInstallerState": true,
+    "bundledNodeAndPythonFixtureSyntax": true,
+    "bundledPlaywrightCdpImport": "1.61.1",
+    "nativeInstallationAndParticleQualification": false
+  },
+  "nativeRun": {
+    "entry": "apps/mapgyver/tests/package/run-arm64-particle-handoff.ps1",
+    "preflightSwitch": "-VerifyOnly",
+    "prerequisites": "Windows ARM64, hardware D3D11, WebView2, native Node 26.5.0, native Python 3.14 and Pillow 13.0.0",
+    "result": "target/package-smoke/<run>/particles/qualification.json"
+  }
+}
