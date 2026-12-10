@@ -73,15 +73,17 @@ export async function verifyParticleBehaviors({
 	const viewport = panel.getByRole('application', { name: 'Particle 3D viewport' });
 	const drawer = panel.getByRole('region', { name: 'Particle GLSL editor' });
 	const status = drawer.locator('[data-particle-compile-status]');
-	const item = (node) => panel.locator(`[data-particle-object="${node.uuid}"]`);
+	const item = (node) =>
+		panel.locator(`[data-tree-node-id="${node.node_id}"] .outliner-item-label`);
 	const button = (label) => panel.getByRole('button', { name: label, exact: true });
 	const twoStreams = (image) => image.red.count > 30 && image.green.count > 30;
 	const ready = (message) => message.startsWith('GLSL behaviors ready');
 	const sets = async (owner, fields) => {
 		for (const [field, value] of Object.entries(fields)) await edit(owner, field, value);
 	};
-	const reset = () => edit(scene, 'reset', { Trigger: [] });
-	const pause = (on) => edit(scene, 'paused', { Bool: on });
+	const particles = await param(scene, 'particles');
+	const reset = () => edit(particles, 'reset', { Trigger: [] });
+	const pause = (on) => edit(particles, 'paused', { Bool: on });
 	const advance = async () => {
 		await pause(false);
 		await delay(560);
@@ -158,14 +160,13 @@ export async function verifyParticleBehaviors({
 			speed: { Float: 0 },
 			rate: { Float: 140 },
 			lifetime: { Float: 3 },
-			tint: { Color: tint },
+			birth_color: { Color: tint },
 			group: { Enum: group }
 		});
 	}
-	await sets(scene, {
+	await sets(particles, {
 		point_size: { Float: 24 },
 		appearance: { Enum: 'Square' },
-		color: { Color: [1, 1, 1, 1] },
 		fade: { Float: 0 }
 	});
 	await reset();

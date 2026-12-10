@@ -6,11 +6,15 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { openNativeEditor } from './native-editor.mjs';
 import { createPreviewOutputObserver } from './preview-output-observer.mjs';
 
-const outputDir = path.resolve(process.argv[2] ?? 'target/mapgyver-native-shader');
+const args = process.argv.slice(2);
+const outputDir = path.resolve(
+	args.find((arg) => !arg.startsWith('--')) ?? 'target/mapgyver-native-shader'
+);
 await mkdir(outputDir, { recursive: true });
 const directory = await mkdtemp(path.join(outputDir, 'run-'));
 let appLog = '';
 const native = await openNativeEditor({
+	development: args.includes('--dev'),
 	appDataDirectory: path.join(directory, 'profile'),
 	onLogData: (chunk) => (appLog += chunk)
 });
@@ -74,13 +78,12 @@ const yellow = 'void main() { fragColor = vec4(1.0, 1.0, 0.0, 1.0); }';
 try {
 	token = (await post('/api/ui/session', {})).token;
 	const shaderTab = page.getByRole('tab').filter({ hasText: /^Shader Editor$/ });
+	const mediaTab = page.getByRole('tab').filter({ hasText: /^Medias$/ });
 	const panel = page.locator('[data-panel-id="shader-editor"]');
-	await shaderTab.waitFor();
+	const inspector = page.locator('[data-panel-id="inspector"]');
+	await shaderTab.waitFor({ timeout: 20000 });
 	assert.equal(await panel.isVisible(), false, 'Shader Editor opens as an inactive dock tab');
-	await page
-		.getByRole('tab')
-		.filter({ hasText: /^Medias$/ })
-		.click();
+	if ((await mediaTab.getAttribute('aria-selected')) !== 'true') await mediaTab.click();
 	const manager = page.getByRole('region', { name: 'Medias', exact: true });
 	await manager
 		.locator('.manager-list-header')
@@ -92,8 +95,12 @@ try {
 	const media = nodes.find((node) => node.node_type === 'mapgyver.media');
 	const channel = nodes.find(
 		(node) =>
-			nodes.some((container) => media.children.includes(container.node_id) &&
-					container.decl_id === 'channels' && container.children.includes(node.node_id)) && node.node_type === 'mapgyver.media.channel'
+			nodes.some(
+				(container) =>
+					media.children.includes(container.node_id) &&
+					container.decl_id === 'channels' &&
+					container.children.includes(node.node_id)
+			) && node.node_type === 'mapgyver.media.channel'
 	);
 	const parameters = nodes.find(
 		(node) => channel.children.includes(node.node_id) && node.decl_id === 'parameters'
@@ -102,12 +109,33 @@ try {
 		(node) =>
 			parameters.children.includes(node.node_id) && node.decl_id === 'parameters/shader_code'
 	);
-	const header = page.locator(
-		`.node-inspector[data-node-id="${channel.node_id}"] > .node-header > .node-title`
-	);
-	await header.waitFor();
-	if ((await header.getAttribute('aria-checked')) === 'false') await header.press('Enter');
-	const editor = page.locator(`.parameter-inspector[data-node-id="${code.node_id}"] textarea`);
+	let channelInspector, editor;
+	async function refreshInspector(nodes) {
+		const nodeId = (uuid) => nodes.find((node) => node.uuid === uuid).node_id;
+		channelInspector = inspector.locator(`.node-inspector[data-node-id="${nodeId(channel.uuid)}"]`);
+		editor = channelInspector.locator(
+			`.parameter-inspector[data-node-id="${nodeId(code.uuid)}"] textarea`
+		);
+		const header = channelInspector.locator(':scope > .node-header > .node-title');
+		await header.waitFor();
+		if ((await header.getAttribute('aria-checked')) === 'false') await header.press('Enter');
+	}
+	await refreshInspector(nodes);
+	const source = inspector.getByRole('combobox', { name: 'Source', exact: true });
+	const file = inspector.getByRole('textbox', { name: 'Shader File', exact: true });
+	async function selectShader() {
+		if ((await mediaTab.getAttribute('aria-selected')) !== 'true') await mediaTab.click();
+		await manager.getByRole('button', { name: 'Shader', exact: true }).click();
+		await refreshInspector(await graph());
+	}
+	async function openUniforms() {
+		const heading = channelInspector.getByRole('switch', {
+			name: 'Shader Parameters',
+			exact: true
+		});
+		await heading.waitFor();
+		if ((await heading.getAttribute('aria-checked')) === 'false') await heading.press('Enter');
+	}
 	assert.match(await editor.inputValue(), /iTime/);
 	const observer = await createPreviewOutputObserver(post, directory, page);
 	const reference = { media: media.uuid, channel: channel.uuid };
@@ -183,35 +211,46 @@ try {
 	await delay(500);
 	await observer.observePixels('reloaded-green', [0, 255, 0, 255]);
 
-	stage = 'apply code from the docked Shader Editor';
-	await page
-		.getByRole('tab')
-		.filter({ hasText: /^Medias$/ })
-		.click();
-	await manager.getByRole('button', { name: 'Shader', exact: true }).click();
+	stage = 'preview the selected Shader with a canvas-only dock';
+	await selectShader();
 	await shaderTab.click();
-	const codeEditor = panel.locator('.cm-content');
-	await codeEditor.fill(magenta);
-	await codeEditor.press('Control+s');
-	await waitFor(async () => {
-		const parameter = (await graph()).find((node) => node.uuid === code.uuid);
-		return parameter?.data.param.value.Str === magenta;
-	});
+	const canvas = panel.getByRole('region', { name: 'Channel preview', exact: true });
+	const preview = canvas.locator('.native-preview[data-preview-installed="true"]');
+	await preview.waitFor();
+	assert.deepEqual(
+		JSON.parse(await preview.getAttribute('data-preview-source')).reference,
+		reference
+	);
+	assert.deepEqual(
+		await panel
+			.locator(':scope > *')
+			.evaluateAll((children) => children.map((child) => child.getAttribute('aria-label'))),
+		['Channel preview']
+	);
+	assert.equal(
+		await panel.locator('button, input, select, textarea, summary, [contenteditable]').count(),
+		0
+	);
+	const canvasBounds = await canvas.boundingBox();
+	const panelBounds = await panel.boundingBox();
+	assert(canvasBounds && panelBounds);
+	assert.equal(canvasBounds.width, panelBounds.width);
+	assert.equal(canvasBounds.height, panelBounds.height);
+	await edit(magenta);
 	await delay(500);
 	await observer.observePixels('editor-magenta', [255, 0, 255, 255]);
 
 	stage = 'select and automatically reload an external shader';
-	const source = panel.getByRole('combobox', { name: 'Source', exact: true });
-	const format = panel.getByRole('combobox', { name: 'Format', exact: true });
 	const name = 'Live.glsl';
 	const filename = path.join(directory, name);
 	await writeFile(filename, green);
 	await source.selectOption('File');
-	const file = panel.getByRole('textbox', { name: 'Shader File', exact: true });
 	await file.fill(name);
 	await file.press('Enter');
 	await delay(750);
 	await observer.observePixels('external-green', [0, 255, 0, 255]);
+	assert(await preview.isVisible(), 'File mode must keep the same preview canvas');
+	assert.equal(await panel.getByRole('textbox', { name: 'Shader File' }).count(), 0);
 
 	await writeFile(`${filename}.new`, yellow);
 	await rename(`${filename}.new`, filename);
@@ -235,13 +274,8 @@ try {
 	await delay(750);
 	await observer.observePixels('saved-external-red', [255, 0, 0, 255]);
 
-	stage = 'compile a ShaderToy Image pass and isolate the format from other compiled sources';
-	await page
-		.getByRole('tab')
-		.filter({ hasText: /^Medias$/ })
-		.click();
-	await manager.getByRole('button', { name: 'Shader', exact: true }).click();
-	await shaderTab.click();
+	stage = 'detect and compile a ShaderToy Image pass';
+	await selectShader();
 	await source.selectOption('Embedded');
 	await waitFor(
 		async () =>
@@ -249,20 +283,13 @@ try {
 	);
 	await delay(500);
 	await observer.observePixels('reloaded-dormant-embedded-magenta', [255, 0, 255, 255]);
-	await format.selectOption('ShaderToy');
-	await delay(500);
-	await observer.observePixels('format-change-clears-glsl', [0, 0, 0, 0]);
+
 	const shadertoy = [
 		'void mainImage(out vec4 color, in vec2 pixel) {',
 		'    color = vec4(float(iResolution.x > pixel.x && iFrame >= 0), 1.0, 1.0, 1.0);',
 		'}'
 	].join('\n');
-	await codeEditor.fill(shadertoy);
-	await panel.getByRole('button', { name: 'Apply shader', exact: true }).click();
-	await waitFor(
-		async () =>
-			(await graph()).find((node) => node.uuid === code.uuid)?.data.param.value.Str === shadertoy
-	);
+	await edit(shadertoy);
 	await delay(500);
 	await observer.observePixels('shadertoy-image', [255, 255, 255, 255]);
 
@@ -281,7 +308,7 @@ try {
 		gl_FragColor = drawTint && PASSINDEX == 0 ? tint : vec4(1.0, 0.0, 0.0, 1.0);
 	}`
 	);
-	await format.selectOption('ISF');
+
 	await source.selectOption('File');
 	await file.fill(isfName);
 	await file.press('Enter');
@@ -307,14 +334,9 @@ try {
 		mediaOperation({ kind: 'ConfigureChannel', reference, source: { kind: 'SolidColor', rgba } });
 	await color(firstTexture, [1, 0, 0, 1]);
 	await color(otherTexture, [0, 1, 0, 1]);
-	await page
-		.getByRole('tab')
-		.filter({ hasText: /^Medias$/ })
-		.click();
-	await manager.getByRole('button', { name: 'Shader', exact: true }).click();
-	await shaderTab.click();
+	await selectShader();
 	await source.selectOption('Embedded');
-	await format.selectOption('ShaderToy');
+
 	const sampler = [
 		'void mainImage(out vec4 color, in vec2 p) {',
 		'    vec2 uv = p / iResolution.xy;',
@@ -323,15 +345,9 @@ try {
 		'    color = vec4(first.rgb + second.rgb, max(first.a, second.a));',
 		'}'
 	].join('\n');
-	await codeEditor.fill(sampler);
-	await panel.getByRole('button', { name: 'Apply shader', exact: true }).click();
-	await waitFor(
-		async () =>
-			(await graph()).find((node) => node.uuid === code.uuid)?.data.param.value.Str === sampler
-	);
+	await edit(sampler);
 	await delay(500);
 	await observer.observePixels('unbound-shader-inputs', [0, 0, 0, 0]);
-	await panel.getByText('Texture inputs', { exact: true }).click();
 	const pickTexture = async (slot, label, target) => {
 		const nodes = await graph();
 		const owner = nodes.find((node) => node.uuid === channel.uuid);
@@ -343,7 +359,7 @@ try {
 				folder.children.includes(node.node_id) &&
 				node.decl_id === `parameters/shader_texture_${slot}`
 		);
-		await panel
+		await channelInspector
 			.locator(`.parameter-inspector[data-node-id="${parameter.node_id}"] .picker-trigger`)
 			.click();
 		const picker = page.getByRole('dialog', { name: 'Select reference target' });
@@ -392,13 +408,8 @@ try {
 		path.join(directory, isfTextureName),
 		'/*{"INPUTS":[{"NAME":"inputImage","TYPE":"image"}]}*/\nvoid main() { gl_FragColor = IMG_THIS_NORM_PIXEL(inputImage); }'
 	);
-	await page
-		.getByRole('tab')
-		.filter({ hasText: /^Medias$/ })
-		.click();
-	await manager.getByRole('button', { name: 'Shader', exact: true }).click();
-	await shaderTab.click();
-	await format.selectOption('ISF');
+	await selectShader();
+
 	await source.selectOption('File');
 	await file.fill(isfTextureName);
 	await file.press('Enter');
@@ -463,12 +474,7 @@ try {
 	await observer.observePixels('isf-multipass-layout-restored', [255, 255, 0, 255]);
 
 	stage = 'accumulate ISF history and preserve it across compatible Media edits';
-	await page
-		.getByRole('tab')
-		.filter({ hasText: /^Medias$/ })
-		.click();
-	await manager.getByRole('button', { name: 'Shader', exact: true }).click();
-	await shaderTab.click();
+	await selectShader();
 	const persistentName = 'Persistent.isf';
 	const persistentPath = path.join(directory, persistentName);
 	const persistent = `/*{
@@ -575,13 +581,8 @@ try {
 	const toyName = 'Buffers.json';
 	const toyPath = path.join(directory, toyName);
 	await writeFile(toyPath, JSON.stringify(toy));
-	await page
-		.getByRole('tab')
-		.filter({ hasText: /^Medias$/ })
-		.click();
-	await manager.getByRole('button', { name: 'Shader', exact: true }).click();
-	await shaderTab.click();
-	await format.selectOption('ShaderToy');
+	await selectShader();
+
 	await file.fill(toyName);
 	await file.press('Enter');
 	await delay(900);
@@ -607,15 +608,10 @@ try {
 	await delay(900);
 	await observer.observePixels('shadertoy-restored-buffer-layout', [255, 255, 0, 255]);
 
-	stage = 'add typed ISF uniforms through the Shader Editor';
-	await page
-		.getByRole('tab')
-		.filter({ hasText: /^Medias$/ })
-		.click();
-	await manager.getByRole('button', { name: 'Shader', exact: true }).click();
-	await shaderTab.click();
+	stage = 'discover typed ISF uniforms in the Channel Inspector';
+	await selectShader();
 	await source.selectOption('Embedded');
-	await format.selectOption('ISF');
+
 	const editableIsf = `/*{"INPUTS":[
         {"NAME":"amount","LABEL":"Mix amount","TYPE":"float","DEFAULT":0.25,"MIN":0.0,"MAX":1.0},
         {"NAME":"inputEnabled","TYPE":"bool","DEFAULT":true},
@@ -626,22 +622,20 @@ try {
     void main() {
         gl_FragColor = vec4(inputEnabled && mode == -3 ? amount : 0.0, pivot.x, tint.b, tint.a);
     }`;
-	await codeEditor.fill(editableIsf);
-	await panel.getByRole('button', { name: 'Apply shader', exact: true }).click();
-	await panel.getByText('Uniforms', { exact: true }).click();
+	await edit(editableIsf);
 	await delay(500);
 	// Spout presents the shader's linear values as sRGB.
 	const defaultInputs = [137, 255, 255, 255];
 	const editedInputs = [225, 255, 255, 255];
 	await observer.observePixels('isf-inputs-use-metadata-defaults', defaultInputs, 1);
-	await panel.getByRole('button', { name: 'Add uniform amount', exact: true }).click();
+
 	const inspectUniforms = () => mediaOperation({ kind: 'InspectShaderUniforms', reference });
 	await waitFor(async () =>
 		(await inspectUniforms()).rows.some(
 			({ name, parameter }) => name === 'amount' && parameter !== null
 		)
 	);
-	await panel.getByRole('button', { name: 'Add All', exact: true }).click();
+
 	await waitFor(async () => {
 		const { rows } = await inspectUniforms();
 		return rows.length === 5 && rows.every(({ parameter }) => parameter !== null);
@@ -658,7 +652,8 @@ try {
 	assert.deepEqual(effective('tint').value.Color, [0, 0, 1, 1]);
 
 	stage = 'edit, undo, and reopen the authored ISF uniform';
-	const amount = panel.locator(
+	await openUniforms();
+	const amount = channelInspector.locator(
 		`.parameter-inspector[data-node-id="${fields.amount}"] input.number-field`
 	);
 	await amount.fill('0.75');
@@ -689,28 +684,11 @@ try {
 		);
 	}
 
-	async function activateShader() {
-		await page
-			.getByRole('tab')
-			.filter({ hasText: /^Medias$/ })
-			.click();
-		await manager.getByRole('button', { name: 'Shader', exact: true }).click();
-		await shaderTab.click();
-	}
-
-	async function applyShader(dialect, sourceText) {
-		await format.selectOption(dialect);
-		await codeEditor.fill(sourceText);
-		await panel.getByRole('button', { name: 'Apply shader', exact: true }).click();
-		const uniforms = panel.locator('details.uniforms');
-		await uniforms.waitFor();
-		if ((await uniforms.getAttribute('open')) === null) await uniforms.locator('summary').click();
-	}
-
 	async function setUniform(name, value) {
 		const row = (await inspectUniforms()).rows.find((row) => row.name === name);
 		assert(Number.isInteger(row?.parameter), JSON.stringify(row));
-		const input = panel.locator(
+		await openUniforms();
+		const input = channelInspector.locator(
 			`.parameter-inspector[data-node-id="${row.parameter}"] input.number-field`
 		);
 		await input.fill(String(value));
@@ -724,9 +702,8 @@ try {
 	}
 
 	stage = 'expose GLSL uniforms with FragCoord defaults and bounds';
-	await activateShader();
-	await applyShader(
-		'GLSL',
+	await selectShader();
+	await edit(
 		`uniform float u_value1; //0.5 [0, 1]
         uniform vec3 position; //0.1, 1.0, 0.2, [0, 1]
         uniform bool showBlue = true;
@@ -736,7 +713,7 @@ try {
 	);
 	await delay(500);
 	await observer.observePixels('glsl-uniform-defaults', [188, 255, 255, 255], 1);
-	await panel.getByRole('button', { name: 'Add All', exact: true }).click();
+
 	await waitFor(async () => {
 		const { rows } = await inspectUniforms();
 		return rows.length === 3 && rows.every(({ parameter }) => parameter !== null);
@@ -757,9 +734,8 @@ try {
 	await observer.observePixels('glsl-uniform-reopen', [0, 255, 255, 255]);
 
 	stage = 'drive a ShaderToy Buffer and Image with the same Common uniform';
-	await activateShader();
-	await applyShader(
-		'ShaderToy',
+	await selectShader();
+	await edit(
 		JSON.stringify({
 			renderpass: [
 				{ type: 'common', code: 'uniform float sharedGain; //0.0, [0, 1]' },
@@ -783,7 +759,7 @@ try {
 		(await inspectUniforms()).rows.map(({ name }) => name),
 		['sharedGain']
 	);
-	await panel.getByRole('button', { name: 'Add uniform sharedGain', exact: true }).click();
+
 	await waitFor(async () => Number.isInteger((await inspectUniforms()).rows[0]?.parameter));
 	await setUniform('sharedGain', 1);
 	await observer.observePixels('shadertoy-common-uniform-live-edit', [255, 255, 255, 255]);
@@ -801,14 +777,11 @@ try {
         uniform float fileGreen; //1 [0, 1]
         void main() { fragColor = vec4(fileGain, fileGreen, 0.0, 1.0); }`
 	);
-	await activateShader();
-	await format.selectOption('GLSL');
+	await selectShader();
+
 	await source.selectOption('File');
 	await file.fill(uniformFile);
 	await file.press('Enter');
-	const controls = panel.locator('details.uniforms');
-	await controls.locator('summary').click();
-	await controls.getByRole('button', { name: 'Add All', exact: true }).click();
 	await waitFor(async () => {
 		const { rows, revision } = await inspectUniforms();
 		return revision && rows.length === 2 && rows.every(({ parameter }) => parameter !== null);
@@ -816,10 +789,14 @@ try {
 	const originalFileInputs = await inspectUniforms();
 	const previousField = originalFileInputs.rows.find(({ name }) => name === 'fileGain').parameter;
 	const removedField = originalFileInputs.rows.find(({ name }) => name === 'fileGreen').parameter;
-	const previousUuid = (await graph()).find(({ node_id }) => node_id === previousField).uuid;
+	const fileNodes = await graph();
+	const previousUuid = fileNodes.find(({ node_id }) => node_id === previousField).uuid;
+	const removedLabel = fileNodes.find(({ node_id }) => node_id === removedField).meta.label;
+	const removedControl = channelInspector.getByText(removedLabel, { exact: true });
 	await delay(500);
 	await observer.observePixels('file-uniform-defaults', [0, 255, 0, 255]);
 	await setUniform('fileGain', 1);
+	await removedControl.waitFor();
 	await observer.observePixels('file-uniform-live-edit', [255, 255, 0, 255]);
 
 	stage = 'replace the file and refresh shader controls without reselection';
@@ -830,40 +807,17 @@ try {
         void main() { fragColor = vec4(fileGain, 0.0, fileBlue, 1.0); }`
 	);
 	await rename(`${uniformPath}.new`, uniformPath);
-	const addBlue = controls.getByRole('button', { name: 'Add uniform fileBlue', exact: true });
-	await addBlue.waitFor();
-	assert.equal(await controls.locator(`[data-node-id="${removedField}"]`).count(), 0);
-	const latestFileInputs = await inspectUniforms();
-	assert.notEqual(latestFileInputs.revision, originalFileInputs.revision);
-	assert.equal(
-		latestFileInputs.rows.find(({ name }) => name === 'fileGain').parameter,
-		previousField
-	);
-	const staleAdd = await post('/api/ui/intent', {
-		kind: 'invokeAppOperation',
-		namespace: 'mapgyver.media',
-		operation: 'edit',
-		payload: {
-			kind: 'AddShaderUniforms',
-			reference,
-			name: null,
-			revision: originalFileInputs.revision
-		}
+	await waitFor(async () => {
+		const next = await inspectUniforms();
+		return (
+			next.revision !== originalFileInputs.revision &&
+			next.rows.map((row) => row.name).join(',') === 'fileGain,fileBlue'
+		);
 	});
-	assert.equal(staleAdd.success, false);
-	assert.match(JSON.stringify(staleAdd), /Shader inputs changed/);
-	assert.equal(
-		(await inspectUniforms()).rows.find(({ name }) => name === 'fileBlue').parameter,
-		null
-	);
+	await removedControl.waitFor({ state: 'detached' });
+	assert.equal((await inspectUniforms()).rows[0].parameter, previousField);
 	await delay(500);
 	await observer.observePixels('file-uniform-reload-preserves-edit', [255, 0, 255, 255]);
-	await addBlue.click();
-	await waitFor(async () =>
-		Number.isInteger(
-			(await inspectUniforms()).rows.find(({ name }) => name === 'fileBlue')?.parameter
-		)
-	);
 	await setUniform('fileBlue', 0);
 	await observer.observePixels('file-uniform-reloaded-input-live-edit', [255, 0, 0, 255]);
 	assert((await post('/api/ui/project-save', { path: project })).ok);

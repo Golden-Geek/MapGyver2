@@ -129,14 +129,11 @@ try {
 		.filter({ hasText: /^Medias(?::|$)/ })
 		.click();
 	await media.getByRole('button', { name: 'Curve acceptance', exact: true }).click();
-	const matrixRow = media.locator(
-		`[role="treeitem"][data-tree-node-id="${(await snapshot()).nodes.find((node) => node.uuid === reference.media).node_id}"]`
-	);
-	if (await matrixRow.count()) {
-		if ((await matrixRow.getAttribute('aria-expanded')) === 'false')
-			await matrixRow.press('ArrowRight');
-	}
-	await media.getByRole('button', { name: layer.meta.label, exact: true }).click();
+	await page
+		.getByRole('tab')
+		.filter({ hasText: /^Matrix: Curve acceptance$/ })
+		.click();
+	await page.getByTitle(`Select ${layer.meta.label}`, { exact: true }).click();
 	stage = 'open typed animation Curve Inspector';
 	const current = await snapshot();
 	const chain = [curve];
@@ -164,20 +161,28 @@ try {
 	assert.equal(await header.locator('.curve-key-pill').count(), 0);
 	assert.equal(await header.getByTitle('Select Node in Outliner', { exact: true }).count(), 0);
 	checks.push({ stage: 'plain nested Curve Inspector header' });
-	await canvas.focus();
-	await page.keyboard.press('Escape');
-	await page
-		.locator('.inspector-header .title-text')
-		.filter({ hasText: /^Curve$/ })
-		.waitFor();
-	await canvas.scrollIntoViewIfNeeded();
 	await wait(
 		() => page.locator('.curve-bounds-readout').first().textContent(),
-		(text) => !text.includes('min: -]')
+		(text) => !text.includes('min: -,')
 	);
 	await page.evaluate(
 		() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 	);
+	stage = 'nested Curve background keeps the Layer Inspector';
+	const inspectorTitle = page.locator('.inspector-header .title-text');
+	assert.equal(await inspectorTitle.textContent(), layer.meta.label);
+	const nested = await canvas.boundingBox();
+	assert(nested);
+	await page.mouse.move(nested.x + nested.width * 0.3, nested.y + nested.height * 0.85);
+	await page.mouse.down();
+	assert.equal(await inspectorTitle.textContent(), layer.meta.label);
+	await page.mouse.up();
+	assert.equal(await inspectorTitle.textContent(), layer.meta.label);
+	checks.push({ stage });
+	await canvas.focus();
+	await page.keyboard.press('Escape');
+	await inspectorTitle.filter({ hasText: /^Curve$/ }).waitFor();
+	await canvas.scrollIntoViewIfNeeded();
 	const undo = () => page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
 	const redo = () => page.getByTitle('Ctrl/Cmd+Shift+Z or Ctrl+Y', { exact: true }).click();
 	const history = async () => (await snapshot()).history;

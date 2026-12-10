@@ -103,7 +103,6 @@ try {
 	await loggerTab.click();
 	const history = native.page.getByLabel('Log history', { exact: true });
 	const record = (level, text) => history.locator(`.record.level-${level}`).filter({ hasText: text });
-	await record('warning', /Declared\.fs.*declares ISF/).first().waitFor();
 	await useFile('Missing.glsl');
 	await record('warning', 'Missing.glsl').first().waitFor();
 	await useFile('Invalid.glsl');

@@ -120,6 +120,7 @@ async function openInteractionPanel(page) {
 		'xpath=ancestor::*[contains(@class,"dv-groupview")][1]'
 	);
 	await group.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Media Editors', exact: true }).hover();
 	await page
 		.getByRole('menuitem')
 		.filter({ has: page.getByText('Web Interaction', { exact: true }) })

@@ -6,11 +6,9 @@ import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 
 const panels = {
-	Composition: 'composition',
 	Dashboard: 'dashboard',
 	Inspector: 'inspector',
 	Logger: 'logger',
-	Matrix: 'matrix',
 	'Media Preview': 'mediaPreview',
 	Medias: 'mediaManager',
 	Outliner: 'outliner',
@@ -19,10 +17,32 @@ const panels = {
 	'Surface Source': 'surfaceSource',
 	Warnings: 'warnings'
 };
+const mediaEditors = {
+	Composition: 'composition',
+	Matrix: 'matrix',
+	'Particle Editor': 'particleEditor',
+	'Sequence Editor': 'timeline',
+	'Shader Editor': 'shaderEditor',
+	'Web Interaction': 'webInteraction'
+};
+const editorTargets = {
+	Composition: ['Composition', 'composition'],
+	Matrix: ['Matrix', 'matrix'],
+	'Particle Editor': ['Particle System', 'particle-editor'],
+	'Sequence Editor': ['Sequence', 'timeline'],
+	'Shader Editor': ['Shader', 'shader-editor'],
+	'Web Interaction': ['Web', 'web-interaction']
+};
 const kinds = {
 	Reference: 'Reference',
 	'Solid Color': 'SolidColor',
 	Picture: 'Picture',
+	Video: 'Video',
+	Webcam: 'Webcam',
+	'Particle System': 'ParticleSystem',
+	Sequence: 'Sequence',
+	Shader: 'Shader',
+	Web: 'Web',
 	'Shared Texture': 'SharedTexture',
 	Composition: 'Composition',
 	Matrix: 'Matrix'
@@ -49,6 +69,10 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 	}
 	const manager = page.locator('[data-panel-id="media-manager"]');
 	const mediaTab = page.locator('.gc-dv-tab[data-panel-type="mediaManager"]').first();
+	const mediaButton = (label) =>
+		manager.getByRole('button', { name: `Icon ${label}`, exact: true });
+	const mediaRow = (label) =>
+		mediaButton(label).locator('xpath=ancestor::*[contains(@class,"outliner-item-content")][1]');
 	await mediaTab.click();
 	const expectedMedia = new Map();
 	async function imageSource(locator) {
@@ -61,32 +85,49 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 		return locator.getAttribute('src');
 	}
 	for (const label of Object.keys(kinds)) {
-		const row = manager
-			.getByRole('button', { name: `Icon ${label}`, exact: true })
-			.locator('xpath=ancestor::*[contains(@class,"outliner-item-content")][1]');
-		expectedMedia.set(label, await imageSource(row.locator('img.outliner-item-icon').first()));
+		expectedMedia.set(label, await imageSource(mediaRow(label).locator('img.outliner-item-icon')));
 	}
 	assert.equal(new Set(expectedMedia.values()).size, Object.keys(kinds).length);
 	const panelIcons = new Map();
 	const panelTrigger = () =>
 		page.getByRole('button', { name: 'Add panel in this group', exact: true }).first();
 	const item = (label) => page.getByRole('menuitem', { name: label, exact: true });
-	await panelTrigger().click();
-	for (const [label, type] of Object.entries(panels)) {
-		const entry = page.locator(`[role="menuitem"][data-menu-item-id="${type}"]`);
-		panelIcons.set(type, await imageSource(entry.locator('img')));
-		assert.equal((await entry.textContent()).trim(), label);
+	const mediaEditorMenu = item('Media Editors');
+	const submenu = page.locator('.gc-group-panel-add-menu.gc-context-submenu');
+	async function recordPanelIcons(entries, menu) {
+		for (const [label, type] of Object.entries(entries)) {
+			const entry = menu.getByRole('menuitem', { name: label, exact: true });
+			panelIcons.set(type, await imageSource(entry.locator('img')));
+			assert.equal(await entry.getAttribute('data-menu-item-id'), type);
+		}
 	}
+	await panelTrigger().click();
+	await mediaEditorMenu.waitFor();
+	for (const label of Object.keys(mediaEditors)) assert.equal(await item(label).count(), 0);
+	await recordPanelIcons(panels, page);
 	await page.screenshot({ path: path.join(output, 'panels-default.png') });
+	await mediaEditorMenu.hover();
+	await recordPanelIcons(mediaEditors, submenu);
+	assert.equal(await submenu.getByRole('menuitem').count(), Object.keys(mediaEditors).length);
+	for (const [editor, [label]] of Object.entries(editorTargets)) {
+		assert.equal(panelIcons.get(mediaEditors[editor]), expectedMedia.get(label));
+	}
+	await page.screenshot({ path: path.join(output, 'panel-media-editors.png') });
 	await dismissMenus();
 	// Select every registered panel via its real menu, then compare the spawned tab identity.
-	for (const [label, type] of Object.entries(panels)) {
+	for (const [label, type] of Object.entries({ ...panels, ...mediaEditors })) {
 		const tabs = page.locator(`.gc-dv-tab[data-panel-type="${type}"]`);
 		const before = await tabs.evaluateAll((nodes) =>
 			nodes.map((node) => node.dataset.contentPanelId)
 		);
 		await panelTrigger().click();
-		await item(label).click();
+		if (type === 'timeline') {
+			await mediaEditorMenu.press('Enter');
+			await item(label).press('Enter');
+		} else {
+			if (Object.hasOwn(mediaEditors, label)) await mediaEditorMenu.hover();
+			await item(label).click();
+		}
 		await page.waitForFunction(
 			({ type, before }) =>
 				[...document.querySelectorAll(`.gc-dv-tab[data-panel-type="${type}"]`)].some(
@@ -108,6 +149,34 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 	}
 	await mediaTab.click();
 	await dismissMenus();
+	const shortcutIcons = new Set();
+	for (const [editor, [label, panelId]] of Object.entries(editorTargets)) {
+		const name = `Open ${editor}`;
+		const row = mediaRow(label);
+		const open = row.getByRole('button', { name, exact: true });
+		const shortcutIcon = await imageSource(open.locator('img'));
+		assert(![...expectedMedia.values()].includes(shortcutIcon));
+		shortcutIcons.add(shortcutIcon);
+		await mediaButton(label).click({ button: 'right' });
+		assert.equal(await imageSource(item(name).locator('img')), shortcutIcon);
+		await dismissMenus();
+		await open.press('Enter');
+		const panel = page.locator(`[data-panel-id="${panelId}"]`);
+		await panel.waitFor({ state: 'visible' });
+		await row.and(manager.locator('.selected')).waitFor();
+		assert.equal(
+			await imageSource(page.locator(`[data-content-panel-id="${panelId}"] img.gc-dv-tab-icon`)),
+			expectedMedia.get(label)
+		);
+	}
+	assert.equal(shortcutIcons.size, 1, 'Editor actions share a single Open icon');
+	assert.equal(
+		await mediaRow('Webcam')
+			.getByRole('button', { name: /^Open / })
+			.count(),
+		0
+	);
+	await page.screenshot({ path: path.join(output, 'media-editor-shortcuts.png') });
 	const mediaAdd = () =>
 		manager.getByRole('button', { name: 'Add child item', exact: true }).first().click();
 	async function checkMediaMenu() {
@@ -161,7 +230,8 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 				{ theme, scale }
 			);
 			await panelTrigger().click();
-			for (const [label, type] of Object.entries(panels)) {
+			for (const [label, type] of Object.entries({ ...panels, ...mediaEditors })) {
+				if (Object.hasOwn(mediaEditors, label)) await mediaEditorMenu.hover();
 				const icon = item(label).locator('img');
 				await item(label).scrollIntoViewIfNeeded();
 				assert.equal(await imageSource(icon), panelIcons.get(type));
@@ -206,11 +276,13 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 	const report = {
 		passed: true,
 		surface,
-		panel_entries: Object.keys(panels).length,
+		panel_entries: panelIcons.size,
+		media_editor_submenu: true,
 		media_entries: expectedMedia.size,
 		composition_entries: Object.keys(kinds).length,
 		panel_tab_parity: true,
 		media_outliner_parity: true,
+		media_editor_shortcuts: Object.keys(editorTargets).length,
 		folder_submenu: true,
 		keyboard_labels: true,
 		variants,

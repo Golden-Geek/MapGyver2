@@ -50,8 +50,8 @@ export async function seedProjectReopen(page, file) {
 		const key = Object.keys(localStorage).find((key) => key.endsWith('layout.v1'));
 		if (!key) throw new Error('Missing persisted workbench layout');
 		localStorage.setItem(
-			key.replace(/layout\.v1$/, 'project-path.v1'),
-			JSON.stringify({ version: 1, savedAt: new Date().toISOString(), payload: file })
+			key.replace(/layout\.v1$/, 'recent-projects.v1'),
+			JSON.stringify({ version: 1, savedAt: new Date().toISOString(), payload: [file] })
 		);
 	}, file);
 }

@@ -538,6 +538,7 @@ export async function verifyCompositionUi({
 		await inspectorGroup
 			.getByRole('button', { name: 'Add panel in this group', exact: true })
 			.click();
+		await page.getByRole('menuitem', { name: 'Media Editors', exact: true }).hover();
 		await page
 			.getByRole('menuitem')
 			.filter({ has: page.getByText('Composition', { exact: true }) })

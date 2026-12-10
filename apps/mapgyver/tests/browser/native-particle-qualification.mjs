@@ -1,5 +1,6 @@
 // Reopen shipped and historical projects on the pinned D3D11 renderer, then measure steady native work.
 import assert from 'node:assert/strict';
+import { particleChild } from '../particle-graph.mjs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID, createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
@@ -79,12 +80,13 @@ function uniquePools(logs) {
 }
 
 const paramTypes = {
-	scene: {
+	particles: {
 		capacity: 'Int',
 		paused: 'Bool',
 		reset: 'Trigger',
 		point_size: 'Float',
-		color: 'Color',
+		color_override: 'Color',
+		gradient_max_speed: 'Float',
 		appearance: 'Enum',
 		fade: 'Float'
 	},
@@ -99,7 +101,7 @@ const paramTypes = {
 		speed: 'Float',
 		spread: 'Float',
 		group: 'Enum',
-		tint: 'Color'
+		birth_color: 'Color'
 	},
 	camera: {
 		position: 'Vec3',
@@ -183,7 +185,7 @@ async function qualify(hardwareIndex) {
 	const graph = async () => (await post('snapshot', { scope: 'wholeGraph' })).nodes;
 	const children = (nodes, owner) => nodes.filter((node) => owner.children.includes(node.node_id));
 	const child = (nodes, owner, id) => {
-		const leaf = children(nodes, owner).find((node) => node.decl_id === id);
+		const leaf = particleChild(nodes, owner, id);
 		assert(leaf, `${id} must exist under ${owner.node_type}`);
 		return leaf;
 	};
@@ -297,7 +299,7 @@ async function qualify(hardwareIndex) {
 		await manager.getByRole('button', { name: 'Open Particle Editor', exact: true }).click();
 		const panel = page.locator('[data-panel-id="particle-editor"]');
 		const selected = objects(current.nodes, current.scene, 'behavior_definition')[0];
-		await panel.locator(`[data-particle-object="${selected.uuid}"]`).click();
+		await panel.locator(`[data-tree-node-id="${selected.node_id}"] .outliner-item-label`).click();
 		await page.locator(`.inspector-header[data-node-id="${selected.node_id}"]`).waitFor();
 		const status = panel.locator('[data-particle-compile-status]');
 		await until(
@@ -354,7 +356,7 @@ async function qualify(hardwareIndex) {
 		];
 		for (const [type, types] of Object.entries(paramTypes)) {
 			const owners =
-				type === 'scene' ? [current.scene] : objects(current.nodes, current.scene, type);
+				type === 'particles' ? [child(current.nodes, current.scene, 'particles')] : objects(current.nodes, current.scene, type);
 			assert(owners.length > 0);
 			coverage[type] = [];
 			for (const owner of owners) {
@@ -422,11 +424,11 @@ async function qualify(hardwareIndex) {
 			for (const node of objects(current.nodes, current.scene, type))
 				await intent({ kind: 'removeNode', node: node.node_id });
 		}
-		const param = (name) => child(current.nodes, current.scene, name);
+		const param = (name) => child(current.nodes, child(current.nodes, current.scene, 'particles'), name);
 		const capacity = param('capacity');
 		for (const [requested, admitted] of [
 			[0, 1],
-			[65537, 65536]
+			[65537, 65537]
 		]) {
 			await set(capacity, { Int: requested });
 			assert.deepEqual(
@@ -440,7 +442,7 @@ async function qualify(hardwareIndex) {
 		await selectPreview(media.label);
 		await set(param('point_size'), { Float: 4 });
 		for (const emitter of objects(current.nodes, current.scene, 'emitter')) {
-			// Prewarm targets at least 72,000 births, so even the maximum capacity is exercised.
+			// Prewarm targets at least 72,000 births, saturating every benchmark sample.
 			await set(child(current.nodes, emitter, 'rate'), { Float: 1500 });
 			await set(child(current.nodes, emitter, 'lifetime'), { Float: 24 });
 		}

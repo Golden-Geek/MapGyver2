@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -70,16 +71,60 @@ try {
 		(await media({ kind: 'InspectChannel', reference })).snapshot.definition.source.settings;
 	const catalog = async () =>
 		(await media({ kind: 'InspectWebcam', reference, refresh: false })).catalog;
-	const initial = { device: null, mode: null, controls: {} };
+	const parameterNodes = async () => {
+		const { nodes } = await post('/api/ui/snapshot', { scope: 'wholeGraph' });
+		const byId = new Map(nodes.map((node) => [node.node_id, node]));
+		const channel = nodes.find((node) => node.uuid === reference.channel);
+		const params = channel.children
+			.map((id) => byId.get(id))
+			.find((node) => node.decl_id === 'parameters');
+		return params.children.map((id) => byId.get(id));
+	};
+	const folderFor = (control) =>
+		'parameters/webcam_' + control.replace(/(?!^)([A-Z])/g, '_$1').toLowerCase();
+	const deviceNodes = async () =>
+		(await parameterNodes()).filter(
+			(node) => node.node_type === 'folder' && node.decl_id.startsWith('parameters/webcam_')
+		);
+	const overrideGroup = async (control) => {
+		const folder = (await deviceNodes()).find((node) => node.decl_id === folderFor(control));
+		assert(folder);
+		return page.locator(`.node-inspector[data-node-id="${folder.node_id}"]`);
+	};
+	const initial = { device: null, mode: null, controls: {}, flip: true };
+	assert.deepEqual(await settings(), initial);
+	const defaults = await deviceNodes();
+	assert.equal(defaults.length, 16);
+	assert(defaults.every((node) => node.meta.can_be_disabled && !node.meta.enabled));
+	const fields = await parameterNodes();
+	const field = (name) => fields.find((node) => node.decl_id === `parameters/webcam_${name}`);
+	assert.deepEqual(field('device').data.param.value, { Enum: '' });
+	assert.deepEqual(field('capture_mode').data.param.value, { Enum: '' });
+	const flipField = field('flip');
+	assert.deepEqual(flipField.data.param.value, { Bool: true });
+	const flip = page
+		.locator(`.node-inspector[data-node-id="${flipField.node_id}"]`)
+		.getByRole('checkbox');
+	await flip.waitFor();
+	assert(await flip.isChecked());
+	await flip.uncheck();
+	await wait(settings, (value) => !value.flip);
+	await intent({ kind: 'undo' });
+	assert.deepEqual(await settings(), initial);
+	await intent({ kind: 'redo' });
+	assert.equal((await settings()).flip, false);
+	await intent({ kind: 'undo' });
 	assert.deepEqual(await settings(), initial);
 	const discovered = await wait(catalog, (value) => !value.loading);
-	let configured;
+	let configured, toggle, control;
 
 	if (camera) {
 		assert(discovered.supported, JSON.stringify(discovered));
 		const device = discovered.devices.find((device) => device.name === camera);
 		assert(device, `Camera ${camera} was not found`);
-		await page.getByRole('combobox', { name: 'Camera', exact: true }).selectOption(device.id);
+		const cameraSelect = page.getByRole('combobox', { name: 'Camera', exact: true });
+		assert(await cameraSelect.evaluate((node) => node.classList.contains('dropdown-editor')));
+		await cameraSelect.selectOption(device.id);
 		await page
 			.getByRole('tab')
 			.filter({ hasText: /^Media Preview(?::|$)/ })
@@ -129,14 +174,24 @@ try {
 		await canvas.waitFor();
 		const row = first.controls.find((info) => info.supports_manual && info.maximum > info.minimum);
 		if (row) {
-			const control = page.getByRole('combobox', { name: new RegExp(`^${row.label}\\b`) });
-			await control.selectOption('Manual');
-			const input = page.getByRole('spinbutton', { name: `${row.label} value`, exact: true });
+			control = row.control;
+			const group = await overrideGroup(row.control);
+			toggle = group.getByRole('switch', { name: 'Toggle node enabled', exact: true });
+			const header = group.getByRole('switch', { name: row.label, exact: false }).first();
+			if ((await header.getAttribute('aria-checked')) === 'false') await header.click();
+			const modeSelect = group.getByRole('combobox', { name: 'Mode', exact: true });
+			assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+			await modeSelect.selectOption('Manual');
+			const input = group.getByRole('spinbutton');
 			const expectedValue =
 				row.value === row.minimum ? row.minimum + row.step : row.value - row.step;
 			await input.fill(String(expectedValue));
 			await input.press('Tab');
+			assert.equal((await settings()).controls[row.control], undefined);
+			await toggle.click();
 			await wait(settings, (value) => value.controls[row.control]?.value === expectedValue);
+			// Wait for the worker to accept the new request before probing its current properties.
+			await wait(catalog, (value) => value.active_mode != null && !value.message);
 			await page.getByRole('button', { name: 'Refresh cameras', exact: true }).click();
 			const authored = await settings();
 			await wait(catalog, (value) =>
@@ -146,9 +201,30 @@ try {
 				)
 			);
 			assert.equal((await catalog()).message, null);
+			await toggle.click();
+			await wait(settings, (value) => !value.controls[row.control]);
+			await wait(catalog, (value) => value.active_mode != null && !value.message);
+			await page.getByRole('button', { name: 'Refresh cameras', exact: true }).click();
+			await wait(
+				catalog,
+				(value) =>
+					value.active_mode &&
+					value.controls.some(
+						(info) =>
+							info.control === row.control &&
+							info.current.kind === row.current.kind &&
+							(row.current.kind !== 'Manual' || info.current.value === row.current.value)
+					)
+			);
+			await canvas.waitFor();
+			await toggle.click();
+			await wait(settings, (value) => value.controls[row.control]?.value === expectedValue);
 			console.log(`Camera reported the authored ${row.label} value.`);
 		}
-		configured = await settings();
+		await flip.uncheck();
+		configured = await wait(settings, (value) => !value.flip);
+		await wait(catalog, (value) => value.active_mode != null && !value.message);
+		await canvas.waitFor();
 		assert.deepEqual(configured.mode, mode);
 		assert.notEqual(configured.device, null);
 		console.log(
@@ -159,7 +235,8 @@ try {
 		configured = {
 			device: 'unplugged-webcam',
 			mode: { width: 1280, height: 720, fps_numerator: 30, fps_denominator: 1, format: 'MJPG' },
-			controls: { Focus: { kind: 'Auto' }, Brightness: { kind: 'Manual', value: 12 } }
+			controls: { Focus: { kind: 'Auto' }, Brightness: { kind: 'Manual', value: 12 } },
+			flip: false
 		};
 		await media({
 			kind: 'ConfigureChannel',
@@ -169,6 +246,11 @@ try {
 		await intent({ kind: 'undo' });
 		assert.deepEqual(await settings(), initial);
 		await intent({ kind: 'redo' });
+		control = 'Brightness';
+		toggle = (await overrideGroup(control)).getByRole('switch', {
+			name: 'Toggle node enabled',
+			exact: true
+		});
 	}
 	assert.deepEqual(await settings(), configured);
 	await assert.rejects(
@@ -183,13 +265,116 @@ try {
 		/Invalid Webcam capture mode/
 	);
 	assert.deepEqual(await settings(), configured);
+	let saved = configured;
+	if (toggle && control) {
+		const disabled = { ...configured, controls: { ...configured.controls } };
+		delete disabled.controls[control];
+		await toggle.click();
+		await wait(settings, (value) => !value.controls[control]);
+		assert.deepEqual(await settings(), disabled);
+		await intent({ kind: 'undo' });
+		assert.deepEqual(await settings(), configured);
+		await intent({ kind: 'redo' });
+		assert.deepEqual(await settings(), disabled);
+		saved = disabled;
+	}
 	const project = path.join(directory, 'webcam.mapgyver');
 	assert((await post('/api/ui/project-save', { path: project })).ok);
 	assert((await post('/api/ui/project-new', {})).ok);
-	await post('/api/ui/project-load', { path: project });
+	assert.equal((await post('/api/ui/project-load', { path: project })).path, project);
+	assert.deepEqual(await settings(), saved);
+	if (toggle && control) {
+		const key = folderFor(control);
+		const folder = (await deviceNodes()).find((node) => node.decl_id === key);
+		assert.equal(folder.meta.enabled, false);
+		await intent({ kind: 'patchMeta', node: folder.node_id, patch: { enabled: true } });
+		assert.deepEqual(await settings(), configured);
+	}
+
+	// Clearing Camera through the standard selector resets device-owned values atomically, not Flip.
+	const cameraNode = (await parameterNodes()).find(
+		(node) => node.decl_id === 'parameters/webcam_device'
+	);
+	await intent({
+		kind: 'setParam',
+		node: cameraNode.node_id,
+		value: { Enum: '' },
+		behaviour: 'Append'
+	});
+	assert.deepEqual(await settings(), { ...initial, flip: false });
+	await intent({ kind: 'undo' });
 	assert.deepEqual(await settings(), configured);
+
+	const legacy = JSON.parse(await readFile(project, 'utf8'));
+	function find(record, uuid) {
+		if (record.uuid === uuid) return record;
+		for (const child of record.children ?? []) {
+			const found = find(child, uuid);
+			if (found) return found;
+		}
+	}
+	const params = find(legacy.root, reference.channel).children.find(
+		(node) => node.meta.decl_id === 'parameters'
+	);
+	assert(!params.children.some((node) => node.meta.decl_id === 'parameters/webcam_settings'));
+	const split = structuredClone(legacy);
+	const splitParams = find(split.root, reference.channel).children.find(
+		(node) => node.meta.decl_id === 'parameters'
+	);
+	splitParams.children = splitParams.children.filter(
+		(node) =>
+			!['device', 'capture_mode', 'flip'].some(
+				(name) => node.meta.decl_id === `parameters/webcam_${name}`
+			)
+	);
+	for (const [name, type, value] of [
+		['device', 'str', { Str: saved.device }],
+		['width', 'int', { Int: saved.mode.width }],
+		['height', 'int', { Int: saved.mode.height }],
+		['fps_numerator', 'float', { Float: saved.mode.fps_numerator }],
+		['fps_denominator', 'float', { Float: saved.mode.fps_denominator }],
+		['format', 'str', { Str: saved.mode.format }]
+	]) {
+		splitParams.children.push({
+			uuid: randomUUID(),
+			type,
+			meta: { decl_id: `parameters/webcam_${name}` },
+			data: { value }
+		});
+	}
+	const splitPath = path.join(directory, 'webcam-split.mapgyver');
+	await writeFile(splitPath, JSON.stringify(split));
+	assert.equal((await post('/api/ui/project-load', { path: splitPath })).path, splitPath);
+	assert.deepEqual(await settings(), { ...saved, flip: true });
+
+	params.children = params.children.filter(
+		(node) => !node.meta.decl_id.startsWith('parameters/webcam_')
+	);
+	params.children.push({
+		uuid: randomUUID(),
+		type: 'str',
+		meta: { decl_id: 'parameters/webcam_settings' },
+		data: { value: { Str: JSON.stringify({ ...configured, flip: undefined }) } }
+	});
+	const legacyPath = path.join(directory, 'webcam-legacy.mapgyver');
+	await writeFile(legacyPath, JSON.stringify(legacy));
+	assert.equal((await post('/api/ui/project-load', { path: legacyPath })).path, legacyPath);
+	assert.deepEqual(await settings(), { ...configured, flip: true });
+	assert.equal(
+		(await deviceNodes()).filter((node) => node.meta.enabled).length,
+		Object.keys(configured.controls).length
+	);
+	await media({
+		kind: 'ConfigureChannel',
+		reference,
+		source: { kind: 'Webcam', settings: initial }
+	});
+	assert.deepEqual(await settings(), initial);
+	assert((await deviceNodes()).every((node) => !node.meta.enabled));
 	assert.deepEqual(pageErrors, []);
-	console.log('Webcam creation, validation and project reload passed.');
+	console.log(
+		'Webcam defaults, independent overrides, undo/redo, persistence and legacy migration passed.'
+	);
 } catch (error) {
 	console.error(host.log().slice(-4000));
 	throw error;

@@ -121,7 +121,10 @@ export async function verifyDelayedPreviewSelection({ page, post, edit, nativePi
 					})
 				]);
 				await select(labels[1]);
-				await view.getByText('Source Unavailable', { exact: true }).waitFor();
+				await view
+					.getByRole('alert')
+					.filter({ hasText: 'No frames from the selected Spout sender' })
+					.waitFor();
 				await delay(500);
 				await producer.command('start 64 64 0 0 1');
 				await displayed(view, blue);
