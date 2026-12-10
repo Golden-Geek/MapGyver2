@@ -13,6 +13,20 @@ the media's **Particle Editor** for the 3D view and live handles. To see reusabl
 open the [Particle Spirals project](examples/particle-spirals.mapgyver) and read the
 [GLSL hook reference](../../docs/reference/particle-glsl.md).
 
+Use **Scene Objects → +** for built-in forces and shared Emitter or Force Groups. Use
+**Size Over Life** in the editor toolbar to edit the curve in the Inspector and turn it on.
+[Particle System authoring guide](../../docs/architecture/mapgyver-particle-media.md#authoring-forces-patterns-and-size)
+
+## Optical flow
+
+Load [Optical-Flow.isf](examples/Optical-Flow.isf) as an ISF file in Shader Media.
+Bind a camera or video to **Texture 0**, or leave it empty to see a moving demo.
+**Sensitivity** and **Quality** appear automatically under **Shader Parameters** in the Channel
+Inspector. Raise Sensitivity to pick up weaker motion,
+and raise Quality from Fast (1) to Balanced (2) or High (3) to track larger
+frame-to-frame shifts at a higher GPU cost. Hue shows direction (red is right,
+cyan is left). Brightness shows confident motion, with stationary areas black.
+
 ## Run from source
 
 On Windows x64, `npm run run:mapgyver` launches MapGyver with the pinned FFmpeg SDK. See the
@@ -58,6 +72,8 @@ its reconciliation is tracked under final M09 qualification, not cited as curren
 
 The default layout reserves most space for the editor. Existing saved docking layouts are
 retained; **Clear UI** clears persisted UI state and reloads the default arrangement.
+Use **File → Open Recent...** to reopen one of the last ten projects. The workbench remembers
+the list between launches and moves a project to the top when you open it again.
 Open **File → Project Settings** or use the document icon in the top bar. Project Folder is
 saved with each project. The separate gear button opens app-wide **Preferences**.
 The desktop **File Explorer** opens the saved project's folder. Set **Project Folder** in
@@ -219,18 +235,18 @@ Discovery currently uses the desktop-native metadata capability. Browser/headles
 exact-name authoring. Interactive selection, cross-host/source parity and full independent-source
 rendering/recovery acceptance remain open in M04.
 
+### Shader Media
+
 Use **Medias → + → Shader** to create an animated shader source on the Windows desktop. Select the
-Shader or its Channel and open **Shader Editor**. Use **Apply shader** or Ctrl+S to apply embedded
-code and see the result in the adjacent preview. Embedded code is saved with the project and is
-also editable in the channel Inspector.
+Shader or one of its Channels and open **Shader Editor** to see the live canvas. Use the Channel
+Inspector to edit **Shader Code** or choose a **Shader File**. Embedded code is saved with the
+project.
 
-Set **Source** to **File** and choose a `.glsl`, `.frag`, `.fs`, `.isf` or ShaderToy `.json` file to edit externally. Relative
-paths resolve from the saved project's directory. MapGyver reloads changed files while a preview
-or output uses the channel. Switching the source back to Embedded restores its saved code.
-An ISF version header identifies an ISF file when the Format selector is set to GLSL.
-The Logger panel shows shader compile errors and file warnings under `mapgyver.shader`.
-
-Choose **Format** in the Shader Editor or channel Inspector.
+Set **Source** to **File** and choose a `.glsl`, `.frag`, `.fs`, `.isf` or ShaderToy `.json` file.
+Relative paths resolve from the project directory. Changed files reload even when the channel has
+no preview. Switching back to Embedded restores its saved code. The channel header shows the
+detected format. On a compile failure, the Shader shows a warning with the
+compiler's diagnostic, also recorded under `mapgyver.shader` in the Logger.
 
 - **GLSL** uses `void main()` and writes straight linear RGBA to `fragColor`. It provides
   `iResolution`, `iTime` in seconds and `gl_FragCoord` in pixels from the top left.
@@ -251,34 +267,41 @@ Choose **Format** in the Shader Editor or channel Inspector.
   target size or project changes.
   [ISF pass attributes](https://docs.isf.video/ref_json.html#passes-and-target)
 
-Open **Expose Shader Inputs** in the Channel Inspector or **Uniforms** in the Shader Editor.
-Add inputs individually or choose **Add All** to expose them as channel parameters. Remove inputs
-individually or choose **Clear All** to restore their shader defaults. Choosing a different shader
-file or applying new embedded code clears the exposed inputs. Edits to the contents of the current
-file reload automatically and retain matching inputs. ISF uses the type, label, default and bounds
-from its JSON.
+MapGyver automatically synchronizes supported inputs into **Shader Parameters** in the Channel
+Inspector. New parameters use their declared defaults. A matching name and
+type keeps its Golden node and any edited value still valid in the new range. An unchanged value
+follows the new default. Removed inputs disappear and new inputs appear in declaration order.
+
+ISF takes its types, defaults and bounds from its JSON. A label such as `"LABEL": "Noise/Speed"`
+places **Speed** in a **Noise** folder. Slashes can create nested folders. Each folder appears at
+the position of its first input, and keeps its children in declaration order.
 [ISF input metadata](https://docs.isf.video/ref_json.html#inputs)
 
-GLSL and ShaderToy expose direct declarations of `float`, `int`, `bool`, `vec2`, `vec3`
-and `vec4`. They use a literal initializer or a FragCoord-style comment such as
+GLSL, ShaderToy and FragCoord expose direct declarations of `float`, `int`, `bool`, `vec2`,
+`vec3` and `vec4`. For a label or group, add `// @label amount Noise/Amount` on its own line.
+Keep its literal initializer or default and range on the uniform line, for example
 `uniform float amount; //0.5 [0, 1]`. A declaration without either starts at zero.
-ShaderToy JSON shares matching uniforms across Common, Buffer and Image code.
+ShaderToy JSON shares matching uniforms across Common, Buffer and Image code. Put the label
+annotation in the pass code.
 [FragCoord tuner controls](https://fragcoord.xyz/llms-full.txt)
 
-Open **Texture inputs** to choose up to four Media or Channels. A Media target samples its first
-channel, while a Channel target samples the selected variant. Empty or unavailable inputs sample
-transparent black. Use `texture(iChannel0, uv)` through `iChannel3` for GLSL and ShaderToy. ISF
-binds named `image` inputs to slots in declaration order and supports its `IMG_*` sampling functions.
-Shader Media can feed Screens, Compositions, Matrix Cells and previews. In File mode the
-Uniforms list follows the prepared file. Replacing the file refreshes the list. Controls
-whose name and type still match keep their saved values, and a removed declaration can
-reuse its saved control if it returns.
+Use **Texture 0** through **Texture 3** in the Channel Inspector to choose Media or Channels.
+Drag Media from **Medias**, or an exact Channel from the project **Outliner**, onto a texture
+field to link it without moving the source. Other Inspector references accept compatible
+nodes the same way. The field previews the link or shows why the source is refused, and a
+refused drop records a warning in the **Logger**.
+
+A Media target samples its first channel, while a Channel target samples the selected variant.
+Empty or unavailable inputs sample transparent black. Use `texture(iChannel0, uv)` through
+`iChannel3` for GLSL and ShaderToy. ISF binds named `image` inputs to slots in declaration order
+and supports its `IMG_*` sampling functions.
+Shader Media can feed Screens, Compositions, Matrix Cells and previews.
 
 Open the **Shader Library** tab beside **File Explorer** to browse shaders in the project
 folder. The library lists GLSL (`.glsl`, `.frag`), ISF (`.isf`, `.fs`), and ShaderToy
 exports named `name.shadertoy.json`. Drag a file into **Medias** or a Media folder to
-create Shader Media in File mode. The Shader Editor can also open a ShaderToy `.json`
-file directly when its Format is set to ShaderToy.
+create Shader Media in File mode. You can also choose a ShaderToy `.json` file in the Channel
+Inspector.
 
 The Windows x64 package includes the NDI 6 runtime and enables NDI from the first launch.
 Use **Medias → + → NDI** to receive, or choose **Target → NDI** on an enabled Screen to publish.
@@ -505,6 +528,9 @@ polling the actor; geometry, GPU and file completion also notify the worker.
 
 `src/preview/protocol.rs` owns tagged Channel/Screen source keys and sparse status metadata;
 `generate_preview_protocol` generates the shared UI contracts under `ui/src/lib/preview/generated`.
+Use the [Recorder guide](../../docs/architecture/mapgyver-recorder.md) to set up synchronized
+Media, Screen and audio takes. `generate_recorder_protocol` generates the Recorder panel contracts
+under `ui/src/lib/recording/generated`.
 The shared UI context owns one session and separate typed source identities. Bounded actor capture
 deduplicates channel demand across views and Surfaces, and includes Screen membership/definition
 guards so edit, deletion and Undo trigger fresh preparation. An unavailable/unsupported Screen

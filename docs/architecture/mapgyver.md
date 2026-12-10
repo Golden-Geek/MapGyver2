@@ -12,6 +12,7 @@ virtual channel identities, shared target rendering and channel-specific cycle v
 [Owned media](mapgyver-owned-media.md) describes Composition containment and Reference/copy drops.
 [Media Preview](mapgyver-media-preview.md) explains bounded selection queries, independent
 persisted panel choices, project fencing and shared native view lifetime.
+[Sequence Media](mapgyver-sequence.md) explains timeline authoring, clip timing and playback.
 
 ## Ownership
 
@@ -108,7 +109,7 @@ plugin for the current process. The plugin can also read `MAPGYVER_SHADERTOY_API
 Only the provider receives the key. Projects contain the original render passes, shader author,
 source link and applicable terms link. Golden Video validates source declarations and pass metadata
 on the import path. The native renderer compiles the validated shader for its GPU. Users can bind
-any required Media textures in the Shader Editor.
+any required Media textures in the Channel Inspector. The Shader Editor shows only the live canvas.
 
 Channels are stable **concurrent output variants** within each media's Channels section.
 They are hidden from the Medias outliner and its creation actions, while remaining real
@@ -258,7 +259,7 @@ actual native texture-owner observations separately deduplicate reused storage a
 Preview regions use native leases, coalesced geometry and matching installed/submitted-frame
 acknowledgements before uncovering imagery. Closing/relocking a panel retires only its lease;
 independent output demand continues. Layout acceptance alone does not prove visible frame
-alignment. Standalone browser Media Preview uses an [authenticated frame transport](mapgyver-media-preview.md#browser-media-preview).
+alignment. Standalone browser Media Preview uses an [authenticated frame transport](mapgyver-media-preview.md#browser-previews).
 
 ## Screens, Surfaces and editor geometry
 
@@ -276,7 +277,7 @@ Surfaces preserve alpha.
 Screen, Surface Source and Composition share Golden viewport navigation. Zoom animates toward
 the requested scale with a stable pointer anchor; native imagery, overlays and hit testing share
 the same transform. Disposal/document replacement cancels obsolete animation.
-The implementation lives in Golden UI's [Viewport2D](../../packages/golden-ui/components/viewport/README.md)
+The implementation lives in Golden UI's [Viewport2D](../../golden/packages/golden-ui/components/viewport/README.md)
 and its bounded animation owner. App previews include the public backend `projectGeneration`
 in their document identity; a full-snapshot refresh of the same project does not reframe it.
 

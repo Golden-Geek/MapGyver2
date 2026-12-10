@@ -1,11 +1,11 @@
 # Web Media page controls
 
 Web pages can expose controls by calling `window.goldenWebControls.register` from the main document.
-Use a stable `id` for each control and choose a `label` for the Inspector. Open **Page Parameters**
-in the Web Channel Inspector or the **Web Interaction** panel. Choose **Discover Page Parameters**
-if the page has yet to open. Add controls individually or choose **Add All**. Each added control is
-a Golden Parameter on the Web Channel and can be edited from the Inspector or driven through Golden
-automation.
+Use a stable `id` and choose a `label` for the Inspector. MapGyver loads the configured page
+to discover its declaration and automatically creates typed Golden Parameters under **Page
+Parameters** in the Web Channel Inspector and the Web Interaction panel. Controls appear in
+declaration order. Put slashes in a label, such as `"Visuals/Intensity"`, to create nested folders.
+Each folder appears at the position of its first control.
 
 ```html
 <script>
@@ -19,8 +19,8 @@ automation.
 
   draw();
   window.goldenWebControls?.register([
-    { id: 'intensity', label: 'Intensity', type: 'number', default: 0.5, min: 0, max: 1 },
-    { id: 'grid', label: 'Show grid', type: 'boolean', default: true },
+    { id: 'intensity', label: 'Visuals/Intensity', type: 'number', default: 0.5, min: 0, max: 1 },
+    { id: 'grid', label: 'Visuals/Show grid', type: 'boolean', default: true },
   ], (id, value) => {
     if (id === 'intensity') intensity = value;
     if (id === 'grid') showGrid = value;
@@ -30,7 +30,7 @@ automation.
 ```
 
 Call `register` once per document with up to 32 controls. Apply your initial defaults when the page
-starts. MapGyver calls the callback with the control ID and value when an added parameter is applied.
+starts. MapGyver calls the callback with the control ID and value when a parameter value is applied.
 The optional call lets the page use its defaults in an ordinary browser.
 
 | `type` | Value | Optional limits |
@@ -43,10 +43,11 @@ The optional call lets the page use its defaults in an ordinary browser.
 | `select` | One of the strings in the required `options` array | Up to 16 distinct choices |
 
 IDs can contain up to 64 ASCII letters, digits, hyphens, and underscores. Keep the same ID and type
-across page revisions for controls that serve the same purpose. Authored values are saved in the
-project and applied after reload or reopening when the same page declares the matching controls.
-Remove individual controls or choose **Clear All** to restore their page defaults. Changing the Web
-Channel's URL or HTML file clears the exposed parameters.
+across page revisions for controls that serve the same purpose. New controls start with the
+declared default. Matching controls keep their edited values if those values are valid and follow
+updated defaults if they were unchanged. On reload, removed controls disappear and new controls
+take their place in the declaration order. Changing the Web Channel URL or HTML file starts with
+the new source's defaults. Values are saved in the project and restored on reopening.
 
 MapGyver exposes a `point2d` control as a single Vec2 Parameter. A page that takes normalized
 hand positions can declare `{ id: 'left-hand', label: 'Left Hand', type: 'point2d', default: [0.3, 0.5], min: [0, 0], max: [1, 1] }`.

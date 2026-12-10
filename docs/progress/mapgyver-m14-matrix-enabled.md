@@ -48,14 +48,8 @@ Enabled-checkbox locator; it is updated to the normal metadata switch.
 Strict all-target Clippy with native-qualification/application-process-fixture passes
 with warnings denied. Root and Golden Core formatting pass at checkpoint.
 
-The09:20–10:00 batch is at cutoff. Checkpoint this feature;
-do not open another recovery/profiling experiment. Native
-Cell/Layer output verification and a fresh complete software cohort remain pending.
-
-M14/9 is Pending qualification and unaccepted until its required checks pass. M14/10
-fading Layer Stop is the next Active feature under the user's feature-first order. Recovery/stress
-and performance work remain in the separately deferred qualification queue; this
-feature does not close those gates or alter their budgets.
+This checkpoint did not include native Cell/Layer output or the complete software cohort.
+The results below record the second pass.
 
 ## Second-pass verification, 2026-11-20
 
