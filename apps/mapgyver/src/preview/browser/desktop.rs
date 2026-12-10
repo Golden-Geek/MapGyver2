@@ -33,6 +33,9 @@ pub(crate) fn presentation(
     runtime: ProductionRuntime<AppNode>,
     previews: BrowserPreviews,
 ) -> NativePresentation<tauri::Wry> {
+    let views = super::particle_views::Views::default();
+    let camera_control = views.clone();
+    let control_runtime = runtime.clone();
     NativePresentation::for_output_windows(move |window| {
         #[cfg(target_os = "linux")]
         let backend = LinuxDisplayBackend::for_window(window);
@@ -53,13 +56,14 @@ pub(crate) fn presentation(
                 }
             };
             let pool = RetirementPool::new(NonZeroUsize::MIN);
-            let worker = super::start_worker(runtime, previews, &pool, desktop)?;
+            let worker = super::start_worker(runtime, previews, &pool, desktop, views)?;
             while !stop.wait_timeout(CHECK) && !pool.wait_for_idle(Duration::ZERO) {}
             drop(worker);
             while !pool.wait_for_idle(CHECK) {}
             Ok(())
         }))
     })
+    .with_control(move |request, _| camera_control.control(control_runtime.current_project_generation().get(), request))
 }
 
 pub(super) struct Desktop {

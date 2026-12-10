@@ -11,7 +11,7 @@ use golden_core::{
 };
 
 pub(crate) mod behavior;
-#[cfg(all(windows, feature = "native-video"))]
+#[cfg(particle_gpu)]
 pub(super) mod gpu;
 
 const MAX_CAPACITY: i32 = 65_536;

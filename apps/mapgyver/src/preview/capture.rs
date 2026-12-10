@@ -114,7 +114,8 @@ impl CapturedPreview {
             }
         }
         for status in statuses.iter_mut() {
-            if let PreviewSource::ParticleView { reference } = status.source
+            if let PreviewSource::ParticleView { reference } | PreviewSource::BrowserParticleView { reference, .. } =
+                status.source
                 && !channels.iter().any(|channel| {
                     channel.reference == reference && channel.resolution.availability == ChannelAvailability::Ready
                 })
@@ -173,7 +174,7 @@ pub(super) fn capture_preview_with_time(
                 });
             }
             PreviewSource::Channel { reference } => channels.push(reference),
-            PreviewSource::ParticleView { reference } => {
+            PreviewSource::ParticleView { reference } | PreviewSource::BrowserParticleView { reference, .. } => {
                 channels.push(reference);
                 statuses.push(PreviewStatus {
                     source,
@@ -298,7 +299,9 @@ pub(crate) fn capture_presentation_with_time(
     let mut references = sources
         .iter()
         .filter_map(|source| match source {
-            PreviewSource::Channel { reference } | PreviewSource::ParticleView { reference } => Some(*reference),
+            PreviewSource::Channel { reference }
+            | PreviewSource::ParticleView { reference }
+            | PreviewSource::BrowserParticleView { reference, .. } => Some(*reference),
             PreviewSource::MatrixCell { .. } | PreviewSource::MatrixPlayback { .. } => None,
             PreviewSource::Screen { .. } => None,
             PreviewSource::Calibration { .. } => None,

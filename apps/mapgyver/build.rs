@@ -7,6 +7,7 @@ fn main() -> std::io::Result<()> {
         native_d3d11: { all(windows, feature = "native-video") },
         portable_preview: { all(not(native_d3d11), any(target_os = "macos", target_os = "linux", feature = "wgpu-preview")) },
         browser_preview: { any(native_d3d11, portable_preview) },
+        particle_gpu: { any(native_d3d11, portable_preview) },
         linux_web: { all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")) },
         macos_web: { target_os = "macos" },
         portable_web: { any(linux_web, macos_web) },

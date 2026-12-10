@@ -78,6 +78,12 @@ pub enum PreviewSource {
     ParticleView {
         reference: ChannelReference,
     },
+    /// Portable editor camera. The opaque viewport identity does not contain changing values.
+    BrowserParticleView {
+        reference: ChannelReference,
+        #[ts(type = "string")]
+        view: uuid::Uuid,
+    },
     MatrixCell {
         media: crate::media::protocol::MediaId,
         cell: crate::matrix::protocol::CellId,
@@ -95,7 +101,9 @@ impl PreviewSource {
     /// Renderer key, including transient editor images; not a discoverable authored channel.
     pub fn reference(self) -> Option<ChannelReference> {
         match self {
-            Self::Channel { reference } | Self::ParticleView { reference } => Some(reference),
+            Self::Channel { reference }
+            | Self::ParticleView { reference }
+            | Self::BrowserParticleView { reference, .. } => Some(reference),
             Self::MatrixCell { media, cell } => Some(ChannelReference {
                 media,
                 channel: crate::media::protocol::ChannelId(cell.0),
@@ -103,6 +111,29 @@ impl PreviewSource {
             Self::Screen { .. } | Self::Calibration { .. } | Self::MatrixPlayback { .. } => None,
         }
     }
+}
+
+/// Ephemeral desktop validation/control, never stored in the authored graph.
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(tag = "kind")]
+pub enum PortableParticleRequest {
+    #[serde(rename = "mapgyverParticleCamera")]
+    Camera {
+        #[ts(type = "number")]
+        project_generation: u64,
+        reference: ChannelReference,
+        #[ts(type = "string")]
+        view: uuid::Uuid,
+        parameters: [[f32; 4]; 4],
+    },
+    #[serde(rename = "mapgyverParticleStatus")]
+    Status {
+        #[ts(type = "number")]
+        project_generation: u64,
+        reference: ChannelReference,
+        #[ts(type = "string")]
+        view: uuid::Uuid,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -119,6 +150,7 @@ pub struct PreviewStatus {
 pub fn export_typescript(directory: impl AsRef<std::path::Path>) -> Result<(), Box<dyn std::error::Error>> {
     let directory = directory.as_ref();
     PreviewStatus::export_all(&Config::default().with_out_dir(directory).with_large_int("number"))?;
+    PortableParticleRequest::export_all(&Config::default().with_out_dir(directory).with_large_int("number"))?;
     VideoRuntimeStatus::export_all(&Config::default().with_out_dir(directory).with_large_int("number"))?;
     VideoRuntimeRequest::export_all(&Config::default().with_out_dir(directory).with_large_int("number"))?;
     std::fs::write(

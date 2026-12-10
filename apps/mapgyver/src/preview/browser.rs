@@ -48,6 +48,8 @@ mod textures;
 
 #[cfg(not(all(windows, feature = "native-video")))]
 mod desktop;
+#[cfg(portable_preview)]
+mod particle_views;
 #[cfg(not(all(windows, feature = "native-video")))]
 use desktop::Desktop;
 #[cfg(not(all(windows, feature = "native-video")))]
@@ -111,12 +113,17 @@ fn routes(previews: &BrowserPreviews, generation: u64) -> Vec<Route> {
             #[cfg(not(all(windows, feature = "native-video")))]
             if !matches!(
                 source,
-                PreviewSource::Channel { .. } | PreviewSource::MatrixCell { .. } | PreviewSource::Screen { .. }
+                PreviewSource::Channel { .. }
+                    | PreviewSource::MatrixCell { .. }
+                    | PreviewSource::Screen { .. }
+                    | PreviewSource::BrowserParticleView { .. }
             ) {
                 return None;
             }
             match source {
                 PreviewSource::MatrixPlayback { .. } | PreviewSource::ParticleView { .. } => return None,
+                #[cfg(native_d3d11)]
+                PreviewSource::BrowserParticleView { .. } => return None,
                 PreviewSource::Calibration { mode, extent } => validate_calibration(mode, extent).ok()?,
                 _ => {}
             }
@@ -229,6 +236,8 @@ pub(crate) fn start(
         pool,
         #[cfg(not(all(windows, feature = "native-video")))]
         None,
+        #[cfg(portable_preview)]
+        particle_views::Views::default(),
     )
 }
 
@@ -237,6 +246,7 @@ fn start_worker(
     previews: BrowserPreviews,
     pool: &RetirementPool,
     #[cfg(not(all(windows, feature = "native-video")))] mut desktop: Option<Desktop>,
+    #[cfg(portable_preview)] views: particle_views::Views,
 ) -> io::Result<BoundedWorker<(), ()>> {
     BoundedWorker::spawn(
         "mapgyver-browser-preview",
@@ -319,7 +329,7 @@ fn start_worker(
                                     id
                                 }
                             };
-                            owner = Some(Owner::new(
+                            let next = Owner::new(
                                 OUTPUT_SLOTS,
                                 browser_capture_extent(),
                                 #[cfg(all(windows, feature = "native-video"))]
@@ -329,7 +339,10 @@ fn start_worker(
                                 #[cfg(portable_web)]
                                 web_adapter.clone(),
                                 notifier.clone(),
-                            )?);
+                            )?;
+                            #[cfg(portable_preview)]
+                            let next = next.use_particle_views(views.clone());
+                            owner = Some(next);
                         }
                         owner.as_mut().unwrap().service(
                             &runtime,
@@ -441,6 +454,8 @@ struct Owner {
     captured: Option<CapturedPreview>,
     project_generation: u64,
     installed: Option<Installed>,
+    #[cfg(portable_preview)]
+    particle_views: Option<particle_views::Views>,
 }
 
 struct Installed {
@@ -550,6 +565,8 @@ impl Owner {
             captured: None,
             project_generation: 0,
             installed: None,
+            #[cfg(portable_preview)]
+            particle_views: None,
         };
         let root = std::env::current_dir().map_err(|error| error.to_string())?;
         #[cfg(all(windows, feature = "native-video"))]
@@ -571,8 +588,15 @@ impl Owner {
         owner.renderer.enable_videos(&root, Some(notifier.clone()))?;
         #[cfg(portable_web)]
         owner.renderer.enable_web(web_adapter, notifier.clone());
+        owner.renderer.enable_particles(notifier.clone());
         owner.renderer.enable_pictures(&root, config.pictures, Some(notifier))?;
         Ok(owner)
+    }
+
+    #[cfg(portable_preview)]
+    fn use_particle_views(mut self, views: particle_views::Views) -> Self {
+        self.particle_views = Some(views);
+        self
     }
 
     fn service(
@@ -703,6 +727,14 @@ impl Owner {
                 .map(|(slot, route)| PreviewFrameRoute {
                     output: output(slot),
                     source: route.source,
+                    #[cfg(portable_preview)]
+                    particle_camera: match route.source {
+                        PreviewSource::BrowserParticleView { reference, view } => self
+                            .particle_views
+                            .as_ref()
+                            .and_then(|views| views.camera(generation, reference, view)),
+                        _ => None,
+                    },
                 })
                 .collect();
             self.renderer.publish_preview_frames(
@@ -723,6 +755,14 @@ impl Owner {
             }
         } else {
             self.renderer.refresh()?;
+        }
+        #[cfg(portable_preview)]
+        if let Some(views) = &self.particle_views {
+            for route in &self.routes {
+                if let PreviewSource::BrowserParticleView { reference, view } = route.source {
+                    views.report(generation, reference, view, self.renderer.particle_status(reference));
+                }
+            }
         }
 
         let mut thumbnail_published = false;
@@ -771,6 +811,7 @@ impl Owner {
             .map(|route| {
                 match route.source {
                     PreviewSource::Calibration { extent, .. } => Some(extent),
+                    PreviewSource::BrowserParticleView { .. } => Some(super::layout::particle_extent()),
                     PreviewSource::Screen { screen } => self.captured.as_ref().and_then(|capture| {
                         capture
                             .screens

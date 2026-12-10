@@ -47,7 +47,7 @@ fn particle_editor_alone_demands_the_single_raw_particle_procedure() {
     };
     let renderer = renderer();
     let mut observations = renderer.source_observations();
-    observations.native_procedures = true;
+    observations.gpu_procedures = true;
     let mut next = PreviewLayout::RESERVED_TEXTURES;
     let outputs = crate::preview::layout::PreviewOutputs::from(preview);
     let plan = super::super::plan::build(
@@ -67,6 +67,8 @@ fn particle_editor_alone_demands_the_single_raw_particle_procedure() {
         super::super::plan::Sources {
             observations: &observations,
             pictures: None,
+            #[cfg(particle_gpu)]
+            particles: None,
             shaders: None,
             #[cfg(feature = "video-files")]
             videos: None,
@@ -162,6 +164,8 @@ fn preview_reuses_channel_textures_and_withdraws_geometry_without_revoking_other
         super::super::plan::Sources {
             observations: &renderer.source_observations(),
             pictures: None,
+            #[cfg(particle_gpu)]
+            particles: None,
             #[cfg(all(windows, feature = "native-video"))]
             shaders: None,
             #[cfg(feature = "video-files")]
@@ -353,6 +357,8 @@ fn mixed_screen_and_channel_views_share_sources_and_invalidate_on_surface_edits_
         super::super::plan::Sources {
             observations: &renderer.source_observations(),
             pictures: None,
+            #[cfg(particle_gpu)]
+            particles: None,
             #[cfg(all(windows, feature = "native-video"))]
             shaders: None,
             #[cfg(feature = "video-files")]

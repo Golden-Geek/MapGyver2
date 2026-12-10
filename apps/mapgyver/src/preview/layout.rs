@@ -33,10 +33,12 @@ pub struct PreviewLayout {
 }
 
 #[cfg(browser_preview)]
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct PreviewFrameRoute {
     pub output: OutputId,
     pub source: PreviewSource,
+    #[cfg(portable_preview)]
+    pub particle_camera: Option<golden_video::plan::RasterParameters>,
 }
 
 /// A window composites its measured regions together. Independent preview frames expose the
@@ -97,7 +99,11 @@ impl PreviewOutputs {
         match self {
             Self::Window(layout) => layout.pass_count(),
             #[cfg(browser_preview)]
-            Self::Frames { routes, .. } => Ok(calibrations(routes.iter().map(|route| route.source))?.len()),
+            Self::Frames { routes, .. } => Ok(calibrations(routes.iter().map(|route| route.source))?.len()
+                + routes
+                    .iter()
+                    .filter(|route| matches!(route.source, PreviewSource::BrowserParticleView { .. }))
+                    .count()),
         }
     }
 
@@ -105,7 +111,11 @@ impl PreviewOutputs {
         match self {
             Self::Window(layout) => layout.maximum_dependencies(),
             #[cfg(browser_preview)]
-            Self::Frames { routes, .. } => Ok(calibration_work(calibrations(routes.iter().map(|route| route.source))?)),
+            Self::Frames { routes, .. } => Ok(calibration_work(calibrations(routes.iter().map(|route| route.source))?)
+                + routes
+                    .iter()
+                    .filter(|route| matches!(route.source, PreviewSource::BrowserParticleView { .. }))
+                    .count()),
         }
     }
 
@@ -129,6 +139,28 @@ impl PreviewOutputs {
                     assets,
                 )?;
                 for route in routes {
+                    #[cfg(portable_preview)]
+                    if let PreviewSource::BrowserParticleView { reference, .. } = route.source {
+                        if let Some((&source, parameters)) =
+                            particles.get(&reference).zip(route.particle_camera.clone())
+                        {
+                            let view = TextureId::new((1 << 62) + route.output.get()).unwrap();
+                            submission.plan.passes.push(RenderPass {
+                                id: PassId::new(view.get()).unwrap(),
+                                output: view,
+                                descriptor: TextureDescriptor {
+                                    extent: particle_extent(),
+                                    ..*descriptor
+                                },
+                                operation: RenderOperation::ProcedureView { source, parameters },
+                            });
+                            submission.plan.outputs.push(PlanOutput {
+                                id: route.output,
+                                source: view,
+                            });
+                        }
+                        continue;
+                    }
                     if let Some(source) = resolve_texture(route.source, channels, screens, &patterns) {
                         submission.plan.outputs.push(PlanOutput {
                             id: route.output,
@@ -212,7 +244,9 @@ fn resolve_texture(
         PreviewSource::Channel { .. } | PreviewSource::MatrixCell { .. } => channels.get(&source.reference()?).copied(),
         PreviewSource::Screen { screen } => screens.get(&screen).copied(),
         PreviewSource::Calibration { .. } => patterns.get(&source).copied(),
-        PreviewSource::MatrixPlayback { .. } | PreviewSource::ParticleView { .. } => None,
+        PreviewSource::MatrixPlayback { .. }
+        | PreviewSource::ParticleView { .. }
+        | PreviewSource::BrowserParticleView { .. } => None,
     }
 }
 

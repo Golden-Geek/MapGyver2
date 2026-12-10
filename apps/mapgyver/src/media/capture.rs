@@ -57,7 +57,7 @@ pub(super) struct CapturedChannel {
     pub shader_inputs: [Option<ChannelReference>; TEXTURE_INPUTS],
     pub effects: Vec<CapturedEffect>,
     pub fx_parent: Option<ChannelReference>,
-    #[cfg(all(windows, feature = "native-video"))]
+    #[cfg(particle_gpu)]
     pub particle: Option<super::particle::gpu::Scene>,
     #[cfg(web_runtime)]
     pub web_texture: Option<ChannelReference>,
@@ -97,7 +97,7 @@ impl CapturedChannel {
             shader_inputs: Default::default(),
             effects: Vec::new(),
             fx_parent: None,
-            #[cfg(all(windows, feature = "native-video"))]
+            #[cfg(particle_gpu)]
             particle: None,
             #[cfg(web_runtime)]
             web_texture: None,
@@ -370,7 +370,7 @@ pub(crate) fn capture_channels_with_time(
             })
             .unwrap_or_else(|| frozen.map_or(0, |channel| channel.picture_reload));
         let mut sender_external_only = frozen.is_some_and(|channel| channel.sender_external_only);
-        #[cfg(all(windows, feature = "native-video"))]
+        #[cfg(particle_gpu)]
         let mut particle = frozen.and_then(|channel| channel.particle.clone());
         #[cfg(all(windows, feature = "native-video"))]
         let mut shader_uniforms = frozen.map_or_else(Default::default, |channel| channel.shader_uniforms.clone());
@@ -410,7 +410,7 @@ pub(crate) fn capture_channels_with_time(
                             return Err("channel kind differs from owner".into());
                         }
                         sender_external_only = channel.sender_external_only();
-                        #[cfg(all(windows, feature = "native-video"))]
+                        #[cfg(particle_gpu)]
                         if channel.kind() == super::protocol::MediaKind::ParticleSystem {
                             particle = super::particle::gpu::Scene::capture(engine, media);
                         }
@@ -817,7 +817,7 @@ pub(crate) fn capture_channels_with_time(
             shader_inputs,
             effects,
             fx_parent,
-            #[cfg(all(windows, feature = "native-video"))]
+            #[cfg(particle_gpu)]
             particle,
             #[cfg(web_runtime)]
             web_texture,
@@ -849,7 +849,7 @@ pub(crate) fn capture_channels_with_time(
             shader_inputs: Default::default(),
             effects: Vec::new(),
             fx_parent: None,
-            #[cfg(all(windows, feature = "native-video"))]
+            #[cfg(particle_gpu)]
             particle: None,
             #[cfg(web_runtime)]
             web_texture: None,

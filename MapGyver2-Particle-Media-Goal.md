@@ -65,6 +65,6 @@ Phase handoffs and checks are in the [particle media integration note](docs/arch
 Use only a percentage and three short lines. Increase the percentage after a phase passes and its commit exists. On a blocked turn, name the obstacle on Current. At completion use “Complete” and “None” for Current and Next.
 
 **90% complete**\
-**Previous** — Bundled Particle Spirals and qualified reload and performance on Windows x64.\
-**Current** — Verified Golden’s portable GPU procedures and GLSL linking on DX12 and software Vulkan.\
-**Next** — Connect MapGyver’s particle renderer and 3D view to wgpu, then qualify the remaining native targets.
+**Previous** — Qualified Windows x64 and verified Golden’s portable GPU runtime.\
+**Current** — Verified wgpu particles, GLSL recovery, and independent views on software Vulkan.\
+**Next** — Qualify native Linux, macOS, and Windows ARM64 hardware.

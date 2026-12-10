@@ -1,4 +1,4 @@
-//! Captures typed scene settings into the bounded D3D11 particle shader ABI.
+//! Captures typed scene settings into the common particle shader ABI.
 use super::super::MediaNode;
 use super::behavior::{
     MAX_INPUTS, MAX_INSTANCES,
@@ -8,7 +8,7 @@ use super::{MAX_EMITTERS, MAX_FORCES, TARGETS};
 use crate::app::{AppEngine, AppNode};
 use golden_core::node::{Node, NodeUuid};
 use golden_core::parameter::Vec3;
-use golden_video::native::{MAX_PROCEDURE_PARAMETERS, Procedure, ProcedureLayout, ProcedureProgram};
+use golden_video::procedure::{MAX_PROCEDURE_PARAMETERS, Procedure, ProcedureLayout, ProcedureProgram};
 use std::sync::{Arc, OnceLock};
 
 const HEADER: usize = 7;
@@ -17,7 +17,11 @@ const FORCE_BLOCK: usize = 3;
 const FORCE_OFFSET: usize = HEADER + MAX_EMITTERS * EMITTER_BLOCK;
 const HOOK_OFFSET: usize = FORCE_OFFSET + MAX_FORCES * FORCE_BLOCK;
 const PARAMETERS: usize = HOOK_OFFSET + (1 + MAX_INPUTS) * MAX_INSTANCES;
-pub(in crate::media) const PROGRAM_SOURCE: &str = include_str!("particles.hlsl");
+pub(in crate::media) const PROGRAM_SOURCE: &str = if cfg!(native_d3d11) {
+    include_str!("particles.hlsl")
+} else {
+    include_str!("particles.wgsl")
+};
 const POOL_HEADER: u32 = 1 + MAX_EMITTERS as u32;
 const PARTICLE_BYTES: u32 = 64;
 const _: () = assert!(PARAMETERS <= MAX_PROCEDURE_PARAMETERS);
@@ -181,7 +185,7 @@ impl Scene {
         } else {
             (
                 PROGRAM
-                    .get_or_init(|| ProcedureProgram::compile_hlsl_with_setup(PROGRAM_SOURCE))
+                    .get_or_init(super::behavior::compiler::default_program)
                     .as_ref()
                     .map_err(Clone::clone)?,
                 self.parameters.clone(),

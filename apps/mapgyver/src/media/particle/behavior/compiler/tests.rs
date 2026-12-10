@@ -1,6 +1,11 @@
 use super::*;
 
 #[test]
+fn built_in_particle_program_matches_the_renderer_abi() {
+    default_program().unwrap_or_else(|error| panic!("{error}"));
+}
+
+#[test]
 fn linked_particle_hooks_compile_namespaced_spawn_and_force_while_values_use_one_abi() {
     let spawn_id = NodeUuid(uuid::Uuid::new_v4());
     let force_id = NodeUuid(uuid::Uuid::new_v4());
