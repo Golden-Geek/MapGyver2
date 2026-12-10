@@ -8,12 +8,21 @@ import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { observeNativeAdapter } from './native-adapter.mjs';
 import { openNativeEditor } from './native-editor.mjs';
+import { particleLifecycle, verifyParticleTraces } from './native-particle-lifecycle.mjs';
 
 const execFile = promisify(execFileCallback);
-const root = path.resolve(process.argv[2] ?? 'target/mapgyver-native-particle');
+const lifecycle = process.argv.includes('--lifecycle');
+const visiblePreview = !lifecycle || process.argv.includes('--visible-preview');
+const root = path.resolve(
+	process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'target/mapgyver-native-particle'
+);
 await mkdir(root, { recursive: true });
 const directory = await mkdtemp(path.join(root, 'run-'));
-const app = await openNativeEditor({ appDataDirectory: path.join(directory, 'profile') });
+const traces = path.join(directory, 'traces');
+const app = await openNativeEditor({
+	appDataDirectory: path.join(directory, 'profile'),
+	environment: lifecycle ? { MAPGYVER_NATIVE_DIAGNOSTICS: traces } : undefined
+});
 const { page } = app;
 const executable = path.resolve('target/debug/native_qualification.exe');
 const pixels = 'apps/mapgyver/tests/native/particle_media_pixels.py';
@@ -22,6 +31,7 @@ const run = async (command, args) =>
 const tab = (label) => page.getByRole('tab').filter({ hasText: new RegExp(`^${label}$`) });
 let token;
 let stage = 'create Particle System by menu';
+let result;
 
 async function post(route, body) {
 	const response = await fetch(app.base + '/api/ui/' + route, {
@@ -108,10 +118,8 @@ try {
 	const adapter = await observeNativeAdapter(page, hardware);
 	await delay(400);
 
-	stage = 'verify motion in independent mapped Screen pixels';
-	const samples = [];
-	for (let index = 0; index < 3; index++) {
-		const target = path.join(directory, `screen-${index}`);
+	const captureScreen = async (label) => {
+		const target = path.join(directory, label);
 		const receipt = JSON.parse(
 			await run(executable, [
 				'--role',
@@ -125,9 +133,12 @@ try {
 			])
 		);
 		assert.deepEqual(receipt, { ...extent, retired: true });
-		const rgb = JSON.parse(
-			await run('python', [pixels, 'screen', path.join(target, 'pixels.png')])
-		);
+		return JSON.parse(await run('python', [pixels, 'screen', path.join(target, 'pixels.png')]));
+	};
+	stage = 'verify motion in independent mapped Screen pixels';
+	const samples = [];
+	for (let index = 0; index < 3; index++) {
+		const rgb = await captureScreen(`screen-${index}`);
 		assert(rgb.particles > 50 && rgb.transparent > 10000, JSON.stringify(rgb));
 		samples.push(rgb);
 	}
@@ -138,24 +149,58 @@ try {
 	);
 
 	stage = 'verify moving particle pixels inside the visible native Preview';
-	const ready = path.join(directory, 'preview.json');
-	await writeFile(
-		ready,
-		JSON.stringify({
-			pid: app.app.pid,
-			box: await view.boundingBox(),
-			dpr: await page.evaluate(() => devicePixelRatio)
-		})
-	);
-	const preview = JSON.parse(await run('python', [pixels, 'preview', ready]));
-	assert(
-		preview.every(({ particles }) => particles > 20),
-		JSON.stringify(preview)
-	);
-	assert(new Set(preview.map(({ hash }) => hash)).size > 1, 'preview particle positions change');
-	const result = { adapter, autowiredSurface: true, preview, output: samples };
-	await writeFile(path.join(directory, 'result.json'), JSON.stringify(result, null, 2));
-	console.log(JSON.stringify({ directory, ...result }));
+	const capturePreview = async (label) => {
+		const folder = path.join(directory, label);
+		await mkdir(folder, { recursive: true });
+		const ready = path.join(folder, 'preview.json');
+		await writeFile(
+			ready,
+			JSON.stringify({
+				pid: app.app.pid,
+				box: await view.boundingBox(),
+				dpr: await page.evaluate(() => devicePixelRatio)
+			})
+		);
+		return JSON.parse(await run('python', [pixels, 'preview', ready]));
+	};
+	const preview = visiblePreview ? await capturePreview('original-preview') : null;
+	if (preview) {
+		assert(
+			preview.every(({ particles }) => particles > 20),
+			JSON.stringify(preview)
+		);
+		assert(new Set(preview.map(({ hash }) => hash)).size > 1, 'preview particle positions change');
+	}
+	result = { adapter, autowiredSurface: true, preview, output: samples };
+	if (lifecycle) {
+		result.lifecycle = await particleLifecycle({
+			post,
+			edit,
+			owner,
+			scene,
+			traces,
+			captureScreen,
+			capturePreview: visiblePreview ? capturePreview : null,
+			setStage: (value) => (stage = value),
+			async showPreview(copy) {
+				await tab('Medias').click();
+				await page.keyboard.press('Escape');
+				await manager.getByRole('button', { name: copy.label, exact: true }).click();
+				await tab('Media Preview').click();
+				await page.waitForFunction(
+					(id) => {
+						const panel = document.querySelector('[data-panel-id="media-preview"]');
+						return (
+							panel?.getAttribute('data-preview-media') === id &&
+							panel.querySelector('.native-preview')?.dataset.previewInstalled === 'true'
+						);
+					},
+					copy.id,
+					{ timeout: 15000 }
+				);
+			}
+		});
+	}
 } catch (error) {
 	await writeFile(
 		path.join(directory, 'failure.json'),
@@ -165,3 +210,17 @@ try {
 } finally {
 	await app.close();
 }
+
+if (lifecycle) {
+	try {
+		result.traces = await verifyParticleTraces(traces);
+	} catch (error) {
+		await writeFile(
+			path.join(directory, 'failure.json'),
+			JSON.stringify({ stage: 'verify lifecycle traces', error: String(error) }, null, 2)
+		);
+		throw error;
+	}
+}
+await writeFile(path.join(directory, 'result.json'), JSON.stringify(result, null, 2));
+console.log(JSON.stringify({ directory, ...result }));

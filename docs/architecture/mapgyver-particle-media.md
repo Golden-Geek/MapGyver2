@@ -143,3 +143,42 @@ three independent 640 × 360 Spout captures of the mapped Screen. The Screen sam
 transparent empty pixels. This is a functional Windows x64 check, not a timing, memory, or
 cross-platform qualification. Next, complete lifecycle and prove per-tick fan-out and instance
 independence directly.
+
+## Phase 3 lifecycle
+
+`Paused` and `Reset` use the standard Golden parameter path. Pause holds this scene rather than
+pausing the renderer. Camera and appearance edits can still redraw the held particles. Resume
+reanchors to the next admitted content sample without catching up elapsed paused time. Reset
+rebuilds the deterministic, immediately visible starting distribution for that media identity,
+including while paused. A Golden clock epoch change is a discontinuity, not an integration
+interval. It resets the pool, and reverse playback holds the forward-only simulation. A late
+positive simulation step is capped at 100 ms.
+
+One bounded structured buffer holds the particle slots and a GPU-only emission counter. Per
+content tick, the setup kernel budgets births from the fractional emission rate. The update
+kernel ages live particles and lets free or expired slots claim that budget. Exhaustion drops
+excess births without replacing live particles or banking a burst. Lifetime is latched at birth.
+Setting the emitter rate to zero stops spawning without deleting live particles. Capacity is
+bounded to 1–65,536 regardless of Inspector range metadata. Resize starts a fresh simulation
+rather than restoring an older pool of the same size. A duplicate has distinct live state and
+its own deterministic seed. A scene with no remaining output demand may retire its pool, and
+reopening it starts a fresh distribution.
+
+The compiled channel pass issues one logical simulation update per admitted content tick, shared
+by Preview and all Screen consumers. Setup and advance are ordered GPU stages of that update.
+Cached presentation only redraws initialized state. Golden’s completion-retained plans own the
+structured buffer and constants. Allocation, command submission and last-owner release are
+observable in opt-in diagnostics without inspecting the buffer. Particle storage has no CPU
+access or staging copy. Qualification reads only finished Preview and Screen pixels, externally
+to the simulation path.
+
+Golden `9f81e85f8127fae524223aa09de5f494da7ca2ed` supplies the transport fence and procedure
+traces. The [native lifecycle fixture](../../apps/mapgyver/tests/browser/native-particle-media.mjs)
+with `--lifecycle` verified pause, repeatable reset positions, resume, one-slot birth and expiry,
+and independent duplicate state on Windows x64 with the RTX 5080 Laptop GPU. One successful
+capture joined 334 simulation steps to accepted deliveries for both Media Preview and Spout
+Screen. Another 76 shared delivery ticks contained a held original and an advancing duplicate.
+All five observed pools were released while the app was still running. The one-slot and default
+payloads were 256 and 37,072 bytes respectively, excluding driver storage. Lifecycle validation
+uses native Preview installation and output acceptance rather than requiring the editor window
+to be in the foreground. Add `--visible-preview` for the extra owned-window pixel samples.

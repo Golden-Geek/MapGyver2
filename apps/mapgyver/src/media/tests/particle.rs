@@ -60,3 +60,65 @@ fn particle_system_owns_typed_defaults_and_reloads_an_edited_emitter() {
         ParamValue::Float(123.0)
     );
 }
+
+#[test]
+fn particle_transport_parameters_enforce_capacity_and_keep_an_independent_pause() {
+    let mut engine = fixture();
+    let reference = create(&mut engine, MediaKind::ParticleSystem);
+    let other = create(&mut engine, MediaKind::ParticleSystem);
+    let scene = |engine: &AppEngine, reference: ChannelReference| {
+        child(
+            engine,
+            engine.node_id_by_uuid(reference.media.0).unwrap(),
+            "particle_scene",
+        )
+    };
+    let first = scene(&engine, reference);
+    let second = scene(&engine, other);
+    let pause = child(&engine, first, "paused");
+    let other_pause = child(&engine, second, "paused");
+    let capacity = child(&engine, first, "capacity");
+    let reset = child(&engine, first, "reset");
+    let write = |engine: &mut AppEngine, node, value| {
+        apply_project_intent(
+            engine,
+            UiEditIntent::SetParam {
+                node,
+                value,
+                behaviour: ParameterEventBehaviour::Append,
+            },
+        )
+    };
+    let read = |engine: &AppEngine, id| engine.nodes.get(id).unwrap().engine_param_snapshot().unwrap().value;
+    assert_eq!(read(&engine, capacity), ParamValue::Int(768));
+    // The standard UI write adapts to range metadata. Even if that metadata is relaxed,
+    // the owner must still enforce the physical pool limit.
+    assert!(write(&mut engine, capacity, ParamValue::Int(65_537)).success);
+    assert_eq!(read(&engine, capacity), ParamValue::Int(65_536));
+    assert!(
+        apply_project_intent(
+            &mut engine,
+            UiEditIntent::SetParamConstraints {
+                node: capacity,
+                constraints: Default::default(),
+            }
+        )
+        .success
+    );
+    assert!(!write(&mut engine, capacity, ParamValue::Int(65_537)).success);
+    assert_eq!(read(&engine, capacity), ParamValue::Int(65_536));
+    assert!(write(&mut engine, capacity, ParamValue::Int(1)).success);
+    assert!(write(&mut engine, capacity, ParamValue::Int(65_536)).success);
+    assert!(write(&mut engine, pause, ParamValue::Bool(true)).success);
+    assert!(write(&mut engine, reset, ParamValue::Trigger()).success);
+    assert_eq!(read(&engine, pause), ParamValue::Bool(true));
+    assert_eq!(read(&engine, other_pause), ParamValue::Bool(false));
+    let saved = to_sparse_project_json_pretty(&engine).unwrap();
+    let mut loaded = from_sparse_project_json::<AppNode>(&saved).unwrap();
+    loaded.apply_edits().unwrap();
+    crate::media::validate_project(&loaded).unwrap();
+    assert_eq!(
+        read(&loaded, child(&loaded, scene(&loaded, reference), "paused")),
+        ParamValue::Bool(true)
+    );
+}
