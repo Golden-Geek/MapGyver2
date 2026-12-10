@@ -20,6 +20,11 @@ pub(super) type ChannelInput = std::sync::Arc<input::Controls>;
 #[cfg(not(web_runtime))]
 pub(super) type ChannelInput = ();
 
+#[cfg(web_runtime)]
+pub(super) type ControlSchema = std::sync::Arc<declarations::Declaration>;
+#[cfg(not(web_runtime))]
+pub(super) type ControlSchema = ();
+
 pub(super) fn is_control(decl_id: &str) -> bool {
     decl_id.starts_with(CONTROL_PREFIX) || decl_id == CONTROL_FOLDER
 }
