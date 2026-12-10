@@ -65,6 +65,7 @@ fn native_active_areas_are_black_even_without_sources_while_the_workbench_keeps_
                     }]),
                     overlay_scale: 1.0,
                     overlay_capacity: 1,
+                    raster_parameters: Default::default(),
                     tile_groups: None,
                     source_rect: UnitRect::FULL,
                 })
@@ -87,6 +88,7 @@ fn native_active_areas_are_black_even_without_sources_while_the_workbench_keeps_
             &mut submission,
             &HashMap::new(),
             &HashMap::from([(screens[0], source)]),
+            &HashMap::new(),
             &mut Default::default(),
             None,
         )

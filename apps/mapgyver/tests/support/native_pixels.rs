@@ -285,6 +285,7 @@ impl Fixture {
                     visible: true,
                     overlays: Vec::new(),
                     overlay_capacity: 0,
+                    raster_parameters: None,
                     tile_groups: None,
                 }],
             },

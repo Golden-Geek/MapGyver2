@@ -52,6 +52,7 @@ fn pending_replacement_retains_each_views_own_image_and_installs_when_ready() {
                 overlays: Default::default(),
                 overlay_scale: 1.,
                 overlay_capacity: 0,
+                raster_parameters: Default::default(),
                 tile_groups: None,
             })
             .collect(),

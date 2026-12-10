@@ -113,6 +113,15 @@ impl CapturedPreview {
                 status.message = Some(format!("{missing} Screen source(s) unavailable"));
             }
         }
+        for status in statuses.iter_mut() {
+            if let PreviewSource::ParticleView { reference } = status.source
+                && !channels.iter().any(|channel| {
+                    channel.reference == reference && channel.resolution.availability == ChannelAvailability::Ready
+                })
+            {
+                status.message = Some("Live particle rendering is unavailable on this renderer".into());
+            }
+        }
         statuses
     }
     pub fn is_current(&self) -> bool {
@@ -164,6 +173,17 @@ pub(super) fn capture_preview_with_time(
                 });
             }
             PreviewSource::Channel { reference } => channels.push(reference),
+            PreviewSource::ParticleView { reference } => {
+                channels.push(reference);
+                statuses.push(PreviewStatus {
+                    source,
+                    extent: Some(super::layout::particle_extent()),
+                    error: None,
+                    message: None,
+                    matrix: None,
+                    shader_file_revision: None,
+                });
+            }
             source @ PreviewSource::MatrixPlayback { reference } => playback_observers.push((source, reference)),
             source @ PreviewSource::MatrixCell { .. } => editors.push(source),
             PreviewSource::Screen { screen } => {
@@ -279,7 +299,9 @@ pub(crate) fn capture_presentation_with_time(
         .iter()
         .filter_map(|source| match source {
             PreviewSource::Channel { reference } => Some(*reference),
-            PreviewSource::MatrixCell { .. } | PreviewSource::MatrixPlayback { .. } => None,
+            PreviewSource::MatrixCell { .. }
+            | PreviewSource::MatrixPlayback { .. }
+            | PreviewSource::ParticleView { .. } => None,
             PreviewSource::Screen { .. } => None,
             PreviewSource::Calibration { .. } => None,
         })

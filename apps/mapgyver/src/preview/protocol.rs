@@ -74,6 +74,10 @@ pub enum PreviewSource {
     Channel {
         reference: ChannelReference,
     },
+    /// Dedicated native editor raster of a particle procedure, never an authored channel.
+    ParticleView {
+        reference: ChannelReference,
+    },
     MatrixCell {
         media: crate::media::protocol::MediaId,
         cell: crate::matrix::protocol::CellId,
@@ -91,7 +95,7 @@ impl PreviewSource {
     /// Renderer key, including transient editor images; not a discoverable authored channel.
     pub fn reference(self) -> Option<ChannelReference> {
         match self {
-            Self::Channel { reference } => Some(reference),
+            Self::Channel { reference } | Self::ParticleView { reference } => Some(reference),
             Self::MatrixCell { media, cell } => Some(ChannelReference {
                 media,
                 channel: crate::media::protocol::ChannelId(cell.0),

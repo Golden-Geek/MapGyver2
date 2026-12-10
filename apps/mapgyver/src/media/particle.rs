@@ -164,9 +164,9 @@ fn checked_capacity(value: i32) -> Result<u32, String> {
 #[children(
     active: bool = true (label = "Emitting", description = "Stop new births without removing live particles.");
     shape: Enum = "Point" (label = "Shape", enum_options = crate::parameters::enum_options(&["Point", "Directional", "Box"]), constraint_policy = "reject");
-    position: Vec3 = Vec3::new(0.0, -0.75, 0.0) [(-1000.0, -1000.0, -1000.0)..(1000.0, 1000.0, 1000.0)] (label = "Position", constraint_policy = "reject");
-    rotation: Vec3 = Vec3::new(90.0, 0.0, 0.0) [(-360.0, -360.0, -360.0)..(360.0, 360.0, 360.0)] (label = "Rotation", unit = "deg", description = "Local -Z is forward.", constraint_policy = "reject");
-    extent: Vec3 = Vec3::new(1.0, 1.0, 1.0) [(0.01, 0.01, 0.01)..(1000.0, 1000.0, 1000.0)] (label = "Box Extent", description = "Full lengths along local axes.", dependency = |node: &Self| node.shape.get_ref().as_str() == "Box", constraint_policy = "reject");
+    position: Vec3 = Vec3::new(0.0, -0.75, 0.0) [(-1000.0, -1000.0, -1000.0)..(1000.0, 1000.0, 1000.0)] (label = "Position", tags = vec!["mapgyver.spatial.translation".into()], constraint_policy = "reject");
+    rotation: Vec3 = Vec3::new(90.0, 0.0, 0.0) [(-360.0, -360.0, -360.0)..(360.0, 360.0, 360.0)] (label = "Rotation", unit = "deg", description = "Local -Z is forward.", dependency = |node: &Self| node.shape.get_ref().as_str() != "Point", tags = vec!["mapgyver.spatial.rotation".into()], constraint_policy = "reject");
+    extent: Vec3 = Vec3::new(1.0, 1.0, 1.0) [(0.01, 0.01, 0.01)..(1000.0, 1000.0, 1000.0)] (label = "Box Extent", description = "Full lengths along local axes.", dependency = |node: &Self| node.shape.get_ref().as_str() == "Box", tags = vec!["mapgyver.spatial.extent".into()], constraint_policy = "reject");
     rate: f64 = 240.0 [0.0..4000.0] (label = "Rate", unit = "particles/s", constraint_policy = "reject");
     lifetime: f64 = 2.4 [0.05..30.0] (label = "Lifetime", unit = "s", constraint_policy = "reject");
     speed: f64 = 1.65 [0.0..50.0] (label = "Speed", description = "Initial speed in world units per second.", constraint_policy = "reject");
@@ -189,7 +189,7 @@ impl EmitterNode {
 
 #[node("mapgyver.particle.directional_force", label = "Directional Force", user_permissions = editable_object())]
 #[children(
-    rotation: Vec3 = Vec3::new(0.0, 0.0, 0.0) [(-360.0, -360.0, -360.0)..(360.0, 360.0, 360.0)] (label = "Rotation", unit = "deg", description = "Local -Z is the direction of positive acceleration.", constraint_policy = "reject");
+    rotation: Vec3 = Vec3::new(0.0, 0.0, 0.0) [(-360.0, -360.0, -360.0)..(360.0, 360.0, 360.0)] (label = "Rotation", unit = "deg", description = "Local -Z is the direction of positive acceleration.", tags = vec!["mapgyver.spatial.rotation".into()], constraint_policy = "reject");
     strength: f64 = 1.0 [-500.0..500.0] (label = "Strength", unit = "units/s²", constraint_policy = "reject");
     target: Enum = "All" (label = "Target", enum_options = crate::parameters::enum_options(TARGETS), constraint_policy = "reject");
 )]
@@ -200,9 +200,9 @@ impl Node for DirectionalForceNode {}
 
 #[node("mapgyver.particle.vortex", label = "Vortex", user_permissions = editable_object())]
 #[children(
-    position: Vec3 = Vec3::new(0.0, 0.0, 0.0) [(-1000.0, -1000.0, -1000.0)..(1000.0, 1000.0, 1000.0)] (label = "Center", constraint_policy = "reject");
-    rotation: Vec3 = Vec3::new(0.0, 0.0, 0.0) [(-360.0, -360.0, -360.0)..(360.0, 360.0, 360.0)] (label = "Rotation", unit = "deg", description = "Local -Z is the axis of rotation.", constraint_policy = "reject");
-    radius: f64 = 4.0 [0.01..1000.0] (label = "Radius", description = "Influence falls linearly to zero at this distance.", constraint_policy = "reject");
+    position: Vec3 = Vec3::new(0.0, 0.0, 0.0) [(-1000.0, -1000.0, -1000.0)..(1000.0, 1000.0, 1000.0)] (label = "Center", tags = vec!["mapgyver.spatial.translation".into()], constraint_policy = "reject");
+    rotation: Vec3 = Vec3::new(0.0, 0.0, 0.0) [(-360.0, -360.0, -360.0)..(360.0, 360.0, 360.0)] (label = "Rotation", unit = "deg", description = "Local -Z is the axis of rotation.", tags = vec!["mapgyver.spatial.rotation".into()], constraint_policy = "reject");
+    radius: f64 = 4.0 [0.01..1000.0] (label = "Radius", description = "Influence falls linearly to zero at this distance.", tags = vec!["mapgyver.spatial.radius".into()], constraint_policy = "reject");
     strength: f64 = 3.0 [-500.0..500.0] (label = "Strength", unit = "units/s²", constraint_policy = "reject");
     target: Enum = "All" (label = "Target", enum_options = crate::parameters::enum_options(TARGETS), constraint_policy = "reject");
 )]
@@ -213,8 +213,8 @@ impl Node for VortexNode {}
 
 #[node("mapgyver.particle.camera", label = "Output Camera", user_permissions = NodeUserPermissions::none())]
 #[children(
-    position: Vec3 = Vec3::new(0.0, 0.5, 6.0) [(-1000.0, -1000.0, -1000.0)..(1000.0, 1000.0, 1000.0)] (label = "Position", constraint_policy = "reject");
-    rotation: Vec3 = Vec3::new(0.0, 0.0, 0.0) [(-360.0, -360.0, -360.0)..(360.0, 360.0, 360.0)] (label = "Rotation", unit = "deg", description = "Local -Z is the viewing direction.", constraint_policy = "reject");
+    position: Vec3 = Vec3::new(0.0, 0.5, 6.0) [(-1000.0, -1000.0, -1000.0)..(1000.0, 1000.0, 1000.0)] (label = "Position", tags = vec!["mapgyver.spatial.translation".into()], constraint_policy = "reject");
+    rotation: Vec3 = Vec3::new(0.0, 0.0, 0.0) [(-360.0, -360.0, -360.0)..(360.0, 360.0, 360.0)] (label = "Rotation", unit = "deg", description = "Local -Z is the viewing direction.", tags = vec!["mapgyver.spatial.rotation".into()], constraint_policy = "reject");
     projection: Enum = "Perspective" (label = "Projection", enum_options = crate::parameters::enum_options(&["Perspective", "Orthographic"]), constraint_policy = "reject");
     field_of_view: f64 = 48.0 [5.0..150.0] (label = "Vertical Field of View", unit = "deg", dependency = |node: &Self| node.projection.get_ref().as_str() == "Perspective", constraint_policy = "reject");
     view_height: f64 = 5.34 [0.01..1000.0] (label = "View Height", dependency = |node: &Self| node.projection.get_ref().as_str() == "Orthographic", constraint_policy = "reject");

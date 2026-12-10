@@ -50,6 +50,7 @@ fn layout(sources: &[PreviewSource]) -> PreviewLayout {
                     overlays: Arc::from([]),
                     overlay_scale: 1.,
                     overlay_capacity: 0,
+                    raster_parameters: Default::default(),
                     tile_groups: None,
                 })
                 .collect(),
@@ -72,6 +73,7 @@ fn repeated_pattern_views_share_one_stable_native_pass_without_channels_or_exter
     preview
         .append(
             &mut first,
+            &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
             &mut Default::default(),
@@ -103,6 +105,7 @@ fn repeated_pattern_views_share_one_stable_native_pass_without_channels_or_exter
             &mut second,
             &HashMap::new(),
             &HashMap::new(),
+            &HashMap::new(),
             &mut Default::default(),
             None,
         )
@@ -121,6 +124,7 @@ fn grid_uses_the_existing_native_canvas_pattern_and_original_admission_limits() 
     preview
         .append(
             &mut submission,
+            &HashMap::new(),
             &HashMap::new(),
             &HashMap::new(),
             &mut Default::default(),

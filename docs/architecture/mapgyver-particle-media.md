@@ -219,3 +219,49 @@ locked MapGyver tests, and 56 locked Golden plan/procedure tests passed. Golden 
 combined D3D11 and wgpu compile check. An existing MapGyver process held the usual Cargo output
 path, so native acceptance used the freshly linked executable from `target/debug/deps` in an
 isolated profile. Rendering acceptance remains Windows D3D11 only.
+
+## Phase 5 particle editor
+
+Use **Open Particle Editor** on the media row or its context menu. The scene list and the
+viewport select the same Golden nodes. Use right drag (or Alt-drag) to orbit, middle drag
+(or Shift-drag) to pan, the wheel to dolly, and **F** to frame the selected object. Home resets
+only the editor camera. The Guides switch controls the viewport's grid, shapes, picking and
+gizmos. The output camera is an ordinary selectable object, with its own position, rotation
+and frustum. The directional force arrow uses a fixed editor-only anchor because the force
+is global in the selected particle groups.
+
+The viewport reads `mapgyver.spatial.translation`, `.rotation`, `.extent` and `.radius` tags
+from typed Golden parameters. Translation writes world axes. Box extents use local axes and
+store full widths. Rotation rings follow the actual X-then-Y-then-Z Euler component axes.
+Only parameters in manual control show writable handles. Each drag submits canonical values
+continuously in one Golden edit session. Escape restores the original value and a restored
+gesture does not leave an Undo transaction or discard Redo.
+
+The native editor uses Golden `cba6b1abf7c18184f26fa7202dbbdae9e6f3b67b` for a raster-only pass
+at 800 × 450. The pass depends on the raw media
+procedure even when the editor is its only consumer. It samples the same GPU buffer and clock
+as the normal output. Four view-local camera registers replace the output-camera registers for
+the second raster only. Camera navigation updates the installed preview binding without
+changing its route. The editor grid and handles are DOM overlays and never enter the model's
+texture, FX, Matrix or Screen outputs. Native D3D11 is required for live particles in this panel.
+
+The [native editor fixture](../../apps/mapgyver/tests/browser/native-particle-editor.mjs),
+invoked as `native-particle-media.mjs --editor`, exercised real WebView2 gestures on the
+RTX 5080 Laptop GPU. Picking and list selection updated the ordinary Inspector. The point
+emitter moved +0.206 world units on X, the rotated box grew from 1.00 to 1.78 on local X,
+the force rotated about Y by 63 degrees, and the vortex radius grew from 4.00 to 5.07. Golden
+reported values before release, and Undo, Redo and Escape restored the expected values. A
+repeat also canceled a gesture with Redo available and verified that it still worked.
+
+At 640 × 360 the mapped Screen was byte-identical through orbit, pan, zoom and guide toggling.
+Moving the output camera shifted the particle centroid 18.6 pixels left, and Undo restored
+the exact held RGBA frame. On 203 advancing and 212 held presentations accepted by both the
+native window and Spout Screen, the viewport used the same storage and elapsed time as the
+owner with no compute dispatch of its own. The optional foreground-window pixel capture did
+not run because the owned fixture was not foreground. These results use the accepted native
+draws and independent mapped pixels, with no simulation readback.
+
+Software checks passed for the locked native build, 20 MapGyver particle/preview/contract
+tests, three viewport geometry tests, 80 Golden Video tests, 68 Golden history-related tests,
+and 75 Golden Video UI tests. MapGyver and Golden formatting and the pinned npm type checks
+were clean.
