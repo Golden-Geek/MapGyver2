@@ -200,8 +200,8 @@ try {
 	await view.evaluate((element) => {
 		window.sequencePreviewWaits = [];
 		const observe = () => {
-			const message = element.querySelector('[role=status]')?.textContent;
-			if (message?.includes('Waiting for preview source'))
+			const message = element.querySelector('[role=alert]')?.textContent;
+			if (message?.includes('No active input can render yet'))
 				window.sequencePreviewWaits.push(message);
 		};
 		new MutationObserver(observe).observe(element, {

@@ -1,6 +1,7 @@
 // Real WebView pointer gestures and the independent mapped Screen. The optional visible
 // window capture reads final pixels of our owned fixture and never samples GPU state.
 import assert from 'node:assert/strict';
+import { particleChild } from '../particle-graph.mjs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { traceRows } from './native-particle-lifecycle.mjs';
@@ -41,7 +42,12 @@ export async function verifyParticleEditor({
 	const fresh = async (old) => (await graph()).find((node) => old.uuid === node.uuid);
 	const typed = async (name) =>
 		child(await fresh(scene), (item) => item.node_type === scope + name);
-	const param = async (node, field) => child(await fresh(node), (item) => item.decl_id === field);
+	const param = async (node, field) => {
+		const nodes = await graph();
+		const parameter = particleChild(nodes, nodes.find((item) => item.uuid === node.uuid), field);
+		assert(parameter, `missing ${field}`);
+		return parameter;
+	};
 	const value = async (node) => (await fresh(node)).data.param.value;
 	const intent = async (request) => {
 		const ack = await post('intent', request);
@@ -52,7 +58,8 @@ export async function verifyParticleEditor({
 		intent({ kind: 'setParam', node: node.node_id, value, behaviour: 'Append' });
 	const emitter = await typed('emitter');
 	const cam = await typed('camera');
-	const pause = await param(scene, 'paused');
+	const particles = await child(scene, (node) => node.decl_id === 'particles');
+	const pause = await param(particles, 'paused');
 	const emitPosition = await param(emitter, 'position');
 
 	setStage('open the dedicated Particle Editor from Medias and present the shared render pass');
@@ -68,17 +75,42 @@ export async function verifyParticleEditor({
 	);
 	await native.locator('.unavailable').waitFor({ state: 'detached' });
 	await delay(650);
-	const item = (node) => panel.locator(`[data-particle-object="${node.uuid}"]`);
+	const row = (node) => panel.locator(`[role="treeitem"][data-tree-node-id="${node.node_id}"]`);
+	const item = (node) => row(node).locator('.outliner-item-label');
 	const pick = (node) => viewport.locator(`[data-particle-pick="${node.uuid}"] .marker-hit`);
 	const button = (label) => panel.getByRole('button', { name: label, exact: true });
 	const gizmo = (name) => viewport.locator(`[data-particle-handle="${name}"]`);
+	const viewSize = () =>
+		viewport.evaluate((element) => [element.clientWidth, element.clientHeight]);
+	const frameSettled = () =>
+		until(
+			'frame selected settled',
+			() => viewport.getAttribute('data-camera-animating'),
+			(s) => s === 'false'
+		);
+	const apertureBox = await viewport.boundingBox();
+	const canvasBox = await panel.locator('.particle-canvas').boundingBox();
+	const toolbarBox = await panel.getByRole('group', { name: 'Viewport controls' }).boundingBox();
+	assert.deepEqual(apertureBox, canvasBox, '3D viewport fills the available pane');
+	assert.deepEqual(await native.boundingBox(), apertureBox, 'native raster fills the working view');
+	assert(Math.abs(apertureBox.width / apertureBox.height - 16 / 9) > 0.1);
+	assert(Math.abs(toolbarBox.x + toolbarBox.width / 2 - (canvasBox.x + canvasBox.width / 2)) < 1);
+	assert(toolbarBox.y - canvasBox.y < 16, 'toolbar floats at the top');
+	const cube = panel.getByRole('group', { name: 'View cube' });
+	assert.equal(await cube.getByText(/^(Perspective|Switching|Orthographic)$/).count(), 0);
+	assert(
+		await cube
+			.locator('.face-label')
+			.first()
+			.evaluate((label) => getComputedStyle(label).transform.startsWith('matrix3d('))
+	);
 	async function selected(node) {
 		await until(
 			'shared Golden selection',
 			() => viewport.getAttribute('data-particle-selection'),
 			(s) => s === node.uuid
 		);
-		assert.equal(await item(node).getAttribute('aria-pressed'), 'true');
+		assert.equal(await row(node).getAttribute('aria-selected'), 'true');
 		await page
 			.locator(`.inspector-header[data-node-id="${node.node_id}"]`)
 			.waitFor({ timeout: 8000 });
@@ -89,11 +121,7 @@ export async function verifyParticleEditor({
 			() => viewport.getAttribute('data-edit-active'),
 			(s) => s === 'false'
 		);
-		assert.equal(
-			await panel.locator('footer [role="alert"]').count(),
-			0,
-			await panel.locator('footer').innerText()
-		);
+		assert.deepEqual(await panel.locator('.particle-edit-error').allTextContents(), []);
 	}
 	const boxCenter = async (locator) => {
 		await locator.waitFor({ timeout: 8000 });
@@ -102,11 +130,30 @@ export async function verifyParticleEditor({
 		return [box.x + box.width / 2, box.y + box.height / 2];
 	};
 	async function startDrag(name, dx, dy) {
+		await until('previous edit fully closed', () => button('Add child item').isEnabled(), Boolean);
 		const target = gizmo(name);
 		await target.hover();
 		const [x, y] = await boxCenter(target);
 		await page.mouse.move(x, y);
+		assert.equal(
+			await page.evaluate(
+				({ x, y }) =>
+					document
+						.elementFromPoint(x, y)
+						?.closest('[data-particle-handle]')
+						?.getAttribute('data-particle-handle'),
+				{ x, y }
+			),
+			name,
+			'gizmo button owns the pointer-down location'
+		);
 		await page.mouse.down();
+		await until(
+			`${name} accepted pointer down`,
+			() => viewport.getAttribute('data-edit-active'),
+			(s) => s === 'true',
+			1500
+		);
 		await page.mouse.move(x + dx, y + dy, { steps: 6 });
 	}
 	async function drag(name, dx, dy, parameter) {
@@ -121,20 +168,43 @@ export async function verifyParticleEditor({
 		await idle();
 		return { initial, interim, final: await value(parameter) };
 	}
+	async function dragOutward(name, amount, parameter) {
+		const [dx, dy] = await viewport.locator(`[data-particle-wire="${name}"]`).evaluate((wire) => {
+			const matrix = wire.getScreenCTM();
+			const start = wire.getPointAtLength(0).matrixTransform(matrix);
+			const end = wire.getPointAtLength(wire.getTotalLength()).matrixTransform(matrix);
+			return [end.x - start.x, end.y - start.y];
+		});
+		const length = Math.hypot(dx, dy);
+		assert(length > 0, `${name} has a projected axis`);
+		return drag(name, (dx * amount) / length, (dy * amount) / length, parameter);
+	}
 
 	setStage('pick the point emitter in 3D, frame it, and drag a world axis into Golden');
 	await pick(emitter).click();
 	await selected(emitter);
-	const beforeFrame = await viewport.getAttribute('data-camera-distance');
-	await button('Frame selected object (F)').click();
-	assert.notEqual(await viewport.getAttribute('data-camera-distance'), beforeFrame);
+	const beforeFrame = Number(await viewport.getAttribute('data-camera-distance'));
+	await viewport.press('f');
+	const inFlight = await until(
+		'F continuously changes the frame distance',
+		async () => ({
+			animating: await viewport.getAttribute('data-camera-animating'),
+			distance: Number(await viewport.getAttribute('data-camera-distance'))
+		}),
+		({ animating, distance }) => animating === 'true' && distance < beforeFrame
+	);
+	await frameSettled();
+	assert(Number(await viewport.getAttribute('data-camera-distance')) < inFlight.distance);
 	const initialPosition = (await value(emitPosition)).Vec3;
 	const markerX = () => pick(emitter).getAttribute('cx');
-	const framedView = editorCamera({
-		...home(),
-		target: initialPosition,
-		distance: Number(await viewport.getAttribute('data-camera-distance'))
-	});
+	const framedView = editorCamera(
+		{
+			...home(),
+			target: initialPosition,
+			distance: Number(await viewport.getAttribute('data-camera-distance'))
+		},
+		await viewSize()
+	);
 	const settledMarker = (position) =>
 		until(
 			'authoritative emitter marker projected',
@@ -145,7 +215,7 @@ export async function verifyParticleEditor({
 		(await viewport.getAttribute('data-camera-target')).split(',').map(Number),
 		initialPosition
 	);
-	const move = await drag('translation-X', 42, -4, emitPosition);
+	const move = await dragOutward('translation-X', 42, emitPosition);
 	assert(move.final.Vec3[0] > initialPosition[0] + 0.1, JSON.stringify(move));
 	assert.deepEqual(move.final.Vec3.slice(1), initialPosition.slice(1), 'world X only');
 	await intent({ kind: 'undo' });
@@ -183,6 +253,19 @@ export async function verifyParticleEditor({
 	await intent({ kind: 'redo' });
 	assert.deepEqual(await value(emitPosition), move.final, 'cancel preserves the prior Redo branch');
 	await intent({ kind: 'undo' });
+	await settledMarker(move.initial.Vec3);
+
+	const forward = await dragOutward('translation-Z', 30, emitPosition);
+	assert(forward.final.Vec3[2] > initialPosition[2] + 0.1, JSON.stringify(forward));
+	assert.deepEqual(forward.final.Vec3.slice(0, 2), initialPosition.slice(0, 2));
+	await intent({ kind: 'undo' });
+	await settledMarker(move.initial.Vec3);
+
+	const planar = await drag('translation-view', 24, 17, emitPosition);
+	assert.notEqual(planar.final.Vec3[0], initialPosition[0]);
+	assert.notEqual(planar.final.Vec3[1], initialPosition[1], JSON.stringify(planar));
+	await intent({ kind: 'undo' });
+	await settledMarker(move.initial.Vec3);
 
 	setStage('resize a rotated box in local space and select force nodes through Golden');
 	await set(await param(emitter, 'shape'), { Enum: 'Box' });
@@ -190,12 +273,29 @@ export async function verifyParticleEditor({
 	await item(emitter).click();
 	await selected(emitter);
 	await button('Frame selected object (F)').click();
-	const resize = await drag('extent-X', 35, -32, await param(emitter, 'extent'));
+	await frameSettled();
+	await viewport.press('r');
+	assert.equal(await button('Scale (R)').getAttribute('aria-pressed'), 'true');
+	assert.equal(await gizmo('translation-X').count(), 0, 'only the active tool is shown');
+	await gizmo('extent-X-negative').waitFor();
+	const resize = await dragOutward('extent-X', 45, await param(emitter, 'extent'));
 	assert(
 		resize.final.Vec3[0] > 1.15 && resize.final.Vec3[1] === 1 && resize.final.Vec3[2] === 1,
 		JSON.stringify(resize)
 	);
 	assert.deepEqual(await value(emitPosition), move.initial, 'resize not a center edit');
+	const shape = await param(emitter, 'shape');
+	await set(shape, { Enum: 'Plane' });
+	await viewport.press('f');
+	await frameSettled();
+	const plane = await dragOutward('plane-X', 34, await param(emitter, 'plane_size'));
+	assert(
+		plane.final.Vec2[0] > plane.initial.Vec2[0] && plane.final.Vec2[1] === plane.initial.Vec2[1]
+	);
+	await set(shape, { Enum: 'Torus' });
+	await gizmo('torusInner-X').waitFor();
+	await gizmo('torusTube-Y').waitFor();
+	await set(shape, { Enum: 'Box' });
 
 	const add = async (label, kind) => {
 		await button('Add child item').click();
@@ -206,14 +306,30 @@ export async function verifyParticleEditor({
 	const force = await add('Directional Force', 'directional_force');
 	await item(force).click();
 	await selected(force);
-	await button('Frame selected object (F)').click();
+	await viewport.press('f');
+	await frameSettled();
+	await viewport.press('e');
+	assert.equal(await button('Rotate (E)').getAttribute('aria-pressed'), 'true');
+	const space = panel.getByRole('group', { name: 'Rotation space', exact: true });
+	const local = space.getByRole('button', { name: 'Local', exact: true });
+	const global = space.getByRole('button', { name: 'Global', exact: true });
+	await gizmo('rotation-view').waitFor();
+	assert.equal(await global.getAttribute('aria-pressed'), 'true');
+	await local.click();
+	assert.equal(await local.getAttribute('aria-pressed'), 'true');
+	assert.equal(await gizmo('rotation-Y').getAttribute('aria-label'), 'Rotate Y (local)');
+	await gizmo('rotation-view').waitFor();
+	await global.click();
+	assert.equal(await gizmo('rotation-Y').getAttribute('aria-label'), 'Rotate Y (global)');
+	await gizmo('rotation-view').waitFor();
 	const ring = 'rotation-Y';
 	const marker = await boxCenter(gizmo(ring));
 	const bounds = await viewport.boundingBox();
+	const [viewWidth, viewHeight] = await viewSize();
 	const ringPath = await viewport.locator(`[data-particle-wire="${ring}"]`).getAttribute('d');
 	const points = [...ringPath.matchAll(/M(-?[\d.]+),(-?[\d.]+)/g)].map(([, x, y]) => [
-		bounds.x + (Number(x) * bounds.width) / 800,
-		bounds.y + (Number(y) * bounds.height) / 450
+		bounds.x + (Number(x) * bounds.width) / viewWidth,
+		bounds.y + (Number(y) * bounds.height) / viewHeight
 	]);
 	const distance = ([x, y]) => Math.hypot(marker[0] - x, marker[1] - y);
 	const index = points.indexOf(points.reduce((a, b) => (distance(a) < distance(b) ? a : b)));
@@ -235,23 +351,84 @@ export async function verifyParticleEditor({
 	const vortex = await add('Vortex', 'vortex');
 	await item(vortex).click();
 	await selected(vortex);
+	assert.deepEqual(await value(await param(vortex, 'local_force')), { Bool: false });
+	await button('Scale (R)').waitFor({ state: 'hidden' });
+	await set(await param(vortex, 'local_force'), { Bool: true });
 	await button('Frame selected object (F)').click();
+	await frameSettled();
+	await button('Scale (R)').click();
 	const radius = await drag('radius-X', 30, -2, await param(vortex, 'radius'));
 	assert(radius.final.Float > 4.1, JSON.stringify(radius));
 	await set(await param(vortex, 'strength'), { Float: 0 });
+	await gizmo('radius-X').waitFor();
 	await page.screenshot({ path: path.join(directory, 'vortex-guide-dom.png') });
 
 	setStage('orbit, pan, zoom and hide editor guides without changing mapped pixels');
 	await set(pause, { Bool: true });
-	await set(await param(scene, 'reset'), { Trigger: [] });
-	await button('Home').click();
-	await delay(340);
+	await set(await param(particles, 'reset'), { Trigger: [] });
+	const focusedDistance = Number(await viewport.getAttribute('data-camera-distance'));
+	await viewport.press('h');
+	await until(
+		'home settled',
+		() => viewport.getAttribute('data-camera-animating'),
+		(s) => s === 'false'
+	);
+	assert(Number(await viewport.getAttribute('data-camera-distance')) > focusedDistance);
 	const held = await captureScreen('editor-held');
 	assert(held.particles > 50);
-	await button('Guides').click();
+	const grid = viewport.locator('.grid-overlay');
+	const fadingGrid = () =>
+		page.waitForFunction(() => {
+			const grid = document.querySelector('.particle-canvas .grid-overlay');
+			if (!grid) return false;
+			const opacity = Number(getComputedStyle(grid).opacity);
+			return opacity > 0 && opacity < 1;
+		});
+	await Promise.all([fadingGrid(), button('Guides').click()]);
 	assert.equal(await viewport.locator('.guides').count(), 0);
-	await delay(180);
+	await grid.waitFor({ state: 'detached' });
 	const nativeBefore = captureEditor ? await captureEditor('editor-view-held', native) : null;
+	await button('Front orthographic view').click();
+	await until(
+		'transition visibly blends projection',
+		() => viewport.getAttribute('data-camera-projection'),
+		(s) => Number(s) > 0 && Number(s) < 1
+	);
+	await until(
+		'front face snapped',
+		() => viewport.getAttribute('data-camera-face'),
+		(s) => s === 'Front'
+	);
+	assert.equal(await viewport.getAttribute('data-camera-projection'), '1');
+	const nativeOrtho = captureEditor ? await captureEditor('editor-view-ortho', native) : null;
+	if (nativeBefore && nativeOrtho) {
+		assert(nativeOrtho[0].particles > 20, 'orthographic editor still draws the held particles');
+		assert.notEqual(nativeOrtho[0].hash, nativeBefore[0].hash);
+	}
+	await button('Back orthographic view').click();
+	await until(
+		'back face snapped',
+		() => viewport.getAttribute('data-camera-face'),
+		(s) => s === 'Back'
+	);
+	await button('Top orthographic view').click();
+	await until(
+		'top face snapped',
+		() => viewport.getAttribute('data-camera-face'),
+		(s) => s === 'Top'
+	);
+	await button('Home · Frame all (H)').click();
+	await until(
+		'home icon returns to perspective',
+		() => viewport.getAttribute('data-camera-projection'),
+		(s) => s === '0'
+	);
+	await button('Front orthographic view').click();
+	await until(
+		'front face returned',
+		() => viewport.getAttribute('data-camera-face'),
+		(s) => s === 'Front'
+	);
 	const [x, y] = await boxCenter(viewport);
 	const startYaw = Number(await viewport.getAttribute('data-camera-yaw'));
 	await page.mouse.move(x, y);
@@ -259,6 +436,8 @@ export async function verifyParticleEditor({
 	await page.mouse.move(x - 95, y + 23, { steps: 9 });
 	await page.mouse.up({ button: 'right' });
 	assert(Math.abs(Number(await viewport.getAttribute('data-camera-yaw')) - startYaw) > 0.25);
+	assert.equal(await viewport.getAttribute('data-camera-projection'), '0');
+	assert.equal(await viewport.getAttribute('data-camera-face'), '');
 	await delay(300);
 	const nativeAfter = captureEditor ? await captureEditor('editor-view-orbited', native) : null;
 	if (nativeBefore && nativeAfter) {
@@ -287,11 +466,14 @@ export async function verifyParticleEditor({
 	);
 
 	setStage('move the output camera from the 3D panel and verify mapped reframing');
-	await button('Guides').click();
+	await Promise.all([fadingGrid(), button('Guides').click()]);
 	await item(cam).click();
 	await selected(cam);
 	await button('Frame selected object (F)').click();
-	const camera = await drag('translation-X', 41, -4, await param(cam, 'position'));
+	await frameSettled();
+	await viewport.press('w');
+	assert.equal(await button('Move (W)').getAttribute('aria-pressed'), 'true');
+	const camera = await dragOutward('translation-X', 41, await param(cam, 'position'));
 	assert(camera.final.Vec3[0] > camera.initial.Vec3[0] + 0.1, JSON.stringify(camera));
 	await delay(260);
 	const reframed = await captureScreen('camera-reframed');
@@ -310,13 +492,17 @@ export async function verifyParticleEditor({
 	await delay(700);
 	return {
 		move,
+		forward,
+		planar,
 		resize,
+		plane,
 		rotation,
 		radius,
 		camera,
 		heldHash: held.rgbaHash,
 		reframedHash: reframed.rgbaHash,
 		nativeBefore,
+		nativeOrtho,
 		nativeAfter
 	};
 }

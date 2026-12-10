@@ -12,12 +12,20 @@ const output = path.resolve('target/mapgyver-native-web-controls');
 await mkdir(output, { recursive: true });
 const directory = await mkdtemp(path.join(output, 'run-'));
 const project = path.join(directory, 'Web Controls.mapgyver');
-const fixture = await readFile(new URL('../fixtures/web/controls.html', import.meta.url));
+const fixture = await readFile(new URL('../fixtures/web/controls.html', import.meta.url), 'utf8');
+let revised = false;
 const server = createServer((request, response) => {
 	if (!['/original', '/replacement'].includes(request.url)) return response.writeHead(404).end();
 	response
 		.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' })
-		.end(fixture);
+		.end(
+			revised && request.url === '/original'
+				? fixture.replace(
+						"{ id: 'right-hand'",
+						"{ id: 'extra', label: 'Tracking/Extra', type: 'number', default: 0.125 },\n    { id: 'right-hand'"
+					)
+				: fixture
+		);
 });
 server.listen(0, '127.0.0.1');
 await once(server, 'listening');
@@ -93,6 +101,14 @@ async function openInspector(page) {
 
 try {
 	native = await openNativeEditor({
+		windowState: {
+			version: 1,
+			outer_position: { x: 24, y: 24 },
+			local_position: { x: 24, y: 24 },
+			outer_size: { width: 1440, height: 1000 },
+			monitor: null,
+			maximized: false
+		},
 		environment: {
 			MAPGYVER_WEB_PROFILE_ROOT: path.join(directory, 'profiles'),
 			MAPGYVER_WEB_DIAGNOSTICS: '1'
@@ -123,206 +139,255 @@ try {
 		const folder = channel.children
 			.map((id) => byId.get(id))
 			.find((node) => node.decl_id === 'parameters');
-		return folder.children.map((id) => byId.get(id));
+		const visit = (node) => [
+			node,
+			...(node.data.kind === 'parameter'
+				? []
+				: (node.children ?? []).flatMap((id) => visit(byId.get(id))))
+		];
+		return folder.children.flatMap((id) => visit(byId.get(id)));
 	};
 	const parameter = (nodes, id) =>
 		nodes.find(
 			(node) => node.decl_id.startsWith('parameters/web_page/') && node.decl_id.endsWith(`/${id}`)
 		);
-	const empty = (nodes) => !nodes.some((node) => node.decl_id.startsWith('parameters/web_page/'));
-
 	await source('/original');
-	let inspector = await openInspector(native.page);
-	let controls = inspector.locator('details.page-parameters');
-	assert.equal((await inspect()).document, null);
-	await controls.getByRole('button', { name: 'Discover Page Parameters', exact: true }).click();
 	const original = await readUntil(
 		inspect,
-		(value) => value.rows.length === controlCount,
-		'The main page did not declare controls'
-	);
-	assert(original.rows.every((row) => !row.added));
-	const observer = await createPreviewOutputObserver(post, directory, native.page);
-	await observer.demand(reference);
-	await observe(observer, 'declared-default', [0, 0, 255, 255]);
-	await controls
-		.getByRole('button', { name: 'Add Page overlay to Inspector', exact: true })
-		.click();
-	const single = await readUntil(
-		async () => parameter(await parameters(), 'overlay'),
-		Boolean,
-		'Adding the overlay to the Inspector did not commit'
-	);
-	await controls.getByRole('button', { name: 'Add All', exact: true }).click();
-	await readUntil(
-		inspect,
 		(value) => value.rows.length === controlCount && value.rows.every((row) => row.added),
-		'Adding controls to the Inspector did not commit'
+		'The main page did not automatically sync controls before it was selected or rendered'
 	);
-	const initial = await parameters();
-	const overlay = parameter(initial, 'overlay');
-	assert.equal(overlay.uuid, single.uuid);
-	const palette = parameter(initial, 'palette');
-	const caption = parameter(initial, 'caption');
-	const intensity = parameter(initial, 'intensity');
-	const left = parameter(initial, 'left-hand');
-	const right = parameter(initial, 'right-hand');
-	assert.deepEqual(overlay.data.param.value, { Bool: false });
-	assert.deepEqual(palette.data.param.value, { Int: 0 });
-	assert.deepEqual(caption.data.param.value, { Str: '' });
-	assert.deepEqual(left.data.param.value, { Vec2: [0.3, 0.5] });
-	assert.deepEqual(right.data.param.value, { Vec2: [0.7, 0.5] });
-	const checkbox = native.page
-		.locator(`.inspector .parameter-inspector[data-node-id="${overlay.node_id}"]`)
-		.getByRole('checkbox');
-	await checkbox.check();
-	await observe(observer, 'inspector-updated-output', [0, 255, 0, 255]);
-	await intent(parameterEdit(caption.node_id, { Str: 'slider' }));
-	await observe(observer, 'slider-initial-output', [160, 160, 160, 255]);
-	const slider = native.page
-		.locator(`.inspector .parameter-inspector[data-node-id="${intensity.node_id}"]`)
-		.getByRole('slider');
-	await slider.scrollIntoViewIfNeeded();
-	const bounds = await slider.boundingBox();
-	assert(bounds);
-	const marker = { bits: 1, origin: [24, 32], step: 1, sentinel: [48, 32], threshold: 128 };
-	const frames = await observer.observeFrames('held-slider', marker, async () => {
-		const { mouse } = native.page;
-		const x = bounds.x + bounds.width * 0.15;
-		const y = bounds.y + bounds.height * 0.5;
-		await delay(200);
-		await mouse.move(x, y);
-		await mouse.down();
-		try {
-			for (let step = 1; step <= 24; step++) {
-				await mouse.move(x + (bounds.width * 0.6 * step) / 24, y);
-				await delay(32);
+	if (process.argv.includes('--schema-only')) {
+		const initial = await parameters();
+		const left = parameter(initial, 'left-hand');
+		assert(initial.some((node) => node.meta.label === 'Tracking'));
+		assert.deepEqual(left.data.param.value, { Vec2: [0.3, 0.5] });
+		await intent(parameterEdit(left.node_id, { Vec2: [0.2, 0.8] }));
+		revised = true;
+		const reload = initial.find((node) => node.decl_id === 'parameters/web_reload');
+		await intent(parameterEdit(reload.node_id, { Trigger: [] }));
+		await readUntil(
+			inspect,
+			(value) =>
+				value.rows.length === controlCount + 1 &&
+				value.document !== original.document &&
+				value.rows.every((row) => row.added),
+			'The revised page did not automatically sync'
+		);
+		const reordered = await readUntil(
+			parameters,
+			(nodes) =>
+				['left-hand', 'extra', 'right-hand'].join(',') ===
+				nodes
+					.map((node) => node.decl_id.split('/').at(-1))
+					.filter((id) => ['left-hand', 'extra', 'right-hand'].includes(id))
+					.join(','),
+			'Inserted page parameter did not keep its declaration position'
+		);
+		assert.equal(parameter(reordered, 'left-hand').uuid, left.uuid);
+		assert.deepEqual(parameter(reordered, 'left-hand').data.param.value, { Vec2: [0.2, 0.8] });
+		assert.deepEqual(parameter(reordered, 'extra').data.param.value, { Float: 0.125 });
+		assert.equal((await post('/api/ui/project-save', { path: project })).ok, true);
+		assert.equal((await post('/api/ui/project-new', {})).ok, true);
+		assert.equal(
+			path.resolve((await post('/api/ui/project-load', { path: project })).path),
+			project
+		);
+		const reopened = await readUntil(
+			parameters,
+			(nodes) => Boolean(parameter(nodes, 'extra')),
+			'Saved page parameters did not reopen'
+		);
+		assert.equal(parameter(reopened, 'left-hand').uuid, left.uuid);
+		assert.deepEqual(parameter(reopened, 'left-hand').data.param.value, { Vec2: [0.2, 0.8] });
+		await source('/replacement');
+		await readUntil(
+			inspect,
+			(value) => value.rows.length === controlCount && value.rows.every((row) => row.added),
+			'Replacement did not automatically sync'
+		);
+		const replacement = await parameters();
+		assert.notEqual(parameter(replacement, 'left-hand').uuid, left.uuid);
+		assert.deepEqual(parameter(replacement, 'left-hand').data.param.value, { Vec2: [0.3, 0.5] });
+		console.log(
+			'Web controls synced automatically, kept grouping and order on reload, and restored saved node identities and values.'
+		);
+	} else {
+		let inspector = await openInspector(native.page);
+		async function expand(label) {
+			const header = inspector
+				.getByText(label, { exact: true })
+				.locator('xpath=ancestor::span[contains(@class,"node-title")][1]');
+			try {
+				if ((await header.getAttribute('aria-checked')) === 'false') await header.press('Enter');
+			} catch (error) {
+				throw new Error(
+					`Could not expand ${label}. Channels currently show: ${await inspector.innerText()}`,
+					{ cause: error }
+				);
 			}
-			const value = await readUntil(
-				async () => parameter(await parameters(), 'intensity').data.param.value.Float,
-				(value) => value >= 0.5,
-				'Slider changes must reach Golden while the pointer is still held'
-			);
-			const gray = 160 + Math.round(value * 95);
-			await observe(observer, 'held-slider-updated-output', [gray, gray, gray, 255]);
-		} finally {
-			await mouse.up();
 		}
-	});
-	assert(frames.length >= 20, `Expected sustained Screen output, received ${frames.length} frames`);
-	assert(
-		frames.every(
-			(frame, index) =>
-				index === 0 || frame.spout_image.frame === frames[index - 1].spout_image.frame + 1
-		),
-		'The independent receiver must observe every Screen frame during the drag'
-	);
-	assert(
-		frames.every((frame) => frame.binary_frame_code.Ok === 1),
-		'Screen output lost the web page during the slider drag'
-	);
-	await intent(parameterEdit(caption.node_id, { Str: '' }));
-	await intent(parameterEdit(palette.node_id, { Int: 1 }));
-	await observe(observer, 'automation-updated-output', [255, 255, 0, 255]);
-	await intent(parameterEdit(palette.node_id, { Int: -99 }));
-	assert.deepEqual(parameter(await parameters(), 'palette').data.param.value, { Int: 0 });
-	await observe(observer, 'constrained-automation-output', [0, 255, 0, 255]);
-	await intent(parameterEdit(palette.node_id, { Int: 1 }));
-	assert.equal(
-		(await post('/api/ui/intent', parameterEdit(caption.node_id, { Str: 'more than eight' })))
-			.success,
-		false
-	);
-	await intent(parameterEdit(left.node_id, { Vec2: [0.2, 0.8] }));
-	await observe(observer, 'left-hand-updated-output', [0, 255, 255, 255]);
-	await intent(parameterEdit(right.node_id, { Vec2: [0.9, 0.1] }));
-	await observe(observer, 'right-hand-updated-output', [255, 0, 255, 255]);
-	assert.equal((await post('/api/ui/project-save', { path: project })).ok, true);
+		const { nodes: inspectorNodes } = await post('/api/ui/snapshot', { scope: 'wholeGraph' });
+		const channelNode = inspectorNodes.find((node) => node.uuid === reference.channel);
+		const channelTitle = inspector.locator(
+			`.node-inspector[data-node-id="${channelNode.node_id}"] > .node-header > .node-title`
+		);
+		if ((await channelTitle.getAttribute('aria-checked')) === 'false')
+			await channelTitle.press('Enter');
+		await expand('Page Parameters');
+		await expand('Tracking');
+		const observer = await createPreviewOutputObserver(post, directory, native.page);
+		await observer.demand(reference);
+		await observe(observer, 'declared-default', [0, 0, 255, 255]);
+		const initial = await parameters();
+		const overlay = parameter(initial, 'overlay');
+		const palette = parameter(initial, 'palette');
+		const caption = parameter(initial, 'caption');
+		const intensity = parameter(initial, 'intensity');
+		const left = parameter(initial, 'left-hand');
+		const right = parameter(initial, 'right-hand');
+		assert.deepEqual(overlay.data.param.value, { Bool: false });
+		assert.deepEqual(palette.data.param.value, { Int: 0 });
+		assert.deepEqual(caption.data.param.value, { Str: '' });
+		assert.deepEqual(left.data.param.value, { Vec2: [0.3, 0.5] });
+		assert.deepEqual(right.data.param.value, { Vec2: [0.7, 0.5] });
+		const checkbox = native.page
+			.locator(`.inspector .parameter-inspector[data-node-id="${overlay.node_id}"]`)
+			.getByRole('checkbox');
+		await checkbox.check();
+		await observe(observer, 'inspector-updated-output', [0, 255, 0, 255]);
+		await intent(parameterEdit(caption.node_id, { Str: 'slider' }));
+		await observe(observer, 'slider-initial-output', [160, 160, 160, 255]);
+		const slider = native.page
+			.locator(`.inspector .parameter-inspector[data-node-id="${intensity.node_id}"]`)
+			.getByRole('slider');
+		await slider.scrollIntoViewIfNeeded();
+		const marker = { bits: 1, origin: [24, 32], step: 1, sentinel: [48, 32], threshold: 128 };
+		const frames = await observer.observeFrames('held-slider', marker, async () => {
+			const { mouse } = native.page;
+			await slider.scrollIntoViewIfNeeded();
+			const bounds = await slider.boundingBox();
+			assert(bounds);
+			const x = bounds.x + bounds.width * 0.15;
+			const y = bounds.y + bounds.height * 0.5;
+			await delay(200);
+			await mouse.move(x, y);
+			await mouse.down();
+			try {
+				for (let step = 1; step <= 24; step++) {
+					await mouse.move(x + (bounds.width * 0.6 * step) / 24, y);
+					await delay(32);
+				}
+				const value = await readUntil(
+					async () => parameter(await parameters(), 'intensity').data.param.value.Float,
+					(value) => value >= 0.5,
+					'Slider changes must reach Golden while the pointer is still held'
+				);
+				const gray = 160 + Math.round(value * 95);
+				await observe(observer, 'held-slider-updated-output', [gray, gray, gray, 255]);
+			} finally {
+				await mouse.up();
+			}
+		});
+		assert(
+			frames.length >= 20,
+			`Expected sustained Screen output, received ${frames.length} frames`
+		);
+		assert(
+			frames.every(
+				(frame, index) =>
+					index === 0 || frame.spout_image.frame === frames[index - 1].spout_image.frame + 1
+			),
+			'The independent receiver must observe every Screen frame during the drag'
+		);
+		assert(
+			frames.every((frame) => frame.binary_frame_code.Ok === 1),
+			'Screen output lost the web page during the slider drag'
+		);
+		await intent(parameterEdit(caption.node_id, { Str: '' }));
+		await intent(parameterEdit(palette.node_id, { Int: 1 }));
+		await observe(observer, 'automation-updated-output', [255, 255, 0, 255]);
+		await intent(parameterEdit(palette.node_id, { Int: -99 }));
+		assert.deepEqual(parameter(await parameters(), 'palette').data.param.value, { Int: 0 });
+		await observe(observer, 'constrained-automation-output', [0, 255, 0, 255]);
+		await intent(parameterEdit(palette.node_id, { Int: 1 }));
+		assert.equal(
+			(await post('/api/ui/intent', parameterEdit(caption.node_id, { Str: 'more than eight' })))
+				.success,
+			false
+		);
+		await intent(parameterEdit(left.node_id, { Vec2: [0.2, 0.8] }));
+		await observe(observer, 'left-hand-updated-output', [0, 255, 255, 255]);
+		await intent(parameterEdit(right.node_id, { Vec2: [0.9, 0.1] }));
+		await observe(observer, 'right-hand-updated-output', [255, 0, 255, 255]);
+		assert.equal((await post('/api/ui/project-save', { path: project })).ok, true);
 
-	const reload = initial.find((node) => node.decl_id === 'parameters/web_reload');
-	await intent(parameterEdit(reload.node_id, { Trigger: [] }));
-	const reloaded = await readUntil(
-		inspect,
-		(value) => value.rows.length === controlCount && value.document !== original.document,
-		'Reload reused the previous document token'
-	);
-	assert(reloaded.rows.every((row) => row.added));
-	await observe(observer, 'reloaded-authored-values', [255, 0, 255, 255]);
+		revised = true;
+		const reload = initial.find((node) => node.decl_id === 'parameters/web_reload');
+		await intent(parameterEdit(reload.node_id, { Trigger: [] }));
+		const reloaded = await readUntil(
+			inspect,
+			(value) =>
+				value.rows.length === controlCount + 1 &&
+				value.document !== original.document &&
+				value.rows.every((row) => row.added),
+			'Reload reused the previous document token'
+		);
+		const revisedNodes = await parameters();
+		assert.deepEqual(
+			revisedNodes
+				.filter((node) =>
+					['left-hand', 'extra', 'right-hand'].some((id) => node.decl_id.endsWith(`/${id}`))
+				)
+				.map((node) => node.decl_id.split('/').at(-1)),
+			['left-hand', 'extra', 'right-hand']
+		);
+		assert.equal(parameter(revisedNodes, 'left-hand').uuid, left.uuid);
+		assert.deepEqual(parameter(revisedNodes, 'extra').data.param.value, { Float: 0.125 });
+		await observe(observer, 'reloaded-authored-values', [255, 0, 255, 255]);
 
-	assert.equal((await post('/api/ui/project-new', {})).ok, true);
-	assert.equal(path.resolve((await post('/api/ui/project-load', { path: project })).path), project);
-	const reopened = await readUntil(
-		inspect,
-		(value) => value.rows.length === controlCount && value.document !== reloaded.document,
-		'Reopening did not restore the source'
-	);
-	assert(reopened.rows.every((row) => row.added));
-	const reopenedNodes = await parameters();
-	assert.equal(parameter(reopenedNodes, 'overlay').uuid, overlay.uuid);
-	assert.deepEqual(parameter(reopenedNodes, 'palette').data.param.value, { Int: 1 });
-	assert.deepEqual(parameter(reopenedNodes, 'left-hand').data.param.value, { Vec2: [0.2, 0.8] });
-	assert.deepEqual(parameter(reopenedNodes, 'right-hand').data.param.value, { Vec2: [0.9, 0.1] });
-	await observe(observer, 'reopened-authored-values', [255, 0, 255, 255]);
+		assert.equal((await post('/api/ui/project-new', {})).ok, true);
+		assert.equal(
+			path.resolve((await post('/api/ui/project-load', { path: project })).path),
+			project
+		);
+		const reopened = await readUntil(
+			inspect,
+			(value) =>
+				value.rows.length === controlCount + 1 &&
+				value.document !== reloaded.document &&
+				value.rows.every((row) => row.added),
+			'Reopening did not restore the source'
+		);
+		assert(reopened.rows.every((row) => row.added));
+		const reopenedNodes = await parameters();
+		assert.equal(parameter(reopenedNodes, 'overlay').uuid, overlay.uuid);
+		assert.deepEqual(parameter(reopenedNodes, 'palette').data.param.value, { Int: 1 });
+		assert.deepEqual(parameter(reopenedNodes, 'left-hand').data.param.value, { Vec2: [0.2, 0.8] });
+		assert.deepEqual(parameter(reopenedNodes, 'right-hand').data.param.value, { Vec2: [0.9, 0.1] });
+		await observe(observer, 'reopened-authored-values', [255, 0, 255, 255]);
 
-	inspector = await openInspector(native.page);
-	controls = inspector.locator('details.page-parameters');
-	await controls.getByRole('button', { name: 'Remove Right Hand', exact: true }).click();
-	const remaining = await readUntil(
-		parameters,
-		(nodes) => !parameter(nodes, 'right-hand'),
-		'Individual removal did not commit'
-	);
-	assert(parameter(remaining, 'left-hand'));
-	await observe(observer, 'individual-removal-restores-default', [0, 255, 255, 255]);
-	await intent({ kind: 'undo' });
-	await observe(observer, 'individual-removal-undo', [255, 0, 255, 255]);
-	await controls.getByRole('button', { name: 'Clear All', exact: true }).click();
-	await readUntil(parameters, empty, 'Clear All did not commit');
-	await observe(observer, 'clear-restores-defaults', [0, 0, 255, 255]);
-	await intent({ kind: 'undo' });
-	await observe(observer, 'clear-undo', [255, 0, 255, 255]);
-
-	const url = inspector
-		.locator('.parameter-inspector')
-		.filter({ has: native.page.getByText('URL', { exact: true }) })
-		.locator('input[type="text"]');
-	await url.fill(origin + '/replacement');
-	await url.press('Enter');
-	const replacement = await readUntil(
-		inspect,
-		(value) => value.rows.length === controlCount && value.document !== reopened.document,
-		'The replacement document did not declare controls'
-	);
-	assert(replacement.rows.every((row) => !row.added));
-	assert(empty(await parameters()));
-	const stale = await post(
-		'/api/ui/intent',
-		mediaIntent({ kind: 'AddWebControl', reference, document: reopened.document, id: 'overlay' })
-	);
-	assert.equal(stale.success, false);
-	await observe(observer, 'replacement-defaults', [255, 0, 0, 255]);
-	await intent({ kind: 'undo' });
-	const restored = await parameters();
-	assert.equal(parameter(restored, 'overlay').uuid, overlay.uuid);
-	assert.deepEqual(parameter(restored, 'left-hand').data.param.value, { Vec2: [0.2, 0.8] });
-	assert.deepEqual(parameter(restored, 'right-hand').data.param.value, { Vec2: [0.9, 0.1] });
-	await observe(observer, 'source-change-undo', [255, 0, 255, 255]);
-	await intent({ kind: 'redo' });
-	await observe(observer, 'source-change-redo', [255, 0, 0, 255]);
-	assert(empty(await parameters()));
-	const redone = await readUntil(
-		inspect,
-		(value) => value.rows.length === controlCount && value.rows.every((row) => !row.added),
-		'Redo did not restore the replacement source'
-	);
-	await media({ kind: 'AddWebControl', reference, document: redone.document, id: null });
-	assert(parameter(await parameters(), 'overlay'));
-	await source('/original');
-	assert(empty(await parameters()));
-	await observe(observer, 'return-to-original-starts-clear', [0, 0, 255, 255]);
-	console.log(
-		`Inspector page controls passed with ${frames.length} uninterrupted Screen frames during the slider drag.`
-	);
+		inspector = await openInspector(native.page);
+		const url = inspector
+			.locator('.parameter-inspector')
+			.filter({ has: native.page.getByText('URL', { exact: true }) })
+			.locator('input[type="text"]');
+		await url.fill(origin + '/replacement');
+		await url.press('Enter');
+		await readUntil(
+			inspect,
+			(value) =>
+				value.rows.length === controlCount &&
+				value.document !== reopened.document &&
+				value.rows.every((row) => row.added),
+			'The replacement document did not automatically sync controls'
+		);
+		assert.notEqual(parameter(await parameters(), 'overlay').uuid, overlay.uuid);
+		await observe(observer, 'replacement-defaults', [255, 0, 0, 255]);
+		console.log(
+			`Inspector page controls passed with ${frames.length} uninterrupted Screen frames during the slider drag.`
+		);
+	}
 } catch (error) {
 	console.error(native?.log());
 	throw error;

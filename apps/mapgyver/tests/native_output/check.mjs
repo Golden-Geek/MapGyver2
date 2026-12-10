@@ -48,7 +48,7 @@ const rectangle = process.argv.includes('--rectangle') || acceptance;
 const physicalSurfaces = [];
 let rectangleScreen;
 let fullscreenScreen;
-const executable = path.resolve('target/debug/MapGyver.exe');
+const executable = path.resolve(process.env.MAPGYVER_TEST_BINARY ?? 'target/debug/MapGyver.exe');
 const receiver = path.resolve('target/debug/native_qualification.exe');
 const hardware = await runFixture(['--role', 'hardware']);
 const preferred = hardware.preferred_adapters.find(({ software }) => !software);
@@ -194,14 +194,14 @@ try {
 		await delay(100);
 	}
 	token = (await post('/api/ui/session', {})).token;
+	const { snapshot: initial } = await screens({ kind: 'InspectManager' });
+	assert.equal(initial.screens.length, 1, 'Expected one Screen in the fresh project');
+	const { id: screen, surfaces } = initial.screens[0];
+	const surface = surfaces[0].reference;
 	const { reference } = await edit('mapgyver.media', {
 		kind: 'CreateMedia',
 		media_kind: 'SolidColor',
 		label: 'Output source'
-	});
-	const { screen, surface } = await screens({
-		kind: 'CreateScreen',
-		label: 'Virtual output check'
 	});
 	const definition = {
 		source: reference,
@@ -235,7 +235,7 @@ try {
 		});
 	await screens({ kind: 'ConfigureSurface', reference: surface, definition });
 	await target(true);
-	await waitForAppLog('state=Ready');
+	await waitForAppLog(' first API acceptance serial=');
 	if (rectangle) {
 		const { screen: createdRectangle, surface: rectangleSurface } = await screens({
 			kind: 'CreateScreen',
@@ -357,7 +357,6 @@ try {
 		console.log(JSON.stringify({ inspection_ready: true, directory }));
 		await delay(fullscreen ? 1000 : 60000); // Fullscreen flow closes promptly; rectangle mode allows finite inspection.
 	}
-	console.log(JSON.stringify({ result: 'pass', directory }));
 } finally {
 	await writeFile(stop, 'stop\n');
 	try {
@@ -375,6 +374,11 @@ try {
 	}
 }
 const log = await readFile(path.join(directory, 'app.log'), 'utf8');
+assert.doesNotMatch(
+	log,
+	/^\[mapgyver-output\] id=\d+ state=(Ready|Busy)\b/m,
+	'routine output states should not be logged'
+);
 if (!acceptance)
 	assert(
 		log.includes('channels=0 screens=1 outputs=1') ||
@@ -390,3 +394,4 @@ assert(
 	!log.includes('window teardown failed') && !log.includes('close failed'),
 	'output window teardown failed'
 );
+console.log(JSON.stringify({ result: 'pass', directory }));

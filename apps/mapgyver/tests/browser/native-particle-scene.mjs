@@ -1,5 +1,6 @@
 // Edit normal Golden scene nodes and measure each colored stream on the mapped Screen.
 import assert from 'node:assert/strict';
+import { particleChild } from '../particle-graph.mjs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -22,7 +23,11 @@ export async function verifyParticleScene({
 		assert(node, `expected child of ${parent.node_type}`);
 		return node;
 	};
-	const declared = (nodes, owner, id) => child(nodes, owner, (node) => node.decl_id === id);
+	const declared = (nodes, owner, id) => {
+		const result = particleChild(nodes, owner, id);
+		assert(result, `missing ${id}`);
+		return result;
+	};
 	const typed = (nodes, owner, type) => child(nodes, owner, (node) => node.node_type === type);
 	const value = async (node) =>
 		(await graph()).find(({ uuid }) => uuid === node.uuid)?.data.param.value;
@@ -59,8 +64,9 @@ export async function verifyParticleScene({
 
 	setStage('author two emitters and a vortex through Golden scene nodes');
 	const nodes = await graph();
-	const pause = declared(nodes, scene, 'paused');
-	const reset = declared(nodes, scene, 'reset');
+	const particles = declared(nodes, scene, 'particles');
+	const pause = declared(nodes, particles, 'paused');
+	const reset = declared(nodes, particles, 'reset');
 	await set(pause, { Bool: true });
 	const a = typed(nodes, scene, EMITTER);
 	const b = await add(EMITTER, 'Green stream');
@@ -74,12 +80,11 @@ export async function verifyParticleScene({
 		const field = fields(emitter);
 		await set(field('position'), { Vec3: [x, 0, 0] });
 		await set(field('speed'), { Float: 0 });
-		await set(field('tint'), { Color: colour });
+		await set(field('birth_color'), { Color: colour });
 		await set(field('group'), { Enum: group });
 	}
-	await set(fields(scene)('color'), { Color: [1, 1, 1, 1] });
-	await set(fields(scene)('point_size'), { Float: 38 });
-	await set(fields(scene)('appearance'), { Enum: 'Square' });
+	await set(fields(particles)('point_size'), { Float: 38 });
+	await set(fields(particles)('appearance'), { Enum: 'Square' });
 	const vortexStrength = fields(vortex)('strength');
 	const vortexTarget = fields(vortex)('target');
 	await set(vortexStrength, { Float: 20 });

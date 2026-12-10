@@ -1,5 +1,6 @@
 // Native particle lifecycle witnesses using finished output images and metadata-only GPU traces.
 import assert from 'node:assert/strict';
+import { particleChild } from '../particle-graph.mjs';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -74,7 +75,11 @@ export async function particleLifecycle({
 		assert(result, 'expected authored child');
 		return result;
 	};
-	const declared = (nodes, parent, decl) => child(nodes, parent, (node) => node.decl_id === decl);
+	const declared = (nodes, parent, decl) => {
+		const result = particleChild(nodes, parent, decl);
+		assert(result, `missing ${decl}`);
+		return result;
+	};
 	const intent = async (request) => {
 		const ack = await post('intent', request);
 		assert(ack.success, JSON.stringify(ack));
@@ -83,10 +88,11 @@ export async function particleLifecycle({
 	const set = (node, value) =>
 		intent({ kind: 'setParam', node: node.node_id, value, behaviour: 'Append' });
 	const nodes = await graph();
-	const pause = declared(nodes, scene, 'paused');
-	const reset = declared(nodes, scene, 'reset');
-	const capacity = declared(nodes, scene, 'capacity');
-	const size = declared(nodes, scene, 'point_size');
+	const particles = declared(nodes, scene, 'particles');
+	const pause = declared(nodes, particles, 'paused');
+	const reset = declared(nodes, particles, 'reset');
+	const capacity = declared(nodes, particles, 'capacity');
+	const size = declared(nodes, particles, 'point_size');
 	const emitter = child(nodes, scene, (node) => node.node_type === 'mapgyver.particle.emitter');
 	const rate = declared(nodes, emitter, 'rate');
 	const populated = ({ particles }) => particles > 50;

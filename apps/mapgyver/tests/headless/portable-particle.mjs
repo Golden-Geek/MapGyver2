@@ -1,5 +1,6 @@
 // Run against a locked build with portable preview and a real wgpu adapter (software is allowed).
 import assert from 'node:assert/strict';
+import { particleChild } from '../particle-graph.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile } from 'node:fs/promises';
@@ -192,13 +193,12 @@ try {
 				accept
 			));
 	const { nodes } = await graph();
-	const child = (owner, key) =>
-		nodes.find((node) => owner.children?.includes(node.node_id) && node.decl_id === key);
+	const child = (owner, key) => particleChild(nodes, owner, key);
 	const scene = child(
 		nodes.find(({ uuid }) => uuid === media.id),
 		'particle_scene'
 	);
-	const paused = child(scene, 'paused');
+	const paused = child(child(scene, 'particles'), 'paused');
 	const camera = nodes.find(({ node_type }) => node_type === 'mapgyver.particle.camera');
 	const position = child(camera, 'position');
 	const output = viewer('channel', { kind: 'Channel', reference });
@@ -266,7 +266,7 @@ try {
 			child(node, 'hook').data.param.value.Enum === 'Spawn'
 	);
 	const source = child(spawn, 'source');
-	const reset = () => set(child(scene, 'reset'), { Trigger: [] });
+	const reset = () => set(child(child(scene, 'particles'), 'reset'), { Trigger: [] });
 	await set(source, {
 		Str: source.data.param.value.Str.replace(
 			'p.position.xy +=',

@@ -18,7 +18,7 @@ def metrics(image):
     rgba = image.tobytes()
     pixels = zip(rgba[0::4], rgba[1::4], rgba[2::4], rgba[3::4])
     mask = bytearray()
-    groups = {"red": [0, 0, 0], "green": [0, 0, 0]}
+    groups = {"red": [0, 0, 0, image.height, -1, 0], "green": [0, 0, 0, image.height, -1, 0]}
     for index, (r, g, b, a) in enumerate(pixels):
         mask.append(b > r + 15 and g > r + 10 and a > 10)
         if a <= 24:
@@ -27,15 +27,21 @@ def metrics(image):
         if group:
             sample = groups[group]
             sample[0] += 1
-            sample[1] += index % image.width
-            sample[2] += index // image.width
+            x = index % image.width
+            sample[1] += x
+            y = index // image.width
+            sample[2] += y
+            sample[3] = min(sample[3], y)
+            sample[4] = max(sample[4], y)
+            sample[5] += abs(x - image.width / 2) < image.width * .05 and abs(y - image.height / 2) < image.height * .05
     return {
         "particles": sum(mask),
         "transparent": image.getchannel("A").histogram()[0],
         "hash": hashlib.sha256(mask).hexdigest(),
         "rgbaHash": hashlib.sha256(rgba).hexdigest(),
-        **{name: {"count": count, "x": x / count if count else None, "y": y / count if count else None}
-           for name, (count, x, y) in groups.items()},
+        **{name: {"count": count, "x": x / count if count else None, "y": y / count if count else None,
+                  "height": bottom - top + 1 if count else 0, "center": center}
+           for name, (count, x, y, top, bottom, center) in groups.items()},
     }
 
 

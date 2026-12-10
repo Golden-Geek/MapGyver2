@@ -72,22 +72,57 @@ try {
 			.replace(' milliseconds', '')
 			.split(' to ')
 			.map(Number);
+	const expectView = (start, end) =>
+		overview.and(page.locator(`[aria-valuetext="${start} to ${end} milliseconds"]`)).waitFor();
+	async function expectAnimatedView(key, start, end) {
+		const [fromStart, fromEnd] = await readView();
+		const witness = await timeline.evaluateHandle((element) => {
+			const spans = [];
+			const observer = new MutationObserver(() => {
+				const [start, end] = element
+					.querySelector('[aria-label="Visible time range"]')
+					.getAttribute('aria-valuetext')
+					.replace(' milliseconds', '')
+					.split(' to ')
+					.map(Number);
+				spans.push(end - start);
+			});
+			observer.observe(element, {
+				attributes: true,
+				attributeFilter: ['aria-valuetext'],
+				subtree: true
+			});
+			return { observer, spans };
+		});
+		try {
+			await page.keyboard.press(key);
+			await expectView(start, end);
+			const widths = await witness.evaluate(({ spans }) => spans);
+			const from = fromEnd - fromStart;
+			const to = end - start;
+			assert.ok(
+				widths.some((width) => width > Math.min(from, to) && width < Math.max(from, to)),
+				`${key.toUpperCase()} should animate through an intermediate zoom, got ${widths}`
+			);
+		} finally {
+			await witness.evaluate(({ observer }) => observer.disconnect());
+			await witness.dispose();
+		}
+	}
 	await overview.press('ArrowUp');
 	const zoomed = await readView();
 	await tab('Sequence Editor').press('h');
 	assert.deepEqual(await readView(), zoomed, 'H is scoped to the timeline');
 	await overview.press('f');
 	assert.deepEqual(await readView(), zoomed, 'F without a timed selection keeps the view');
-	await overview.press('h');
-	assert.deepEqual(await readView(), [0, 30000]);
+	await expectAnimatedView('h', 0, 30000);
 
 	const cueBar = timeline.getByRole('button', { name: 'Cue bar insertion area' });
 	await cueBar.dblclick({ position: { x: 5, y: 7 } });
 	const cue = timeline.getByRole('button', { name: 'Cue', exact: true });
 	await cue.click();
 	const parked = await position();
-	await page.keyboard.press('f');
-	assert.deepEqual(await readView(), [0, 1000], 'F keeps a cue near the start in bounds');
+	await expectAnimatedView('f', 0, 1000);
 	assert.equal(await position(), parked, 'Framing does not seek');
 	await timeline.getByRole('button', { name: 'Current time', exact: true }).dblclick();
 	await clock.fill('');
@@ -97,7 +132,7 @@ try {
 	assert.deepEqual(await readView(), [0, 1000], 'Text entry does not change the view');
 	await clock.press('Escape');
 	await overview.press('h');
-	assert.deepEqual(await readView(), [0, 30000]);
+	await expectView(0, 30000);
 
 	await overview.press('ArrowUp');
 	const beforeScrub = await readView();
@@ -108,6 +143,7 @@ try {
 	assert.deepEqual(await readView(), beforeScrub, 'H does not interrupt a held scrub');
 	await page.mouse.up();
 	await overview.press('h');
+	await expectView(0, 30000);
 
 	// Home must win over the ruler's in-flight wheel animation and keep keyboard focus.
 	await overview.dispatchEvent('wheel', { deltaY: -120 });
@@ -119,8 +155,18 @@ try {
 	await page.waitForTimeout(200); // Let the superseded ruler animation reach its old deadline.
 	assert.deepEqual(await readView(), [0, 30000]);
 
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await overview.press('f');
+	assert.deepEqual(await readView(), [0, 1000], 'Reduced motion frames the cue immediately');
+	await overview.press('h');
+	assert.deepEqual(
+		await readView(),
+		[0, 30000],
+		'Reduced motion restores the full view immediately'
+	);
+
 	console.log(
-		'PASS Sequence timeline Space, F and H shortcuts are focus-scoped and preserve text entry'
+		'PASS Sequence timeline shortcuts preserve focus and text entry, and F/H animate with reduced motion support'
 	);
 } finally {
 	await browser?.close();

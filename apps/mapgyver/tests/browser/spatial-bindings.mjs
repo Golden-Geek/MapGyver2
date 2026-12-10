@@ -118,6 +118,7 @@ export async function verifySpatialBindings({ page, edit, post, directory, nativ
 		.locator('.gc-dv-tab[data-panel-type="inspector"]')
 		.locator('xpath=ancestor::*[contains(@class,"dv-groupview")][1]');
 	await right.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Media Editors', exact: true }).hover();
 	await page
 		.getByRole('menuitem')
 		.filter({ has: page.getByText('Composition', { exact: true }) })
