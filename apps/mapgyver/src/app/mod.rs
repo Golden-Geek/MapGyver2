@@ -10,6 +10,8 @@ golden_core::define_node_enum!(
         Media(crate::media::MediaNode),
         ParticleScene(crate::media::particle::SceneNode),
         ParticleEmitter(crate::media::particle::EmitterNode),
+        ParticleDirectionalForce(crate::media::particle::DirectionalForceNode),
+        ParticleVortex(crate::media::particle::VortexNode),
         ParticleCamera(crate::media::particle::CameraNode),
         Sequence(golden_timeline::nodes::SequenceNode),
         SequenceCueManager(golden_timeline::nodes::CueManagerNode),

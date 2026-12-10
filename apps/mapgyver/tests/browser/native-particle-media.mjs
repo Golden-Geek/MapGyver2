@@ -9,10 +9,12 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { observeNativeAdapter } from './native-adapter.mjs';
 import { openNativeEditor } from './native-editor.mjs';
 import { particleLifecycle, verifyParticleTraces } from './native-particle-lifecycle.mjs';
+import { verifyParticleScene } from './native-particle-scene.mjs';
 
 const execFile = promisify(execFileCallback);
 const lifecycle = process.argv.includes('--lifecycle');
-const visiblePreview = !lifecycle || process.argv.includes('--visible-preview');
+const composition = process.argv.includes('--scene');
+const visiblePreview = (!lifecycle && !composition) || process.argv.includes('--visible-preview');
 const root = path.resolve(
 	process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'target/mapgyver-native-particle'
 );
@@ -172,6 +174,17 @@ try {
 		assert(new Set(preview.map(({ hash }) => hash)).size > 1, 'preview particle positions change');
 	}
 	result = { adapter, autowiredSurface: true, preview, output: samples };
+	if (composition) {
+		result.scene = await verifyParticleScene({
+			post,
+			edit,
+			owner,
+			scene,
+			captureScreen,
+			directory,
+			setStage: (value) => (stage = value)
+		});
+	}
 	if (lifecycle) {
 		result.lifecycle = await particleLifecycle({
 			post,

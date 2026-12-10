@@ -1,5 +1,6 @@
 use super::*;
 use crate::app::AppNode;
+use crate::media::particle::{DIRECTIONAL, EMITTER, VORTEX};
 use golden_core::{
     app::{from_sparse_project_json, to_sparse_project_json_pretty},
     node::{Node, NodeId},
@@ -120,5 +121,57 @@ fn particle_transport_parameters_enforce_capacity_and_keep_an_independent_pause(
     assert_eq!(
         read(&loaded, child(&loaded, scene(&loaded, reference), "paused")),
         ParamValue::Bool(true)
+    );
+}
+
+#[test]
+fn particle_scene_admits_named_emitters_and_forces_with_bounded_group_membership() {
+    let mut engine = fixture();
+    let reference = create(&mut engine, MediaKind::ParticleSystem);
+    let media = engine.node_id_by_uuid(reference.media.0).unwrap();
+    let scene = child(&engine, media, "particle_scene");
+    let add = |engine: &mut AppEngine, parent, kind: &str, label| {
+        apply_project_intent(
+            engine,
+            UiEditIntent::CreateUserItem {
+                parent,
+                node_type: kind.into(),
+                label,
+                initial_params: vec![],
+            },
+        )
+    };
+    assert!(!add(&mut engine, media, EMITTER, None).success);
+    let first = add(&mut engine, scene, EMITTER, Some("Green stream".into()));
+    assert!(first.success, "{first:?}");
+    let green = first.created_node.unwrap();
+    let group = child(&engine, green.node_id, "group");
+    let edit = apply_project_intent(
+        &mut engine,
+        UiEditIntent::SetParam {
+            node: group,
+            value: ParamValue::Enum("Group 2".into()),
+            behaviour: ParameterEventBehaviour::Append,
+        },
+    );
+    assert!(edit.success, "{edit:?}");
+    for _ in 0..6 {
+        assert!(add(&mut engine, scene, EMITTER, None).success);
+    }
+    assert!(!add(&mut engine, scene, EMITTER, None).success);
+    for _ in 0..4 {
+        assert!(add(&mut engine, scene, DIRECTIONAL, None).success);
+        assert!(add(&mut engine, scene, VORTEX, None).success);
+    }
+    assert!(!add(&mut engine, scene, DIRECTIONAL, None).success);
+    assert!(!add(&mut engine, scene, VORTEX, None).success);
+    let saved = to_sparse_project_json_pretty(&engine).unwrap();
+    let mut loaded = from_sparse_project_json::<AppNode>(&saved).unwrap();
+    loaded.apply_edits().unwrap();
+    crate::media::validate_project(&loaded).unwrap();
+    let group = child(&loaded, loaded.node_id_by_uuid(green.uuid).unwrap(), "group");
+    assert_eq!(
+        loaded.nodes.get(group).unwrap().engine_param_snapshot().unwrap().value,
+        ParamValue::Enum("Group 2".into())
     );
 }

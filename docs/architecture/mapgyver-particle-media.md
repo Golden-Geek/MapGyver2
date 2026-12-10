@@ -182,3 +182,40 @@ All five observed pools were released while the app was still running. The one-s
 payloads were 256 and 37,072 bytes respectively, excluding driver storage. Lifecycle validation
 uses native Preview installation and output acceptance rather than requiring the editor window
 to be in the foreground. Add `--visible-preview` for the extra owned-window pixel samples.
+
+## Phase 4 scene composition
+
+The standard Golden Inspector Add menu offers named Emitters, Directional Forces and Vortices.
+A scene admits up to eight emitters and eight forces. The declared emitter remains in place so
+older projects with no serialized record for it still open with emission. Any emitter can stop
+new births without killing existing particles. Point and Directional emitters spawn at their
+position. Point emission uses an upward cone, and Directional emitters orient the cone. Box
+emitters spawn inside their rotated local extents. Particles retain their birth
+group, tint and lifetime. Forces target All or one of eight groups. A directional force adds
+constant acceleration and a vortex adds signed tangential acceleration with radial falloff.
+
+Emitter, force and camera rotations apply X, Y, then Z in a right-handed world with local −Z
+forward. The output camera supports perspective and orthographic projection. Position, rotation,
+projection, particle size, color, shape and end-of-life fade use typed Golden controls. Camera
+and appearance edits redraw the same particles, even while paused. The shared Golden procedure
+at `681cb9103bbd437f77b4b784f38a471ad78eecc4` carries a bounded parameter block without changing
+GPU storage on value edits. The D3D11 pool uses 64-byte slots, nine counter slots and a
+1,424-byte constant block. One-slot and default payloads are now 2,064 and 51,152 bytes,
+excluding driver storage.
+
+The native `--scene` fixture used the regular WebView2 media menu, Golden authoring and binding,
+native Preview, and an independent 640 × 360 Spout Screen. On the RTX 5080 Laptop GPU, the vortex
+moved only the red stream when targeting Group 1 and moved both streams when targeting All.
+A live binding to directional strength moved only the green stream. Undo and redo restored
+the target. Returning from the edited orthographic camera to the original perspective view
+restored the exact held RGBA frame. After disabling the red emitter, its particles expired and
+the green emitter kept drawing. Duplication remapped the internal binding to the duplicate,
+and save and reload preserved the scene and mapped pixels. A Phase 3 project with a sparse
+default emitter also reopened with that emitter active.
+
+The lifecycle rerun joined 315 simulation ticks to Preview and Screen deliveries and observed
+all five GPU pools retire. Formatting, both npm type checks, all four shader stages, five
+locked MapGyver tests, and 56 locked Golden plan/procedure tests passed. Golden also passed the
+combined D3D11 and wgpu compile check. An existing MapGyver process held the usual Cargo output
+path, so native acceptance used the freshly linked executable from `target/debug/deps` in an
+isolated profile. Rendering acceptance remains Windows D3D11 only.
