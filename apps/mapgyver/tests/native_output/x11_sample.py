@@ -1,4 +1,4 @@
-"""Sample the owned native output on the fixture's 24-bit TrueColor X11 display."""
+"""Read a center sample or the full owned drawable on the fixture's 24-bit TrueColor X11 display."""
 
 import ctypes as c
 import json
@@ -34,12 +34,18 @@ destroy_image = bind("XDestroyImage", c.c_int, c.c_void_p)
 display = open_display(None)
 assert display, "Could not open the fixture X11 display"
 try:
-    window, width, height = (int(value, 0) for value in sys.argv[1:])
-    image = get_image(display, window, width // 2 - 4, height // 2 - 4, 8, 8, -1, 2)
+    window, width, height = (int(value, 0) for value in sys.argv[1:4])
+    full = sys.argv[4:] == ["--ppm"]
+    crop = (0, 0, width, height) if full else (width // 2 - 4, height // 2 - 4, 8, 8)
+    image = get_image(display, window, *crop, -1, 2)
     assert image, "Could not sample the fixture X11 window"
     try:
-        pixels = [get_pixel(image, x, y) for y in range(8) for x in range(8)]
-        print(json.dumps([[(pixel >> shift) & 255 for shift in (16, 8, 0)] for pixel in pixels]))
+        pixels = (get_pixel(image, x, y) for y in range(crop[3]) for x in range(crop[2]))
+        if full:
+            sys.stdout.buffer.write(f"P6\n{width} {height}\n255\n".encode("ascii"))
+            sys.stdout.buffer.write(bytes((pixel >> shift) & 255 for pixel in pixels for shift in (16, 8, 0)))
+        else:
+            print(json.dumps([[(pixel >> shift) & 255 for shift in (16, 8, 0)] for pixel in pixels]))
     finally:
         destroy_image(image)
 finally:

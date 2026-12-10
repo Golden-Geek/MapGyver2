@@ -478,3 +478,21 @@ product source. Extraction from the unsigned debug NSIS installer recovered the 
 and five pinned FFmpeg libraries. Its ARM64 executable differed from the linked app only by
 Tauri's NSIS marker. This verifies the payload, not native installation, GPU execution, or
 performance. [ARM64 build receipt](../progress/evidence/mapgyver-particle-phase7-windows-arm64-build-2026-12-10.json)
+
+### Linux desktop output checkpoint
+
+The Linux desktop package check now opens the installed Particle Spirals project and compares
+its bytes with the checked-in source. It reads the app-owned X11 Rectangle directly and a
+separate Weston output for Wayland Fullscreen. Both must show moving particles before a browser
+preview is requested. Channel, 3D editor, Screen preview and native output are then exercised
+together. Pausing holds the rendered images. Moving the authored camera clears the Screen and
+leaves the 3D view unchanged. The native output also reflects the edited GLSL tint and retains
+the working program across an invalid source edit and reset.
+
+Ubuntu x64 under WSL and Vulkan llvmpipe passed the 640 × 360 X11 Rectangle and the 640 × 480
+Wayland Fullscreen fixture from both the ordinary build and the extracted Debian package.
+The Phase 3 project also reopened and animated on both outputs, and the X11 window retired on
+disable before app shutdown. Headless and desktop preview-only runs continued to pass. The
+standalone Weston check still passed without a custom test command. The Wayland test observes a
+fixture-owned virtual display. These runs don’t qualify a physical Linux GPU, display, or frame
+time under hardware load. [Linux desktop receipt](../progress/evidence/mapgyver-particle-phase7-linux-desktop-2026-12-10.json)
