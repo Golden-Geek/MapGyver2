@@ -65,6 +65,6 @@ Phase handoffs and checks are in the [particle media integration note](docs/arch
 Use only a percentage and three short lines. Increase the percentage after a phase passes and its commit exists. On a blocked turn, name the obstacle on Current. At completion use “Complete” and “None” for Current and Next.
 
 **90% complete**\
-**Previous** — Staged opt-in Metal benchmarks for Apple Silicon and Intel.\
-**Current** — Passed all six portable preview cohorts and live retirement on RTX 5080 DX12. [Receipt](docs/progress/evidence/mapgyver-particle-phase7-portable-dx12-2026-12-10.json)\
+**Previous** — Passed all six portable preview cohorts and live retirement on RTX 5080 DX12. [Receipt](docs/progress/evidence/mapgyver-particle-phase7-portable-dx12-2026-12-10.json)\
+**Current** — Golden’s Metal and IOSurface code passed compile and strict lint checks for both Mac architectures. [Receipt](docs/progress/evidence/mapgyver-particle-phase7-metal-compile-2026-12-10.json)\
 **Next** — Integrate after Golden is published and verified, then qualify native hardware.

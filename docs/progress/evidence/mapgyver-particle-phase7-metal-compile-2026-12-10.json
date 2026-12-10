@@ -1,0 +1,31 @@
+{
+  "goldenCandidate": "be17d41d5df3755ec88bdb9a512f4d01190bc78c",
+  "publishedProductPin": "4a8e4a6aa2a28c9e262696de883f219d8749fca1",
+  "scope": "Cross-compile and lint Golden Video's Metal and IOSurface code from Windows. This does not link, run or benchmark the Mac application.",
+  "rustToolchain": "1.97.0-x86_64-pc-windows-msvc",
+  "apple": {
+    "targets": ["aarch64-apple-darwin", "x86_64-apple-darwin"],
+    "cargoCheck": "cargo check --locked --target <target> -p golden_video --features wgpu-backend,web-macos-import,browser-preview,web-install,ndi --tests",
+    "cargoClippy": "cargo clippy --locked --target <target> -p golden_video --features <features> --all-targets -- -D warnings",
+    "lintFeatureSets": [
+      "web-macos-import,browser-preview",
+      "web-macos-import,browser-preview,web-install,ndi"
+    ],
+    "allChecksPassed": true,
+    "nativeRuntimeTested": false
+  },
+  "windowsRegression": {
+    "features": "wgpu-backend,d3d11",
+    "strictClippyPassed": true,
+    "unitTestsPassed": 319,
+    "optInTestsIgnoredInUnitSweep": 62,
+    "dx12TestsPassed": [
+      "stage_boundary_mode_measures_gpu_work_without_encoder_timestamp_support",
+      "portable_procedure_shares_one_gpu_pool_and_step_across_two_views",
+      "measured_runtime_reports_1080p_and_4k_batches_and_memory_on_their_own_plans"
+    ]
+  },
+  "formatAndWorkflowLintPassed": true,
+  "workflowChange": "Golden's macOS Rust matrix now enables the same IOSurface path as MapGyver.",
+  "pending": "Publish and verify the Golden candidate, integrate its new pin, and run the native app qualification."
+}
