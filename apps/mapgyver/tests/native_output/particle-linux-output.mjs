@@ -3,6 +3,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { linuxOutputImage, linuxOutputWindows, linuxRootBounds } from './linux_x11_windows.mjs';
 import { westonOutputs } from './weston_x11_outputs.mjs';
 
+async function readOutput(window) {
+	const image = await linuxOutputImage(window);
+	return image ? { image, extent: window.bounds.extent } : null;
+}
+
 async function westonDisplay(screen, snapshot) {
 	const deadline = Date.now() + 8000;
 	do {
@@ -38,8 +43,7 @@ export async function openLinuxParticleOutput({ mode, pid, screen, snapshot }) {
 		const display = await westonDisplay(screen, snapshot);
 		return {
 			target: { kind: 'Fullscreen', display },
-			extent: output.bounds.extent,
-			read: () => linuxOutputImage(output)
+			read: () => readOutput(output)
 		};
 	}
 
@@ -55,12 +59,11 @@ export async function openLinuxParticleOutput({ mode, pid, screen, snapshot }) {
 	}
 	return {
 		target: { kind: 'Rectangle', bounds },
-		extent,
 		async read() {
 			const window = await output();
 			if (!window?.visible) return null;
 			assert.deepEqual(window.bounds, bounds);
-			return linuxOutputImage(window);
+			return readOutput(window);
 		},
 		async retired() {
 			return (await output()) === undefined;
