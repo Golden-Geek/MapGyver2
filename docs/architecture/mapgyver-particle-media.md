@@ -516,3 +516,32 @@ On the published candidate, dispatch `mapgyver-platform.yml` with `profile=debug
 `mapgyver-macos-*-particle-evidence` artifacts. These checks cover native pixels, GLSL recovery,
 camera independence, and project reload. Metal timing and memory qualification still require a
 hardware measurement.
+
+### Portable GPU measurement checkpoint
+
+The portable renderer's existing frame snapshot measures CPU submission time, and its resource
+ledger reports admitted reservations. Neither is a GPU timer or a device memory measurement.
+Golden's opt-in measurement stream records GPU timestamps around an encoded renderer batch and
+tags each result with the submitting plan and completion token. It excludes CPU time, native
+presentation and compositor time. A bounded ring reads back only the timestamps, never the
+particle pool or rendered image. Unavailable, busy and invalid samples are reported separately
+from measured samples.
+
+The stream counts allocated procedure pools, their buffer payloads including retained plans,
+and which submissions encoded steps, resets, preview copies and window presentation. Allocator
+snapshots include allocated and reserved bytes on DX12 and Vulkan. Metal has a device allocation
+counter when built with IOSurface support, but that path has not run on a Mac. These counters
+describe allocations, not physical VRAM residency or display scanout.
+
+With locked Rust 1.97.0, the synthetic full-size renderer fixture returned timed batches and
+allocator readings for both 1920 × 1080 and 3840 × 2160 plans on an RTX 5080 Laptop GPU via DX12
+and on Vulkan llvmpipe under WSL. Both adapters passed the forced pass-boundary timestamp test
+and the two-view procedure test, which observed one shared buffer and no extra step for the
+second view. The Windows D3D11 and wgpu features also checked together. The wider Golden suite
+found one generated contract mismatch, reproduced on the unchanged pin. The committed
+qualification fixture's `PreviewView.ts` lacks the already-authored `raster_parameters` field.
+
+This demonstrates the measurement path, not MapGyver particle performance at those resolutions.
+The Golden commit `8ab7fdb6e2e6f29167f6d2aef4cbe3a6588888f3` is local. MapGyver's Golden pin is
+unchanged. After publication and verification, wire the measurements into the native particle
+cohorts and run them on the remaining hardware.
