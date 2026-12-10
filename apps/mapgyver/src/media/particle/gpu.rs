@@ -9,6 +9,8 @@ use std::sync::OnceLock;
 #[derive(Clone, Debug)]
 pub(in crate::media) struct Scene {
     capacity: u32,
+    paused: bool,
+    reset_revision: u64,
     parameters: [[f32; 4]; PROCEDURE_PARAMETERS],
 }
 
@@ -45,8 +47,12 @@ impl Scene {
         );
         let color = scene.color.get();
         parameters[3] = [color.r() as f32, color.g() as f32, color.b() as f32, color.a() as f32];
+        let id = media.node_data().meta.uuid.0.as_u128();
+        parameters[4][0] = ((id ^ (id >> 32) ^ (id >> 64) ^ (id >> 96)) & 0x00ff_ffff) as f32;
         Some(Self {
-            capacity: scene.capacity.get() as u32,
+            capacity: super::checked_capacity(scene.capacity.get()).ok()?,
+            paused: scene.paused.get(),
+            reset_revision: scene.reset_revision,
             parameters,
         })
     }
@@ -54,11 +60,14 @@ impl Scene {
     pub(in crate::media) fn operation(&self) -> Result<golden_video::plan::RenderOperation, String> {
         static PROGRAM: OnceLock<Result<ProcedureProgram, String>> = OnceLock::new();
         let program = PROGRAM
-            .get_or_init(|| ProcedureProgram::compile_hlsl(include_str!("particles.hlsl")))
+            .get_or_init(|| ProcedureProgram::compile_hlsl_with_setup(include_str!("particles.hlsl")))
             .as_ref()
             .map_err(Clone::clone)?;
-        let layout = ProcedureLayout::new(self.capacity, 32, 6).ok_or("invalid particle GPU layout")?;
-        let pass = Procedure::new(program.clone(), layout, self.parameters).ok_or("non-finite particle parameter")?;
+        // Slot zero carries GPU-only emission counters, separate from the authored capacity.
+        let layout = ProcedureLayout::new(self.capacity + 1, 48, 6).ok_or("invalid particle GPU layout")?;
+        let pass = Procedure::new(program.clone(), layout, self.parameters)
+            .ok_or("non-finite particle parameter")?
+            .with_transport(self.paused, self.reset_revision);
         Ok(golden_video::plan::RenderOperation::Procedure(pass))
     }
 }

@@ -3,29 +3,54 @@ use crate::app::{AppEngine, AppNode};
 use golden_core::{
     edit::NodeTree,
     node,
-    node::{DeclId, Node, NodeUserPermissions},
-    parameter::{Color, Vec3},
+    node::{DeclId, Node, NodeId, NodeUserPermissions, ParameterValidationContext},
+    parameter::{Color, ParamValue, Vec3},
+    process_ctx::ProcessCtx,
 };
 
 #[cfg(all(windows, feature = "native-video"))]
 pub(super) mod gpu;
 
+const MAX_CAPACITY: i32 = 65_536;
+
 #[node("mapgyver.particle.scene", label = "Particle Scene", user_permissions = NodeUserPermissions::none())]
 #[children(
-    capacity: i32 = 768 [1..65536] (label = "Capacity", description = "Maximum number of particles in this scene.", constraint_policy = "reject");
+    capacity: i32 = 768 [1..MAX_CAPACITY] (label = "Capacity", description = "Maximum number of particles in this scene.", constraint_policy = "reject");
+    paused: bool = false (label = "Paused", description = "Hold this scene without changing its output camera.");
+    reset: ParamValue = ParamValue::Trigger() (label = "Reset", description = "Restart just this scene, even while paused.");
     point_size: f64 = 10.0 [1.0..128.0] (label = "Particle Size", unit = "px", constraint_policy = "reject");
     color: Color = Color::new(0.25, 0.75, 1.0, 0.9) [0.0..1.0] (label = "Particle Color", description = "Straight linear-light RGBA.", constraint_policy = "reject");
     node emitter: EmitterNode = EmitterNode::new() (label = "Emitter");
     node camera: CameraNode = CameraNode::new() (label = "Output Camera", can_be_disabled = false);
 )]
-pub struct SceneNode {}
+pub struct SceneNode {
+    #[state(default = 0)]
+    reset_revision: u64,
+}
 
 #[node("mapgyver.particle.scene", from_struct)]
-impl Node for SceneNode {}
+impl Node for SceneNode {
+    fn on_param_change(&mut self, _: &mut ProcessCtx, parameter: NodeId, _: ParamValue) {
+        if parameter == self.reset.id() || parameter == self.capacity.id() {
+            // A→B→A may still find the old buffer in GPU retirement. It must not restore old state.
+            self.reset_revision = self.reset_revision.wrapping_add(1);
+        }
+    }
+
+    fn validate_parameter_change(&self, change: &ParameterValidationContext<'_>) -> Result<(), String> {
+        if change.parameter == self.capacity.id()
+            && let ParamValue::Int(capacity) = change.value
+        {
+            checked_capacity(*capacity)?;
+        }
+        Ok(())
+    }
+}
 
 impl SceneNode {
     pub(super) fn validate(&self, engine: &AppEngine) -> Result<(), String> {
         use super::protocol::MediaKind;
+        checked_capacity(self.capacity.get())?;
         let owner = self.node_data().parent.and_then(|id| engine.nodes.get(id));
         if !matches!(owner, Some(AppNode::Media(media)) if media.kind() == MediaKind::ParticleSystem && media.particle_scene_node() == Some(self.id()))
         {
@@ -47,6 +72,13 @@ impl SceneNode {
         }
         Ok(())
     }
+}
+
+fn checked_capacity(value: i32) -> Result<u32, String> {
+    if !(1..=MAX_CAPACITY).contains(&value) {
+        return Err(format!("Particle capacity must be between 1 and {MAX_CAPACITY}"));
+    }
+    Ok(value as u32)
 }
 
 #[node("mapgyver.particle.emitter", label = "Emitter", user_permissions = NodeUserPermissions::none())]

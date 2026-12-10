@@ -20,6 +20,7 @@ def metrics(image):
         "particles": sum(mask),
         "transparent": image.getchannel("A").histogram()[0],
         "hash": hashlib.sha256(mask).hexdigest(),
+        "rgbaHash": hashlib.sha256(image.tobytes()).hexdigest(),
     }
 
 
