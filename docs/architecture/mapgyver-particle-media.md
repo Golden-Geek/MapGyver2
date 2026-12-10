@@ -541,7 +541,40 @@ second view. The Windows D3D11 and wgpu features also checked together. The wide
 found one generated contract mismatch, reproduced on the unchanged pin. The committed
 qualification fixture's `PreviewView.ts` lacks the already-authored `raster_parameters` field.
 
-This demonstrates the measurement path, not MapGyver particle performance at those resolutions.
-The Golden commit `8ab7fdb6e2e6f29167f6d2aef4cbe3a6588888f3` is local. MapGyver's Golden pin is
-unchanged. After publication and verification, wire the measurements into the native particle
-cohorts and run them on the remaining hardware.
+That fixture demonstrated measurement on synthetic workloads. The MapGyver authoring workload
+was then measured through its ordinary app startup and automation, as recorded below.
+
+### MapGyver portable particle benchmark checkpoint
+
+The local candidate `9937540337dbeb029d4b94e9002cb13f872041fe` on
+`codex/portable-particle-benchmark` uses Golden `4f2f906171f227b21ac4f8c628cf56132d4f549b`
+in a scratch build. The MapGyver pin remains at the published revision. The candidate adds
+process-local evidence capture only for the main portable renderer. Capturing is opt-in and
+the renderer never writes or waits on the trace file.
+
+The benchmark opens the packaged example's authored scene, sets two emitters to 1,500 particles/s
+with 24-second lifetimes, and exercises 768, 16,384 and 65,536 slots at both 1080p and 4K. It
+matches GPU timing, allocation reports, real raster extent and exact buffer payload to the same
+plan and completion tokens. It also checks that the preview delivers frames, the native Screen's
+pixels advance, and fan-out adds no step. The portable pool counters exclude separate uniforms,
+so their payloads are 49,728, 1,049,152 and 4,194,880 bytes. The Screen's drawable extent is
+recorded separately from the high-resolution media render target.
+
+All twelve cohorts passed on x64 WSL2 with Vulkan llvmpipe. X11 used a 640 × 360 Rectangle and
+Wayland used a 640 × 480 Fullscreen drawable on nested Weston. Every measured advancing batch
+in the receipt encoded one particle step, preview readback and native window output. There
+were 272–301 measured batches per cohort, with no gaps or duplicate tokens.
+[Software Vulkan benchmark receipt](../progress/evidence/mapgyver-particle-phase7-portable-benchmark-2026-12-10.json)
+
+The pinned-toolchain checks also passed the ordinary no-diagnostics portable particle fixture,
+both MapGyver npm type checks, the benchmark analyzer's negative cases, and the locked Golden
+Video suites on Windows and Linux. The stale qualification fixture was regenerated and its
+repeat generation produced no changes.
+
+After publication and verification, integrate the candidate with the published Golden pin and
+run `node apps/mapgyver/tests/headless/portable-particle-benchmark.mjs` with
+`MAPGYVER_TEST_BINARY` set to the candidate app. Select `--native-output=x11`,
+`--native-output=wayland` in the Weston fixture, or `--native-output=macos`. Omit the option for
+headless preview-only benchmarking. Set `MAPGYVER_PARTICLE_BENCHMARK_ARTIFACTS` to preserve the
+receipt and trace outside the disposable targets. These software Vulkan results do not qualify
+Linux hardware or Metal, and the Windows ARM64 D3D11 qualification remains open.
