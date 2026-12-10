@@ -473,7 +473,7 @@ impl Node for ElementNode {
 fn blend_name(blend: golden_video::plan::BlendMode) -> &'static str {
     match blend {
         golden_video::plan::BlendMode::Normal => "Normal",
-        golden_video::plan::BlendMode::Add => "Add",
+        golden_video::plan::BlendMode::Add | golden_video::plan::BlendMode::AdditiveLight => "Add",
         golden_video::plan::BlendMode::Multiply => "Multiply",
         golden_video::plan::BlendMode::Screen => "Screen",
     }

@@ -29,7 +29,7 @@
 		"vite": "8.1.6"
 	},
 	"dependencies": {
-		"@tauri-apps/api": "^2.11.1",
+		"@tauri-apps/api": "~2.12.5",
 		"golden_video_ui": "*",
 		"golden_timeline_ui": "*",
 		"golden_ui": "*"

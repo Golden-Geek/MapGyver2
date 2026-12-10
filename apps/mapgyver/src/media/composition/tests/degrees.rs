@@ -52,7 +52,7 @@ fn degree_parameters_public_projection_history_and_project_share_one_versioned_c
         Ok(_) => panic!("prior radian Placement must not be interpreted as degrees"),
         Err(error) => error,
     };
-    assert!(error.to_string().contains("Unsupported MapGyver node type"), "{error}");
+    assert!(error.to_string().contains("unsupported node type"), "{error}");
     assert_eq!(to_sparse_project_json_pretty(&engine).unwrap(), saved);
 }
 

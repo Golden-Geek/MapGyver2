@@ -1,0 +1,178 @@
+/*{
+  "ISFVSN": "2",
+  "DESCRIPTION": "Optical-flow visualization. Bind your video to Texture 0, or leave it empty for a moving demo. Hue shows direction (red = right, cyan = left), brightness shows displacement. Sensitivity controls how much weak motion passes. Quality 1, 2, and 3 add wider tracking and more refinement at higher GPU cost.",
+  "CATEGORIES": ["Analysis", "Motion"],
+  "INPUTS": [
+    {"NAME": "inputImage", "TYPE": "image", "LABEL": "Motion source"},
+    {"NAME": "sensitivity", "TYPE": "float", "LABEL": "Sensitivity", "DEFAULT": 0.55, "MIN": 0.0, "MAX": 1.0},
+    {"NAME": "quality", "TYPE": "long", "LABEL": "Quality", "DEFAULT": 2, "MIN": 1, "MAX": 3,
+      "VALUES": [1, 2, 3], "LABELS": ["Fast", "Balanced", "High"]}
+  ],
+  "PASSES": [
+    {"TARGET": "flowCurrent", "WIDTH": "($WIDTH + 3.0) / 4.0", "HEIGHT": "($HEIGHT + 3.0) / 4.0", "FLOAT": true},
+    {"TARGET": "flowField", "WIDTH": "($WIDTH + 3.0) / 4.0", "HEIGHT": "($HEIGHT + 3.0) / 4.0", "FLOAT": true},
+    {"TARGET": "flowHistory", "WIDTH": "($WIDTH + 3.0) / 4.0", "HEIGHT": "($HEIGHT + 3.0) / 4.0", "FLOAT": true, "PERSISTENT": true},
+    {}
+  ]
+}*/
+
+const vec3 lumaWeights = vec3(0.2126, 0.7152, 0.0722);
+
+float demoSpot(vec2 p, vec2 center, float phase) {
+    vec2 d = p - center;
+    float body = 1.0 - smoothstep(0.075, 0.145, length(d));
+    float texture = 0.58 + 0.19 * cos(dot(d, vec2(95.0, 37.0)) + phase)
+                         + 0.16 * sin(dot(d, vec2(-39.0, 121.0)) - phase);
+    return body * texture;
+}
+
+float sourceLuma(vec2 p, bool useInput) {
+    if (useInput) return dot(IMG_NORM_PIXEL(inputImage, clamp(p, 0.0, 1.0)).rgb, lumaWeights);
+    float t = float(FRAMEINDEX) * (1.7 / 60.0);
+    vec2 aspect = vec2(RENDERSIZE.x / RENDERSIZE.y, 1.0);
+    vec2 a = vec2(0.50 + 0.26 * cos(t * 1.13), 0.50 + 0.24 * sin(t * 1.61));
+    vec2 b = vec2(0.50 + 0.29 * cos(t * 1.41 + 2.4), 0.50 + 0.26 * sin(t * 1.19 + 1.7));
+    return 0.05 + 0.65 * demoSpot(p * aspect, a * aspect, 0.7)
+                + 0.45 * demoSpot(p * aspect, b * aspect, 2.1);
+}
+
+float fourTaps(vec2 uv, vec2 d, bool useInput) {
+    return 0.25 * (sourceLuma(uv + d, useInput) + sourceLuma(uv - d, useInput)
+                 + sourceLuma(uv + vec2(d.x, -d.y), useInput)
+                 + sourceLuma(uv + vec2(-d.x, d.y), useInput));
+}
+
+vec2 safeUV(vec2 p, vec2 cell) {
+    return clamp(p, 0.5 * cell, 1.0 - 0.5 * cell);
+}
+
+float currentAt(vec2 p, vec2 cell, int level) {
+    return IMG_NORM_PIXEL(flowCurrent, safeUV(p, cell))[level];
+}
+
+float historyAt(vec2 p, vec2 cell, int level) {
+    return IMG_NORM_PIXEL(flowHistory, safeUV(p, cell))[level];
+}
+
+struct Patch {
+    vec2 delta;
+    float error;
+    float strength;
+};
+
+// Match equally filtered frames, as in the desktop Fluid/Flocking shaders.
+// Fit local exposure gain and offset before attributing a residual to movement.
+Patch measurePatch(vec2 uv, vec2 shift, vec2 cell, int level, bool solve) {
+    float scale = exp2(float(level));
+    vec2 spacing = (2.8 * scale) * cell;
+    vec2 gx = vec2(scale * cell.x, 0.0), gy = vec2(0.0, scale * cell.y);
+    vec3 variance = vec3(0.0); // previous^2, current^2, previous*current
+    vec2 total = vec2(0.0);
+    vec2 sumGrad = vec2(0.0), gradPrev = vec2(0.0), gradCurr = vec2(0.0);
+    vec3 tensor = vec3(0.0); // xx, xy, yy
+
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            vec2 p = uv + vec2(float(x), float(y)) * spacing;
+            vec2 q = p - shift * cell;
+            float c = currentAt(p, cell, level);
+            float h = historyAt(q, cell, level);
+            total += vec2(h, c);
+            variance += vec3(h * h, c * c, h * c);
+            if (solve) {
+                vec2 g = vec2(historyAt(q + gx, cell, level) - historyAt(q - gx, cell, level),
+                              historyAt(q + gy, cell, level) - historyAt(q - gy, cell, level)) * 0.5;
+                sumGrad += g;
+                gradPrev += g * h;
+                gradCurr += g * c;
+                tensor += vec3(g.x * g.x, g.x * g.y, g.y * g.y);
+            }
+        }
+    }
+
+    variance -= vec3(total.x * total.x, total.y * total.y, total.x * total.y) / 9.0;
+    float prevVar = max(variance.x, 0.000001);
+    float gain = clamp(variance.z / prevVar, 0.20, 5.0);
+    Patch fit;
+    fit.error = max(0.0, (variance.y - 2.0 * gain * variance.z + gain * gain * prevVar) / 9.0);
+    fit.delta = vec2(0.0);
+    fit.strength = 0.0;
+    if (!solve) return fit;
+
+    // Project gradients away from the exposure terms. The least eigenvalue
+    // rejects patches that only constrain movement across a single edge.
+    gradPrev -= sumGrad * (total.x / 9.0);
+    gradCurr -= sumGrad * (total.y / 9.0);
+    tensor -= vec3(sumGrad.x * sumGrad.x, sumGrad.x * sumGrad.y, sumGrad.y * sumGrad.y) / 9.0;
+    tensor -= vec3(gradPrev.x * gradPrev.x, gradPrev.x * gradPrev.y, gradPrev.y * gradPrev.y) / prevVar;
+    float eig = max(0.0, 0.5 * (tensor.x + tensor.z - length(vec2(tensor.x - tensor.z, 2.0 * tensor.y))));
+    fit.strength = smoothstep(0.000035, 0.0005, eig);
+    tensor.x = max(0.0, tensor.x) + 0.00010;
+    tensor.z = max(0.0, tensor.z) + 0.00010;
+    vec2 rhs = (gradCurr - gain * gradPrev) / gain;
+    float det = max(tensor.x * tensor.z - tensor.y * tensor.y, 0.00000001);
+    vec2 d = vec2(tensor.y * rhs.y - tensor.z * rhs.x, tensor.y * rhs.x - tensor.x * rhs.y) / det;
+    fit.delta = scale * fit.strength * d * min(1.0, 1.45 / max(length(d), 0.00001));
+    return fit;
+}
+
+vec3 estimateFlow(vec2 uv) {
+    vec2 cell = 1.0 / RENDERSIZE;
+    float live = IMG_THIS_NORM_PIXEL(flowCurrent).a;
+    float old = IMG_THIS_NORM_PIXEL(flowHistory).a;
+    if (FRAMEINDEX == 0 || old < 0.25 || abs(live - old) > 0.25) return vec3(0.0);
+
+    float s = clamp(sensitivity, 0.0, 1.0);
+    float noise = mix(0.0035, 0.050, (1.0 - s) * (1.0 - s));
+    float before = measurePatch(uv, vec2(0.0), cell, 0, false).error;
+    if (before <= noise * noise) return vec3(0.0);
+
+    // Fast evaluates one fine step. Balanced adds a wider step and one fine
+    // refinement. High starts broader and also refines at the middle scale.
+    int start = clamp(quality, 1, 3) - 1;
+    vec2 shift = vec2(0.0);
+    float strength = 0.0;
+    for (int level = start; level >= 0; --level) {
+        int steps = (level < start) ? 2 : 1;
+        for (int i = 0; i < steps; ++i) {
+            Patch fit = measurePatch(uv, shift, cell, level, true);
+            shift += fit.delta;
+            strength = max(strength, fit.strength);
+        }
+    }
+
+    vec2 previousUV = uv - shift * cell;
+    if (any(lessThan(previousUV, vec2(0.0))) || any(greaterThan(previousUV, vec2(1.0)))) return vec3(0.0);
+    float after = measurePatch(uv, shift, cell, 0, false).error;
+    float improvement = 1.0 - after / max(before, 0.000001);
+    float threshold = mix(0.33, 0.11, s);
+    float motionFloor = mix(0.38, 0.07, s);
+    float confidence = strength * smoothstep(threshold, threshold + 0.35, improvement)
+                     * smoothstep(noise, 1.7 * noise, sqrt(before))
+                     * smoothstep(motionFloor, 2.0 * motionFloor, length(shift));
+    return vec3(shift * step(0.001, confidence), confidence);
+}
+
+void main() {
+    vec2 uv = isf_FragNormCoord;
+    if (PASSINDEX == 0) {
+        bool useInput = any(greaterThan(IMG_SIZE(inputImage), vec2(1.0)));
+        vec2 cell = 1.0 / RENDERSIZE;
+        float fine = fourTaps(uv, 0.25 * cell, useInput);
+        float mid = 0.40 * fine + 0.60 * fourTaps(uv, 1.2 * cell, useInput);
+        float coarse = 0.33 * mid + 0.67 * fourTaps(uv, 2.6 * cell, useInput);
+        gl_FragColor = vec4(fine, mid, coarse, useInput ? 1.0 : 0.5);
+    } else if (PASSINDEX == 1) {
+        // Signed XY in analysis-grid pixels per frame, confidence in B.
+        gl_FragColor = vec4(estimateFlow(uv), 1.0);
+    } else if (PASSINDEX == 2) {
+        gl_FragColor = IMG_THIS_NORM_PIXEL(flowCurrent);
+    } else {
+        vec3 flow = IMG_THIS_NORM_PIXEL(flowField).rgb;
+        float angle = dot(flow.xy, flow.xy) > 0.0 ? atan(flow.y, flow.x) : 0.0;
+        float hue = fract(angle / 6.28318530718);
+        vec3 wheel = clamp(abs(fract(hue + vec3(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, 0.0, 1.0);
+        float magnitude = 1.0 - exp(-0.72 * length(flow.xy));
+        gl_FragColor = vec4(wheel * magnitude * flow.z, 1.0);
+    }
+}

@@ -4,6 +4,7 @@ use crate::media::{
     CapturedChannels,
     protocol::{ChannelReference, ChannelSource},
 };
+use golden_core::engine::NodeWaker;
 use golden_io::WorkerNotifier;
 use golden_video::image::{ImageData, ImageStream};
 use std::{
@@ -22,7 +23,7 @@ pub(crate) struct Observation {
 
 impl PartialEq for Observation {
     fn eq(&self, other: &Self) -> bool {
-        self.settings == other.settings && self.stream.id() == other.stream.id()
+        self.settings.same_capture(&other.settings) && self.stream.id() == other.stream.id()
     }
 }
 
@@ -85,7 +86,7 @@ impl Consumer {
             if let Some(existing) = self
                 .outputs
                 .get(&reference)
-                .filter(|output| output.settings.as_ref() == settings)
+                .filter(|output| output.settings.same_capture(settings))
             {
                 next.insert(reference, existing.clone());
                 continue;
@@ -126,6 +127,7 @@ struct Status {
 struct Hub {
     running: bool,
     outputs: Vec<Weak<Output>>,
+    watchers: Vec<Weak<NodeWaker>>,
     discover: bool,
     discovering: bool,
     probes: HashSet<String>,
@@ -153,9 +155,23 @@ impl Hub {
         }
         Ok(())
     }
+
+    fn notify_catalog(&mut self) {
+        self.watchers.retain(|watcher| {
+            let Some(waker) = watcher.upgrade() else { return false };
+            let _ = waker.wake();
+            true
+        });
+    }
 }
 
-pub(super) fn catalog(settings: &WebcamSettings, refresh: bool) -> WebcamCatalog {
+pub(crate) fn watch_catalog(waker: &Arc<NodeWaker>) {
+    let mut hub = HUB.lock().unwrap();
+    hub.watchers.retain(|watcher| watcher.strong_count() != 0);
+    hub.watchers.push(Arc::downgrade(waker));
+}
+
+pub(crate) fn catalog(settings: &WebcamSettings, refresh: bool) -> WebcamCatalog {
     let mut hub = HUB.lock().unwrap();
     let discover = refresh || hub.discovered_at.is_none_or(|at| at.elapsed() >= DISCOVERY_INTERVAL);
     hub.discover |= discover && !hub.discovering;
@@ -179,7 +195,7 @@ pub(super) fn catalog(settings: &WebcamSettings, refresh: bool) -> WebcamCatalog
             }
         }
         if let Some(status) = hub.status.get(id) {
-            if status.settings.as_ref() == settings {
+            if status.settings.same_capture(settings) {
                 result.active_mode.clone_from(&status.mode);
                 result.message.clone_from(&status.message);
             } else {
@@ -240,7 +256,7 @@ impl Feed {
     }
 
     fn sync(&mut self, settings: &Arc<WebcamSettings>, id: &str, platform: Result<&windows::Platform, &String>) {
-        if self.settings != *settings {
+        if !self.settings.same_capture(settings) {
             if self.settings.mode != settings.mode {
                 self.session = None;
             }
@@ -284,7 +300,9 @@ impl Feed {
         let (mode, descriptor) = device.start(self.settings.mode.as_ref())?;
         self.message = device.apply_controls(&self.settings.controls);
         let capabilities = (device.modes(), device.controls());
-        HUB.lock().unwrap().catalog.insert(id.into(), Ok(capabilities));
+        let mut hub = HUB.lock().unwrap();
+        hub.catalog.insert(id.into(), Ok(capabilities));
+        hub.notify_catalog();
         Ok(Session {
             device,
             mode,
@@ -358,7 +376,9 @@ fn run() {
             let observation = feed.observation();
             for output in group {
                 output.observe(
-                    (output.settings == feed.settings)
+                    output
+                        .settings
+                        .same_capture(&feed.settings)
                         .then(|| observation.clone())
                         .flatten(),
                 );
@@ -384,6 +404,7 @@ fn run() {
             if hub.devices.iter().any(|device| device.id == id) {
                 hub.catalog.insert(id, capabilities);
             }
+            hub.notify_catalog();
         }
         drop(outputs);
         if !feeds.is_empty() {
@@ -406,4 +427,5 @@ fn update_devices(platform: Result<&windows::Platform, &String>) {
         }
         Err(error) => hub.device_error = Some(format!("Cannot list Webcams. {error}")),
     }
+    hub.notify_catalog();
 }

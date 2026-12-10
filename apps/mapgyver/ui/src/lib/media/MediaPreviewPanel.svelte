@@ -151,13 +151,13 @@
 					</figure>{/each}
 			</div>
 		{:else if !choice.grid && current}<ChannelPreview channel={current} fill />
-		{:else}<p class="editor-empty">
-				{page.channels?.status === 'MissingTarget'
-					? 'Target unavailable.'
-					: page.channels?.status === 'Unconfigured'
-						? 'Choose a target in the Inspector.'
-						: 'No channels.'}
-			</p>{/if}
+		{:else if page.channels?.status === 'MissingTarget'}
+			<p class="editor-error" role="alert">
+				The target media is missing. Choose an existing target in the Inspector.
+			</p>
+		{:else if page.channels?.status === 'Unconfigured'}
+			<p class="editor-error" role="alert">Choose a target in the Inspector.</p>
+		{:else}<p class="editor-empty">No channels.</p>{/if}
 	</div>
 </section>
 

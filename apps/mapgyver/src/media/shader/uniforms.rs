@@ -1,54 +1,23 @@
-use golden_core::node::{Node, NodeId};
+use std::{collections::BTreeMap, sync::Arc};
+
+use golden_core::{
+    node::{DeclId, Node, NodeId},
+    parameter::{ParamValue, Parameter, ParameterChangeCheck, RangeConstraint},
+    process_ctx::ProcessCtx,
+};
+use golden_video::shader::{FragmentFormat, FragmentUniform, UniformValue};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::app::AppEngine;
-#[cfg(all(windows, feature = "native-video"))]
-use {
-    crate::app::AppNode,
-    golden_core::parameter::ParamValue,
-    std::{collections::BTreeMap, sync::Arc},
+use crate::app::{AppEngine, AppNode};
+use crate::media::{
+    protocol::{ChannelReference, MediaEditResult},
+    source_parameters::{self, Declared},
 };
 
-#[cfg(all(windows, feature = "native-video"))]
-mod authoring;
-#[cfg(all(windows, feature = "native-video"))]
-pub(crate) use authoring::{add, inspect};
-#[cfg(all(windows, feature = "native-video"))]
-pub(in crate::media) mod files;
-
-#[cfg(not(all(windows, feature = "native-video")))]
-pub(crate) fn inspect(
-    _: &AppEngine,
-    _: super::super::protocol::ChannelReference,
-) -> Result<super::super::protocol::MediaEditResult, String> {
-    Ok(super::super::protocol::MediaEditResult::ShaderUniforms {
-        rows: Vec::new(),
-        revision: None,
-    })
-}
-
-#[cfg(not(all(windows, feature = "native-video")))]
-pub(crate) fn add(
-    _: &mut AppEngine,
-    _: super::super::protocol::ChannelReference,
-    _: Option<&str>,
-    _: Option<uuid::Uuid>,
-) -> Result<(), String> {
-    Err("Shader uniforms require the Windows native video runtime".into())
-}
-
-use crate::media::source_parameters::children;
-#[cfg(all(windows, feature = "native-video"))]
-use crate::media::source_parameters::parameters;
-
-pub(in crate::media) const FOLDER: &str = "parameters/shader_uniforms";
-const FOLDER_LABEL: &str = "Shader Parameters";
+const FOLDER: &str = "parameters/shader_uniforms";
 const PREFIX: &str = "parameters/shader_uniforms/";
-#[cfg(all(windows, feature = "native-video"))]
-const LIMIT: usize = 64;
 
-/// One detected uniform and its parameter when exposed on the Channel.
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub struct ShaderUniformRow {
     pub name: String,
@@ -60,24 +29,72 @@ pub struct ShaderUniformRow {
 #[cfg(all(windows, feature = "native-video"))]
 pub(in crate::media) type Values = Arc<BTreeMap<String, ParamValue>>;
 
-pub(in crate::media) fn folder(engine: &AppEngine, parameters: NodeId) -> Option<NodeId> {
-    children(engine, parameters)
-        .find(|node| node.get_type() == "folder" && node.node_data().meta.decl_id.0 == FOLDER)
-        .map(|node| node.node_data().id)
+pub(in crate::media) fn is_uniform(decl_id: &str) -> bool {
+    decl_id.starts_with(PREFIX) || decl_id == FOLDER
+}
+
+fn existing(engine: &AppEngine, parent: NodeId) -> impl Iterator<Item = &crate::app::AppNode> {
+    let mut pending = source_parameters::children(engine, parent)
+        .filter(|node| is_uniform(&node.node_data().meta.decl_id.0))
+        .collect::<Vec<_>>();
+    pending.reverse();
+    std::iter::from_fn(move || {
+        let node = pending.pop()?;
+        if node.get_type() == "folder" {
+            let at = pending.len();
+            pending.extend(
+                source_parameters::children(engine, node.id())
+                    .filter(|node| is_uniform(&node.node_data().meta.decl_id.0)),
+            );
+            pending[at..].reverse();
+        }
+        Some(node)
+    })
+}
+
+pub(crate) fn inspect(engine: &AppEngine, reference: ChannelReference) -> Result<MediaEditResult, String> {
+    let id = crate::media::authoring::channel_id(engine, reference)?;
+    let Some(AppNode::MediaChannel(channel)) = engine.nodes.get(id) else {
+        return Err("Expected a Shader channel".into());
+    };
+    if channel.kind() != crate::media::protocol::MediaKind::Shader {
+        return Err("Expected a Shader channel".into());
+    }
+    let parent = source_parameters::parameters(engine, id).ok_or("Shader Parameters are missing")?;
+    let rows = existing(engine, parent)
+        .filter_map(|node| {
+            let AppNode::Parameter(parameter) = node else {
+                return None;
+            };
+            let name = parameter.node_data().meta.decl_id.0.strip_prefix(PREFIX)?;
+            Some(ShaderUniformRow {
+                name: name.into(),
+                label: parameter.node_data().meta.label.clone(),
+                parameter: Some(parameter.id()),
+            })
+        })
+        .collect();
+    #[cfg(all(windows, feature = "native-video"))]
+    let revision = channel.shader_file_revision();
+    #[cfg(not(all(windows, feature = "native-video")))]
+    let revision = None;
+    Ok(MediaEditResult::ShaderUniforms { rows, revision })
 }
 
 #[cfg(all(windows, feature = "native-video"))]
 pub(in crate::media) fn capture(engine: &AppEngine, channel: NodeId) -> Values {
-    let Some(folder) = parameters(engine, channel).and_then(|parent| folder(engine, parent)) else {
+    let Some(parent) = source_parameters::parameters(engine, channel) else {
         return Default::default();
     };
     Arc::new(
-        children(engine, folder)
-            .take(LIMIT)
+        existing(engine, parent)
             .filter_map(|node| {
                 let AppNode::Parameter(parameter) = node else {
                     return None;
                 };
+                if !parameter.node_data().effective_enabled {
+                    return None;
+                }
                 let name = parameter.node_data().meta.decl_id.0.strip_prefix(PREFIX)?;
                 Some((name.to_owned(), parameter.get().clone()))
             })
@@ -85,8 +102,102 @@ pub(in crate::media) fn capture(engine: &AppEngine, channel: NodeId) -> Values {
     )
 }
 
-pub(in crate::media) fn is_uniform(decl_id: &str) -> bool {
-    decl_id.starts_with(PREFIX) || decl_id == FOLDER
+pub(in crate::media) fn declarations(format: FragmentFormat, code: &str) -> Result<Arc<[FragmentUniform]>, String> {
+    if code.trim().is_empty() {
+        return Ok(Arc::default());
+    }
+    let mut uniforms = golden_video::shader::inspect_uniforms(format, code).map_err(|error| error.to_string())?;
+    if format != FragmentFormat::Isf {
+        let mut labels = BTreeMap::new();
+        let mut collect = |code: &str| {
+            for line in code.lines() {
+                let Some(annotation) = line.trim_start().strip_prefix("// @label ") else {
+                    continue;
+                };
+                let Some((name, label)) = annotation.trim().split_once(char::is_whitespace) else {
+                    continue;
+                };
+                labels.entry(name.to_owned()).or_insert_with(|| label.trim().to_owned());
+            }
+        };
+        if format == FragmentFormat::ShaderToy
+            && code.trim_start_matches('\u{feff}').trim_start().starts_with(['{', '['])
+        {
+            if let Ok(document) = serde_json::from_str::<serde_json::Value>(code.trim_start_matches('\u{feff}')) {
+                let shader = document.get("Shader").or_else(|| document.get(0)).unwrap_or(&document);
+                if let Some(passes) = shader.get("renderpass").and_then(serde_json::Value::as_array) {
+                    for pass in passes {
+                        if let Some(code) = pass.get("code").and_then(serde_json::Value::as_str) {
+                            collect(code);
+                        }
+                    }
+                }
+            }
+        } else {
+            collect(code);
+        }
+        for uniform in &mut uniforms {
+            uniform.label = labels.remove(&uniform.name);
+        }
+    }
+    Ok(uniforms.into())
+}
+
+pub(in crate::media) fn sync(
+    ctx: &mut ProcessCtx,
+    channel: NodeId,
+    uniforms: &[FragmentUniform],
+    refresh_defaults: bool,
+) -> bool {
+    source_parameters::sync(
+        ctx,
+        channel,
+        FOLDER,
+        "Shader Parameters",
+        is_uniform,
+        uniforms.iter().map(|uniform| {
+            let label = uniform
+                .label
+                .as_deref()
+                .map(str::trim)
+                .filter(|label| !label.is_empty() && label.len() <= 128 && !label.contains(char::is_control))
+                .unwrap_or(&uniform.name);
+            Declared {
+                label: label.to_owned(),
+                parameter: parameter(uniform, label),
+            }
+        }),
+        refresh_defaults,
+    )
+}
+
+fn parameter(uniform: &FragmentUniform, label: &str) -> Parameter {
+    let value = match uniform.default {
+        UniformValue::Float(value) => ParamValue::Float(f64::from(value)),
+        UniformValue::Int(value) => ParamValue::Int(value),
+        UniformValue::Bool(value) => ParamValue::Bool(value),
+        UniformValue::Point([x, y]) => ParamValue::Vec2(f64::from(x), f64::from(y)),
+        UniformValue::Vector3([x, y, z]) => ParamValue::Vec3(f64::from(x), f64::from(y), f64::from(z)),
+        UniformValue::Color([r, g, b, a]) => ParamValue::Color(f64::from(r), f64::from(g), f64::from(b), f64::from(a)),
+    };
+    let mut parameter = Parameter::new(label, value, ParameterChangeCheck::ValueChange);
+    let metadata = &mut parameter.node_data_mut().meta;
+    metadata.decl_id = DeclId(format!("{PREFIX}{}", uniform.name));
+    metadata.description = Some(uniform.name.clone());
+    let scalar = |value| match value {
+        Some(UniformValue::Float(value)) => Some(f64::from(value)),
+        Some(UniformValue::Int(value)) => Some(f64::from(value)),
+        _ => None,
+    };
+    let components = |value| match value {
+        Some(UniformValue::Point(value)) => Some(value.into_iter().map(f64::from).collect()),
+        Some(UniformValue::Vector3(value)) => Some(value.into_iter().map(f64::from).collect()),
+        Some(UniformValue::Color(value)) => Some(value.into_iter().map(f64::from).collect()),
+        _ => None,
+    };
+    parameter.constraints.range = RangeConstraint::uniform(scalar(uniform.min), scalar(uniform.max))
+        .or_else(|| RangeConstraint::components(components(uniform.min), components(uniform.max)));
+    parameter
 }
 
 #[cfg(all(windows, feature = "native-video"))]

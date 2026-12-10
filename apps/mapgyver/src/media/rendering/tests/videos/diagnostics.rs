@@ -157,7 +157,7 @@ fn missing_corrupt_and_recovered_files_report_scoped_status_without_faulting_hea
         .unwrap();
     assert!(
         preview
-            .message
+            .error
             .as_ref()
             .is_some_and(|message| message.contains("Retrying automatically"))
     );
@@ -179,14 +179,11 @@ fn missing_corrupt_and_recovered_files_report_scoped_status_without_faulting_hea
     assert_eq!(engine.undo_len(), history);
     let capture = capture_preview(&engine, &[PreviewSource::Channel { reference: alias }], 8, 8).unwrap();
     let statuses = capture.statuses(renderer.channels());
-    assert!(
-        statuses
-            .iter()
-            .find(|status| status.source == PreviewSource::Channel { reference: alias })
-            .unwrap()
-            .message
-            .is_none()
-    );
+    let preview = statuses
+        .iter()
+        .find(|status| status.source == PreviewSource::Channel { reference: alias })
+        .unwrap();
+    assert!(preview.error.is_none() && preview.message.is_none());
     let retirement = renderer.video_retirement().unwrap();
     close(renderer);
     assert!(retirement.wait(Duration::from_secs(5)));

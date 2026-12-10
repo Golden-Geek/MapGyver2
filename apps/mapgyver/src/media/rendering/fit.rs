@@ -12,19 +12,34 @@ pub(super) fn operation(
     mode: MediaFitMode,
     overlay: Option<TextureId>,
 ) -> Result<RenderOperation, String> {
+    operation_with_flip(source, intrinsic, target, mode, overlay, false)
+}
+
+pub(super) fn operation_with_flip(
+    source: TextureId,
+    intrinsic: Extent2D,
+    target: Extent2D,
+    mode: MediaFitMode,
+    overlay: Option<TextureId>,
+    flip: bool,
+) -> Result<RenderOperation, String> {
     let source_aspect = intrinsic.width() as f64 / intrinsic.height() as f64;
     let target_aspect = target.width() as f64 / target.height() as f64;
     let direct = mode == MediaFitMode::Stretch || source_aspect == target_aspect;
-    if direct && overlay.is_none() {
+    if direct && overlay.is_none() && !flip {
         return Ok(RenderOperation::Sample {
             source,
             filter: SampleFilter::Linear,
         });
     }
-    let mapping = if direct {
+    let mapping = if direct && !flip {
         None
     } else {
-        let (crop, quad) = geometry(intrinsic, target, mode);
+        let (crop, mut quad) = geometry(intrinsic, target, mode);
+        if flip {
+            quad.corners.swap(0, 1);
+            quad.corners.swap(2, 3);
+        }
         Some(ProjectiveMapping::new(crop, quad).map_err(|error| error.to_string())?)
     };
     let opacity = Opacity::new(1.0).map_err(|error| error.to_string())?;

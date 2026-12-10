@@ -27,6 +27,10 @@
 	const outlinerRow = (element: Element) =>
 		element.closest<HTMLElement>('.outliner-item-content[data-node-id]');
 
+	function canRenderChildren(node: UiNodeDto) {
+		return canRenderMediaTreeChildren(node, (id) => appState.session?.getNodeData(id));
+	}
+
 	function fileDestination(element: Element): FileDropDestination | null {
 		const session = appState.session;
 		if (!area || !session) return null;
@@ -113,7 +117,7 @@
 		isTreeNode={isMediaTreeNode}
 		nodeSourceDraggable={(node) =>
 			['mapgyver.media', 'mapgyver.media.reference'].includes(node.node_type)}
-		canRenderNodeChildren={canRenderMediaTreeChildren}
+		canRenderNodeChildren={canRenderChildren}
 		canCreateNodeChildren={(node) => node.node_type === 'mapgyver.media.folder'}
 		rowSupplementComponent={MediaTreeActions} />
 	<FileDropFeedback {area} resolve={fileDestination} custom={shaderDrop} />

@@ -21,8 +21,6 @@ pub struct CapturedChannels {
     pub(super) video_warmups: Vec<(ChannelReference, super::sequence::instances::VideoWarmup)>,
     sources: Arc<super::retention::RuntimeSources>,
     pub(super) resolutions: Arc<super::resolution::RuntimeResolutions>,
-    #[cfg(all(windows, feature = "native-video"))]
-    pub(super) shader_files: Arc<super::shader::uniforms::files::Catalog>,
     #[cfg(web_runtime)]
     pub(super) web: Arc<super::web::runtime::Project>,
     #[cfg(web_runtime)]
@@ -63,6 +61,7 @@ pub(super) struct CapturedChannel {
     pub web_texture: Option<ChannelReference>,
     #[cfg(all(windows, feature = "native-video"))]
     pub shader_uniforms: super::shader::uniforms::Values,
+    pub shader_file_revision: Option<uuid::Uuid>,
     #[cfg(all(windows, feature = "native-video"))]
     pub shader_position: Option<golden_time::ShowPosition>,
     #[cfg(web_runtime)]
@@ -103,6 +102,7 @@ impl CapturedChannel {
             web_texture: None,
             #[cfg(all(windows, feature = "native-video"))]
             shader_uniforms: Default::default(),
+            shader_file_revision: None,
             #[cfg(all(windows, feature = "native-video"))]
             shader_position: None,
             #[cfg(web_runtime)]
@@ -180,18 +180,40 @@ impl CapturedChannels {
     }
 
     pub(crate) fn shader_file_revision(&self, reference: ChannelReference) -> Option<uuid::Uuid> {
-        #[cfg(all(windows, feature = "native-video"))]
-        {
-            self.shader_files.revision(reference)
-        }
-        #[cfg(not(all(windows, feature = "native-video")))]
-        {
-            let _ = reference;
-            None
-        }
+        self.channels
+            .iter()
+            .find(|channel| channel.reference == reference)?
+            .shader_file_revision
     }
 
     /// Bounded source diagnostics follow canonical References and editor dependencies.
+    pub(crate) fn diagnostic_source(
+        &self,
+        mut reference: ChannelReference,
+    ) -> Option<(ChannelReference, &ChannelSource)> {
+        for _ in 0..self.channels.len() {
+            let channel = self.channels.iter().find(|channel| channel.reference == reference)?;
+            let source = &channel.definition.as_ref()?.source;
+            if channel.enabled
+                && let ChannelSource::Reference { target: Some(target) } = source
+            {
+                reference = *target;
+            } else {
+                return Some((reference, source));
+            }
+        }
+        None
+    }
+
+    #[cfg(web_runtime)]
+    pub(crate) fn web_preview_state(
+        &self,
+        reference: ChannelReference,
+        input: &super::protocol::WebSource,
+    ) -> Option<super::WebPreviewState> {
+        self.web.preview_state(reference, input)
+    }
+
     pub(crate) fn video_source_status(
         &self,
         mut reference: ChannelReference,
@@ -334,6 +356,8 @@ pub(crate) fn capture_channels_with_time(
     // Authored graphs may be much larger than one active renderer scene.
     let mut instance_budget = 4096usize;
     let mut playback = super::sequence::instances::PlaybackChannels::new(engine);
+    #[cfg(particle_gpu)]
+    let particle_tree = std::cell::OnceCell::new();
     while let Some(output) = pending.pop_front() {
         if let Some((canvas, content)) = playback.take_layer(output) {
             let mut channel = CapturedChannel::sequence_layer(output, canvas, content);
@@ -374,6 +398,7 @@ pub(crate) fn capture_channels_with_time(
         let mut particle = frozen.and_then(|channel| channel.particle.clone());
         #[cfg(all(windows, feature = "native-video"))]
         let mut shader_uniforms = frozen.map_or_else(Default::default, |channel| channel.shader_uniforms.clone());
+        let mut shader_file_revision = frozen.and_then(|channel| channel.shader_file_revision);
         #[cfg(web_runtime)]
         let mut web_control = None;
         #[cfg(kinect_runtime)]
@@ -405,14 +430,16 @@ pub(crate) fn capture_channels_with_time(
                     .node_id_by_uuid(reference.channel.0)
                     .and_then(|id| engine.nodes.get(id));
                 match channel {
-                    Some(AppNode::MediaChannel(channel)) if channel.node_data().parent == media.channels_node() => {
+                    Some(AppNode::MediaChannel(channel))
+                        if super::channels::owner(engine, channel.as_ref()) == Some(media.id()) =>
+                    {
                         if channel.kind() != media.kind() {
                             return Err("channel kind differs from owner".into());
                         }
                         sender_external_only = channel.sender_external_only();
                         #[cfg(particle_gpu)]
                         if channel.kind() == super::protocol::MediaKind::ParticleSystem {
-                            particle = super::particle::gpu::Scene::capture(engine, media);
+                            particle = super::particle::gpu::Scene::capture(engine, media, &particle_tree);
                         }
                         #[cfg(kinect_runtime)]
                         if channel.kind() == super::protocol::MediaKind::KinectV2 {
@@ -421,6 +448,7 @@ pub(crate) fn capture_channels_with_time(
                         #[cfg(all(windows, feature = "native-video"))]
                         if channel.kind() == super::protocol::MediaKind::Shader {
                             shader_uniforms = super::shader::uniforms::capture(engine, channel.node_data().id);
+                            shader_file_revision = channel.shader_file_revision();
                         }
                         #[cfg(web_runtime)]
                         if channel.kind() == super::protocol::MediaKind::Web {
@@ -490,9 +518,14 @@ pub(crate) fn capture_channels_with_time(
             && let Some(ChannelSource::Sequence { canvas }) = definition.as_ref().map(|channel| &channel.source)
             && let Some(owner) = engine.node_id_by_uuid(reference.media.0)
         {
+            let row = engine
+                .node_id_by_uuid(reference.channel.0)
+                .and_then(|id| engine.nodes.get(id))
+                .and_then(|node| super::sequence::outputs::row(node));
             let sequence = super::sequence::capture(
                 engine,
                 owner,
+                row,
                 *canvas,
                 block_time,
                 &mut playback,
@@ -823,6 +856,7 @@ pub(crate) fn capture_channels_with_time(
             web_texture,
             #[cfg(all(windows, feature = "native-video"))]
             shader_uniforms,
+            shader_file_revision,
             #[cfg(all(windows, feature = "native-video"))]
             shader_position: block_time
                 .map(|time| golden_time::ShowPosition::from_nanos(time.sequence_position.min(i64::MAX as u64) as i64)),
@@ -855,6 +889,7 @@ pub(crate) fn capture_channels_with_time(
             web_texture: None,
             #[cfg(all(windows, feature = "native-video"))]
             shader_uniforms: Default::default(),
+            shader_file_revision: None,
             #[cfg(all(windows, feature = "native-video"))]
             shader_position: None,
             #[cfg(web_runtime)]
@@ -868,8 +903,6 @@ pub(crate) fn capture_channels_with_time(
         source_guard: sources.guard(),
         sources: sources.clone(),
         resolutions: manager.resolutions.clone(),
-        #[cfg(all(windows, feature = "native-video"))]
-        shader_files: manager.shader_files.clone(),
         #[cfg(web_runtime)]
         web: manager.web.clone(),
         #[cfg(web_runtime)]

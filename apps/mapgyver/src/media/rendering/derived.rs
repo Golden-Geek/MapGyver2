@@ -50,7 +50,7 @@ pub(super) fn ordered(
     mut budget: usize,
     mut guard_budget: usize,
     mut extra_passes: usize,
-    shader_work: impl Fn(&CapturedChannel) -> (usize, usize),
+    extra_work: impl Fn(&CapturedChannel) -> (usize, usize),
 ) -> Result<Ordered, String> {
     let channels = capture
         .channels
@@ -83,11 +83,11 @@ pub(super) fn ordered(
                 .ok_or("dependency was not captured from the backend")?;
             states.insert(reference, 1);
             pending.push((reference, true));
-            if channel.enabled && channel.derived() {
+            let (extra, extra_dependencies) = extra_work(channel);
+            if channel.enabled && (channel.derived() || extra != 0 || extra_dependencies != 0) {
                 let matrix_extra = usize::from(channel.matrix.as_ref().is_some_and(|matrix| matrix.needs_scratch()));
-                let (shader_passes, shader_dependencies) = shader_work(channel);
-                let extra = matrix_extra + shader_passes;
-                let count = channel.dependencies().count() + matrix_extra + shader_dependencies;
+                let extra = matrix_extra + extra;
+                let count = channel.dependencies().count() + matrix_extra + extra_dependencies;
                 match channel
                     .definition
                     .as_ref()

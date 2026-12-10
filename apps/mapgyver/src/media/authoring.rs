@@ -78,7 +78,7 @@ pub(super) fn channel_id(engine: &AppEngine, reference: ChannelReference) -> Res
 
 pub fn channel(engine: &AppEngine, reference: ChannelReference) -> Result<ChannelSnapshot, String> {
     if !super::visibility::exposed(engine, reference) {
-        return Err("Matrix output is not exposed".into());
+        return Err("Output is not exposed".into());
     }
     channel_internal(engine, reference)
 }
@@ -93,7 +93,7 @@ pub(crate) fn channel_internal(engine: &AppEngine, reference: ChannelReference) 
     };
     Ok(ChannelSnapshot {
         reference,
-        label: crate::matrix::outputs::label(engine, node.as_ref()).into(),
+        label: crate::media::channels::label(engine, node.as_ref()).into(),
         definition: effective_definition(engine, node.as_ref())?,
     })
 }
@@ -588,30 +588,6 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         MediaEdit::InspectShaderUniforms { reference } => super::shader::uniforms::inspect(engine, reference)?,
         MediaEdit::InspectWebcam { reference, refresh } => super::webcam::inspect(engine, reference, refresh)?,
         MediaEdit::InspectWebControls { reference } => super::web::inspect_controls(engine, reference)?,
-        MediaEdit::DiscoverWebControls { reference } => {
-            super::web::discover_controls(engine, reference)?;
-            MediaEditResult::Changed
-        }
-        MediaEdit::AddWebControl {
-            reference,
-            document,
-            id,
-        } => {
-            super::web::add_controls(engine, reference, document, id.as_deref())?;
-            MediaEditResult::Changed
-        }
-        MediaEdit::AddShaderUniforms {
-            reference,
-            name,
-            revision,
-        } => {
-            super::shader::uniforms::add(engine, reference, name.as_deref(), revision)?;
-            MediaEditResult::Changed
-        }
-        MediaEdit::RemoveSourceParameters { reference, parameter } => {
-            super::source_parameters::remove(engine, reference, parameter)?;
-            MediaEditResult::Changed
-        }
     };
     if !live_geometry && engine.edits.pending.len() != pending_before {
         // Published inside the atomic edit boundary, including script/headless callers.
@@ -713,7 +689,7 @@ pub(super) fn configure_channel(
         Some(AppNode::Media(media)) => media.sender_selection().unwrap_or_default(),
         _ => SenderSelectionMode::default(),
     };
-    for edit in channel.parameter_edits(definition.source, mode)? {
+    for edit in channel.parameter_edits(engine, definition.source, mode)? {
         engine.edits.push(edit);
     }
     Ok(())
@@ -951,16 +927,36 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 }
             }
             AppNode::ParticleScene(scene) => scene.validate(engine)?,
+            AppNode::ParticleEmitterGroup(_) | AppNode::ParticleForceGroup(_) => {
+                if node
+                    .node_data()
+                    .parent
+                    .and_then(|id| super::particle::scene_for_container(engine, id))
+                    .is_none()
+                {
+                    return Err("Particle Groups belong to a Particle Scene".into());
+                }
+                super::particle::groups::validate(engine, node)?;
+            }
+            AppNode::ParticleGroupPattern(_) if !super::particle::groups::is_fixed_child(engine, node) => {
+                return Err("A Particle Group Pattern belongs to its declared Group slot".into());
+            }
             AppNode::ParticleEmitter(_)
             | AppNode::ParticleCamera(_)
+            | AppNode::Particles(_)
+            | AppNode::ParticleFolder(_)
             | AppNode::ParticleDirectionalForce(_)
             | AppNode::ParticleVortex(_)
+            | AppNode::ParticleFieldForce(_)
             | AppNode::ParticleBehaviorDefinition(_)
             | AppNode::ParticleBehaviorInstance(_)
-                if !matches!(
-                    node.node_data().parent.and_then(|id| engine.nodes.get(id)),
-                    Some(AppNode::ParticleScene(_))
-                ) =>
+                if !super::particle::groups::is_fixed_child(engine, node)
+                    && (matches!(node, AppNode::ParticleCamera(_) | AppNode::Particles(_))
+                        || node
+                            .node_data()
+                            .parent
+                            .and_then(|id| super::particle::scene_for_container(engine, id))
+                            .is_none()) =>
             {
                 return Err("Particle objects belong to a Particle Scene".into());
             }

@@ -553,7 +553,7 @@ fn command_disable_removal_copy_and_schema_rejection_preserve_lifetime_and_confi
             .err()
             .unwrap()
             .to_string()
-            .contains("Unsupported MapGyver node type")
+            .contains("unsupported node type")
     );
 }
 

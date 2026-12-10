@@ -56,7 +56,7 @@
 			nativeBackdrop={overlayCapacity > 0}
 			{onpresentationchange}
 			label={`Preview of ${label ?? channel.label}`}>
-			{#if message}<PreviewMessage {message} />{/if}
+			{#if message}<PreviewMessage {message} warning={!!status?.error} />{/if}
 		</VideoPreview>
 		{@render interaction?.()}
 	</div>

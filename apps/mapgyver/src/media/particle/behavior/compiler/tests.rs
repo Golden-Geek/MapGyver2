@@ -6,15 +6,29 @@ fn built_in_particle_program_matches_the_renderer_abi() {
 }
 
 #[test]
+fn particle_z_forward_basis_keeps_x_right_y_up_and_default_emission_upward() {
+    let basis = crate::media::particle::gpu::basis;
+    assert_eq!(
+        basis(golden_core::parameter::Vec3::new(0.0, 0.0, 0.0)),
+        [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
+    );
+    let up = basis(golden_core::parameter::Vec3::new(90.0, 0.0, 0.0))[2];
+    assert_eq!(up[1], 1.);
+    assert!(up[2].abs() < 1e-6);
+}
+
+#[test]
 fn linked_particle_hooks_compile_namespaced_spawn_and_force_while_values_use_one_abi() {
     let spawn_id = NodeUuid(uuid::Uuid::new_v4());
     let force_id = NodeUuid(uuid::Uuid::new_v4());
     let definitions: Arc<[Definition]> = vec![
         Definition { id: spawn_id, hook: Hook::Spawn,
+            legacy_z: true,
             source: "float helper(float x) { return x * 2.0; }\nvoid spawn(inout Particle p, Context ctx, Parameters inputs) { p.position.y += helper(inputs.width); }".into(),
             fields: Arc::from([("width".into(), ParticleInputType::Float)]),
         },
         Definition { id: force_id, hook: Hook::Force,
+            legacy_z: false,
             source: "float helper(float x) { return 1.0 / max(x, .0001); }\nvec3 force(Particle p, Context ctx, Parameters inputs) { vec3 v = inputs.center - p.position; return v * helper(length(v)) * inputs.power; }".into(),
             fields: Arc::from([("center".into(), ParticleInputType::Vec3), ("power".into(), ParticleInputType::Float)]),
         },

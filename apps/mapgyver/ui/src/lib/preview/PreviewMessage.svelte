@@ -1,8 +1,14 @@
 <script lang="ts">
-	let { message }: { message: string } = $props();
+	import warningIcon from 'golden_ui/style/icons/warning.svg';
+	let { message, warning = false }: { message: string; warning?: boolean } = $props();
 </script>
 
-<div class="message" role="status"><span>{message}</span></div>
+<div class="message" class:warning role={warning ? 'alert' : 'status'}>
+	<span>
+		{#if warning}<img src={warningIcon} alt="" />{/if}
+		{message}
+	</span>
+</div>
 
 <style>
 	.message {
@@ -19,5 +25,14 @@
 		color: #fff;
 		font-size: 0.85em;
 		overflow-wrap: anywhere;
+	}
+	.warning span {
+		border: 1px solid var(--gc-color-warning, #e4901c);
+	}
+	img {
+		width: 1em;
+		height: 1em;
+		margin-right: 0.25em;
+		vertical-align: -0.12em;
 	}
 </style>

@@ -1,0 +1,56 @@
+import type { UiNodeDto } from 'golden_ui';
+import { fieldForceType } from '../particle/scene';
+import scene from './nodes/particle.svg';
+import emitter from './nodes/particle-emitter.svg';
+import emitterGroup from './nodes/particle-emitter-group.svg';
+import force from './nodes/particle-force.svg';
+import directional from './nodes/particle-directional.svg';
+import vortex from './nodes/particle-vortex.svg';
+import radial from './nodes/particle-radial.svg';
+import axial from './nodes/particle-axial.svg';
+import orthoaxial from './nodes/particle-orthoaxial.svg';
+import noise from './nodes/particle-noise.svg';
+import curl from './nodes/particle-curl.svg';
+import drag from './nodes/particle-drag.svg';
+import forceGroup from './nodes/particle-force-group.svg';
+import pattern from './nodes/particle-pattern.svg';
+import camera from './nodes/particle-camera.svg';
+import behavior from './nodes/particle-behavior.svg';
+
+const forces = new Map([
+	['Directional', directional],
+	['Vortex', vortex],
+	['Orthoradial', vortex],
+	['Radial', radial],
+	['Axial', axial],
+	['Orthoaxial', orthoaxial],
+	['Perlin', noise],
+	['Curl', curl],
+	['Drag', drag]
+]);
+
+export const forceIcon = (kind: string) => forces.get(kind) ?? force;
+
+export function resolveParticleIcon(
+	node: UiNodeDto,
+	lookup: (id: number) => UiNodeDto | null | undefined
+) {
+	if (node.node_type !== fieldForceType) return null;
+	const field = node.children.map(lookup).find((child) => child?.decl_id === 'field');
+	const value = field?.data.kind === 'parameter' ? field.data.param.value : null;
+	return value?.kind === 'enum' ? forceIcon(value.value) : force;
+}
+
+export const particleNodeIcons = {
+	'mapgyver.particle.scene': scene,
+	'mapgyver.particle.emitter': emitter,
+	'mapgyver.particle.emitter_group': emitterGroup,
+	'mapgyver.particle.directional_force': directional,
+	'mapgyver.particle.vortex': vortex,
+	[fieldForceType]: force,
+	'mapgyver.particle.force_group': forceGroup,
+	'mapgyver.particle.group_pattern': pattern,
+	'mapgyver.particle.camera': camera,
+	'mapgyver.particle.behavior_definition': behavior,
+	'mapgyver.particle.behavior_instance': behavior
+};

@@ -95,6 +95,8 @@ impl Registry {
     }
 }
 pub(crate) struct Source {
+    #[cfg(browser_preview)]
+    pub instance: uuid::Uuid,
     pub registry: Arc<Registry>,
     pub matrix_audio: Arc<crate::matrix::audio::Registry>,
     #[cfg(all(windows, target_arch = "x86_64"))]
@@ -110,6 +112,8 @@ impl Source {
             unreachable!()
         };
         Ok(Self {
+            #[cfg(browser_preview)]
+            instance: manager.instance,
             registry: manager.videos.clone(),
             matrix_audio: manager.matrix_audio.clone(),
             #[cfg(all(windows, target_arch = "x86_64"))]

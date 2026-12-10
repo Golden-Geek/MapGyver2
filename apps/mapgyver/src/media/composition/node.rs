@@ -247,7 +247,7 @@ fn source_reference(source: Option<ChannelReference>) -> NodeReference {
 fn blend_name(blend: BlendMode) -> &'static str {
     match blend {
         BlendMode::Normal => "Normal",
-        BlendMode::Add => "Add",
+        BlendMode::Add | BlendMode::AdditiveLight => "Add",
         BlendMode::Multiply => "Multiply",
         BlendMode::Screen => "Screen",
     }

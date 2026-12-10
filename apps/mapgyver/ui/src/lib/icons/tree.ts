@@ -17,11 +17,14 @@ import omt from './nodes/omt.png';
 import composition from './nodes/composition.svg';
 import matrix from './nodes/matrix.svg';
 import video from './nodes/video.svg';
+import webcam from './nodes/webcam.svg';
 import { mediaIconKind } from './media-kind';
 import channel from './channel.svg';
 import reference from 'golden_ui/style/icons/parameter/reference.svg';
-import shader from 'golden_ui/style/icons/node/script.svg';
+import shader from './nodes/shader.svg';
 import particle from './nodes/particle.svg';
+import web from './nodes/web.svg';
+import { particleNodeIcons, resolveParticleIcon } from './particle';
 
 export const mediaIcons = {
 	Reference: reference,
@@ -36,18 +39,22 @@ export const mediaIcons = {
 	Video: video,
 	Shader: shader,
 	ParticleSystem: particle,
-	Web: media,
+	Web: web,
 	KinectV2: video,
-	Webcam: video,
+	Webcam: webcam,
 	Media: media
 };
-export const panelIcons = { media, screen, surface, composition, matrix, sequence };
+export const panelIcons = { media, screen, surface };
 export const treeIcons: NodeIconSet = {
 	resolve: (node) => {
-		const kind = mediaIconKind(node, (id) => appState.session?.getNodeData(id));
+		const lookup = (id: number) => appState.session?.getNodeData(id);
+		const particle = resolveParticleIcon(node, lookup);
+		if (particle) return particle;
+		const kind = mediaIconKind(node, lookup);
 		return kind ? mediaIcons[kind] : null;
 	},
 	nodeTypes: {
+		...particleNodeIcons,
 		'golden.timeline.sequence': sequence,
 		'golden.timeline.cues': folder,
 		'golden.timeline.group': folder,
@@ -72,7 +79,10 @@ export const treeIcons: NodeIconSet = {
 		'mapgyver.media.omt': mediaIcons.Omt,
 		'mapgyver.media.composition': mediaIcons.Composition,
 		'mapgyver.media.matrix': mediaIcons.Matrix,
+		'mapgyver.media.sequence': mediaIcons.Sequence,
 		'mapgyver.media.folder': folder,
+		'mapgyver.particle.folder': folder,
+		'mapgyver.particle.particles': particle,
 		'mapgyver.media': media,
 		'mapgyver.media.fx': shader,
 		'mapgyver.media.fx.shader': shader,

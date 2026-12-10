@@ -147,7 +147,7 @@ fn old_media_schemas_are_rejected_instead_of_reinterpreting_channel_settings() {
             .expect("old media schema must not load")
             .to_string();
         assert!(error.contains("mapgyver.media"), "{error}");
-        assert!(error.contains("Unsupported MapGyver node type"), "{error}");
+        assert!(error.contains("unsupported node type"), "{error}");
     }
     assert!(channel(&engine, reference).is_ok());
 }

@@ -3,6 +3,13 @@ import { channelOwner } from './media/hierarchy';
 import { appState, registerNodeInspectorMatcher, type UiNodeDto } from 'golden_ui';
 import { COMMAND_PARAMETER_FIELDS } from './media/generated/command-fields';
 import { ASSET_NODE_TYPE } from './media/generated/constants';
+import {
+	fieldForceType,
+	fieldHasAxis,
+	particleParameterChildren,
+	particleSettingsType,
+	patternType
+} from './particle/scene';
 
 function parent(node: UiNodeDto) {
 	const session = appState.session;
@@ -118,10 +125,23 @@ function visible(child: UiNodeDto) {
 		return false;
 	const source = choice('source_kind');
 	if (source === 'SolidColor') return field === 'rgba';
+	if (source === 'Webcam') {
+		if (field === 'webcam_device' || field === 'webcam_flip') return true;
+		if (!choice('webcam_device')) return false;
+		if (field === 'webcam_capture_mode') return true;
+		const mode = webcamOverrideMode(child);
+		return (
+			!!mode &&
+			(child.meta.enabled ||
+				(mode.value.kind === 'enum' && mode.value.value !== 'Device setting') ||
+				mode.constraints.enum_options?.some((option) =>
+					option.tags?.includes('webcam-supported')
+				) === true)
+		);
+	}
 	if (source === 'Shader')
 		return (
 			field === 'shader_uniforms' ||
-			field === 'shader_format' ||
 			field === 'shader_input' ||
 			field?.startsWith('shader_texture_') === true ||
 			field === (choice('shader_input') === 'File' ? 'shader_file' : 'shader_code')
@@ -186,7 +206,120 @@ function visible(child: UiNodeDto) {
 	return false;
 }
 
+function webcamOverrideMode(folder: UiNodeDto) {
+	if (folder.node_type !== 'folder' || !folder.decl_id.startsWith('parameters/webcam_'))
+		return null;
+	const mode = folder.children
+		.map((id) => appState.session?.getNodeData(id))
+		.find(
+			(child) => child?.decl_id === `${folder.decl_id}/${folder.decl_id.split('/').at(-1)}_mode`
+		);
+	return mode?.data.kind === 'parameter' ? mode.data.param : null;
+}
+
 export function registerParameterVisibility() {
+	registerNodeInspectorMatcher('mapgyver.webcam-override', (node) => !!webcamOverrideMode(node), {
+		childFilter: (child) => {
+			if (!child.decl_id.endsWith('_value')) return true;
+			const folder = parent(child);
+			const mode = folder && webcamOverrideMode(folder)?.value;
+			return mode?.kind === 'enum' && mode.value === 'Manual';
+		}
+	});
+	const readParameter = (owner: UiNodeDto, declaration: string) => {
+		const session = appState.session;
+		if (!session) return null;
+		const parameter = particleParameterChildren(session, owner).find(
+			(node) => node.decl_id.split('/').at(-1) === declaration
+		);
+		return parameter?.data.kind === 'parameter' ? parameter.data.param.value : null;
+	};
+	const isLocal = (owner: UiNodeDto) => {
+		const toggle = readParameter(owner, 'local_force');
+		return toggle?.kind === 'bool' && toggle.value;
+	};
+	const camera = 'mapgyver.particle.camera';
+	const emitter = 'mapgyver.particle.emitter';
+	const forceTypes = [
+		fieldForceType,
+		'mapgyver.particle.directional_force',
+		'mapgyver.particle.vortex'
+	];
+	const particleOwners = [camera, particleSettingsType, emitter, ...forceTypes];
+	registerNodeInspectorMatcher(
+		'mapgyver.particle-parameter-folder',
+		(node) => node.node_type === 'folder' && particleOwners.includes(parent(node)?.node_type ?? ''),
+		{
+			// The folder and its fields are real Golden nodes. Only filter irrelevant Inspector rows.
+			childFilter: (child) => {
+				const folder = parent(child);
+				const owner = folder && parent(folder);
+				if (!owner) return true;
+				const field = child.decl_id.split('/').at(-1) ?? '';
+				const value = (name: string) => readParameter(owner, name);
+				const choice = (name: string) => {
+					const parameter = value(name);
+					return parameter?.kind === 'enum' ? parameter.value : null;
+				};
+				if (owner.node_type === camera) {
+					if (['blur_style', 'focus_distance', 'max_blur', 'blur_brightness'].includes(field)) {
+						const enabled = value('depth_of_field');
+						return enabled?.kind === 'bool' && enabled.value;
+					}
+					return true;
+				}
+				if (owner.node_type === particleSettingsType)
+					return field !== 'particle_stretch' || choice('orient_particle') === 'Along Velocity';
+				if (owner.node_type === emitter) {
+					if (field === 'plane_size') return choice('shape') === 'Plane';
+					if (field === 'torus_inner_radius' || field === 'torus_tube_radius')
+						return choice('shape') === 'Torus';
+					return true;
+				}
+				if (
+					['position', 'radius', 'weight_fade', 'inside_factor', 'outside_factor'].includes(field)
+				)
+					return isLocal(owner);
+				if (owner.node_type !== fieldForceType) return true;
+				const kind = choice('field') ?? undefined;
+				const noise = kind === 'Perlin' || kind === 'Curl';
+				switch (field) {
+					case 'rotation':
+						return fieldHasAxis(kind);
+					case 'strength':
+						return kind !== 'Drag';
+					case 'damping':
+						return kind === 'Drag';
+					case 'frequency':
+					case 'evolution':
+					case 'octaves':
+						return noise;
+					case 'roughness':
+					case 'lacunarity': {
+						const octaves = value('octaves');
+						return noise && octaves?.kind === 'int' && octaves.value > 1;
+					}
+					default:
+						return true;
+				}
+			}
+		}
+	);
+	registerNodeInspectorMatcher(
+		'mapgyver.particle-force-pattern-local',
+		(node) => node.node_type === patternType,
+		{
+			childFilter: (child) => {
+				const pattern = parent(child);
+				const group = pattern && parent(pattern);
+				if (group?.node_type !== 'mapgyver.particle.force_group') return true;
+				const template = group.children
+					.map((id) => appState.session?.getNodeData(id))
+					.find((node) => node?.decl_id === 'template');
+				return !template || child.decl_id === 'count' || isLocal(template);
+			}
+		}
+	);
 	registerNodeInspectorMatcher(
 		'mapgyver.surface-inner-warp',
 		(node) => node.node_type === 'folder' && node.decl_id === 'parameters/warp',

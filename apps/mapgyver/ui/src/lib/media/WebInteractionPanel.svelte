@@ -6,7 +6,7 @@
 	import { mediaIconKind } from '../icons/media-kind';
 	import ChannelPreview from './ChannelPreview.svelte';
 	import WebInteractionSurface from './WebInteractionSurface.svelte';
-	import WebPageControls from './WebPageControls.svelte';
+	import SourceParameterFolder from './SourceParameterFolder.svelte';
 
 	let props: PanelProps = $props();
 	let title = $state(untrack(() => props.title));
@@ -67,7 +67,7 @@
 		</div>
 		{#key `${session.snapshotGeneration}:${media.uuid}:${channel.uuid}`}
 			{@const reference = { media: media.uuid, channel: channel.uuid }}
-			<WebPageControls {session} {reference} node={channel} />
+			<SourceParameterFolder {session} node={channel} folder="web_page" />
 			<div class="editor-canvas">
 				<ChannelPreview channel={{ label: channel.meta.label, reference }} {extent} fill>
 					{#snippet interaction()}

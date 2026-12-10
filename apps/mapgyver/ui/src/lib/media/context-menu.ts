@@ -3,21 +3,26 @@ import { appState, registerNodeContextMenuContributor } from 'golden_ui';
 import { sendPatchMetaIntent } from 'golden_ui/store/ui-intents';
 import { invokeMediaEdit } from './operations';
 import type { ChannelMoveDirection } from './generated/ChannelMoveDirection';
-import { openParticleEditor, sceneOf } from '../particle/scene';
+import { mediaEditorFor, openEditorIcon, openMediaEditor } from './editors';
 
 export function registerMediaContextMenus() {
-	registerNodeContextMenuContributor('mapgyver.particle-editor', {
-		match: ({ node }) => !!appState.session && !!sceneOf(appState.session, node),
-		items: ({ node, session, closeMenu }) => [
-			{
-				id: 'open-particle-editor',
-				label: 'Open Particle Editor',
-				action: () => {
-					closeMenu();
-					if (session === appState.session && session) openParticleEditor(session, node);
+	registerNodeContextMenuContributor('mapgyver.media-editor', {
+		items: ({ node, session, closeMenu }) => {
+			if (!session) return [];
+			const editor = mediaEditorFor(session, node);
+			if (!editor) return [];
+			return [
+				{
+					id: `open-${editor.panelId}`,
+					label: editor.label,
+					icon: openEditorIcon,
+					action: () => {
+						closeMenu();
+						openMediaEditor(session, node);
+					}
 				}
-			}
-		]
+			];
+		}
 	});
 	registerNodeContextMenuContributor('mapgyver.media-enabled', {
 		match: ({ node }) =>

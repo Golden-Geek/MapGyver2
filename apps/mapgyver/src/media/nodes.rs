@@ -12,8 +12,7 @@ pub struct MediaManagerNode {
     pub(crate) instance: uuid::Uuid,
     pub(crate) sources: Arc<super::retention::RuntimeSources>,
     pub(crate) resolutions: Arc<super::resolution::RuntimeResolutions>,
-    #[cfg(all(windows, feature = "native-video"))]
-    pub(crate) shader_files: Arc<super::shader::uniforms::files::Catalog>,
+
     #[cfg(web_runtime)]
     pub(super) web: Arc<super::web::runtime::Project>,
     pub(crate) applications: crate::applications::runtime::RuntimeView,
@@ -44,8 +43,7 @@ impl MediaManagerNode {
             instance: uuid::Uuid::new_v4(),
             sources: Default::default(),
             resolutions: Default::default(),
-            #[cfg(all(windows, feature = "native-video"))]
-            shader_files: Default::default(),
+
             #[cfg(web_runtime)]
             web: Default::default(),
             applications: Default::default(),
@@ -120,10 +118,6 @@ impl Node for MediaManagerNode {
         self.instance = uuid::Uuid::new_v4();
         self.sources = Default::default();
         self.resolutions = Default::default();
-        #[cfg(all(windows, feature = "native-video"))]
-        {
-            self.shader_files = Default::default();
-        }
         self.applications = Default::default();
         self.oscquery = Default::default();
         self.osc_playback = Default::default();

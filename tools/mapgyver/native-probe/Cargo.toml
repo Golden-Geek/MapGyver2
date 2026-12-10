@@ -18,13 +18,13 @@ ts-rs.workspace = true
 [build-dependencies]
 cc = "1"
 serde_json.workspace = true
-tauri-build = { version = "=2.6.3", optional = true }
+tauri-build = { version = "=2.7.6", optional = true }
 
 [target.'cfg(windows)'.dependencies]
 spout2-sys = { version = "=0.1.1", default-features = false, features = ["dx"] }
-tauri = { version = "=2.11.5", optional = true }
-webview2-com = { version = "=0.38.2", optional = true }
-windows = { version = "=0.61.3", features = [
+tauri = { version = "=2.12.7", optional = true }
+webview2-com = { version = "=0.39.1", optional = true }
+windows = { version = "=0.62.2", features = [
     "Win32_Foundation",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D_Fxc",

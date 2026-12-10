@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use golden_core::engine::NodeWaker;
 use golden_io::WorkerNotifier;
 use golden_video::web::{Button, Command, Connection, Input, Modifiers};
 use uuid::Uuid;
@@ -13,7 +14,7 @@ use crate::media::protocol::ChannelId;
 enum Action {
     Input(Input),
     Panel(Uuid, Input),
-    Reload,
+    Reload(u64),
 }
 
 /// Ordered browser input and the latest authored values for a Web Channel.
@@ -24,7 +25,9 @@ pub(crate) struct Controls(Mutex<State>);
 struct State {
     position: [f64; 2],
     pending: VecDeque<Action>,
+    reload_revision: u64,
     wake: Option<WorkerNotifier>,
+    authoring: Option<NodeWaker>,
     panel: Option<(Uuid, Instant)>,
     project: Option<(Weak<Project>, ChannelId)>,
     active: bool,
@@ -33,7 +36,7 @@ struct State {
 }
 
 impl Controls {
-    pub(super) fn declaration(&self) -> Option<Arc<Declaration>> {
+    pub(in crate::media) fn declaration(&self) -> Option<Arc<Declaration>> {
         self.0
             .lock()
             .unwrap()
@@ -44,7 +47,21 @@ impl Controls {
     }
 
     pub(super) fn set_declaration(&self, declaration: Option<Arc<Declaration>>) {
-        self.0.lock().unwrap().declaration = declaration;
+        let mut state = self.0.lock().unwrap();
+        let Some(declaration) = declaration.filter(|declaration| declaration.guard.is_current()) else {
+            return;
+        };
+        let registered = !declaration.snapshot.declarations.is_empty();
+        state.declaration = Some(declaration);
+        if let Some(waker) = &state.authoring {
+            let _ = waker.wake();
+        }
+        if registered
+            && let Some((project, channel)) = &state.project
+            && let Some(project) = project.upgrade()
+        {
+            project.finish_probe(*channel);
+        }
     }
 
     pub(super) fn values(&self) -> Values {
@@ -65,8 +82,21 @@ impl Controls {
         self.0.lock().unwrap().activate();
     }
 
+    pub fn probe(&self) {
+        let state = self.0.lock().unwrap();
+        if let Some((project, channel)) = &state.project
+            && let Some(project) = project.upgrade()
+        {
+            project.probe(*channel);
+        }
+    }
+
     pub fn bind(&self, wake: WorkerNotifier) {
         self.0.lock().unwrap().wake = Some(wake);
+    }
+
+    pub fn bind_authoring(&self, waker: NodeWaker) {
+        self.0.lock().unwrap().authoring = Some(waker);
     }
 
     pub fn bind_project(&self, project: &Arc<Project>, channel: ChannelId) {
@@ -83,6 +113,7 @@ impl Controls {
             && let Some(project) = project.upgrade()
         {
             project.set_interaction(*channel, false);
+            project.finish_probe(*channel);
         }
         state.active = false;
         state.declaration = None;
@@ -122,8 +153,21 @@ impl Controls {
 
     pub fn reload(&self) {
         let mut state = self.0.lock().unwrap();
-        state.push(Action::Reload);
+        state.reload_revision = state.reload_revision.wrapping_add(1);
+        let revision = state.reload_revision;
+        state.push(Action::Reload(revision));
         state.activate();
+    }
+
+    pub(super) fn reload_revision(&self) -> u64 {
+        self.0.lock().unwrap().reload_revision
+    }
+
+    /// Opening a page already navigates to the current source, replacing queued reloads.
+    pub(super) fn opening(&self) -> u64 {
+        let mut state = self.0.lock().unwrap();
+        state.pending.retain(|action| !matches!(action, Action::Reload(_)));
+        state.reload_revision
     }
 
     pub fn clear(&self) {
@@ -167,16 +211,19 @@ impl Controls {
         Ok(())
     }
 
-    /// Returns true when a reload was sent. Later actions wait for the next main-frame load.
-    pub fn send(&self, pipe: &Connection, page: Uuid) -> Result<bool, ()> {
+    /// Returns the reload revision when sent. Later actions wait for the next main-frame load.
+    pub fn send(&self, pipe: &Connection, page: Uuid) -> Result<Option<u64>, ()> {
         let mut state = self.0.lock().unwrap();
         state.expire_panel();
         let mut sent = 0;
         for _ in 0..8 {
             let Some(action) = state.pending.front() else { break };
-            let reload = matches!(action, Action::Reload);
+            let reload = match action {
+                Action::Reload(revision) => Some(*revision),
+                _ => None,
+            };
             let command = match action {
-                Action::Reload => Command::Reload { page },
+                Action::Reload(_) => Command::Reload { page },
                 Action::Input(input) | Action::Panel(_, input) => Command::Input {
                     page,
                     input: input.clone(),
@@ -185,8 +232,8 @@ impl Controls {
             match pipe.send(command) {
                 Ok(()) => {
                     state.pending.pop_front();
-                    if reload {
-                        return Ok(true);
+                    if reload.is_some() {
+                        return Ok(reload);
                     }
                     sent += 1;
                 }
@@ -200,7 +247,7 @@ impl Controls {
         {
             wake.notify();
         }
-        Ok(false)
+        Ok(None)
     }
 }
 

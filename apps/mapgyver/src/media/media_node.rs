@@ -429,10 +429,20 @@ impl Node for MediaNode {
         &self,
         children: &'a [golden_core::engine::ProjectNodeRecord],
     ) -> Result<std::borrow::Cow<'a, [golden_core::engine::ProjectNodeRecord]>, String> {
-        Ok(super::sequence::audio_clip::migrate(children))
+        let mut children = super::sequence::audio_clip::migrate(children);
+        super::particle::project::migrate_media_axes(&mut children);
+        Ok(children)
     }
-    fn inbox_requires_tree_snapshot(&self, _: &golden_core::events::EventFrame) -> bool {
-        false
+    fn inbox_requires_tree_snapshot(&self, frame: &golden_core::events::EventFrame) -> bool {
+        self.kind() == MediaKind::Sequence
+            && frame
+                .iter()
+                .any(|event| matches!(event.kind, golden_core::events::EventKind::ChildAdded { .. }))
+    }
+    fn on_child_added(&mut self, ctx: &mut ProcessCtx, _: golden_core::node::NodeId, child: golden_core::node::NodeId) {
+        if self.kind() == MediaKind::Sequence {
+            super::sequence::outputs::group_added(ctx, self.id(), child);
+        }
     }
     fn init(&mut self, ctx: &mut ProcessCtx) {
         let depth = if matches!(self.kind(), MediaKind::Sequence | MediaKind::ParticleSystem) {
@@ -494,8 +504,10 @@ impl Node for MediaNode {
             let _ = ctx.emit_latest_custom_payload("mapgyver.media.choose-file", None, &self.node_data().meta.uuid);
         }
         self.pulses.ready();
-        if matches!(self.kind(), MediaKind::Ndi | MediaKind::Omt) {
-            self.set_child_warning_depth(ctx, 1);
+        match self.kind() {
+            MediaKind::Shader => self.set_child_warning_depth(ctx, 2),
+            MediaKind::Ndi | MediaKind::Omt => self.set_child_warning_depth(ctx, 1),
+            _ => {}
         }
         self.video_ready = true;
         self.sync_video_loop_parameter(ctx);

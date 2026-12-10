@@ -9,7 +9,7 @@ use crate::{
 use golden_core::{app::NativePresentationStop, application::ProductionRuntime};
 use golden_io::WorkerNotifier;
 use golden_video::native::{
-    AdapterInfo, D3d11Config, D3d11Control, InputLimits, OutputBinding, WindowTarget, query_adapter_memory,
+    AdapterInfo, D3d11Config, D3d11Control, InputLimits, OutputBinding, OutputState, WindowTarget, query_adapter_memory,
 };
 use golden_video::preview::{HostViewport, PreviewController, PreviewReceiver};
 use golden_video::runtime::{CompletionToken, GenerationInfo, OutcomeKind, RequestId, VideoRuntime};
@@ -793,17 +793,18 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 let states = observations
                     .iter()
                     .filter(|output| output.id != OutputId::new(1).unwrap())
+                    // Healthy delivery can alternate between Ready and Busy every frame.
+                    .filter(|output| !matches!(output.state, OutputState::Ready | OutputState::Busy))
                     .map(|output| (output.id, output.state, output.generation, output.hresult))
                     .collect::<Vec<_>>();
-                if states != output_states {
-                    for (id, state, generation, hresult) in &states {
-                        eprintln!(
-                            "[mapgyver-output] id={} state={state:?} incarnation={generation} hresult={hresult:?}",
-                            id.get()
-                        );
-                    }
-                    output_states = states;
+                for entry in states.iter().filter(|entry| !output_states.contains(*entry)) {
+                    let (id, state, generation, hresult) = entry;
+                    eprintln!(
+                        "[mapgyver-output] id={} state={state:?} incarnation={generation} hresult={hresult:?}",
+                        id.get()
+                    );
                 }
+                output_states = states;
                 if let Some(capture) = &capture {
                     for route in capture.screens.iter().filter(|route| route.output.is_some()) {
                         if let Some(output) = observations.iter().find(|output| Some(output.id) == route.output)
@@ -813,7 +814,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                                         screen: route.screen.id(),
                                     }
                             })
-                            && !matches!(output.state, golden_video::native::OutputState::Ready)
+                            && !matches!(output.state, OutputState::Ready)
                         {
                             status.message = Some(format!("Screen output {:?}", output.state));
                             status.error = output.error.as_deref().map(str::to_owned).or_else(|| {

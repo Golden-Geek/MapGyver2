@@ -139,7 +139,7 @@ cover fractional DPI edges, clipped sampling bounds, empty registrations and bou
 UI source uses relative layout units; Rust rectangles/texture extents deliberately use physical
 pixels. The generated 16×16 test icon is a native resource, not a UI layout exception.
 
-Tauri 2.11.5/runtime-wry 2.11.4/Wry 0.55.1 remain locked. Bare native `WindowBuilder` needs
+Tauri 2.12.7/runtime-wry 2.12.5/Wry 0.57.4 match the Golden desktop host. Bare native `WindowBuilder` needs
 Tauri's public `unstable` feature in this version; it is enabled only by this probe's `desktop`
 feature. It is an experiment, not the future Golden native-presentation extension or a product
 bootstrap. The procedural icon is generated in Cargo's output directory, with Tauri's supported

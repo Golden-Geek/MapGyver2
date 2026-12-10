@@ -9,6 +9,7 @@ pub(super) mod waveforms;
 #[cfg(feature = "video-files")]
 pub(crate) use video_lengths::settle_video_lengths;
 pub(super) mod instances;
+pub(crate) mod outputs;
 pub(super) mod positioning;
 use super::protocol::{ChannelId, ChannelReference, MediaEditResult, MediaId, MediaKind};
 use crate::app::{AppEngine, AppNode};
@@ -64,6 +65,8 @@ pub(super) fn timeline() -> SequenceNode {
 #[node("mapgyver.sequence.media_layer", label = "Media Layer", user_permissions = editable())]
 #[children(
     seek_policy: Enum = "Live" (label = "Seek Behavior", enum_options = crate::parameters::enum_options(&["Live","OnCommit","OnPlayback"]), constraint_policy = "reject");
+    expose_channel: bool = false (label = "Expose Channel");
+    node channel_output: super::ChannelNode = (outputs::channel()) (label = "Output", can_be_disabled = false);
     node positioning: PositioningNode = PositioningNode::new() (label = "Positioning", can_be_disabled = false);
 )]
 pub struct MediaLayerNode {}
@@ -542,6 +545,7 @@ fn placement(
 pub(super) fn capture(
     engine: &AppEngine,
     owner: NodeId,
+    row: Option<NodeId>,
     canvas: golden_video::Extent2D,
     parent: Option<instances::BlockTime>,
     instances: &mut instances::PlaybackChannels,
@@ -553,7 +557,7 @@ pub(super) fn capture(
     let mut layers = Vec::<(NodeId, Vec<golden_timeline::Block>)>::new();
     let mut selections = std::collections::HashMap::new();
     let admitted = visit_blocks(
-        owner,
+        row.unwrap_or(owner),
         |id| engine.nodes.get(id).map(|node| node as &dyn Node),
         true,
         budget,

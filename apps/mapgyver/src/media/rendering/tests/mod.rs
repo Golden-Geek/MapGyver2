@@ -26,6 +26,8 @@ mod transitions;
 mod unavailable;
 #[cfg(feature = "video-files")]
 mod videos;
+#[cfg(webcam_runtime)]
+mod webcam;
 
 use super::*;
 use crate::app::AppEngine;

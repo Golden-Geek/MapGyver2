@@ -47,7 +47,9 @@ mod web;
 #[cfg(portable_web)]
 pub(crate) use web::runtime::Adapter as WebAdapter;
 #[cfg(web_runtime)]
-pub(crate) use web::runtime::{MAX_PAGES as WEB_TEXTURE_SLOTS, Project as WebProject, texture_project};
+pub(crate) use web::runtime::{
+    MAX_PAGES as WEB_TEXTURE_SLOTS, PreviewState as WebPreviewState, Project as WebProject, texture_project,
+};
 #[cfg(web_runtime)]
 pub(crate) use web::service::InputService as WebInputService;
 #[cfg(all(windows, feature = "native-video"))]

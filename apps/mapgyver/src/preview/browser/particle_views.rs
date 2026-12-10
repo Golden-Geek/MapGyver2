@@ -112,7 +112,9 @@ impl Views {
                 .iter()
                 .flatten()
                 .all(|value| value.is_finite() && value.abs() <= 100_000.0)
-                || !(0.01..=5.0).contains(&parameters[0][3])
+                || !(0.0..=5.0).contains(&parameters[0][3])
+                || (parameters[0][3] == 0.0 && parameters[1][3] == 0.0)
+                || (parameters[2][3] < 0.0 && parameters[3][3] <= 0.0)
             {
                 return Err("invalid portable particle camera values".into());
             }
@@ -133,12 +135,12 @@ impl Views {
 
 // Matches the authored workbench's Home camera (geometry.ts), also used by headless previews.
 fn home() -> [[f32; 4]; 4] {
-    let (sy, cy) = 0.34f32.sin_cos();
+    let (sy, cy) = (std::f32::consts::PI - 0.34).sin_cos();
     let (sp, cp) = 0.29f32.sin_cos();
     let [x, y, z] = [sy * cp, sp, cy * cp];
     [
         [8.0 * x, 0.45 + 8.0 * y, 8.0 * z, 24.0f32.to_radians().tan()],
-        [cy, 0.0, -sy, 0.0],
+        [-cy, 0.0, sy, 0.0],
         [-sy * sp, cp, -cy * sp, 0.0],
         [-x, -y, -z, 0.0],
     ]
