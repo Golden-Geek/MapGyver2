@@ -1,0 +1,344 @@
+{
+  "product": "9937540337dbeb029d4b94e9002cb13f872041fe",
+  "golden": "4f2f906171f227b21ac4f8c628cf56132d4f549b",
+  "scope": "MapGyver desktop on software Vulkan in WSL2. Media target extent and virtual Screen drawable extent are separate.",
+  "adapter": {
+    "name": "llvmpipe (LLVM 21.1.8, 256 bits)",
+    "driver": "llvmpipe",
+    "driver_info": "Mesa 26.0.8-1ubuntu0.3 (LLVM 21.1.8)",
+    "backend": "Vulkan",
+    "device_type": "Cpu",
+    "timestamp_mode": "Encoder"
+  },
+  "host": {
+    "platform": "linux",
+    "arch": "x64",
+    "kernel": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "sha256": {
+    "app": "678265c9c1aa973e28d235509706a199a275a448e00c738fa1d6eaddf116f958",
+    "project": "243fd5d8bee988189d9039c1aaa711d0638b6acf380da5960de7c9bd0c3a2492"
+  },
+  "settleMs": 1800,
+  "sampleMs": 5000,
+  "outputs": [
+    {
+      "mode": "x11",
+      "drawable": {
+        "width": 640,
+        "height": 360
+      },
+      "cohorts": [
+        {
+          "extent": {
+            "width": 1920,
+            "height": 1080
+          },
+          "count": 768,
+          "batches": 300,
+          "steps": 300,
+          "pairedSteps": 300,
+          "poolBytes": 49728,
+          "gpuBatchMs": {
+            "samples": 300,
+            "median": 2.290267,
+            "p95": 4.533573,
+            "max": 7.357747
+          },
+          "timingGaps": {
+            "Unsupported": 0,
+            "Busy": 0,
+            "Invalid": 0
+          },
+          "allocationSamples": 5,
+          "maxAllocatedBytes": 11638104,
+          "maxReservedBytes": 67108864
+        },
+        {
+          "extent": {
+            "width": 1920,
+            "height": 1080
+          },
+          "count": 16384,
+          "batches": 301,
+          "steps": 301,
+          "pairedSteps": 301,
+          "poolBytes": 1049152,
+          "gpuBatchMs": {
+            "samples": 301,
+            "median": 5.078612,
+            "p95": 5.567997,
+            "max": 6.414912
+          },
+          "timingGaps": {
+            "Unsupported": 0,
+            "Busy": 0,
+            "Invalid": 0
+          },
+          "allocationSamples": 5,
+          "maxAllocatedBytes": 12637472,
+          "maxReservedBytes": 67108864
+        },
+        {
+          "extent": {
+            "width": 1920,
+            "height": 1080
+          },
+          "count": 65536,
+          "batches": 296,
+          "steps": 296,
+          "pairedSteps": 296,
+          "poolBytes": 4194880,
+          "gpuBatchMs": {
+            "samples": 296,
+            "median": 15.582007,
+            "p95": 17.230007,
+            "max": 22.565769
+          },
+          "timingGaps": {
+            "Unsupported": 0,
+            "Busy": 0,
+            "Invalid": 0
+          },
+          "allocationSamples": 5,
+          "maxAllocatedBytes": 15783256,
+          "maxReservedBytes": 67108864
+        },
+        {
+          "extent": {
+            "width": 3840,
+            "height": 2160
+          },
+          "count": 768,
+          "batches": 301,
+          "steps": 301,
+          "pairedSteps": 301,
+          "poolBytes": 49728,
+          "gpuBatchMs": {
+            "samples": 301,
+            "median": 3.237857,
+            "p95": 5.082114,
+            "max": 7.714402
+          },
+          "timingGaps": {
+            "Unsupported": 0,
+            "Busy": 0,
+            "Invalid": 0
+          },
+          "allocationSamples": 5,
+          "maxAllocatedBytes": 36521248,
+          "maxReservedBytes": 67108864
+        },
+        {
+          "extent": {
+            "width": 3840,
+            "height": 2160
+          },
+          "count": 16384,
+          "batches": 300,
+          "steps": 300,
+          "pairedSteps": 300,
+          "poolBytes": 1049152,
+          "gpuBatchMs": {
+            "samples": 300,
+            "median": 6.371621,
+            "p95": 7.285764,
+            "max": 12.892981
+          },
+          "timingGaps": {
+            "Unsupported": 0,
+            "Busy": 0,
+            "Invalid": 0
+          },
+          "allocationSamples": 5,
+          "maxAllocatedBytes": 37520680,
+          "maxReservedBytes": 201326592
+        },
+        {
+          "extent": {
+            "width": 3840,
+            "height": 2160
+          },
+          "count": 65536,
+          "batches": 283,
+          "steps": 283,
+          "pairedSteps": 283,
+          "poolBytes": 4194880,
+          "gpuBatchMs": {
+            "samples": 283,
+            "median": 16.448826,
+            "p95": 18.258003,
+            "max": 22.702358
+          },
+          "timingGaps": {
+            "Unsupported": 0,
+            "Busy": 0,
+            "Invalid": 0
+          },
+          "allocationSamples": 5,
+          "maxAllocatedBytes": 40666408,
+          "maxReservedBytes": 201326592
+        }
+      ]
+    },
+    {
+      "mode": "wayland",
+      "drawable": {
+        "width": 640,
+        "height": 480
+      },
+      "cohorts": [
+        {
+          "extent": {
+            "width": 1920,
+            "height": 1080
+          },
+          "count": 768,
+          "batches": 294,
+          "steps": 294,
+          "pairedSteps": 294,
+          "poolBytes": 49728,
+          "gpuBatchMs": {
+            "samples": 294,
+            "median": 2.576718,
+            "p95": 4.59443,
+            "max": 7.826021
+          },
+          "timingGaps": {
+            "Unsupported": 0,
+            "Busy": 0,
+            "Invalid": 0
+          },
+          "allocationSamples": 5,
+          "maxAllocatedBytes": 11945304,
+          "maxReservedBytes": 67108864
+        },
+        {
+          "extent": {
+            "width": 1920,
+            "height": 1080
+          },
+          "count": 16384,
+          "batches": 295,
+          "steps": 295,
+          "pairedSteps": 295,
+          "poolBytes": 1049152,
+          "gpuBatchMs": {
+            "samples": 295,
+            "median": 5.194446,
+            "p95": 5.820982,
+            "max": 6.856715
+          },
+          "timingGaps": {
+            "Unsupported": 0,
+            "Busy": 0,
+            "Invalid": 0
+          },
+          "allocationSamples": 5,
+          "maxAllocatedBytes": 12944672,
+          "maxReservedBytes": 67108864
+        },
+        {
+          "extent": {
+            "width": 1920,
+            "height": 1080
+          },
+          "count": 65536,
+          "batches": 272,
+          "steps": 272,
+          "pairedSteps": 272,
+          "poolBytes": 4194880,
+          "gpuBatchMs": {
+            "samples": 272,
+            "median": 16.271261,
+            "p95": 21.348132,
+            "max": 23.293594
+          },
+          "timingGaps": {
+            "Unsupported": 0,
+            "Busy": 0,
+            "Invalid": 0
+          },
+          "allocationSamples": 5,
+          "maxAllocatedBytes": 16090456,
+          "maxReservedBytes": 67108864
+        },
+        {
+          "extent": {
+            "width": 3840,
+            "height": 2160
+          },
+          "count": 768,
+          "batches": 301,
+          "steps": 301,
+          "pairedSteps": 301,
+          "poolBytes": 49728,
+          "gpuBatchMs": {
+            "samples": 301,
+            "median": 3.571447,
+            "p95": 5.392017,
+            "max": 9.066495
+          },
+          "timingGaps": {
+            "Unsupported": 0,
+            "Busy": 0,
+            "Invalid": 0
+          },
+          "allocationSamples": 5,
+          "maxAllocatedBytes": 36828448,
+          "maxReservedBytes": 67108864
+        },
+        {
+          "extent": {
+            "width": 3840,
+            "height": 2160
+          },
+          "count": 16384,
+          "batches": 300,
+          "steps": 300,
+          "pairedSteps": 300,
+          "poolBytes": 1049152,
+          "gpuBatchMs": {
+            "samples": 300,
+            "median": 6.582868,
+            "p95": 7.566554,
+            "max": 15.673066
+          },
+          "timingGaps": {
+            "Unsupported": 0,
+            "Busy": 0,
+            "Invalid": 0
+          },
+          "allocationSamples": 5,
+          "maxAllocatedBytes": 37827880,
+          "maxReservedBytes": 201326592
+        },
+        {
+          "extent": {
+            "width": 3840,
+            "height": 2160
+          },
+          "count": 65536,
+          "batches": 294,
+          "steps": 294,
+          "pairedSteps": 294,
+          "poolBytes": 4194880,
+          "gpuBatchMs": {
+            "samples": 294,
+            "median": 15.749765,
+            "p95": 17.335554,
+            "max": 19.39567
+          },
+          "timingGaps": {
+            "Unsupported": 0,
+            "Busy": 0,
+            "Invalid": 0
+          },
+          "allocationSamples": 5,
+          "maxAllocatedBytes": 40973608,
+          "maxReservedBytes": 201326592
+        }
+      ]
+    }
+  ]
+}

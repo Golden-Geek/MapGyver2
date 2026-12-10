@@ -65,6 +65,6 @@ Phase handoffs and checks are in the [particle media integration note](docs/arch
 Use only a percentage and three short lines. Increase the percentage after a phase passes and its commit exists. On a blocked turn, name the obstacle on Current. At completion use “Complete” and “None” for Current and Next.
 
 **90% complete**\
-**Previous** — Added macOS particle output checks for Apple Silicon and Intel bundles.\
-**Current** — Verified 1080p and 4K GPU measurement plumbing on DX12 and software Vulkan.\
-**Next** — Integrate after Golden is published and verified, then run native particle benchmarks.
+**Previous** — Verified portable GPU timing and allocation reporting.\
+**Current** — Ran all six MapGyver particle cohorts on X11 and Wayland with software Vulkan.\
+**Next** — Integrate after Golden is published and verified, then qualify native hardware.
