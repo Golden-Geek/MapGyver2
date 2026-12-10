@@ -6,6 +6,8 @@ mod feedback;
 mod fit;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod ndi;
+#[cfg(particle_gpu)]
+mod particles;
 mod plan;
 #[cfg(all(windows, feature = "native-video"))]
 mod screen_masks;
@@ -66,6 +68,7 @@ pub(crate) fn portable_channels(channels: &CapturedChannels) -> std::collections
             }
             Some(ChannelSource::Video { .. }) => cfg!(feature = "video-files"),
             Some(ChannelSource::Web { .. }) => cfg!(portable_web),
+            Some(ChannelSource::ParticleSystem) => channel.particle.is_some(),
             Some(
                 ChannelSource::Reference { .. }
                 | ChannelSource::Composition { .. }
@@ -147,6 +150,8 @@ pub struct ChannelRenderer {
     pending_preview: Option<PreviewImages>,
     presented_preview: PreviewImages,
     pictures: Option<super::picture::Pictures>,
+    #[cfg(particle_gpu)]
+    particles: Option<particles::Preparation>,
     #[cfg(all(windows, feature = "native-video"))]
     shaders: Option<shaders::Shaders>,
     #[cfg(web_runtime)]
@@ -190,6 +195,8 @@ impl ChannelRenderer {
             pending_preview: Default::default(),
             presented_preview: Default::default(),
             pictures: None,
+            #[cfg(particle_gpu)]
+            particles: None,
             #[cfg(all(windows, feature = "native-video"))]
             shaders: None,
             #[cfg(web_runtime)]
@@ -297,6 +304,11 @@ impl ChannelRenderer {
     ) -> Result<(), String> {
         self.shaders = Some(shaders::Shaders::new(root, notifier)?);
         Ok(())
+    }
+
+    #[cfg(particle_gpu)]
+    pub(crate) fn enable_particles(&mut self, notifier: golden_io::WorkerNotifier) {
+        self.particles = Some(particles::Preparation::new(notifier));
     }
     #[cfg(web_runtime)]
     pub(crate) fn enable_web(&mut self, adapter: super::web::runtime::Adapter, notifier: golden_io::WorkerNotifier) {
@@ -445,7 +457,9 @@ impl ChannelRenderer {
             let routes = routes
                 .into_iter()
                 .filter(|route| match route.source {
-                    PreviewSource::Channel { .. } | PreviewSource::MatrixCell { .. } => route
+                    PreviewSource::Channel { .. }
+                    | PreviewSource::MatrixCell { .. }
+                    | PreviewSource::BrowserParticleView { .. } => route
                         .source
                         .reference()
                         .is_some_and(|reference| supported.contains(&reference)),
@@ -549,6 +563,10 @@ impl ChannelRenderer {
         let prepares_shaders = self.shaders.is_some();
         #[cfg(not(all(windows, feature = "native-video")))]
         let prepares_shaders = false;
+        #[cfg(particle_gpu)]
+        let prepares_particles = self.particles.is_some();
+        #[cfg(not(particle_gpu))]
+        let prepares_particles = false;
         #[cfg(web_runtime)]
         let prepares_web = self.web.is_some();
         #[cfg(not(web_runtime))]
@@ -567,6 +585,7 @@ impl ChannelRenderer {
             || prepares_kinect
             || prepares_webcam
             || prepares_shaders
+            || prepares_particles
             || prepares_web
         {
             let mut demanded = routes.iter().map(|route| route.channel).collect::<Vec<_>>();
@@ -603,6 +622,10 @@ impl ChannelRenderer {
             if let Some(shaders) = &mut self.shaders {
                 shaders.sync(&capture, &demanded, &inspected)?;
             }
+            #[cfg(particle_gpu)]
+            if let Some(particles) = &mut self.particles {
+                particles.sync(&capture, &demanded)?;
+            }
             #[cfg(feature = "video-files")]
             if let Some(videos) = &mut self.videos {
                 videos.sync(&capture, &demanded, matches!(preview, Some(PreviewOutputs::Window(_))))?;
@@ -633,6 +656,8 @@ impl ChannelRenderer {
             plan::Sources {
                 observations: &observations,
                 pictures: self.pictures.as_ref(),
+                #[cfg(particle_gpu)]
+                particles: self.particles.as_ref(),
                 #[cfg(all(windows, feature = "native-video"))]
                 shaders: self.shaders.as_ref(),
                 #[cfg(feature = "video-files")]
@@ -746,6 +771,10 @@ impl ChannelRenderer {
             .unwrap_or(false);
         #[cfg(not(all(windows, feature = "native-video")))]
         let shaders_changed = false;
+        #[cfg(particle_gpu)]
+        let particles_changed = self.particles.as_mut().is_some_and(particles::Preparation::service);
+        #[cfg(not(particle_gpu))]
+        let particles_changed = false;
         #[cfg(feature = "video-files")]
         let videos_changed = self.videos.as_mut().is_some_and(|videos| videos.service());
         #[cfg(not(feature = "video-files"))]
@@ -757,6 +786,7 @@ impl ChannelRenderer {
         if !adapter_changed
             && !pictures_changed
             && !shaders_changed
+            && !particles_changed
             && !videos_changed
             && !ndi_ready
             && !transitions_finished
@@ -784,9 +814,9 @@ impl ChannelRenderer {
     }
 
     /// Latest admitted desired metadata; reliable Installed outcomes identify the live generation.
-    #[cfg(all(windows, feature = "native-video"))]
+    #[cfg(particle_gpu)]
     pub(crate) fn particle_status(&self, reference: ChannelReference) -> Option<String> {
-        self.shaders.as_ref()?.particle_status(reference)
+        self.particles.as_ref()?.status(reference)
     }
 
     pub fn channels(&self) -> &[PreparedChannel] {

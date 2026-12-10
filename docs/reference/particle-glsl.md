@@ -11,8 +11,9 @@ choose a destination.
 The desktop bundle includes `examples/particle-spirals.mapgyver` in its resources. Use **Save As**
 to make a working copy before editing it.
 
-Live GPU particles and GLSL currently require Windows D3D11. The source and authored values are
-part of the project, with no external shader files to install.
+Live GPU particles and GLSL run through D3D11 on Windows and through wgpu in portable builds.
+Windows x64 is hardware-qualified. The portable path has been verified on software Vulkan.
+The source and authored values are part of the project, with no external shader files to install.
 
 ## Write a hook
 

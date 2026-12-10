@@ -79,7 +79,7 @@ export function camera(orbit: Orbit): View {
 	return { eye, basis: [right, cross(right, forward), forward] };
 }
 
-export function rasterParameters({ eye, basis: [right, up, forward] }: View): V4[] {
+export function rasterParameters({ eye, basis: [right, up, forward] }: View): [V4, V4, V4, V4] {
 	return [
 		[...eye, tan],
 		[...right, 0],

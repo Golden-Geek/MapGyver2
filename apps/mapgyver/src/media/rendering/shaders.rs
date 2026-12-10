@@ -10,7 +10,6 @@ use golden_io::{BoundedWorker, RetirementPool, WorkerLimits, WorkerNotifier};
 use golden_video::shader::{CompileError, FragmentEffect, FragmentFormat};
 
 use crate::media::capture::CapturedChannels;
-use crate::media::particle::behavior::compiler::{Linked, Programs};
 use crate::media::protocol::{ChannelReference, ChannelSource, ShaderInput};
 use crate::media::resolution::ChannelAvailability;
 
@@ -39,7 +38,6 @@ pub(super) struct Shaders {
     root: PathBuf,
     notify: WorkerNotifier,
     files: Option<files::Files>,
-    particles: Option<Programs>,
 }
 
 impl Shaders {
@@ -78,7 +76,6 @@ impl Shaders {
             root: root.to_path_buf(),
             notify,
             files: None,
-            particles: None,
         })
     }
 
@@ -101,19 +98,6 @@ impl Shaders {
     ) -> Result<(), String> {
         let references = references.iter().copied().collect::<HashSet<_>>();
         let inspected = inspected.iter().copied().collect::<HashSet<_>>();
-        let particle_scenes = || {
-            capture
-                .channels
-                .iter()
-                .filter(|channel| channel.enabled && references.contains(&channel.reference))
-                .filter_map(|channel| Some((channel.reference, &channel.particle.as_ref()?.behaviors)))
-        };
-        if self.particles.is_none() && particle_scenes().any(|(_, scene)| scene.has_definitions()) {
-            self.particles = Some(Programs::new(self.notify.clone())?);
-        }
-        if let Some(particles) = &mut self.particles {
-            particles.sync(capture.project, particle_scenes());
-        }
         let inputs = capture
             .channels
             .iter()
@@ -186,16 +170,7 @@ impl Shaders {
             Some(files) => files.service()?,
             None => false,
         };
-        let particle_changed = self.particles.as_mut().is_some_and(Programs::service);
-        Ok(self.service_programs() || files_changed || particle_changed)
-    }
-
-    pub(super) fn particle_program(&self, reference: ChannelReference) -> Option<&Linked> {
-        self.particles.as_ref()?.active(reference)
-    }
-
-    pub(super) fn particle_status(&self, reference: ChannelReference) -> Option<String> {
-        self.particles.as_ref()?.status(reference)
+        Ok(self.service_programs() || files_changed)
     }
 
     fn service_programs(&mut self) -> bool {

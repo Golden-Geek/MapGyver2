@@ -7,7 +7,7 @@
 		type UiNodeDto,
 		type WorkbenchSession
 	} from 'golden_ui';
-	import { hasNativePresentation } from 'golden_ui/host/desktop';
+	import { hasDesktopHost, hasNativePresentation } from 'golden_ui/host/desktop';
 	import NodeAddButton from 'golden_ui/components/common/NodeAddButton.svelte';
 	import frameIcon from 'golden_ui/style/icons/viewport/frame.svg';
 	import { createEditSession } from 'golden_ui/store/session/edit-session';
@@ -18,6 +18,7 @@
 	import { VideoPreview } from 'golden_video_ui';
 	import { usePreview } from '../preview/context.svelte';
 	import { useViewSource } from '../preview/view-source.svelte';
+	import { createParticleCamera, viewIdentity } from './portable-camera';
 	import PreviewMessage from '../preview/PreviewMessage.svelte';
 	import BehaviorEditor from './BehaviorEditor.svelte';
 	import { spatialDrag } from './drag';
@@ -59,17 +60,40 @@
 	const view = $derived(camera(orbit));
 	const parameters = $derived(rasterParameters(view));
 	const native = hasNativePresentation();
+	const desktop = hasDesktopHost();
+	const canNavigate = native || desktop;
+	const viewId = viewIdentity();
+	const portable = createParticleCamera(viewId);
 	const owner = usePreview();
 	const channel = $derived(finalChannel(session, media));
 	const video = useViewSource(() =>
-		channel ? { kind: 'ParticleView', reference: channel } : null
+		channel
+			? native
+				? { kind: 'ParticleView', reference: channel }
+				: { kind: 'BrowserParticleView', reference: channel, view: viewId }
+			: null
 	);
 	const outputExtent = useViewSource(() =>
 		channel ? { kind: 'Channel', reference: channel } : null
 	);
 	const aspect = $derived(
-		outputExtent.extent ? outputExtent.extent.width / outputExtent.extent.height : width / height
+		native && outputExtent.extent
+			? outputExtent.extent.width / outputExtent.extent.height
+			: width / height
 	);
+	let portableDiagnostics = $state<string | null>(null);
+	$effect(() => {
+		if (!native && desktop && channel && session.projectGeneration != null) {
+			portable.update(session.projectGeneration, channel, parameters);
+		}
+	});
+	$effect(() => {
+		const reference = channel;
+		const generation = session.projectGeneration;
+		portableDiagnostics = null;
+		if (!native && desktop && reference && generation != null)
+			return portable.observe(generation, reference, (message) => (portableDiagnostics = message));
+	});
 	const objects = $derived.by(() => {
 		const result: SpatialObject[] = [];
 		let directions = 0;
@@ -110,13 +134,8 @@
 		}
 		return null;
 	});
-	const diagnostics = $derived(
-		video.status?.message?.startsWith('GLSL')
-			? video.status.message
-			: !native
-				? 'GLSL particle hooks run on native D3D11.'
-				: null
-	);
+	const renderMessage = $derived(video.status?.message ?? portableDiagnostics);
+	const diagnostics = $derived(renderMessage?.startsWith('GLSL') ? renderMessage : null);
 	const handleColors = ['#ff827d', '#a8e77d', '#8dbaff'];
 	const axisNames = ['X', 'Y', 'Z'];
 	const toolLabels = {
@@ -247,6 +266,7 @@
 			event.button === 1 ||
 			(event.button === 0 && (event.altKey || event.shiftKey))
 		) {
+			if (!canNavigate) return;
 			prime(event, {
 				id: event.pointerId,
 				mode: event.button === 1 || event.shiftKey ? 'pan' : 'orbit',
@@ -302,7 +322,7 @@
 		finish();
 	}
 	function zoom(event: WheelEvent) {
-		if (pointer) return;
+		if (pointer || !canNavigate) return;
 		event.preventDefault();
 		const units = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? height : 1;
 		orbit = {
@@ -319,7 +339,8 @@
 		return { destroy: () => target.removeEventListener('wheel', zoom) };
 	}
 	function frameObject(object = selection) {
-		if (object && !pointer) orbit = frame(orbit, object.position, framingRadius(object));
+		if (object && !pointer && canNavigate)
+			orbit = frame(orbit, object.position, framingRadius(object));
 	}
 	function key(event: KeyboardEvent) {
 		if (event.key === 'Escape' && pointer) {
@@ -337,7 +358,10 @@
 		}
 	}
 	$effect(() => gesture.observe());
-	onDestroy(() => finish(true));
+	onDestroy(() => {
+		portable.dispose();
+		finish(true);
+	});
 </script>
 
 <div class="editor-toolbar">
@@ -345,14 +369,14 @@
 	<IconButton
 		icon={frameIcon}
 		label="Frame selected object (F)"
-		disabled={!selection || editState.active}
+		disabled={!selection || editState.active || !canNavigate}
 		onclick={() => frameObject()} />
 	<button
 		class="view-button"
 		onclick={() => {
 			orbit = home();
 		}}
-		disabled={editState.active}>Home</button>
+		disabled={editState.active || !canNavigate}>Home</button>
 	<button
 		class="view-button"
 		aria-pressed={showGuides}
@@ -424,18 +448,19 @@
 			onkeydown={key}
 			use:wheel
 			oncontextmenu={(e) => e.preventDefault()}>
-			{#if native && channel}
+			{#if channel}
 				<VideoPreview
 					session={owner.session}
 					source={video.wire}
-					rasterParameters={parameters}
+					rasterParameters={native ? parameters : undefined}
+					browserFill={!native}
+					onextent={video.onextent}
 					lifetime={session.projectGeneration ?? 0}
 					label="Live particle simulation">
-					{#if video.status?.message && !diagnostics}<PreviewMessage
-							message={video.status.message} />{/if}
+					{#if renderMessage && !diagnostics}<PreviewMessage message={renderMessage} />{/if}
 				</VideoPreview>
 			{:else}
-				<div class="offline">Live particle rendering requires the native D3D11 renderer.</div>
+				<div class="offline">No particle channel.</div>
 			{/if}
 			{#if showGuides}
 				<svg aria-hidden="true" viewBox={`0 0 ${width} ${height}`} class="guides">

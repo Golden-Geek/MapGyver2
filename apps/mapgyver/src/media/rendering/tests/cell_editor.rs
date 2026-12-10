@@ -120,6 +120,8 @@ fn inactive_cell_editor_preview_is_transient_placed_bounded_and_does_not_launch_
         super::super::plan::Sources {
             observations: &owner.source_observations(),
             pictures: None,
+            #[cfg(particle_gpu)]
+            particles: None,
             #[cfg(all(windows, feature = "native-video"))]
             shaders: None,
             #[cfg(feature = "video-files")]

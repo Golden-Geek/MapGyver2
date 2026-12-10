@@ -216,6 +216,7 @@ fn create(
         .renderer
         .enable_shaders(&std::env::current_dir()?, notifier.clone())
         .map_err(io::Error::other)?;
+    owner.renderer.enable_particles(notifier.clone());
     owner
         .renderer
         .enable_pictures(&std::env::current_dir()?, config.pictures, Some(notifier))

@@ -413,7 +413,43 @@ A locked Windows build of MapGyver against this revision passed the native `--be
 program through a compile error, and save/reopen kept the live strength binding. The lifecycle
 fixture observed 369 single-update ticks shared by Preview and Screen, and all five pools retired.
 
-This proves the shared runtime, not the MapGyver particle feature on those backends. Next, bind
-the existing scene and embedded GLSL definitions to the portable shader, bring the independent
-3D view into the portable preview route, and qualify actual mapped output and performance. Keep
-the Windows D3D11 implementation and the authored project format intact.
+This proves the shared runtime independently of MapGyver's portable presentation path.
+
+### MapGyver portable rendering checkpoint
+
+The wgpu renderer uses the same typed scene capture and particle ABI as D3D11. MapGyver owns the
+WGSL simulation and sprite shader. One shared preparation worker links the authored GLSL hooks
+for the active backend. It keeps the last valid program on error without replacing the particle
+pool. The project format, GLSL contract and Windows native 3D presentation stay unchanged.
+
+On the portable desktop, the 3D editor requests a separate 800 × 450 raster view of the existing
+particle pool. Camera navigation updates a small live parameter block through the desktop host
+without changing the authored output camera, reinstalling the renderer plan, or recording undo.
+The transient view is scoped to the current project and viewport identity. Browser-only clients
+of a portable build use the editor's Home camera. The browser preview path reads back rendered
+images for bounded JPEG delivery, not particle storage. A physical output continues to use the
+normal Screen route.
+
+`node apps/mapgyver/tests/headless/portable-particle.mjs`, with an explicit portable MapGyver
+binary and FFmpeg on PATH, rendered the checked-in Particle Spirals project on Ubuntu x64 under
+WSL using Vulkan llvmpipe. It passed in the normal headless host and the bundled desktop host
+under Xvfb. Both runs saw mint and coral motion in the channel preview, an independent 3D view
+and the 1920 × 1080 mapped Screen image. Pausing held the delivered pixels in all three views.
+Moving the authored camera changed the channel and Screen image without changing the 3D view.
+Editing the GLSL spawn tint changed the rendered image, and a reset with invalid GLSL still used
+the last good program. The Phase 3 project also reopened and animated on the same renderer.
+This verifies the actual software render path, not physical scanout or native GPU performance.
+
+The locked Windows x64 build also passed the existing native behavior and lifecycle fixtures
+on the RTX 5080 Laptop GPU. The lifecycle regression joined 355 single-update preview/Screen
+ticks and recorded retirement for all five pools. The behavior fixture preserved diagnostics,
+the live strength binding, and the saved project round-trip.
+
+The ten focused Rust tests and both npm type checks passed with the pinned tools. The broader
+WSL suite was not green. The pre-change baseline reproduced 74 failures. The two other
+non-contract failures passed on a serial rerun, and the generated contracts passed once the
+scratch checkout had the current fixtures. Two unrelated scale tests were still running when
+the broad run was stopped.
+
+Qualification remains open for physical desktop Linux GPUs and displays, macOS Metal, and
+native Windows ARM64. The x64 D3D11 qualification above remains the hardware baseline.

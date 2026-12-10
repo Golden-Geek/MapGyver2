@@ -214,6 +214,8 @@ fn missing_and_unconfigured_channels_publish_explicit_transparent_placeholders()
         super::super::plan::Sources {
             observations: &observations,
             pictures: None,
+            #[cfg(particle_gpu)]
+            particles: None,
             #[cfg(all(windows, feature = "native-video"))]
             shaders: None,
             #[cfg(feature = "video-files")]
@@ -253,6 +255,8 @@ fn missing_and_unconfigured_channels_publish_explicit_transparent_placeholders()
         super::super::plan::Sources {
             observations: &observations,
             pictures: None,
+            #[cfg(particle_gpu)]
+            particles: None,
             #[cfg(all(windows, feature = "native-video"))]
             shaders: None,
             #[cfg(feature = "video-files")]

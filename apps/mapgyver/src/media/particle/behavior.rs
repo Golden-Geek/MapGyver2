@@ -13,7 +13,7 @@ use golden_core::{
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-#[cfg(all(windows, feature = "native-video"))]
+#[cfg(particle_gpu)]
 pub(in crate::media) mod compiler;
 
 pub(in crate::media) const DEFINITION: &str = "mapgyver.particle.behavior_definition";

@@ -7,7 +7,11 @@ use golden_core::{
     parameter::ParamValue,
 };
 use golden_io::{BoundedWorker, RetirementPool, WorkerLimits, WorkerNotifier};
-use golden_video::{native::ProcedureProgram, shader::lower_glsl_functions_hlsl};
+use golden_video::procedure::ProcedureProgram;
+#[cfg(native_d3d11)]
+use golden_video::shader::lower_glsl_functions_hlsl;
+#[cfg(portable_preview)]
+use golden_video::shader::lower_glsl_functions_wgsl;
 use std::{
     collections::{HashMap, HashSet},
     num::NonZeroUsize,
@@ -192,7 +196,7 @@ impl Linked {
 
 const ARGUMENTS: &str = "float age, float time, float elapsed, float dt, uint seed, uint index, uint group, vec3 emitter, vec4 a, vec4 b, vec4 c, vec4 d";
 
-fn lower(definition: &Definition) -> Result<String, String> {
+fn hook_source(definition: &Definition) -> Result<(String, usize), String> {
     use std::fmt::Write;
     if definition
         .source
@@ -228,15 +232,26 @@ fn lower(definition: &Definition) -> Result<String, String> {
         Hook::Spawn => writeln!(source, "void mgAbi(inout vec3 position, inout vec3 velocity, inout float lifetime, inout vec4 tint, {ARGUMENTS}) {{\n    Particle particle = Particle(position, velocity, age, lifetime, tint);\n    spawn(particle, Context(time, elapsed, dt, seed, index, group, emitter), Parameters({inputs}));\n    position = particle.position; velocity = particle.velocity; lifetime = particle.lifetime; tint = particle.tint;\n}}").unwrap(),
         Hook::Force => writeln!(source, "vec3 mgAbi(vec3 position, vec3 velocity, float lifetime, vec4 tint, {ARGUMENTS}) {{ return force({arguments}, Parameters({inputs})); }}").unwrap(),
     }
-    let lowered = lower_glsl_functions_hlsl(&source)
+    Ok((source, first_user_line))
+}
+
+fn lower(definition: &Definition, _slot: usize) -> Result<String, String> {
+    let (source, first_user_line) = hook_source(definition)?;
+    #[cfg(native_d3d11)]
+    let lowered = lower_glsl_functions_hlsl(&source);
+    #[cfg(portable_preview)]
+    let lowered = lower_glsl_functions_wgsl(&source, &format!("mgHook{_slot}"), "mgAbi");
+    let lowered = lowered
         .map_err(|error| format!("GLSL source begins at line {first_user_line} in the diagnostic below.\n{error}"))?;
+    #[cfg(native_d3d11)]
     if !lowered.contains(" mgAbi(") {
         return Err("The GLSL compiler did not export the expected hook wrapper".into());
     }
     Ok(lowered)
 }
 
-fn link(definitions: Arc<[Definition]>) -> Result<Linked, String> {
+#[cfg(native_d3d11)]
+fn link_program(definitions: &[Definition]) -> Result<ProcedureProgram, String> {
     use std::fmt::Write;
     let mut library = String::new();
     let mut spawn = String::new();
@@ -244,7 +259,8 @@ fn link(definitions: Arc<[Definition]>) -> Result<Linked, String> {
     let args = "p.position, p.velocity, p.lifetime, p.tint, p.age, work.y, work.z, frame.z, seed, index, p.group";
     for (index, def) in definitions.iter().enumerate() {
         let slot = index + 1;
-        let lowered = lower(def).map_err(|error| format!("GLSL definition {} ({:?})\n{error}", def.id.0, def.hook))?;
+        let lowered =
+            lower(def, slot).map_err(|error| format!("GLSL definition {} ({:?})\n{error}", def.id.0, def.hook))?;
         writeln!(library, "namespace mgHook{slot} {{\n{lowered}\n}}\n").unwrap();
         let fields = "hook.a, hook.b, hook.c, hook.d";
         match def.hook {
@@ -266,10 +282,63 @@ fn link(definitions: Arc<[Definition]>) -> Result<Linked, String> {
     if !force.is_empty() {
         writeln!(library, "#define MG_HAS_FORCE 1\nfloat3 mgForce(Particle p, Hook hook, uint seed, uint index) {{ switch ((uint)hook.configuration.x) {{\n{force}\ndefault: return float3(0,0,0); }} }}").unwrap();
     }
-    let program = ProcedureProgram::compile_hlsl_with_setup(
+    ProcedureProgram::compile_hlsl_with_setup(
         &super::super::gpu::PROGRAM_SOURCE.replace("// MG_HOOK_LIBRARY", &library),
     )
-    .map_err(|error| format!("GLSL hook link failed on D3D11\n{error}"))?;
+    .map_err(|error| format!("GLSL hook link failed on D3D11\n{error}"))
+}
+
+#[cfg(portable_preview)]
+fn link_program(definitions: &[Definition]) -> Result<ProcedureProgram, String> {
+    use std::fmt::Write;
+    let mut library = String::new();
+    let mut spawn = String::new();
+    let mut force = String::new();
+    let args = "p.motion.age, registers[1].y, registers[1].z, registers[0].z, seed, index, p.ids.y";
+    let fields = "hook.a, hook.b, hook.c, hook.d";
+    for (index, definition) in definitions.iter().enumerate() {
+        let slot = index + 1;
+        let lowered = lower(definition, slot)
+            .map_err(|error| format!("GLSL definition {} ({:?})\n{error}", definition.id.0, definition.hook))?;
+        writeln!(library, "{lowered}").unwrap();
+        match definition.hook {
+            Hook::Spawn => writeln!(spawn, r#"case {slot}u: {{
+                var position = p.motion.position;
+                var velocity = p.motion.velocity;
+                var lifetime = p.motion.lifetime;
+                var tint = p.motion.tint;
+                mgHook{slot}_entry(&position, &velocity, &lifetime, &tint, {args}, emitter, {fields});
+                return Particle(Motion(position, p.motion.age, velocity, lifetime, tint), p.ids);
+            }}"#).unwrap(),
+            Hook::Force => writeln!(force, "case {slot}u: {{ return mgHook{slot}_entry(p.motion.position, p.motion.velocity, p.motion.lifetime, p.motion.tint, {args}, vec3f(0.0), {fields}); }}").unwrap(),
+        }
+    }
+    writeln!(
+        library,
+        r#"
+const HAS_SPAWN = {};
+const HAS_FORCE = {};
+fn mg_spawn(p: Particle, hook: Hook, seed: u32, index: u32, emitter: vec3f) -> Particle {{
+    switch u32(hook.configuration.x) {{ {spawn} default: {{ return p; }} }}
+}}
+fn mg_force(p: Particle, hook: Hook, seed: u32, index: u32) -> vec3f {{
+    switch u32(hook.configuration.x) {{ {force} default: {{ return vec3f(0.0); }} }}
+}}
+"#,
+        !spawn.is_empty(),
+        !force.is_empty()
+    )
+    .unwrap();
+    ProcedureProgram::compile_wgsl(&super::super::gpu::PROGRAM_SOURCE.replace("// MG_HOOK_LIBRARY", &library))
+        .map_err(|error| format!("GLSL hook link failed on wgpu\n{error}"))
+}
+
+pub(in crate::media) fn default_program() -> Result<ProcedureProgram, String> {
+    link_program(&[])
+}
+
+fn link(definitions: Arc<[Definition]>) -> Result<Linked, String> {
+    let program = link_program(&definitions)?;
     Ok(Linked {
         program,
         definitions,

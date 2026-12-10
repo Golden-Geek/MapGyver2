@@ -45,6 +45,8 @@ pub(super) struct Targets<'a> {
 pub(super) struct Sources<'a> {
     pub observations: &'a SourceObservations,
     pub pictures: Option<&'a crate::media::picture::Pictures>,
+    #[cfg(particle_gpu)]
+    pub particles: Option<&'a super::particles::Preparation>,
     #[cfg(all(windows, feature = "native-video"))]
     pub shaders: Option<&'a super::shaders::Shaders>,
     #[cfg(feature = "video-files")]
@@ -63,6 +65,8 @@ pub(super) fn build(
     let Sources {
         observations,
         pictures,
+        #[cfg(particle_gpu)]
+        particles,
         #[cfg(all(windows, feature = "native-video"))]
         shaders,
         #[cfg(feature = "video-files")]
@@ -534,12 +538,12 @@ pub(super) fn build(
                     entry.source = None;
                     resolution =
                         resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
-                    #[cfg(all(windows, feature = "native-video"))]
-                    if observations.native_procedures
+                    #[cfg(particle_gpu)]
+                    if observations.gpu_procedures
                         && !rejected.contains(&reference)
                         && let Some(scene) = &channel.particle
                     {
-                        operation = scene.operation(shaders.and_then(|worker| worker.particle_program(reference)))?;
+                        operation = scene.operation(particles.and_then(|worker| worker.active(reference)))?;
                         resolution.availability = ChannelAvailability::Ready;
                     }
                 }
@@ -990,7 +994,7 @@ pub(super) fn build(
     }
     let preview_images = if let Some(preview) = preview {
         preview.register_outputs(&mut seen_outputs)?;
-        #[cfg(all(windows, feature = "native-video"))]
+        #[cfg(particle_gpu)]
         let particles = channels
             .iter()
             .filter(|channel| {
@@ -999,7 +1003,7 @@ pub(super) fn build(
             })
             .map(|channel| (channel.reference, channel.raw_target))
             .collect();
-        #[cfg(not(all(windows, feature = "native-video")))]
+        #[cfg(not(particle_gpu))]
         let particles = HashMap::new();
         let screen_targets = screen_targets.iter().map(|(id, (_, target))| (*id, *target)).collect();
         let availability = channels

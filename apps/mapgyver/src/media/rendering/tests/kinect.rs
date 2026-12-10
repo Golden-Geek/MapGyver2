@@ -56,6 +56,8 @@ fn kinect_plan_rejects_a_previous_stream_mode_and_admits_native_depth_extent() {
             plan::Sources {
                 observations: &observations,
                 pictures: None,
+                #[cfg(particle_gpu)]
+                particles: None,
                 shaders: None,
                 #[cfg(feature = "video-files")]
                 videos: None,
