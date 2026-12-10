@@ -1,6 +1,7 @@
 // Keep this layout in step with particle/gpu.rs.
 #define MAX_EMITTERS 8
 #define MAX_FORCES 8
+#define MAX_HOOKS 8
 #define POOL_HEADER (1 + MAX_EMITTERS)
 
 struct Emitter {
@@ -19,6 +20,14 @@ struct Force {
     float4 targetKind;
 };
 
+struct Hook {
+    float4 configuration; // compiled function id, target group, mode (0 spawn, 1 force), reserved
+    float4 a;
+    float4 b;
+    float4 c;
+    float4 d;
+};
+
 cbuffer ParticleFrame : register(b0) {
     float4 frame;                 // output width, height, dt, reset
     float4 work;                  // slot count including counters, show time, elapsed, reserved
@@ -28,9 +37,10 @@ cbuffer ParticleFrame : register(b0) {
     float4 cameraForward;
     float4 tint;                  // straight linear RGBA
     float4 appearance;            // diameter in output pixels, age fade, shape, scene seed
-    float4 counts;                // emitter count and force count
+    float4 counts;                // emitter count, force count and GLSL instance count
     Emitter emitters[MAX_EMITTERS];
     Force forces[MAX_FORCES];
+    Hook hooks[MAX_HOOKS];
 };
 
 struct Particle {
@@ -57,6 +67,13 @@ float random(uint seed) {
     return (seed & 0x00ffffff) / 16777216.0;
 }
 
+// MG_HOOK_LIBRARY
+
+bool applies(Hook hook, Particle p, uint mode) {
+    uint group = (uint)hook.configuration.y;
+    return (uint)hook.configuration.z == mode && (group == 0 || p.group == group);
+}
+
 Particle spawn(Emitter emitter, uint slot, uint generation, float age) {
     uint seed = (uint)appearance.w ^ ((uint)emitter.identity.x * 0x85ebca6b)
         ^ (slot + 0x9e3779b9 * (generation + 1));
@@ -71,14 +88,27 @@ Particle spawn(Emitter emitter, uint slot, uint generation, float age) {
         * emitter.halfExtentGroup.xyz;
     Particle p = (Particle)0;
     p.velocity = direction * (emitter.upSpeed.w * lerp(0.65, 1.15, random(seed + 3559)));
-    p.position = emitter.positionRate.xyz + jitter.x * right + jitter.y * up + jitter.z * forward
-        + max(age, 0.0) * p.velocity;
+    p.position = emitter.positionRate.xyz + jitter.x * right + jitter.y * up + jitter.z * forward;
     p.age = age;
     p.lifetime = emitter.rightLifetime.w;
     p.tint = emitter.tint;
     p.generation = generation;
     p.group = (uint)emitter.halfExtentGroup.w;
     p.emitterSeed = (uint)emitter.identity.x;
+#ifdef MG_HAS_SPAWN
+    for (uint hookIndex = 0; hookIndex < (uint)counts.z; ++hookIndex) {
+        Hook hook = hooks[hookIndex];
+        if (!applies(hook, p, 0)) continue;
+        Particle edited = p;
+        mgSpawn(edited, hook, seed, slot - POOL_HEADER, emitter.positionRate.xyz);
+        if (all(isfinite(edited.position))) p.position = clamp(edited.position, -32768.0, 32768.0);
+        if (all(isfinite(edited.velocity))) p.velocity = clamp(edited.velocity, -4096.0, 4096.0);
+        if (isfinite(edited.lifetime)) p.lifetime = clamp(edited.lifetime, 0.05, 30.0);
+        if (all(isfinite(edited.tint))) p.tint = saturate(edited.tint);
+    }
+    p.age = min(p.age, 0.999 * p.lifetime);
+#endif
+    p.position += max(p.age, 0.0) * p.velocity;
     return p;
 }
 
@@ -124,7 +154,7 @@ Particle prewarm(uint slot) {
     return (Particle)0;
 }
 
-float3 acceleration(Particle p) {
+float3 acceleration(Particle p, uint slot) {
     float3 sum = 0.0;
     for (uint i = 0; i < (uint)counts.y; ++i) {
         Force force = forces[i];
@@ -142,6 +172,16 @@ float3 acceleration(Particle p) {
             if (lengthSquared > 1e-8) sum += tangent * (rsqrt(lengthSquared) * strength * falloff);
         }
     }
+#ifdef MG_HAS_FORCE
+    uint seed = (uint)appearance.w ^ (p.emitterSeed * 0x85ebca6b)
+        ^ (slot + 0x9e3779b9 * (p.generation + 1));
+    for (uint hookIndex = 0; hookIndex < (uint)counts.z; ++hookIndex) {
+        Hook hook = hooks[hookIndex];
+        if (!applies(hook, p, 1)) continue;
+        float3 extra = mgForce(p, hook, seed, slot - POOL_HEADER);
+        if (all(isfinite(extra))) sum += clamp(extra, -4096.0, 4096.0);
+    }
+#endif
     return sum;
 }
 
@@ -158,7 +198,7 @@ void advance(uint3 invocation : SV_DispatchThreadID) {
         p.age += frame.z;
         if (p.age >= p.lifetime) p.lifetime = 0.0;
         else {
-            p.velocity += acceleration(p) * frame.z;
+            p.velocity += acceleration(p, slot) * frame.z;
             p.position += p.velocity * frame.z;
         }
     }

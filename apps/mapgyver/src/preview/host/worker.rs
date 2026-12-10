@@ -758,6 +758,13 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     .as_ref()
                     .map(|capture| capture.statuses(renderer.channels()))
                     .unwrap_or_default();
+                for status in statuses.iter_mut() {
+                    if let PreviewSource::ParticleView { reference } = status.source
+                        && let Some(message) = renderer.particle_status(reference)
+                    {
+                        status.message = Some(message);
+                    }
+                }
                 let observations = native.as_ref().unwrap().output_snapshots();
                 for (reference, matrix) in renderer.matrix_statuses() {
                     if let Some(status) = statuses

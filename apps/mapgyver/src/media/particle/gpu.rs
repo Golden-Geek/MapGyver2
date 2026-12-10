@@ -1,5 +1,9 @@
 //! Captures typed scene settings into the bounded D3D11 particle shader ABI.
 use super::super::MediaNode;
+use super::behavior::{
+    MAX_INPUTS, MAX_INSTANCES,
+    compiler::{BehaviorScene, Linked},
+};
 use super::{MAX_EMITTERS, MAX_FORCES, TARGETS};
 use crate::app::{AppEngine, AppNode};
 use golden_core::node::{Node, NodeUuid};
@@ -11,7 +15,9 @@ const HEADER: usize = 7;
 const EMITTER_BLOCK: usize = 7;
 const FORCE_BLOCK: usize = 3;
 const FORCE_OFFSET: usize = HEADER + MAX_EMITTERS * EMITTER_BLOCK;
-const PARAMETERS: usize = FORCE_OFFSET + MAX_FORCES * FORCE_BLOCK;
+const HOOK_OFFSET: usize = FORCE_OFFSET + MAX_FORCES * FORCE_BLOCK;
+const PARAMETERS: usize = HOOK_OFFSET + (1 + MAX_INPUTS) * MAX_INSTANCES;
+pub(in crate::media) const PROGRAM_SOURCE: &str = include_str!("particles.hlsl");
 const POOL_HEADER: u32 = 1 + MAX_EMITTERS as u32;
 const PARTICLE_BYTES: u32 = 64;
 const _: () = assert!(PARAMETERS <= MAX_PROCEDURE_PARAMETERS);
@@ -22,6 +28,7 @@ pub(in crate::media) struct Scene {
     paused: bool,
     reset_revision: u64,
     parameters: Arc<[[f32; 4]]>,
+    pub behaviors: BehaviorScene,
 }
 
 fn vector(Vec3 { x, y, z }: Vec3, w: f32) -> [f32; 4] {
@@ -158,18 +165,31 @@ impl Scene {
             paused: scene.paused.get(),
             reset_revision: scene.reset_revision,
             parameters: Arc::from(parameters),
+            behaviors: BehaviorScene::capture(engine, scene_id)?,
         })
     }
 
-    pub(in crate::media) fn operation(&self) -> Result<golden_video::plan::RenderOperation, String> {
+    pub(in crate::media) fn operation(
+        &self,
+        linked: Option<&Linked>,
+    ) -> Result<golden_video::plan::RenderOperation, String> {
         static PROGRAM: OnceLock<Result<ProcedureProgram, String>> = OnceLock::new();
-        let program = PROGRAM
-            .get_or_init(|| ProcedureProgram::compile_hlsl_with_setup(include_str!("particles.hlsl")))
-            .as_ref()
-            .map_err(Clone::clone)?;
+        let (program, parameters) = if let Some(linked) = linked {
+            let mut parameters = self.parameters.to_vec();
+            parameters[6][2] = self.behaviors.write(linked, &mut parameters[HOOK_OFFSET..]);
+            (&linked.program, Arc::from(parameters))
+        } else {
+            (
+                PROGRAM
+                    .get_or_init(|| ProcedureProgram::compile_hlsl_with_setup(PROGRAM_SOURCE))
+                    .as_ref()
+                    .map_err(Clone::clone)?,
+                self.parameters.clone(),
+            )
+        };
         let layout = ProcedureLayout::new(self.capacity + POOL_HEADER, PARTICLE_BYTES, 6)
             .ok_or("invalid particle GPU layout")?;
-        let pass = Procedure::with_parameter_block(program.clone(), layout, self.parameters.clone())
+        let pass = Procedure::with_parameter_block(program.clone(), layout, parameters)
             .ok_or("non-finite particle parameter or unsupported parameter block")?
             .with_transport(self.paused, self.reset_revision);
         Ok(golden_video::plan::RenderOperation::Procedure(pass))

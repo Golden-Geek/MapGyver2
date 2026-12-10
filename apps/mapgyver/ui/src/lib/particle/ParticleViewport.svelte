@@ -19,6 +19,7 @@
 	import { usePreview } from '../preview/context.svelte';
 	import { useViewSource } from '../preview/view-source.svelte';
 	import PreviewMessage from '../preview/PreviewMessage.svelte';
+	import BehaviorEditor from './BehaviorEditor.svelte';
 	import { spatialDrag } from './drag';
 	import {
 		camera,
@@ -38,6 +39,8 @@
 	} from './geometry';
 	import {
 		children,
+		behaviorDefinitionType,
+		behaviorInstanceType,
 		colorFor,
 		finalChannel,
 		framingRadius,
@@ -88,6 +91,32 @@
 		}
 		return null;
 	});
+	const behaviorItems = $derived(
+		children(session, scene).filter(
+			(node) =>
+				node.node_type === behaviorDefinitionType ||
+				(node.node_type === behaviorInstanceType &&
+					!objects.some(({ node: object }) => object.uuid === node.uuid))
+		)
+	);
+	const definition = $derived.by(() => {
+		let id = session.selectedNodeId;
+		while (id != null && id !== scene.node_id) {
+			const found = behaviorItems.find(
+				(node) => node.node_id === id && node.node_type === behaviorDefinitionType
+			);
+			if (found) return found;
+			id = session.graph.state.parentById.get(id) ?? null;
+		}
+		return null;
+	});
+	const diagnostics = $derived(
+		video.status?.message?.startsWith('GLSL')
+			? video.status.message
+			: !native
+				? 'GLSL particle hooks run on native D3D11.'
+				: null
+	);
 	const handleColors = ['#ff827d', '#a8e77d', '#8dbaff'];
 	const axisNames = ['X', 'Y', 'Z'];
 	const toolLabels = {
@@ -350,6 +379,21 @@
 				<span>{object.node.meta.label}</span>
 			</button>
 		{/each}
+		{#each behaviorItems as item (item.uuid)}
+			<button
+				class="object"
+				class:chosen={definition?.uuid === item.uuid || session.selectedNodeId === item.node_id}
+				aria-pressed={definition?.uuid === item.uuid || session.selectedNodeId === item.node_id}
+				data-particle-object={item.uuid}
+				onclick={() => session.selectNode(item.node_id)}>
+				<span
+					class="object-dot"
+					style:background={item.node_type === behaviorDefinitionType
+						? '#8dd6ff'
+						: colorFor.spatial}></span
+				><span>{item.meta.label}</span>
+			</button>
+		{/each}
 	</div>
 	<div class="editor-canvas particle-canvas">
 		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The 3D application owns keyboard framing and pointer capture; the scene list provides button navigation.) -->
@@ -387,7 +431,8 @@
 					rasterParameters={parameters}
 					lifetime={session.projectGeneration ?? 0}
 					label="Live particle simulation">
-					{#if video.status?.message}<PreviewMessage message={video.status.message} />{/if}
+					{#if video.status?.message && !diagnostics}<PreviewMessage
+							message={video.status.message} />{/if}
 				</VideoPreview>
 			{:else}
 				<div class="offline">Live particle rendering requires the native D3D11 renderer.</div>
@@ -436,6 +481,15 @@
 		</div>
 	</div>
 </div>
+{#if definition}
+	{#key definition.uuid}
+		<BehaviorEditor
+			{definition}
+			{session}
+			{diagnostics}
+			onclose={() => session.selectNode(scene.node_id)} />
+	{/key}
+{/if}
 <footer>
 	{#if editState.error}<span role="alert">{editState.error}</span>{:else}
 		<span>Right drag orbit · Middle drag pan · Scroll zoom · F frame · Esc cancel</span>

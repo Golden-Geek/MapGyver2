@@ -10,6 +10,7 @@ use golden_core::{
     process_ctx::ProcessCtx,
 };
 
+pub(crate) mod behavior;
 #[cfg(all(windows, feature = "native-video"))]
 pub(super) mod gpu;
 
@@ -51,7 +52,13 @@ pub struct SceneNode {
 #[node("mapgyver.particle.scene", from_struct)]
 impl Node for SceneNode {
     fn user_container_rules(&self) -> Option<UserContainerRules> {
-        Some(UserContainerRules::new(&[EMITTER, DIRECTIONAL, VORTEX]))
+        Some(UserContainerRules::new(&[
+            EMITTER,
+            DIRECTIONAL,
+            VORTEX,
+            behavior::DEFINITION,
+            behavior::INSTANCE,
+        ]))
     }
 
     fn user_creatable_items(&self) -> Vec<UserCreatableItem> {
@@ -59,6 +66,7 @@ impl Node for SceneNode {
             UserCreatableItem::new(EMITTER, EMITTER, "Emitter"),
             UserCreatableItem::new(DIRECTIONAL, DIRECTIONAL, "Directional Force"),
             UserCreatableItem::new(VORTEX, VORTEX, "Vortex"),
+            UserCreatableItem::new(behavior::DEFINITION, behavior::DEFINITION, "GLSL Behavior Definition"),
         ]
     }
 
@@ -67,6 +75,7 @@ impl Node for SceneNode {
             EMITTER => Some(Box::new(EmitterNode::new())),
             DIRECTIONAL => Some(Box::new(DirectionalForceNode::new())),
             VORTEX => Some(Box::new(VortexNode::new())),
+            behavior::DEFINITION => Some(Box::new(behavior::DefinitionNode::new())),
             _ => None,
         }
     }
@@ -112,6 +121,7 @@ impl SceneNode {
             count
                 .add(child.get_type())
                 .map_err(|_| "Particle Scene child or object limit is invalid")?;
+            behavior::validate_child(engine, self.id(), child)?;
         }
         Ok(())
     }
@@ -122,6 +132,8 @@ impl SceneNode {
 pub(super) struct ObjectCounts {
     emitters: usize,
     forces: usize,
+    definitions: usize,
+    behaviors: usize,
 }
 
 impl ObjectCounts {
@@ -141,8 +153,22 @@ impl ObjectCounts {
         match kind {
             EMITTER if self.emitters < MAX_EMITTERS => self.emitters += 1,
             DIRECTIONAL | VORTEX if self.forces < MAX_FORCES => self.forces += 1,
+            behavior::DEFINITION if self.definitions < behavior::MAX_DEFINITIONS => self.definitions += 1,
+            behavior::INSTANCE if self.behaviors < behavior::MAX_INSTANCES => self.behaviors += 1,
             EMITTER => return Err(format!("Particle Scene permits at most {MAX_EMITTERS} emitters")),
             DIRECTIONAL | VORTEX => return Err(format!("Particle Scene permits at most {MAX_FORCES} forces")),
+            behavior::DEFINITION => {
+                return Err(format!(
+                    "Particle Scene permits at most {} GLSL definitions",
+                    behavior::MAX_DEFINITIONS
+                ));
+            }
+            behavior::INSTANCE => {
+                return Err(format!(
+                    "Particle Scene permits at most {} GLSL instances",
+                    behavior::MAX_INSTANCES
+                ));
+            }
             _ => return Err("Unsupported Particle Scene child".into()),
         }
         Ok(())
@@ -150,7 +176,10 @@ impl ObjectCounts {
 }
 
 pub(super) fn is_object(kind: &str) -> bool {
-    matches!(kind, EMITTER | DIRECTIONAL | VORTEX)
+    matches!(
+        kind,
+        EMITTER | DIRECTIONAL | VORTEX | behavior::DEFINITION | behavior::INSTANCE
+    )
 }
 
 fn checked_capacity(value: i32) -> Result<u32, String> {

@@ -5,7 +5,17 @@
 	import { sendSetParamIntent } from 'golden_ui/store/ui-intents';
 	import applyIcon from 'golden_ui/style/icons/play.svg';
 
-	let { node, session }: { node: UiNodeDto; session: WorkbenchSession } = $props();
+	let {
+		node,
+		session,
+		sourceLabel = 'Embedded shader code',
+		applyLabel = 'Apply shader'
+	}: {
+		node: UiNodeDto;
+		session: WorkbenchSession;
+		sourceLabel?: string;
+		applyLabel?: string;
+	} = $props();
 	const target = untrack(() => ({
 		id: node.node_id,
 		uuid: node.uuid,
@@ -50,11 +60,11 @@
 	}
 </script>
 
-<div class="embedded-shader-editor" aria-label="Embedded shader code">
+<div class="embedded-shader-editor" aria-label={sourceLabel}>
 	<div class="embedded-shader-toolbar">
 		<IconButton
 			icon={applyIcon}
-			label="Apply shader"
+			label={applyLabel}
 			disabled={readonly || applying || draft === text}
 			onclick={() => void commit(draft)} />
 	</div>
