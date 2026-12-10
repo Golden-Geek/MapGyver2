@@ -1,0 +1,122 @@
+# Standalone Particle System media integration
+
+Phase 1 traces Shader Media at MapGyver `7e27c30c2` and Golden
+`f3dd1c36955022f45db20d6380a56c23c9781324`. The
+[particle media goal](../../MapGyver2-Particle-Media-Goal.md) owns acceptance and progress.
+
+## Trace from Add Media to output and disposal
+
+1. **Create.** The [media backend catalog](../../apps/mapgyver/src/media/creation.rs) exposes
+   `mapgyver.media.shader` to Golden’s Add Media menu. The menu and the `mapgyver.media`
+   `CreateMedia` operation share the [subtree factory](../../apps/mapgyver/src/media/authoring.rs).
+   It creates a `MediaNode` with a channel and a stable media/channel UUID pair.
+   `assign_first_media` fills the first unassigned startup Surface for the first manager Media.
+2. **Author and persist.** [ChannelNode](../../apps/mapgyver/src/media/channel_node.rs) declares
+   Format, Source, Shader Code, File, and texture references as typed Golden parameters. Its
+   [uniform authoring](../../apps/mapgyver/src/media/shader/uniforms/authoring.rs) adds typed child
+   parameters and reconciles surviving input keys on layout changes. The generic project codec
+   reconstructs nodes through [AppNode](../../apps/mapgyver/src/app/mod.rs), with product admission
+   in [persistence.rs](../../apps/mapgyver/src/media/persistence.rs). A project saves the node tree
+   and values, not the compiled shader or GPU handles.
+3. **Capture and prepare.** [Channel capture](../../apps/mapgyver/src/media/capture.rs) snapshots
+   the demanded channels and dependencies with revision guards. The
+   [media renderer](../../apps/mapgyver/src/media/rendering/mod.rs) gathers demand across Preview,
+   Screen and other routes. Its [shader worker](../../apps/mapgyver/src/media/rendering/shaders.rs)
+   compiles the demanded sources off the render and engine threads and wakes the renderer when
+   preparation finishes. The [pass builder](../../apps/mapgyver/src/media/rendering/shaders/passes.rs)
+   builds the ordered draws for a channel texture. Consumer branches sample that texture rather
+   than owning separate source programs.
+4. **Tick and draw.** The [video worker](../../golden/crates/golden_video/src/runtime/worker/plans.rs)
+   samples Golden time and admits content work at its cadence. Cached presentation can run
+   separately without a new content tick. The
+   [D3D11 renderer](../../golden/crates/golden_video/src/native/backend/render.rs) evaluates demanded
+   passes in order on the host device. Shader passes from one effect share a
+   [frame sample](../../golden/crates/golden_video/src/native/pipeline/shader.rs), and a Screen
+   mapping and native Preview live in the same Windows presentation runtime. The shader clock is
+   a useful deduplication example, not a lifecycle model for mutable particle state.
+5. **Remove, reload and recover.** The source worker drops cache entries that are no longer
+   wanted. Project replacement fences old captures, clears media entries and replaces the video
+   runtime’s project epoch. Plan generations retire only after their tracked GPU work completes.
+   Closing the renderer closes the runtime. Shader Media reports compile failures and clears
+   the invalid source’s output. Particle behavior edits must instead keep the last valid program.
+
+## Extension points for the next turn
+
+- **Document.** Register `Particle System` in the same factory and keep one ordinary output
+  channel. Use the [Sequence media subtree](../../apps/mapgyver/src/media/authoring.rs) as the
+  precedent for a media-owned scene. Add the scene, emitter and camera as registered Golden nodes
+  with typed parameters, not a scene JSON field. Use the output channel’s resolved render extent,
+  not the editor viewport size. Capture an immutable view of resolved parameter values for the
+  renderer. Key each live simulation by media identity within its project and device lifetime so
+  reload and duplication cannot alias state. Parameter or route revisions alone must not replace
+  the pool.
+- **GPU.** The pinned [public render plan](../../golden/crates/golden_video/src/plan/mod.rs) has
+  fragment draws and previous-frame textures but no compute, structured storage or instanced
+  draw operation. The [backend trait](../../golden/crates/golden_video/src/runtime/backend.rs) is
+  crate-private. Extend `golden_video` with a bounded, app-neutral GPU pass and resource contract
+  for compute and instanced rendering on the host device. Keep emission, integration, camera,
+  behavior binding and scene policy in MapGyver. Charge pool bytes to resource admission and retire
+  them with GPU completion fences. Record the verified, published Golden revision before updating
+  the product pin. Do not start a second device, implement per-consumer simulations, or route
+  particle state through a CPU readback. Advance once on an admitted content tick, not on plan
+  publication, output presentation or viewport repaint. For lifecycle work, use the same
+  `TimeSnapshot`/epoch convention as the existing media transport and explicitly handle time
+  discontinuities rather than integrating a seek-sized delta.
+- **Editor.** Golden provides the generic Inspector, Vec3/float/enum/color/reference parameters,
+  selection, history and `createUiEditSession`. The
+  [spatial editors](../../apps/mapgyver/ui/src/lib/spatial) are a precedent for coalescing a
+  pointer gesture into one edit. Store spatial-role information on the parameter declaration or
+  stable definition metadata. Keep the 3D viewport and gizmos product-owned. Golden’s
+  [GraphCanvas](../../golden/packages/golden-graph-ui/index.ts) is a 2D presentation widget and
+  can be an alternate scene view if useful. It is not the scene model or the 3D renderer.
+- **Behavior source.** Keep stable definition and input IDs separate from source and display
+  names. Reuse the [Shader Editor](../../apps/mapgyver/ui/src/lib/shader) source control and the
+  [project-relative asset locator](../../golden/crates/golden_assets/src/locator.rs) conventions.
+  Definitions and instances own typed declarations and values. Parameters update buffers on the
+  existing program. A successful source revision swaps only the compiled hook and a failed one
+  reports a diagnostic against the authored source without displacing the working program.
+
+## Coordinates and compilation
+
+Use a right-handed world with +X right, +Y up, and the default camera on +Z looking toward −Z.
+For nodes with orientation, use local −Z as forward. Store translations in scene units and
+angles in degrees, with local edits converted through the owning node’s transform. Convert
+camera projection and clip depth at the backend boundary. Define the top-left texture boundary
+as `(0, 0)`, with texture Y down as in MapGyver’s media and Screen layout. Editor and output
+cameras have independent transforms over the same world and simulation. The renderer writes a
+linear, premultiplied-alpha media image with transparent empty pixels.
+
+The [pinned fragment compiler](../../golden/crates/golden_video/src/shader/compiler.rs) uses
+Naga’s GLSL frontend and validator, writes HLSL, then runs D3DCompile for `ps_5_0`. It is gated to
+Windows D3D11 and cannot compile a spawn or force hook as-is. The
+[portable renderer](../../golden/crates/golden_video/src/wgpu_backend/mod.rs) instead uses WGSL
+pipelines and does not execute Golden’s fragment-program operation. For particle hooks, wrap the
+authored functions in an engine-owned GLSL 450 compute entry point, validate the resulting module
+and resource layout, then lower to D3D11 `cs_5_0` through the HLSL/FXC route or to WGSL for wgpu.
+That is the proposed path based on the checked-in backends, not a verified compute compiler yet.
+Prove compilation, bindings and dispatch on each backend before advertising support. Hooks do not
+declare their own entry point, resources, dispatch or synchronization.
+
+The existing target matrix is Windows x64/ARM64 on D3D11, macOS Apple Silicon/x64 on wgpu Metal,
+and desktop Linux x64/ARM64 on wgpu Vulkan or GLES. Qualify Windows first on the available Intel
+Graphics and NVIDIA GeForce RTX 5080 Laptop GPU. Then verify native Windows ARM64, representative
+Metal and Vulkan devices, and compute/buffer limits on the selected Linux adapter. A headless
+ARMv7 run does not qualify desktop GPU support. The [platform status](../progress/mapgyver-status.md)
+tracks the remaining Pi and desktop hardware gaps. Use 1080p and 4K for the proposed comparison,
+with a default, representative and admitted maximum pool size fixed before performance runs.
+
+## Baseline checks
+
+Windows x64 on 2026-12-10, using Rust/Cargo 1.97.0 (MSVC), Node 26.5.0 and npm 11.17.0:
+
+- Locked MapGyver tests passed (six `shader` tests and one `media::tests::duplication` test).
+  MapGyver formatting and both npm workspace type checks also passed.
+- The existing bundled WebView2 app passed `native-shader-parameters.mjs` and
+  `native-shader-diagnostics.mjs`. These cover typed inputs, live file replacement, real GLSL/ISF
+  output and compile diagnostics.
+- `native-shader.mjs` passed the mapped Screen pixel checks for half-alpha GLSL, an invalid
+  source, recovery and reopening the saved shader. The broader script did not finish. An open
+  dock group menu intercepted its next click on the Shader row at line 191. No product behavior
+  or fixture was changed in this documentation phase to work around that baseline failure.
+
+These are Shader Media and checkout baselines, not Particle System qualification.
