@@ -1,0 +1,36 @@
+{
+  "scope": "Checkout-free macOS source handoff. The package and Metal runs still require a native Mac. This preflight did not build or start a Mac app.",
+  "source": {
+    "mapgyverBuildAndRunner": "9ca13241ca9daba7e11120f8c56779c025ba300a",
+    "goldenBuild": "be17d41d5df3755ec88bdb9a512f4d01190bc78c"
+  },
+  "archive": {
+    "name": "MapGyver2-macOS-particle-qualification-source.tar.gz",
+    "bytes": 215395052,
+    "sha256": "86dd598ec7ead026824df3d7f0aa64354dbdafdc44c8dc1be169bab5878c2027",
+    "manifestFiles": 5293
+  },
+  "preflight": {
+    "freshArchiveExtractionAndManifest": true,
+    "modifiedProjectRejected": true,
+    "nonMacBuildRejected": true,
+    "lockedFrontendInstallAndChecks": true,
+    "lockedCargoMetadataAndFormatting": true,
+    "benchmarkAnalyzerTestsPassed": 4,
+    "launcherOrchestrationMocked": [
+      "Apple Silicon debug route",
+      "Intel release route",
+      "Rosetta rejection",
+      "No benchmark after failed functional check"
+    ],
+    "nativeBundleBuildOrExecution": false
+  },
+  "nativeRun": {
+    "entry": "apps/mapgyver/tests/native_output/run-macos-particle-handoff.sh",
+    "preflightSwitch": "--verify-only",
+    "targets": ["arm64", "x86_64"],
+    "backend": "Metal",
+    "requiresReportedHardwareAdapter": true,
+    "result": "evidence/macos-<run>/benchmark/run-<run>/receipt.json"
+  }
+}

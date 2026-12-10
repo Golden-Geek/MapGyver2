@@ -65,6 +65,6 @@ Phase handoffs and checks are in the [particle media integration note](docs/arch
 Use only a percentage and three short lines. Increase the percentage after a phase passes and its commit exists. On a blocked turn, name the obstacle on Current. At completion use “Complete” and “None” for Current and Next.
 
 **90% complete**\
-**Previous** — Assembled and verified a local ARM64 qualification handoff that needs no repository checkout. [Receipt](docs/progress/evidence/mapgyver-particle-phase7-windows-arm64-handoff-2026-12-10.json)\
-**Current** — Verified the Ubuntu 24.04 handoff, installed X11 and nested Wayland smoke, and the hardware gate. [Receipt](docs/progress/evidence/mapgyver-particle-phase7-linux-handoff-2026-12-10.json)\
-**Next** — Run both offline kits on hardware and complete native Metal qualification.
+**Previous** — Verified the Ubuntu 24.04 handoff, installed X11 and nested Wayland smoke, and the hardware gate. [Receipt](docs/progress/evidence/mapgyver-particle-phase7-linux-handoff-2026-12-10.json)\
+**Current** — Verified a checkout-free source handoff for Apple Silicon and Intel Metal qualification. [Receipt](docs/progress/evidence/mapgyver-particle-phase7-macos-source-handoff-2026-12-10.json)\
+**Next** — Run the native qualification kits on Windows ARM64, Linux, and macOS hardware.
