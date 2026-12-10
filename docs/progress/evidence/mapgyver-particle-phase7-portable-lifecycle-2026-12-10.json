@@ -1,0 +1,269 @@
+{
+  "product": "4b0faf93506c87240dad2b432a19ffcfc1a47a13",
+  "golden": "4f2f906171f227b21ac4f8c628cf56132d4f549b",
+  "scope": "MapGyver app with software Vulkan in WSL2. Live allocation and completion-token checks, not physical GPU qualification.",
+  "adapter": {
+    "name": "llvmpipe (LLVM 21.1.8, 256 bits)",
+    "driver": "llvmpipe",
+    "driver_info": "Mesa 26.0.8-1ubuntu0.3 (LLVM 21.1.8)",
+    "backend": "Vulkan",
+    "device_type": "Cpu",
+    "timestamp_mode": "Encoder"
+  },
+  "host": {
+    "platform": "linux",
+    "arch": "x64",
+    "kernel": "6.6.87.2-microsoft-standard-WSL2"
+  },
+  "sha256": {
+    "app": "678265c9c1aa973e28d235509706a199a275a448e00c738fa1d6eaddf116f958",
+    "project": "243fd5d8bee988189d9039c1aaa711d0638b6acf380da5960de7c9bd0c3a2492"
+  },
+  "sentinel": {
+    "capacity": 123,
+    "extent": {
+      "width": 640,
+      "height": 360
+    },
+    "storageBytes": 8448
+  },
+  "capacityChecks": [
+    {
+      "requested": 0,
+      "admitted": 1
+    },
+    {
+      "requested": 65537,
+      "admitted": 65536
+    }
+  ],
+  "outputs": [
+    {
+      "mode": "x11",
+      "drawable": {
+        "width": 640,
+        "height": 360
+      },
+      "cohortsPassed": 6,
+      "cycles": [
+        {
+          "count": 768,
+          "provisioned": {
+            "device": {
+              "runtime": "705d5e15-7fcc-42f9-996c-1819cf3d091e",
+              "generation": 1
+            },
+            "serial": 2293
+          },
+          "retired": {
+            "device": {
+              "runtime": "705d5e15-7fcc-42f9-996c-1819cf3d091e",
+              "generation": 1
+            },
+            "serial": 2299
+          },
+          "twoPoolsBytes": 58176,
+          "retainedSentinelBytes": 8448
+        },
+        {
+          "count": 16384,
+          "provisioned": {
+            "device": {
+              "runtime": "705d5e15-7fcc-42f9-996c-1819cf3d091e",
+              "generation": 1
+            },
+            "serial": 2311
+          },
+          "retired": {
+            "device": {
+              "runtime": "705d5e15-7fcc-42f9-996c-1819cf3d091e",
+              "generation": 1
+            },
+            "serial": 2317
+          },
+          "twoPoolsBytes": 1057600,
+          "retainedSentinelBytes": 8448
+        },
+        {
+          "count": 65536,
+          "provisioned": {
+            "device": {
+              "runtime": "705d5e15-7fcc-42f9-996c-1819cf3d091e",
+              "generation": 1
+            },
+            "serial": 2332
+          },
+          "retired": {
+            "device": {
+              "runtime": "705d5e15-7fcc-42f9-996c-1819cf3d091e",
+              "generation": 1
+            },
+            "serial": 2343
+          },
+          "twoPoolsBytes": 4203328,
+          "retainedSentinelBytes": 8448
+        }
+      ],
+      "reopened": {
+        "capacity": 768,
+        "frame": {
+          "device": {
+            "runtime": "a2e62e4a-b935-46fa-a049-36bf220bd543",
+            "generation": 1
+          },
+          "serial": 10
+        }
+      }
+    },
+    {
+      "mode": "wayland",
+      "drawable": {
+        "width": 640,
+        "height": 480
+      },
+      "cohortsPassed": 6,
+      "cycles": [
+        {
+          "count": 768,
+          "provisioned": {
+            "device": {
+              "runtime": "0c7e0523-ad48-40f7-91f3-6ba063408ba0",
+              "generation": 1
+            },
+            "serial": 2322
+          },
+          "retired": {
+            "device": {
+              "runtime": "0c7e0523-ad48-40f7-91f3-6ba063408ba0",
+              "generation": 1
+            },
+            "serial": 2334
+          },
+          "twoPoolsBytes": 58176,
+          "retainedSentinelBytes": 8448
+        },
+        {
+          "count": 16384,
+          "provisioned": {
+            "device": {
+              "runtime": "0c7e0523-ad48-40f7-91f3-6ba063408ba0",
+              "generation": 1
+            },
+            "serial": 2340
+          },
+          "retired": {
+            "device": {
+              "runtime": "0c7e0523-ad48-40f7-91f3-6ba063408ba0",
+              "generation": 1
+            },
+            "serial": 2352
+          },
+          "twoPoolsBytes": 1057600,
+          "retainedSentinelBytes": 8448
+        },
+        {
+          "count": 65536,
+          "provisioned": {
+            "device": {
+              "runtime": "0c7e0523-ad48-40f7-91f3-6ba063408ba0",
+              "generation": 1
+            },
+            "serial": 2368
+          },
+          "retired": {
+            "device": {
+              "runtime": "0c7e0523-ad48-40f7-91f3-6ba063408ba0",
+              "generation": 1
+            },
+            "serial": 2374
+          },
+          "twoPoolsBytes": 4203328,
+          "retainedSentinelBytes": 8448
+        }
+      ],
+      "reopened": {
+        "capacity": 768,
+        "frame": {
+          "device": {
+            "runtime": "7031d48f-649f-49d6-b1b8-d2dad3093878",
+            "generation": 1
+          },
+          "serial": 8
+        }
+      }
+    },
+    {
+      "mode": "preview-only",
+      "cohortsPassed": 6,
+      "cycles": [
+        {
+          "count": 768,
+          "provisioned": {
+            "device": {
+              "runtime": "1c34e8d3-b5a1-4bf1-a4fc-4b273848b702",
+              "generation": 1
+            },
+            "serial": 653
+          },
+          "retired": {
+            "device": {
+              "runtime": "1c34e8d3-b5a1-4bf1-a4fc-4b273848b702",
+              "generation": 1
+            },
+            "serial": 656
+          },
+          "twoPoolsBytes": 58176,
+          "retainedSentinelBytes": 8448
+        },
+        {
+          "count": 16384,
+          "provisioned": {
+            "device": {
+              "runtime": "1c34e8d3-b5a1-4bf1-a4fc-4b273848b702",
+              "generation": 1
+            },
+            "serial": 660
+          },
+          "retired": {
+            "device": {
+              "runtime": "1c34e8d3-b5a1-4bf1-a4fc-4b273848b702",
+              "generation": 1
+            },
+            "serial": 665
+          },
+          "twoPoolsBytes": 1057600,
+          "retainedSentinelBytes": 8448
+        },
+        {
+          "count": 65536,
+          "provisioned": {
+            "device": {
+              "runtime": "1c34e8d3-b5a1-4bf1-a4fc-4b273848b702",
+              "generation": 1
+            },
+            "serial": 668
+          },
+          "retired": {
+            "device": {
+              "runtime": "1c34e8d3-b5a1-4bf1-a4fc-4b273848b702",
+              "generation": 1
+            },
+            "serial": 671
+          },
+          "twoPoolsBytes": 4203328,
+          "retainedSentinelBytes": 8448
+        }
+      ],
+      "reopened": {
+        "capacity": 768,
+        "frame": {
+          "device": {
+            "runtime": "63c0a692-f1a7-44a2-b526-da81633fc093",
+            "generation": 1
+          },
+          "serial": 3
+        }
+      }
+    }
+  ]
+}
