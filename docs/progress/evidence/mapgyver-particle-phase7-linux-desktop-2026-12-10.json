@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-10",
+  "scope": "Native Linux Screen windows in virtual displays, not physical scanout or GPU performance",
+  "platform": {
+    "distribution": "Ubuntu 26.04 x64",
+    "kernel": "6.6.87.2-microsoft-standard-WSL2",
+    "renderer": "Vulkan llvmpipe",
+    "compositor": "Weston 14.0.2 nested in Xvfb"
+  },
+  "package": {
+    "architecture": "amd64",
+    "profile": "debug",
+    "runFromExtractedPayload": true,
+    "sha256": "c62be23c4b0d45c9e86aa2ac415f30cf713c81be3e455bc6a2c401bf12e22e1f",
+    "binarySha256": "c1f7554484f6c9372266f7eea54746da3eacff1149389f2b10383565ce3734e0",
+    "exampleSha256": "243fd5d8bee988189d9039c1aaa711d0638b6acf380da5960de7c9bd0c3a2492"
+  },
+  "outputs": [
+    { "backend": "X11", "target": "Rectangle", "width": 640, "height": 360, "windowRetired": true },
+    { "backend": "Wayland", "target": "Fullscreen", "width": 640, "height": 480 }
+  ],
+  "checks": {
+    "nativeMotionBeforePreview": true,
+    "nativeAndPreviewHoldWhenPaused": true,
+    "separateOutputCamera": true,
+    "lastGoodGlslAfterInvalidEditAndReset": true,
+    "historicalProjectAnimated": true,
+    "physicalGpuAndDisplayQualified": false
+  }
+}

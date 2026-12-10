@@ -7,6 +7,11 @@ if [[ ! "$primary_scale" =~ ^[12]$ || ! "$secondary_scale" =~ ^[12]$ ]]; then
     echo 'Select output scales of 1 or 2.' >&2
     exit 2
 fi
+if [[ $# -gt 2 ]]; then
+    shift 2
+else
+    set -- node apps/mapgyver/tests/browser/portable-rectangle.mjs --wayland
+fi
 
 runtime=$(mktemp -d)
 export XDG_RUNTIME_DIR="$runtime"
@@ -42,7 +47,7 @@ for (( attempt=0; attempt<100; attempt++ )); do
 done
 
 if [[ ! -S "$runtime/$WAYLAND_DISPLAY" ]] ||
-    ! node apps/mapgyver/tests/browser/portable-rectangle.mjs --wayland; then
+    ! "$@"; then
     cat "$runtime/weston.log" >&2
     exit 1
 fi

@@ -45,6 +45,19 @@ printf '\nVerifying X11 Rectangle and Fullscreen output\n'
 GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 xvfb-run -a -s '-screen 0 1280x1024x24' \
     node apps/mapgyver/tests/browser/portable-rectangle.mjs
 
+if [[ $(dpkg-deb -f /tmp/mapgyver.deb Architecture) != armhf ]]; then
+    package=$(dpkg-deb -f /tmp/mapgyver.deb Package)
+    MAPGYVER_PARTICLE_EXAMPLE=$(dpkg-query -L "$package" | awk '/\/examples\/particle-spirals\.mapgyver$/')
+    test -f "$MAPGYVER_PARTICLE_EXAMPLE"
+    export MAPGYVER_PARTICLE_EXAMPLE
+    printf '\nVerifying installed particle output on X11 and Wayland\n'
+    GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 xvfb-run -a -s '-screen 0 1280x1024x24' \
+        node apps/mapgyver/tests/headless/portable-particle.mjs --desktop --native-output=x11
+    xvfb-run -a -s '-screen 0 2560x1200x24' \
+        bash apps/mapgyver/tests/native_output/check-wayland-output.sh 1 1 \
+        node apps/mapgyver/tests/headless/portable-particle.mjs --desktop --native-output=wayland
+fi
+
 printf '\nVerifying XRandR output recovery\n'
 bash apps/mapgyver/tests/native_output/check-x11-recovery.sh
 

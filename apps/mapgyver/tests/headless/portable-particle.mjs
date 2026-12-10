@@ -2,17 +2,32 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { openLinuxParticleOutput } from '../native_output/particle-linux-output.mjs';
 import { openInitialScreenDesktop, openInitialScreenHeadless } from './initial-screen-host.mjs';
 
 assert(process.env.MAPGYVER_TEST_BINARY, 'Set MAPGYVER_TEST_BINARY to a portable MapGyver build');
 const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-portable-particle-'));
 const desktop = process.argv.includes('--desktop');
+const nativeMode = process.argv.find((arg) => arg.startsWith('--native-output='))?.split('=')[1];
+assert(
+	nativeMode === undefined || (desktop && ['x11', 'wayland'].includes(nativeMode)),
+	'Select --desktop with --native-output=x11 or --native-output=wayland'
+);
+const checkoutExample = path.resolve('apps/mapgyver/examples/particle-spirals.mapgyver');
+const project = path.resolve(process.env.MAPGYVER_PARTICLE_EXAMPLE ?? checkoutExample);
+const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const exampleHash = hash(await readFile(project));
+assert.equal(
+	exampleHash,
+	hash(await readFile(checkoutExample)),
+	'The packaged example differs from its source'
+);
 const host = await (desktop ? openInitialScreenDesktop : openInitialScreenHeadless)(directory, {
-	environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' }
+	environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: nativeMode ? '0' : '1' }
 });
 let token;
 
@@ -46,8 +61,9 @@ function edit(scope, payload) {
 }
 const set = (leaf, value) =>
 	intent({ kind: 'setParam', node: leaf.node_id, value, behaviour: 'Append' });
+const graph = () => json('snapshot', { scope: 'wholeGraph' });
 
-function examine(jpeg) {
+function examine(image) {
 	const result = spawnSync(
 		process.env.MAPGYVER_TEST_FFMPEG ?? 'ffmpeg',
 		[
@@ -65,7 +81,7 @@ function examine(jpeg) {
 			'1',
 			'pipe:1'
 		],
-		{ input: jpeg, maxBuffer: 8 * 1024 * 1024, timeout: 5000 }
+		{ input: image, maxBuffer: 8 * 1024 * 1024, timeout: 5000 }
 	);
 	assert.ifError(result.error);
 	assert.equal(result.status, 0, String(result.stderr));
@@ -81,7 +97,7 @@ function examine(jpeg) {
 		if (Math.max(r, g, b) > 85) lit++;
 	}
 	return {
-		hash: createHash('sha256').update(result.stdout).digest('hex'),
+		hash: hash(result.stdout),
 		pixels: result.stdout.length / 3,
 		mint,
 		coral,
@@ -119,20 +135,58 @@ function viewer(label, source) {
 	};
 }
 
+async function until(label, sample, accepts) {
+	const deadline = Date.now() + 12000;
+	let result;
+	do {
+		result = await sample();
+		if (result && accepts(result)) return result;
+		await delay(80);
+	} while (Date.now() < deadline);
+	assert.fail(`${label}: no matching output (${JSON.stringify(result)})\n${host.log()}`);
+}
+
 try {
 	token = (await json('session', {})).token;
-	const project = path.resolve('apps/mapgyver/examples/particle-spirals.mapgyver');
 	assert.equal((await json('project-load', { path: project })).path, project);
 	const [media] = (await inspect('media')).snapshot.media;
 	const reference = media.channels[0].reference;
 	const [screen] = (await inspect('screens')).snapshot.screens;
 	assert.deepEqual(screen.surfaces[0].definition.source, reference);
-	await edit('screens', {
-		kind: 'ConfigureScreen',
-		screen: screen.id,
-		definition: { ...screen.definition, enabled: true }
-	});
-	const { nodes } = await json('snapshot', { scope: 'wholeGraph' });
+	const native = nativeMode
+		? await openLinuxParticleOutput({
+				mode: nativeMode,
+				pid: host.app.pid,
+				screen: screen.id,
+				snapshot: graph
+			})
+		: null;
+	const configure = (screen, enabled) =>
+		edit('screens', {
+			kind: 'ConfigureScreen',
+			screen: screen.id,
+			definition: {
+				...screen.definition,
+				enabled,
+				target: native?.target ?? screen.definition.target
+			}
+		});
+	await configure(screen, true);
+	const nativeView =
+		native &&
+		((accept) =>
+			until(
+				'native Screen pixels',
+				async () => {
+					const image = await native.read();
+					if (!image) return null;
+					const frame = examine(image);
+					assert.equal(frame.pixels, native.extent.width * native.extent.height);
+					return frame;
+				},
+				accept
+			));
+	const { nodes } = await graph();
 	const child = (owner, key) =>
 		nodes.find((node) => owner.children?.includes(node.node_id) && node.decl_id === key);
 	const scene = child(
@@ -151,6 +205,9 @@ try {
 	const mapped = viewer('mapped Screen', { kind: 'Screen', screen: screen.id });
 	const colored = ({ mint, coral }) => mint > 20 && coral > 20;
 
+	// Physical output starts on its own and then shares the same project with all three views.
+	const nativeFirst = nativeView && (await nativeView(colored));
+	if (nativeFirst) await nativeView((frame) => colored(frame) && frame.hash !== nativeFirst.hash);
 	const [initial, editorInitial, screenInitial] = await Promise.all([
 		output(colored),
 		editor(colored),
@@ -159,6 +216,7 @@ try {
 	assert.deepEqual(editorInitial.extent, { width: 800, height: 450 });
 	assert.notEqual(editorInitial.hash, initial.hash);
 	await output((frame) => colored(frame) && frame.hash !== initial.hash);
+	if (nativeFirst) await nativeView((frame) => colored(frame) && frame.hash !== nativeFirst.hash);
 
 	await set(paused, { Bool: true });
 	const still =
@@ -178,18 +236,21 @@ try {
 		}
 		assert.fail('paused viewport still advances across delivered frames');
 	}
-	const [frozen, frozenEditor] = await Promise.all([
+	const [frozen, frozenEditor, , frozenNative] = await Promise.all([
 		settle(output),
 		settle(editor),
-		settle(mapped)
+		settle(mapped),
+		nativeView && settle(nativeView)
 	]);
 	const vector = position.data.param.value.Vec3;
 	await set(position, { Vec3: [vector[0] + 100, vector[1], vector[2]] });
 	const empty = ({ mint, coral }) => mint + coral === 0;
 	await Promise.all([output(empty), mapped(empty)]);
+	if (frozenNative) await nativeView((frame) => empty(frame) && frame.lit === 0);
 	await editor(still(frozenEditor), true);
 	await set(position, { Vec3: vector });
 	await Promise.all([output(still(frozen)), mapped(colored)]);
+	if (frozenNative) await nativeView(still(frozenNative));
 	await editor(still(frozenEditor), true);
 
 	// A paused reset prewarms through the last valid spawn program. Use a distinct tint as
@@ -216,6 +277,7 @@ try {
 		if (usesEditedProgram(frame)) edited = frame;
 	}
 	assert(edited, 'the edited GLSL spawn shader must change the rendered particles');
+	const editedNative = nativeView && (await nativeView(usesEditedProgram));
 	await set(source, { Str: 'void spawn(' });
 	// Move the edit through the normal bounded compile lane before resetting the pool again.
 	const emitter = nodes.find(({ node_type }) => node_type === 'mapgyver.particle.emitter');
@@ -225,6 +287,8 @@ try {
 	await delay(700);
 	await reset();
 	await output((frame) => usesEditedProgram(frame) && frame.hash !== edited.hash);
+	if (editedNative)
+		await nativeView((frame) => usesEditedProgram(frame) && frame.hash !== editedNative.hash);
 	for (let frame = 0; frame < 3; frame++) {
 		await delay(160);
 		assert(usesEditedProgram(await output(undefined, true)));
@@ -239,6 +303,21 @@ try {
 	});
 	const oldFrame = await legacy(({ lit }) => lit > 30);
 	await legacy((frame) => frame.lit > 30 && frame.hash !== oldFrame.hash);
+	if (nativeView) {
+		const [legacyScreen] = (await inspect('screens')).snapshot.screens;
+		assert.deepEqual(legacyScreen.surfaces[0].definition.source, oldMedia.channels[0].reference);
+		await configure(legacyScreen, true);
+		const particles = ({ lit, pixels, violet }) => lit > 30 && lit < pixels / 4 && violet < 10;
+		const oldWindow = await nativeView(particles);
+		await nativeView((frame) => particles(frame) && frame.hash !== oldWindow.hash);
+		await configure(legacyScreen, false);
+		if (native.retired) await until('native Screen retirement', native.retired, Boolean);
+	}
+	assert.equal(
+		hash(await readFile(project)),
+		exampleHash,
+		'The fixture changed the bundled project'
+	);
 	console.log(
 		JSON.stringify({
 			host: desktop ? 'desktop' : 'headless',
@@ -247,6 +326,12 @@ try {
 			channel: { mint: initial.mint, coral: initial.coral, pixels: initial.pixels },
 			editor: editorInitial.extent,
 			screen: screenInitial.extent,
+			nativeOutput: nativeFirst && {
+				backend: nativeMode,
+				extent: native.extent,
+				mint: nativeFirst.mint,
+				coral: nativeFirst.coral
+			},
 			advancing: true,
 			pausedFanout: true,
 			independentCameras: true,

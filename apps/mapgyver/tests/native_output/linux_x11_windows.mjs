@@ -7,9 +7,9 @@ const program = promisify(execFile);
 const timeout = 4000;
 const sampler = fileURLToPath(new URL('./x11_sample.py', import.meta.url));
 
-async function queryWindow(command, args) {
+async function queryWindow(command, args, options = {}) {
 	try {
-		return (await program(command, args, { timeout })).stdout;
+		return (await program(command, args, { timeout, ...options })).stdout;
 	} catch (error) {
 		// Retirement can destroy the owned window between the tree and property queries.
 		if (/\bBad\s?(?:Window|Drawable)\b/.test(error.stderr ?? '')) return null;
@@ -70,4 +70,12 @@ export async function linuxOutputCenter({ id, bounds }) {
 	const pixels = JSON.parse(stdout);
 	assert.equal(pixels.length, 8 * 8, 'X11 capture has the wrong sample size');
 	return pixels;
+}
+
+export async function linuxOutputImage({ id, bounds }) {
+	const { width, height } = bounds.extent;
+	return queryWindow('python3', [sampler, id, String(width), String(height), '--ppm'], {
+		encoding: 'buffer',
+		maxBuffer: 8 * 1024 * 1024
+	});
 }
