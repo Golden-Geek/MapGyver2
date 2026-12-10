@@ -7,8 +7,11 @@
 	let {
 		kind,
 		message
-	}: { kind: Extract<MediaKind, 'Matrix' | 'Sequence' | 'Composition'>; message: string } =
-		$props();
+	}: {
+		kind: Extract<MediaKind, 'Matrix' | 'Sequence' | 'Composition' | 'ParticleSystem'>;
+		message: string;
+	} = $props();
+	const label = $derived(kind === 'ParticleSystem' ? 'Particle System' : kind);
 	const selection = useDocumentSelection();
 	const session = $derived(appState.session);
 	let pending = $state(false);
@@ -36,7 +39,7 @@
 			if (result.kind !== 'Created') throw new Error('Unexpected media creation reply');
 			selectCreated(result.reference.media);
 		} catch (failure) {
-			error = `Could not create ${kind}: ${failure instanceof Error ? failure.message : String(failure)}`;
+			error = `Could not create ${label}: ${failure instanceof Error ? failure.message : String(failure)}`;
 		} finally {
 			pending = false;
 		}
@@ -45,7 +48,7 @@
 
 <div class="editor-empty" aria-busy={pending}>
 	<p>{message}</p>
-	<button type="button" {disabled} onclick={create}>Add a new {kind}</button>
+	<button type="button" {disabled} onclick={create}>Add a new {label}</button>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 </div>
 

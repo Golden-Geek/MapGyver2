@@ -5,6 +5,94 @@ use golden_video::preview::{PreviewSnapshot, ResolvedView};
 use golden_video::{AlphaMode, ColorEncoding, PixelFormat, TextureId};
 
 #[test]
+#[cfg(all(windows, feature = "native-video"))]
+fn particle_editor_alone_demands_the_single_raw_particle_procedure() {
+    use crate::preview::{capture::capture_preview, protocol::PreviewSource};
+    let mut engine = engine();
+    let reference = create(&mut engine, MediaKind::ParticleSystem);
+    let source = PreviewSource::ParticleView { reference };
+    let capture = capture_preview(&engine, &[source], 8, 8).unwrap();
+    let revision = RevisionSource::default();
+    let reader = revision.reader();
+    let rect = UnitRect::FULL;
+    let preview = PreviewLayout {
+        output: OutputId::new(1).unwrap(),
+        descriptor: golden_video::TextureDescriptor {
+            extent: Extent2D::new(800, 450).unwrap(),
+            format: PixelFormat::Rgba8Unorm,
+            color_encoding: ColorEncoding::Linear,
+            alpha_mode: AlphaMode::Premultiplied,
+        },
+        layout: PreviewSnapshot::new(
+            reader.current(),
+            vec![ResolvedView {
+                id: uuid::Uuid::new_v4(),
+                source: serde_json::to_string(&source).unwrap(),
+                destination: rect,
+                backdrop: rect,
+                source_rect: rect,
+                overlays: Default::default(),
+                overlay_scale: 1.0,
+                overlay_capacity: 0,
+                raster_parameters: [[0.0; 4]; 4].into(),
+                tile_groups: None,
+            }],
+            reader.guard_at(reader.current()),
+            golden_video::LinearColor::TRANSPARENT,
+        ),
+    };
+    let renderer = renderer();
+    let mut observations = renderer.source_observations();
+    observations.native_procedures = true;
+    let mut next = PreviewLayout::RESERVED_TEXTURES;
+    let outputs = crate::preview::layout::PreviewOutputs::from(preview);
+    let plan = super::super::plan::build(
+        &capture.channels,
+        super::super::plan::Targets {
+            screens: &[],
+            routes: &[],
+            preview: Some(&outputs),
+        },
+        super::super::plan::Previous {
+            channels: &Default::default(),
+            screens: &Default::default(),
+            preview_images: &Default::default(),
+        },
+        &mut next,
+        config().plan_limits,
+        super::super::plan::Sources {
+            observations: &observations,
+            pictures: None,
+            shaders: None,
+            #[cfg(feature = "video-files")]
+            videos: None,
+            calibration: &mut Default::default(),
+        },
+    )
+    .unwrap()
+    .submission
+    .plan
+    .compile(&config().plan_limits)
+    .unwrap();
+    let particle_passes = plan
+        .passes()
+        .iter()
+        .filter(|pass| matches!(pass.operation, RenderOperation::Procedure(_)))
+        .collect::<Vec<_>>();
+    assert_eq!(particle_passes.len(), 1);
+    let view_passes = plan
+        .passes()
+        .iter()
+        .filter_map(|pass| match pass.operation {
+            RenderOperation::ProcedureView { source, .. } => Some(source),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(view_passes, [particle_passes[0].output]);
+    close(renderer);
+}
+
+#[test]
 fn preview_reuses_channel_textures_and_withdraws_geometry_without_revoking_other_outputs() {
     let mut engine = engine();
     let reference = create(&mut engine, MediaKind::SolidColor);
@@ -26,6 +114,7 @@ fn preview_reuses_channel_textures_and_withdraws_geometry_without_revoking_other
         overlays: std::sync::Arc::from([]),
         overlay_scale: 1.0,
         overlay_capacity: 0,
+        raster_parameters: Default::default(),
         tile_groups: None,
         source_rect: UnitRect { width: 1., ..rect },
     };
@@ -131,6 +220,7 @@ fn malformed_preview_reference_cannot_publish_a_plan() {
                 overlays: std::sync::Arc::from([]),
                 overlay_scale: 1.0,
                 overlay_capacity: 0,
+                raster_parameters: Default::default(),
                 tile_groups: None,
                 destination: UnitRect {
                     x: 0.,
@@ -225,6 +315,7 @@ fn mixed_screen_and_channel_views_share_sources_and_invalidate_on_surface_edits_
                     overlays: std::sync::Arc::from([]),
                     overlay_scale: 1.0,
                     overlay_capacity: 0,
+                    raster_parameters: Default::default(),
                     tile_groups: None,
                     destination: UnitRect {
                         x: index as f32 * 0.25,

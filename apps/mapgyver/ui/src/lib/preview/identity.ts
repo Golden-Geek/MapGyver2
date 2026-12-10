@@ -2,7 +2,7 @@ import type { PreviewSource } from './generated/PreviewSource';
 
 /** Stable across serde and JS object-property order, with distinct source namespaces. */
 export const previewKey = (source: PreviewSource): string =>
-	source.kind === 'Channel' || source.kind === 'MatrixPlayback'
+	source.kind === 'Channel' || source.kind === 'MatrixPlayback' || source.kind === 'ParticleView'
 		? JSON.stringify([source.kind, source.reference.media, source.reference.channel])
 		: source.kind === 'MatrixCell'
 			? JSON.stringify(['MatrixCell', source.media, source.cell])

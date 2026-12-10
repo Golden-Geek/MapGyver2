@@ -11,6 +11,10 @@ use std::collections::HashMap;
 mod handoff;
 pub(crate) use handoff::{Handoff, PreviewImages};
 
+pub(super) fn particle_extent() -> Extent2D {
+    Extent2D::new(800, 450).unwrap()
+}
+
 pub(super) fn validate_calibration(mode: Calibration, extent: Extent2D) -> Result<(), String> {
     if mode == Calibration::Off {
         return Err("calibration preview requires an active pattern".into());
@@ -110,11 +114,12 @@ impl PreviewOutputs {
         submission: &mut PlanSubmission,
         channels: &HashMap<ChannelReference, TextureId>,
         screens: &HashMap<ScreenId, TextureId>,
+        particles: &HashMap<ChannelReference, TextureId>,
         assets: &mut crate::screens::CalibrationAssets,
         handoff: Handoff<'_>,
     ) -> Result<PreviewImages, String> {
         match self {
-            Self::Window(layout) => layout.append(submission, channels, screens, assets, Some(handoff)),
+            Self::Window(layout) => layout.append(submission, channels, screens, particles, assets, Some(handoff)),
             #[cfg(browser_preview)]
             Self::Frames { routes, descriptor } => {
                 let patterns = append_patterns(
@@ -207,7 +212,7 @@ fn resolve_texture(
         PreviewSource::Channel { .. } | PreviewSource::MatrixCell { .. } => channels.get(&source.reference()?).copied(),
         PreviewSource::Screen { screen } => screens.get(&screen).copied(),
         PreviewSource::Calibration { .. } => patterns.get(&source).copied(),
-        PreviewSource::MatrixPlayback { .. } => None,
+        PreviewSource::MatrixPlayback { .. } | PreviewSource::ParticleView { .. } => None,
     }
 }
 
@@ -219,11 +224,27 @@ impl PreviewLayout {
     pub(crate) const CALIBRATION_TEXTURE_BASE: u64 = 1 << 63;
 
     pub(crate) fn maximum_dependencies(&self) -> Result<usize, String> {
-        Ok(self.layout.maximum_dependencies() + calibration_work(calibrations(self.sources()?)?))
+        Ok(self.layout.maximum_dependencies()
+            + calibration_work(calibrations(self.sources()?)?)
+            + self.particle_view_count())
     }
 
     pub(crate) fn pass_count(&self) -> Result<usize, String> {
-        Ok(Self::PASS_COUNT + calibrations(self.sources()?)?.len())
+        Ok(Self::PASS_COUNT + calibrations(self.sources()?)?.len() + self.particle_view_count())
+    }
+
+    fn particle_view_count(&self) -> usize {
+        self.layout
+            .views
+            .iter()
+            .filter(|view| {
+                view.tile_groups.is_none()
+                    && matches!(
+                        serde_json::from_str::<PreviewSource>(&view.source),
+                        Ok(PreviewSource::ParticleView { .. })
+                    )
+            })
+            .count()
     }
 
     pub fn sources(&self) -> Result<Vec<PreviewSource>, String> {
@@ -254,10 +275,12 @@ impl PreviewLayout {
         submission: &mut PlanSubmission,
         channels: &HashMap<ChannelReference, TextureId>,
         screens: &HashMap<ScreenId, TextureId>,
+        _particles: &HashMap<ChannelReference, TextureId>,
         assets: &mut crate::screens::CalibrationAssets,
         handoff: Option<Handoff<'_>>,
     ) -> Result<PreviewImages, String> {
         let patterns = append_patterns(submission, calibrations(self.sources()?)?, self.descriptor, assets)?;
+        let particle_views = self.append_particle_views(submission, _particles);
         let images = handoff
             .map(|handoff| handoff.images(&self.layout, &mut submission.plan, channels, &patterns))
             .unwrap_or_default();
@@ -269,6 +292,9 @@ impl PreviewLayout {
             operation: RenderOperation::Regions {
                 visibility: None,
                 regions: self.layout.regions_by_view(self.output, |view, source| {
+                    if let Some(texture) = particle_views.get(&view.id) {
+                        return Some(*texture);
+                    }
                     if let Some(image) = images.get(&view.id) {
                         return Some(image.texture());
                     }
@@ -351,5 +377,48 @@ impl PreviewLayout {
             source: output,
         });
         Ok(images)
+    }
+
+    fn append_particle_views(
+        &self,
+        _submission: &mut PlanSubmission,
+        _owners: &HashMap<ChannelReference, TextureId>,
+    ) -> HashMap<uuid::Uuid, TextureId> {
+        #[cfg(all(windows, feature = "native-video"))]
+        return self
+            .layout
+            .views
+            .iter()
+            .enumerate()
+            .filter_map(|(slot, view)| {
+                if view.tile_groups.is_some() {
+                    return None;
+                }
+                let PreviewSource::ParticleView { reference } = serde_json::from_str(&view.source).ok()? else {
+                    return None;
+                };
+                let source = *_owners.get(&reference)?;
+                let parameters = self.layout.raster_parameters(view.id)?;
+                if parameters.len() != 4 {
+                    return None;
+                }
+                // Separate from ordinary monotonic channel IDs and calibration IDs (bit 63).
+                let texture = TextureId::new((1 << 62) + slot as u64).unwrap();
+                _submission.plan.passes.push(RenderPass {
+                    id: PassId::new(texture.get()).unwrap(),
+                    output: texture,
+                    descriptor: TextureDescriptor {
+                        extent: particle_extent(),
+                        format: golden_video::PixelFormat::Rgba8Unorm,
+                        color_encoding: golden_video::ColorEncoding::Linear,
+                        alpha_mode: golden_video::AlphaMode::Premultiplied,
+                    },
+                    operation: RenderOperation::ProcedureView { source, parameters },
+                });
+                Some((view.id, texture))
+            })
+            .collect();
+        #[cfg(not(all(windows, feature = "native-video")))]
+        HashMap::new()
     }
 }

@@ -990,6 +990,17 @@ pub(super) fn build(
     }
     let preview_images = if let Some(preview) = preview {
         preview.register_outputs(&mut seen_outputs)?;
+        #[cfg(all(windows, feature = "native-video"))]
+        let particles = channels
+            .iter()
+            .filter(|channel| {
+                channel.resolution.availability == ChannelAvailability::Ready
+                    && captured[&channel.reference].particle.is_some()
+            })
+            .map(|channel| (channel.reference, channel.raw_target))
+            .collect();
+        #[cfg(not(all(windows, feature = "native-video")))]
+        let particles = HashMap::new();
         let screen_targets = screen_targets.iter().map(|(id, (_, target))| (*id, *target)).collect();
         let availability = channels
             .iter()
@@ -1007,6 +1018,7 @@ pub(super) fn build(
             &mut submission,
             &source_targets,
             &screen_targets,
+            &particles,
             calibration,
             Handoff {
                 previous: previous.preview_images,

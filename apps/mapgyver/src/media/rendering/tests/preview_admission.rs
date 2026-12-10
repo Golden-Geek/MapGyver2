@@ -75,6 +75,7 @@ fn nine_procedural_preview_sources_keep_every_clear_and_texture_binding() {
                 overlays: Arc::from([]),
                 overlay_scale: 1.,
                 overlay_capacity: 0,
+                raster_parameters: Default::default(),
                 tile_groups: Some(
                     references
                         .iter()
@@ -203,6 +204,7 @@ fn source_swap_rejects_pending_preview_install_without_revoking_retained_view_pi
         visible: true,
         overlays: Vec::new(),
         overlay_capacity: 0,
+        raster_parameters: None,
         tile_groups: None,
     };
     controller.handle(

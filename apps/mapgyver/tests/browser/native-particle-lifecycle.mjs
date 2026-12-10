@@ -17,7 +17,7 @@ const within = async (label, observe, condition, timeout = 5000) => {
 	}
 };
 
-async function traceRows(traces) {
+export async function traceRows(traces) {
 	const files = (await readdir(traces)).filter((file) => file.endsWith('.jsonl'));
 	return Promise.all(
 		files.map(async (file) => {

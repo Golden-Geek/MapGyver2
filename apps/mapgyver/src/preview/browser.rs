@@ -116,7 +116,7 @@ fn routes(previews: &BrowserPreviews, generation: u64) -> Vec<Route> {
                 return None;
             }
             match source {
-                PreviewSource::MatrixPlayback { .. } => return None,
+                PreviewSource::MatrixPlayback { .. } | PreviewSource::ParticleView { .. } => return None,
                 PreviewSource::Calibration { mode, extent } => validate_calibration(mode, extent).ok()?,
                 _ => {}
             }

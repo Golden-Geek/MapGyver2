@@ -10,11 +10,14 @@ import { observeNativeAdapter } from './native-adapter.mjs';
 import { openNativeEditor } from './native-editor.mjs';
 import { particleLifecycle, verifyParticleTraces } from './native-particle-lifecycle.mjs';
 import { verifyParticleScene } from './native-particle-scene.mjs';
+import { verifyParticleEditor, verifyParticleEditorTraces } from './native-particle-editor.mjs';
 
 const execFile = promisify(execFileCallback);
 const lifecycle = process.argv.includes('--lifecycle');
 const composition = process.argv.includes('--scene');
-const visiblePreview = (!lifecycle && !composition) || process.argv.includes('--visible-preview');
+const editor = process.argv.includes('--editor');
+const visiblePreview =
+	(!lifecycle && !composition && !editor) || process.argv.includes('--visible-preview');
 const root = path.resolve(
 	process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'target/mapgyver-native-particle'
 );
@@ -23,10 +26,12 @@ const directory = await mkdtemp(path.join(root, 'run-'));
 const traces = path.join(directory, 'traces');
 const app = await openNativeEditor({
 	appDataDirectory: path.join(directory, 'profile'),
-	environment: lifecycle ? { MAPGYVER_NATIVE_DIAGNOSTICS: traces } : undefined
+	environment: lifecycle || editor ? { MAPGYVER_NATIVE_DIAGNOSTICS: traces } : undefined
 });
 const { page } = app;
-const executable = path.resolve('target/debug/native_qualification.exe');
+const executable = path.resolve(
+	process.env.MAPGYVER_NATIVE_QUALIFICATION_BINARY ?? 'target/debug/native_qualification.exe'
+);
 const pixels = 'apps/mapgyver/tests/native/particle_media_pixels.py';
 const run = async (command, args) =>
 	(await execFile(command, args, { timeout: 15000, windowsHide: true })).stdout;
@@ -151,7 +156,7 @@ try {
 	);
 
 	stage = 'verify moving particle pixels inside the visible native Preview';
-	const capturePreview = async (label) => {
+	const capturePreview = async (label, element = view) => {
 		const folder = path.join(directory, label);
 		await mkdir(folder, { recursive: true });
 		const ready = path.join(folder, 'preview.json');
@@ -159,7 +164,7 @@ try {
 			ready,
 			JSON.stringify({
 				pid: app.app.pid,
-				box: await view.boundingBox(),
+				box: await element.boundingBox(),
 				dpr: await page.evaluate(() => devicePixelRatio)
 			})
 		);
@@ -174,6 +179,18 @@ try {
 		assert(new Set(preview.map(({ hash }) => hash)).size > 1, 'preview particle positions change');
 	}
 	result = { adapter, autowiredSurface: true, preview, output: samples };
+	if (editor) {
+		result.editor = await verifyParticleEditor({
+			page,
+			manager,
+			post,
+			scene,
+			captureScreen,
+			directory,
+			captureEditor: process.argv.includes('--visible-editor') ? capturePreview : null,
+			setStage: (value) => (stage = value)
+		});
+	}
 	if (composition) {
 		result.scene = await verifyParticleScene({
 			post,
@@ -215,6 +232,8 @@ try {
 		});
 	}
 } catch (error) {
+	if (editor)
+		await page.screenshot({ path: path.join(directory, 'failed-editor-dom.png') }).catch(() => {});
 	await writeFile(
 		path.join(directory, 'failure.json'),
 		JSON.stringify({ stage, error: String(error), log: app.log() }, null, 2)
@@ -222,6 +241,18 @@ try {
 	throw error;
 } finally {
 	await app.close();
+}
+
+if (editor) {
+	try {
+		result.editor.traces = await verifyParticleEditorTraces(traces);
+	} catch (error) {
+		await writeFile(
+			path.join(directory, 'failure.json'),
+			JSON.stringify({ stage: 'verify editor fan-out traces', error: String(error) }, null, 2)
+		);
+		throw error;
+	}
 }
 
 if (lifecycle) {
