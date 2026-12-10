@@ -244,8 +244,8 @@ type ShaderStatus = ();
 pub struct ChannelNode {
     #[state(default = Default::default())]
     webcam_initial_controls: std::collections::BTreeSet<super::webcam::WebcamControl>,
-    #[cfg(webcam_runtime)]
     #[state(default = Default::default())]
+    #[cfg_attr(not(webcam_runtime), allow(dead_code))]
     webcam_discovery: webcam::Discovery,
     #[state(default = super::sender_catalog::Snapshot::default().options)]
     sender_options: golden_core::parameter::ParameterEnumOptions,
@@ -258,11 +258,11 @@ pub struct ChannelNode {
     #[state(default = Default::default())]
     #[cfg_attr(not(native_d3d11), allow(dead_code))]
     shader_status: ShaderStatus,
-    #[cfg(web_runtime)]
     #[state(default = Default::default())]
-    web_schema: Option<Arc<super::web::declarations::Declaration>>,
-    #[cfg(web_runtime)]
+    #[cfg_attr(not(web_runtime), allow(dead_code))]
+    web_schema: Option<super::web::ControlSchema>,
     #[state(default = Default::default())]
+    #[cfg_attr(not(web_runtime), allow(dead_code))]
     web_schema_pending: bool,
     #[state(default = Default::default())]
     #[cfg_attr(not(web_runtime), allow(dead_code))]

@@ -37,11 +37,13 @@ const CONTROLS: [(WebcamControl, &str, &str); 16] = [
     (WebcamControl::Iris, "webcam_iris", "Iris"),
 ];
 
-#[cfg(webcam_runtime)]
 #[derive(Default)]
 pub(super) struct Discovery {
+    #[cfg(webcam_runtime)]
     waker: Option<std::sync::Arc<golden_core::engine::NodeWaker>>,
+    #[cfg(webcam_runtime)]
     device: String,
+    #[cfg(webcam_runtime)]
     controls: Vec<crate::media::webcam::WebcamControlInfo>,
 }
 
