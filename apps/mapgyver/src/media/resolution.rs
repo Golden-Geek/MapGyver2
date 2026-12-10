@@ -67,6 +67,7 @@ impl Default for ChannelDefinition {
 impl ChannelDefinition {
     pub fn for_media(kind: MediaKind) -> Self {
         let source = match kind {
+            MediaKind::ParticleSystem => ChannelSource::ParticleSystem,
             MediaKind::Sequence => ChannelSource::Sequence {
                 canvas: default_canvas(),
             },
@@ -112,6 +113,7 @@ impl ChannelDefinition {
 
     pub fn media_kind(&self) -> MediaKind {
         match self.source {
+            ChannelSource::ParticleSystem => MediaKind::ParticleSystem,
             ChannelSource::Sequence { .. } => MediaKind::Sequence,
             ChannelSource::Reference { .. } => MediaKind::Reference,
             ChannelSource::Picture { .. } => MediaKind::Picture,
@@ -134,6 +136,7 @@ impl ChannelDefinition {
             validate_extent(extent)?;
         }
         match &self.source {
+            ChannelSource::ParticleSystem => {}
             ChannelSource::Reference { .. } => {}
             ChannelSource::Matrix { output } => {
                 if let crate::matrix::protocol::MatrixOutput::Final { definition } = output {
@@ -253,6 +256,13 @@ pub fn resolve(definition: &ChannelDefinition, observed: SourceObservation) -> R
             },
         ),
         ChannelSource::SolidColor { .. } => (Some(default_canvas()), ChannelAvailability::Ready),
+        ChannelSource::ParticleSystem => (
+            Some(default_canvas()),
+            match observed {
+                SourceObservation::Available(_) => ChannelAvailability::Ready,
+                SourceObservation::Unavailable => ChannelAvailability::Unavailable,
+            },
+        ),
         ChannelSource::Webcam { settings } => match observed {
             _ if settings.device.is_none() => (None, ChannelAvailability::Unconfigured),
             SourceObservation::Available(actual) => (Some(actual.extent), ChannelAvailability::Ready),

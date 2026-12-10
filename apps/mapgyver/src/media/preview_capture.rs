@@ -51,6 +51,8 @@ pub(crate) fn capture_editor_channels(
             shader_inputs: Default::default(),
             effects: Vec::new(),
             fx_parent: None,
+            #[cfg(all(windows, feature = "native-video"))]
+            particle: None,
             #[cfg(web_runtime)]
             web_texture: None,
             #[cfg(all(windows, feature = "native-video"))]

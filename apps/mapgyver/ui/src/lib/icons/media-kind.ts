@@ -19,6 +19,7 @@ export function mediaIconKind(
 		'Picture',
 		'Video',
 		'Shader',
+		'ParticleSystem',
 		'Web',
 		'KinectV2',
 		'Webcam',

@@ -10,6 +10,7 @@ mod folders;
 mod gradient_animation;
 mod ndi;
 mod parameters;
+mod particle;
 mod picture_file;
 mod picture_import;
 mod presentation;

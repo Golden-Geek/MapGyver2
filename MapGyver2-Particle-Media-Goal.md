@@ -43,13 +43,13 @@ Take one phase per Goal turn. Start with the latest phase commit and inspect the
 | 6 | 90% | Add the user GLSL definition and instance model, spawn and force hooks, shared source editing and diagnostics. In the app, author a spiral spawn initializer and an attractor with Golden parameters. Use the attractor twice with different values, manipulate its declared center and radius through the standard 3D handles, recover from a compile error and reopen the saved scene. | `feat: support user-authored GLSL particle behaviors` |
 | 7 | 100% | Ship the example and concise GLSL hook reference. Reopen an older project and the new example on supported targets. Measure frame time and GPU memory at agreed resolutions and particle counts on named hardware. Exercise capacity, repeated create/delete, preview fan-out and reload. Record the verified parameter coverage, inspector count and performance results. | `test: validate standalone particle media and GLSL examples` |
 
-Phase 1 handoff is in the [particle media integration note](docs/architecture/mapgyver-particle-media.md).
+Phase handoffs and checks are in the [particle media integration note](docs/architecture/mapgyver-particle-media.md).
 
 ## Visible status
 
 Use only a percentage and three short lines. Increase the percentage after a phase passes and its commit exists. On a blocked turn, name the obstacle on Current. At completion use “Complete” and “None” for Current and Next.
 
-**10% complete**\
-**Previous** — Traced Shader Media from creation to GPU retirement.\
-**Current** — Integration note and baseline results committed.\
-**Next** — Add the default GPU emitter and camera to Preview and mapped output.
+**25% complete**\
+**Previous** — Added the default GPU emitter and output camera.\
+**Current** — Moving particles verified in Windows Preview and mapped Screen.\
+**Next** — Complete the simulation lifecycle and verify one update per tick.

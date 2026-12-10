@@ -11,11 +11,12 @@ use golden_core::{
     process_ctx::ProcessCtx,
 };
 
-const SOURCES: [(&str, MediaKind); 13] = [
+const SOURCES: [(&str, MediaKind); 14] = [
     ("mapgyver.media.solid_color", MediaKind::SolidColor),
     ("mapgyver.media.picture", MediaKind::Picture),
     ("mapgyver.media.video", MediaKind::Video),
     ("mapgyver.media.shader", MediaKind::Shader),
+    ("mapgyver.media.particle_system", MediaKind::ParticleSystem),
     ("mapgyver.media.web", MediaKind::Web),
     ("mapgyver.media.webcam", MediaKind::Webcam),
     ("mapgyver.media.kinect_v2", MediaKind::KinectV2),

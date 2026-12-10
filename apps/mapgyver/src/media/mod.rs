@@ -21,6 +21,7 @@ mod preview_capture;
 mod preview_selection;
 mod webcam;
 pub(crate) use preview_capture::capture_editor_channels;
+pub(crate) mod particle;
 pub mod protocol;
 mod queries;
 pub(crate) mod reference;

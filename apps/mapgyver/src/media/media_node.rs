@@ -25,7 +25,7 @@ use std::sync::OnceLock;
     node channels: super::channels::ChannelsNode = (super::channels::ChannelsNode::new()) (label = "Channels");
     folder(parameters, label = "Media Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
         media_kind: Enum = "SolidColor" (label = "Kind", read_only = true, persist_read_only_value = true,
-            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence"]));
+            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence", "ParticleSystem"]));
         resolution: Vec2 = Vec2::new(1920.0, 1080.0) [(1.0, 1.0)..(16384.0, 16384.0)] (
             label = "Resolution", description = "Output width and height in pixels. Disable to use each source's native size.",
             enabled = false, can_be_disabled = true, step = 1.0, constraint_policy = "reject");
@@ -96,6 +96,8 @@ use std::sync::OnceLock;
 pub struct MediaNode {
     #[potential_node(decl_id = "app_control")]
     app_control: golden_core::node::PotentialNodeHandle,
+    #[potential_node(decl_id = "particle_scene")]
+    particle_scene: golden_core::node::PotentialNodeHandle,
     #[state(default = crate::matrix::controls::Pulses::default())]
     pulses: crate::matrix::controls::Pulses,
     #[state(default = RevisionSource::default())]
@@ -118,6 +120,9 @@ pub struct MediaNode {
     video_range_guard: Option<RevisionGuard>,
 }
 impl MediaNode {
+    pub(super) fn particle_scene_node(&self) -> Option<golden_core::node::NodeId> {
+        self.particle_scene.current_id()
+    }
     pub(super) fn pick_source_on_creation(&mut self) {
         self.pick_source_on_creation = true;
     }
@@ -430,7 +435,7 @@ impl Node for MediaNode {
         false
     }
     fn init(&mut self, ctx: &mut ProcessCtx) {
-        let depth = if self.kind() == MediaKind::Sequence {
+        let depth = if matches!(self.kind(), MediaKind::Sequence | MediaKind::ParticleSystem) {
             u32::MAX
         } else {
             2
@@ -443,7 +448,9 @@ impl Node for MediaNode {
         node: golden_core::node::NodeId,
         patch: golden_core::node::NodeMetaPatch,
     ) {
-        if (node == self.resolution.id() || self.kind() == MediaKind::Sequence) && patch.enabled.is_some() {
+        if (node == self.resolution.id() || matches!(self.kind(), MediaKind::Sequence | MediaKind::ParticleSystem))
+            && patch.enabled.is_some()
+        {
             self.invalidate();
         }
     }
@@ -705,6 +712,7 @@ impl Node for MediaNode {
             "Composition",
             "Matrix",
             "Sequence",
+            "ParticleSystem",
         ]
         .contains(&self.media_kind.get_ref().as_str())
         {
@@ -861,6 +869,7 @@ pub(super) fn kind_name(kind: MediaKind) -> &'static str {
         MediaKind::Composition => "Composition",
         MediaKind::Matrix => "Matrix",
         MediaKind::Sequence => "Sequence",
+        MediaKind::ParticleSystem => "ParticleSystem",
     }
 }
 pub(super) fn parse_kind(kind: &str) -> MediaKind {
@@ -877,6 +886,7 @@ pub(super) fn parse_kind(kind: &str) -> MediaKind {
         "Composition" => MediaKind::Composition,
         "Matrix" => MediaKind::Matrix,
         "Sequence" => MediaKind::Sequence,
+        "ParticleSystem" => MediaKind::ParticleSystem,
         _ => MediaKind::SolidColor,
     }
 }
