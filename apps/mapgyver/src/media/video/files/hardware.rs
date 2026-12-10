@@ -330,30 +330,32 @@ impl Run {
                                     Some(worker.wake_notifier()),
                                 )?
                             });
-                            let stream = publisher.as_ref().unwrap().stream();
-                            if block {
-                                block_stream = Some(GpuFrameStream::new(stream.descriptor(), stream.adapter()));
-                            } else {
+                            let publisher = publisher.as_mut().unwrap();
+                            if !block {
                                 let sampling = if reader.seeks_from_start() {
                                     GpuFrameSampling::ForwardHold
                                 } else {
                                     GpuFrameSampling::Due
                                 };
-                                publisher
-                                    .as_mut()
-                                    .unwrap()
-                                    .set_presentation_clock(self.control.clone(), sampling)?;
+                                // Golden installs the clock only while the publisher owns the
+                                // stream exclusively. Even a temporary stream clone shares it.
+                                publisher.set_presentation_clock(self.control.clone(), sampling)?;
+                            }
+                            let stream = publisher.stream();
+                            if block {
+                                block_stream = Some(GpuFrameStream::new(stream.descriptor(), stream.adapter()));
+                            } else {
                                 drop(stream.begin_epoch(target.epoch)?);
                             }
                             if hardware.submission_sink.is_some() {
                                 self.report_source(block_stream.as_ref().unwrap_or(&stream).id());
                             }
                             if let Some(sink) = &hardware.submission_sink {
-                                publisher.as_mut().unwrap().enable_diagnostics(sink)?;
+                                publisher.enable_diagnostics(sink)?;
                             } else if std::env::var_os("MAPGYVER_NATIVE_DIAGNOSTICS")
                                 .is_some_and(|value| !value.is_empty())
                             {
-                                publisher.as_mut().unwrap().record_software_upload_timing();
+                                publisher.record_software_upload_timing();
                             }
                         }
                         let submitted = if let Some(blend) = blend {
