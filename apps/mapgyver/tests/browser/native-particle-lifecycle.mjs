@@ -17,13 +17,22 @@ const within = async (label, observe, condition, timeout = 5000) => {
 	}
 };
 
-export async function traceRows(traces) {
+export async function traceRows(traces, exactGpuTicks = false) {
+	const ticks = new Set(['begin', 'end', 'renderer_inputs_end', 'renderer_render_end']);
+	const exact = (key, value, context) =>
+		ticks.has(key) && typeof value === 'number' && !Number.isSafeInteger(value)
+			? BigInt(context.source)
+			: value;
 	const files = (await readdir(traces)).filter((file) => file.endsWith('.jsonl'));
 	return Promise.all(
 		files.map(async (file) => {
 			const text = await readFile(path.join(traces, file), 'utf8');
 			// A producer may be appending its final row while the fixture checks live retirement.
-			return text.split('\n').slice(0, -1).filter(Boolean).map(JSON.parse);
+			return text
+				.split('\n')
+				.slice(0, -1)
+				.filter(Boolean)
+				.map((line) => JSON.parse(line, exactGpuTicks ? exact : undefined));
 		})
 	);
 }

@@ -1,0 +1,1076 @@
+{
+  "date": "2026-12-10",
+  "scope": "Windows x64 D3D11 renderer and independent Spout output, Linux x64 WSL project document roundtrip only",
+  "software": {
+    "rust": "1.97.0",
+    "node": "26.5.0",
+    "npm": "11.17.0",
+    "golden": "19f62d7e9ca6dcf5825f16b80616eda9bcac5d07",
+    "windows": "10.0.26300",
+    "webview2": "158.0.4370.61"
+  },
+  "sha256": {
+    "example": "243fd5d8bee988189d9039c1aaa711d0638b6acf380da5960de7c9bd0c3a2492",
+    "historical": "34e898aa4a339deee2336aabe920a0137763795a3aca3b5ba2cda86078d9bd8c",
+    "testedWindowsProgram": "8b1c0028e7bc972fce23d7e1e4ea4705b6fc1b000b93f1fcaedd2f1daa82b197"
+  },
+  "method": {
+    "settleMs": 1800,
+    "sampleMs": 5000,
+    "extents": [
+      {
+        "width": 1920,
+        "height": 1080
+      },
+      {
+        "width": 3840,
+        "height": 2160
+      }
+    ],
+    "counts": [
+      768,
+      16384,
+      65536
+    ],
+    "power": 1
+  },
+  "windows": [
+    {
+      "adapter": "Intel(R) Graphics",
+      "driver": "32.0.101.8860",
+      "repeatedCreatePublishDeleteLiveRetire": 3,
+      "parameterCoverage": {
+        "scene": [
+          [
+            "capacity",
+            "paused",
+            "reset",
+            "point_size",
+            "color",
+            "appearance",
+            "fade"
+          ]
+        ],
+        "emitter": [
+          [
+            "active",
+            "shape",
+            "position",
+            "rotation",
+            "extent",
+            "rate",
+            "lifetime",
+            "speed",
+            "spread",
+            "group",
+            "tint"
+          ],
+          [
+            "active",
+            "shape",
+            "position",
+            "rotation",
+            "extent",
+            "rate",
+            "lifetime",
+            "speed",
+            "spread",
+            "group",
+            "tint"
+          ]
+        ],
+        "camera": [
+          [
+            "position",
+            "rotation",
+            "projection",
+            "field_of_view",
+            "view_height"
+          ]
+        ],
+        "directional_force": [
+          [
+            "rotation",
+            "strength",
+            "target"
+          ]
+        ],
+        "vortex": [
+          [
+            "position",
+            "rotation",
+            "radius",
+            "strength",
+            "target"
+          ]
+        ],
+        "behavior_definition": [
+          [
+            "hook",
+            "source"
+          ],
+          [
+            "hook",
+            "source"
+          ]
+        ],
+        "behavior_instance": [
+          [
+            "definition",
+            "target"
+          ],
+          [
+            "definition",
+            "target"
+          ],
+          [
+            "definition",
+            "target"
+          ]
+        ],
+        "behavior_definition_inputs": [
+          [
+            [
+              "glsl/width",
+              "Float"
+            ]
+          ],
+          [
+            [
+              "glsl/center",
+              "Vec3"
+            ],
+            [
+              "glsl/strength",
+              "Float"
+            ],
+            [
+              "glsl/radius",
+              "Float"
+            ]
+          ]
+        ],
+        "behavior_instance_inputs": [
+          [
+            [
+              "glsl/width",
+              "Float"
+            ]
+          ],
+          [
+            [
+              "glsl/center",
+              "Vec3"
+            ],
+            [
+              "glsl/strength",
+              "Float"
+            ],
+            [
+              "glsl/radius",
+              "Float"
+            ]
+          ],
+          [
+            [
+              "glsl/center",
+              "Vec3"
+            ],
+            [
+              "glsl/strength",
+              "Float"
+            ],
+            [
+              "glsl/radius",
+              "Float"
+            ]
+          ]
+        ],
+        "behavior_color_default_and_instance": true
+      },
+      "particleSpecificInspectorImplementations": 0,
+      "outputEvidence": [
+        {
+          "old": [
+            {
+              "particles": 3516,
+              "transparent": 226311,
+              "hash": "bb89eb1500f3b064c7843f34a18a37f386d8b8757e10e4f4e640fcb3a96e35bf",
+              "rgbaHash": "14ce1be70d9d08250513fd86b8298af84b7041d5cce9f14bf9319cc112398c2e",
+              "red": {
+                "count": 0,
+                "x": null,
+                "y": null
+              },
+              "green": {
+                "count": 0,
+                "x": null,
+                "y": null
+              }
+            },
+            {
+              "particles": 3545,
+              "transparent": 226314,
+              "hash": "3e95ff7457b907e573839129fe3ce29ce5e1d1311566ed41a536f25648c46ae5",
+              "rgbaHash": "cff4bfd78586152873b4aeaee6253242cae71c08dee4396b6dfe1cad05b32c84",
+              "red": {
+                "count": 0,
+                "x": null,
+                "y": null
+              },
+              "green": {
+                "count": 0,
+                "x": null,
+                "y": null
+              }
+            }
+          ]
+        },
+        {
+          "example": [
+            {
+              "particles": 743,
+              "transparent": 228772,
+              "hash": "9d701bde91e344916765c8f8b8f9c79536ab3d5a7bd5d044cb7f30816e5ea906",
+              "rgbaHash": "da4566402a3c15d6aadbf934bc910d70dadb018f8d80a3096a31c1189231a183",
+              "red": {
+                "count": 704,
+                "x": 228.7784090909091,
+                "y": 191.7869318181818
+              },
+              "green": {
+                "count": 699,
+                "x": 410.7367668097282,
+                "y": 241.21602288984263
+              }
+            },
+            {
+              "particles": 1330,
+              "transparent": 227499,
+              "hash": "7fc4ceffd178f240b790ab3f377909d626bdf843172760c89c04fba9b567b428",
+              "rgbaHash": "466d6452604cddb88553854d76f5f372eed35a3721bbcd15dd8a6f5165fddcd8",
+              "red": {
+                "count": 1253,
+                "x": 229.86751795690344,
+                "y": 145.44692737430168
+              },
+              "green": {
+                "count": 1246,
+                "x": 408.52889245585874,
+                "y": 273.37640449438203
+              }
+            }
+          ]
+        },
+        {
+          "reloaded": {
+            "particles": 681,
+            "transparent": 228828,
+            "hash": "f5076a53b29741a7384806aec176065b632b4f6829ff0b0c2f696f2e3553488b",
+            "rgbaHash": "e9f937b1c37089e9e30e7ec9171405466cc4814e6bf9470fa80fc7c0e64b7d1d",
+            "red": {
+              "count": 720,
+              "x": 231.25,
+              "y": 193.6652777777778
+            },
+            "green": {
+              "count": 648,
+              "x": 407.60185185185185,
+              "y": 239.53703703703704
+            }
+          }
+        }
+      ],
+      "cohorts": [
+        {
+          "extent": {
+            "width": 1920,
+            "height": 1080
+          },
+          "count": 768,
+          "observedSeconds": 5.0501578,
+          "submittedSteps": 304,
+          "acceptedFanout": 304,
+          "acceptedHz": 59.99812520709749,
+          "frameCpuMs": {
+            "count": 304,
+            "median": 0.4912,
+            "p95": 0.6692,
+            "max": 2.0462
+          },
+          "frameGpuMs": {
+            "count": 304,
+            "median": 2.96453125,
+            "p95": 5.617447916666666,
+            "max": 12.71875
+          },
+          "renderPassGpuMs": {
+            "count": 304,
+            "median": 2.1136979166666667,
+            "p95": 3.7369791666666665,
+            "max": 7.56421875
+          },
+          "gpuStatus": {
+            "Valid": 304
+          },
+          "memory": {
+            "samples": 5,
+            "poolPayloadBytes": 51792,
+            "ownedTexelHighBytes": 93177616,
+            "dxgiLocalHighBytes": 109248512,
+            "dxgiNonLocalHighBytes": 0
+          }
+        },
+        {
+          "extent": {
+            "width": 1920,
+            "height": 1080
+          },
+          "count": 16384,
+          "observedSeconds": 5.0000691,
+          "submittedSteps": 301,
+          "acceptedFanout": 301,
+          "acceptedHz": 59.999170811459386,
+          "frameCpuMs": {
+            "count": 301,
+            "median": 0.4878,
+            "p95": 0.6538,
+            "max": 0.8741
+          },
+          "frameGpuMs": {
+            "count": 301,
+            "median": 3.2139583333333333,
+            "p95": 4.7021875,
+            "max": 5.90734375
+          },
+          "renderPassGpuMs": {
+            "count": 301,
+            "median": 2.3784375,
+            "p95": 2.912447916666667,
+            "max": 4.690104166666667
+          },
+          "gpuStatus": {
+            "Valid": 301
+          },
+          "memory": {
+            "samples": 5,
+            "poolPayloadBytes": 1051216,
+            "ownedTexelHighBytes": 93177616,
+            "dxgiLocalHighBytes": 111476736,
+            "dxgiNonLocalHighBytes": 0
+          }
+        },
+        {
+          "extent": {
+            "width": 1920,
+            "height": 1080
+          },
+          "count": 65536,
+          "observedSeconds": 5.0330752,
+          "submittedSteps": 303,
+          "acceptedFanout": 303,
+          "acceptedHz": 60.00307724390846,
+          "frameCpuMs": {
+            "count": 303,
+            "median": 0.4976,
+            "p95": 0.6427,
+            "max": 0.9611
+          },
+          "frameGpuMs": {
+            "count": 303,
+            "median": 3.8180729166666665,
+            "p95": 5.1036979166666665,
+            "max": 6.176302083333334
+          },
+          "renderPassGpuMs": {
+            "count": 303,
+            "median": 2.8494270833333335,
+            "p95": 3.6010416666666667,
+            "max": 4.900260416666667
+          },
+          "gpuStatus": {
+            "Valid": 303
+          },
+          "memory": {
+            "samples": 5,
+            "poolPayloadBytes": 4196944,
+            "ownedTexelHighBytes": 93177616,
+            "dxgiLocalHighBytes": 119996416,
+            "dxgiNonLocalHighBytes": 0
+          }
+        },
+        {
+          "extent": {
+            "width": 3840,
+            "height": 2160
+          },
+          "count": 768,
+          "observedSeconds": 5.000118,
+          "submittedSteps": 301,
+          "acceptedFanout": 301,
+          "acceptedHz": 59.99858403341682,
+          "frameCpuMs": {
+            "count": 301,
+            "median": 0.5271,
+            "p95": 0.7644,
+            "max": 1.0039
+          },
+          "frameGpuMs": {
+            "count": 301,
+            "median": 5.982447916666667,
+            "p95": 8.484947916666666,
+            "max": 11.628854166666667
+          },
+          "renderPassGpuMs": {
+            "count": 301,
+            "median": 4.233645833333333,
+            "p95": 5.307083333333333,
+            "max": 8.6096875
+          },
+          "gpuStatus": {
+            "Valid": 301
+          },
+          "memory": {
+            "samples": 5,
+            "poolPayloadBytes": 51792,
+            "ownedTexelHighBytes": 192710416,
+            "dxgiLocalHighBytes": 207945728,
+            "dxgiNonLocalHighBytes": 0
+          }
+        },
+        {
+          "extent": {
+            "width": 3840,
+            "height": 2160
+          },
+          "count": 16384,
+          "observedSeconds": 5.0001354,
+          "submittedSteps": 301,
+          "acceptedFanout": 301,
+          "acceptedHz": 59.998375243998396,
+          "frameCpuMs": {
+            "count": 301,
+            "median": 0.4993,
+            "p95": 0.6376,
+            "max": 0.8398
+          },
+          "frameGpuMs": {
+            "count": 301,
+            "median": 5.92796875,
+            "p95": 7.404270833333333,
+            "max": 10.970416666666667
+          },
+          "renderPassGpuMs": {
+            "count": 301,
+            "median": 4.275104166666667,
+            "p95": 5.326979166666667,
+            "max": 6.464635416666667
+          },
+          "gpuStatus": {
+            "Valid": 301
+          },
+          "memory": {
+            "samples": 5,
+            "poolPayloadBytes": 1051216,
+            "ownedTexelHighBytes": 192710416,
+            "dxgiLocalHighBytes": 210173952,
+            "dxgiNonLocalHighBytes": 0
+          }
+        },
+        {
+          "extent": {
+            "width": 3840,
+            "height": 2160
+          },
+          "count": 65536,
+          "observedSeconds": 4.9830756,
+          "submittedSteps": 300,
+          "acceptedFanout": 300,
+          "acceptedHz": 60.003103304312695,
+          "frameCpuMs": {
+            "count": 300,
+            "median": 0.51,
+            "p95": 0.6522,
+            "max": 1.0562
+          },
+          "frameGpuMs": {
+            "count": 300,
+            "median": 6.433125,
+            "p95": 7.2965625,
+            "max": 9.286197916666667
+          },
+          "renderPassGpuMs": {
+            "count": 300,
+            "median": 4.7303125,
+            "p95": 5.647760416666666,
+            "max": 6.291302083333333
+          },
+          "gpuStatus": {
+            "Valid": 300
+          },
+          "memory": {
+            "samples": 5,
+            "poolPayloadBytes": 4196944,
+            "ownedTexelHighBytes": 192710416,
+            "dxgiLocalHighBytes": 218693632,
+            "dxgiNonLocalHighBytes": 0
+          }
+        }
+      ]
+    },
+    {
+      "adapter": "NVIDIA GeForce RTX 5080 Laptop GPU",
+      "driver": "32.0.16.1656",
+      "repeatedCreatePublishDeleteLiveRetire": 3,
+      "parameterCoverage": {
+        "scene": [
+          [
+            "capacity",
+            "paused",
+            "reset",
+            "point_size",
+            "color",
+            "appearance",
+            "fade"
+          ]
+        ],
+        "emitter": [
+          [
+            "active",
+            "shape",
+            "position",
+            "rotation",
+            "extent",
+            "rate",
+            "lifetime",
+            "speed",
+            "spread",
+            "group",
+            "tint"
+          ],
+          [
+            "active",
+            "shape",
+            "position",
+            "rotation",
+            "extent",
+            "rate",
+            "lifetime",
+            "speed",
+            "spread",
+            "group",
+            "tint"
+          ]
+        ],
+        "camera": [
+          [
+            "position",
+            "rotation",
+            "projection",
+            "field_of_view",
+            "view_height"
+          ]
+        ],
+        "directional_force": [
+          [
+            "rotation",
+            "strength",
+            "target"
+          ]
+        ],
+        "vortex": [
+          [
+            "position",
+            "rotation",
+            "radius",
+            "strength",
+            "target"
+          ]
+        ],
+        "behavior_definition": [
+          [
+            "hook",
+            "source"
+          ],
+          [
+            "hook",
+            "source"
+          ]
+        ],
+        "behavior_instance": [
+          [
+            "definition",
+            "target"
+          ],
+          [
+            "definition",
+            "target"
+          ],
+          [
+            "definition",
+            "target"
+          ]
+        ],
+        "behavior_definition_inputs": [
+          [
+            [
+              "glsl/width",
+              "Float"
+            ]
+          ],
+          [
+            [
+              "glsl/center",
+              "Vec3"
+            ],
+            [
+              "glsl/strength",
+              "Float"
+            ],
+            [
+              "glsl/radius",
+              "Float"
+            ]
+          ]
+        ],
+        "behavior_instance_inputs": [
+          [
+            [
+              "glsl/width",
+              "Float"
+            ]
+          ],
+          [
+            [
+              "glsl/center",
+              "Vec3"
+            ],
+            [
+              "glsl/strength",
+              "Float"
+            ],
+            [
+              "glsl/radius",
+              "Float"
+            ]
+          ],
+          [
+            [
+              "glsl/center",
+              "Vec3"
+            ],
+            [
+              "glsl/strength",
+              "Float"
+            ],
+            [
+              "glsl/radius",
+              "Float"
+            ]
+          ]
+        ],
+        "behavior_color_default_and_instance": true
+      },
+      "particleSpecificInspectorImplementations": 0,
+      "outputEvidence": [
+        {
+          "old": [
+            {
+              "particles": 3517,
+              "transparent": 226338,
+              "hash": "f420060654ad48c0fa4db13bd7111dc9ab8daecbf4352b4fac933ba55a1243fe",
+              "rgbaHash": "e3054c5f16053494437ba90a795c89332dab6eb989288dd0485e9933fa23bc55",
+              "red": {
+                "count": 0,
+                "x": null,
+                "y": null
+              },
+              "green": {
+                "count": 0,
+                "x": null,
+                "y": null
+              }
+            },
+            {
+              "particles": 3496,
+              "transparent": 226330,
+              "hash": "e8d8bfcea8246c77755fbb84a68983224ac186c20e1b62ecae4078855e1764a4",
+              "rgbaHash": "b0b7c6ab31de8fd2616184aa8cbd69b031d235a757693adabfc57c7ba48841d6",
+              "red": {
+                "count": 0,
+                "x": null,
+                "y": null
+              },
+              "green": {
+                "count": 0,
+                "x": null,
+                "y": null
+              }
+            }
+          ]
+        },
+        {
+          "example": [
+            {
+              "particles": 2697,
+              "transparent": 224707,
+              "hash": "5924f35ec03a441a6e0d0d2a575a4ce03c7037c368a7b62be50de85ef8ea2a98",
+              "rgbaHash": "940ad046f0165a0da889ad5075c2ae8b957645ce8f843786ec8d8b806284eaf4",
+              "red": {
+                "count": 2651,
+                "x": 231.06865333836288,
+                "y": 200.70690305545077
+              },
+              "green": {
+                "count": 2593,
+                "x": 408.33474739683766,
+                "y": 225.4677979174701
+              }
+            },
+            {
+              "particles": 2162,
+              "transparent": 225827,
+              "hash": "3cb3ba1bf2c8f69a89cd9825d09741ee294292b2ee15e83042a0a435d477b1d1",
+              "rgbaHash": "8813de6e9d7d111d1e9fbaebddb51a3f08e6835a16efb215b32e35e29bfc3b9c",
+              "red": {
+                "count": 2061,
+                "x": 230.55118874332848,
+                "y": 116.38524987869965
+              },
+              "green": {
+                "count": 2084,
+                "x": 407.67370441458735,
+                "y": 303.6242802303263
+              }
+            }
+          ]
+        },
+        {
+          "reloaded": {
+            "particles": 2675,
+            "transparent": 224834,
+            "hash": "3c40601c00e1e69dc5a9d02d89b495dfc3b83cee137fdb799385df59acad7676",
+            "rgbaHash": "edbf9181d3fef026a137d65ea53178321b33bd32864b65f183a52d1386681024",
+            "red": {
+              "count": 2601,
+              "x": 230.90157631680123,
+              "y": 198.26105344098423
+            },
+            "green": {
+              "count": 2594,
+              "x": 408.57902852737084,
+              "y": 227.39360061680802
+            }
+          }
+        }
+      ],
+      "cohorts": [
+        {
+          "extent": {
+            "width": 1920,
+            "height": 1080
+          },
+          "count": 768,
+          "observedSeconds": 4.9998521,
+          "submittedSteps": 301,
+          "acceptedFanout": 301,
+          "acceptedHz": 60.001774852500134,
+          "frameCpuMs": {
+            "count": 301,
+            "median": 0.4683,
+            "p95": 0.7317,
+            "max": 8.2214
+          },
+          "frameGpuMs": {
+            "count": 301,
+            "median": 0.187648,
+            "p95": 1.483616,
+            "max": 7.730112
+          },
+          "renderPassGpuMs": {
+            "count": 301,
+            "median": 0.085088,
+            "p95": 0.321216,
+            "max": 0.409344
+          },
+          "gpuStatus": {
+            "Valid": 301
+          },
+          "memory": {
+            "samples": 5,
+            "poolPayloadBytes": 51792,
+            "ownedTexelHighBytes": 93177616,
+            "dxgiLocalHighBytes": 105463808,
+            "dxgiNonLocalHighBytes": 13500416
+          }
+        },
+        {
+          "extent": {
+            "width": 1920,
+            "height": 1080
+          },
+          "count": 16384,
+          "observedSeconds": 4.9997917,
+          "submittedSteps": 301,
+          "acceptedFanout": 301,
+          "acceptedHz": 60.00249970413767,
+          "frameCpuMs": {
+            "count": 301,
+            "median": 0.3035,
+            "p95": 0.4462,
+            "max": 0.6866
+          },
+          "frameGpuMs": {
+            "count": 301,
+            "median": 0.18816,
+            "p95": 0.19312,
+            "max": 1.1376
+          },
+          "renderPassGpuMs": {
+            "count": 301,
+            "median": 0.093888,
+            "p95": 0.09488,
+            "max": 0.30544
+          },
+          "gpuStatus": {
+            "Valid": 301
+          },
+          "memory": {
+            "samples": 5,
+            "poolPayloadBytes": 1051216,
+            "ownedTexelHighBytes": 93177616,
+            "dxgiLocalHighBytes": 106577920,
+            "dxgiNonLocalHighBytes": 13549568
+          }
+        },
+        {
+          "extent": {
+            "width": 1920,
+            "height": 1080
+          },
+          "count": 65536,
+          "observedSeconds": 4.9835114,
+          "submittedSteps": 300,
+          "acceptedFanout": 300,
+          "acceptedHz": 59.997856130117405,
+          "frameCpuMs": {
+            "count": 300,
+            "median": 0.3577,
+            "p95": 0.4891,
+            "max": 0.6176
+          },
+          "frameGpuMs": {
+            "count": 300,
+            "median": 0.240832,
+            "p95": 0.661152,
+            "max": 0.792416
+          },
+          "renderPassGpuMs": {
+            "count": 300,
+            "median": 0.122624,
+            "p95": 0.12544,
+            "max": 0.55728
+          },
+          "gpuStatus": {
+            "Valid": 300
+          },
+          "memory": {
+            "samples": 5,
+            "poolPayloadBytes": 4196944,
+            "ownedTexelHighBytes": 93177616,
+            "dxgiLocalHighBytes": 110850048,
+            "dxgiNonLocalHighBytes": 13754368
+          }
+        },
+        {
+          "extent": {
+            "width": 3840,
+            "height": 2160
+          },
+          "count": 768,
+          "observedSeconds": 5.0336118,
+          "submittedSteps": 303,
+          "acceptedFanout": 303,
+          "acceptedHz": 59.996680713439204,
+          "frameCpuMs": {
+            "count": 303,
+            "median": 0.309,
+            "p95": 0.4823,
+            "max": 1.0964
+          },
+          "frameGpuMs": {
+            "count": 303,
+            "median": 0.339264,
+            "p95": 0.940704,
+            "max": 1.371744
+          },
+          "renderPassGpuMs": {
+            "count": 303,
+            "median": 0.119168,
+            "p95": 0.267264,
+            "max": 0.268288
+          },
+          "gpuStatus": {
+            "Valid": 303
+          },
+          "memory": {
+            "samples": 5,
+            "poolPayloadBytes": 51792,
+            "ownedTexelHighBytes": 192710416,
+            "dxgiLocalHighBytes": 203767808,
+            "dxgiNonLocalHighBytes": 13500416
+          }
+        },
+        {
+          "extent": {
+            "width": 3840,
+            "height": 2160
+          },
+          "count": 16384,
+          "observedSeconds": 5.033219,
+          "submittedSteps": 303,
+          "acceptedFanout": 303,
+          "acceptedHz": 60.0013629448669,
+          "frameCpuMs": {
+            "count": 303,
+            "median": 0.3388,
+            "p95": 0.4976,
+            "max": 0.7499
+          },
+          "frameGpuMs": {
+            "count": 303,
+            "median": 0.842144,
+            "p95": 1.324128,
+            "max": 1.43424
+          },
+          "renderPassGpuMs": {
+            "count": 303,
+            "median": 0.130624,
+            "p95": 0.280864,
+            "max": 0.283136
+          },
+          "gpuStatus": {
+            "Valid": 303
+          },
+          "memory": {
+            "samples": 5,
+            "poolPayloadBytes": 1051216,
+            "ownedTexelHighBytes": 192710416,
+            "dxgiLocalHighBytes": 204881920,
+            "dxgiNonLocalHighBytes": 13549568
+          }
+        },
+        {
+          "extent": {
+            "width": 3840,
+            "height": 2160
+          },
+          "count": 65536,
+          "observedSeconds": 5.0168074,
+          "submittedSteps": 302,
+          "acceptedFanout": 302,
+          "acceptedHz": 59.99831685784868,
+          "frameCpuMs": {
+            "count": 302,
+            "median": 0.5121,
+            "p95": 0.7007,
+            "max": 0.9097
+          },
+          "frameGpuMs": {
+            "count": 302,
+            "median": 0.364448,
+            "p95": 0.790656,
+            "max": 2.179616
+          },
+          "renderPassGpuMs": {
+            "count": 302,
+            "median": 0.16048,
+            "p95": 0.349728,
+            "max": 1.737152
+          },
+          "gpuStatus": {
+            "Valid": 302
+          },
+          "memory": {
+            "samples": 5,
+            "poolPayloadBytes": 4196944,
+            "ownedTexelHighBytes": 192710416,
+            "dxgiLocalHighBytes": 209088512,
+            "dxgiNonLocalHighBytes": 13754368
+          }
+        }
+      ]
+    }
+  ],
+  "concurrentBuildObservation": {
+    "note": "Separate run while compilation overlapped. Not a controlled comparison or a release throughput floor.",
+    "adapter": "Intel(R) Graphics",
+    "cohorts": [
+      {
+        "extent": {
+          "width": 3840,
+          "height": 2160
+        },
+        "count": 768,
+        "submittedSteps": 281,
+        "acceptedFanout": 217,
+        "acceptedHz": 42.77126426867197,
+        "frameGpuMs": {
+          "count": 217,
+          "median": 16.291770833333334,
+          "p95": 23.156354166666667,
+          "max": 27.59859375
+        }
+      },
+      {
+        "extent": {
+          "width": 3840,
+          "height": 2160
+        },
+        "count": 16384,
+        "submittedSteps": 273,
+        "acceptedFanout": 192,
+        "acceptedHz": 38.32792250760293,
+        "frameGpuMs": {
+          "count": 192,
+          "median": 16.760208333333335,
+          "p95": 25.15109375,
+          "max": 27.408802083333335
+        }
+      },
+      {
+        "extent": {
+          "width": 3840,
+          "height": 2160
+        },
+        "count": 65536,
+        "submittedSteps": 293,
+        "acceptedFanout": 254,
+        "acceptedHz": 50.09690285501655,
+        "frameGpuMs": {
+          "count": 254,
+          "median": 13.787083333333333,
+          "p95": 21.53515625,
+          "max": 26.91046875
+        }
+      }
+    ]
+  },
+  "documents": {
+    "windowsX64Headless": "historical and example open, example Save/Load roundtrip",
+    "linuxX64WslHeadless": "historical and example open, example Save/Load roundtrip",
+    "linuxX64WslDesktopXvfb": "historical and example open, example Save/Load roundtrip; no physical GPU or display qualification"
+  },
+  "open": [
+    "Windows ARM64 device",
+    "Metal GPU procedure and native output",
+    "desktop Linux GPU procedure and native output"
+  ],
+  "windowsBundle": {
+    "kind": "Local unsigned x64 NSIS debug smoke without the optional bundled NDI SDK",
+    "sha256": "e7b04cfd4770a45ec4bd569e243c714c6413817861f8f35a1fb194540ce79776",
+    "resource": "examples/particle-spirals.mapgyver",
+    "extractedResourceSha256": "243fd5d8bee988189d9039c1aaa711d0638b6acf380da5960de7c9bd0c3a2492",
+    "installed": false
+  }
+}

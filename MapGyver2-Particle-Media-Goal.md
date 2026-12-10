@@ -45,11 +45,26 @@ Take one phase per Goal turn. Start with the latest phase commit and inspect the
 
 Phase handoffs and checks are in the [particle media integration note](docs/architecture/mapgyver-particle-media.md).
 
+## Planned rendering follow-up
+
+- **Particle blending modes.** Add a typed **Blending Mode** control to the Particle Scene
+  Inspector. Keep the current blend as the default for new and existing projects, and add
+  **Additive** and **Soft Additive**. Additive accumulates overlapping light. Soft Additive
+  reduces the contribution over already-bright particles to retain detail in overlaps.
+  Verify that the modes look distinct, empty pixels stay transparent, and the same scene
+  composites correctly in Media Preview and mapped output. Changing the mode must not reset
+  the simulation.
+- **Depth of field.** Add an optional output-camera effect with typed **Focus Distance** and
+  **Aperture** controls. Keep it off by default. Verify that particles on the focus plane stay
+  sharp, nearer and farther particles soften, and moving focus while paused changes only the
+  image. The editor camera and its guides stay independent. Measure the effect's cost at 1080p
+  and 4K before setting defaults for it.
+
 ## Visible status
 
 Use only a percentage and three short lines. Increase the percentage after a phase passes and its commit exists. On a blocked turn, name the obstacle on Current. At completion use “Complete” and “None” for Current and Next.
 
 **90% complete**\
-**Previous** — Added reusable GLSL spawn and force behaviors with typed inputs.\
-**Current** — Verified independent instances, shared gizmos, error recovery, and reload on Windows D3D11.\
-**Next** — Ship the example and qualify performance and supported targets.
+**Previous** — Added reusable GLSL spawn and force behaviors with typed Golden inputs.\
+**Current** — Bundled Particle Spirals and qualified project reload, 1080p and 4K on Windows x64.\
+**Next** — Enable portable GPU procedures and qualify the remaining native targets.

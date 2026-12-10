@@ -1,0 +1,266 @@
+{
+  "application_id": "mapgyver",
+  "version": "1.0",
+  "root": {
+    "uuid": "3be7fef5-b855-4dcd-90fe-5a3b4c2f3e82",
+    "type": "folder",
+    "meta": {
+      "decl_id": "root",
+      "short_name": "root",
+      "enabled": true,
+      "can_be_disabled": false,
+      "label": "Root"
+    },
+    "children": [
+      {
+        "uuid": "37ea73fe-f0ee-4f9f-99f6-a371b25012fa",
+        "type": "dashboard",
+        "meta": {
+          "user_permissions": {
+            "can_edit_name": true,
+            "can_remove_and_duplicate": true,
+            "can_edit_constraints": true,
+            "can_edit_tags": true,
+            "can_edit_color": true
+          }
+        }
+      },
+      {
+        "uuid": "45b20275-60c8-49e1-9701-74836c707fd8",
+        "type": "mapgyver.media.manager",
+        "children": [
+          {
+            "uuid": "a3991aba-f34d-425d-aff1-06757e9f4edf",
+            "type": "mapgyver.media",
+            "user_role": "itemRoot",
+            "meta": {
+              "decl_id": "particleSystem",
+              "short_name": "particleSystem",
+              "label": "Particle System"
+            },
+            "children": [
+              {
+                "uuid": "ff9c9bb3-4bc5-43b0-b639-9439f809d6f2",
+                "type": "mapgyver.media.channels",
+                "meta": {
+                  "decl_id": "channels"
+                },
+                "children": [
+                  {
+                    "uuid": "6b7a6be3-be40-4218-858d-77a69836be17",
+                    "type": "mapgyver.media.channel",
+                    "meta": {
+                      "decl_id": "final",
+                      "short_name": "final",
+                      "label": "Final"
+                    },
+                    "children": [
+                      {
+                        "uuid": "f48fbb60-d514-4adb-bba6-df571fa1e882",
+                        "type": "folder",
+                        "meta": {
+                          "decl_id": "parameters"
+                        },
+                        "children": [
+                          {
+                            "uuid": "5dfe714b-60f5-4e50-8021-c6c7fa12c263",
+                            "type": "enum",
+                            "meta": {
+                              "decl_id": "parameters/source_kind"
+                            },
+                            "data": {
+                              "default_value": {
+                                "Enum": "ParticleSystem"
+                              },
+                              "value": {
+                                "Enum": "ParticleSystem"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "uuid": "8a560fe0-a3b5-4054-ad5e-e12395969409",
+                "type": "folder",
+                "meta": {
+                  "decl_id": "parameters"
+                },
+                "children": [
+                  {
+                    "uuid": "94bce3fc-3bb3-41a4-8e5c-d4d20d9aa174",
+                    "type": "enum",
+                    "meta": {
+                      "decl_id": "parameters/media_kind"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Enum": "ParticleSystem"
+                      },
+                      "value": {
+                        "Enum": "ParticleSystem"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "uuid": "11bd0c13-80e2-43a4-b73b-49e1c6dee711",
+                "type": "mapgyver.particle.scene",
+                "meta": {
+                  "decl_id": "particle_scene"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "uuid": "e46ed60b-db3e-46ab-95b0-6910f18deef0",
+        "type": "mapgyver.screen.manager",
+        "children": [
+          {
+            "uuid": "cc5fc3d9-0999-4f7c-9e2d-f96f47d4693c",
+            "type": "mapgyver.screen",
+            "user_role": "itemRoot",
+            "children": [
+              {
+                "uuid": "ad82a0f2-fb9a-496d-b3e0-7f60127bce6e",
+                "type": "mapgyver.surface",
+                "user_role": "itemRoot",
+                "meta": {
+                  "decl_id": "surface1",
+                  "short_name": "surface1",
+                  "can_be_disabled": true,
+                  "label": "Surface 1",
+                  "user_permissions": {
+                    "can_edit_name": true,
+                    "can_remove_and_duplicate": true,
+                    "can_edit_color": true
+                  },
+                  "presentation": {}
+                },
+                "children": [
+                  {
+                    "uuid": "fb629115-748f-4408-a63a-277ac953542d",
+                    "type": "folder",
+                    "meta": {
+                      "decl_id": "parameters"
+                    },
+                    "children": [
+                      {
+                        "uuid": "cde01d42-2626-4203-ab4d-f01c450e7d5b",
+                        "type": "reference",
+                        "meta": {
+                          "decl_id": "parameters/source_media"
+                        },
+                        "data": {
+                          "value": {
+                            "Reference": {
+                              "cached_name": "Particle System",
+                              "relative_path_from_root": [
+                                "mapgyver_media_manager",
+                                "particleSystem"
+                              ],
+                              "uuid": "a3991aba-f34d-425d-aff1-06757e9f4edf"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "7787d54a-16ba-4321-84f5-e7028fa877d4",
+                        "type": "reference",
+                        "meta": {
+                          "decl_id": "parameters/source_channel"
+                        },
+                        "data": {
+                          "value": {
+                            "Reference": {
+                              "cached_name": "Final",
+                              "relative_path_from_root": [
+                                "mapgyver_media_manager",
+                                "particleSystem",
+                                "channels",
+                                "final"
+                              ],
+                              "uuid": "6b7a6be3-be40-4218-858d-77a69836be17"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "uuid": "66c03023-8296-475b-bf5b-19acba8ae891",
+                "type": "folder",
+                "meta": {
+                  "decl_id": "parameters"
+                },
+                "children": [
+                  {
+                    "uuid": "eb6a30bb-638d-42f7-bbac-973739664c00",
+                    "type": "enum",
+                    "meta": {
+                      "decl_id": "parameters/target_kind"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Enum": "Fullscreen"
+                      },
+                      "value": {
+                        "Enum": "Fullscreen"
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "d6272cac-338b-43e2-b4af-d6c44afea050",
+                    "type": "str",
+                    "meta": {
+                      "decl_id": "parameters/sender",
+                      "enabled": false
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "uuid": "45c4d01e-9b3f-4082-ab30-5b3e756f3866",
+        "type": "folder",
+        "meta": {
+          "decl_id": "project_settings",
+          "short_name": "projectSettings",
+          "label": "Project Settings"
+        },
+        "data": {
+          "schema_owned": true
+        },
+        "children": [
+          {
+            "uuid": "5de66b8d-fdd6-407b-8132-73e735ff6557",
+            "type": "file",
+            "meta": {
+              "decl_id": "project_folder",
+              "short_name": "projectFolder",
+              "label": "Project Folder",
+              "description": "Leave empty to use the folder containing the project file."
+            },
+            "data": {
+              "control_modes_enabled": false,
+              "ui_hints": {
+                "widget": "directory"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

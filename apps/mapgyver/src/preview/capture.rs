@@ -298,10 +298,8 @@ pub(crate) fn capture_presentation_with_time(
     let mut references = sources
         .iter()
         .filter_map(|source| match source {
-            PreviewSource::Channel { reference } => Some(*reference),
-            PreviewSource::MatrixCell { .. }
-            | PreviewSource::MatrixPlayback { .. }
-            | PreviewSource::ParticleView { .. } => None,
+            PreviewSource::Channel { reference } | PreviewSource::ParticleView { reference } => Some(*reference),
+            PreviewSource::MatrixCell { .. } | PreviewSource::MatrixPlayback { .. } => None,
             PreviewSource::Screen { .. } => None,
             PreviewSource::Calibration { .. } => None,
         })

@@ -6,6 +6,13 @@ desktop host, and generic UI. App-owned media contracts and rendering policy
 live under `src/media`; mapping authoring lives under `src/screens`. Composition builds on
 those public app-owned contracts. `src/app/labels.rs` shares backend label allocation.
 
+## Particle System
+
+On Windows D3D11, choose **Add Media → Particle System** for a moving default scene. Open
+the media's **Particle Editor** for the 3D view and live handles. To see reusable GLSL in action,
+open the [Particle Spirals project](examples/particle-spirals.mapgyver) and read the
+[GLSL hook reference](../../docs/reference/particle-glsl.md).
+
 ## Run from source
 
 On Windows x64, `npm run run:mapgyver` launches MapGyver with the pinned FFmpeg SDK. See the

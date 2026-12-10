@@ -1,0 +1,1093 @@
+{
+  "application_id": "mapgyver",
+  "version": "1.0",
+  "root": {
+    "uuid": "126e1c31-2d72-493b-9e7c-6f15988a8af5",
+    "type": "folder",
+    "meta": {
+      "decl_id": "root",
+      "short_name": "root",
+      "enabled": true,
+      "can_be_disabled": false,
+      "label": "Root"
+    },
+    "children": [
+      {
+        "uuid": "09ef6acf-0a18-4d9c-9358-ecd0fe436b46",
+        "type": "dashboard",
+        "meta": {
+          "user_permissions": {
+            "can_edit_name": true,
+            "can_remove_and_duplicate": true,
+            "can_edit_constraints": true,
+            "can_edit_tags": true,
+            "can_edit_color": true
+          }
+        }
+      },
+      {
+        "uuid": "a100afbc-ecc0-4bb7-84a0-ec4ddbe388b7",
+        "type": "mapgyver.media.manager",
+        "children": [
+          {
+            "uuid": "e069a2ae-0b05-4ebe-94a6-c940f098c90b",
+            "type": "mapgyver.media",
+            "user_role": "itemRoot",
+            "meta": {
+              "decl_id": "particleSystem",
+              "short_name": "particleSystem",
+              "label": "Particle Spirals"
+            },
+            "children": [
+              {
+                "uuid": "23ab6d8e-550d-4021-955d-302ed779115c",
+                "type": "mapgyver.media.channels",
+                "meta": {
+                  "decl_id": "channels"
+                },
+                "children": [
+                  {
+                    "uuid": "d81c067c-ca02-4cf5-8796-d77aeffee3d3",
+                    "type": "mapgyver.media.channel",
+                    "meta": {
+                      "decl_id": "final",
+                      "short_name": "final",
+                      "label": "Final"
+                    },
+                    "children": [
+                      {
+                        "uuid": "adc69d7b-190b-47ec-ab2e-cbc711b99a76",
+                        "type": "folder",
+                        "meta": {
+                          "decl_id": "parameters"
+                        },
+                        "children": [
+                          {
+                            "uuid": "97b58c31-6e84-4fbf-9624-d8044bcc4ede",
+                            "type": "enum",
+                            "meta": {
+                              "decl_id": "parameters/source_kind"
+                            },
+                            "data": {
+                              "default_value": {
+                                "Enum": "ParticleSystem"
+                              },
+                              "value": {
+                                "Enum": "ParticleSystem"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "uuid": "275b5f61-bd1c-4055-b6e9-a257c4f189be",
+                "type": "folder",
+                "meta": {
+                  "decl_id": "parameters"
+                },
+                "children": [
+                  {
+                    "uuid": "de559ae8-c690-4a05-86aa-b1c8f2c591d7",
+                    "type": "enum",
+                    "meta": {
+                      "decl_id": "parameters/media_kind"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Enum": "ParticleSystem"
+                      },
+                      "value": {
+                        "Enum": "ParticleSystem"
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "uuid": "ab01f0e2-eb3d-4f76-a0d3-2f393fd2f306",
+                "type": "mapgyver.particle.scene",
+                "meta": {
+                  "decl_id": "particle_scene"
+                },
+                "children": [
+                  {
+                    "uuid": "834bad85-6d01-4493-8271-a10fd589a8d5",
+                    "type": "float",
+                    "meta": {
+                      "decl_id": "point_size"
+                    },
+                    "data": {
+                      "value": {
+                        "Float": 15.0
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "95ff7a69-a092-4269-85f1-33f64fea0319",
+                    "type": "color",
+                    "meta": {
+                      "decl_id": "color"
+                    },
+                    "data": {
+                      "value": {
+                        "Color": [
+                          1.0,
+                          1.0,
+                          1.0,
+                          1.0
+                        ]
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "8055905a-3ad6-4318-b3c4-29f46504ed80",
+                    "type": "float",
+                    "meta": {
+                      "decl_id": "fade"
+                    },
+                    "data": {
+                      "value": {
+                        "Float": 0.32
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "c03cb87f-c5b8-495d-81e2-e54f22eeb2ca",
+                    "type": "mapgyver.particle.emitter",
+                    "meta": {
+                      "decl_id": "emitter",
+                      "label": "Ember Stream"
+                    },
+                    "children": [
+                      {
+                        "uuid": "790a104b-565f-4671-b2e4-6591c68bdc1f",
+                        "type": "vec3",
+                        "meta": {
+                          "decl_id": "position"
+                        },
+                        "data": {
+                          "value": {
+                            "Vec3": [
+                              -1.32,
+                              0.0,
+                              0.0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "de96ca56-7908-4699-97d7-7ee00ff7ded0",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "rate"
+                        },
+                        "data": {
+                          "value": {
+                            "Float": 140.0
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "309c0d55-0013-4c94-bfac-745386afa51d",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "lifetime"
+                        },
+                        "data": {
+                          "value": {
+                            "Float": 3.0
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "5277e1a9-c120-4a80-9911-024d04c2172d",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "speed"
+                        },
+                        "data": {
+                          "value": {
+                            "Float": 0.0
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "adc6fa71-3153-41b1-b6ba-fb3296160746",
+                        "type": "color",
+                        "meta": {
+                          "decl_id": "tint"
+                        },
+                        "data": {
+                          "value": {
+                            "Color": [
+                              1.0,
+                              0.12,
+                              0.025,
+                              1.0
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "uuid": "fca5568d-1174-4778-b919-0f45686462ab",
+                    "type": "mapgyver.particle.emitter",
+                    "user_role": "itemRoot",
+                    "meta": {
+                      "decl_id": "emitter",
+                      "short_name": "emitter",
+                      "can_be_disabled": true,
+                      "label": "Mint Stream",
+                      "declared_description_key": null,
+                      "declared_description": null,
+                      "user_permissions": {
+                        "can_edit_name": true,
+                        "can_remove_and_duplicate": true
+                      }
+                    },
+                    "children": [
+                      {
+                        "uuid": "140bad57-8d15-48e0-a3af-fc84bbad02d2",
+                        "type": "vec3",
+                        "meta": {
+                          "decl_id": "position"
+                        },
+                        "data": {
+                          "value": {
+                            "Vec3": [
+                              1.32,
+                              0.0,
+                              0.0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "d9d5792b-8e33-4049-b70d-ebfc273cf479",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "rate"
+                        },
+                        "data": {
+                          "value": {
+                            "Float": 140.0
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "a910cf0a-753c-4d5f-a0be-3780661031f1",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "lifetime"
+                        },
+                        "data": {
+                          "value": {
+                            "Float": 3.0
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "29100718-4fa2-4cbd-8fcc-15f59e6c28f7",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "speed"
+                        },
+                        "data": {
+                          "value": {
+                            "Float": 0.0
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "2e5413b0-3e17-4a92-9072-353b4e4fd237",
+                        "type": "enum",
+                        "meta": {
+                          "decl_id": "group"
+                        },
+                        "data": {
+                          "value": {
+                            "Enum": "Group 2"
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "13d61ed4-45f5-4da3-ae3c-8e31dca4f25c",
+                        "type": "color",
+                        "meta": {
+                          "decl_id": "tint"
+                        },
+                        "data": {
+                          "value": {
+                            "Color": [
+                              0.02,
+                              0.85,
+                              0.25,
+                              1.0
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "uuid": "7383d8a6-5504-458f-b3e3-080e9f490ec0",
+                    "type": "mapgyver.particle.behavior_definition",
+                    "user_role": "itemRoot",
+                    "meta": {
+                      "decl_id": "glslBehaviorDefinition",
+                      "short_name": "glslBehaviorDefinition",
+                      "can_be_disabled": true,
+                      "label": "Spiral Spawn",
+                      "declared_description_key": null,
+                      "declared_description": null,
+                      "user_permissions": {
+                        "can_edit_name": true,
+                        "can_remove_and_duplicate": true
+                      }
+                    },
+                    "children": [
+                      {
+                        "uuid": "d07b1a77-14f8-4c55-a316-de03465b971e",
+                        "type": "enum",
+                        "meta": {
+                          "decl_id": "hook"
+                        },
+                        "data": {
+                          "value": {
+                            "Enum": "Spawn"
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "d1244f75-8329-4fd0-90dd-6864a57cda6d",
+                        "type": "str",
+                        "meta": {
+                          "decl_id": "source"
+                        },
+                        "data": {
+                          "value": {
+                            "Str": "// Distribute births along a spiral around each emitter's origin.\nvoid spawn(inout Particle p, Context ctx, Parameters inputs) {\n    float slot = float(ctx.index);\n    float angle = slot * 0.41;\n    float radius = inputs.width * fract(slot * 0.027);\n    p.position.xy += vec2(cos(angle), sin(angle)) * radius;\n}"
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "26737954-bd4b-415c-9523-3c0e4403107b",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "glsl/width",
+                          "short_name": "width",
+                          "label": "width",
+                          "description": "GLSL inputs.width"
+                        },
+                        "data": {
+                          "constraints": {
+                            "policy": "ClampAdapt",
+                            "range": {
+                              "kind": "uniform",
+                              "max": 4096.0,
+                              "min": -4096.0
+                            }
+                          },
+                          "default_value": {
+                            "Float": 1.0
+                          },
+                          "value": {
+                            "Float": 0.48
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "uuid": "d30032e5-ab74-48cd-aaf5-ffbecafbbd4c",
+                    "type": "mapgyver.particle.behavior_instance",
+                    "user_role": "itemRoot",
+                    "meta": {
+                      "decl_id": "glslBehavior",
+                      "short_name": "glslBehavior",
+                      "can_be_disabled": true,
+                      "label": "Spiral Births",
+                      "declared_description_key": null,
+                      "declared_description": null,
+                      "user_permissions": {
+                        "can_edit_name": true,
+                        "can_remove_and_duplicate": true
+                      }
+                    },
+                    "children": [
+                      {
+                        "uuid": "28e23879-8926-43e3-9f0c-ad8fe231b60d",
+                        "type": "reference",
+                        "meta": {
+                          "decl_id": "definition"
+                        },
+                        "data": {
+                          "default_value": {
+                            "Reference": {
+                              "uuid": "7383d8a6-5504-458f-b3e3-080e9f490ec0"
+                            }
+                          },
+                          "value": {
+                            "Reference": {
+                              "cached_name": "Spiral Spawn",
+                              "relative_path_from_root": [
+                                "mapgyver_media_manager",
+                                "particleSystem",
+                                "particle_scene",
+                                "glslBehaviorDefinition"
+                              ],
+                              "uuid": "7383d8a6-5504-458f-b3e3-080e9f490ec0"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "5f4a78e8-7535-45f8-be2b-3deb48390d4e",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "glsl/width",
+                          "short_name": "width",
+                          "label": "width",
+                          "description": "GLSL inputs.width"
+                        },
+                        "data": {
+                          "constraints": {
+                            "policy": "ClampAdapt",
+                            "range": {
+                              "kind": "uniform",
+                              "max": 4096.0,
+                              "min": -4096.0
+                            }
+                          },
+                          "default_value": {
+                            "Float": 0.48
+                          },
+                          "value": {
+                            "Float": 0.48
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "uuid": "884e88f3-8024-4b8c-84cf-e18c16ba91b1",
+                    "type": "mapgyver.particle.behavior_definition",
+                    "user_role": "itemRoot",
+                    "meta": {
+                      "decl_id": "glslBehaviorDefinition",
+                      "short_name": "glslBehaviorDefinition",
+                      "can_be_disabled": true,
+                      "label": "Point Attractor",
+                      "declared_description_key": null,
+                      "declared_description": null,
+                      "user_permissions": {
+                        "can_edit_name": true,
+                        "can_remove_and_duplicate": true
+                      }
+                    },
+                    "children": [
+                      {
+                        "uuid": "c60f3af9-a321-45e7-b209-d50fedc24928",
+                        "type": "str",
+                        "meta": {
+                          "decl_id": "source"
+                        },
+                        "data": {
+                          "value": {
+                            "Str": "// Pull toward a world-space center, fading to zero at the radius.\nvec3 force(Particle p, Context ctx, Parameters inputs) {\n    vec3 delta = inputs.center - p.position;\n    float distance = max(length(delta), 0.0001);\n    float reach = max(inputs.radius, 0.0001);\n    float falloff = clamp(1.0 - distance / reach, 0.0, 1.0);\n    return delta * (inputs.strength / distance) * falloff;\n}"
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "4070dd2c-282a-4fa7-8162-cc7a7123037d",
+                        "type": "vec3",
+                        "meta": {
+                          "decl_id": "glsl/center",
+                          "short_name": "center",
+                          "label": "center",
+                          "description": "GLSL inputs.center",
+                          "tags": [
+                            "mapgyver.spatial.translation"
+                          ]
+                        },
+                        "data": {
+                          "constraints": {
+                            "policy": "ClampAdapt",
+                            "range": {
+                              "kind": "uniform",
+                              "max": 1000.0,
+                              "min": -1000.0
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "80be4ca4-0bed-43c7-aad1-700207fae5e9",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "glsl/radius",
+                          "short_name": "radius",
+                          "label": "radius",
+                          "description": "GLSL inputs.radius",
+                          "tags": [
+                            "mapgyver.spatial.radius"
+                          ]
+                        },
+                        "data": {
+                          "constraints": {
+                            "policy": "ClampAdapt",
+                            "range": {
+                              "kind": "uniform",
+                              "max": 1000.0,
+                              "min": 0.01
+                            }
+                          },
+                          "default_value": {
+                            "Float": 4.0
+                          },
+                          "value": {
+                            "Float": 4.0
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "c4f19700-1c1d-450f-ab01-f4c2ea3db6f2",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "glsl/strength",
+                          "short_name": "strength",
+                          "label": "strength",
+                          "description": "GLSL inputs.strength"
+                        },
+                        "data": {
+                          "constraints": {
+                            "policy": "ClampAdapt",
+                            "range": {
+                              "kind": "uniform",
+                              "max": 4096.0,
+                              "min": -4096.0
+                            }
+                          },
+                          "default_value": {
+                            "Float": 1.0
+                          },
+                          "value": {
+                            "Float": 1.0
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "uuid": "c1b7e51d-5aed-4aad-a7fe-51d04a46bec9",
+                    "type": "mapgyver.particle.behavior_instance",
+                    "user_role": "itemRoot",
+                    "meta": {
+                      "decl_id": "glslBehavior",
+                      "short_name": "glslBehavior",
+                      "can_be_disabled": true,
+                      "label": "Ember Attractor",
+                      "declared_description_key": null,
+                      "declared_description": null,
+                      "user_permissions": {
+                        "can_edit_name": true,
+                        "can_remove_and_duplicate": true
+                      }
+                    },
+                    "children": [
+                      {
+                        "uuid": "627956d4-3b8f-4f67-98b1-ade681dcef80",
+                        "type": "reference",
+                        "meta": {
+                          "decl_id": "definition"
+                        },
+                        "data": {
+                          "default_value": {
+                            "Reference": {
+                              "uuid": "884e88f3-8024-4b8c-84cf-e18c16ba91b1"
+                            }
+                          },
+                          "value": {
+                            "Reference": {
+                              "cached_name": "Point Attractor",
+                              "relative_path_from_root": [
+                                "mapgyver_media_manager",
+                                "particleSystem",
+                                "particle_scene",
+                                "glslBehaviorDefinition"
+                              ],
+                              "uuid": "884e88f3-8024-4b8c-84cf-e18c16ba91b1"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "3d4dc7f6-4fc0-4e9d-a017-8a4f5837fb5a",
+                        "type": "enum",
+                        "meta": {
+                          "decl_id": "target"
+                        },
+                        "data": {
+                          "value": {
+                            "Enum": "Group 1"
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "48365c17-8281-4dca-9f61-3279ca0df89b",
+                        "type": "vec3",
+                        "meta": {
+                          "decl_id": "glsl/center",
+                          "short_name": "center",
+                          "label": "center",
+                          "description": "GLSL inputs.center",
+                          "tags": [
+                            "mapgyver.spatial.translation"
+                          ]
+                        },
+                        "data": {
+                          "constraints": {
+                            "policy": "ClampAdapt",
+                            "range": {
+                              "kind": "uniform",
+                              "max": 1000.0,
+                              "min": -1000.0
+                            }
+                          },
+                          "value": {
+                            "Vec3": [
+                              -1.32,
+                              1.22,
+                              0.0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "02682849-b7ff-4c0e-b909-35c54b0dec04",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "glsl/radius",
+                          "short_name": "radius",
+                          "label": "radius",
+                          "description": "GLSL inputs.radius",
+                          "tags": [
+                            "mapgyver.spatial.radius"
+                          ]
+                        },
+                        "data": {
+                          "constraints": {
+                            "policy": "ClampAdapt",
+                            "range": {
+                              "kind": "uniform",
+                              "max": 1000.0,
+                              "min": 0.01
+                            }
+                          },
+                          "default_value": {
+                            "Float": 4.0
+                          },
+                          "value": {
+                            "Float": 3.4
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "a9a29160-d86a-4225-81d1-7c6a28eaf0cb",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "glsl/strength",
+                          "short_name": "strength",
+                          "label": "strength",
+                          "description": "GLSL inputs.strength"
+                        },
+                        "data": {
+                          "constraints": {
+                            "policy": "ClampAdapt",
+                            "range": {
+                              "kind": "uniform",
+                              "max": 4096.0,
+                              "min": -4096.0
+                            }
+                          },
+                          "default_value": {
+                            "Float": 1.0
+                          },
+                          "value": {
+                            "Float": 20.0
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "uuid": "9d4f9ca0-f302-488c-a549-39c8e0395798",
+                    "type": "mapgyver.particle.behavior_instance",
+                    "user_role": "itemRoot",
+                    "meta": {
+                      "decl_id": "glslBehavior",
+                      "short_name": "glslBehavior",
+                      "can_be_disabled": true,
+                      "label": "Mint Attractor",
+                      "declared_description_key": null,
+                      "declared_description": null,
+                      "user_permissions": {
+                        "can_edit_name": true,
+                        "can_remove_and_duplicate": true
+                      }
+                    },
+                    "children": [
+                      {
+                        "uuid": "de600515-b665-46f5-91e0-0ffcaa993d63",
+                        "type": "reference",
+                        "meta": {
+                          "decl_id": "definition"
+                        },
+                        "data": {
+                          "default_value": {
+                            "Reference": {
+                              "uuid": "884e88f3-8024-4b8c-84cf-e18c16ba91b1"
+                            }
+                          },
+                          "value": {
+                            "Reference": {
+                              "cached_name": "Point Attractor",
+                              "relative_path_from_root": [
+                                "mapgyver_media_manager",
+                                "particleSystem",
+                                "particle_scene",
+                                "glslBehaviorDefinition"
+                              ],
+                              "uuid": "884e88f3-8024-4b8c-84cf-e18c16ba91b1"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "b6a4f80e-39a7-4209-a9ae-c2c7be07c67d",
+                        "type": "enum",
+                        "meta": {
+                          "decl_id": "target"
+                        },
+                        "data": {
+                          "value": {
+                            "Enum": "Group 2"
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "da197124-96e8-431c-9381-5dc9a1475a86",
+                        "type": "vec3",
+                        "meta": {
+                          "decl_id": "glsl/center",
+                          "short_name": "center",
+                          "label": "center",
+                          "description": "GLSL inputs.center",
+                          "tags": [
+                            "mapgyver.spatial.translation"
+                          ]
+                        },
+                        "data": {
+                          "constraints": {
+                            "policy": "ClampAdapt",
+                            "range": {
+                              "kind": "uniform",
+                              "max": 1000.0,
+                              "min": -1000.0
+                            }
+                          },
+                          "value": {
+                            "Vec3": [
+                              1.32,
+                              -1.15,
+                              0.0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "1c2abb76-eccc-4d44-ade8-e4554e4360ea",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "glsl/radius",
+                          "short_name": "radius",
+                          "label": "radius",
+                          "description": "GLSL inputs.radius",
+                          "tags": [
+                            "mapgyver.spatial.radius"
+                          ]
+                        },
+                        "data": {
+                          "constraints": {
+                            "policy": "ClampAdapt",
+                            "range": {
+                              "kind": "uniform",
+                              "max": 1000.0,
+                              "min": 0.01
+                            }
+                          },
+                          "default_value": {
+                            "Float": 4.0
+                          },
+                          "value": {
+                            "Float": 3.1
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "331cee14-5294-4722-be26-4ace07b597cf",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "glsl/strength",
+                          "short_name": "strength",
+                          "label": "strength",
+                          "description": "GLSL inputs.strength"
+                        },
+                        "data": {
+                          "constraints": {
+                            "policy": "ClampAdapt",
+                            "range": {
+                              "kind": "uniform",
+                              "max": 4096.0,
+                              "min": -4096.0
+                            }
+                          },
+                          "control": {
+                            "mode": "binding",
+                            "spec": {
+                              "mode": "binding"
+                            }
+                          },
+                          "default_value": {
+                            "Float": 1.0
+                          },
+                          "value": {
+                            "Float": 20.0
+                          }
+                        },
+                        "children": [
+                          {
+                            "uuid": "567bb355-b40f-4b2e-be79-66e3c4e65797",
+                            "type": "reference",
+                            "meta": {
+                              "label": "Reference",
+                              "description": "Source parameter whose value drives this parameter.",
+                              "declared_description_key": "parameter_control::reference",
+                              "declared_description": "Source parameter whose value drives this parameter."
+                            },
+                            "data": {
+                              "constraints": {
+                                "policy": "ClampAdapt",
+                                "reference": {
+                                  "root": "EngineRoot",
+                                  "target_kind": "ParameterOnly"
+                                }
+                              },
+                              "control_modes_enabled": false,
+                              "value": {
+                                "Reference": {
+                                  "cached_name": "strength",
+                                  "relative_path_from_root": [
+                                    "mapgyver_media_manager",
+                                    "particleSystem",
+                                    "particle_scene",
+                                    "glslBehavior",
+                                    "glsl/strength"
+                                  ],
+                                  "uuid": "a9a29160-d86a-4225-81d1-7c6a28eaf0cb"
+                                }
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "uuid": "807db1cb-7907-4249-960d-0da39b2faaf5",
+        "type": "mapgyver.screen.manager",
+        "children": [
+          {
+            "uuid": "8e865b81-46d0-4b2b-a02d-d3958445d327",
+            "type": "mapgyver.screen",
+            "user_role": "itemRoot",
+            "meta": {
+              "enabled": false
+            },
+            "children": [
+              {
+                "uuid": "9a47e3ed-8cdd-47a0-b9d5-9e8d441f6feb",
+                "type": "folder",
+                "meta": {
+                  "decl_id": "parameters"
+                },
+                "children": [
+                  {
+                    "uuid": "5b56a38a-025a-4ed5-a166-7a04ad5468fc",
+                    "type": "enum",
+                    "meta": {
+                      "decl_id": "parameters/target_kind"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Enum": "Fullscreen"
+                      },
+                      "value": {
+                        "Enum": "Shared Texture"
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "c30bef35-d34d-4208-9ee1-7f2753d8c295",
+                    "type": "int",
+                    "meta": {
+                      "decl_id": "parameters/width"
+                    },
+                    "data": {
+                      "value": {
+                        "Int": 640
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "c257ae11-6461-4eae-a10e-2cc75dcfbef1",
+                    "type": "int",
+                    "meta": {
+                      "decl_id": "parameters/height"
+                    },
+                    "data": {
+                      "value": {
+                        "Int": 360
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "1c701af7-4654-4a12-b0fd-7efbc47ffd7f",
+                    "type": "str",
+                    "meta": {
+                      "decl_id": "parameters/sender"
+                    },
+                    "data": {
+                      "value": {
+                        "Str": ""
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "uuid": "c1bb3d33-bde4-4d8b-a77e-549fbbca7333",
+                "type": "mapgyver.surface",
+                "user_role": "itemRoot",
+                "meta": {
+                  "decl_id": "surface1",
+                  "short_name": "surface1",
+                  "can_be_disabled": true,
+                  "label": "Surface 1",
+                  "user_permissions": {
+                    "can_edit_name": true,
+                    "can_remove_and_duplicate": true,
+                    "can_edit_color": true
+                  },
+                  "presentation": {}
+                },
+                "children": [
+                  {
+                    "uuid": "10e87fc1-3478-442b-b780-52d06a811a81",
+                    "type": "folder",
+                    "meta": {
+                      "decl_id": "parameters"
+                    },
+                    "children": [
+                      {
+                        "uuid": "47bd524c-cc16-4fa4-b3c2-48e177bf9f9d",
+                        "type": "reference",
+                        "meta": {
+                          "decl_id": "parameters/source_media"
+                        },
+                        "data": {
+                          "value": {
+                            "Reference": {
+                              "cached_name": "Particle System",
+                              "relative_path_from_root": [
+                                "mapgyver_media_manager",
+                                "particleSystem"
+                              ],
+                              "uuid": "e069a2ae-0b05-4ebe-94a6-c940f098c90b"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "1e73698c-3396-47b1-a772-2a014d83669c",
+                        "type": "reference",
+                        "meta": {
+                          "decl_id": "parameters/source_channel"
+                        },
+                        "data": {
+                          "value": {
+                            "Reference": {
+                              "cached_name": "Final",
+                              "relative_path_from_root": [
+                                "mapgyver_media_manager",
+                                "particleSystem",
+                                "channels",
+                                "final"
+                              ],
+                              "uuid": "d81c067c-ca02-4cf5-8796-d77aeffee3d3"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "uuid": "5ae1790e-2421-48a7-bdc2-6d18e99bebcc",
+        "type": "folder",
+        "meta": {
+          "decl_id": "project_settings",
+          "short_name": "projectSettings",
+          "label": "Project Settings"
+        },
+        "data": {
+          "schema_owned": true
+        },
+        "children": [
+          {
+            "uuid": "3f290dde-8bd8-42db-b404-3dbdcc3a883b",
+            "type": "file",
+            "meta": {
+              "decl_id": "project_folder",
+              "short_name": "projectFolder",
+              "label": "Project Folder",
+              "description": "Leave empty to use the folder containing the project file."
+            },
+            "data": {
+              "control_modes_enabled": false,
+              "ui_hints": {
+                "widget": "directory"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

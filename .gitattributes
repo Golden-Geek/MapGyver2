@@ -1,6 +1,8 @@
 docs/product/manifests/** text eol=lf
 # Qualification artifacts retain exact recorded bytes for checksum/reproduction audits.
 docs/progress/evidence/mapgyver-*.json -text
+apps/mapgyver/examples/particle-spirals.mapgyver text eol=lf
+apps/mapgyver/tests/fixtures/particle-phase3.mapgyver text eol=lf
 tools/bootstrap/toolchain.json text eol=lf
 # Tauri writes this manifest with LF during Windows bundling.
 apps/mapgyver/Cargo.toml text eol=lf

@@ -7,11 +7,15 @@ use golden_video::{AlphaMode, ColorEncoding, PixelFormat, TextureId};
 #[test]
 #[cfg(all(windows, feature = "native-video"))]
 fn particle_editor_alone_demands_the_single_raw_particle_procedure() {
-    use crate::preview::{capture::capture_preview, protocol::PreviewSource};
+    use crate::preview::{capture::capture_presentation, protocol::PreviewSource};
     let mut engine = engine();
     let reference = create(&mut engine, MediaKind::ParticleSystem);
     let source = PreviewSource::ParticleView { reference };
-    let capture = capture_preview(&engine, &[source], 8, 8).unwrap();
+    let capture = capture_presentation(&engine, &[source], 8, 8, &[]).unwrap();
+    assert!(
+        capture.outputs.is_empty(),
+        "the editor must not need a configured Screen"
+    );
     let revision = RevisionSource::default();
     let reader = revision.reader();
     let rect = UnitRect::FULL;
