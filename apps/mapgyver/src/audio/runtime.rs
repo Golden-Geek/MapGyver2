@@ -23,11 +23,14 @@ pub(crate) struct Service {
     _worker: BoundedWorker<(), ()>,
 }
 
-pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<Service> {
+pub(crate) fn start(
+    runtime: ProductionRuntime<AppNode>,
+    #[cfg(all(browser_preview, feature = "video-files"))] recorder_audio: crate::recording::AudioHub,
+) -> io::Result<Service> {
     static POOL: OnceLock<RetirementPool> = OnceLock::new();
     let pool = POOL.get_or_init(|| RetirementPool::new(NonZeroUsize::new(4).unwrap()));
-    #[cfg(all(windows, target_arch = "x86_64", feature = "video-files"))]
-    let ndi_tap;
+    #[cfg(all(feature = "video-files", any(browser_preview, all(windows, target_arch = "x86_64"))))]
+    let tap;
     #[cfg(feature = "video-files")]
     let (playback, output, reader) = {
         use super::playback;
@@ -41,10 +44,11 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<Service> 
         )
         .map_err(io::Error::other)?;
         let output = playback::Output::default();
-        #[cfg(all(windows, target_arch = "x86_64"))]
+        #[cfg(any(browser_preview, all(windows, target_arch = "x86_64")))]
         let outbound = {
-            let (tap, reader) = playback::ndi_screen::tap(&config, &limits).map_err(io::Error::other)?;
-            ndi_tap = tap;
+            let (writer, reader) =
+                golden_audio::virtual_output_tap(&config, &limits, playback::TAP_SLOTS).map_err(io::Error::other)?;
+            tap = writer;
             reader
         };
         let worker = playback::start(
@@ -54,8 +58,10 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<Service> 
             &config,
             &limits,
             pool,
-            #[cfg(all(windows, target_arch = "x86_64"))]
+            #[cfg(any(browser_preview, all(windows, target_arch = "x86_64")))]
             outbound,
+            #[cfg(browser_preview)]
+            recorder_audio,
         )?;
         (worker, output, reader)
     };
@@ -72,8 +78,8 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<Service> 
             #[cfg(feature = "video-files")]
             let (engine, backend) = native_engine(
                 reader,
-                #[cfg(all(windows, target_arch = "x86_64"))]
-                ndi_tap,
+                #[cfg(any(browser_preview, all(windows, target_arch = "x86_64")))]
+                tap,
             );
             #[cfg(not(feature = "video-files"))]
             let (engine, backend) = native_engine();
@@ -108,7 +114,8 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>) -> io::Result<Service> 
 
 fn native_engine(
     #[cfg(feature = "video-files")] reader: golden_audio::PcmPlaybackReader,
-    #[cfg(all(windows, target_arch = "x86_64", feature = "video-files"))] ndi_tap: golden_audio::VirtualOutputTapWriter,
+    #[cfg(all(feature = "video-files", any(browser_preview, all(windows, target_arch = "x86_64"))))]
+    tap: golden_audio::VirtualOutputTapWriter,
 ) -> (Result<AudioEngine, String>, Option<BackendId>) {
     let backend = compiled_cpal_backend_catalog()
         .into_iter()
@@ -121,9 +128,9 @@ fn native_engine(
     {
         builder = builder.with_pcm_playback(reader);
     }
-    #[cfg(all(windows, target_arch = "x86_64", feature = "video-files"))]
+    #[cfg(all(feature = "video-files", any(browser_preview, all(windows, target_arch = "x86_64"))))]
     {
-        builder = builder.with_virtual_output_tap(ndi_tap);
+        builder = builder.with_virtual_output_tap(tap);
     }
     for device_backend in compiled_cpal_backends() {
         builder = builder.with_boxed_backend(device_backend);

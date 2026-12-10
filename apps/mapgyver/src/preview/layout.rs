@@ -10,6 +10,10 @@ use std::collections::HashMap;
 
 mod handoff;
 pub(crate) use handoff::{Handoff, PreviewImages};
+#[cfg(browser_preview)]
+mod recording;
+#[cfg(browser_preview)]
+pub(crate) use recording::RecordingAtlas;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(particle_gpu), allow(dead_code))]
@@ -58,6 +62,12 @@ pub(crate) enum PreviewOutputs {
         routes: Vec<PreviewFrameRoute>,
         descriptor: TextureDescriptor,
     },
+    #[cfg(browser_preview)]
+    Recording {
+        atlas: RecordingAtlas,
+        output: OutputId,
+        descriptor: TextureDescriptor,
+    },
 }
 
 impl From<PreviewLayout> for PreviewOutputs {
@@ -72,6 +82,8 @@ impl PreviewOutputs {
             Self::Window(layout) => Some(layout.layout.routing_guard.clone()),
             #[cfg(browser_preview)]
             Self::Frames { .. } => None,
+            #[cfg(browser_preview)]
+            Self::Recording { .. } => None,
         }
     }
 
@@ -80,6 +92,8 @@ impl PreviewOutputs {
             Self::Window(layout) => outputs.insert(layout.output),
             #[cfg(browser_preview)]
             Self::Frames { routes, .. } => routes.iter().all(|route| outputs.insert(route.output)),
+            #[cfg(browser_preview)]
+            Self::Recording { output, .. } => outputs.insert(*output),
         };
         unique
             .then_some(())
@@ -91,6 +105,8 @@ impl PreviewOutputs {
             Self::Window(layout) => layout.references(),
             #[cfg(browser_preview)]
             Self::Frames { routes, .. } => Ok(routes.iter().filter_map(|route| route.source.reference()).collect()),
+            #[cfg(browser_preview)]
+            Self::Recording { atlas, .. } => Ok(atlas.sources.iter().filter_map(|source| source.reference()).collect()),
         }
     }
 
@@ -99,6 +115,8 @@ impl PreviewOutputs {
             Self::Window(_) => 1,
             #[cfg(browser_preview)]
             Self::Frames { routes, .. } => routes.len(),
+            #[cfg(browser_preview)]
+            Self::Recording { .. } => 1,
         }
     }
 
@@ -111,6 +129,8 @@ impl PreviewOutputs {
                     .iter()
                     .filter(|route| matches!(route.source, PreviewSource::BrowserParticleView { .. }))
                     .count()),
+            #[cfg(browser_preview)]
+            Self::Recording { .. } => Ok(1),
         }
     }
 
@@ -123,6 +143,8 @@ impl PreviewOutputs {
                     .iter()
                     .filter(|route| matches!(route.source, PreviewSource::BrowserParticleView { .. }))
                     .count()),
+            #[cfg(browser_preview)]
+            Self::Recording { atlas, .. } => Ok(atlas.sources.len()),
         }
     }
 
@@ -154,6 +176,8 @@ impl PreviewOutputs {
                     }
                 }
             }
+            #[cfg(browser_preview)]
+            Self::Recording { .. } => {}
         }
         extra
     }
@@ -207,6 +231,15 @@ impl PreviewOutputs {
                         });
                     }
                 }
+                Ok(PreviewImages::new())
+            }
+            #[cfg(browser_preview)]
+            Self::Recording {
+                atlas,
+                output,
+                descriptor,
+            } => {
+                atlas.append(&mut submission.plan, *output, *descriptor, channels, screens)?;
                 Ok(PreviewImages::new())
             }
         }

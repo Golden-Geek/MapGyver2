@@ -9,6 +9,7 @@ mod omt;
 mod parameters;
 pub mod preferences;
 pub mod preview;
+pub mod recording;
 pub mod screens;
 
 #[cfg(test)]

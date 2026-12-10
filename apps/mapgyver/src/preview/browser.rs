@@ -50,6 +50,7 @@ mod textures;
 mod desktop;
 #[cfg(portable_preview)]
 mod particle_views;
+pub(crate) mod recorder;
 #[cfg(not(all(windows, feature = "native-video")))]
 use desktop::Desktop;
 #[cfg(not(all(windows, feature = "native-video")))]
@@ -332,6 +333,7 @@ fn start_worker(
                             let next = Owner::new(
                                 OUTPUT_SLOTS,
                                 browser_capture_extent(),
+                                None,
                                 #[cfg(all(windows, feature = "native-video"))]
                                 id,
                                 #[cfg(not(all(windows, feature = "native-video")))]
@@ -391,6 +393,7 @@ fn start_worker(
                     Owner::new(
                         1,
                         browser_capture_extent(),
+                        None,
                         #[cfg(all(windows, feature = "native-video"))]
                         id,
                         #[cfg(not(all(windows, feature = "native-video")))]
@@ -419,6 +422,7 @@ fn start_worker(
                     Owner::new(
                         textures::SLOTS,
                         textures::extent(),
+                        None,
                         #[cfg(native_d3d11)]
                         id,
                         #[cfg(not(native_d3d11))]
@@ -476,6 +480,7 @@ impl Owner {
     fn new(
         slots: usize,
         extent: Extent2D,
+        capture_rate: Option<golden_time::RationalRate>,
         #[cfg(all(windows, feature = "native-video"))] adapter: AdapterId,
         #[cfg(not(all(windows, feature = "native-video")))] windows: Option<WindowOutputs>,
         #[cfg(portable_web)] web_adapter: WebAdapter,
@@ -498,7 +503,9 @@ impl Owner {
         let preview_only = windows.is_none();
         #[cfg(not(portable_web))]
         let preview_only = true;
-        if preview_only {
+        if let Some(rate) = capture_rate {
+            config.video.frame_rate = rate;
+        } else if preview_only {
             config.video.frame_rate = golden_time::RationalRate::new(15, 1).unwrap();
         }
         #[cfg(not(all(windows, feature = "native-video")))]

@@ -48,10 +48,14 @@
 	import '../lib/workbench.css';
 	import { treeIcons, panelIcons } from '../lib/icons/tree';
 	import { provideDocumentSelection } from '../lib/selection.svelte';
+	import { provideRecorder, recorderTrackType } from '../lib/recording/state.svelte';
+	import RecorderPanel from '../lib/recording/RecorderPanel.svelte';
+	import RecorderToolbar from '../lib/recording/RecorderToolbar.svelte';
 	const host = useApplicationHost(),
 		browserPreviews = provideBrowserPreviews(),
 		preview = providePreview(() => hasDesktopHost() || browserPreviews.mode !== 'disabled');
 	provideDocumentSelection();
+	provideRecorder();
 	provideVideoStatus();
 	registerParameterVisibility();
 	registerSenderAdornment();
@@ -106,6 +110,9 @@
 	onMount(() => preview.mount());
 	// Medias is a container. Its children are already presented in the Medias panel.
 	registerNodeInspector('mapgyver.media.manager', { childFilter: () => false });
+	registerNodeInspector('mapgyver.recorder', {
+		childFilter: (child) => child.node_type !== recorderTrackType
+	});
 	for (const type of [
 		'mapgyver.media',
 		'mapgyver.media.fx',
@@ -136,6 +143,7 @@
 		[Web.panelType]: mediaEditorPanel(Web, WebInteractionPanel),
 		[Shader.panelType]: mediaEditorPanel(Shader, ShaderEditorPanel),
 		screenManager: { title: 'Screens', icon: panelIcons.screen, component: ScreenManagerPanel },
+		recorder: { title: 'Recorder', icon: panelIcons.recorder, component: RecorderPanel },
 		screenWarp: { title: 'Screen Warping', icon: panelIcons.screen, component: ScreenWarpPanel },
 		surfaceSource: {
 			title: 'Surface Source',
@@ -172,6 +180,12 @@
 			panelId: 'screen-manager',
 			panelType: 'screenManager',
 			required: true,
+			position: { referencePanelId: 'media-manager', direction: 'within' }
+		},
+		{
+			panelId: 'recorder',
+			panelType: 'recorder',
+			inactive: true,
 			position: { referencePanelId: 'media-manager', direction: 'within' }
 		},
 		{
@@ -258,6 +272,7 @@
 		httpBaseUrl={host.endpoints.httpBaseUrl}
 		wsUrl={host.endpoints.wsUrl}>
 		{#snippet header()}
+			<RecorderToolbar />
 			{#if !hasDesktopHost()}<BrowserPreviewQuality />{/if}
 		{/snippet}
 		{#snippet footer()}<VideoRuntimeFooter />{/snippet}
