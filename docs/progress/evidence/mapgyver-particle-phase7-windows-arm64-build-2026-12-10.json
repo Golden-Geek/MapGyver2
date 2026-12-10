@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-10",
+  "scope": "Windows ARM64 cross-build and unsigned NSIS payload inspection, not native execution or performance",
+  "source": {
+    "mapgyver": "09aec29d1790c094f4c899fcbcee9795783f0aa5",
+    "golden": "4a8e4a6aa2a28c9e262696de883f219d8749fca1",
+    "ffmpegSdkActionsRun": 48497066296
+  },
+  "software": {
+    "rust": "1.97.0",
+    "node": "26.5.0",
+    "npm": "11.17.0",
+    "target": "aarch64-pc-windows-msvc",
+    "host": "x86_64-pc-windows-msvc",
+    "profile": "dev",
+    "lockedCheckAndBuild": true
+  },
+  "sha256": {
+    "unsignedInstaller": "b487f3bb9830b28fb6c90271e18c63c31ef9422c8f16a29ee74a99f0fb154f42",
+    "packagedApp": "0ba4ef33e4a26cdaed9f79f106f864f75ed746a5118604415d729072c3727078",
+    "receiver": "6f901cd25f723073e5d95c4001703d1e0627371d0ba9d417aa6456fca6fd902b",
+    "packagedExample": "243fd5d8bee988189d9039c1aaa711d0638b6acf380da5960de7c9bd0c3a2492"
+  },
+  "packageChecks": {
+    "appAndReceiverPeMachine": "0xaa64",
+    "normalTauriNsisMarkerOnlyAppDifference": true,
+    "packedFfmpegDllsEqualVerifiedSdk": 5,
+    "packagedExampleEqualsTrackedProject": true,
+    "nativeInstallerAndParticleRun": false
+  }
+}

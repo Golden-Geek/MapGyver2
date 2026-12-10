@@ -65,6 +65,6 @@ Phase handoffs and checks are in the [particle media integration note](docs/arch
 Use only a percentage and three short lines. Increase the percentage after a phase passes and its commit exists. On a blocked turn, name the obstacle on Current. At completion use “Complete” and “None” for Current and Next.
 
 **90% complete**\
-**Previous** — Qualified Windows x64 and verified Golden’s portable GPU runtime.\
-**Current** — Verified wgpu particles, GLSL recovery, and independent views on software Vulkan.\
-**Next** — Qualify native Linux, macOS, and Windows ARM64 hardware.
+**Previous** — Verified wgpu particles, GLSL recovery, and independent views on software Vulkan.\
+**Current** — Cross-built and verified the Windows ARM64 package payload and added a native GPU test.\
+**Next** — Run the ARM64 GPU test on a published qualification branch, then qualify Linux and macOS.
