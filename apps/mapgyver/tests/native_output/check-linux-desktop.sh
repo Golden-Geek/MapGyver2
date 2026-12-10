@@ -29,7 +29,19 @@ apt-get -qq install -y --no-install-recommends \
 
 cd /workbench
 export PLAYWRIGHT_BROWSERS_PATH=/opt/playwright
-node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
+# A mirror can drop the indexed package version during an Ubuntu update.
+# Each install-deps attempt refreshes APT metadata before installing packages.
+for attempt in 1 2 3; do
+    if node node_modules/playwright-core/cli.js install-deps chromium-headless-shell; then
+        break
+    fi
+    if [[ $attempt -eq 3 ]]; then
+        exit 1
+    fi
+    printf 'Retrying Playwright system dependencies after attempt %s\n' "$attempt" >&2
+    sleep "$((attempt * 15))"
+done
+node node_modules/playwright-core/cli.js install --only-shell chromium
 useradd --create-home mapgyver-qa
 # WebKit and the display servers run as an ordinary desktop user.
 runuser -u mapgyver-qa -- env MAPGYVER_TEST_BINARY=/usr/bin/mapgyver2 bash -se <<'DESKTOP'
