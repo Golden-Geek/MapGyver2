@@ -22,7 +22,10 @@
 		"shortDescription": "Native video composition and projection mapping",
 		"longDescription": "MapGyver 2 is a video composition and projection mapping application built on the shared Golden runtime.",
 		"licenseFile": "../../LICENSE",
-		"resources": { "assets/fonts/OFL.txt": "licenses/NotoSansMono-OFL.txt" },
+		"resources": {
+			"assets/fonts/OFL.txt": "licenses/NotoSansMono-OFL.txt",
+			"examples/particle-spirals.mapgyver": "examples/particle-spirals.mapgyver"
+		},
 		"icon": ["icons/icon.png", "icons/icon.ico", "icons/icon.icns"],
 		"windows": {
 			"nsis": {

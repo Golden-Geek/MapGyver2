@@ -327,3 +327,71 @@ Pinned software checks passed for the locked native build, 16 MapGyver tests, an
 Video shader, procedure, plan and preview tests with both D3D11 and wgpu features enabled.
 Three opt-in Golden hardware tests remained ignored. Both workspace npm type checks, Rust
 formatting in each repository, and formatting for the changed Svelte and TypeScript files passed.
+
+## Phase 7 example and qualification
+
+[Particle Spirals](../../apps/mapgyver/examples/particle-spirals.mapgyver) is a normal sparse
+project with the GLSL source and inputs embedded. The desktop resource manifest includes it.
+Extraction from the local unsigned x64 NSIS installer recovered the exact checked-in project
+by SHA-256. This was a resource check, not an installed or signed release qualification.
+The [hook reference](../reference/particle-glsl.md) describes the two hooks and how to operate
+the example. Its Screen has the Surface wired to the media, with output off by default. This
+exposed a capture bug where a Particle Editor open on its own lost the channel during native
+presentation capture. The actual host now retains `ParticleView` channel demand when it adds
+Screen routes, and the editor-alone test runs through native presentation capture. The example
+opens and compiles in the 3D editor before any Screen is enabled.
+
+The native qualification fixture loads the checked-in example and a Phase 3 sparse project
+from commit `b2c0790d0` (machine display hints removed, original particle graph retained).
+On each Windows adapter it checks independent mapped pixel motion, typed parameters and the
+shared Inspector header, live retirement of three new pools after create/publish/delete, and
+the example's output after reload. The cases include both conditional emitter shape controls
+and both camera projections. The audit covers 35 fixed typed Golden fields across the scene,
+emitter, camera, directional force, vortex, definition and instance, plus Float, Vec3 and Color
+GLSL declarations and values. Zero particle-specific Inspector implementations are registered.
+The source string is a standard Golden parameter edited in the shared code editor, not in a
+particle-specific Inspector.
+
+The measurement preset fixes both the media and Raw Spout Screen at 1920 × 1080 or 3840 × 2160,
+at a requested 60 Hz. The ordinary Media Preview remains installed. It exercises pools of 768,
+16,384 and 65,536 with both GLSL hooks active, two emitters at 1,500 particles/s each, 24-second
+lifetime and 4-pixel sprites. The initialization algorithm fills the configured capacity under
+this preset. The fixture verifies the authored and allocated capacity without reading the pool.
+Each cohort settles for at least 1.8 seconds and samples at least five seconds. The GPU timings
+span the renderer batch, not just the particle compute or physical display age. Memory is the
+sampled DXGI process/adapter usage plus separate renderer texture and exact pool payload counters.
+The sample excludes diagnostic pixel readbacks. No timing threshold was set for this goal.
+
+| Extent | Slots | Intel GPU p95 | RTX 5080 Laptop GPU p95 | Intel / NVIDIA DXGI local high |
+| --- | ---: | ---: | ---: | ---: |
+| 1920 × 1080 | 768 | 5.62 ms | 1.48 ms | 104.2 / 100.6 MiB |
+| 1920 × 1080 | 16,384 | 4.70 ms | 0.19 ms | 106.3 / 101.6 MiB |
+| 1920 × 1080 | 65,536 | 5.10 ms | 0.66 ms | 114.4 / 105.7 MiB |
+| 3840 × 2160 | 768 | 8.48 ms | 0.94 ms | 198.3 / 194.3 MiB |
+| 3840 × 2160 | 16,384 | 7.40 ms | 1.32 ms | 200.4 / 195.4 MiB |
+| 3840 × 2160 | 65,536 | 7.30 ms | 0.79 ms | 208.6 / 199.4 MiB |
+
+Each adapter joined 1,810 advancing content ticks to both accepted Preview and Screen
+deliveries, with exactly one simulation update per tick. Renderer CPU p95 was 0.45–0.76 ms
+across the cohorts. The tracked GPU pool payloads were 51,792, 1,051,216 and 4,196,944 bytes.
+All three pools created in the repeated create/publish/delete check retired while the app was
+still running on each adapter. A separate run during concurrent builds observed 38–50 accepted
+paired frames per second on Intel at 4K. The steady run is not a guaranteed throughput floor.
+The [Windows qualification receipt](../progress/evidence/mapgyver-particle-phase7-windows-2026-12-10.json)
+records hardware and driver versions, hashes, and the timing and memory summaries for each cohort.
+
+Reproduce the Windows matrix on the pinned build with
+`node apps/mapgyver/tests/browser/native-particle-qualification.mjs`. It selects each available
+hardware adapter through saved preferences and verifies that the observed renderer uses it.
+`node apps/mapgyver/tests/headless/particle-projects.mjs` verifies the same files through the
+normal project host on other platforms. Pass `--desktop` to use the bundled desktop host.
+
+Windows x64 D3D11 qualifies the live feature. Ubuntu x64 under WSL built with the locked default
+features, opened both projects, and round-tripped the example in headless mode and the desktop
+host under Xvfb.
+This verifies the document, not a Linux GPU or physical display. `RenderOperation::Procedure`
+and `ProcedureView` are still compiled only for D3D11, and wgpu currently rejects both. Native
+Windows ARM64, Metal and desktop Linux GPU execution and performance are still open. To qualify
+portable GPU execution, extend Golden's bounded procedure plan and wgpu backend, lower the
+embedded GLSL hooks to that backend, and run equivalent native project/output checks. Do not
+route the pool through CPU readback or replace the authored scene with a portable-only format.
