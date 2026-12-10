@@ -587,3 +587,21 @@ to exactly one 8,448-byte pool. The typed capacity field admitted 1 for a reques
 65,536 for a request of 65,537. Reopening the bundled example then restored its own 768-slot pool
 and Screen route. The trace analyzer rejects a device or project restart as evidence of live
 retirement. [Portable lifecycle receipt](../progress/evidence/mapgyver-particle-phase7-portable-lifecycle-2026-12-10.json)
+
+The local candidate `75eaa1e4f5d7051bf07d9e8062ab54320aa7b3fc` adds a manual
+`particle_qualification` input to the platform workflow. After the Golden changes are
+published and verified, pin that revision on the candidate and dispatch
+`mapgyver-platform.yml` with `profile=debug` and `particle_qualification=true`.
+The Apple Silicon and Intel jobs run the six cohorts and lifecycle checks against each
+relocated app. The job records the product and Golden revisions and exports only the log,
+measurement trace, and receipt. The receipt is written after a clean app shutdown and
+identifies whether the runner was hosted. Hosted evidence is not evidence of bare-metal
+performance. [GitHub runner origin context](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#runner-context)
+
+The benchmark checks the reported backend and adapter throughout the run. Set
+`MAPGYVER_PARTICLE_BENCHMARK_EXPECT_BACKEND=Vulkan` and
+`MAPGYVER_PARTICLE_BENCHMARK_EXPECT_ADAPTER` to the intended adapter name for a controlled
+Linux run. Mac qualification requires the actual `Metal` backend. Workflow lint and the
+four analyzer tests passed. The full X11 Vulkan run passed with the backend check enabled.
+Requesting Metal on the same local build instead produced only a Vulkan trace and failed
+without a pass receipt. No Mac or Windows ARM64 qualification run has been dispatched.
