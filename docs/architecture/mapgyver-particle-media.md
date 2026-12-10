@@ -389,9 +389,31 @@ normal project host on other platforms. Pass `--desktop` to use the bundled desk
 Windows x64 D3D11 qualifies the live feature. Ubuntu x64 under WSL built with the locked default
 features, opened both projects, and round-tripped the example in headless mode and the desktop
 host under Xvfb.
-This verifies the document, not a Linux GPU or physical display. `RenderOperation::Procedure`
-and `ProcedureView` are still compiled only for D3D11, and wgpu currently rejects both. Native
-Windows ARM64, Metal and desktop Linux GPU execution and performance are still open. To qualify
-portable GPU execution, extend Golden's bounded procedure plan and wgpu backend, lower the
-embedded GLSL hooks to that backend, and run equivalent native project/output checks. Do not
-route the pool through CPU readback or replace the authored scene with a portable-only format.
+This verifies the document, not a Linux GPU or physical display. Native Windows ARM64, Metal and
+desktop Linux execution and performance are still open.
+
+### Portable runtime prerequisite
+
+Golden `4a8e4a6aa2a28c9e262696de883f219d8749fca1` uses one bounded procedure contract for
+D3D11 and wgpu. Both use the same per-pool clock, plan dependencies, allocation limits and
+project/pass lifetime. On wgpu, raster-only views share structured storage but each has its own
+constants, so view edits can redraw independently without updating the pool or the other camera.
+The shader ABI validates uniform length, pool stride, access mode, shader stages and dispatch size
+before use. Resource-free GLSL libraries use the same work and value limits as the D3D11 route and
+are emitted under separate WGSL symbol prefixes so multiple definitions can link together.
+
+The Golden GPU fixture compiled GLSL into an actual WGSL procedure and checked exact rendered
+pixels on the RTX 5080 Laptop GPU via DX12 and on Vulkan llvmpipe under Ubuntu WSL. It observed one
+step at an admitted timestamp across two views, independent view uniforms, and preserved pool
+state across shader replacement. Reset and final retirement returned the expected initial state.
+It copies only the rendered qualification image, never the structured pool.
+
+A locked Windows build of MapGyver against this revision passed the native `--behavior` and
+`--lifecycle` regressions on the RTX 5080 Laptop GPU. Embedded GLSL still retained the last good
+program through a compile error, and save/reopen kept the live strength binding. The lifecycle
+fixture observed 369 single-update ticks shared by Preview and Screen, and all five pools retired.
+
+This proves the shared runtime, not the MapGyver particle feature on those backends. Next, bind
+the existing scene and embedded GLSL definitions to the portable shader, bring the independent
+3D view into the portable preview route, and qualify actual mapped output and performance. Keep
+the Windows D3D11 implementation and the authored project format intact.
