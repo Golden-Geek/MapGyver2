@@ -109,7 +109,10 @@ jobs:
           relocated="$RUNNER_TEMP/MapGyver QA/MapGyver 2.app"
           ditto "target/$MAPGYVER_PROFILE/bundle/macos/MapGyver 2.app" "$relocated"
           binary=$(bash apps/mapgyver/tests/native_output/check-macos-bundle.sh "$relocated" "$ARCHITECTURE")
+          example="$relocated/Contents/Resources/examples/particle-spirals.mapgyver"
+          cmp apps/mapgyver/examples/particle-spirals.mapgyver "$example"
           printf 'MAPGYVER_TEST_BINARY=%s\n' "$binary" >> "$GITHUB_ENV"
+          printf 'MAPGYVER_PARTICLE_EXAMPLE=%s\n' "$example" >> "$GITHUB_ENV"
 
       - name: Check project authoring, history and Save/New/Load
         run: node apps/mapgyver/tests/headless/media.mjs
@@ -131,6 +134,24 @@ jobs:
 
       - name: Install the FFmpeg command used to create test clips
         run: brew install ffmpeg
+
+      - name: Check particle output from the relocated app
+        shell: bash
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/mapgyver-particles-$ARCHITECTURE.log"
+          shasum -a 256 "$MAPGYVER_TEST_BINARY" "$MAPGYVER_PARTICLE_EXAMPLE" | tee "$log"
+          node apps/mapgyver/tests/headless/portable-particle.mjs --desktop --native-output=macos 2>&1 |
+            tee -a "$log"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mapgyver-macos-${{ matrix.architecture }}-particle-evidence
+          path: ${{ runner.temp }}/mapgyver-particles-${{ matrix.architecture }}.log
+          if-no-files-found: ignore
 
       - name: Check bundled media decoding, Media Preview and Screen Warping
         env:

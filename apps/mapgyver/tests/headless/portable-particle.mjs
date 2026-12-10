@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openLinuxParticleOutput } from '../native_output/particle-linux-output.mjs';
+import { openMacParticleOutput } from '../native_output/particle-macos-output.mjs';
 import { openInitialScreenDesktop, openInitialScreenHeadless } from './initial-screen-host.mjs';
 
 assert(process.env.MAPGYVER_TEST_BINARY, 'Set MAPGYVER_TEST_BINARY to a portable MapGyver build');
@@ -14,8 +15,8 @@ const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-portable-particle-
 const desktop = process.argv.includes('--desktop');
 const nativeMode = process.argv.find((arg) => arg.startsWith('--native-output='))?.split('=')[1];
 assert(
-	nativeMode === undefined || (desktop && ['x11', 'wayland'].includes(nativeMode)),
-	'Select --desktop with --native-output=x11 or --native-output=wayland'
+	nativeMode === undefined || (desktop && ['x11', 'wayland', 'macos'].includes(nativeMode)),
+	'Select --desktop with --native-output=x11, --native-output=wayland or --native-output=macos'
 );
 const checkoutExample = path.resolve('apps/mapgyver/examples/particle-spirals.mapgyver');
 const project = path.resolve(process.env.MAPGYVER_PARTICLE_EXAMPLE ?? checkoutExample);
@@ -153,14 +154,17 @@ try {
 	const reference = media.channels[0].reference;
 	const [screen] = (await inspect('screens')).snapshot.screens;
 	assert.deepEqual(screen.surfaces[0].definition.source, reference);
-	const native = nativeMode
-		? await openLinuxParticleOutput({
-				mode: nativeMode,
-				pid: host.app.pid,
-				screen: screen.id,
-				snapshot: graph
-			})
-		: null;
+	const native =
+		nativeMode === 'macos'
+			? await openMacParticleOutput({ pid: host.app.pid, directory })
+			: nativeMode
+				? await openLinuxParticleOutput({
+						mode: nativeMode,
+						pid: host.app.pid,
+						screen: screen.id,
+						snapshot: graph
+					})
+				: null;
 	const configure = (screen, enabled) =>
 		edit('screens', {
 			kind: 'ConfigureScreen',
@@ -178,11 +182,12 @@ try {
 			until(
 				'native Screen pixels',
 				async () => {
-					const image = await native.read();
-					if (!image) return null;
+					const capture = await native.read();
+					if (!capture) return null;
+					const { image, extent } = capture;
 					const frame = examine(image);
-					assert.equal(frame.pixels, native.extent.width * native.extent.height);
-					return frame;
+					assert.equal(frame.pixels, extent.width * extent.height);
+					return { ...frame, extent };
 				},
 				accept
 			));
@@ -328,7 +333,7 @@ try {
 			screen: screenInitial.extent,
 			nativeOutput: nativeFirst && {
 				backend: nativeMode,
-				extent: native.extent,
+				extent: nativeFirst.extent,
 				mint: nativeFirst.mint,
 				coral: nativeFirst.coral
 			},

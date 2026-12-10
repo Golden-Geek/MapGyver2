@@ -496,3 +496,23 @@ disable before app shutdown. Headless and desktop preview-only runs continued to
 standalone Weston check still passed without a custom test command. The Wayland test observes a
 fixture-owned virtual display. These runs don’t qualify a physical Linux GPU, display, or frame
 time under hardware load. [Linux desktop receipt](../progress/evidence/mapgyver-particle-phase7-linux-desktop-2026-12-10.json)
+
+### macOS WindowServer qualification handoff
+
+The Apple Silicon and Intel workflow jobs now run the particle fixture from the relocated app
+bundle and use its packaged Particle Spirals project. They record the app and project hashes.
+The fixture uses the existing PID-scoped WindowServer observer to find the native Rectangle
+after the workbench opens, then captures the Rectangle's pixels independently of browser
+preview. It accepts Retina backing pixels without treating Cocoa's logical dimensions as
+physical pixels. It also checks that the output window retires while the workbench is alive.
+
+The observer tests passed for window ownership boundaries, backing dimensions, disappearance
+during capture, and invalid or duplicate output. The shared fixture continued to pass from the
+Debian package on X11 and Wayland. The two macOS jobs previously passed generic bundle and Screen
+checks, but the particle step in this revision has not run on either architecture.
+[Earlier macOS platform run](https://github.com/Golden-Geek/MapGyver2/actions/runs/48319643406)
+
+On the published candidate, dispatch `mapgyver-platform.yml` with `profile=debug` and inspect the
+`mapgyver-macos-*-particle-evidence` artifacts. These checks cover native pixels, GLSL recovery,
+camera independence, and project reload. Metal timing and memory qualification still require a
+hardware measurement.
