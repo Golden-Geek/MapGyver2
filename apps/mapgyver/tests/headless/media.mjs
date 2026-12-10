@@ -299,15 +299,21 @@ try {
 	assert.equal(reloaded.recovery ?? null, null);
 	assert.deepEqual(await inspect(), saved);
 	const unsupported = path.join(directory, 'unsupported-media-schema.mapgyver');
-	await writeFile(
-		unsupported,
-		(await readFile(document, 'utf8')).replaceAll('"mapgyver.media"', '"mapgyver.media.v11"')
+	const unreadable = (await readFile(document, 'utf8')).replaceAll(
+		'"mapgyver.media"',
+		'"mapgyver.media.v11"'
 	);
-	await assert.rejects(
-		() => post('/api/ui/project-load', { path: unsupported }),
-		/Unsupported MapGyver node type/
-	);
-	assert.deepEqual(await inspect(), saved, 'Rejected schema load must preserve the live project');
+	await writeFile(unsupported, unreadable);
+	const recovered = await post('/api/ui/project-load', { path: unsupported });
+	assert.equal(path.basename(recovered.path), 'unsupported-media-schema.mapgyver');
+	assert.equal(recovered.recovery.problems.length, saved.media.length);
+	for (const { message } of recovered.recovery.problems)
+		assert.match(message, /unsupported node type 'mapgyver\.media\.v11'/i);
+	assert.deepEqual(await inspect(), { assets: saved.assets, media: [] });
+	assert.equal(await readFile(unsupported, 'utf8'), unreadable);
+	const restored = await post('/api/ui/project-load', { path: document });
+	assert.equal(restored.recovery ?? null, null);
+	assert.deepEqual(await inspect(), saved);
 	for (const source of sources) {
 		for (const reference of [source.first, source.second])
 			assert.deepEqual((await channel(reference)).reference, reference);
