@@ -43,7 +43,7 @@ fn texture_reference(target: Option<NodeUuid>) -> NodeReference {
 #[children(
     folder(parameters, label = "Channel Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
         source_kind: Enum = "SolidColor" (label = "Source kind", read_only = true, persist_read_only_value = true,
-            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence"]));
+            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence", "ParticleSystem"]));
         webcam_settings: String = String::new() (label = "Webcam Settings", show_in_nested_inspector = false, show_in_inspector_content = false,
             dependency = |node: &Self| node.kind() == MediaKind::Webcam);
         kinect_mode: Enum = "RGB" (label = "Stream", enum_options = crate::parameters::enum_options(KinectMode::LABELS),
@@ -352,7 +352,7 @@ impl ChannelNode {
                     File::new(file.as_ref().map(super::assets::locator_path).unwrap_or_default())
                 );
             }
-            ChannelSource::Composition { .. } | ChannelSource::Sequence { .. } => {}
+            ChannelSource::Composition { .. } | ChannelSource::Sequence { .. } | ChannelSource::ParticleSystem => {}
             ChannelSource::Spout { sender } => {
                 let name = sender.unwrap_or_default();
                 seed!(sender, name.clone());
@@ -474,6 +474,7 @@ impl ChannelNode {
             },
             "Composition" => ChannelSource::Composition { canvas },
             "Sequence" => ChannelSource::Sequence { canvas },
+            "ParticleSystem" => ChannelSource::ParticleSystem,
             kind @ ("SharedTexture" | "Ndi" | "Omt") => {
                 let name = self.sender_name(media.sender_selection().unwrap());
                 let sender = (!name.is_empty()).then_some(name);
@@ -610,6 +611,7 @@ impl ChannelNode {
             ChannelSource::Reference { .. }
             | ChannelSource::Composition { .. }
             | ChannelSource::Sequence { .. }
+            | ChannelSource::ParticleSystem
             | ChannelSource::Matrix { .. } => {
                 return Err("derived outputs have no authored channel settings".into());
             }
@@ -1197,6 +1199,7 @@ impl Node for ChannelNode {
                     "Composition",
                     "Matrix",
                     "Sequence",
+                    "ParticleSystem",
                 ][..],
             ),
             (self.output_kind.get_ref().as_str(), &["Final", "Layer", "Group"][..]),

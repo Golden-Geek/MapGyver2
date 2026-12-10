@@ -107,6 +107,7 @@ pub enum MediaKind {
     Composition,
     Matrix,
     Sequence,
+    ParticleSystem,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -132,6 +133,7 @@ impl MediaKind {
             Self::Composition => "Composition",
             Self::Matrix => "Matrix",
             Self::Sequence => "Sequence",
+            Self::ParticleSystem => "Particle System",
         }
     }
 
@@ -277,6 +279,7 @@ pub struct LibraryShader {
 #[serde(tag = "kind")]
 #[serde(deny_unknown_fields)]
 pub enum ChannelSource {
+    ParticleSystem,
     Sequence {
         canvas: Extent2D,
     },

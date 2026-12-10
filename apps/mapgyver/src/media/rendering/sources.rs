@@ -6,6 +6,8 @@ pub struct SourceObservations {
     pub(super) project: ProjectEpoch,
     pub(super) device: Option<DeviceGeneration>,
     pub(super) sources: Vec<Source>,
+    #[cfg(all(windows, feature = "native-video"))]
+    pub(super) native_procedures: bool,
     #[cfg(kinect_runtime)]
     pub(super) kinect: super::kinect::Observations,
     #[cfg(webcam_runtime)]
@@ -52,6 +54,8 @@ impl SourceObservations {
                         b.incompatible,
                     )
             });
+        #[cfg(all(windows, feature = "native-video"))]
+        let equivalent = equivalent && self.native_procedures == other.native_procedures;
         #[cfg(all(windows, target_arch = "x86_64"))]
         let equivalent = equivalent && self.ndi == other.ndi;
         #[cfg(kinect_runtime)]
@@ -108,6 +112,8 @@ pub(super) fn capture(
         project: snapshot.project,
         device,
         sources,
+        #[cfg(all(windows, feature = "native-video"))]
+        native_procedures: runtime.d3d11_control().is_some(),
         #[cfg(kinect_runtime)]
         kinect,
         #[cfg(webcam_runtime)]

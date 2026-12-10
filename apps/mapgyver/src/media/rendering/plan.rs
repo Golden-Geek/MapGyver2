@@ -530,6 +530,19 @@ pub(super) fn build(
                             .map_err(|error| error.to_string())?,
                     );
                 }
+                Some(ChannelSource::ParticleSystem) => {
+                    entry.source = None;
+                    resolution =
+                        resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
+                    #[cfg(all(windows, feature = "native-video"))]
+                    if observations.native_procedures
+                        && !rejected.contains(&reference)
+                        && let Some(scene) = &channel.particle
+                    {
+                        operation = scene.operation()?;
+                        resolution.availability = ChannelAvailability::Ready;
+                    }
+                }
                 Some(ChannelSource::Shader { .. }) => {
                     entry.source = None;
                     resolution =

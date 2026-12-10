@@ -120,3 +120,26 @@ Windows x64 on 2026-12-10, using Rust/Cargo 1.97.0 (MSVC), Node 26.5.0 and npm 1
   or fixture was changed in this documentation phase to work around that baseline failure.
 
 These are Shader Media and checkout baselines, not Particle System qualification.
+
+## Phase 2 checkpoint
+
+On Windows D3D11, Add Media → Particle System now creates a media-owned Golden scene with a
+default point emitter, an output camera and one `Final` channel. The initial pool holds up to
+768 particles and starts with visible emission. The generic Inspector exposes the scene,
+emitter and camera parameters. The channel follows the normal media resolution policy and
+the first media automatically routes into the existing startup Surface.
+
+Golden `21d75b6eaf0ae9231a33278866f0e74ac1e514cc` adds the app-neutral native procedure.
+It uses the render worker’s D3D11 device, a bounded structured buffer and an instanced draw.
+Preview and mapped output consume the pass texture. The pool is separate from target size and
+from the authored node tree. `particles.hlsl` is MapGyver’s bundled GPU program. It is not yet a
+user-authored GLSL hook. The portable backend does not render this pass yet.
+
+The [native acceptance fixture](../../apps/mapgyver/tests/browser/native-particle-media.mjs)
+created the media from the real WebView2 menu on an NVIDIA GeForce RTX 5080 Laptop GPU.
+It verified the default emitter and camera, the existing Surface’s automatic source, installation
+of regular Media Preview, and changing particle pixels in three actual Preview captures and
+three independent 640 × 360 Spout captures of the mapped Screen. The Screen samples also had
+transparent empty pixels. This is a functional Windows x64 check, not a timing, memory, or
+cross-platform qualification. Next, complete lifecycle and prove per-tick fan-out and instance
+independence directly.

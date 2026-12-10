@@ -633,7 +633,8 @@ pub(crate) fn media_tree(label: String, definition: ChannelDefinition) -> (NodeT
     let paired_export = !definition.media_kind().has_authored_channel_variants();
     let media = MediaNode::from_definition(label, &definition);
     let sequence = definition.media_kind() == MediaKind::Sequence;
-    let channel_label = if sequence || definition.media_kind() == MediaKind::Matrix {
+    let particle = definition.media_kind() == MediaKind::ParticleSystem;
+    let channel_label = if sequence || particle || definition.media_kind() == MediaKind::Matrix {
         "Final"
     } else {
         "Channel 1"
@@ -664,6 +665,9 @@ pub(crate) fn media_tree(label: String, definition: ChannelDefinition) -> (NodeT
     }
     if matrix_canvas.is_some() {
         tree.children.push(NodeTree::new(MediaNode::matrix_app_control()));
+    }
+    if particle {
+        tree.children.push(super::particle::tree());
     }
     (tree, reference)
 }
@@ -887,6 +891,9 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                     }
                     if child == channels
                         || Some(child) == node.application_node()
+                        || (node.kind() == MediaKind::ParticleSystem
+                            && Some(child) == node.particle_scene_node()
+                            && matches!(engine.nodes.get(child), Some(AppNode::ParticleScene(_))))
                         || matches!(
                             engine.nodes.get(child),
                             Some(AppNode::CompositionPlacement(_) | AppNode::MediaFx(_))
@@ -907,6 +914,15 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 if node.kind() == MediaKind::Sequence && !has_timeline {
                     return Err("Sequence media requires its Timeline".into());
                 }
+                if node.kind() == MediaKind::ParticleSystem
+                    && (children.len() != 1
+                        || !matches!(
+                            node.particle_scene_node().and_then(|id| engine.nodes.get(id)),
+                            Some(AppNode::ParticleScene(_))
+                        ))
+                {
+                    return Err("Particle System requires its scene and exactly one output channel".into());
+                }
                 if children.is_empty()
                     || children
                         .iter()
@@ -917,6 +933,15 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 if node.kind() == MediaKind::Composition && children.len() != 1 {
                     return Err("Composition must expose exactly one output channel".into());
                 }
+            }
+            AppNode::ParticleScene(scene) => scene.validate(engine)?,
+            AppNode::ParticleEmitter(_) | AppNode::ParticleCamera(_)
+                if !matches!(
+                    node.node_data().parent.and_then(|id| engine.nodes.get(id)),
+                    Some(AppNode::ParticleScene(_))
+                ) =>
+            {
+                return Err("Particle emitters and output cameras belong to a Particle Scene".into());
             }
             AppNode::MediaFx(node) => {
                 if node

@@ -21,6 +21,7 @@ import { mediaIconKind } from './media-kind';
 import channel from './channel.svg';
 import reference from 'golden_ui/style/icons/parameter/reference.svg';
 import shader from 'golden_ui/style/icons/node/script.svg';
+import particle from './nodes/particle.svg';
 
 export const mediaIcons = {
 	Reference: reference,
@@ -34,6 +35,7 @@ export const mediaIcons = {
 	Sequence: sequence,
 	Video: video,
 	Shader: shader,
+	ParticleSystem: particle,
 	Web: media,
 	KinectV2: video,
 	Webcam: video,
@@ -61,6 +63,7 @@ export const treeIcons: NodeIconSet = {
 		'mapgyver.media.picture': mediaIcons.Picture,
 		'mapgyver.media.video': mediaIcons.Video,
 		'mapgyver.media.shader': mediaIcons.Shader,
+		'mapgyver.media.particle_system': particle,
 		'mapgyver.media.web': mediaIcons.Web,
 		'mapgyver.media.kinect_v2': mediaIcons.KinectV2,
 		'mapgyver.media.webcam': mediaIcons.Webcam,
