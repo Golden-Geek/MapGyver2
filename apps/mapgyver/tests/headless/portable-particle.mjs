@@ -201,6 +201,7 @@ try {
 	const paused = child(child(scene, 'particles'), 'paused');
 	const camera = nodes.find(({ node_type }) => node_type === 'mapgyver.particle.camera');
 	const position = child(camera, 'position');
+	const targetPosition = child(camera, 'target_position');
 	const output = viewer('channel', { kind: 'Channel', reference });
 	const editor = viewer('independent 3D view', {
 		kind: 'BrowserParticleView',
@@ -248,12 +249,16 @@ try {
 		nativeView && settle(nativeView)
 	]);
 	const vector = position.data.param.value.Vec3;
+	const target = targetPosition.data.param.value.Vec3;
+	// Translate the full camera rig. Moving only the eye still points it at the particles.
 	await set(position, { Vec3: [vector[0] + 100, vector[1], vector[2]] });
+	await set(targetPosition, { Vec3: [target[0] + 100, target[1], target[2]] });
 	const empty = ({ mint, coral }) => mint + coral === 0;
 	await Promise.all([output(empty), mapped(empty)]);
 	if (frozenNative) await nativeView((frame) => empty(frame) && frame.lit === 0);
 	await editor(still(frozenEditor), true);
 	await set(position, { Vec3: vector });
+	await set(targetPosition, { Vec3: target });
 	await Promise.all([output(still(frozen)), mapped(colored)]);
 	if (frozenNative) await nativeView(still(frozenNative));
 	await editor(still(frozenEditor), true);
