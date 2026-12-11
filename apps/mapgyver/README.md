@@ -652,6 +652,14 @@ TCP port 7011 in your firewall to trusted devices.
 The [browser preview fixture](tests/browser/browser-preview.mjs) exercises the bundled workbench
 over HTTP, Video transport under throttling, held editing gestures and renderer retirement.
 
+### Protocol generators
+
+Run the development-only generators with `--features protocol-codegen`. For example:
+
+```sh
+cargo run --locked -p MapGyver --features protocol-codegen --bin generate_media_protocol -- apps/mapgyver/ui/src/lib/media/generated
+```
+
 ### Windows installer
 
 The NSIS installer installs for the current Windows user. With `/S`, it runs unattended and

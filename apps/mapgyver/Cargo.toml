@@ -12,6 +12,7 @@ name = "mapgyver"
 application-process-fixture = ["dep:windows"]
 default = ["native-video", "video-files"]
 video-files = ["golden_video/ffmpeg"]
+protocol-codegen = []
 wgpu-preview = ["golden_video/wgpu-backend", "golden_video/browser-preview"]
 native-video = ["golden_video/d3d11", "golden_video/browser-preview", "dep:arc-swap", "dep:windows", "dep:windows-core", "dep:notify"]
 native-presentation-smoke = ["dep:windows"]
@@ -115,3 +116,23 @@ path = "tests/native_video/source_fixture.rs"
 test = false
 bench = false
 required-features = ["native-video-smoke"]
+
+[[bin]]
+name = "generate_media_protocol"
+path = "tools/codegen/generate_media_protocol.rs"
+required-features = ["protocol-codegen"]
+
+[[bin]]
+name = "generate_screen_protocol"
+path = "tools/codegen/generate_screen_protocol.rs"
+required-features = ["protocol-codegen"]
+
+[[bin]]
+name = "generate_preview_protocol"
+path = "tools/codegen/generate_preview_protocol.rs"
+required-features = ["protocol-codegen"]
+
+[[bin]]
+name = "generate_recorder_protocol"
+path = "tools/codegen/generate_recorder_protocol.rs"
+required-features = ["protocol-codegen"]

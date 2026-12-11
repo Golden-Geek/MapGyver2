@@ -35,7 +35,7 @@ wry = { path = "golden/vendor/wry-0.57.4" }
 
 [profile.release]
 opt-level = 3
-lto = true
+lto = "thin"
 
 # Bound development disk usage while retaining line tables for backtraces.
 # Opt in to incremental compilation per session with CARGO_INCREMENTAL=1.

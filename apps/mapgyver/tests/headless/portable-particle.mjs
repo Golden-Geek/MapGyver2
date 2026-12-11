@@ -137,8 +137,8 @@ function viewer(label, source) {
 	};
 }
 
-async function until(label, sample, accepts) {
-	const deadline = Date.now() + 12000;
+async function until(label, sample, accepts, timeout = 12000) {
+	const deadline = Date.now() + timeout;
 	let result;
 	do {
 		result = await sample();
@@ -279,14 +279,17 @@ try {
 		)
 	});
 	const usesEditedProgram = ({ violet, mint }) => violet > 50 && mint < 10;
-	let edited;
-	for (let attempt = 0; attempt < 20 && !edited; attempt++) {
-		await reset();
-		await delay(200);
-		const frame = await output(undefined, true);
-		if (usesEditedProgram(frame)) edited = frame;
-	}
-	assert(edited, 'the edited GLSL spawn shader must change the rendered particles');
+	// Allow each replacement plan to install before requesting another reset.
+	const edited = await until(
+		'edited GLSL spawn shader pixels',
+		async () => {
+			await reset();
+			await delay(1250);
+			return output(undefined, true);
+		},
+		usesEditedProgram,
+		45000
+	);
 	const editedNative = nativeView && (await nativeView(usesEditedProgram));
 	await set(source, { Str: 'void spawn(' });
 	// Move the edit through the normal bounded compile lane before resetting the pool again.
