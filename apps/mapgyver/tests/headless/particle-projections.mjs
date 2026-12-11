@@ -99,7 +99,9 @@ function measure(jpeg) {
 		y += Math.floor(i / width) + 0.5;
 		peak = Math.max(peak, r);
 	}
-	return { count, x: x / count / width, y: y / count / height, peak, left, right };
+	const corner = (12 * width + 12) * 3;
+	const background = [...image.stdout.subarray(corner, corner + 3)];
+	return { count, x: x / count / width, y: y / count / height, peak, left, right, background };
 }
 async function frame(label, reference, accepts) {
 	const source = JSON.stringify(reference.kind ? reference : { kind: 'Channel', reference });
@@ -219,6 +221,19 @@ try {
 	);
 	await frame('room front without resetting the held pool', face(front), at(0.5, 0.5));
 	await frame('room back is not a copy of the front', face(back), empty);
+	await cam('background_color', { Color: [0, 0, 1, 1] });
+	const blue = ({ background: [r, g, b] }) => r < 15 && g < 15 && b > 230;
+	await frame(
+		'room background behind the held particle',
+		face(front),
+		(p) => at(0.5, 0.5)(p) && blue(p)
+	);
+	await frame(
+		'same camera background on an empty room face',
+		face(back),
+		(p) => empty(p) && blue(p)
+	);
+	await cam('background_color', { Color: [0, 0, 0, 1] });
 	await cam('projection_position', vec(1, 0, 0));
 	await frame('moving the Room rig moves its rendered walls', face(front), at(0.25, 0.5));
 	await cam('projection_position', vec(0, 0, 0));

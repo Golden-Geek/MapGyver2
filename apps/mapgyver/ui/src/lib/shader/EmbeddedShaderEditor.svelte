@@ -70,6 +70,7 @@
 	</div>
 	<CodeEditor
 		value={text}
+		language="glsl"
 		{readonly}
 		fill
 		commitOnBlur

@@ -94,12 +94,14 @@ function measure(jpeg) {
 		bottom = Math.max(bottom, y);
 	}
 	const sample = (x, y) => image.stdout[(y * 640 + x) * 3];
+	const background = (x) => [...image.stdout.subarray((12 * 640 + x) * 3, (12 * 640 + x) * 3 + 3)];
 	return {
 		count,
 		peak,
 		height: count ? bottom - top + 1 : 0,
 		x: xSum / count,
 		y: ySum / count,
+		background: [background(12), background(39)],
 		// Profile probes for the centered isolated particle in the lens-style test.
 		shoulder: sample(344, 180),
 		rimX: sample(353, 180),
@@ -122,6 +124,7 @@ try {
 	);
 	const particles = child(scene, 'particles');
 	const camera = child(scene, 'camera');
+	assert.deepEqual(child(camera, 'background_color').data.param.value, { Color: [0, 0, 0, 1] });
 	const emitter = child(scene, 'emitter');
 	const [x, y, z] = child(camera, 'position').data.param.value.Vec3;
 	const edge = child(particles, 'soft_edge');
@@ -165,11 +168,16 @@ try {
 	}
 
 	const source = JSON.stringify({ kind: 'Channel', reference });
-	async function frame(label, accepts) {
+	const transparency = JSON.stringify({ kind: 'ChannelTransparency', reference });
+	async function frame(label, accepts, previewSource = source) {
 		const deadline = Date.now() + 10000;
 		let metrics;
 		while (Date.now() < deadline) {
-			const response = await request('browser-preview', { source, quality: 'high', refresh: true });
+			const response = await request('browser-preview', {
+				source: previewSource,
+				quality: 'high',
+				refresh: true
+			});
 			if (response.status === 200) {
 				metrics = measure(Buffer.from(await response.arrayBuffer()));
 				if (accepts(metrics)) return metrics;
@@ -195,6 +203,33 @@ try {
 		'orthographic hard square',
 		({ height }) => height >= 30 && height <= 36
 	);
+	const held = ({ count, x, y }) =>
+		Math.abs(count - ortho.count) < ortho.count * 0.05 &&
+		Math.abs(x - ortho.x) < 1 &&
+		Math.abs(y - ortho.y) < 1;
+	const blackBackground = (image) =>
+		held(image) && image.background.flat().every((component) => component < 10);
+	await frame('opaque black covers the checkerboard', blackBackground, transparency);
+	await set(camera, 'background_color', { Color: [0, 1, 0, 0.5] });
+	await frame(
+		'half-alpha green over both checkerboard shades',
+		({ background }) =>
+			background.every(([r, g, b]) => g > 155 && r < 65 && b < 65) &&
+			Math.abs(background[0][0] - background[1][0]) > 5,
+		transparency
+	);
+	await set(camera, 'background_color', { Color: [0, 0, 0, 0] });
+	await frame(
+		'transparent camera reveals the checkerboard and keeps the held particle',
+		(image) =>
+			held(image) &&
+			image.background.every(([r]) => r > 30 && r < 75) &&
+			Math.abs(image.background[0][0] - image.background[1][0]) > 8,
+		transparency
+	);
+	await intent({ kind: 'undo' });
+	await intent({ kind: 'undo' });
+	await frame('undo restores the opaque default', blackBackground, transparency);
 	await set(camera, 'lens_type', { Enum: 'Perspective' });
 	await set(camera, 'position', { Vec3: [x, y, z / 2] });
 	const near = await frame('perspective near', ({ height }) => height > ortho.height * 1.8);
@@ -429,6 +464,8 @@ try {
 	await set(camera, 'focus_range', { Float: 3 });
 	await set(camera, 'blur_style', { Enum: 'Gaussian' });
 	await set(camera, 'blur_brightness', { Float: 3.5 });
+	const savedBackground = { Color: [0.25, 0.5, 0.75, 0.5] };
+	await set(camera, 'background_color', savedBackground);
 	const saved = path.join(directory, 'appearance.mapgyver');
 	assert((await post('project-save', { path: saved })).ok);
 	assert((await post('project-new', {})).ok);
@@ -437,6 +474,7 @@ try {
 	assert.equal(restored.meta.enabled, true);
 	assert.deepEqual(restored.data.param.value, { Float: 0.75 });
 	const restoredCamera = graph.find((node) => node.uuid === camera.uuid);
+	assert.deepEqual(child(restoredCamera, 'background_color').data.param.value, savedBackground);
 	assertLens(restoredCamera, true);
 	assert.deepEqual(child(restoredCamera, 'focus_distance').data.param.value, { Float: focus * 2 });
 	assert.deepEqual(child(restoredCamera, 'focus_range').data.param.value, { Float: 3 });
@@ -505,6 +543,9 @@ try {
 	assert.equal(legacyEdge.meta.enabled, false);
 	assert.deepEqual(legacyEdge.data.param.value, { Float: 0.5 });
 	assertLens(child(legacyScene, 'camera'), false);
+	assert.deepEqual(child(child(legacyScene, 'camera'), 'background_color').data.param.value, {
+		Color: [0, 0, 0, 1]
+	});
 	assert.deepEqual(child(child(legacyScene, 'camera'), 'focus_range').data.param.value, {
 		Float: 0
 	});

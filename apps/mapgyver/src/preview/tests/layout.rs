@@ -1,3 +1,4 @@
+use crate::media::protocol::{ChannelId, ChannelReference, MediaId};
 use crate::preview::{layout::PreviewLayout, protocol::PreviewSource};
 use crate::screens::protocol::ScreenId;
 use golden_core::model::NodeUuid;
@@ -164,4 +165,110 @@ fn native_active_areas_are_black_even_without_sources_while_the_workbench_keeps_
             max_texture_bytes: 16 * 1024 * 1024,
         })
         .unwrap();
+}
+
+#[test]
+fn checkerboard_changes_only_the_opted_in_native_aperture() {
+    let reference = ChannelReference {
+        media: MediaId(NodeUuid(uuid::Uuid::new_v4())),
+        channel: ChannelId(NodeUuid(uuid::Uuid::new_v4())),
+    };
+    let descriptor = TextureDescriptor {
+        extent: Extent2D::new(1920, 1080).unwrap(),
+        format: PixelFormat::Rgba16Float,
+        color_encoding: ColorEncoding::Linear,
+        alpha_mode: AlphaMode::Premultiplied,
+    };
+    let revision = RevisionSource::default();
+    let reader = revision.reader();
+    let sources = [
+        PreviewSource::Channel { reference },
+        PreviewSource::ChannelTransparency { reference },
+    ];
+    let layout = PreviewLayout {
+        output: OutputId::new(1).unwrap(),
+        descriptor,
+        layout: PreviewSnapshot::new(
+            reader.current(),
+            sources
+                .into_iter()
+                .enumerate()
+                .map(|(slot, source)| ResolvedView {
+                    id: uuid::Uuid::new_v4(),
+                    source: serde_json::to_string(&source).unwrap(),
+                    destination: UnitRect {
+                        x: slot as f32 * 0.5,
+                        width: 0.5,
+                        height: 0.5,
+                        ..UnitRect::FULL
+                    },
+                    source_rect: UnitRect::FULL,
+                    backdrop: UnitRect::FULL,
+                    overlays: Default::default(),
+                    overlay_scale: 1.0,
+                    overlay_capacity: 0,
+                    raster_parameters: Default::default(),
+                    tile_groups: None,
+                })
+                .collect(),
+            reader.guard_at(reader.current()),
+            LinearColor::TRANSPARENT,
+        ),
+    };
+    let channel = TextureId::new(PreviewLayout::RESERVED_TEXTURES + 1).unwrap();
+    let media_op = RenderOperation::Clear(LinearColor::from_straight(0., 0., 1., 0.5).unwrap());
+    let saved_output = golden_video::plan::PlanOutput {
+        id: OutputId::new(2).unwrap(),
+        source: channel,
+    };
+    let mut submission = PlanSubmission::new(RenderPlan {
+        passes: vec![RenderPass {
+            id: PassId::new(channel.get()).unwrap(),
+            output: channel,
+            descriptor,
+            operation: media_op,
+        }],
+        outputs: vec![saved_output],
+        ..Default::default()
+    });
+    layout
+        .append(
+            &mut submission,
+            &HashMap::from([(reference, channel)]),
+            &HashMap::new(),
+            &HashMap::new(),
+            &mut Default::default(),
+            None,
+        )
+        .unwrap();
+    let passes = &submission.plan.passes;
+    let regions = |id| {
+        let pass = passes.iter().find(|pass| pass.output.get() == id).unwrap();
+        let RenderOperation::Regions { regions, .. } = &pass.operation else {
+            panic!("expected preview regions")
+        };
+        regions
+    };
+    assert_eq!(submission.plan.outputs[0].source, channel);
+    assert_eq!(
+        regions(1).iter().map(|view| view.source).collect::<Vec<_>>(),
+        [channel; 2]
+    );
+    let backdrops = regions(5);
+    assert_eq!(backdrops[0].source.get(), 4);
+    let checker = passes.iter().find(|pass| pass.output == backdrops[1].source).unwrap();
+    assert_eq!(checker.descriptor.extent, Extent2D::new(192, 108).unwrap());
+    let RenderOperation::Composite { layers } = &checker.operation else {
+        panic!("expected procedural backing")
+    };
+    assert!(matches!(
+        &layers[0].source,
+        golden_video::plan::LayerSource::Pattern(golden_video::plan::Pattern::Canvas(canvas))
+            if canvas.primitives()[0].shape() == golden_video::plan::CanvasShape::Checkerboard
+    ));
+    assert_eq!(passes.len(), 1 + layout.pass_count().unwrap());
+    let limits = crate::preview::config::configuration(128 * 1024 * 1024, None)
+        .video
+        .plan_limits;
+    submission.plan.compile(&limits).unwrap();
 }

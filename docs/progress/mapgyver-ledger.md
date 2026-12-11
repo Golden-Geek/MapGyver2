@@ -80,6 +80,14 @@ all-target strict checks already pass; no bare-d3d11 all-target pass is claimed.
 
 ## Sequence Media
 
+The Windows app's clip animation check exercised the hierarchical Animate menu, lane
+hiding and reopening, removal and Undo, gradient and stepped keys, and audio gain key
+editing. Duplicated blocks retained the shared source binding and remapped their own
+positioning targets. The 14 focused Rust tests passed, including independent clip playback,
+project reopen and migration from the old Audio Block envelope. The positioning browser
+check still passed with rendered pixels. The broader Audio Layer workflow remains blocked
+at the previously recorded replacement-undo failure.
+
 Windows workbench checks covered Timeline authoring, positioning, per-panel target restore,
 cold Video cuts and seeks, and playback with the editor closed. Headless file tests covered
 frame-aligned Duration extension, replacement trims and Undo/Redo. The Windows audio suite

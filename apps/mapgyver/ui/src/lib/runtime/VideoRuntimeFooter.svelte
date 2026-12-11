@@ -64,10 +64,10 @@
 	}
 	.gpu {
 		min-width: 0;
-		flex: 0 3 auto;
-		max-width: 10rem;
+		flex: 0 1 auto;
+		max-width: 50vw;
 		overflow: hidden;
-		text-overflow: clip;
+		text-overflow: ellipsis;
 	}
 	@media (max-width: 48rem) {
 		.gpu {

@@ -23,6 +23,7 @@ pub(crate) mod forces;
 #[cfg(particle_gpu)]
 pub(super) mod gpu;
 pub(crate) mod groups;
+pub(crate) mod optical;
 pub(super) mod project;
 pub(super) mod projection;
 mod trajectory;
@@ -46,12 +47,15 @@ const TARGETS: &[&str] = &[
 pub(crate) fn composite_pools(
     sources: impl IntoIterator<Item = golden_video::TextureId>,
     blend: golden_video::plan::BlendMode,
+    background: Option<golden_video::TextureId>,
 ) -> golden_video::plan::RenderOperation {
-    use golden_video::plan::{Layer, RenderOperation, SampleFilter};
+    use golden_video::plan::{BlendMode, Layer, RenderOperation, SampleFilter};
     RenderOperation::Composite {
-        layers: sources
+        layers: background
             .into_iter()
-            .map(|source| Layer {
+            .map(|source| (source, BlendMode::Normal))
+            .chain(sources.into_iter().map(|source| (source, blend)))
+            .map(|(source, blend)| Layer {
                 source: source.into(),
                 opacity: golden_video::Opacity::OPAQUE,
                 opacity_envelope: None,
@@ -377,6 +381,8 @@ fn object_rules() -> UserContainerRules {
         EMITTER,
         DIRECTIONAL,
         VORTEX,
+        optical::FORCE,
+        optical::EMITTER,
         forces::FIELD,
         "Radial",
         "Orthoradial",
@@ -398,6 +404,8 @@ fn object_catalog() -> Vec<UserCreatableItem> {
         UserCreatableItem::new(EMITTER, EMITTER, "Emitter"),
         UserCreatableItem::new(DIRECTIONAL, DIRECTIONAL, "Directional Force"),
         UserCreatableItem::new(VORTEX, VORTEX, "Vortex"),
+        UserCreatableItem::new(optical::FORCE, optical::FORCE, "Optical Flow Force"),
+        UserCreatableItem::new(optical::EMITTER, optical::EMITTER, "Optical Emitter"),
         UserCreatableItem::new(behavior::DEFINITION, behavior::DEFINITION, "GLSL Behavior Definition"),
         UserCreatableItem::new(groups::EMITTER_GROUP, groups::EMITTER_GROUP, "Emitter Group"),
         UserCreatableItem::new(groups::FORCE_GROUP, groups::FORCE_GROUP, "Force Group"),
@@ -412,6 +420,8 @@ fn create_object(node_type: &str) -> Option<Box<dyn Node>> {
         EMITTER => Some(Box::new(EmitterNode::new())),
         DIRECTIONAL => Some(Box::new(DirectionalForceNode::new())),
         VORTEX => Some(Box::new(VortexNode::new())),
+        optical::FORCE => Some(Box::new(optical::ForceNode::new())),
+        optical::EMITTER => Some(Box::new(optical::EmitterNode::new())),
         forces::FIELD => Some(Box::new(forces::FieldNode::new())),
         groups::EMITTER_GROUP => Some(Box::new(groups::EmitterGroupNode::new())),
         groups::FORCE_GROUP => Some(Box::new(groups::ForceGroupNode::new())),
@@ -579,13 +589,16 @@ impl ObjectCounts {
     }
 
     pub(super) fn add_weighted(&mut self, kind: &str, count: usize) -> Result<(), String> {
-        if matches!(kind, EMITTER | groups::EMITTER_GROUP) {
+        if matches!(kind, EMITTER | optical::EMITTER | groups::EMITTER_GROUP) {
             self.emitters += count;
             return (self.emitters <= MAX_EMITTERS).then_some(()).ok_or_else(|| {
                 format!("Particle Scene permits at most {MAX_EMITTERS} emitter members, including groups")
             });
         }
-        if matches!(kind, DIRECTIONAL | VORTEX | forces::FIELD | groups::FORCE_GROUP) {
+        if matches!(
+            kind,
+            DIRECTIONAL | VORTEX | optical::FORCE | forces::FIELD | groups::FORCE_GROUP
+        ) {
             self.forces += count;
             return (self.forces <= MAX_FORCES)
                 .then_some(())
@@ -619,6 +632,8 @@ pub(super) fn is_object(kind: &str) -> bool {
             | EMITTER
             | DIRECTIONAL
             | VORTEX
+            | optical::FORCE
+            | optical::EMITTER
             | forces::FIELD
             | groups::EMITTER_GROUP
             | groups::FORCE_GROUP
@@ -751,6 +766,7 @@ impl Node for VortexNode {
 #[node("mapgyver.particle.camera", label = "Output Camera", user_permissions = NodeUserPermissions::none())]
 #[children(
     projection: Enum = "Standard" (label = "Projection Mode", enum_options = crate::parameters::enum_options(&["Standard", "Room", "Cylinder", "Dome"]), constraint_policy = "reject");
+    background_color: Color = Color::new(0.0, 0.0, 0.0, 1.0) [0.0..1.0] (label = "Background Color", description = "Color behind the particles in the rendered output. Set alpha to zero for a transparent background.", constraint_policy = "reject");
     folder(projection_transform, label = "Positioning", can_be_disabled = false) {
         projection_position: Vec3 = Vec3::new(0.0, 0.0, 0.0) (label = "Position", description = "World position of the immersive projection setup, before applying its camera offset.", tags = vec!["mapgyver.spatial.translation".into()]);
         projection_rotation: Vec3 = Vec3::new(0.0, 0.0, 0.0) (label = "Rotation", unit = "deg", description = "Rotate the entire projection setup and camera around Position.", tags = vec!["mapgyver.spatial.rotation".into()]);

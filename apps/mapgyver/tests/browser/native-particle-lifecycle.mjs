@@ -89,6 +89,7 @@ export async function particleLifecycle({
 		intent({ kind: 'setParam', node: node.node_id, value, behaviour: 'Append' });
 	const nodes = await graph();
 	const particles = declared(nodes, scene, 'particles');
+	const camera = declared(nodes, scene, 'camera');
 	const pause = declared(nodes, particles, 'paused');
 	const reset = declared(nodes, particles, 'reset');
 	const capacity = declared(nodes, particles, 'capacity');
@@ -126,6 +127,7 @@ export async function particleLifecycle({
 	);
 
 	setStage('birth and expiry on a saturated one-slot pool');
+	await set(declared(nodes, camera, 'background_color'), { Color: [0, 0, 0, 0] });
 	await set(rate, { Float: 0 });
 	await set(size, { Float: 64 });
 	await set(capacity, { Int: 1 });

@@ -32,12 +32,12 @@
 		type BlockTiming,
 		type TimeView
 	} from 'golden_timeline_ui';
-	import { onDestroy, tick } from 'svelte';
+	import { onDestroy, tick, untrack } from 'svelte';
 	import { cubicOut } from 'svelte/easing';
 	import { Tween, prefersReducedMotion } from 'svelte/motion';
 	import { SvelteMap } from 'svelte/reactivity';
 	import SequenceFilmstrip from './SequenceFilmstrip.svelte';
-	import SequenceClipEnvelope from './SequenceClipEnvelope.svelte';
+	import SequenceAnimationLane from './SequenceAnimationLane.svelte';
 	import SequenceWaveform from './SequenceWaveform.svelte';
 	import { FilmstripCache } from './filmstrip-cache.svelte';
 	import { mediaIcons } from '../icons/tree';
@@ -62,8 +62,10 @@
 	import { chooseNewMediaSource } from '../media/choose-source';
 	import { useDocumentSelection } from '../selection.svelte';
 	import type { MediaEdit } from '../media/generated/MediaEdit';
+	import type { AnimationTarget } from '../media/generated/AnimationTarget';
 	import magnetIcon from '../screens/icons/magnet.svg';
 	import envelopeIcon from '../icons/nodes/curve-layer.svg';
+	import animationRemoveIcon from '../icons/animation-remove.svg';
 	import audioIcon from '../icons/nodes/audio-layer.svg';
 	import { AUDIO_FILE_SUFFIXES } from '../media/generated/constants';
 	import SourceDropZone from '../media/SourceDropZone.svelte';
@@ -119,13 +121,13 @@
 	let rulerGeneration = $state(0);
 	let ruler = $state<HTMLDivElement>();
 	let magnet = $state(true);
-	let allEnvelopes = $state(false);
-	const envelopeOverrides = new SvelteMap<string, boolean>();
-	const editingEnvelope = (block: string) => envelopeOverrides.get(block) ?? allEnvelopes;
-	function toggleEnvelopes() {
-		allEnvelopes = !allEnvelopes;
-		envelopeOverrides.clear();
-	}
+	const visibleAnimations = new SvelteSet<string>();
+	const animationLanes = (block: UiNodeDto) =>
+		children(block).filter((node) => node.node_type === 'mapgyver.sequence.animation');
+	$effect(() => {
+		void session.projectGeneration;
+		untrack(() => visibleAnimations.clear());
+	});
 
 	let folded = $state<string[]>([]);
 	let minimized = $state<string[]>([]);
@@ -496,6 +498,7 @@
 					void chooseNewMediaSource(session, result.media);
 			}
 			message = '';
+			return result;
 		} catch (error) {
 			message = String(error);
 		}
@@ -547,47 +550,161 @@
 		menu = { anchor: { kind: 'point', x: event.clientX, y: event.clientY }, items };
 		menuOpen = true;
 	}
-	function showBlockLayerMenu(layer: UiNodeDto, event: MouseEvent) {
-		if (isTimelineLocked(layer.node_id)) return;
-		if (layer.node_type !== audioLayer) {
+	let menuRequest = 0;
+	function focusBlock(uuid: string) {
+		editor
+			?.querySelector(`[data-sequence-block="${uuid}"] [data-block-label]`)
+			?.closest<HTMLButtonElement>('button')
+			?.focus();
+	}
+	function hideAnimation(block: string, lane: string) {
+		visibleAnimations.delete(lane);
+		focusBlock(block);
+	}
+	function parameterItems(
+		block: UiNodeDto,
+		rows: AnimationTarget[],
+		generation: number
+	): ContextMenuItem[] {
+		type Group = { items: ContextMenuItem[]; groups: Map<string, Group> };
+		const root: Group = { items: [], groups: new Map() };
+		const current = () =>
+			session.projectGeneration === generation &&
+			session.graph.state.nodesById.getByUuid(block.uuid)?.node_id === block.node_id &&
+			!isTimelineLocked(block.node_id);
+		for (const row of rows) {
+			let group = root;
+			for (const label of row.path) {
+				let child = group.groups.get(label);
+				if (!child) {
+					child = { items: [], groups: new Map() };
+					group.groups.set(label, child);
+					group.items.push({ label, submenu: child.items });
+				}
+				group = child;
+			}
+			const lane = row.lane;
+			const shown = lane != null && visibleAnimations.has(lane);
+			group.items.push({
+				label: row.label,
+				icon: lane ? envelopeIcon : undefined,
+				hint: lane ? (shown ? 'Visible' : 'Hidden') : undefined,
+				title: lane ? (shown ? 'Hide animation lane' : 'Show animation lane') : 'Add animation',
+				color: lane ? 'var(--gc-color-selection)' : undefined,
+				action: async () => {
+					if (!current()) return;
+					if (lane && shown) {
+						hideAnimation(block.uuid, lane);
+						return;
+					}
+					try {
+						const result = lane
+							? undefined
+							: await authorMedia({
+									kind: 'AddSequenceAnimation',
+									block: block.uuid,
+									parameter: row.parameter
+								});
+						const id =
+							lane ?? (result?.kind === 'SequenceAnimationAdded' ? result.lane : undefined);
+						if (!id || !current()) return;
+						visibleAnimations.add(id);
+						await tick();
+						const panel = editor?.querySelector(`[data-sequence-animation-lane="${id}"]`);
+						(
+							panel?.querySelector<HTMLElement>('canvas') ?? panel?.querySelector('button')
+						)?.focus();
+					} catch (error) {
+						message = String(error);
+					}
+				}
+			});
+			if (lane)
+				group.items.push({
+					label: `Remove ${row.label} animation`,
+					icon: animationRemoveIcon,
+					action: async () => {
+						if (!current()) return;
+						await authorMedia({ kind: 'RemoveSequenceAnimation', block: block.uuid, lane });
+					}
+				});
+		}
+		return root.items;
+	}
+
+	async function showBlockLayerMenu(layer: UiNodeDto, event: MouseEvent) {
+		if (isTimelineLocked(layer.node_id) || event.defaultPrevented) return;
+		const blockUuid = (event.target as Element).closest<HTMLElement>('[data-sequence-block]')
+			?.dataset.sequenceBlock;
+		const request = ++menuRequest;
+		if (!blockUuid && layer.node_type !== audioLayer) {
 			showMediaMenu(layer, event);
 			return;
 		}
-		if (event.defaultPrevented) return;
 		event.preventDefault();
 		event.stopPropagation();
-		const target = event.target as Element;
-		const clip = target.closest<HTMLElement>('[data-audio-block]');
-		const block = clip?.dataset.audioBlock;
-		let items: ContextMenuItem[];
-		if (block) {
-			const editing = editingEnvelope(block);
-			items = [
-				{
-					label: editing ? 'Done Editing Envelope' : 'Edit Envelope',
-					icon: envelopeIcon,
-					action: async () => {
-						const node = session.graph.state.nodesById.getByUuid(block);
-						if (node?.node_type !== audioBlock || isTimelineLocked(node.node_id)) return;
-						select(node);
-						envelopeOverrides.set(block, !editing);
-						await tick();
-						if (!editing)
-							clip
-								?.querySelector<HTMLCanvasElement>('[data-sequence-envelope-editor] canvas')
-								?.focus();
-					}
-				}
-			];
-		} else {
+		const anchor = { kind: 'point' as const, x: event.clientX, y: event.clientY };
+		if (!blockUuid) {
 			const start = positionAt(event);
 			if (start == null) return;
-			items = [
-				{ label: 'Add Audio File', icon: audioIcon, action: () => void pickFile(layer, start) }
-			];
+			menu = {
+				anchor,
+				items: [
+					{ label: 'Add Audio File', icon: audioIcon, action: () => void pickFile(layer, start) }
+				]
+			};
+			menuOpen = true;
+			return;
 		}
-		menu = { anchor: { kind: 'point', x: event.clientX, y: event.clientY }, items };
+		const block = session.graph.state.nodesById.getByUuid(blockUuid);
+		const project = session.projectGeneration;
+		if (!block || project == null) return;
+		select(block);
+		menu = {
+			anchor,
+			items: [
+				{ label: 'Animate', icon: envelopeIcon, submenu: [{ label: 'Loading…', disabled: true }] }
+			]
+		};
 		menuOpen = true;
+		try {
+			const result = await invokeMediaEdit(session, {
+				kind: 'InspectSequenceAnimations',
+				block: block.uuid
+			});
+			if (
+				request !== menuRequest ||
+				!menuOpen ||
+				session.projectGeneration !== project ||
+				result.kind !== 'SequenceAnimations'
+			)
+				return;
+			const items = parameterItems(block, result.targets, project);
+			menu = {
+				anchor,
+				items: [
+					{
+						label: 'Animate',
+						icon: envelopeIcon,
+						submenu: items.length ? items : [{ label: 'No animatable parameters', disabled: true }]
+					}
+				]
+			};
+		} catch (error) {
+			if (request === menuRequest && menuOpen) {
+				menu = {
+					anchor,
+					items: [
+						{
+							label: 'Animate',
+							icon: envelopeIcon,
+							submenu: [{ label: 'Parameters unavailable', disabled: true }]
+						}
+					]
+				};
+				message = String(error);
+			}
+		}
 	}
 	function chooseBlockFile(layer: UiNodeDto, event: MouseEvent) {
 		if (event.target !== event.currentTarget) return;
@@ -641,7 +758,9 @@
 						label: layer.node_type === audioLayer ? 'Add audio block' : 'Add media block',
 						action: 'add'
 					},
-					(path) => authorMedia({ kind: 'DropSequenceFile', layer: layer.uuid, path, start_ms })
+					async (path) => {
+						await authorMedia({ kind: 'DropSequenceFile', layer: layer.uuid, path, start_ms });
+					}
 				);
 	}
 	let scrubGeneration: number | null = null;
@@ -1228,15 +1347,6 @@
 				ondurationedit={editDuration}
 				onaction={action} />
 			<div class="add">
-				<button
-					class="envelope-toggle"
-					type="button"
-					title="Edit all clip envelopes"
-					aria-label="Edit all clip envelopes"
-					aria-pressed={allEnvelopes}
-					onclick={toggleEnvelopes}>
-					<img src={envelopeIcon} alt="" />
-				</button>
 				<div role="group" aria-label="Add layer">
 					<NodeAddButton
 						node={layerParent}
@@ -1335,10 +1445,9 @@
 				{#each row.blocks as block (block.node.uuid)}
 					{@const mediaKind = mediaKinds.get(block.node.uuid)}
 					{@const audio = block.node.node_type === audioBlock}
-					{@const editEnvelope = audio && !locked && editingEnvelope(block.node.uuid)}
 					<div
 						class="clip-item"
-						class:editing-envelope={editEnvelope}
+						data-sequence-block={isFileBlock(block.node.node_type) ? block.node.uuid : undefined}
 						data-audio-block={audio ? block.node.uuid : undefined}>
 						<TimelineBlock
 							timing={block.timing}
@@ -1391,7 +1500,6 @@
 									{#if trimmed.right}<span class="trim-edge right" aria-hidden="true"></span>{/if}
 								{/if}
 								{#if audio}
-									{@const curve = blockParameter(block.node, 'envelope')}
 									<SequenceWaveform
 										{session}
 										block={block.node.uuid}
@@ -1399,13 +1507,6 @@
 										{timing}
 										{view}
 										{width} />
-									{#if curve}
-										<SequenceClipEnvelope
-											{curve}
-											{session}
-											editing={editEnvelope}
-											onclose={() => envelopeOverrides.set(block.node.uuid, false)} />
-									{/if}
 								{/if}
 							{/snippet}
 						</TimelineBlock>
@@ -1514,6 +1615,32 @@
 					{@render contents()}
 				{/if}
 			</SequenceLayerRow>
+			{#if !mini && isFileLayer(row.node.node_type)}
+				{#each row.blocks as block (block.node.uuid)}
+					{#each animationLanes(block.node) as lane (lane.uuid)}
+						{#if visibleAnimations.has(lane.uuid)}
+							<SequenceAnimationLane
+								{session}
+								{lane}
+								block={block.node}
+								timing={block.timing}
+								{view}
+								{width}
+								{position}
+								{fps}
+								{locked}
+								onclose={() => hideAnimation(block.node.uuid, lane.uuid)}
+								oninsert={(position) =>
+									void authorMedia({
+										kind: 'InsertSequenceAnimationKey',
+										block: block.node.uuid,
+										lane: lane.uuid,
+										position
+									})} />
+						{/if}
+					{/each}
+				{/each}
+			{/if}
 			{#if row.group}
 				<div class="group-children" class:closed inert={closed}>
 					<div class="group-rows">
@@ -1586,29 +1713,6 @@
 		align-items: center;
 		gap: 3px;
 	}
-	.envelope-toggle {
-		display: grid;
-		place-items: center;
-		padding: 2px;
-		width: 22px;
-		height: 22px;
-		border: 1px solid transparent;
-		border-radius: 4px;
-		background: transparent;
-		cursor: pointer;
-	}
-	.envelope-toggle img {
-		width: 14px;
-		height: 14px;
-		opacity: 0.65;
-	}
-	.envelope-toggle:is(:hover, :focus-visible, [aria-pressed='true']) {
-		background: #90e7d426;
-		border-color: #90e7d46e;
-	}
-	.envelope-toggle[aria-pressed='true'] img {
-		opacity: 1;
-	}
 	.clip-item {
 		display: contents;
 	}
@@ -1633,9 +1737,6 @@
 		top: 2px;
 		left: 10px;
 		max-width: calc(100% - 20px);
-	}
-	.clip-item.editing-envelope :global([data-block-label]) {
-		max-width: calc(100% - 44px);
 	}
 	/* The shared timeline controls keep their behavior, with a MapGyver-specific finish. */
 	.header :global(.ruler) {

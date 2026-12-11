@@ -45,6 +45,8 @@ cbuffer ParticleFrame : register(b0) {
     Hook hooks[MAX_HOOKS];
     float4 routes;                // emitter routes, force routes, orbit clock anchor and signed fade
     float4 gradients[8];          // life stops then speed stops, two stops per register
+    float4 opticalEmitters[MAX_EMITTERS]; // source, sensitivity, motion strength, depth factor
+    float4 opticalForces[2 * MAX_FORCES]; // up + width, forward + height
 };
 
 struct Particle {
@@ -61,6 +63,83 @@ struct Particle {
 
 RWStructuredBuffer<Particle> pool : register(u0);
 StructuredBuffer<Particle> particles : register(t0);
+Texture2D<float4> opticalImage0 : register(t1);
+Texture2D<float4> opticalImage1 : register(t2);
+Texture2D<float4> opticalImage2 : register(t3);
+Texture2D<float4> opticalImage3 : register(t4);
+Texture2D<float4> opticalImage4 : register(t5);
+Texture2D<float4> opticalImage5 : register(t6);
+Texture2D<float4> opticalImage6 : register(t7);
+Texture2D<float4> opticalImage7 : register(t8);
+Texture2D<float4> opticalImage8 : register(t9);
+Texture2D<float4> opticalImage9 : register(t10);
+Texture2D<float4> opticalImage10 : register(t11);
+Texture2D<float4> opticalImage11 : register(t12);
+Texture2D<float4> opticalImage12 : register(t13);
+Texture2D<float4> opticalImage13 : register(t14);
+Texture2D<float4> opticalImage14 : register(t15);
+Texture2D<float4> opticalImage15 : register(t16);
+
+float4 opticalTexel(Texture2D<float4> image, float2 uv) {
+    uint2 size;
+    image.GetDimensions(size.x, size.y);
+    float2 position = clamp(uv * size - 0.5, 0.0, (float2)(size - 1));
+    int2 low = (int2)position;
+    int2 high = min(low + 1, (int2)size - 1);
+    float2 f = frac(position);
+    float4 a = lerp(image.Load(int3(low, 0)), image.Load(int3(high.x, low.y, 0)), f.x);
+    float4 b = lerp(image.Load(int3(low.x, high.y, 0)), image.Load(int3(high, 0)), f.x);
+    return lerp(a, b, f.y);
+}
+
+float4 opticalAt(uint source, float2 uv) {
+    switch (source) {
+        case 1: return opticalTexel(opticalImage0, uv);
+        case 2: return opticalTexel(opticalImage1, uv);
+        case 3: return opticalTexel(opticalImage2, uv);
+        case 4: return opticalTexel(opticalImage3, uv);
+        case 5: return opticalTexel(opticalImage4, uv);
+        case 6: return opticalTexel(opticalImage5, uv);
+        case 7: return opticalTexel(opticalImage6, uv);
+        case 8: return opticalTexel(opticalImage7, uv);
+        case 9: return opticalTexel(opticalImage8, uv);
+        case 10: return opticalTexel(opticalImage9, uv);
+        case 11: return opticalTexel(opticalImage10, uv);
+        case 12: return opticalTexel(opticalImage11, uv);
+        case 13: return opticalTexel(opticalImage12, uv);
+        case 14: return opticalTexel(opticalImage13, uv);
+        case 15: return opticalTexel(opticalImage14, uv);
+        case 16: return opticalTexel(opticalImage15, uv);
+        default: return 0.0;
+    }
+}
+
+float opticalWeight(float3 velocity, float sensitivity) {
+    float floorValue = lerp(0.005, 0.35, (1.0 - sensitivity) * (1.0 - sensitivity));
+    return smoothstep(floorValue, 1.8 * floorValue, length(velocity));
+}
+
+float opticalDepth(float4 field) { return saturate(2.0 * field.w - 1.0); }
+
+float3 opticalAcceleration(Force force, uint index, float3 offset, float sensitivity) {
+    uint source = (uint)force.targetKind.z;
+    if (source == 0) return 0.0;
+    float3 right = force.axisStrength.xyz;
+    float4 up = opticalForces[index * 2];
+    float4 forward = opticalForces[index * 2 + 1];
+    float2 uv = float2(dot(offset, right) / up.w, -dot(offset, up.xyz) / forward.w) + 0.5;
+    if (any(uv < 0.0) || any(uv > 1.0)) return 0.0;
+    float4 field = opticalAt(source, uv);
+    float depth = force.targetKind.w;
+    float weight = opticalWeight(float3(field.xy, depth != 0.0 ? field.z : 0.0), sensitivity);
+    float fade = force.centerRadius.w;
+    if (fade > 0.0) {
+        float distanceFromSurface = abs(dot(offset, forward.xyz) - opticalDepth(field) * depth);
+        weight *= 1.0 - smoothstep(0.0, fade, distanceFromSurface);
+    }
+    return force.axisStrength.w * weight
+        * (right * (field.x * up.w) - up.xyz * (field.y * forward.w) + forward.xyz * (field.z * depth));
+}
 
 float random(uint seed) {
     seed ^= seed >> 16;
@@ -166,7 +245,7 @@ float3 torusPoint(float2 dimensions, uint seed) {
     return float3(ring * cos(azimuth), ring * sin(azimuth), tube * sin(angle));
 }
 
-Particle spawn(Emitter emitter, uint slot, uint generation, float age) {
+Particle spawn(Emitter emitter, uint index, uint slot, uint generation, float age) {
     uint seed = (uint)appearance.w ^ ((uint)emitter.identity.x * 0x85ebca6b)
         ^ (sceneIndex(slot) + POOL_HEADER + 0x9e3779b9 * (generation + 1));
     float phi = 6.2831853 * random(seed);
@@ -177,12 +256,34 @@ Particle spawn(Emitter emitter, uint slot, uint generation, float age) {
     float3 right = cross(up, forward);
     float3 direction = right * (radial * cos(phi)) + up * (radial * sin(phi)) + forward * cosine;
     uint shapeGroup = (uint)emitter.halfExtentGroup.w;
-    float3 jitter;
-    if ((shapeGroup >> 4) == 1) jitter = torusPoint(emitter.halfExtentGroup.xy, seed);
+    float3 jitter = 0.0;
+    float3 velocity = direction * (emitter.forwardSpeed.w * lerp(0.65, 1.15, random(seed + 3559)));
+    if ((shapeGroup >> 4) == 2) {
+        float4 settings = opticalEmitters[index];
+        Particle empty = (Particle)0;
+        empty.generation = generation;
+        if (settings.x == 0.0) return empty;
+        bool accepted = false;
+        for (uint attempt = 0; attempt < 4; ++attempt) {
+            uint draw = seed + attempt * 12979u;
+            float2 uv = float2(random(draw + 87), random(draw + 911));
+            float4 field = opticalAt((uint)settings.x, uv);
+            float weight = opticalWeight(float3(field.xy, settings.w != 0.0 ? field.z : 0.0), settings.y);
+            if (weight <= random(draw + 2459)) continue;
+            float2 size = emitter.halfExtentGroup.xy;
+            jitter = float3((uv.x - 0.5) * size.x, (0.5 - uv.y) * size.y, opticalDepth(field) * settings.w);
+            velocity = settings.z * weight * (right * (field.x * size.x) - up * (field.y * size.y)
+                + forward * (field.z * settings.w));
+            accepted = true;
+            break;
+        }
+        if (!accepted) return empty;
+    }
+    else if ((shapeGroup >> 4) == 1) jitter = torusPoint(emitter.halfExtentGroup.xy, seed);
     else jitter = (float3(random(seed + 87), random(seed + 911), random(seed + 2459)) * 2.0 - 1.0)
         * emitter.halfExtentGroup.xyz;
     Particle p = (Particle)0;
-    p.velocity = direction * (emitter.forwardSpeed.w * lerp(0.65, 1.15, random(seed + 3559)));
+    p.velocity = velocity;
     p.position = emitter.positionRate.xyz + jitter.x * right + jitter.y * up + jitter.z * forward;
     p.age = age;
     p.lifetime = emitter.upLifetime.w;
@@ -243,13 +344,15 @@ Particle prewarm(uint slot) {
     float population = 0.0;
     for (uint i = 0; i < emitterCount(); ++i) {
         Emitter emitter = emitterAt(i);
+        if (((uint)emitter.halfExtentGroup.w >> 4) == 2) continue;
         population += emitter.positionRate.w * emitter.upLifetime.w;
     }
     float sample = ((float)sceneIndex(slot) + 0.5) * max(1.0, population / look.y);
     for (uint index = 0; index < emitterCount(); ++index) {
         Emitter emitter = emitterAt(index);
+        if (((uint)emitter.halfExtentGroup.w >> 4) == 2) continue;
         float count = emitter.positionRate.w * emitter.upLifetime.w;
-        if (sample < count) return spawn(emitter, slot, 0, sample / emitter.positionRate.w);
+        if (sample < count) return spawn(emitter, index, slot, 0, sample / emitter.positionRate.w);
         sample -= count;
     }
     return (Particle)0;
@@ -352,6 +455,10 @@ float4 forcesAt(Particle p, uint slot) {
         float3 offset = p.position - force.centerRadius.xyz;
         uint kindFactors = (uint)force.targetKind.y;
         uint kind = kindFactors & 15;
+        if (kind == 10) {
+            sum += opticalAcceleration(force, i, offset, (float)(targetFade >> 4) / 1023.0);
+            continue;
+        }
         float weighted = strength * forceWeight(targetFade, kindFactors, offset, force.centerRadius.w);
         if (weighted == 0.0) continue;
         if (kind == 9) {
@@ -407,7 +514,7 @@ void advance(uint3 invocation : SV_DispatchThreadID) {
             for (uint i = 0; i < emitterCount(); ++i) {
                 Particle counters = pool[1 + i];
                 if (ticket >= counters.group && ticket < counters.emitterSeed) {
-                    p = spawn(emitterAt(i), slot, p.generation + 1, frame.z * (ticket + 0.5) / births);
+                    p = spawn(emitterAt(i), i, slot, p.generation + 1, frame.z * (ticket + 0.5) / births);
                     break;
                 }
             }

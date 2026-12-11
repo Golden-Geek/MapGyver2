@@ -5,7 +5,74 @@ pub(crate) mod service;
 pub(super) mod source;
 pub(super) mod uniforms;
 
+use golden_core::{
+    engine::{ProjectNodeMeta, ProjectNodeRecord},
+    node::{DeclId, Folder, Node, PresentationHint},
+};
 use golden_video::shader::FragmentFormat;
+use std::borrow::Cow;
+
+pub(super) fn migrate_texture_folder(children: &[ProjectNodeRecord]) -> Result<Cow<'_, [ProjectNodeRecord]>, String> {
+    const FOLDER: &str = "parameters/shader_textures";
+    fn declaration(record: &ProjectNodeRecord) -> &str {
+        record.meta.decl_id.as_ref().map_or("", |id| id.0.as_str())
+    }
+    let is_flat_slot = |record: &ProjectNodeRecord| {
+        matches!(
+            declaration(record).strip_prefix("parameters/shader_texture_"),
+            Some("0" | "1" | "2" | "3")
+        )
+    };
+    let Some(parameters) = children.iter().position(|record| declaration(record) == "parameters") else {
+        return Ok(Cow::Borrowed(children));
+    };
+    if !children[parameters].children.iter().any(is_flat_slot) {
+        return Ok(Cow::Borrowed(children));
+    }
+
+    let mut children = children.to_vec();
+    let fields = &mut children[parameters].children;
+    let slots = fields
+        .extract_if(.., |record| is_flat_slot(record))
+        .map(|mut record| {
+            let slot = declaration(&record).trim_start_matches("parameters/");
+            record.meta.decl_id = Some(DeclId(format!("{FOLDER}/{slot}")));
+            record
+        })
+        .collect::<Vec<_>>();
+    if let Some(folder) = fields.iter_mut().find(|record| declaration(record) == FOLDER) {
+        for slot in slots {
+            if !folder
+                .children
+                .iter()
+                .any(|child| child.meta.decl_id == slot.meta.decl_id)
+            {
+                folder.children.push(slot);
+            }
+        }
+    } else {
+        let folder = Folder::new_schema_owned("Textures");
+        fields.push(ProjectNodeRecord {
+            uuid: folder.node_data().meta.uuid,
+            node_type: folder.get_type().into(),
+            user_role: Default::default(),
+            meta: ProjectNodeMeta {
+                decl_id: Some(DeclId(FOLDER.into())),
+                label: Some(folder.node_data().meta.label.clone()),
+                can_be_disabled: Some(false),
+                presentation: Some(PresentationHint {
+                    default_color: Some(crate::parameters::folder_colors::MEDIA),
+                    collapsed: true,
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            data: Some(folder.project_encode_data()?),
+            children: slots,
+        });
+    }
+    Ok(Cow::Owned(children))
+}
 
 pub(super) const FILE_FORMATS: &[(&str, FragmentFormat)] = &[
     (".glsl", FragmentFormat::Glsl),

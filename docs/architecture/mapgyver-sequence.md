@@ -76,13 +76,26 @@ trim-reset gestures. Double-click empty space in an Audio Layer to choose a file
 an Audio Block to replace it. The block Inspector exposes Audio File, Volume and left/right
 virtual outputs. The layer Inspector has its own Gain. Audio Blocks show the waveform for the
 visible part of the source, including after a trim or file replacement.
-Right-click a clip and choose **Edit Envelope** to add or move keys, or use the curve button to
-edit all clip envelopes. The editor marks 0 dB (unity), attenuation, and silence. Press Escape
-while focused on the editor or click its close button to return to the clip. Curve Inspectors
-use the standard header without a key count or a shortcut to select the node.
-Envelope positions are relative to the clip's current length. A trim rescales the curve to the
-new length, and moving the clip keeps its shape. Playback combines the curve with clip volume,
-layer gain and timing fades.
+Right-click a Media or Audio Block and choose **Animate**. The menu follows the parameter
+hierarchy and opens an animation lane below the track. Every Media Block can animate its
+opacity and positioning. The menu also includes supported controls on the chosen source,
+such as Solid Color's color, Shader uniforms, Composition placement, and built-in visual FX.
+Source files, device routing and transport settings are not clip animation targets.
+Numbers use curves, vectors use a curve per axis, colors use gradients, and switches and
+choices use stepped keys. Double-click to add a key or color stop. For a stepped lane, select
+a key to change its value or its position within the clip.
+The menu marks animated parameters as visible or hidden and offers a trash action to remove
+their animation. Press Escape or use the lane's close button to hide it without changing
+playback. Choose the parameter again to reopen it. Lane visibility is editor-local.
+
+On an Audio Block, choose **Animate → Gain Envelope**. Its curve marks 0 dB (unity),
+attenuation, and silence. Playback combines it with clip volume, layer gain and timing fades.
+Existing projects keep their authored gain curves.
+
+Animations are saved with the block and evaluated at its playhead position. Moving the clip
+preserves the shape, trimming rescales it to the new length, and the source offset does not
+shift the animation. Animating a linked media parameter changes only that clip's playback,
+including on a seek or pause. The library media and its other clips keep their own values.
 Block Timing lives under Parameters, next to Positioning on Media Blocks.
 Media Layers have Positioning too. Both start with a centered, full-size box in Fit mode.
 Select a Media Layer or Layer Group and turn on **Expose Channel** in the Inspector to
@@ -102,6 +115,7 @@ Each docked Sequence Editor remembers its last Sequence on UI reload and when re
 project. Use the tab's content lock to keep it on that Sequence while selecting another one.
 [Editor workflow check](../../apps/mapgyver/tests/browser/sequence-editor-workflow.mjs)
 [Audio Layer workflow check](../../apps/mapgyver/tests/browser/sequence-audio-layer.mjs)
+[Clip animation workflow check](../../apps/mapgyver/tests/browser/sequence-animation.mjs)
 [Layer reorder check](../../apps/mapgyver/tests/browser/sequence-row-drag.mjs)
 [Compact rows and layer locks check](../../apps/mapgyver/tests/browser/sequence-layer-locks.mjs)
 [Workbench check](../../apps/mapgyver/tests/browser/timeline.mjs)

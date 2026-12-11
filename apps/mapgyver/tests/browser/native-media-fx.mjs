@@ -46,8 +46,12 @@ async function readEffects(manager) {
 		const media = nodes.find((node) => node.node_id === id);
 		const channel = nodes.find(
 			(node) =>
-				nodes.some((container) => media.children.includes(container.node_id) &&
-					container.decl_id === 'channels' && container.children.includes(node.node_id)) && node.node_type === 'mapgyver.media.channel'
+				nodes.some(
+					(container) =>
+						media.children.includes(container.node_id) &&
+						container.decl_id === 'channels' &&
+						container.children.includes(node.node_id)
+				) && node.node_type === 'mapgyver.media.channel'
 		);
 		return { reference: { media: media.uuid, channel: channel.uuid }, id };
 	});
@@ -118,13 +122,22 @@ try {
 	const fx = await fxManager(parent);
 	const section = page.locator(`.node-inspector[data-node-id="${fx.node_id}"]`);
 	await section.getByRole('button', { name: 'Add child item', exact: true }).click();
-	await section.getByRole('button', { name: 'Inspect effect', exact: true }).waitFor();
+	await page.getByRole('menuitem', { name: 'Custom Shader', exact: true }).click();
+	await section.getByRole('button', { name: 'Remove effect', exact: true }).waitFor();
+	assert.equal(
+		await section.getByRole('button', { name: 'Inspect effect', exact: true }).count(),
+		0
+	);
+	assert.equal(await section.getByRole('button', { name: 'Copy Shader Media into FX' }).count(), 0);
 	const [first] = await readEffects(fx);
 	await configureShader(first.reference, shader('vec4(c.b, c.r, c.g, c.a)'));
-	await section.getByRole('button', { name: 'Copy Shader Media into FX' }).click();
-	const picker = page.getByRole('dialog', { name: 'Copy Shader Media into FX' });
-	await picker.getByText('Route green to blue', { exact: true }).click();
-	await section.getByRole('button', { name: 'Inspect effect', exact: true }).nth(1).waitFor();
+	const sourceShader = (await graph()).find((node) => node.uuid === existingShader.media);
+	await intent({
+		kind: 'duplicateNode',
+		source: sourceShader.node_id,
+		new_parent: fx.node_id,
+		new_prev_sibling: first.id
+	});
 	const [, second] = await readEffects(fx);
 	assert.notEqual(second.reference.media, existingShader.media);
 

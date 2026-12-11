@@ -400,6 +400,29 @@ pub enum MediaEdit {
         #[ts(type = "string")]
         block: NodeUuid,
     },
+    InspectSequenceAnimations {
+        #[ts(type = "string")]
+        block: NodeUuid,
+    },
+    AddSequenceAnimation {
+        #[ts(type = "string")]
+        block: NodeUuid,
+        #[ts(type = "string | null")]
+        parameter: Option<NodeUuid>,
+    },
+    RemoveSequenceAnimation {
+        #[ts(type = "string")]
+        block: NodeUuid,
+        #[ts(type = "string")]
+        lane: NodeUuid,
+    },
+    InsertSequenceAnimationKey {
+        #[ts(type = "string")]
+        block: NodeUuid,
+        #[ts(type = "string")]
+        lane: NodeUuid,
+        position: f64,
+    },
     InspectSequenceWaveform {
         #[ts(type = "string")]
         block: NodeUuid,
@@ -746,6 +769,13 @@ pub enum MediaEditResult {
         pending: bool,
         bin_ms: f64,
         peaks: Vec<[f32; 2]>,
+    },
+    SequenceAnimations {
+        targets: Vec<super::sequence::animation::AnimationTarget>,
+    },
+    SequenceAnimationAdded {
+        #[ts(type = "string")]
+        lane: NodeUuid,
     },
     SequenceBlock {
         video: Option<ChannelReference>,

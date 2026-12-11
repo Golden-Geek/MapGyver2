@@ -20,11 +20,15 @@ export const sceneType = 'mapgyver.particle.scene';
 export const particleFolderType = 'mapgyver.particle.folder';
 export const particleSettingsType = 'mapgyver.particle.particles';
 export const fieldForceType = 'mapgyver.particle.field_force';
+export const opticalForceType = 'mapgyver.particle.optical_force';
+export const opticalEmitterType = 'mapgyver.particle.optical_emitter';
 export const behaviorDefinitionType = 'mapgyver.particle.behavior_definition';
 export const behaviorInstanceType = 'mapgyver.particle.behavior_instance';
 export const patternType = 'mapgyver.particle.group_pattern';
 const kinds = {
 	'mapgyver.particle.emitter': 'emitter',
+	[opticalEmitterType]: 'emitter',
+	[opticalForceType]: 'opticalForce',
 	'mapgyver.particle.directional_force': 'directional',
 	'mapgyver.particle.vortex': 'vortex',
 	[fieldForceType]: 'field',
@@ -196,7 +200,7 @@ export function objectFor(
 	const fieldKind = values.get('field');
 	const count = values.get('count');
 	const local = values.get('local_force');
-	const globalForce = local?.kind === 'bool' && !local.value;
+	const globalForce = declaredKind !== 'opticalForce' && local?.kind === 'bool' && !local.value;
 	const target = values.get('target_position');
 	const cameraTarget: V3 | undefined =
 		kind === 'camera' && !immersive
@@ -209,14 +213,16 @@ export function objectFor(
 		node,
 		kind,
 		shape:
-			shape?.kind === 'enum' &&
-			(shape.value === 'Directional' ||
-				shape.value === 'Box' ||
-				shape.value === 'Omni' ||
-				shape.value === 'Plane' ||
-				shape.value === 'Torus')
-				? shape.value
-				: 'Point',
+			node.node_type === opticalEmitterType
+				? 'Plane'
+				: shape?.kind === 'enum' &&
+					  (shape.value === 'Directional' ||
+							shape.value === 'Box' ||
+							shape.value === 'Omni' ||
+							shape.value === 'Plane' ||
+							shape.value === 'Torus')
+					? shape.value
+					: 'Point',
 		params,
 		position: globalForce
 			? origin
@@ -391,6 +397,7 @@ export const colorFor: Record<Kind, string> = {
 	directional: '#f4c27e',
 	vortex: '#c3a6ff',
 	field: '#c3a6ff',
+	opticalForce: '#c3a6ff',
 	group: '#ffcb85',
 	camera: '#9abaff',
 	spatial: '#f4c27e'
@@ -491,7 +498,7 @@ export function shapeWires(object: SpatialObject, aspect: number): Wire[] {
 			back = box(-1);
 		result.push(...loop(front), ...loop(back), ...front.map((p, i): Wire => [p, back[i]]));
 	}
-	if (kind === 'emitter' && shape === 'Plane') {
+	if ((kind === 'emitter' && shape === 'Plane') || kind === 'opticalForce') {
 		const [width, height] = object.planeSize;
 		result.push(...loop(corners(at, scale(right, width / 2), scale(up, height / 2))));
 	}
@@ -580,7 +587,7 @@ export function framingRadius(object: SpatialObject): number {
 	if (object.kind === 'camera')
 		return object.projectionGuide?.radius ?? Math.max(1.7, object.ortho * 1.78);
 	if (object.kind === 'emitter' && object.shape === 'Omni') return omniRadius;
-	if (object.kind === 'emitter' && object.shape === 'Plane')
+	if ((object.kind === 'emitter' && object.shape === 'Plane') || object.kind === 'opticalForce')
 		return Math.hypot(...object.planeSize) / 2;
 	if (object.kind === 'emitter' && object.shape === 'Torus')
 		return object.torusInner + 2 * object.torusTube;

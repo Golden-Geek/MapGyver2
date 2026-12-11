@@ -5,6 +5,7 @@ use crate::{
 };
 use golden_core::{
     edit::{Edit, NodeTree},
+    logger::{LogLevel, log_message},
     node::{Node, NodeId, NodeReference, NodeScriptDescriptor, NodeUuid, UserContainerRules},
     parameter::{Enum, ParamValue, ParameterEventBehaviour, ReferenceTargetKind},
     process_ctx::ProcessCtx,
@@ -22,6 +23,8 @@ use uuid::Uuid;
 
 #[cfg(browser_preview)]
 mod audio;
+#[cfg(browser_preview)]
+pub(crate) mod desktop;
 #[cfg(browser_preview)]
 mod encode;
 #[cfg(browser_preview)]
@@ -230,6 +233,7 @@ struct State {
     activated: bool,
     stopped_at: Option<Instant>,
     status: TakeStatus,
+    last_video: Option<PathBuf>,
 }
 
 impl Controller {
@@ -240,6 +244,7 @@ impl Controller {
         }
         *state = State {
             spec: Some(spec),
+            last_video: state.last_video.take(),
             status: TakeStatus {
                 phase: RecorderPhase::Arming,
                 ..Default::default()
@@ -272,6 +277,8 @@ pub struct RecorderSnapshot {
     tracks: Vec<RecorderTrackRow>,
     status: TakeStatus,
     supported: bool,
+    #[serde(rename = "hasLastVideo")]
+    has_last_video: bool,
 }
 
 #[derive(Deserialize, Serialize, TS)]
@@ -352,6 +359,10 @@ fn selected(engine: &AppEngine, uuid: NodeUuid) -> Result<&RecorderNode, String>
 
 pub(crate) fn inspect(engine: &AppEngine) -> Result<Value, String> {
     let node = recorder(engine).ok_or("Project Recorder is missing")?;
+    let (status, has_last_video) = {
+        let state = node.controller.0.lock().unwrap();
+        (state.status.clone(), state.last_video.is_some())
+    };
     let snapshot = RecorderSnapshot {
         recorder: node.node_data().meta.uuid,
         tracks: children(engine, node.id())
@@ -367,8 +378,9 @@ pub(crate) fn inspect(engine: &AppEngine) -> Result<Value, String> {
                 })
             })
             .collect(),
-        status: node.controller.0.lock().unwrap().status.clone(),
+        status,
         supported: cfg!(browser_preview),
+        has_last_video,
     };
     serde_json::to_value(snapshot).map_err(|error| error.to_string())
 }
@@ -430,20 +442,39 @@ pub(crate) fn apply(engine: &mut AppEngine, operation: &str, payload: Value) -> 
             Ok(json!(id))
         }
         RecorderEdit::Start { recorder } => {
-            let node = selected(engine, recorder)?;
-            if !cfg!(browser_preview) {
-                return Err("Recording is unavailable in this build".into());
+            let result = request_start(engine, recorder);
+            if let Err(error) = &result {
+                log_message(
+                    LogLevel::Error,
+                    NAMESPACE.into(),
+                    None,
+                    format!("Could not start recording: {error}"),
+                );
             }
-            let spec = capture(engine, node)?;
-            let id = spec.id;
-            node.controller.start(spec)?;
-            Ok(json!(id))
+            result
         }
         RecorderEdit::Stop { recorder } => {
             selected(engine, recorder)?.controller.stop();
             Ok(Value::Null)
         }
     }
+}
+
+fn request_start(engine: &AppEngine, recorder: NodeUuid) -> Result<Value, String> {
+    let node = selected(engine, recorder)?;
+    if !cfg!(browser_preview) {
+        return Err("Recording is unavailable in this build".into());
+    }
+    let spec = capture(engine, node)?;
+    let id = spec.id;
+    node.controller.start(spec)?;
+    log_message(
+        LogLevel::Info,
+        NAMESPACE.into(),
+        Some(node.id()),
+        format!("Preparing take {id}"),
+    );
+    Ok(json!(id))
 }
 
 fn resolve_source(engine: &AppEngine, source: NodeUuid) -> Result<PreviewSource, String> {

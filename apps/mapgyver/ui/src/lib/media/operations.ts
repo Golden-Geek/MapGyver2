@@ -28,6 +28,7 @@ export function mediaOperationActivity(edit: MediaEdit): 'background' | 'user' {
 		'InspectVideoFrame',
 		'InspectVideoSource',
 		'InspectSequenceBlock',
+		'InspectSequenceAnimations',
 		'InspectSequenceWaveform',
 		'InspectTargetPicker',
 		'InspectManager',

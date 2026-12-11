@@ -388,10 +388,41 @@ fn legacy_control_key(record: &ProjectNodeRecord) -> Option<&str> {
     (record.node_type == "folder" && CONTROLS.iter().any(|&(_, name)| name == key)).then_some(key)
 }
 
+fn fallback_webcam_parameter_label(record: &ProjectNodeRecord) -> Option<&'static str> {
+    let key = declaration(record).strip_prefix("parameters/")?;
+    let node_type = record.node_type.as_str();
+    // The camera used to be a string before it became a device selector.
+    let old_camera_type_label = key == "webcam_device" && record.meta.label.as_deref() == Some("str");
+    if record.meta.label.as_deref().is_some_and(|label| label != node_type) && !old_camera_type_label {
+        return None;
+    }
+    match (node_type, key) {
+        ("enum", "webcam_device") => Some("Camera"),
+        ("enum", "webcam_capture_mode") => Some("Capture Resolution"),
+        ("bool", "webcam_flip") => Some("Flip"),
+        ("int", _) => CONTROLS
+            .iter()
+            .find_map(|&(control, name)| (name == key).then(|| control.label())),
+        _ => None,
+    }
+}
+
 pub(super) fn migrate(children: &[ProjectNodeRecord]) -> Result<Cow<'_, [ProjectNodeRecord]>, String> {
     let Some(folder) = children.iter().position(|record| declaration(record) == "parameters") else {
         return Ok(Cow::Borrowed(children));
     };
+    let mut children = migrate_settings(children, folder)?;
+    // Older projects could save generic type labels instead of the declared names.
+    // Repair only those fallbacks, leaving authored names and parameter identities alone.
+    for index in 0..children[folder].children.len() {
+        if let Some(label) = fallback_webcam_parameter_label(&children[folder].children[index]) {
+            children.to_mut()[folder].children[index].meta.label = Some(label.into());
+        }
+    }
+    Ok(children)
+}
+
+fn migrate_settings(children: &[ProjectNodeRecord], folder: usize) -> Result<Cow<'_, [ProjectNodeRecord]>, String> {
     let Some(legacy) = children[folder]
         .children
         .iter()

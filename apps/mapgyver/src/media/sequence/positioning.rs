@@ -38,16 +38,24 @@ impl Placement {
 }
 
 impl PositioningNode {
-    pub(super) fn placement(&self, engine: &AppEngine, canvas: Extent2D) -> Result<Placement, String> {
-        let enabled = |id: NodeId| engine.nodes.get(id).is_some_and(|node| node.node_data().meta.enabled);
+    pub(super) fn placement_with_samples(
+        &self,
+        engine: &AppEngine,
+        canvas: Extent2D,
+        values: &super::animation::Samples,
+    ) -> Result<Placement, String> {
+        use super::animation::read;
+        let enabled = |id: NodeId| {
+            values.contains_key(&id) || engine.nodes.get(id).is_some_and(|node| node.node_data().meta.enabled)
+        };
         let size = if enabled(self.size.id()) {
-            let size = self.size.get();
+            let size = read(values, &self.size);
             Extent2D::new(size.x.round() as u32, size.y.round() as u32).map_err(|error| error.to_string())?
         } else {
             canvas
         };
         let position = if enabled(self.position.id()) {
-            let position = self.position.get();
+            let position = read(values, &self.position);
             [position.x as f32, position.y as f32]
         } else {
             [
@@ -58,8 +66,8 @@ impl PositioningNode {
         Ok(Placement {
             position,
             size,
-            rotation: self.rotation.get(),
-            fit: MediaFitMode::parse(self.fit_mode.get_ref().as_str())?,
+            rotation: read(values, &self.rotation),
+            fit: MediaFitMode::parse(read(values, &self.fit_mode).as_str())?,
         })
     }
 }

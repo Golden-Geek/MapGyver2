@@ -40,6 +40,23 @@ fn set(engine: &mut AppEngine, owner: NodeId, key: &str, value: ParamValue) {
     assert!(ack.success, "{ack:?}");
 }
 
+fn envelope_curve(engine: &AppEngine, lane: NodeId) -> NodeId {
+    let tree = engine.process_tree_snapshot();
+    tree.child_ids(lane)
+        .into_iter()
+        .find(|&id| tree.node(id).is_some_and(|node| node.node_type == "animation_curve"))
+        .unwrap()
+}
+
+fn add_envelope(engine: &mut AppEngine, block: golden_core::node::NodeUuid) -> NodeId {
+    let MediaEditResult::SequenceAnimationAdded { lane } =
+        apply(engine, MediaEdit::AddSequenceAnimation { block, parameter: None })
+    else {
+        panic!("expected an envelope lane")
+    };
+    envelope_curve(engine, engine.node_id_by_uuid(lane).unwrap())
+}
+
 fn block_time(start: Instant, frames: usize) -> BlockTime {
     BlockTime {
         start,
@@ -113,10 +130,10 @@ fn sequence_gain_edits_ramp_without_flushing_pcm_or_interrupting_other_clips() {
     let mut engine = fixture();
     let media = create(&mut engine, MediaKind::Sequence).media;
     let timeline = child(&engine, engine.node_id_by_uuid(media.0).unwrap(), "timeline");
-    let (layer, clip, _) = file_clip(&mut engine, timeline, &file, 0.0);
+    let (layer, clip, block) = file_clip(&mut engine, timeline, &file, 0.0);
     let (_, _, other) = file_clip(&mut engine, timeline, &file, 5000.0);
     let params = child(&engine, clip, "parameters");
-    let envelope = child(&engine, params, "parameters/envelope");
+    let envelope = add_envelope(&mut engine, block);
     let tree = engine.process_tree_snapshot();
     let keys = tree
         .child_ids(envelope)
@@ -593,7 +610,7 @@ fn file_audio_clips_fit_replace_save_and_mix_with_envelopes_layer_gain_and_chann
     let id = engine.node_id_by_uuid(block).unwrap();
     let params = child(&engine, id, "parameters");
     let timing = child(&engine, params, "parameters/timing");
-    let envelope = child(&engine, params, "parameters/envelope");
+    let envelope = add_envelope(&mut engine, block);
     let values = |engine: &AppEngine| {
         ["length_ms", "offset_ms"].map(|key| {
             engine
@@ -682,6 +699,37 @@ fn file_audio_clips_fit_replace_save_and_mix_with_envelopes_layer_gain_and_chann
     set(&mut engine, timeline, "stop", ParamValue::Trigger());
 
     let document = to_sparse_project_json_pretty(&engine).unwrap();
+    // Older projects stored the same curve as a declared child inside Parameters.
+    fn legacy_envelope(node: &mut serde_json::Value) -> Option<serde_json::Value> {
+        let is_block = node["type"] == "mapgyver.sequence.audio_block";
+        let children = node.get_mut("children")?.as_array_mut()?;
+        if !is_block {
+            return children.iter_mut().find_map(legacy_envelope);
+        }
+        let lane = children
+            .iter()
+            .position(|node| node["type"] == "mapgyver.sequence.animation")?;
+        let mut lane = children.remove(lane);
+        let mut curve = lane["children"].as_array_mut()?.remove(0);
+        curve["meta"]["decl_id"] = "parameters/envelope".into();
+        curve["children"]
+            .as_array_mut()?
+            .retain(|node| node["type"] != "animation_curve_range");
+        let folder = children
+            .iter_mut()
+            .find(|node| node["meta"]["decl_id"] == "parameters")?;
+        let uuid = curve["uuid"].clone();
+        folder["children"].as_array_mut()?.push(curve);
+        Some(uuid)
+    }
+    let mut legacy: serde_json::Value = serde_json::from_str(&document).unwrap();
+    let curve_uuid = serde_json::from_value(legacy_envelope(&mut legacy["root"]).unwrap()).unwrap();
+    let mut old = from_sparse_project_json::<AppNode>(&legacy.to_string()).unwrap();
+    prepare_engine_for_runtime(&mut old).unwrap();
+    let migrated = old.node_id_by_uuid(curve_uuid).unwrap();
+    let curve = curve_from_snapshot(&old.process_tree_snapshot(), migrated).unwrap();
+    assert!((curve.sample(0.5).unwrap() + 0.5).abs() < 0.0001);
+
     let mut engine = from_sparse_project_json::<AppNode>(&document).unwrap();
     prepare_engine_for_runtime(&mut engine).unwrap();
     let timeline = child(&engine, engine.node_id_by_uuid(sequence.media.0).unwrap(), "timeline");
@@ -697,11 +745,13 @@ fn file_audio_clips_fit_replace_save_and_mix_with_envelopes_layer_gain_and_chann
         ParamValue::Float(-6.0),
     );
     let restored_block = engine.node_id_by_uuid(block).unwrap();
-    let restored_envelope = child(
-        &engine,
-        child(&engine, restored_block, "parameters"),
-        "parameters/envelope",
-    );
+    let tree = engine.process_tree_snapshot();
+    let lane = tree
+        .child_ids(restored_block)
+        .into_iter()
+        .find(|&id| tree.node(id).unwrap().node_type == "mapgyver.sequence.animation")
+        .unwrap();
+    let restored_envelope = envelope_curve(&engine, lane);
     let restored_curve = curve_from_snapshot(&engine.process_tree_snapshot(), restored_envelope).unwrap();
     let midpoint = restored_curve.sample(0.5).unwrap();
     assert!(

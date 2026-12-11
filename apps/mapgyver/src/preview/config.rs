@@ -35,7 +35,9 @@ pub fn configuration(admission_limit: u64, notifier: Option<WorkerNotifier>) -> 
     Config {
         video: RuntimeConfig {
             plan_limits: PlanLimits {
-                max_passes: 24,
+                // Eight particle pools, a second camera draw, the window compositor, and a
+                // multi-pass Media FX stack can all be active in the same graph.
+                max_passes: 40,
                 max_external_textures: MAX_NATIVE_PRODUCERS,
                 max_outputs: crate::screens::rendering::MAX_SCREEN_OUTPUTS + 1,
                 max_dependencies: 128,

@@ -45,6 +45,11 @@ to the common video frame grid. The Recorder reports repeated video frames when 
 cannot supply a new image by a deadline. An interrupted or failed write can leave a
 `.partial` folder for inspection. It is never presented as a successfully saved take.
 
+After saving a video take, use the Recorder panel's folder button to select the file in your
+file manager, or use the play button to open it in your default player. Both buttons use the
+first video track of the latest saved video take in the current project session. The Logger
+records when takes prepare, start, stop, save, cancel, or fail.
+
 ## Runtime and authoring
 
 - One typed Recorder node and real Track children persist in the project. The workbench and
@@ -58,5 +63,8 @@ cannot supply a new image by a deadline. An interrupted or failed write can leav
 - A take snapshots its source identities and format on Record. Subsequent project settings
   changes apply to the next take. Live changes to the chosen sources can still appear in the
   current take. Project replacement fences off the old take's render and audio feeds.
+- When two full render plans for a particle edit would exceed the recorder's GPU budget, it
+  can hold the particle simulation while retiring the old plan and installing the edit. The
+  last rendered video frame fills any capture ticks occupied by the swap.
 - The Windows native and portable routes use their existing source support. A source
   unsupported by the active renderer is not made available by the Recorder.

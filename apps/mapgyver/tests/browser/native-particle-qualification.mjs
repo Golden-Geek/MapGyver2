@@ -319,7 +319,7 @@ async function qualify(hardwareIndex) {
 		assert.deepEqual(display.surfaces[0].definition.source, media.channels[0].reference);
 		await configure(display, smokeExtent);
 		const tinted = (image) =>
-			image.red.count > 30 && image.green.count > 30 && image.transparent > 10000;
+			image.red.count > 30 && image.green.count > 30 && image.transparent === 0;
 		const first = await until(
 			'both authored streams',
 			() => capture('example', smokeExtent),

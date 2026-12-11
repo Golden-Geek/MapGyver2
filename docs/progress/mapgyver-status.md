@@ -79,6 +79,14 @@ Physical recovery and mixed-display checks remain open. No manual action is need
   Plane and Torus add oriented emission surfaces. Built-in forces expose Local Force
   first, with separate inside and outside weights and smoothstep fade in local mode.
   Standalone forces default to global.
+  Optical Flow Force and Optical Emitter share a GPU motion field for matching Media inputs.
+  They use the authored projection plane in 2D and can use a grayscale depth surface in 3D.
+  The force can act along the full projection axis or fade out with distance.
+  Windows D3D11 and portable wgpu headless runs verified motion without a separate Video preview,
+  quiet static input, 2D and 3D birth positions, and local/global force response in rendered pixels.
+  The fixture also checked mode changes, Undo/Redo, and saved texture references after project reload.
+  [Optical particle fixture](../../apps/mapgyver/tests/headless/particle-optical.mjs) ·
+  [Optical particle controls](../architecture/mapgyver-particle-media.md#optical-flow-force-and-optical-emitter)
   Orient Particle defaults to Face Camera. Along Velocity follows projected motion and
   reveals Particle Stretch to adjust length without affecting width.
   Particle Inspector sections now use standard Golden folders, and Capacity, Rate,
@@ -95,6 +103,7 @@ Physical recovery and mixed-display checks remain open. No manual action is need
   and hexagonal Bokeh. Blur Brightness adjusts the light in wide halos without
   changing opacity or the sharp area. Focus Range extends that area in front of
   and behind Focus Distance.
+  The Output Camera's Background Color defaults to opaque black and supports transparency.
   Projection Mode offers six routable Room faces, a partial or wrapping Cylinder, and
   180°/210° Dome Master or equirectangular output. Room checkboxes mute the face signal
   without changing its route. The immersive camera can move and rotate as one rig, and
@@ -106,8 +115,9 @@ Physical recovery and mixed-display checks remain open. No manual action is need
   [Scale fixture](../../apps/mapgyver/tests/headless/particle-scale.mjs)
   [Particle System guide](../architecture/mapgyver-particle-media.md#authoring-forces-patterns-and-size)
 - **Sequence.** The docked editor supports media, audio, curves, triggers and cues. Timeline
-  editing includes trimmed filmstrips and waveforms, fades and envelopes, layer groups and
-  locks, frame snapping, and clip positioning in 2D. Media Layers and Layer Groups can
+  editing includes trimmed filmstrips and waveforms, fades, clip-local parameter animation
+  and gain envelope lanes, layer groups and locks, frame snapping, and clip positioning in
+  2D. Media Layers and Layer Groups can
   expose independent channels alongside Final. Windows checks covered authored output
   with the editor closed, cold Video cuts and seeks, and live audio edits without queue resets.
   [Sequence editor guide](../architecture/mapgyver-sequence.md) ·
@@ -128,13 +138,25 @@ Physical recovery and mixed-display checks remain open. No manual action is need
   NDI receive and send with routed audio passed local checks. Webcam settings use Golden's
   standard Inspector. New Webcam media select the first detected camera. Each manual override
   is one optional value, off by default so the camera keeps its own settings.
+  Older parameters with generic type labels regain their setting names, including Capture
+  Resolution. The channel header shows the live capture resolution, frame rate, and pixel format,
+  with no manual reload button.
   Horizontal Flip is on by default and changes the rendered feed without restarting capture. Kinect v2
-  pixel modes, Shader Media FX and Screen masks are available on their supported Windows paths.
+  pixel modes, built-in Media FX, Custom Shader FX and Screen masks use their supported Windows paths.
   [OMT contract](../architecture/mapgyver-omt.md) ·
   [NDI evidence and remaining LAN checks](mapgyver-ledger.md#execution-board-and-return-queue) ·
   [Webcam checks](../../apps/mapgyver/tests/browser/webcam.mjs) ·
   [Media FX check](../../apps/mapgyver/tests/browser/native-media-fx.mjs) ·
+  [Built-in FX check](../../apps/mapgyver/tests/browser/native-builtin-fx.mjs) ·
   [Screen mask check](../../apps/mapgyver/tests/browser/screen-masks.mjs)
+- **Media FX.** Edge Detection can smooth camera noise and keep source colors. Keying now
+  has independent HSV ranges, inverse extraction and multiple perceptual color swatches, all
+  with an overlay preview. LUTs include 11 looks and custom lookup-table images. Pixel Sorting
+  has a temporal Mosh mode alongside strict sorting. The native built-in test samples rendered pixels.
+  Feedback Loop adds recursive trails with selectable blends and per-frame transforms, blur,
+  and color shifts. The focused Windows check verifies menu creation, recursive pixels,
+  live edits, bypass, Undo, and project reload.
+  [Media FX controls](../../apps/mapgyver/README.md#media-fx)
 - **Source parameters.** Shader and Web inputs now mirror their declarations as typed Golden
   Parameters without an exposure step. Compatible edits keep their node identities, labels can
   group inputs, and shader compile failures appear on the Shader Channel and its owning Media.

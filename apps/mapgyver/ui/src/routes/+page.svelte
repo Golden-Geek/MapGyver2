@@ -19,6 +19,7 @@
 	import explorerIcon from 'golden_ui/style/icons/node/folder.svg';
 	import { usePreview } from '../lib/preview/context.svelte';
 	import MediaManagerPanel from '../lib/media/MediaManagerPanel.svelte';
+	import { isBuiltinFx } from '../lib/media/tree';
 	import ChannelsInspector from '../lib/media/ChannelsInspector.svelte';
 	import MediaPreviewPanel from '../lib/media/MediaPreviewPanel.svelte';
 	import WebInteractionPanel from '../lib/media/WebInteractionPanel.svelte';
@@ -110,6 +111,21 @@
 	});
 	// Medias is a container. Its children are already presented in the Medias panel.
 	registerNodeInspector('mapgyver.media.manager', { childFilter: () => false });
+	registerNodeInspectorMatcher('mapgyver.media.fx.builtin', isBuiltinFx, {
+		component: DomainInspector
+	});
+	registerNodeInspectorMatcher(
+		'mapgyver.media.fx.colors',
+		(node) => {
+			if (node.node_type !== 'folder' || node.decl_id !== 'colors') return false;
+			const session = appState.session;
+			const parent = session?.graph.state.parentById.get(node.node_id);
+			return (
+				parent != null && session?.getNodeData(parent)?.node_type === 'mapgyver.media.fx.color_key'
+			);
+		},
+		{ component: DomainInspector }
+	);
 	registerNodeInspector('mapgyver.recorder', {
 		childFilter: (child) => child.node_type !== recorderTrackType
 	});

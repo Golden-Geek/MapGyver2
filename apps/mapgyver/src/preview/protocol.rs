@@ -74,6 +74,10 @@ pub enum PreviewSource {
     Channel {
         reference: ChannelReference,
     },
+    /// A Media Preview presentation of an existing channel, not a separate media producer.
+    ChannelTransparency {
+        reference: ChannelReference,
+    },
     /// Dedicated native editor raster of a particle procedure, never an authored channel.
     ParticleView {
         reference: ChannelReference,
@@ -102,6 +106,7 @@ impl PreviewSource {
     pub fn reference(self) -> Option<ChannelReference> {
         match self {
             Self::Channel { reference }
+            | Self::ChannelTransparency { reference }
             | Self::ParticleView { reference }
             | Self::BrowserParticleView { reference, .. } => Some(reference),
             Self::MatrixCell { media, cell } => Some(ChannelReference {
@@ -109,6 +114,13 @@ impl PreviewSource {
                 channel: crate::media::protocol::ChannelId(cell.0),
             }),
             Self::Screen { .. } | Self::Calibration { .. } | Self::MatrixPlayback { .. } => None,
+        }
+    }
+
+    pub(crate) fn image_source(self) -> Self {
+        match self {
+            Self::ChannelTransparency { reference } => Self::Channel { reference },
+            source => source,
         }
     }
 }

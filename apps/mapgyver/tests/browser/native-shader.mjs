@@ -109,12 +109,14 @@ try {
 		(node) =>
 			parameters.children.includes(node.node_id) && node.decl_id === 'parameters/shader_code'
 	);
-	let channelInspector, editor;
+	const textPanel = page.locator('section[aria-label="Text Editor"]');
+	const editor = textPanel.getByRole('textbox', { name: 'Shader Code', exact: true });
+	let channelInspector, codeRow;
 	async function refreshInspector(nodes) {
 		const nodeId = (uuid) => nodes.find((node) => node.uuid === uuid).node_id;
 		channelInspector = inspector.locator(`.node-inspector[data-node-id="${nodeId(channel.uuid)}"]`);
-		editor = channelInspector.locator(
-			`.parameter-inspector[data-node-id="${nodeId(code.uuid)}"] textarea`
+		codeRow = channelInspector.locator(
+			`.parameter-inspector[data-node-id="${nodeId(code.uuid)}"]`
 		);
 		const header = channelInspector.locator(':scope > .node-header > .node-title');
 		await header.waitFor();
@@ -136,7 +138,9 @@ try {
 		await heading.waitFor();
 		if ((await heading.getAttribute('aria-checked')) === 'false') await heading.press('Enter');
 	}
-	assert.match(await editor.inputValue(), /iTime/);
+	assert.equal(await codeRow.locator('textarea, [contenteditable]').count(), 0);
+	await codeRow.getByRole('button', { name: 'Open Shader Code in Text Editor' }).click();
+	assert.match(await editor.innerText(), /iTime/);
 	const observer = await createPreviewOutputObserver(post, directory, page);
 	const reference = { media: media.uuid, channel: channel.uuid };
 	const screenCatalog = await post('/api/ui/intent', {
@@ -170,6 +174,7 @@ try {
 	assert(!appLog.includes('[mapgyver-output] window id='));
 
 	async function edit(value) {
+		await codeRow.getByRole('button', { name: 'Open Shader Code in Text Editor' }).click();
 		await editor.fill(value);
 		await editor.press('Control+Enter');
 		await waitFor(async () => {
@@ -349,15 +354,21 @@ try {
 	await delay(500);
 	await observer.observePixels('unbound-shader-inputs', [0, 0, 0, 0]);
 	const pickTexture = async (slot, label, target) => {
+		const textures = channelInspector.getByRole('switch', { name: 'Textures', exact: true });
+		if ((await textures.getAttribute('aria-checked')) === 'false') await textures.press('Enter');
 		const nodes = await graph();
 		const owner = nodes.find((node) => node.uuid === channel.uuid);
 		const folder = nodes.find(
 			(node) => owner.children.includes(node.node_id) && node.decl_id === 'parameters'
 		);
+		const textureFolder = nodes.find(
+			(node) =>
+				folder.children.includes(node.node_id) && node.decl_id === 'parameters/shader_textures'
+		);
 		const parameter = nodes.find(
 			(node) =>
-				folder.children.includes(node.node_id) &&
-				node.decl_id === `parameters/shader_texture_${slot}`
+				textureFolder.children.includes(node.node_id) &&
+				node.decl_id === `parameters/shader_textures/shader_texture_${slot}`
 		);
 		await channelInspector
 			.locator(`.parameter-inspector[data-node-id="${parameter.node_id}"] .picker-trigger`)

@@ -238,14 +238,15 @@ rendering/recovery acceptance remain open in M04.
 ### Shader Media
 
 Use **Medias → + → Shader** to create an animated shader source on the Windows desktop. Select the
-Shader or one of its Channels and open **Shader Editor** to see the live canvas. Use the Channel
-Inspector to edit **Shader Code** or choose a **Shader File**. Embedded code is saved with the
-project.
+Shader or one of its Channels and open **Shader Editor** to see the live canvas. For embedded
+source, **Shader Code** in the Channel Inspector shows its first line. Use its open icon to edit
+the full source with syntax highlighting in **Text Editor**, then choose **Apply** or press
+**Ctrl/Cmd+Enter**. Embedded code is saved with the project.
 
 Set **Source** to **File** and choose a `.glsl`, `.frag`, `.fs`, `.isf` or ShaderToy `.json` file.
 Relative paths resolve from the project directory. Changed files reload even when the channel has
 no preview. Switching back to Embedded restores its saved code. The channel header shows the
-detected format. On a compile failure, the Shader shows a warning with the
+detected format in a chip on the right. On a compile failure, the Shader shows a warning with the
 compiler's diagnostic, also recorded under `mapgyver.shader` in the Logger.
 
 - **GLSL** uses `void main()` and writes straight linear RGBA to `fragColor`. It provides
@@ -268,7 +269,7 @@ compiler's diagnostic, also recorded under `mapgyver.shader` in the Logger.
   [ISF pass attributes](https://docs.isf.video/ref_json.html#passes-and-target)
 
 MapGyver automatically synchronizes supported inputs into **Shader Parameters** in the Channel
-Inspector. New parameters use their declared defaults. A matching name and
+Inspector. The folder starts expanded. New parameters use their declared defaults. A matching name and
 type keeps its Golden node and any edited value still valid in the new range. An unchanged value
 follows the new default. Removed inputs disappear and new inputs appear in declaration order.
 
@@ -285,7 +286,7 @@ ShaderToy JSON shares matching uniforms across Common, Buffer and Image code. Pu
 annotation in the pass code.
 [FragCoord tuner controls](https://fragcoord.xyz/llms-full.txt)
 
-Use **Texture 0** through **Texture 3** in the Channel Inspector to choose Media or Channels.
+Expand **Textures** in the Channel Inspector to choose Media or Channels for **Texture 0** through **Texture 3**.
 Drag Media from **Medias**, or an exact Channel from the project **Outliner**, onto a texture
 field to link it without moving the source. Other Inspector references accept compatible
 nodes the same way. The field previews the link or shows why the source is refused, and a
@@ -302,6 +303,58 @@ folder. The library lists GLSL (`.glsl`, `.frag`), ISF (`.isf`, `.fs`), and Shad
 exports named `name.shadertoy.json`. Drag a file into **Medias** or a Media folder to
 create Shader Media in File mode. You can also choose a ShaderToy `.json` file in the Channel
 Inspector.
+
+### Media FX
+
+Select a media, then use **Inspector → FX → +**. Effects run top to bottom on
+each exposed output at its current size. Toggle an effect to bypass it or drag
+it to reorder the stack. The **FX** badge in **Medias** marks a media with
+effects. Expand that media to select its effects directly.
+
+| Menu | Effects |
+|---|---|
+| Color | Brightness and Contrast, Color Adjustment (Curves), HSL Adjustments, Levels, LUT |
+| Image | Bloom, Blur (Standard, Directional, Radial), Chromatic Aberration, Edge Detection, Film Grain, Noise Reduction, Pixel Sorting, Pixelate, Vignette |
+| Keying | Chroma Key, Color Key, Extract, Threshold |
+| Temporal | Delay (frame feedback with optional separate RGB), Feedback Loop, Optical Flow (Motion Map or Warp with Threshold, Blur and Motion Force), Strobe |
+| Transform | Displacement, Kaleidoscope, Mirror (horizontal and vertical flips around an adjustable anchor) |
+
+**Edge Detection** prefilters fine noise before drawing tinted or source-colored edges.
+**Noise Reduction** smooths similar neighboring pixels while preserving larger edges.
+**Film Grain** adds animated monochromatic or colored texture.
+**Chromatic Aberration** uses Radial Intensity to keep the center clearer while retaining color separation at the edges.
+**Vignette** darkens the edges with adjustable Intensity, Radius, Softness, and Center.
+
+**Chroma Key** keeps pixels within the hue, saturation, and value bounds. The default
+ranges keep the whole image. Raising a Low or lowering a High keys pixels that fall
+outside that bound. Put Hue Low above Hue High to keep a hue range that wraps through red.
+**Extract** keeps only the selected hue,
+saturation, or brightness range. **Color Key** removes neighbors of enabled swatches in
+**Colors** using perceptual RGB distance. Use the folder's **+** to add a swatch, then
+toggle each swatch independently. All three offer a magenta preview over the input without
+cutting its alpha.
+
+**LUT** has 11 built-in looks, including Neutral. Select **Custom** for a 3D `.cube`
+table (2–65 samples per axis) or a PNG/JPEG lookup-table image in tiled, strip, or Hald
+layout. These images encode color tables and are not ordinary photographs. PNG avoids
+JPEG compression changing the table values. Use Intensity to blend the look with the source.
+In **Color Adjustment (Curves)** only the Master curve is on by default.
+
+**Feedback Loop** blends the current input with the effect's previous output. Feedback controls
+trail length, and Source Opacity controls how much fresh input enters the loop. Each pass can
+zoom, rotate, and move the trail around a pivot, soften it with Blur, or change its hue and
+saturation. Edges can be transparent, clamped, wrapped, or mirrored. Try the default Lighten
+blend on moving footage, or choose Add or Difference for more pronounced color changes.
+
+**Displacement** reads a Media or Channel map for pixel offsets. **Pixel Sorting** defaults
+to a directional block smear with temporal feedback. Choose **Sort** to order luminance
+runs without feedback. **Strobe** alternates between the input and a blackout, transparent
+frame, or chosen color.
+
+**Custom Shader** adds a Shader FX with the preceding stage on Texture 0.
+The FX renderer runs on the Windows native video path.
+
+### NDI Media and Screen output
 
 The Windows x64 package includes the NDI 6 runtime and enables NDI from the first launch.
 Use **Medias → + → NDI** to receive, or choose **Target → NDI** on an enabled Screen to publish.

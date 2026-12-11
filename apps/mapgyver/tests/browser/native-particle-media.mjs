@@ -151,7 +151,7 @@ try {
 	const samples = [];
 	for (let index = 0; index < 3; index++) {
 		const rgb = await captureScreen(`screen-${index}`);
-		assert(rgb.particles > 50 && rgb.transparent > 10000, JSON.stringify(rgb));
+		assert(rgb.particles > 50 && rgb.transparent === 0, JSON.stringify(rgb));
 		samples.push(rgb);
 	}
 	assert.equal(

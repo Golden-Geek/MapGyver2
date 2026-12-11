@@ -1,4 +1,4 @@
-use super::PictureDecoder;
+use super::decoder::TextureDecoder;
 use crate::media::{
     capture::{CapturedAsset, CapturedChannels},
     protocol::ChannelSource,
@@ -26,7 +26,7 @@ struct Entry {
 pub(crate) struct Pictures {
     root: PathBuf,
     project: Option<uuid::Uuid>,
-    service: AssetPreparer<PictureDecoder>,
+    service: AssetPreparer<TextureDecoder>,
     entries: HashMap<AssetLocator, Entry>,
     bindings: HashMap<AssetId, CapturedAsset>,
     retry_wake: Option<DelayedNotifier>,
@@ -48,8 +48,8 @@ impl Pictures {
         AssetScope::new(root).map_err(|error| error.to_string())?;
         let retry_wake = notifier.clone().map(DelayedNotifier::new).transpose()?;
         let service = match notifier {
-            Some(notifier) => AssetPreparer::new_notified(PictureDecoder, limits, notifier),
-            None => AssetPreparer::new(PictureDecoder, limits),
+            Some(notifier) => AssetPreparer::new_notified(TextureDecoder, limits, notifier),
+            None => AssetPreparer::new(TextureDecoder, limits),
         }
         .map_err(|error| error.to_string())?;
         Ok(Self {
@@ -73,14 +73,20 @@ impl Pictures {
             .channels
             .iter()
             .filter(|channel| channel.enabled && wanted_routes.contains(&channel.reference))
-            .filter_map(
-                |channel| match channel.definition.as_ref().map(|definition| &definition.source) {
+            .flat_map(|channel| {
+                let picture = match channel.definition.as_ref().map(|definition| &definition.source) {
                     Some(ChannelSource::Picture { file: Some(_) }) => {
                         Some(AssetId::from_uuid(channel.reference.channel.0.0))
                     }
                     _ => None,
-                },
-            )
+                };
+                #[cfg(native_d3d11)]
+                return picture
+                    .into_iter()
+                    .chain(channel.effects.iter().filter_map(|fx| fx.lut_id()));
+                #[cfg(not(native_d3d11))]
+                picture
+            })
             .collect::<HashSet<_>>();
         let bindings: HashMap<_, _> = capture
             .assets
@@ -181,6 +187,18 @@ impl Pictures {
                     changed = true;
                 }
                 Err(error) => {
+                    #[cfg(native_d3d11)]
+                    if entry.failure != Some(error) && crate::media::fx::cube_file(&entry.binding.record().locator) {
+                        golden_core::logger::log_message(
+                            golden_core::logger::LogLevel::Warning,
+                            "mapgyver.fx".into(),
+                            None,
+                            format!(
+                                "LUT {} is unavailable ({error:?})",
+                                crate::media::assets::locator_path(&entry.binding.record().locator)
+                            ),
+                        );
+                    }
                     changed |= entry.failure != Some(error);
                     entry.failure = Some(error);
                     if matches!(
@@ -221,6 +239,14 @@ impl Pictures {
     }
 
     pub fn get(&self, id: AssetId) -> Option<&PreparedAsset<ImageData>> {
+        self.prepared(id)
+            .filter(|image| image.value().descriptor().format == golden_video::PixelFormat::Rgba8Unorm)
+    }
+    #[cfg(native_d3d11)]
+    pub fn lut(&self, id: AssetId) -> Option<&PreparedAsset<ImageData>> {
+        self.prepared(id)
+    }
+    pub fn prepared(&self, id: AssetId) -> Option<&PreparedAsset<ImageData>> {
         self.entries
             .get(&self.bindings.get(&id)?.record.locator)
             .and_then(|entry| entry.value.as_ref())

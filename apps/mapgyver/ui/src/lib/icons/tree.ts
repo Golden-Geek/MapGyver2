@@ -26,6 +26,7 @@ import shader from './nodes/shader.svg';
 import particle from './nodes/particle.svg';
 import web from './nodes/web.svg';
 import { particleNodeIcons, resolveParticleIcon } from './particle';
+import { fxNodeIcons } from './fx';
 
 export const mediaIcons = {
 	Reference: reference,
@@ -56,6 +57,7 @@ export const treeIcons: NodeIconSet = {
 	},
 	nodeTypes: {
 		...particleNodeIcons,
+		...fxNodeIcons,
 		'golden.timeline.sequence': sequence,
 		'golden.timeline.cues': folder,
 		'golden.timeline.group': folder,
@@ -85,8 +87,6 @@ export const treeIcons: NodeIconSet = {
 		'mapgyver.particle.folder': folder,
 		'mapgyver.particle.particles': particle,
 		'mapgyver.media': media,
-		'mapgyver.media.fx': shader,
-		'mapgyver.media.fx.shader': shader,
 		'mapgyver.media.reference': reference,
 		'mapgyver.media.channel': channel,
 		'mapgyver.media.reference.output': channel,

@@ -9,6 +9,24 @@ import { openInitialScreenHeadless } from '../headless/initial-screen-host.mjs';
 
 const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-webcam-'));
 const camera = process.env.MAPGYVER_TEST_WEBCAM;
+const controlLabels = {
+	Brightness: 'Brightness',
+	Contrast: 'Contrast',
+	Hue: 'Hue',
+	Saturation: 'Saturation',
+	Sharpness: 'Sharpness',
+	Gamma: 'Gamma',
+	WhiteBalance: 'White Balance',
+	BacklightCompensation: 'Backlight Compensation',
+	Gain: 'Gain',
+	Exposure: 'Exposure',
+	Focus: 'Focus',
+	Zoom: 'Zoom',
+	Pan: 'Pan',
+	Tilt: 'Tilt',
+	Roll: 'Roll',
+	Iris: 'Iris'
+};
 const host = await openInitialScreenHeadless(directory, {
 	frontend: true,
 	environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' }
@@ -75,15 +93,16 @@ try {
 		await media({ kind: 'InspectWebcam', reference, refresh: true });
 		return wait(catalog, (value) => !value.loading);
 	};
-	const parameterNodes = async () => {
+	const channelGraph = async () => {
 		const { nodes } = await post('/api/ui/snapshot', { scope: 'wholeGraph' });
 		const byId = new Map(nodes.map((node) => [node.node_id, node]));
 		const channel = nodes.find((node) => node.uuid === reference.channel);
 		const params = channel.children
 			.map((id) => byId.get(id))
 			.find((node) => node.decl_id === 'parameters');
-		return params.children.map((id) => byId.get(id));
+		return { channel, parameters: params.children.map((id) => byId.get(id)) };
 	};
+	const parameterNodes = async () => (await channelGraph()).parameters;
 	const declarationFor = (control) =>
 		'parameters/webcam_' + control.replace(/(?!^)([A-Z])/g, '_$1').toLowerCase();
 	const deviceNodes = async () =>
@@ -117,7 +136,13 @@ try {
 	assert.deepEqual(await settings(), initial);
 	await manager.getByRole('button', { name: 'Webcam', exact: true }).click();
 	const defaults = await deviceNodes();
-	assert.equal(defaults.length, 16);
+	assert.equal(defaults.length, Object.keys(controlLabels).length);
+	for (const [control, label] of Object.entries(controlLabels)) {
+		assert.equal(
+			defaults.find((node) => node.decl_id === declarationFor(control)).meta.label,
+			label
+		);
+	}
 	assert(
 		defaults.every(
 			(node) => node.node_type === 'int' && node.meta.can_be_disabled && !node.meta.enabled
@@ -133,6 +158,11 @@ try {
 		.locator(`.node-inspector[data-node-id="${flipField.node_id}"]`)
 		.getByRole('checkbox');
 	await flip.waitFor();
+	const { channel } = await channelGraph();
+	const channelUi = page.locator(`.node-inspector[data-node-id="${channel.node_id}"]`);
+	const header = channelUi.locator(':scope > .node-header');
+	const chip = header.getByTitle('Active webcam capture format', { exact: true });
+	assert.equal(await page.getByRole('button', { name: 'Refresh cameras', exact: true }).count(), 0);
 	assert(await flip.isChecked());
 	await flip.uncheck();
 	await wait(settings, (value) => !value.flip);
@@ -160,6 +190,18 @@ try {
 		await page.getByRole('combobox', { name: 'Browser Preview Quality' }).selectOption('high');
 		const first = await wait(catalog, (value) => value.active_mode != null);
 		await canvas.waitFor();
+		const assertChip = async (mode) => {
+			const fps = Number((mode.fps_numerator / mode.fps_denominator).toFixed(2));
+			const label = `${mode.width} × ${mode.height} · ${fps} fps · ${mode.format}`;
+			await chip.filter({ hasText: label }).waitFor();
+			assert.equal(await chip.textContent(), label);
+		};
+		await assertChip(first.active_mode);
+		const channelToggle = header.locator('.node-title');
+		await channelToggle.press('Enter');
+		assert.equal(await channelToggle.getAttribute('aria-checked'), 'false');
+		await assertChip(first.active_mode);
+		await channelToggle.press('Enter');
 		const mode =
 			first.modes.find(
 				(mode) => mode.width !== first.active_mode.width || mode.height !== first.active_mode.height
@@ -173,10 +215,16 @@ try {
 		].join(':');
 		const resolution = page.getByRole('combobox', { name: 'Capture Resolution', exact: false });
 		await resolution.selectOption(id);
-		await wait(
-			catalog,
-			(value) =>
-				value.active_mode?.width === mode.width && value.active_mode?.height === mode.height
+		const changed = await wait(catalog, (value) =>
+			Object.keys(mode).every((key) => value.active_mode?.[key] === mode[key])
+		);
+		await assertChip(changed.active_mode);
+		assert.equal(
+			await channelUi
+				.getByRole('status')
+				.filter({ hasText: /^Capturing / })
+				.count(),
+			0
 		);
 		await canvas.waitFor();
 		const outputSize = { kind: 'Fixed', extent: { width: 640, height: 480 } };
@@ -205,6 +253,7 @@ try {
 		if (row) {
 			control = row.control;
 			const inspector = await controlInspector(row.control);
+			await inspector.getByText(row.label, { exact: true }).waitFor();
 			toggle = inspector.getByRole('switch', { name: 'Toggle node enabled', exact: true });
 			await toggle.waitFor();
 			assert.equal(await toggle.getAttribute('aria-checked'), 'false');
@@ -271,6 +320,7 @@ try {
 		await intent({ kind: 'undo' });
 		assert.deepEqual(await settings(), initial);
 		await intent({ kind: 'redo' });
+		await chip.waitFor({ state: 'hidden' });
 		control = 'Brightness';
 		toggle = (await controlInspector(control)).getByRole('switch', {
 			name: 'Toggle node enabled',
@@ -349,6 +399,52 @@ try {
 		(node) => node.meta.decl_id === 'parameters'
 	);
 	assert(!params.children.some((node) => node.meta.decl_id === 'parameters/webcam_settings'));
+	const mislabeled = structuredClone(legacy);
+	const mislabeledParams = find(mislabeled.root, reference.channel).children.find(
+		(node) => node.meta.decl_id === 'parameters'
+	);
+	const badLabel = mislabeledParams.children.find(
+		(node) => node.meta.decl_id === declarationFor('Brightness')
+	);
+	const mislabeledBrightness = badLabel ?? {
+		uuid: randomUUID(),
+		type: 'int',
+		meta: { decl_id: declarationFor('Brightness'), enabled: false },
+		data: { value: { Int: 12 } }
+	};
+	if (!badLabel) mislabeledParams.children.push(mislabeledBrightness);
+	const mislabeledFields = [
+		[
+			mislabeledParams.children.find(
+				(node) => node.meta.decl_id === 'parameters/webcam_capture_mode'
+			),
+			'Capture Resolution'
+		],
+		[
+			mislabeledParams.children.find((node) => node.meta.decl_id === 'parameters/webcam_device'),
+			'Camera'
+		],
+		[
+			mislabeledParams.children.find((node) => node.meta.decl_id === 'parameters/webcam_flip'),
+			'Flip'
+		],
+		[mislabeledBrightness, 'Brightness']
+	];
+	for (const [field] of mislabeledFields) {
+		assert(field);
+		field.meta.label = field.type;
+	}
+	const mislabeledPath = path.join(directory, 'webcam-mislabeled.mapgyver');
+	await writeFile(mislabeledPath, JSON.stringify(mislabeled));
+	assert.equal((await post('/api/ui/project-load', { path: mislabeledPath })).path, mislabeledPath);
+	const restored = new Map((await parameterNodes()).map((node) => [node.decl_id, node]));
+	for (const [field, label] of mislabeledFields) {
+		assert.equal(restored.get(field.meta.decl_id).uuid, field.uuid);
+		assert.equal(restored.get(field.meta.decl_id).meta.label, label);
+	}
+	assert.deepEqual(await settings(), saved);
+	await manager.getByRole('button', { name: 'Webcam', exact: true }).click();
+	await page.getByRole('combobox', { name: 'Capture Resolution', exact: true }).waitFor();
 	const split = structuredClone(legacy);
 	const splitParams = find(split.root, reference.channel).children.find(
 		(node) => node.meta.decl_id === 'parameters'
@@ -370,7 +466,7 @@ try {
 		splitParams.children.push({
 			uuid: randomUUID(),
 			type,
-			meta: { decl_id: `parameters/webcam_${name}` },
+			meta: { decl_id: `parameters/webcam_${name}`, ...(name === 'device' && { label: 'str' }) },
 			data: { value }
 		});
 	}
@@ -378,6 +474,10 @@ try {
 	await writeFile(splitPath, JSON.stringify(split));
 	assert.equal((await post('/api/ui/project-load', { path: splitPath })).path, splitPath);
 	assert.deepEqual(await settings(), { ...saved, flip: true });
+	assert.equal(
+		(await parameterNodes()).find((node) => node.decl_id === 'parameters/webcam_device').meta.label,
+		'Camera'
+	);
 
 	// Older folder overrides keep their value identity. Auto becomes Device settings.
 	const folders = structuredClone(legacy);
@@ -420,6 +520,7 @@ try {
 	for (const { control, mode, value, uuid } of oldControls) {
 		const node = await controlNode(control);
 		assert.equal(node.uuid, uuid);
+		assert.equal(node.meta.label, controlLabels[control]);
 		assert.equal(node.meta.enabled, mode === 'Manual');
 		assert.deepEqual(node.data.param.value, { Int: value });
 	}

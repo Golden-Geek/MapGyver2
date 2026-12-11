@@ -1,4 +1,4 @@
-//! Authored effects are ordinary Shader Media owned by a media-level FX manager.
+//! Ordered effect ownership, including legacy Shader Media used as Custom Shader FX.
 use crate::app::{AppEngine, AppNode};
 use golden_core::{
     edit::NodeTree,
@@ -13,11 +13,23 @@ use golden_io::RevisionSource;
 use super::protocol::{ChannelDefinition, ChannelReference, ChannelSource, MediaKind, ShaderInput};
 
 pub(crate) const NODE_TYPE: &str = "mapgyver.media.fx";
+pub(crate) mod builtin;
+#[cfg(native_d3d11)]
+pub(super) mod lut;
+#[cfg(test)]
+#[path = "../../tests/fx/authoring.rs"]
+mod tests;
 const SHADER_TYPE: &str = "mapgyver.media";
 const CREATE_SHADER: &str = "mapgyver.media.fx.shader";
 const PASSTHROUGH: &str = "void main() {\n    fragColor = texture(iChannel0, gl_FragCoord.xy / iResolution.xy);\n}\n";
 
-#[node("mapgyver.media.fx", label = "FX", color = crate::parameters::folder_colors::ORGANIZATION)]
+pub(super) fn cube_file(file: &golden_assets::AssetLocator) -> bool {
+    std::path::Path::new(super::assets::locator_path(file))
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cube"))
+}
+
+#[node("mapgyver.media.fx", label = "FX", color = crate::parameters::folder_colors::ORGANIZATION, can_be_disabled = true)]
 pub struct FxManagerNode {
     #[state(default = RevisionSource::default())]
     revision: RevisionSource,
@@ -34,12 +46,12 @@ impl Node for FxManagerNode {
     }
 
     fn user_container_rules(&self) -> Option<UserContainerRules> {
-        Some(UserContainerRules::new(&[SHADER_TYPE]))
+        Some(UserContainerRules::new(&[SHADER_TYPE, builtin::ITEM_KIND]))
     }
 
     fn create_user_item_tree(&self, node_type: &str) -> Option<NodeTree> {
         if node_type != CREATE_SHADER {
-            return None;
+            return builtin::tree(node_type);
         }
         let definition = ChannelDefinition {
             source: ChannelSource::Shader {
@@ -51,11 +63,13 @@ impl Node for FxManagerNode {
             },
             ..ChannelDefinition::for_media(MediaKind::Shader)
         };
-        Some(super::authoring::media_tree("Shader".into(), definition).0)
+        Some(super::authoring::media_tree("Custom Shader".into(), definition).0)
     }
 
     fn user_creatable_items(&self) -> Vec<UserCreatableItem> {
-        vec![UserCreatableItem::new(CREATE_SHADER, SHADER_TYPE, "Shader").with_select_when_created(false)]
+        let mut items = builtin::items();
+        items.push(UserCreatableItem::new(CREATE_SHADER, SHADER_TYPE, "Custom Shader").with_select_when_created(false));
+        items
     }
 
     fn create_user_item_tree_with_context(
@@ -122,17 +136,30 @@ pub(super) fn parent_output(engine: &AppEngine, media: &dyn Node) -> Option<Chan
     .flatten()
 }
 
-pub(super) fn accepts_shader(engine: &AppEngine, source: NodeId, destination: NodeId) -> bool {
-    let Some(AppNode::Media(media)) = engine.nodes.get(source) else {
-        return false;
-    };
+pub(super) fn is_builtin(node: &AppNode) -> bool {
+    builtin::is_effect(node)
+}
+
+pub(super) fn accepts_effect(engine: &AppEngine, source: NodeId, destination: NodeId) -> bool {
     let Some(AppNode::MediaFx(manager)) = engine.nodes.get(destination) else {
         return false;
     };
     let Some(parent) = manager.node_data().parent.and_then(|id| engine.nodes.get(id)) else {
         return false;
     };
-    if media.kind() != MediaKind::Shader || owner(engine, parent).is_some() {
+    if owner(engine, parent).is_some() {
+        return false;
+    }
+    let Some(node) = engine.nodes.get(source) else {
+        return false;
+    };
+    if is_builtin(node) {
+        return true;
+    }
+    let AppNode::Media(media) = node else {
+        return false;
+    };
+    if media.kind() != MediaKind::Shader {
         return false;
     }
     let Ok(children) = crate::parameters::domain_children(engine, source) else {
@@ -157,22 +184,35 @@ pub(super) fn accepts_shader(engine: &AppEngine, source: NodeId, destination: No
 #[derive(Clone)]
 pub(super) struct CapturedEffect {
     #[cfg(all(windows, feature = "native-video"))]
-    pub reference: ChannelReference,
-    #[cfg(all(windows, feature = "native-video"))]
-    pub format: golden_video::shader::FragmentFormat,
-    #[cfg(all(windows, feature = "native-video"))]
-    pub input: ShaderInput,
+    pub id: golden_core::node::NodeUuid,
     pub inputs: [Option<ChannelReference>; golden_video::shader::TEXTURE_INPUTS],
     #[cfg(all(windows, feature = "native-video"))]
-    pub uniforms: super::shader::uniforms::Values,
+    pub program: EffectProgram,
+}
+
+#[cfg(all(windows, feature = "native-video"))]
+pub(super) use builtin::Kind;
+
+#[cfg(all(windows, feature = "native-video"))]
+#[derive(Clone)]
+pub(super) enum EffectProgram {
+    Builtin(builtin::Settings),
+    Custom {
+        reference: ChannelReference,
+        format: golden_video::shader::FragmentFormat,
+        input: ShaderInput,
+        uniforms: super::shader::uniforms::Values,
+    },
 }
 
 #[cfg(all(windows, feature = "native-video"))]
 pub(super) fn capture(
     engine: &AppEngine,
     media: &AppNode,
+    tree: &std::cell::OnceCell<std::sync::Arc<golden_core::process_ctx::ProcessTreeSnapshot>>,
     guards: &mut Vec<RevisionGuard>,
     budget: &mut usize,
+    values: &super::sequence::animation::Samples,
 ) -> Result<Vec<CapturedEffect>, String> {
     use super::protocol::{ChannelId, MediaId};
     use golden_video::shader::TEXTURE_INPUTS;
@@ -189,10 +229,23 @@ pub(super) fn capture(
     let mut resolver = super::reference::Resolver::new(engine);
     while let Some(id) = next.filter(|_| *budget > 0) {
         *budget -= 1;
-        let Some(AppNode::Media(effect)) = engine.nodes.get(id) else {
+        let Some(node) = engine.nodes.get(id) else {
             break;
         };
-        next = effect.node_data().next_sibling;
+        next = node.node_data().next_sibling;
+        if is_builtin(node) {
+            if let Some(settings) = builtin::capture(engine, node, tree, guards, values) {
+                let mut inputs = [None; TEXTURE_INPUTS];
+                inputs[1] = capture_input(engine, media, settings.map, guards)?;
+                effects.push(CapturedEffect {
+                    id: node.node_data().meta.uuid,
+                    inputs,
+                    program: EffectProgram::Builtin(settings),
+                });
+            }
+            continue;
+        }
+        let AppNode::Media(effect) = node else { continue };
         guards.push(effect.guard());
         let media_id = MediaId(effect.node_data().meta.uuid);
         let Some(shader) = resolver
@@ -216,35 +269,58 @@ pub(super) fn capture(
         };
         let mut inputs = [None; TEXTURE_INPUTS];
         for (slot, target) in inputs.iter_mut().zip(textures).skip(1) {
-            let Some(selection) = target.and_then(|target| super::source_selection(engine, target).ok()) else {
-                continue;
-            };
-            let Some(input) = selection.capture(engine, guards)? else {
-                continue;
-            };
-            // The implicit first input already connects the owner. Its output and sibling
-            // effects cannot also feed back through an auxiliary texture slot.
-            if input.media.0 == media.node_data().meta.uuid
-                || engine
-                    .node_id_by_uuid(input.media.0)
-                    .and_then(|id| engine.nodes.get(id))
-                    .and_then(|media| owner(engine, media))
-                    == Some(media.node_data().id)
-            {
-                continue;
-            }
-            *slot = Some(input);
+            *slot = capture_input(engine, media, target, guards)?;
         }
         effects.push(CapturedEffect {
-            reference: ChannelReference {
-                media: media_id,
-                channel: ChannelId(shader.node_data().meta.uuid),
-            },
-            format,
-            input,
+            id: media_id.0,
             inputs,
-            uniforms: super::shader::uniforms::capture(engine, shader.node_data().id),
+            program: EffectProgram::Custom {
+                reference: ChannelReference {
+                    media: media_id,
+                    channel: ChannelId(shader.node_data().meta.uuid),
+                },
+                format,
+                input,
+                uniforms: super::shader::uniforms::capture_with_samples(engine, shader.id(), values),
+            },
         });
     }
     Ok(effects)
+}
+
+#[cfg(native_d3d11)]
+fn capture_input(
+    engine: &AppEngine,
+    media: &AppNode,
+    target: Option<golden_core::node::NodeUuid>,
+    guards: &mut Vec<RevisionGuard>,
+) -> Result<Option<ChannelReference>, String> {
+    let Some(selection) = target.and_then(|target| super::source_selection(engine, target).ok()) else {
+        return Ok(None);
+    };
+    let Some(input) = selection.capture(engine, guards)? else {
+        return Ok(None);
+    };
+    // The owner and sibling effects already depend on the input of this chain.
+    let independent = input.media.0 != media.node_data().meta.uuid
+        && engine
+            .node_id_by_uuid(input.media.0)
+            .and_then(|id| engine.nodes.get(id))
+            .and_then(|node| owner(engine, node))
+            != Some(media.id());
+    Ok(independent.then_some(input))
+}
+
+#[cfg(native_d3d11)]
+impl CapturedEffect {
+    pub(super) fn lut_file(&self) -> Option<&golden_assets::AssetLocator> {
+        let EffectProgram::Builtin(settings) = &self.program else {
+            return None;
+        };
+        settings.lut_file.as_ref()
+    }
+
+    pub(super) fn lut_id(&self) -> Option<golden_assets::AssetId> {
+        self.lut_file().map(|_| golden_assets::AssetId::from_uuid(self.id.0))
+    }
 }

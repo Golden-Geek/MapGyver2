@@ -56,19 +56,15 @@ export async function verifyScreenDetails({ base, post, page: nativePage = null 
 			)
 		);
 		assert.match(await details.getAttribute('title'), /Spout · Details-/);
-		const surfaceDetails = manager
-			.locator('[aria-label="Surface source details"]')
-			.filter({ hasText: 'Details media' });
-		await surfaceDetails.waitFor();
+		const surfaceDetails = (name) =>
+			manager.locator('[aria-label="Surface source details"]').filter({ hasText: name }).first();
+		await surfaceDetails('Details media').waitFor();
 		await edit('media', {
 			kind: 'RenameMedia',
 			media: source.media,
 			label: 'Renamed details media'
 		});
-		await manager
-			.locator('[aria-label="Surface source details"]')
-			.filter({ hasText: 'Renamed details media' })
-			.waitFor();
+		await surfaceDetails('Renamed details media').waitFor();
 		if (nativePage) {
 			await page.getByRole('button', { name: 'Details screen', exact: true }).click();
 			await page
@@ -91,8 +87,49 @@ export async function verifyScreenDetails({ base, post, page: nativePage = null 
 			);
 			assert.match(await details.getAttribute('title'), /API-accepted output FPS/);
 		} else assert.match(await details.innerText(), /— fps/);
-		// Exercise the actual dock split at wide/narrow viewport sizes. Complete details stay in
-		// the tooltip while CSS hides secondary columns; no new backend sizing policy is applied.
+		const chip = details.locator('.screen-info-chip');
+		await row.evaluate((element) => (element.style.inlineSize = '900px'));
+		try {
+			const fields = chip.locator(':scope > span');
+			const widths = await fields.evaluateAll((elements) => elements.map((el) => el.offsetWidth));
+			const fixedWidth = await row.evaluate(
+				(element) => element.offsetWidth - element.querySelector('.screen-details').clientWidth
+			);
+			for (const count of [3, 2, 1, 0, 3]) {
+				const width = fixedWidth + widths.slice(0, count).reduce((sum, width) => sum + width, 0);
+				await row.evaluate(
+					(element, width) => (element.style.inlineSize = `${width + 2}px`),
+					width
+				);
+				await page.waitForFunction(
+					({ id, count }) => {
+						const item = document.querySelector(`.outliner-item-content[data-node-id="${id}"]`);
+						const fields = [...item.querySelectorAll('.screen-info-chip > span')];
+						return fields.every(
+							(field, index) => (getComputedStyle(field).visibility === 'visible') === index < count
+						);
+					},
+					{ id: await row.getAttribute('data-node-id'), count }
+				);
+				assert(
+					await row
+						.locator('.outliner-item-label')
+						.evaluate((el) => el.scrollWidth <= el.clientWidth)
+				);
+				assert(await row.getByRole('button', { name: 'Add child item' }).isVisible());
+				const rightAligned = await chip.evaluate(
+					(element) =>
+						Math.abs(
+							element.getBoundingClientRect().right -
+								element.parentElement.getBoundingClientRect().right
+						) < 1
+				);
+				assert(rightAligned, 'The information chip stays right-aligned');
+			}
+		} finally {
+			await row.evaluate((element) => element.style.removeProperty('inline-size'));
+		}
+		// Exercise the actual dock split and keep the complete details available on hover.
 		for (const width of [2400, 1000]) {
 			await page.setViewportSize({ width, height: 900 });
 			await page.waitForTimeout(100);
@@ -106,10 +143,7 @@ export async function verifyScreenDetails({ base, post, page: nativePage = null 
 				JSON.stringify({ width, bounds, parent })
 			);
 			assert.match(await details.getAttribute('title'), /640 × 360/);
-			await manager
-				.locator('[aria-label="Surface source details"]')
-				.filter({ hasText: 'Renamed details media' })
-				.waitFor();
+			await surfaceDetails('Renamed details media').waitFor();
 		}
 		await edit('screens', {
 			kind: 'ConfigureScreen',

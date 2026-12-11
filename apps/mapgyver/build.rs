@@ -68,7 +68,12 @@ fn main() -> std::io::Result<()> {
         "browse_shadertoy",
         "load_shadertoy",
     ]);
-    tauri_build::try_build(tauri_build::Attributes::new().plugin("mapgyver-shader-library", shader_library))
-        .map_err(std::io::Error::other)?;
+    let recorder = tauri_build::InlinedPlugin::new().commands(&["open_recording"]);
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .plugin("mapgyver-shader-library", shader_library)
+            .plugin("mapgyver-recorder", recorder),
+    )
+    .map_err(std::io::Error::other)?;
     Ok(())
 }

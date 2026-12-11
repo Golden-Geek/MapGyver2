@@ -1,8 +1,9 @@
 // Ordinary startup, renderer, audio engine, typed Inspector state and four real encoders.
 // MAPGYVER_TEST_BINARY must point to a built app. FFmpeg and ffprobe must be on PATH.
+// Use --ui for Chromium authoring or --desktop for the Windows desktop file actions.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -13,12 +14,15 @@ import { openInitialScreenHeadless } from './initial-screen-host.mjs';
 
 const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-recorder-'));
 const withUi = process.argv.includes('--ui');
-const host = await openInitialScreenHeadless(directory, { frontend: withUi });
+const desktop = process.argv.includes('--desktop');
+const host = desktop
+	? await (await import('../browser/native-editor.mjs')).openNativeEditor()
+	: await openInitialScreenHeadless(directory, { frontend: withUi });
 const execute = promisify(execFile);
 const ffmpeg = process.env.MAPGYVER_RECORDER_FFMPEG ?? 'ffmpeg';
 const exec = (command, args, encoding = 'utf8') =>
 	execute(command, args, { timeout: 18000, windowsHide: true, encoding });
-let browser, toolbar, token, result;
+let browser, toolbar, fileActions, token, result;
 const receipts = [];
 
 async function post(route, body) {
@@ -49,6 +53,10 @@ const screen = (payload) => op('screens', 'edit', payload);
 const recorder = (payload) => op('recorder', 'edit', payload);
 const inspect = () => op('recorder', 'inspect', null);
 const graph = async () => (await post('snapshot', { scope: 'wholeGraph' })).nodes;
+const recorderLogs = async () =>
+	((await post('snapshot', { scope: 'wholeGraph' })).logger.records ?? []).filter(
+		(record) => record.tag === 'mapgyver.recorder'
+	);
 const child = (nodes, parent, declId) => {
 	for (const id of parent.children ?? []) {
 		const node = nodes.find((node) => node.node_id === id);
@@ -102,10 +110,16 @@ try {
 	const project = path.join(directory, 'recorder.mapgyver');
 	const node = (await inspect()).recorder;
 	assert.equal((await inspect()).supported, true);
+	assert.equal((await inspect()).hasLastVideo, false);
 	const settings = (key, value) => set(node, key, value);
 	const take = (kind) => recorder({ kind, recorder: node });
 	const rejected = await post('intent', request('recorder', 'edit', { kind: 'start', recorder: node }));
 	assert.equal(rejected.success, false);
+	assert(
+		(await recorderLogs()).some(
+			({ level, message }) => level === 'error' && message.includes('Could not start recording')
+		)
+	);
 	const red = await create('SolidColor', 'Direct Red');
 	const green = await create('SolidColor', 'Screen Green');
 	await rgba(red, [1, 0, 0, 1]);
@@ -144,7 +158,17 @@ try {
 	assert.equal((await inspect()).recorder, node);
 	assert.deepEqual((await inspect()).tracks, tracks);
 
-	if (withUi) {
+	if (desktop) {
+		toolbar = host.page.getByRole('group', { name: 'Recorder controls' });
+		await toolbar.getByRole('button', { name: 'Open Recorder and settings' }).click();
+		fileActions = host.page.getByRole('group', { name: 'Last recorded video' });
+		for (const label of ['Show last recorded video in folder', 'Open last recorded video']) {
+			await fileActions
+				.getByRole('button', { name: label })
+				.and(host.page.locator(':disabled'))
+				.waitFor();
+		}
+	} else if (withUi) {
 		const { chromium } = createRequire(import.meta.url)('playwright-core');
 		browser = await chromium.launch({ headless: true });
 		const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
@@ -196,6 +220,13 @@ try {
 		const saved = await phase('saved');
 		assert(!saved.folder.endsWith('.partial') && running.folder.endsWith('.partial'));
 		const manifest = JSON.parse(await readFile(path.join(saved.folder, 'take.json'), 'utf8'));
+		assert.equal((await inspect()).hasLastVideo, true);
+		const logs = (await recorderLogs()).filter(({ message }) => message.includes(manifest.id));
+		assert.deepEqual(logs.map(({ level }) => level), ['info', 'info', 'info', 'success']);
+		assert(logs[0].message.includes('Preparing take'));
+		assert(logs[1].message.includes('Recording started'));
+		assert(logs[2].message.includes('Recording stopped'));
+		assert(logs[3].message.includes(saved.folder));
 		assert(saved.frames >= 7);
 		assert.equal(manifest.frameCount, saved.frames);
 		assert.equal(manifest.tracks.length, 2);
@@ -249,6 +280,20 @@ try {
 	assert.equal(recordedVideo.codec_name, 'h264');
 	assert.equal(recordedAudio.codec_name, 'aac');
 	assert.equal(Number(recordedVideo.nb_read_frames), video.frames);
+	const blockedFolder = path.join(directory, 'not-a-folder');
+	await writeFile(blockedFolder, 'existing file');
+	await settings('directory', { Str: blockedFolder });
+	const failedTake = await take('start');
+	const failed = await phase('failed');
+	assert.match(failed.message, /Could not create/);
+	assert.equal((await inspect()).hasLastVideo, true);
+	assert(
+		(await recorderLogs()).some(
+			({ level, message }) =>
+				level === 'error' && message.includes(failedTake) && message.includes(failed.message)
+		)
+	);
+	await settings('directory', { Str: 'Recordings' });
 	for (const node of (await graph()).filter((node) => tracks.some((track) => track.id === node.uuid))) {
 		await apply({ kind: 'removeNode', node: node.node_id });
 	}
@@ -263,6 +308,31 @@ try {
 	await delay(500);
 	await take('stop');
 	const audioOnly = await phase('saved');
+	assert.equal((await inspect()).hasLastVideo, true);
+	if (fileActions) {
+		// Temporarily move the first track to check the resolved path through real desktop IPC.
+		const missing = path.join(video.folder, mixed.tracks[0].file);
+		await rename(missing, `${missing}.moved`);
+		try {
+			const open = fileActions.getByRole('button', { name: 'Open last recorded video' });
+			const reveal = fileActions.getByRole('button', { name: 'Show last recorded video in folder' });
+			await open.click();
+			const error = `The last recorded video could not be found at ${missing}`;
+			await host.page.getByText(error, { exact: true }).waitFor();
+			await reveal.click();
+			const deadline = Date.now() + 5000;
+			for (;;) {
+				const attempts = (await recorderLogs())
+					.filter(({ message }) => message === error)
+					.reduce((count, record) => count + (record.repeat_count ?? 1), 0);
+				if (attempts === 2) break;
+				assert(Date.now() < deadline, 'Both file actions must resolve to the first saved track');
+				await delay(40);
+			}
+		} finally {
+			await rename(`${missing}.moved`, missing);
+		}
+	}
 	const stereo = await readFile(path.join(audioOnly.folder, 'Audio.wav'));
 	assert.equal(stereo.readUInt16LE(22), 2);
 	assert.deepEqual((await readdir(audioOnly.folder)).sort(), ['Audio.wav', 'take.json']);

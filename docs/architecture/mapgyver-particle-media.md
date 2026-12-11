@@ -30,6 +30,9 @@ as each color channel approaches white. **Alpha** layers particles over one anot
 without increasing alpha. Additive and Alpha retain RGB values above 1.0 until a downstream
 SDR stage clips them. Soft Additive caps each particle's RGB contribution at 1.0 before blending.
 
+**Output Camera** has a **Background Color** that defaults to opaque black in every projection
+mode. Set its alpha to zero to composite particles over other media.
+
 **Output Camera ? Positioning** has a starting Position and a Target Position. Pan and
 Tilt orbit that target from the starting pose. The **Animation** folder can be turned
 on or off. Pan Speed and Tilt Speed accumulate angles in degrees per second. Changing
@@ -162,6 +165,31 @@ with `--patterns` or the [startup automation fixture](../../apps/mapgyver/tests/
 with `--portable-pixels` against a portable build. Use `--motion-pixels` for the focused
 pattern trajectory and fade-back pixel check.
 
+## Optical Flow Force and Optical Emitter
+
+Add **Optical Flow Force** or **Optical Emitter** from the Scene Outliner. In **Optical Flow**,
+set **Motion Texture** to a Media or Channel. Both tools measure motion from successive rendered
+frames. A still or missing texture produces neither force nor births. **Optical Flow Sensitivity**
+sets how much small motion gets through, and **Motion Strength** scales the resulting acceleration
+or birth velocity. Negative strength reverses direction.
+
+- **2D** maps the texture to the object's local XY plane using **Position**, **Rotation**, and
+  **Plane Size**. The force acts within the projected rectangle along its entire normal axis by
+  default. Enable **Local Force** to fade from full strength at the plane to zero at **Falloff Distance**.
+- **3D** uses an optional grayscale **Depth Map**. Black is at the plane and white is
+  **Depth Factor** world units along local +Z. This scales both displacement from the plane and
+  motion along +Z. Local forces fade from the depth surface in this mode. With no depth input,
+  3D behaves like the flat projection. Switching modes keeps the authored depth and falloff settings.
+- **Optical Emitter** uses **Rate** as a ceiling. It tests positions on the projection and
+  spawns only where it detects motion. Births take the local flow velocity and, in 3D, the depth
+  surface position. Reset does not prefill births from an old image.
+
+The renderer computes one bounded field for each demanded motion and depth texture pair, shared
+across scenes, pools, and views. Sensitivity, transforms, falloff and strength are applied by the
+consumers without resetting flow history. A new field takes one frame to establish its history.
+Both backends keep these samples on the GPU. The fixed search area is intended for consecutive
+frames, not tracking large jumps across edits or cuts.
+
 ## Initial integration
 
 Phase 1 traces Shader Media at MapGyver `7e27c30c2` and Golden
@@ -250,7 +278,7 @@ existing GLSL definitions receive legacy coordinates through a compatibility wra
 Camera projection and clip depth are converted at the backend boundary. The top-left texture boundary is
 as `(0, 0)`, with texture Y down as in MapGyver’s media and Screen layout. Editor and output
 cameras have independent transforms over the same world and simulation. The renderer writes a
-linear, premultiplied-alpha media image with transparent empty pixels.
+linear, premultiplied-alpha media image over the authored camera background.
 
 The [pinned fragment compiler](../../golden/crates/golden_video/src/shader/compiler.rs) uses
 Naga’s GLSL frontend and validator, writes HLSL, then runs D3DCompile for `ps_5_0`. It is gated to

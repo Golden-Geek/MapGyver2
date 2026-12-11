@@ -59,12 +59,10 @@ The parent paints no full-grid opaque backing. This avoids per-Cell source, deco
 or dependency duplication. Host metadata admits at most 2,048 groups and tile rectangles and
 4,096 reserved slots per layout. UI fallback is confined to each tile.
 
-The desktop capture policy now admits at most 128 logical channel definitions, including
-procedural channels and Reference dependencies. This metadata work does not admit native
-inputs: physical texture/receiver admission remains eight, with 24 passes, 128 dependencies
-and the existing memory/retirement limits. The former capture limit of eight conflated those
-separate units. A nine-color software plan retains all nine correct clears with no external
-textures; a ninth physical texture is still rejected.
+The desktop captures up to 128 logical channel definitions, including procedural channels and
+Reference dependencies. The renderer admits up to eight physical textures, 40 passes and
+128 dependencies, with separate memory and retirement limits. A nine-color software plan
+retains all nine correct clears without using external textures.
 
 **Registration limit correction:** Golden's shared default is 64 registrations, but MapGyver's
 desktop host explicitly negotiates **eight**. Earlier Cell-tile notes incorrectly described

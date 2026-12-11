@@ -71,10 +71,28 @@
 	const row = $derived(rowState.snapshot);
 	const runtime = $derived(video.status?.screens.find((screen) => screen.screen === node.uuid));
 	const extent = $derived(runtime?.extent ?? row?.extent);
+	const detail = $derived(row?.detail ?? (rowState.error ? 'Unavailable' : '…'));
+	const fps = $derived(runtime?.accepted_fps == null ? '—' : runtime.accepted_fps.toFixed(1));
+	let availableWidth = $state(0);
+	let fpsWidth = $state(0);
+	let resolutionWidth = $state(0);
+	let detailWidth = $state(0);
+	const resolutionEnd = $derived(fpsWidth + (extent ? resolutionWidth : 0));
+	const showFps = $derived(fpsWidth > 0 && availableWidth >= fpsWidth);
+	const showResolution = $derived(showFps && availableWidth >= resolutionEnd);
+	const showDetail = $derived(showResolution && availableWidth >= resolutionEnd + detailWidth);
+	let visibleFields = $state(0);
+	$effect(() => {
+		const count = showDetail ? 3 : showResolution ? 2 : showFps ? 1 : 0;
+		// Apply visibility after the resize observer finishes delivering measurements.
+		const frame = requestAnimationFrame(() => (visibleFields = count));
+		return () => cancelAnimationFrame(frame);
+	});
 	const title = $derived(
 		[
 			row?.detail,
 			extent ? `${extent.width} × ${extent.height}` : '',
+			runtime?.accepted_fps == null ? '' : `${runtime.accepted_fps.toFixed(1)} fps`,
 			row?.enabled === false ? 'Disabled' : '',
 			runtime ? `${runtime.state}; API-accepted output FPS, not display scanout` : '',
 			runtime?.error,
@@ -85,19 +103,26 @@
 	);
 </script>
 
-{#if screen || surface}<span
-		class="row-details"
-		class:screen={node.node_type === 'mapgyver.screen'}
-		aria-label={node.node_type === 'mapgyver.screen'
-			? 'Screen output details'
-			: 'Surface source details'}
-		{title}>
-		<span class="detail">{row?.detail ?? (rowState.error ? 'Unavailable' : '…')}</span>
-		{#if extent}<span class="resolution">{extent.width} × {extent.height}</span>{/if}
-		{#if node.node_type === 'mapgyver.screen'}<span class="fps"
-				>{runtime?.accepted_fps == null ? '—' : runtime.accepted_fps.toFixed(1)} fps</span
-			>{/if}
-	</span>{/if}
+{#if screen}
+	<span
+		class="screen-details"
+		aria-label="Screen output details"
+		{title}
+		bind:clientWidth={availableWidth}>
+		<span class="screen-info-chip">
+			<span class="fps" class:hidden={visibleFields < 1} bind:offsetWidth={fpsWidth}
+				>{fps} fps</span>
+			{#if extent}
+				<span class="resolution" class:hidden={visibleFields < 2} bind:offsetWidth={resolutionWidth}
+					>{extent.width} × {extent.height}</span>
+			{/if}
+			<span class="target" class:hidden={visibleFields < 3} bind:offsetWidth={detailWidth}
+				>{detail}</span>
+		</span>
+	</span>
+{:else if surface}
+	<span class="surface-detail" aria-label="Surface source details" {title}>{detail}</span>
+{/if}
 {#if items.length}
 	<NodeAddButton
 		{node}
@@ -110,35 +135,48 @@
 {#if createError}<span role="alert" title={createError}>Could not add mask</span>{/if}
 
 <style>
-	.row-details {
-		display: flex;
-		align-items: center;
-		gap: 0.5rem;
-		min-width: 0;
-		max-width: 24rem;
+	.screen-details,
+	.surface-detail {
 		font-size: 0.7rem;
 		color: var(--gc-color-text-muted, var(--gc-color-text));
 		font-variant-numeric: tabular-nums;
 	}
-	.detail {
+	.surface-detail {
 		min-width: 0;
+		max-width: 24rem;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
-	.resolution,
-	.fps {
+	.screen-details {
+		/* The row label takes its natural width before these metrics receive any space. */
+		contain: inline-size;
+		flex: 1 1 0;
+		display: flex;
+		justify-content: flex-end;
+		align-items: center;
+		min-height: 1lh;
+	}
+	.screen-info-chip {
+		display: flex;
+		position: relative;
+		border-radius: 0.3rem;
+		background: color-mix(in srgb, currentColor 9%, transparent);
 		white-space: nowrap;
 	}
-	@container (max-width: 28rem) {
-		.detail {
-			max-width: 8rem;
-		}
+	.screen-info-chip > span {
+		flex: none;
+		padding: 0.1rem 0.25rem;
 	}
-	@container (max-width: 20rem) {
-		.screen .detail,
-		.screen .resolution {
-			display: none;
+	.screen-info-chip > .hidden {
+		/* Hidden fields retain their intrinsic widths for the next resize. */
+		position: absolute;
+		inset-inline-end: 0;
+		visibility: hidden;
+	}
+	@container (max-width: 28rem) {
+		.surface-detail {
+			max-width: 8rem;
 		}
 	}
 </style>

@@ -18,6 +18,34 @@ const ICC_WORKSPACE: usize = 1024 * 1024;
 #[derive(Clone, Copy, Debug, Default)]
 pub struct PictureDecoder;
 
+/// Same bounded image worker serves raster pictures and LUT atlases. Their consumers
+/// discriminate by descriptor, so a .cube atlas cannot appear as a Picture Media.
+pub(super) struct TextureDecoder;
+
+impl AssetDecoder for TextureDecoder {
+    type Output = ImageData;
+
+    fn decode(&mut self, input: &mut AssetInput, maximum_bytes: usize) -> Result<Self::Output, PreparationFailure> {
+        #[cfg(native_d3d11)]
+        {
+            let mut signature = [0; 16];
+            let count = input.read(&mut signature)?;
+            input.rewind()?;
+            if image::guess_format(&signature[..count]).is_err() {
+                if input.length() > crate::media::fx::lut::MAX_SOURCE_BYTES {
+                    return Err(PreparationFailure::SourceTooLarge);
+                }
+                return crate::media::fx::lut::decode(BufReader::new(input), maximum_bytes);
+            }
+        }
+        PictureDecoder.decode(input, maximum_bytes)
+    }
+
+    fn retained_bytes(&self, value: &Self::Output) -> usize {
+        value.retained_bytes()
+    }
+}
+
 impl AssetDecoder for PictureDecoder {
     type Output = ImageData;
 

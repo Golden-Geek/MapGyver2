@@ -14,6 +14,7 @@ use std::sync::OnceLock;
 #[node(
     "mapgyver.media",
     label = "Media",
+    collapsed = true,
     user_permissions = golden_core::node::NodeUserPermissions {
         can_edit_name: true,
         can_edit_color: true,
@@ -324,7 +325,10 @@ impl MediaNode {
     pub(crate) fn from_kind(label: String, kind: MediaKind) -> Self {
         let mut node = Self::new();
         let permissions = node.node_data().meta.user_permissions.clone();
-        node.node_data_mut().meta = golden_core::node::NodeMeta::new(label).with_user_permissions(permissions);
+        let presentation = node.node_data().meta.presentation.clone();
+        node.node_data_mut().meta = golden_core::node::NodeMeta::new(label)
+            .with_user_permissions(permissions)
+            .with_presentation(presentation);
         node.media_kind = ParameterHandle::new(Enum::new(kind_name(kind)));
         node
     }
@@ -354,9 +358,10 @@ impl MediaNode {
     pub(crate) fn fit_mode_parameter(&self) -> Option<golden_core::node::NodeId> {
         self.supports_fit_mode().then(|| self.fit_mode.id())
     }
-    pub(crate) fn fit_mode(&self) -> MediaFitMode {
+    pub(super) fn fit_mode_with_samples(&self, values: &super::sequence::animation::Samples) -> MediaFitMode {
         if self.supports_fit_mode() {
-            MediaFitMode::parse(self.fit_mode.get_ref().as_str()).expect("validated media Fit Mode")
+            MediaFitMode::parse(super::sequence::animation::read(values, &self.fit_mode).as_str())
+                .expect("validated media Fit Mode")
         } else {
             MediaFitMode::Fit
         }

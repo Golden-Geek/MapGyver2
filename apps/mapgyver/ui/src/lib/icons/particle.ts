@@ -1,5 +1,5 @@
 import type { UiNodeDto } from 'golden_ui';
-import { fieldForceType } from '../particle/scene';
+import { fieldForceType, opticalEmitterType, opticalForceType } from '../particle/scene';
 import scene from './nodes/particle.svg';
 import emitter from './nodes/particle-emitter.svg';
 import emitterGroup from './nodes/particle-emitter-group.svg';
@@ -16,6 +16,8 @@ import forceGroup from './nodes/particle-force-group.svg';
 import pattern from './nodes/particle-pattern.svg';
 import camera from './nodes/particle-camera.svg';
 import behavior from './nodes/particle-behavior.svg';
+import opticalEmitter from './nodes/particle-optical-emitter.svg';
+import opticalForce from './nodes/particle-optical-force.svg';
 
 const forces = new Map([
 	['Directional', directional],
@@ -44,6 +46,8 @@ export function resolveParticleIcon(
 export const particleNodeIcons = {
 	'mapgyver.particle.scene': scene,
 	'mapgyver.particle.emitter': emitter,
+	[opticalEmitterType]: opticalEmitter,
+	[opticalForceType]: opticalForce,
 	'mapgyver.particle.emitter_group': emitterGroup,
 	'mapgyver.particle.directional_force': directional,
 	'mapgyver.particle.vortex': vortex,

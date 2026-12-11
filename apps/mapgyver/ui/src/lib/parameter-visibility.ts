@@ -6,6 +6,8 @@ import { ASSET_NODE_TYPE } from './media/generated/constants';
 import {
 	fieldForceType,
 	fieldHasAxis,
+	opticalEmitterType,
+	opticalForceType,
 	particleParameterChildren,
 	particleSettingsType,
 	patternType
@@ -124,8 +126,6 @@ function visible(child: UiNodeDto) {
 	if (owner.node_type !== 'mapgyver.media.channel') return true;
 	if (field === 'source_kind') return false;
 	const media = channelOwner(session, owner);
-	if (field === 'shader_texture_0' && media && parent(media)?.node_type === 'mapgyver.media.fx')
-		return false;
 	const source = choice('source_kind');
 	if (source === 'SolidColor') return field === 'rgba';
 	if (source === 'Webcam') {
@@ -148,7 +148,7 @@ function visible(child: UiNodeDto) {
 		return (
 			field === 'shader_uniforms' ||
 			field === 'shader_input' ||
-			field?.startsWith('shader_texture_') === true ||
+			field === 'shader_textures' ||
 			field === (choice('shader_input') === 'File' ? 'shader_file' : 'shader_code')
 		);
 	if (source === 'KinectV2') {
@@ -225,7 +225,8 @@ export function registerParameterVisibility() {
 		{
 			childFilter: (child) => {
 				const mode = projectionMode(parent(child));
-				if (['projection', 'lens', 'depth_of_field'].includes(child.decl_id)) return true;
+				if (['projection', 'background_color', 'lens', 'depth_of_field'].includes(child.decl_id))
+					return true;
 				if (mode !== 'Standard')
 					return child.decl_id === 'projection_transform' || child.decl_id === mode.toLowerCase();
 				return ['positioning', 'animation'].includes(child.decl_id);
@@ -277,7 +278,13 @@ export function registerParameterVisibility() {
 		'mapgyver.particle.directional_force',
 		'mapgyver.particle.vortex'
 	];
-	const particleOwners = [particleSettingsType, emitter, ...forceTypes];
+	const particleOwners = [
+		particleSettingsType,
+		emitter,
+		opticalEmitterType,
+		opticalForceType,
+		...forceTypes
+	];
 	registerNodeInspectorMatcher(
 		'mapgyver.particle-parameter-folder',
 		(node) => node.node_type === 'folder' && particleOwners.includes(parent(node)?.node_type ?? ''),
@@ -295,6 +302,11 @@ export function registerParameterVisibility() {
 				};
 				if (owner.node_type === particleSettingsType)
 					return field !== 'particle_stretch' || choice('orient_particle') === 'Along Velocity';
+				if (owner.node_type === opticalEmitterType || owner.node_type === opticalForceType) {
+					if (field === 'depth_texture' || field === 'depth_factor') return choice('mode') === '3D';
+					if (field === 'falloff') return isLocal(owner);
+					return true;
+				}
 				if (owner.node_type === emitter) {
 					if (field === 'plane_size') return choice('shape') === 'Plane';
 					if (field === 'torus_inner_radius' || field === 'torus_tube_radius')
@@ -360,6 +372,28 @@ export function registerParameterVisibility() {
 				return mode.data.param.value.value === 'Grid';
 			}
 		}
+	);
+	registerNodeInspectorMatcher(
+		'mapgyver.shader-textures',
+		(node) => node.node_type === 'folder' && node.decl_id === 'parameters/shader_textures',
+		{
+			// The schema supplies true for a fresh folder. An omitted false on the wire
+			// means it has been expanded, even at a depth where other folders fold.
+			collapsedByDefault: false,
+			childFilter: (child) => {
+				if (child.decl_id !== 'parameters/shader_textures/shader_texture_0') return true;
+				const textures = parent(child);
+				const parameters = textures && parent(textures);
+				const channel = parameters && parent(parameters);
+				const media = channel && channelOwner(appState.session, channel);
+				return !media || parent(media)?.node_type !== 'mapgyver.media.fx';
+			}
+		}
+	);
+	registerNodeInspectorMatcher(
+		'mapgyver.shader-uniforms',
+		(node) => node.node_type === 'folder' && node.decl_id === 'parameters/shader_uniforms',
+		{ collapsedByDefault: false }
 	);
 	registerNodeInspectorMatcher(
 		'mapgyver.channel-parameters',

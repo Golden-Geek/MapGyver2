@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { UiNodeDto } from 'golden_ui';
-import { isMediaTreeNode, canRenderMediaTreeChildren } from '../tree.ts';
+import {
+	isMediaTreeNode,
+	canRenderMediaTreeChildren,
+	fxManagerType,
+	mediaFxManager
+} from '../tree.ts';
 
 test('media manager admits media and folders, with channels only bridging visible children', () => {
 	for (const type of ['mapgyver.media', 'mapgyver.media.reference', 'mapgyver.media.folder'])
@@ -32,8 +37,12 @@ test('media manager admits media and folders, with channels only bridging visibl
 	);
 });
 
-test('Matrix is a leaf in Medias without hiding other media hierarchies', () => {
+test('Matrix internals remain hidden while Matrix FX are traversable', () => {
 	const root = { node_type: 'mapgyver.media', children: [1, 3] } as UiNodeDto;
+	const channels = { node_type: 'mapgyver.media.channels' } as UiNodeDto;
+	const fx = { node_type: fxManagerType, children: [4, 5] } as UiNodeDto;
+	const builtin = { node_type: 'mapgyver.media.fx.brightness' } as UiNodeDto;
+	const custom = { node_type: 'mapgyver.media' } as UiNodeDto;
 	for (const [kind, expected] of [
 		['Matrix', false],
 		['Composition', true]
@@ -46,12 +55,19 @@ test('Matrix is a leaf in Medias without hiding other media hierarchies', () => 
 					decl_id: 'parameters/media_kind',
 					data: { kind: 'parameter', param: { value: { kind: 'enum', value: kind } } }
 				} as UiNodeDto
-			]
+			],
+			[3, fx],
+			[4, builtin],
+			[5, custom]
 		]);
-		assert.equal(
-			canRenderMediaTreeChildren(root, (id) => nodes.get(id)),
-			expected,
-			kind
-		);
+		const read = (id: number) => nodes.get(id);
+		assert.equal(mediaFxManager(root, read), fx);
+		assert.equal(canRenderMediaTreeChildren(channels, read, root), expected, kind);
+		assert.equal(canRenderMediaTreeChildren(root, read), true);
+		assert.equal(canRenderMediaTreeChildren(fx, read, root), true);
+		assert.equal(isMediaTreeNode(fx), false);
+		assert.equal(isMediaTreeNode(builtin), true);
+		assert.equal(isMediaTreeNode(custom), true);
+		assert.equal(canRenderMediaTreeChildren(custom, read, fx), false);
 	}
 });

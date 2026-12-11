@@ -113,10 +113,12 @@ fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> R
         return particle_admission(engine, parent)?
             .add_node(node, |child| engine.nodes.get(child).map(|node| node as &dyn Node));
     }
-    if matches!(engine.nodes.get(parent), Some(AppNode::MediaFx(_))) {
-        return super::fx::accepts_shader(engine, source, parent)
+    if matches!(engine.nodes.get(parent), Some(AppNode::MediaFx(_)))
+        || engine.nodes.get(source).is_some_and(super::fx::is_builtin)
+    {
+        return super::fx::accepts_effect(engine, source, parent)
             .then_some(())
-            .ok_or("FX entries require a Shader Media with one channel".into());
+            .ok_or("FX stacks accept built-in effects or Shader Media with one channel".into());
     }
     if matches!(engine.nodes.get(source), Some(AppNode::NdiAudioRoute(_))) {
         return match engine.nodes.get(parent) {
@@ -163,6 +165,7 @@ pub(super) fn validate_move(engine: &AppEngine, id: NodeId, parent: NodeId) -> R
             let scene = particle_scene_for(engine, parent)?;
             old_parent.and_then(|id| super::particle::scene_for_container(engine, id)) == Some(scene)
         }
+        node if super::fx::is_builtin(node) => super::fx::accepts_effect(engine, id, parent),
         AppNode::Media(_) | AppNode::ReferenceMedia(_) | AppNode::MediaFolder(_) => {
             let folder = match destination {
                 Some(AppNode::MediaFx(_)) if old_parent == Some(parent) => {

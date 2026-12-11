@@ -72,6 +72,6 @@ fn desktop_physical_input_and_graph_limits_remain_in_force_after_metadata_captur
             limit: 8,
         })
     ));
-    assert_eq!(config.video.plan_limits.max_passes, 24);
+    assert_eq!(config.video.plan_limits.max_passes, 40);
     assert_eq!(config.video.plan_limits.max_dependencies, 128);
 }

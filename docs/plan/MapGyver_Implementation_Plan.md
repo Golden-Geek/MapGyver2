@@ -197,7 +197,8 @@ source kinds remain typed backend identity and sampling defaults to Linear. Keep
 actual source difference directly editable in expanded, compact Inspector rows.
 Webcam Camera and Capture Resolution remain active independently of device overrides. Each
 is a standard Golden enum Parameter populated from the device catalog. New Webcam media
-select the first discovered camera, if any. Flip is a standard
+select the first discovered camera, if any. Discovery updates automatically, and the channel
+header shows the live resolution, frame rate, and pixel format once capture starts. Flip is a standard
 Golden boolean Parameter, on by default, that mirrors the rendered frame horizontally without
 restarting camera capture. Each camera property is a single disableable numeric Golden
 Parameter. Enabling it applies its manual value. It starts disabled, letting the camera
@@ -1528,19 +1529,26 @@ platforms and installer qualification are outside the initial functional scope.
    both views, the default and custom folder after project reload, and a drag into a Media target.
 4. **Shader Media.** MapGyver owns the Media type, typed settings, Shader Editor and Shader
    Library panels. Golden owns reusable GPU shader execution. Support GLSL, ShaderToy and ISF,
-   including multipass shaders. The Shader Editor shows only the live canvas. Use the Channel
-   Inspector to edit embedded code or choose an external file that reloads automatically when
-   changed. Detect the format and show it in the Channel Inspector header.
+   including multipass shaders. The Shader Editor shows only the live canvas. The Channel Inspector
+   previews the first line of embedded code and opens Golden's syntax-highlighted Text Editor to
+   edit it. External files reload automatically when changed. Show the detected format in a chip
+   on the right of the Channel Inspector header and group the texture references in a collapsed
+   **Textures** folder.
    Publish compile failures as Shader node warnings. Automatically synchronize declared inputs as typed
-   Golden Parameters in the Channel Inspector's **Shader Parameters** folder. Keep declaration order
+   Golden Parameters in the Channel Inspector's initially expanded **Shader Parameters** folder. Keep declaration order
    and support slash-separated label paths. Honor FragCoord.XYZ defaults and bounds such as
    `uniform float u_value1; //0.5 [0, 1]`. Allow other Medias as input textures. The Shader
    Library supports browsing and drag-and-drop from ShaderToy, ISF, FragCoord.XYZ and a local
    library. Verify rendered output for each format, multipass execution, parameter editing,
    Media inputs, file reload and import from each library source.
-   The Media Inspector owns an ordered FX manager. Each entry is Shader Media that inherits
-   the active output size. The source texture feeds the first effect, and each effect feeds
-   the next through texture 0. Verify order, bypass, resize, and project reload through output.
+   The Media Inspector owns an ordered FX manager with built-ins grouped under Color, Image,
+   Keying, Temporal and Transform, and **Custom Shader** for authored Shader Media. Effects
+   inherit the active output size and receive the preceding texture. Built-in controls and
+   curve keys and color swatches are typed Golden nodes. LUTs provide built-in looks and reuse
+   bounded image preparation for 3D `.cube` and PNG/JPEG lookup tables. Displacement uses the
+   existing Media/Channel dependency routing. The Medias Outliner flattens only the FX manager row,
+   badges media with authored effects and initially collapses media. Verify mixed order, bypass,
+   resize and project reload through output. The FX stack uses the Windows native fragment path.
 5. **Inspector selection after creation.** Use Golden's shared selection and Inspector with
    MapGyver choosing the appropriate creation target. Keep the parent Media inspected when
    adding a Channel, and inspect the Matrix Cell when adding a Media to it. Review related
@@ -1686,6 +1694,13 @@ remaining work and evidence.
    Video clip trims while preserving existing source crops and nested Sequence behavior. Keep
    media creation on the Media Layer lane and persist independent editor targets and locks in
    Golden's existing per-panel layout state.
+10. **Clip parameter animation.** Keep creation on empty media lanes. Right-click a Media or Audio
+    Block for a hierarchical Animate menu. Give every Media Block common positioning and opacity
+    animation and include source-specific parameters that have a clip-local playback projection.
+    Add typed curve, gradient or step lanes aligned to the clip. Hiding a lane leaves playback
+    unchanged. The menu marks existing tracks and can remove them with Undo. Reuse the same lanes
+    for Audio Block gain envelopes, preserving old keys. Verify playback and seeks with shared
+    sources, ordinary editor authoring, history and project reopen.
 
 ## Particle System authoring
 
@@ -1715,6 +1730,8 @@ Golden's drag controls for numeric authoring. Particle Blend Mode defaults to Ad
 with Alpha available for ordinary compositing. Color Boost scales final linear RGB
 without changing coverage. Keep the particle render targets floating-point through
 pool composition. This does not change downstream SDR output formats.
+Expose an RGBA Background Color on the Output Camera, with opaque black as the default
+in every projection mode.
 The Output Camera orbits an authored Target Position with Pan and Tilt. Both axes can
 be animated independently. The editor camera remains independent and uses a feathered
 grid with eased mouse-wheel zoom and immediate precision scrolling.

@@ -59,11 +59,22 @@ export async function verifyMediaPreviewUi({ base, edit, page: nativePage = null
 			first.media
 		);
 		await installed(1);
+		const transparency = (panel) => panel.getByRole('button', { name: 'Show transparency' });
+		assert.equal(await transparency(firstPanel).getAttribute('aria-pressed'), 'false');
+		await transparency(firstPanel).click();
+		assert.equal(await transparency(firstPanel).getAttribute('aria-pressed'), 'true');
+		await installed(1);
 		await (await contentLock(firstPanel, false)).click();
 		await firstPanel.getByRole('button', { name: 'All-channel grid', exact: true }).click();
 		await firstPanel.locator('figure').nth(3).waitFor();
 		assert.equal(await firstPanel.locator('figure').count(), 4);
 		await installed(4);
+		if (nativePage) {
+			assert.equal(
+				await firstPanel.locator('[data-preview-source*="ChannelTransparency"]').count(),
+				4
+			);
+		}
 		await firstPanel.getByRole('button', { name: 'Next preview channels', exact: true }).click();
 		await firstPanel.getByText('Preview variant 5', { exact: true }).waitFor();
 		assert.equal(await firstPanel.locator('figure').count(), 2);
@@ -91,6 +102,7 @@ export async function verifyMediaPreviewUi({ base, edit, page: nativePage = null
 			{ id: secondId, media: second.media }
 		);
 		assert.equal(await independent.getAttribute('data-preview-locked'), 'false');
+		assert.equal(await transparency(independent).getAttribute('aria-pressed'), 'false');
 		assert.equal(await independent.locator('figure').count(), 0);
 		await installed(1);
 		await page.waitForFunction(
@@ -105,6 +117,7 @@ export async function verifyMediaPreviewUi({ base, edit, page: nativePage = null
 		await (await contentLock(firstPanel, true)).waitFor();
 		await firstPanel.getByText('Preview variant 5', { exact: true }).waitFor();
 		assert.equal(await firstPanel.locator('figure').count(), 2);
+		assert.equal(await transparency(firstPanel).getAttribute('aria-pressed'), 'true');
 		await tab('Media Preview').nth(1).click();
 		await independent.waitFor();
 		assert.equal(await independent.getAttribute('data-preview-locked'), 'false');
@@ -126,12 +139,12 @@ export async function verifyMediaPreviewUi({ base, edit, page: nativePage = null
 		await installed(1);
 		await (await contentLock(firstPanel, false)).click();
 		await select('Preview Matrix');
+		await page.locator(CHANNELS).locator('.node-header > .node-title').first().press('Enter');
 		await page
 			.locator(CHANNELS)
-			.locator('.node-header > .node-title')
-			.first()
-			.press('Enter');
-		await page.locator('.properties').getByText('Runtime', { exact: true }).waitFor();
+			.locator('.node-header > .node-title .title-text')
+			.filter({ hasText: /^Final$/ })
+			.waitFor();
 		assert.equal(await page.locator('.properties .native-preview').count(), 0);
 		await page.getByRole('button', { name: 'Open File menu', exact: true }).click();
 		await page
@@ -148,7 +161,7 @@ export async function verifyMediaPreviewUi({ base, edit, page: nativePage = null
 		console.log(
 			JSON.stringify({
 				mediaPreview:
-					'follow/lock, two independent instances, six-channel paged grid, persisted lock/grid/page, project fencing, no Inspector preview',
+					'follow/lock, two independent instances, six-channel paged grid, persisted lock/grid/page/transparency, project fencing, no Inspector preview',
 				nativeInstallation: nativePage
 					? 'single/grid/page, panel switching/close, unlock/relock and New installed; pixel and independent-output continuity unverified'
 					: 'unverified',

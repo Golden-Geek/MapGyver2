@@ -4,6 +4,7 @@ export interface MediaPreviewState {
 	document: string | null;
 	channel: string | null;
 	grid: boolean;
+	showTransparency: boolean;
 	page: number;
 }
 const uuid = (value: unknown): string | null =>
@@ -18,6 +19,7 @@ export const previewState = (value: Partial<MediaPreviewState> = {}): MediaPrevi
 		document: media && document ? document : null,
 		channel: uuid(value.channel),
 		grid: value.grid === true,
+		showTransparency: value.showTransparency === true,
 		page:
 			Number.isSafeInteger(value.page) && value.page! >= 0 ? Math.min(value.page!, 0x3fffffff) : 0
 	};
