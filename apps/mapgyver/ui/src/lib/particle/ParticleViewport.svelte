@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onDestroy, untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { fade } from 'svelte/transition';
 	import { appState, type UiEditIntent, type UiNodeDto, type WorkbenchSession } from 'golden_ui';
 	import { hasDesktopHost, hasNativePresentation } from 'golden_ui/host/desktop';
@@ -9,11 +10,13 @@
 		createLatestEditGestureState
 	} from 'golden_ui/store/latest-edit-gesture';
 	import { VideoPreview } from 'golden_video_ui';
+	import { invokeMediaEdit } from '../media/operations';
 	import { usePreview } from '../preview/context.svelte';
 	import { useViewSource } from '../preview/view-source.svelte';
 	import { createParticleCamera, viewIdentity } from './portable-camera';
 	import PreviewMessage from '../preview/PreviewMessage.svelte';
 	import BehaviorEditor from './BehaviorEditor.svelte';
+	import OutputCameraPreview from './OutputCameraPreview.svelte';
 	import ParticleOutliner from './ParticleOutliner.svelte';
 	import { spatialEdit } from './drag';
 	import ViewCube from './ViewCube.svelte';
@@ -54,11 +57,14 @@
 	} from './geometry';
 	import {
 		particleSceneObjects,
+		particleFolderType,
 		behaviorDefinitionType,
 		colorFor,
 		finalChannel,
 		framingRadius,
+		memberGuides,
 		objectFor,
+		outerFadeWires,
 		roleEnabled,
 		shapeWires,
 		type SpatialObject,
@@ -72,13 +78,17 @@
 	const viewport = $derived<V2>([Math.max(1, apertureWidth), Math.max(1, apertureHeight)]);
 	let orbit = $state<Orbit>(home());
 	let tool = $state<Tool>('move');
+	let immersiveTool = $state<'move' | 'rotate'>('move');
 	let linkCamera = $state(false);
+	let cameraPathRange = $state(2);
 	let rotationSpace = $state<RotationSpace>('world');
 	let cameraAnimating = $state(false);
 	let cameraFrame = 0;
 	let wheelFrame = 0;
 	let wheelGoal: number | null = null;
 	let showGuides = $state(true);
+	const hiddenGizmos = new SvelteSet<string>();
+	let gizmoFilters = $state({ forces: true, emitters: true, onlySelected: false });
 	const view = $derived(camera(orbit, viewport));
 	const activeFace = $derived(
 		orbit.orthographic === 1
@@ -134,16 +144,146 @@
 		}
 		return result;
 	});
-	const selection = $derived.by(() => {
-		let id = session.selectedNodeId;
+	const objectsById = $derived(new Map(objects.map((object) => [object.node.node_id, object])));
+	const gizmoNodes = $derived(new Set(objects.map(({ node }) => node.uuid)));
+	function selectedObject(id: number | null) {
 		while (id != null && id !== scene.node_id) {
-			const found = objects.find((object) => object.node.node_id === id);
+			const found = objectsById.get(id);
 			if (found) return found;
 			id = session.graph.state.parentById.get(id) ?? null;
 		}
 		return null;
+	}
+	const selection = $derived(selectedObject(session.selectedNodeId));
+	const soloRoots = $derived.by(() => {
+		if (!gizmoFilters.onlySelected) return null;
+		const ids = new Set<number>();
+		for (const id of session.selectedNodesIds) {
+			if (session.getNodeData(id)?.node_type === particleFolderType) ids.add(id);
+			else {
+				const object = selectedObject(id);
+				if (object) ids.add(object.node.node_id);
+			}
+		}
+		return ids;
 	});
-	const transformTool = $derived(selection?.globalForce ? 'rotate' : tool);
+	const foldersByObject = $derived.by(() => {
+		const parents = session.graph.state.parentById;
+		return new Map(
+			objects.map(({ node }) => {
+				const folders: UiNodeDto[] = [];
+				for (
+					let id = parents.get(node.node_id);
+					id != null && id !== scene.node_id;
+					id = parents.get(id)
+				) {
+					const parent = session.getNodeData(id);
+					if (parent?.node_type === particleFolderType) folders.push(parent);
+				}
+				return [node.node_id, folders];
+			})
+		);
+	});
+	const overriddenGizmos = $derived.by(() => {
+		const overridden = new Set<string>();
+		if (gizmoFilters.forces && gizmoFilters.emitters && soloRoots === null) return overridden;
+		const filteredFolders = new Set<string>();
+		const availableFolders = new Set<string>();
+		for (const { node, kind } of objects) {
+			const folders = foldersByObject.get(node.node_id) ?? [];
+			const isForce =
+				kind === 'directional' ||
+				kind === 'vortex' ||
+				kind === 'field' ||
+				node.node_type === 'mapgyver.particle.force_group';
+			const isEmitter = kind === 'emitter' || node.node_type === 'mapgyver.particle.emitter_group';
+			const filtered =
+				(isForce && !gizmoFilters.forces) ||
+				(isEmitter && !gizmoFilters.emitters) ||
+				(soloRoots !== null &&
+					!soloRoots.has(node.node_id) &&
+					!folders.some((folder) => soloRoots.has(folder.node_id)));
+			if (filtered) overridden.add(node.uuid);
+			for (const folder of folders) {
+				(filtered ? filteredFolders : availableFolders).add(folder.uuid);
+			}
+		}
+		// A mixed folder still controls its unfiltered objects.
+		for (const uuid of filteredFolders) if (!availableFolders.has(uuid)) overridden.add(uuid);
+		return overridden;
+	});
+	const visibleObjects = $derived(
+		objects.filter(
+			({ node }) =>
+				!overriddenGizmos.has(node.uuid) &&
+				!hiddenGizmos.has(node.uuid) &&
+				!foldersByObject.get(node.node_id)?.some((folder) => hiddenGizmos.has(folder.uuid))
+		)
+	);
+	let groupSample = $state.raw<{
+		host: WorkbenchSession;
+		scene: string;
+		generation: number;
+		phases: Map<string, number>;
+	} | null>(null);
+	const groupPhases = $derived(
+		groupSample?.host === session &&
+			groupSample.scene === scene.uuid &&
+			groupSample.generation === session.projectGeneration
+			? groupSample.phases
+			: null
+	);
+	const visibleGroups = $derived(
+		showGuides &&
+			visibleObjects.some(
+				({ node, pattern }) => pattern && session.isNodeEnabledInHierarchy(node.node_id)
+			)
+	);
+	$effect(() => {
+		const host = session;
+		const id = scene.uuid;
+		const generation = host.projectGeneration;
+		if (!visibleGroups || generation == null || host.status !== 'connected') return;
+		const owner = { host, scene: id, generation };
+		let cancelled = false;
+		let timer: ReturnType<typeof setTimeout>;
+		async function poll() {
+			let interval = 120;
+			try {
+				const result = await invokeMediaEdit(host, {
+					kind: 'InspectParticlePatterns',
+					scene: id
+				});
+				if (!cancelled && result.kind === 'ParticlePatterns' && result.preview) {
+					const { phases, moving } = result.preview;
+					groupSample = {
+						...owner,
+						phases: new Map(phases.map(({ pattern, offset }) => [pattern, offset]))
+					};
+					if (moving) interval = 24;
+				}
+			} catch {
+				// Keep the last pose through resyncs instead of flashing the authored layout.
+			} finally {
+				if (!cancelled) timer = setTimeout(poll, interval);
+			}
+		}
+		// The operation pipeline reads graph and snapshot state synchronously.
+		// Only the viewport's visibility and identity should restart this poll.
+		void untrack(poll);
+		return () => {
+			cancelled = true;
+			clearTimeout(timer);
+		};
+	});
+	const gizmoSelection = $derived(
+		selection && visibleObjects.includes(selection) ? selection : null
+	);
+	const fixedTool = $derived<Tool | null>(
+		selection?.cameraPose ? 'move' : selection?.globalForce ? 'rotate' : null
+	);
+	const immersiveSelection = $derived(!!selection?.projectionGuide);
+	const transformTool = $derived(fixedTool ?? (immersiveSelection ? immersiveTool : tool));
 	const canLinkCamera = $derived(
 		selection?.kind === 'camera' &&
 			roleEnabled(selection, 'translation') &&
@@ -151,7 +291,11 @@
 	);
 	const linkedCamera = $derived(canLinkCamera && linkCamera);
 	const transformTools = $derived(
-		selection?.globalForce ? tools.filter(({ id }) => id === 'rotate') : tools
+		fixedTool
+			? tools.filter(({ id }) => id === fixedTool)
+			: immersiveSelection
+				? tools.filter(({ id }) => id !== 'scale')
+				: tools
 	);
 	const definition = $derived.by(() => {
 		let id = session.selectedNodeId;
@@ -191,21 +335,24 @@
 		});
 	}
 	const projected = $derived(
-		objects.map((object) => ({
+		visibleObjects.map((object) => ({
 			object,
 			at: project(view, object.position),
-			path: wirePath(shapeWires(object, outputAspect))
+			path: wirePath(shapeWires(object, outputAspect)),
+			outerPath: wirePath(outerFadeWires(object))
 		}))
 	);
 	const gizmos = $derived(
-		selection
-			? handles(selection, view, transformTool, rotationSpace).flatMap((handle) => {
+		gizmoSelection
+			? handles(gizmoSelection, view, transformTool, rotationSpace).flatMap((handle) => {
 					const at = project(view, handle.point);
 					if (!at) return [];
-					const eye = project(view, selection.position);
+					const eye = project(view, gizmoSelection.position);
 					const target = handle.role === 'cameraTarget';
 					const pivot =
-						target && selection.cameraTarget ? project(view, selection.cameraTarget) : eye;
+						target && gizmoSelection.cameraTarget
+							? project(view, gizmoSelection.cameraTarget)
+							: eye;
 					// Keep both planar handles reachable when the viewport looks straight down the rig.
 					const offset: V2 | null =
 						target &&
@@ -477,9 +624,9 @@
 		);
 	}
 	function setTool(next: Tool) {
-		if (pointer || editState.active) return;
-		if (selection?.globalForce && next !== 'rotate') return;
-		tool = next;
+		if (pointer || editState.active || fixedTool) return;
+		if (!immersiveSelection) tool = next;
+		else if (next !== 'scale') immersiveTool = next;
 	}
 	function key(event: KeyboardEvent) {
 		const target = event.target as HTMLElement;
@@ -535,7 +682,7 @@
 				{/each}
 			</div>
 		{/if}
-		{#if selection?.kind === 'camera' && transformTool === 'move'}
+		{#if selection?.cameraPose && transformTool === 'move'}
 			<button
 				class="view-button"
 				aria-label="Move camera and target together"
@@ -572,12 +719,32 @@
 			}}>
 			<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons.guides} /></svg>
 		</button>
+		{#if selection?.cameraPose}
+			<label class="path-range" title="Camera path range in seconds, past and future">
+				<span>Path</span>
+				<input
+					type="range"
+					aria-label="Camera path range"
+					aria-valuetext={`${cameraPathRange} seconds`}
+					min={0.25}
+					max={6}
+					step={0.25}
+					bind:value={cameraPathRange} />
+			</label>
+		{/if}
 	</div>
 {/snippet}
 
 <div class="viewport-controls" role="presentation" onkeydown={key}>
 	<div class="editor-body">
-		<ParticleOutliner {session} {scene} />
+		<ParticleOutliner
+			{session}
+			{media}
+			{scene}
+			{gizmoNodes}
+			{hiddenGizmos}
+			{overriddenGizmos}
+			bind:filters={gizmoFilters} />
 		<div class="editor-canvas particle-canvas">
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The 3D application owns keyboard framing and pointer capture; the scene list provides button navigation.) -->
 			<div
@@ -654,15 +821,34 @@
 						viewBox={`0 0 ${viewport.join(' ')}`}
 						preserveAspectRatio="none"
 						class="guides">
-						{#each projected as { object, at, path } (object.node.uuid)}
+						{#each visibleObjects.filter(({ pattern }) => pattern) as object (object.node.uuid)}
+							{@const active = session.isNodeEnabledInHierarchy(object.node.node_id)}
+							<g
+								class="member-guides"
+								class:inactive={!active}
+								data-particle-members={object.node.uuid}
+								style:--wire={colorFor[object.pattern!.template.kind]}>
+								{#each memberGuides(object, active ? (groupPhases?.get(object.pattern!.id) ?? 0) : 0, outputAspect) as { index, position, wires, outerWires } (index)}
+									{@const at = project(view, position)}
+									{@const outerPath = wirePath(outerWires)}
+									<g data-particle-member={index}>
+										{#if outerPath}<path class="wire outer-fade" d={outerPath} />{/if}
+										<path class="wire" d={wirePath(wires)} />
+										{#if at}<circle class="marker" cx={at[0]} cy={at[1]} r="2.5" />{/if}
+									</g>
+								{/each}
+							</g>
+						{/each}
+						{#each projected as { object, at, path, outerPath } (object.node.uuid)}
 							{@const chosen = selection?.node.uuid === object.node.uuid}
 							<g
 								data-particle-pick={object.node.uuid}
 								class:chosen
 								class:inactive={!session.isNodeEnabledInHierarchy(object.node.node_id)}
 								style:--wire={colorFor[object.kind]}>
+								{#if outerPath}<path class="wire outer-fade" d={outerPath} />{/if}
 								<path class="wire" d={path} />
-								<path class="hit" d={path} />
+								<path class="hit" d={outerPath ? `${path} ${outerPath}` : path} />
 								{#if at}
 									<circle class="marker" cx={at[0]} cy={at[1]} r={chosen ? 6 : 5} />
 									<circle class="marker-hit" cx={at[0]} cy={at[1]} r="12" />
@@ -670,6 +856,14 @@
 										>{/if}
 								{/if}
 							</g>
+							{#if object.cameraPose}
+								<OutputCameraPreview
+									{session}
+									{object}
+									{view}
+									aspect={outputAspect}
+									pathRange={cameraPathRange} />
+							{/if}
 						{/each}
 						{#each gizmos as { handle, at, path, leader } (handle.key)}
 							<g class="handle-art" style:--gizmo={handle.color}>
@@ -798,6 +992,20 @@
 		height: 14px;
 		fill: currentColor;
 	}
+	.path-range {
+		display: flex;
+		align-items: center;
+		gap: 0.3rem;
+		padding: 0 0.35rem;
+		border-left: 1px solid #9abaff25;
+		font-size: 0.68rem;
+	}
+	.path-range input {
+		width: 3.75rem;
+		margin: 0;
+		accent-color: #9abaff;
+		cursor: pointer;
+	}
 	.rotation-space {
 		display: flex;
 		align-items: center;
@@ -859,6 +1067,15 @@
 		stroke: var(--wire);
 		stroke-width: 1.2;
 		opacity: 0.65;
+	}
+	.outer-fade {
+		stroke-opacity: 0.3;
+	}
+	.member-guides {
+		pointer-events: none;
+	}
+	.member-guides .wire {
+		stroke-width: 1;
 	}
 	.marker {
 		fill: #14202c;

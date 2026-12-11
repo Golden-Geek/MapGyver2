@@ -103,6 +103,13 @@ fn webcam_flip_changes_horizontal_sampling_without_replacing_the_capture_stream(
     let normal = build(&engine, Some(&flipped), &mut next);
     assert_eq!(normal.channels[0].resolution.availability, ChannelAvailability::Ready);
     let external = &normal.submission.plan.external_textures[0];
+    assert_eq!(
+        external.descriptor, descriptor,
+        "leave the camera's transport format alone"
+    );
+    let working = normal.submission.plan.passes[0].descriptor;
+    assert_eq!(working.format, PixelFormat::Rgba16Float);
+    assert_eq!(working.color_encoding, ColorEncoding::Linear);
     assert_eq!(external.id, flipped.submission.plan.external_textures[0].id);
     assert!(
         matches!(&normal.submission.plan.passes[0].operation, RenderOperation::Sample { source, .. } if *source == external.id)

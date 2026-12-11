@@ -30,6 +30,34 @@ fn frame(position: u64, next: Option<u64>) -> Neighbours {
 }
 
 #[test]
+fn renderer_projects_the_current_clock_even_while_authoring_state_is_locked() {
+    let control = VideoControl::default();
+    control.prepare(Duration::from_secs(2)).unwrap();
+    control
+        .command(crate::media::video::protocol::VideoPlaybackMode::Playing)
+        .unwrap();
+    let read = || {
+        let state = control.0.lock().unwrap();
+        let now = Instant::now();
+        let expected = state
+            .transport
+            .sample_at(state.clock.monotonic_at(now).unwrap())
+            .unwrap()
+            .frame_position()
+            .unwrap();
+        assert_eq!(control.position_at(now), Some(expected));
+        expected
+    };
+    let playing = read();
+    let mut settings = control.settings().unwrap();
+    settings.position_ms = 1500.0;
+    control.configure(settings, true, None).unwrap();
+    let sought = read();
+    assert_ne!(sought.epoch, playing.epoch);
+    assert!(sought.position.as_nanos() >= 1_500_000_000);
+}
+
+#[test]
 fn one_future_frame_is_prepared_and_selected_only_when_its_pts_becomes_due() {
     let sample = running(false, 1).sample().unwrap();
     let current = frame(0, Some(17));

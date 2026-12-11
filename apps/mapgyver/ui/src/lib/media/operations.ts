@@ -40,6 +40,8 @@ export function mediaOperationActivity(edit: MediaEdit): 'background' | 'user' {
 		'InspectCompositionEditor',
 		'InspectMatrixEditor',
 		'InspectMatrixCells',
+		'InspectParticleCamera',
+		'InspectParticlePatterns',
 		'InspectSpatialEditor'
 	].includes(edit.kind)
 		? 'background'

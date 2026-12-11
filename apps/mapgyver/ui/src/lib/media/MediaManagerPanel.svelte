@@ -13,9 +13,13 @@
 	import MediaTreeActions from './MediaTreeActions.svelte';
 	import { invokeMediaEdit } from './operations';
 	import { mediaFileDrop } from './file-drop';
+	import { provideMediaActivity } from './activity.svelte';
 	import { loadLibraryShader, matchesShaderDrag, readShaderDrop } from '../shader/library';
 	let props: PanelProps = $props();
 	let area: HTMLElement | undefined = $state();
+	let visible = $state(false);
+	$effect(() => props.panelApi.observeVisibility((next) => (visible = next)));
+	provideMediaActivity(() => visible);
 	export const setPanelState = (_next: PanelState) => {};
 	const selectedFolder = $derived.by(() => {
 		const session = appState.session;

@@ -2,7 +2,7 @@
 use super::{TARGETS, editable_object};
 use golden_core::{
     node,
-    node::{Node, NodeUserPermissions, UserCreatableItem},
+    node::{Node, NodeUserPermissions, ParameterHandle, UserCreatableItem},
     parameter::{Enum, ParamValue, Vec3},
 };
 
@@ -37,7 +37,7 @@ pub(super) fn catalog() -> impl Iterator<Item = UserCreatableItem> {
         position: Vec3 = Vec3::new(0.0, 0.0, 0.0) (label = "Center", tags = vec!["mapgyver.spatial.translation".into()]);
         rotation: Vec3 = Vec3::new(0.0, 0.0, 0.0) (label = "Rotation", unit = "deg", description = "Local +Z is the field axis.", tags = vec!["mapgyver.spatial.rotation".into()]);
         radius: f64 = 4.0 (label = "Radius", description = "Radius of the sphere that separates inside from outside.", tags = vec!["mapgyver.spatial.radius".into()], constraint_policy = "reject", min = 0.000001);
-        weight_fade: f64 = 100.0 [0.0..100.0] (label = "Weight Fade", unit = "%", description = "Blends flat weight into a smooth fade through the sphere and through one radius beyond it.", constraint_policy = "reject");
+        weight_fade: f64 = 100.0 [0.0..100.0] (label = "Weight Fade", unit = "%", description = "Blends flat weights with a smooth curve that drops to zero at the surface and rises to the full outside weight at twice the radius.", constraint_policy = "reject");
         inside_factor: f64 = 1.0 [0.0..1.0] (label = "Inside Factor", description = "Strength multiplier inside the sphere.", constraint_policy = "reject");
         outside_factor: f64 = 0.0 [0.0..1.0] (label = "Outside Factor", description = "Strength multiplier outside the sphere.", constraint_policy = "reject");
     }
@@ -70,8 +70,9 @@ impl Node for FieldNode {
 }
 
 impl FieldNode {
-    pub(super) fn shared() -> Self {
+    pub(super) fn shared(local_default: bool) -> Self {
         let mut force = Self::new();
+        force.local_force = ParameterHandle::new(local_default);
         force.node_data_mut().meta.user_permissions = NodeUserPermissions::none();
         force.node_data_mut().meta.can_be_disabled = false;
         force

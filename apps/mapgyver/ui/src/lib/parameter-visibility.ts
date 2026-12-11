@@ -23,11 +23,11 @@ function visible(child: UiNodeDto) {
 		session = appState.session;
 	if (!folder || !owner || !session) return true;
 	const field = child.decl_id.split('/').at(-1);
-	function value(name: string) {
+	function parameter(name: string) {
 		for (const id of folder!.children) {
 			const node = session!.getNodeData(id);
 			if (node?.decl_id === `parameters/${name}` && node.data.kind === 'parameter')
-				return node.data.param.value;
+				return node.data.param;
 		}
 		return null;
 	}
@@ -39,6 +39,9 @@ function visible(child: UiNodeDto) {
 			const parameter = session.getNodeData(id);
 			return parameter?.decl_id === 'parameters/resolution' && parameter.meta.enabled;
 		});
+	}
+	function value(name: string) {
+		return parameter(name)?.value ?? null;
 	}
 	function choice(name: string) {
 		const current = value(name);
@@ -127,17 +130,19 @@ function visible(child: UiNodeDto) {
 	if (source === 'SolidColor') return field === 'rgba';
 	if (source === 'Webcam') {
 		if (field === 'webcam_device' || field === 'webcam_flip') return true;
-		if (!choice('webcam_device')) return false;
+		const device = choice('webcam_device');
+		if (!device) return false;
 		if (field === 'webcam_capture_mode') return true;
-		const mode = webcamOverrideMode(child);
-		return (
-			!!mode &&
-			(child.meta.enabled ||
-				(mode.value.kind === 'enum' && mode.value.value !== 'Device setting') ||
-				mode.constraints.enum_options?.some((option) =>
-					option.tags?.includes('webcam-supported')
-				) === true)
+		if (
+			!field?.startsWith('webcam_') ||
+			child.data.kind !== 'parameter' ||
+			!child.meta.can_be_disabled
+		)
+			return false;
+		const camera = parameter('webcam_device')?.constraints.enum_options?.find(
+			(option) => option.variant_id === device
 		);
+		return child.meta.enabled || camera?.tags?.includes(field) === true;
 	}
 	if (source === 'Shader')
 		return (
@@ -206,26 +211,54 @@ function visible(child: UiNodeDto) {
 	return false;
 }
 
-function webcamOverrideMode(folder: UiNodeDto) {
-	if (folder.node_type !== 'folder' || !folder.decl_id.startsWith('parameters/webcam_'))
-		return null;
-	const mode = folder.children
-		.map((id) => appState.session?.getNodeData(id))
-		.find(
-			(child) => child?.decl_id === `${folder.decl_id}/${folder.decl_id.split('/').at(-1)}_mode`
-		);
-	return mode?.data.kind === 'parameter' ? mode.data.param : null;
-}
-
 export function registerParameterVisibility() {
-	registerNodeInspectorMatcher('mapgyver.webcam-override', (node) => !!webcamOverrideMode(node), {
-		childFilter: (child) => {
-			if (!child.decl_id.endsWith('_value')) return true;
-			const folder = parent(child);
-			const mode = folder && webcamOverrideMode(folder)?.value;
-			return mode?.kind === 'enum' && mode.value === 'Manual';
+	const projectionMode = (camera: UiNodeDto | null | undefined) => {
+		const projection = camera?.children
+			.map((id) => appState.session?.getNodeData(id))
+			.find((node) => node?.decl_id === 'projection');
+		const value = projection?.data.kind === 'parameter' ? projection.data.param.value : null;
+		return value?.kind === 'enum' ? value.value : 'Standard';
+	};
+	registerNodeInspectorMatcher(
+		'mapgyver.particle-camera-projection',
+		(node) => node.node_type === 'mapgyver.particle.camera',
+		{
+			childFilter: (child) => {
+				const mode = projectionMode(parent(child));
+				if (['projection', 'lens', 'depth_of_field'].includes(child.decl_id)) return true;
+				if (mode !== 'Standard')
+					return child.decl_id === 'projection_transform' || child.decl_id === mode.toLowerCase();
+				return ['positioning', 'animation'].includes(child.decl_id);
+			}
 		}
-	});
+	);
+	registerNodeInspectorMatcher(
+		'mapgyver.particle-camera-lens',
+		(node) => node.decl_id === 'lens' && parent(node)?.node_type === 'mapgyver.particle.camera',
+		{
+			childFilter: (child) => {
+				const field = child.decl_id.split('/').at(-1);
+				const folder = parent(child);
+				const sibling = (name: string) =>
+					folder?.children
+						.map((id) => appState.session?.getNodeData(id))
+						.find((node) => node?.decl_id === `lens/${name}`);
+				if (field === 'min_dist_fade') return sibling('min_distance')?.meta.enabled === true;
+				if (field === 'max_dist_fade') return sibling('max_distance')?.meta.enabled === true;
+				if (
+					['lens_type', 'field_of_view', 'view_height'].includes(field ?? '') &&
+					projectionMode(folder && parent(folder)) !== 'Standard'
+				)
+					return false;
+				const lens = sibling('lens_type');
+				const type = lens?.data.kind === 'parameter' ? lens.data.param.value : null;
+				const orthographic = type?.kind === 'enum' && type.value === 'Orthographic';
+				if (field === 'field_of_view') return !orthographic;
+				if (field === 'view_height') return orthographic;
+				return true;
+			}
+		}
+	);
 	const readParameter = (owner: UiNodeDto, declaration: string) => {
 		const session = appState.session;
 		if (!session) return null;
@@ -238,14 +271,13 @@ export function registerParameterVisibility() {
 		const toggle = readParameter(owner, 'local_force');
 		return toggle?.kind === 'bool' && toggle.value;
 	};
-	const camera = 'mapgyver.particle.camera';
 	const emitter = 'mapgyver.particle.emitter';
 	const forceTypes = [
 		fieldForceType,
 		'mapgyver.particle.directional_force',
 		'mapgyver.particle.vortex'
 	];
-	const particleOwners = [camera, particleSettingsType, emitter, ...forceTypes];
+	const particleOwners = [particleSettingsType, emitter, ...forceTypes];
 	registerNodeInspectorMatcher(
 		'mapgyver.particle-parameter-folder',
 		(node) => node.node_type === 'folder' && particleOwners.includes(parent(node)?.node_type ?? ''),
@@ -261,13 +293,6 @@ export function registerParameterVisibility() {
 					const parameter = value(name);
 					return parameter?.kind === 'enum' ? parameter.value : null;
 				};
-				if (owner.node_type === camera) {
-					if (['blur_style', 'focus_distance', 'max_blur', 'blur_brightness'].includes(field)) {
-						const enabled = value('depth_of_field');
-						return enabled?.kind === 'bool' && enabled.value;
-					}
-					return true;
-				}
 				if (owner.node_type === particleSettingsType)
 					return field !== 'particle_stretch' || choice('orient_particle') === 'Along Velocity';
 				if (owner.node_type === emitter) {

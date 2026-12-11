@@ -2,10 +2,14 @@
 use super::{EMITTER, EmitterNode, ObjectCounts, editable_object, forces::FieldNode};
 use crate::app::{AppEngine, AppNode};
 use golden_core::{
+    engine::ProjectNodeRecord,
     node,
     node::{Node, NodeId, NodeUserPermissions, ParameterValidationContext},
     parameter::{Enum, ParamValue, Vec3},
 };
+use std::borrow::Cow;
+
+pub(in crate::media) mod animation;
 
 pub(in crate::media) const EMITTER_GROUP: &str = "mapgyver.particle.emitter_group";
 pub(in crate::media) const FORCE_GROUP: &str = "mapgyver.particle.force_group";
@@ -22,14 +26,21 @@ pub(in crate::media) fn is_group(kind: &str) -> bool {
     shape: Enum = "Circle" (label = "Shape", enum_options = crate::parameters::enum_options(&["Circle", "Line"]), constraint_policy = "reject");
     size: f64 = 2.0 (label = "Size", description = "Circle radius or full line length, in world units.", tags = vec!["mapgyver.spatial.patternSize".into()], constraint_policy = "reject", min = 0.0);
     rotation: Vec3 = Vec3::new(0.0, 0.0, 0.0) (label = "Rotation", unit = "deg", description = "Circle lies in local XY. Line follows local X.", tags = vec!["mapgyver.spatial.rotation".into()]);
-    animation: Enum = "Still" (label = "Animation", enum_options = crate::parameters::enum_options(&["Still", "Along Shape"]), constraint_policy = "reject");
-    speed: f64 = 0.25 (label = "Animation Speed", unit = "cycles/s", description = "Along Shape loops a Circle or travels back and forth on a Line. Negative values reverse the motion.");
+    speed: f64 = 0.25 (label = "Animation Speed", unit = "cycles/s", description = "Enable to loop a Circle or travel back and forth on a Line. Negative reverses motion. Disabling returns to the authored phase.", enabled = false, can_be_disabled = true);
+    animation_fade_time: f64 = 0.75 (label = "Animation Fade Time", unit = "s", description = "Ease into animation when enabled. When disabled, carry the current momentum into a smooth return to the authored phase. Zero switches instantly.", min = 0.0, constraint_policy = "reject");
     phase: f64 = 0.0 (label = "Phase", unit = "cycles", description = "Starting phase in cycles. Whole cycles wrap around.");
 )]
 pub struct PatternNode {}
 
 #[node("mapgyver.particle.group_pattern", from_struct)]
 impl Node for PatternNode {
+    fn project_migrate_children<'a>(
+        &self,
+        children: &'a [ProjectNodeRecord],
+    ) -> Result<Cow<'a, [ProjectNodeRecord]>, String> {
+        Ok(super::project::migrate_pattern(self.node_data().meta.uuid, children))
+    }
+
     fn validate_parameter_change(&self, change: &ParameterValidationContext<'_>) -> Result<(), String> {
         if change.parameter != self.count.id() {
             return Ok(());
@@ -56,24 +67,23 @@ impl PatternNode {
         use super::gpu::{axis, basis};
         let count = self.count.get() as usize;
         let [right, up, _] = basis(self.rotation.get());
-        let shape = if self.shape.get_ref().as_str() == "Line" {
-            1.0
+        let signed_count = if self.shape.get_ref().as_str() == "Line" {
+            -(count as f32)
         } else {
-            0.0
-        };
-        let speed = if self.animation.get_ref().as_str() == "Along Shape" {
-            self.speed.get() as f32
-        } else {
-            0.0
+            count as f32
         };
         (
             count,
             [
                 axis(right, self.size.get() as f32),
-                axis(up, shape),
-                [count as f32, speed, self.phase.get().rem_euclid(1.0) as f32, 0.0],
+                axis(up, 0.0),
+                [signed_count, 0.0, self.start_phase(), 0.0],
             ],
         )
+    }
+
+    fn start_phase(&self) -> f32 {
+        self.phase.get().rem_euclid(1.0) as f32
     }
 }
 
@@ -90,9 +100,12 @@ impl Node for EmitterGroupNode {}
 #[node("mapgyver.particle.force_group", label = "Force Group", user_permissions = editable_object())]
 #[children(
     node pattern: PatternNode = PatternNode::new() (label = "Pattern", can_be_disabled = false);
-    node template: FieldNode = (FieldNode::shared()) (label = "Shared Force", can_be_disabled = false);
+    node template: FieldNode = (FieldNode::shared(self.local_default)) (label = "Shared Force", can_be_disabled = false);
 )]
-pub struct ForceGroupNode {}
+pub struct ForceGroupNode {
+    #[state(default = false)]
+    local_default: bool,
+}
 
 #[node("mapgyver.particle.force_group", from_struct)]
 impl Node for ForceGroupNode {}
@@ -104,6 +117,12 @@ impl EmitterGroupNode {
 }
 
 impl ForceGroupNode {
+    pub(super) fn local_by_default() -> Self {
+        let mut group = Self::new();
+        group.local_default = true;
+        group
+    }
+
     pub(super) fn slots(&self) -> (Option<NodeId>, Option<NodeId>) {
         (self.pattern.current_id(), self.template.current_id())
     }

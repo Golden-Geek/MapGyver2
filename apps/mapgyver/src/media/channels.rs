@@ -117,6 +117,9 @@ pub(crate) fn output_owner<'a>(node: &dyn Node, lookup: impl Fn(NodeId) -> Optio
     if let Some(row) = super::sequence::outputs::row(node) {
         return super::sequence::outputs::row_owner(row, lookup);
     }
+    if node.node_data().meta.decl_id.0.starts_with("room/") {
+        return super::particle::projection::owner(node, lookup);
+    }
     let parent = lookup(node.node_data().parent?)?;
     let owner = lookup(parent.node_data().parent?)?;
     if node.as_any().is::<super::ReferenceOutputNode>() {

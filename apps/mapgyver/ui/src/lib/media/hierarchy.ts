@@ -3,6 +3,35 @@ import type { UiNodeDto, WorkbenchSession } from 'golden_ui';
 type ReadNode = (id: number) => UiNodeDto | null | undefined;
 
 export const channelsType = 'mapgyver.media.channels';
+const particleScene = 'mapgyver.particle.scene';
+
+function particleCamera(media: UiNodeDto | null | undefined, read: ReadNode) {
+	return media?.children
+		.map(read)
+		.find((child) => child?.node_type === particleScene)
+		?.children.map(read)
+		.find((child) => child?.node_type === 'mapgyver.particle.camera');
+}
+
+function roomCamera(media: UiNodeDto | null | undefined, read: ReadNode) {
+	const camera = particleCamera(media, read);
+	const mode = camera?.children.map(read).find((child) => child?.decl_id === 'projection');
+	const value = mode?.data.kind === 'parameter' ? mode.data.param.value : null;
+	return value?.kind === 'enum' && value.value === 'Room' ? camera : null;
+}
+
+export function particleOutputFaces(
+	channels: UiNodeDto,
+	session: WorkbenchSession | null | undefined
+) {
+	const read = (id: number) => session?.getNodeData(id);
+	const owner = session?.graph.state.parentById.get(channels.node_id);
+	const room = owner == null ? null : roomCamera(read(owner), read);
+	return (room?.children.map(read).find((child) => child?.decl_id === 'room')?.children ?? [])
+		.map(read)
+		.filter((child): child is UiNodeDto => child?.node_type === 'mapgyver.media.channel')
+		.map((output) => ({ row: output, output }));
+}
 
 export function mediaChannels(media: UiNodeDto | null | undefined, read: ReadNode) {
 	const container = media?.children.map(read).find((child) => child?.node_type === channelsType);
@@ -15,7 +44,7 @@ export function channelOwner(session: WorkbenchSession | null | undefined, chann
 	const parents = session?.graph.state.parentById;
 	const container = parents?.get(channel.node_id);
 	if (container == null) return null;
-	if (channel.decl_id === 'channel_output') {
+	if (channel.decl_id === 'channel_output' || channel.decl_id.startsWith('room/')) {
 		let id = container;
 		while (id != null) {
 			const node = session?.getNodeData(id);
@@ -77,6 +106,10 @@ export function visibleChannel(node: UiNodeDto, session: WorkbenchSession | null
 		return child?.data.kind === 'parameter' ? child.data.param.value : null;
 	};
 	const kind = parameter(node, 'source_kind');
+	if (kind?.kind === 'enum' && kind.value === 'ParticleSystem') {
+		const room = roomCamera(channelOwner(session, node), (id) => session.getNodeData(id));
+		return node.decl_id.startsWith('room/') ? !!room : !room;
+	}
 	if (kind?.kind !== 'enum' || kind.value !== 'Matrix') return true;
 	const output = parameter(node, 'output_kind');
 	if (output?.kind === 'enum' && output.value === 'Final') return true;

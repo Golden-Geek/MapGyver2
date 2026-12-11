@@ -14,6 +14,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct CapturedChannels {
     pub(crate) project: uuid::Uuid,
+    pub(crate) quality: crate::app::render_quality::Precision,
     pub(crate) guards: Arc<[RevisionGuard]>,
     pub(super) channels: Vec<CapturedChannel>,
     pub(super) assets: Vec<CapturedAsset>,
@@ -21,6 +22,7 @@ pub struct CapturedChannels {
     pub(super) video_warmups: Vec<(ChannelReference, super::sequence::instances::VideoWarmup)>,
     sources: Arc<super::retention::RuntimeSources>,
     pub(super) resolutions: Arc<super::resolution::RuntimeResolutions>,
+    pub(super) activity: Arc<super::rendering::RuntimeActivity>,
     #[cfg(web_runtime)]
     pub(super) web: Arc<super::web::runtime::Project>,
     #[cfg(web_runtime)]
@@ -57,6 +59,8 @@ pub(super) struct CapturedChannel {
     pub fx_parent: Option<ChannelReference>,
     #[cfg(particle_gpu)]
     pub particle: Option<super::particle::gpu::Scene>,
+    #[cfg(particle_gpu)]
+    pub particle_view: Option<(ChannelReference, golden_video::plan::RasterParameters)>,
     #[cfg(web_runtime)]
     pub web_texture: Option<ChannelReference>,
     #[cfg(all(windows, feature = "native-video"))]
@@ -98,6 +102,8 @@ impl CapturedChannel {
             fx_parent: None,
             #[cfg(particle_gpu)]
             particle: None,
+            #[cfg(particle_gpu)]
+            particle_view: None,
             #[cfg(web_runtime)]
             web_texture: None,
             #[cfg(all(windows, feature = "native-video"))]
@@ -132,9 +138,17 @@ impl CapturedChannel {
                     .iter()
                     .flat_map(|effect| effect.inputs.iter().flatten().copied()),
             )
+            .chain(self.particle_owner())
+    }
+    pub fn particle_owner(&self) -> Option<ChannelReference> {
+        #[cfg(particle_gpu)]
+        return self.particle_view.as_ref().map(|(owner, _)| *owner);
+        #[cfg(not(particle_gpu))]
+        None
     }
     pub fn derived(&self) -> bool {
-        !self.effects.is_empty()
+        self.particle_owner().is_some()
+            || !self.effects.is_empty()
             || self.definition.as_ref().is_some_and(|definition| {
                 matches!(
                     definition.source,
@@ -294,7 +308,7 @@ pub fn capture_channels(
     references: &[ChannelReference],
     limit: usize,
 ) -> Result<CapturedChannels, String> {
-    capture_channels_with_time(engine, references, limit, None)
+    capture_channels_with_time(engine, references, limit, None, &[])
 }
 
 /// Captures timed Matrix demand using the same authority observed by the owning video runtime.
@@ -304,7 +318,7 @@ pub fn capture_channels_at(
     limit: usize,
     time: golden_time::TimeSnapshot,
 ) -> Result<CapturedChannels, String> {
-    capture_channels_with_time(engine, references, limit, Some(time))
+    capture_channels_with_time(engine, references, limit, Some(time), &[])
 }
 
 pub(crate) fn capture_channels_with_time(
@@ -312,6 +326,7 @@ pub(crate) fn capture_channels_with_time(
     references: &[ChannelReference],
     limit: usize,
     time: Option<golden_time::TimeSnapshot>,
+    _editors: &[crate::preview::protocol::PreviewSource],
 ) -> Result<CapturedChannels, String> {
     if references.len() > limit {
         return Err("channel capture exceeds admitted demand count".into());
@@ -321,6 +336,8 @@ pub(crate) fn capture_channels_with_time(
         unreachable!()
     };
     let mut guards = vec![manager.project_guard()];
+    let (quality, quality_guard) = crate::app::render_quality::capture(engine);
+    guards.extend(quality_guard);
     let sources = &manager.sources;
     let retired = sources.snapshot();
     let publicly_exposed = |reference: ChannelReference| {
@@ -345,7 +362,26 @@ pub(crate) fn capture_channels_with_time(
         if let Some(guard) = super::visibility::guard(engine, reference) {
             guards.push(guard);
         }
-        if !publicly_exposed(reference) {
+        #[cfg(particle_gpu)]
+        let internal = _editors.iter().any(|source| match source {
+            crate::preview::protocol::PreviewSource::ParticleView { reference: requested }
+            | crate::preview::protocol::PreviewSource::BrowserParticleView {
+                reference: requested, ..
+            } => {
+                *requested == reference
+                    && engine
+                        .node_id_by_uuid(reference.media.0)
+                        .and_then(|id| engine.nodes.get(id))
+                        .is_some_and(|node| {
+                            matches!(node, AppNode::Media(media)
+                            if super::particle::projection::main_channel(engine, media) == Some(reference))
+                        })
+            }
+            _ => false,
+        });
+        #[cfg(not(particle_gpu))]
+        let internal = false;
+        if !internal && !publicly_exposed(reference) {
             hidden_roots.insert(reference);
             continue;
         }
@@ -396,6 +432,8 @@ pub(crate) fn capture_channels_with_time(
         let mut sender_external_only = frozen.is_some_and(|channel| channel.sender_external_only);
         #[cfg(particle_gpu)]
         let mut particle = frozen.and_then(|channel| channel.particle.clone());
+        #[cfg(particle_gpu)]
+        let mut particle_view = frozen.and_then(|channel| channel.particle_view.clone());
         #[cfg(all(windows, feature = "native-video"))]
         let mut shader_uniforms = frozen.map_or_else(Default::default, |channel| channel.shader_uniforms.clone());
         let mut shader_file_revision = frozen.and_then(|channel| channel.shader_file_revision);
@@ -437,9 +475,23 @@ pub(crate) fn capture_channels_with_time(
                             return Err("channel kind differs from owner".into());
                         }
                         sender_external_only = channel.sender_external_only();
-                        #[cfg(particle_gpu)]
+                        let mut signal_enabled = true;
                         if channel.kind() == super::protocol::MediaKind::ParticleSystem {
-                            particle = super::particle::gpu::Scene::capture(engine, media, &particle_tree);
+                            use super::particle::projection::{self, Face};
+                            if let Some(camera) = projection::camera(engine, media)
+                                && let Some(face) = Face::find(camera, channel.id())
+                            {
+                                signal_enabled = face.enabled(camera);
+                                #[cfg(particle_gpu)]
+                                if signal_enabled && let Some(owner) = projection::main_channel(engine, media) {
+                                    particle_view = Some((owner, projection::room(engine, camera, face)));
+                                }
+                            } else {
+                                #[cfg(particle_gpu)]
+                                {
+                                    particle = super::particle::gpu::Scene::capture(engine, media, &particle_tree);
+                                }
+                            }
                         }
                         #[cfg(kinect_runtime)]
                         if channel.kind() == super::protocol::MediaKind::KinectV2 {
@@ -462,7 +514,7 @@ pub(crate) fn capture_channels_with_time(
                         guards.push(channel.guard());
                         Some((
                             super::authoring::effective_definition(engine, channel.as_ref())?,
-                            super::routing_enabled(engine, channel.as_ref()),
+                            signal_enabled && super::routing_enabled(engine, channel.as_ref()),
                         ))
                     }
                     _ => None,
@@ -482,6 +534,14 @@ pub(crate) fn capture_channels_with_time(
             Some((definition, enabled)) => (Some(definition), enabled),
             None => (None, false),
         };
+        #[cfg(particle_gpu)]
+        if enabled && let Some((owner, _)) = &particle_view {
+            if seen.contains(owner) || seen.len() < limit {
+                if seen.insert(*owner) {
+                    pending.push_back(*owner);
+                }
+            }
+        }
         let fx_parent = frozen
             .and_then(|channel| channel.fx_parent)
             .or_else(|| media.and_then(|media| super::fx::parent_output(engine, media)));
@@ -852,6 +912,8 @@ pub(crate) fn capture_channels_with_time(
             fx_parent,
             #[cfg(particle_gpu)]
             particle,
+            #[cfg(particle_gpu)]
+            particle_view,
             #[cfg(web_runtime)]
             web_texture,
             #[cfg(all(windows, feature = "native-video"))]
@@ -885,6 +947,8 @@ pub(crate) fn capture_channels_with_time(
             fx_parent: None,
             #[cfg(particle_gpu)]
             particle: None,
+            #[cfg(particle_gpu)]
+            particle_view: None,
             #[cfg(web_runtime)]
             web_texture: None,
             #[cfg(all(windows, feature = "native-video"))]
@@ -903,6 +967,7 @@ pub(crate) fn capture_channels_with_time(
         source_guard: sources.guard(),
         sources: sources.clone(),
         resolutions: manager.resolutions.clone(),
+        activity: manager.activity.clone(),
         #[cfg(web_runtime)]
         web: manager.web.clone(),
         #[cfg(web_runtime)]
@@ -917,6 +982,7 @@ pub(crate) fn capture_channels_with_time(
         #[cfg(all(windows, target_arch = "x86_64"))]
         ndi_inputs: manager.ndi_inputs.clone(),
         project: manager.instance,
+        quality,
         guards: Arc::from(guards),
         channels,
         assets,

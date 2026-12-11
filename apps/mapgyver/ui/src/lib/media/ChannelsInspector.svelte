@@ -6,7 +6,7 @@
 		type NodeInspectorChildFilter
 	} from 'golden_ui';
 	import type { Snippet } from 'svelte';
-	import { sequenceOutputRows } from './hierarchy';
+	import { particleOutputFaces, sequenceOutputRows, visibleChannel } from './hierarchy';
 
 	let {
 		node,
@@ -25,12 +25,15 @@
 		defaultContent?: Snippet<[Snippet?]>;
 		defaultChildren?: Snippet<[String?, NodeInspectorChildFilter?]>;
 	} = $props();
-	const exports = $derived(sequenceOutputRows(node, appState.session));
+	const exports = $derived([
+		...sequenceOutputRows(node, appState.session),
+		...particleOutputFaces(node, appState.session)
+	]);
 </script>
 
 {@render defaultHeader?.()}
 {#snippet content()}
-	{@render defaultChildren?.()}
+	{@render defaultChildren?.(undefined, (child) => visibleChannel(child, appState.session))}
 	{#if includeChildren && (maxChildLevel === null || level < maxChildLevel)}
 		<div class="sequence-outputs">
 			{#each exports as { row, output } (output.uuid)}

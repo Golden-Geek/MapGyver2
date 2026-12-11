@@ -4,7 +4,11 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openNativeEditor } from './native-editor.mjs';
 
-const output = path.resolve(process.argv[2] ?? 'target/mapgyver-project-settings');
+const args = process.argv.slice(2);
+const development = args.includes('--dev');
+const output = path.resolve(
+	args.find((arg) => arg !== '--dev') ?? 'target/mapgyver-project-settings'
+);
 await mkdir(output, { recursive: true });
 const directory = await mkdtemp(path.join(output, 'run-'));
 const appDataDirectory = path.join(directory, 'profile');
@@ -15,7 +19,7 @@ const betaFolder = path.join(directory, 'Beta assets');
 await Promise.all([mkdir(alphaFolder), mkdir(betaFolder)]);
 const pageErrors = [];
 const observed = [];
-let native, token, stage, failure;
+let native, vite, token, stage, failure;
 
 async function post(route, body) {
 	const response = await fetch(native.base + route, {
@@ -33,7 +37,24 @@ async function post(route, body) {
 }
 
 async function open() {
-	native = await openNativeEditor({ appDataDirectory });
+	native = await openNativeEditor({
+		appDataDirectory,
+		development,
+		prepareFrontend: development
+			? async (port, directory) => {
+					const { createServer } = await import('vite');
+					vite = await createServer({
+						root: path.resolve('apps/mapgyver/ui'),
+						cacheDir: path.join(directory, 'vite-cache'),
+						define: { 'import.meta.env.VITE_GC_UI_BACKEND_PORT': JSON.stringify(String(port)) },
+						server: { host: '127.0.0.1', port: 0 }
+					});
+					await vite.listen();
+					return vite.resolvedUrls.local[0];
+				}
+			: undefined
+	});
+	if (development) native.page.setDefaultTimeout(15000);
 	native.page.on('pageerror', (error) => pageErrors.push(String(error)));
 	token = (await post('/api/ui/session', {})).token;
 }
@@ -42,7 +63,12 @@ async function close() {
 	const owner = native;
 	native = undefined;
 	token = undefined;
-	await owner?.close();
+	try {
+		await vite?.close();
+	} finally {
+		vite = undefined;
+		await owner?.close();
+	}
 }
 
 async function wait(read, accept) {
@@ -118,7 +144,12 @@ try {
 	stage = 'open Project Settings from the File menu in a fresh MapGyver profile';
 	await open();
 	await menu().click();
-	await native.page.getByRole('menuitem', { name: 'Project Settings', exact: true }).click();
+	const settingsItem = native.page.getByRole('menuitem', { name: /^Project Settings\b/ });
+	assert.equal(
+		await settingsItem.locator('.gc-context-item-hint').textContent(),
+		'Ctrl+. / Ctrl+;'
+	);
+	await settingsItem.click();
 	assert.equal(await folder().inputValue(), '');
 	await native.page.getByTitle('Browse for a folder', { exact: true }).waitFor();
 	const [projectIcon, preferenceIcon] = await Promise.all(
@@ -175,6 +206,20 @@ try {
 	await expectPreference();
 	assert.deepEqual(pageErrors, []);
 	observed.push('A new app process loaded the same preference and the saved Beta folder');
+
+	stage = 'switch between Preferences and Project Settings with QWERTY and AZERTY shortcuts';
+	for (const [key, code, field] of [
+		['.', 'Period', folder],
+		[',', 'Comma', oscHelp],
+		[';', 'Comma', folder],
+		[',', 'KeyM', oscHelp]
+	]) {
+		// Dispatch the key and physical code together so both layouts run on the same host.
+		await native.page.locator('body').dispatchEvent('keydown', { key, code, ctrlKey: true });
+		await field().waitFor({ state: 'visible' });
+	}
+	assert.deepEqual(pageErrors, []);
+	observed.push('Both layouts opened their own settings inspector from neighboring keys');
 } catch (error) {
 	failure = String(error.stack ?? error);
 } finally {

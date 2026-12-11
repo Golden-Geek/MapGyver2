@@ -81,7 +81,7 @@ texture layer match in order, including crop, warp and opacity. Each Screen keep
 target identity for later edits that split the shared route. Golden Video also shares a
 persistent Spout conversion when outputs use the same source texture and exact destination
 descriptor. Each sender retains independent pacing, admission, SDK storage and recovery.
-Same-size conversion from linear premultiplied RGBA8 to straight sRGB in RGBA8 or BGRA8 uses
+Same-size conversion from linear premultiplied RGBA8 or RGBA16 float to straight sRGB in RGBA8 or BGRA8 uses
 a shader specialized for that layout and transfer. It reads at the exact texel index and
 retains the generic shader's alpha and transfer arithmetic. Spout receives the original
 typed texture format. Resizes and other layouts or transfers use general sampling.

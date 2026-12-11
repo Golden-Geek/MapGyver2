@@ -17,6 +17,7 @@ pub(super) mod shaders;
 mod sources;
 pub use crate::preview::layout::PreviewLayout;
 use crate::preview::layout::{PreviewImages, PreviewOutputs};
+pub(super) use feedback::RuntimeActivity;
 
 use super::capture::CapturedChannels;
 #[cfg(kinect_runtime)]
@@ -78,7 +79,14 @@ pub(crate) fn portable_channels(channels: &CapturedChannels) -> std::collections
             }
             Some(ChannelSource::Video { .. }) => cfg!(feature = "video-files"),
             Some(ChannelSource::Web { .. }) => cfg!(portable_web),
-            Some(ChannelSource::ParticleSystem) => channel.particle.is_some(),
+            Some(ChannelSource::ParticleSystem) => {
+                if let Some(owner) = channel.particle_owner() {
+                    consumers.entry(owner).or_default().push(channel.reference);
+                    true
+                } else {
+                    channel.particle.is_some()
+                }
+            }
             Some(
                 ChannelSource::Reference { .. }
                 | ChannelSource::Composition { .. }
@@ -149,6 +157,7 @@ struct ScreenEntry {
 pub struct ChannelRenderer {
     applications: Option<crate::applications::runtime::PlanRetainer>,
     feedback: std::sync::Mutex<feedback::Feedback>,
+    reports_activity: bool,
     runtime: VideoRuntime,
     limits: PlanLimits,
     project: Option<uuid::Uuid>,
@@ -193,6 +202,7 @@ impl ChannelRenderer {
         Self {
             applications: None,
             feedback: Default::default(),
+            reports_activity: true,
             runtime,
             limits,
             project: None,
@@ -224,6 +234,11 @@ impl ChannelRenderer {
             calibration_assets: Default::default(),
             resolution_owner: Default::default(),
         }
+    }
+
+    #[cfg(browser_preview)]
+    pub(crate) fn ignore_media_activity(&mut self) {
+        self.reports_activity = false;
     }
 
     /// Bind process final-use ownership to this renderer's actual queued/live/retiring plans.
@@ -682,6 +697,15 @@ impl ChannelRenderer {
                 web.sync(&capture, &demanded)?;
             }
         }
+        let time = self.runtime.read_time().map_err(|error| error.to_string())?;
+        #[cfg(particle_gpu)]
+        let observations = SourceObservations {
+            particle_clock: (
+                super::particle::camera::now(),
+                time.show_position().as_nanos() as f64 * 1.0e-9,
+            ),
+            ..observations
+        };
         let mut prepared = plan::build(
             &capture,
             plan::Targets {
@@ -721,8 +745,7 @@ impl ChannelRenderer {
             retainer.retain(&applications, lifetime.observer())?;
             prepared.submission.lifetime = Some(lifetime);
         }
-        let activation =
-            PlanActivation::NextFrame(self.runtime.read_time().map_err(|error| error.to_string())?.epoch());
+        let activation = PlanActivation::NextFrame(time.epoch());
         let mut guards = capture.revision_guards().cloned().collect::<Vec<_>>();
         guards.extend(observations.sources.iter().map(|source| source.guard.clone()));
         let mut images = std::collections::HashSet::new();
@@ -747,10 +770,13 @@ impl ChannelRenderer {
             .submit(current.project, prepared.submission, activation, LatePolicy::Activate)
             .map_err(|error| error.to_string())?;
         capture.resolutions.publish(resolutions);
-        self.feedback
-            .lock()
-            .expect("Matrix feedback lock poisoned")
-            .publish(request, &capture, &prepared.channels);
+        self.feedback.lock().expect("Matrix feedback lock poisoned").publish(
+            request,
+            &capture,
+            &prepared.channels,
+            prepared.live_media,
+            self.reports_activity,
+        );
         self.project = Some(capture.project);
         self.entries = prepared.entries;
         self.screen_entries = prepared.screens;
@@ -887,7 +913,17 @@ impl ChannelRenderer {
         for outcome in &outcomes[start..] {
             feedback.complete(outcome);
         }
+        if feedback.reports_activity() {
+            feedback.report_activity(&self.snapshot(), self.project);
+        }
         drained
+    }
+    #[cfg(all(windows, feature = "native-video"))]
+    pub(crate) fn report_activity(&self, snapshot: &RuntimeSnapshot) {
+        self.feedback
+            .lock()
+            .expect("Matrix feedback lock poisoned")
+            .report_activity(snapshot, self.project);
     }
     pub fn null_control(&self) -> Option<golden_video::runtime::NullControl> {
         self.runtime.null_control()

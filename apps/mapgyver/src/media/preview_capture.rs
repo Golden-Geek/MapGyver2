@@ -53,6 +53,8 @@ pub(crate) fn capture_editor_channels(
             fx_parent: None,
             #[cfg(particle_gpu)]
             particle: None,
+            #[cfg(particle_gpu)]
+            particle_view: None,
             #[cfg(web_runtime)]
             web_texture: None,
             #[cfg(all(windows, feature = "native-video"))]
@@ -152,7 +154,8 @@ pub(crate) fn capture_editor_channels(
     }
     let mut seen = std::collections::HashSet::new();
     roots.retain(|reference| seen.insert(*reference));
-    let mut captured = super::capture::capture_channels_with_time(engine, &roots, limit - virtuals.len(), time)?;
+    let mut captured =
+        super::capture::capture_channels_with_time(engine, &roots, limit - virtuals.len(), time, editors)?;
     if !virtuals.is_empty() {
         let manager = super::authoring::manager(engine)?;
         let Some(AppNode::MediaManager(manager)) = engine.nodes.get(manager) else {

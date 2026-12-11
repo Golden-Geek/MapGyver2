@@ -52,7 +52,7 @@ fn linked_particle_hooks_compile_namespaced_spawn_and_force_while_values_use_one
     current.instances[0].values.remove(0);
     current.instances[0].values[0].2[0] = 18.;
     let mut registers = [[0.; 4]; 10];
-    assert_eq!(current.write(&linked, &mut registers), 1.);
+    assert_eq!(current.write(&linked, &mut registers), 1);
     assert_eq!(registers[0], [2., 3., 1., 0.]);
     assert_eq!(registers[1], [0., 4., 0., 0.]);
     assert_eq!(registers[2], [18., 0., 0., 0.]);

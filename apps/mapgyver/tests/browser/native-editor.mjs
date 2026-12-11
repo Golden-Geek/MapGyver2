@@ -27,7 +27,8 @@ export async function openNativeEditor({
 	prepareProfile,
 	onLogData,
 	allowPhysicalOutputs = false,
-	development = false
+	development = false,
+	prepareFrontend
 } = {}) {
 	assert(
 		!windowState || !appDataDirectory,
@@ -52,6 +53,7 @@ export async function openNativeEditor({
 	const shutdown = path.join(directory, 'host.stop');
 	const base = `http://127.0.0.1:${hostPort}`;
 	const cdp = `http://127.0.0.1:${cdpPort}`;
+	const frontend = await prepareFrontend?.(hostPort, directory);
 	const app = spawn(
 		path.resolve(process.env.MAPGYVER_TEST_BINARY ?? 'target/debug/MapGyver.exe'),
 		[
@@ -67,6 +69,7 @@ export async function openNativeEditor({
 			env: {
 				...process.env,
 				...environment,
+				...(frontend ? { GC_UI_FRONTEND_URL: frontend } : {}),
 				MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: allowPhysicalOutputs ? '0' : '1',
 				APPDATA: appDataDirectory ?? path.join(directory, 'data'),
 				GC_UI_BIND: `127.0.0.1:${hostPort}`

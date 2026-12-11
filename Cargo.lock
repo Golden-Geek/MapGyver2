@@ -4,8 +4,9 @@ version = 4
 
 [[package]]
 name = "MapGyver"
-version = "1.0.0-beta.11"
+version = "1.0.0-beta.12"
 dependencies = [
+ "arc-swap",
  "base64 0.22.1",
  "cfg_aliases",
  "golden_assets",
@@ -2399,6 +2400,7 @@ dependencies = [
 name = "golden_video"
 version = "0.1.0"
 dependencies = [
+ "arc-swap",
  "ash",
  "bindgen 0.72.1",
  "cc",

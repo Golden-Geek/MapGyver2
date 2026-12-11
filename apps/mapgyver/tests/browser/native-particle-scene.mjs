@@ -149,15 +149,15 @@ export async function verifyParticleScene({
 
 	setStage('change projection and rotate the output camera without resetting the held state');
 	const camera = typed(nodes, scene, 'mapgyver.particle.camera');
-	const cameraRotation = fields(camera)('rotation');
-	const projection = fields(camera)('projection');
+	const cameraPan = fields(camera)('pan');
+	const projection = fields(camera)('lens_type');
 	await set(projection, { Enum: 'Orthographic' });
-	await set(cameraRotation, { Vec3: [0, 8, 0] });
+	await set(cameraPan, { Float: 8 });
 	const reframed = await within(
 		'camera-orthographic',
 		(image) => twoStreams(image) && shift(image, lifted, 'red') > 10
 	);
-	await set(cameraRotation, { Vec3: [0, 0, 0] });
+	await set(cameraPan, { Float: 0 });
 	await set(projection, { Enum: 'Perspective' });
 	const restored = await within(
 		'camera-restored',

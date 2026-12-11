@@ -1,11 +1,12 @@
 // Check the common particle raster through ordinary startup, Golden edits and rendered pixels.
 import assert from 'node:assert/strict';
-import { directChildren, particleChild } from '../particle-graph.mjs';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { directChildren, particleChild } from '../particle-graph.mjs';
 import { openInitialScreenHeadless } from './initial-screen-host.mjs';
 
 const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-particle-appearance-'));
@@ -124,12 +125,10 @@ try {
 	const emitter = child(scene, 'emitter');
 	const [x, y, z] = child(camera, 'position').data.param.value.Vec3;
 	const edge = child(particles, 'soft_edge');
-	const dof = child(camera, 'depth_of_field');
 	const blurParam = child(camera, 'max_blur');
 	assert.equal(edge.meta.label, 'Soft Edge');
 	assert.equal(edge.meta.enabled, false);
 	assert.deepEqual(edge.data.param.value, { Float: 0.5 });
-	assert.deepEqual(dof.data.param.value, { Bool: false });
 	const folder = (owner, key) => {
 		const group = directChildren(graph, owner).find((node) => node.decl_id === key);
 		assert.equal(group?.node_type, 'folder', `${key} is a standard Golden folder`);
@@ -142,10 +141,22 @@ try {
 	assert(folder(particles, 'simulation').children.includes(child(particles, 'capacity').node_id));
 	assert(folder(emitter, 'emission').children.includes(child(emitter, 'rate').node_id));
 	assert(folder(camera, 'positioning').children.includes(child(camera, 'target_position').node_id));
-	assert(folder(camera, 'animation').children.includes(child(camera, 'pan_speed').node_id));
+	const animation = folder(camera, 'animation');
+	assert(animation.children.includes(child(camera, 'pan_speed').node_id));
+	assert.equal(animation.meta.can_be_disabled, true);
 	const lens = folder(camera, 'depth_of_field');
+	const setDepthOfField = (enabled) => toggle(lens, enabled);
+	const assertLens = (owner, enabled) => {
+		const node = folder(owner, 'depth_of_field');
+		assert.equal(node.meta.enabled, enabled);
+		assert.equal(node.meta.can_be_disabled, true);
+		assert(!directChildren(graph, owner).some((entry) => entry.node_type === 'bool'));
+		assert(!directChildren(graph, node).some((entry) => entry.node_type === 'bool'));
+	};
+	assertLens(camera, false);
 	for (const [key, value] of [
 		['blur_style', { Enum: 'Soft' }],
+		['focus_range', { Float: 0 }],
 		['blur_brightness', { Float: 1 }]
 	]) {
 		const parameter = child(camera, key);
@@ -178,13 +189,13 @@ try {
 	await set(emitter, 'rate', { Float: 1 });
 	await set(emitter, 'lifetime', { Float: 1 });
 	await set(emitter, 'birth_color', { Color: [1, 0, 0, 1] });
-	await set(camera, 'projection', { Enum: 'Orthographic' });
+	await set(camera, 'lens_type', { Enum: 'Orthographic' });
 	await set(particles, 'reset', { Trigger: [] });
 	const ortho = await frame(
 		'orthographic hard square',
 		({ height }) => height >= 30 && height <= 36
 	);
-	await set(camera, 'projection', { Enum: 'Perspective' });
+	await set(camera, 'lens_type', { Enum: 'Perspective' });
 	await set(camera, 'position', { Vec3: [x, y, z / 2] });
 	const near = await frame('perspective near', ({ height }) => height > ortho.height * 1.8);
 	await set(camera, 'position', { Vec3: [x, y, z * 2] });
@@ -192,14 +203,14 @@ try {
 		'perspective far',
 		({ height }) => height > 10 && height < ortho.height * 0.65
 	);
-	await set(camera, 'projection', { Enum: 'Orthographic' });
+	await set(camera, 'lens_type', { Enum: 'Orthographic' });
 	await frame(
 		'orthographic depth invariance',
 		({ height, count }) => height === ortho.height && count === ortho.count
 	);
 
 	const focus = Math.abs(z);
-	await set(camera, 'depth_of_field', { Bool: true });
+	await setDepthOfField(true);
 	await set(camera, 'focus_distance', { Float: focus });
 	await set(camera, 'max_blur', { Float: 48 });
 	const sharp =
@@ -211,15 +222,32 @@ try {
 		({ height, peak }) =>
 			height > reference.height + 4 && peak < reference.peak - 12 && peak > 45;
 	const behind = await frame('orthographic behind focus', blurred(ortho));
+	await set(camera, 'focus_range', { Float: focus * 2 });
+	await frame('far edge of the focus range stays sharp', sharp(ortho));
+	await intent({ kind: 'undo' });
+	await frame('undo focus range', sharp(behind));
+	await intent({ kind: 'redo' });
+	await frame('redo focus range', sharp(ortho));
+	await set(camera, 'position', { Vec3: [x, y, z / 2] });
+	await set(camera, 'focus_range', { Float: 0 });
+	const inFront = await frame(
+		'orthographic in front of focus',
+		(metrics) => metrics.height < behind.height && blurred(ortho)(metrics)
+	);
+	await set(camera, 'focus_range', { Float: focus });
+	await frame('near edge of the focus range stays sharp', sharp(ortho));
+	await set(camera, 'focus_range', { Float: 0 });
+	await frame('narrowing the focus range blurs the near particle again', sharp(inFront));
 	await set(camera, 'position', { Vec3: [x, y, z] });
 	await frame('orthographic focus plane', sharp(ortho));
-	await set(camera, 'position', { Vec3: [x, y, z / 2] });
-	const inFront = await frame('orthographic in front of focus', blurred(ortho));
-	assert(behind.height > inFront.height, 'the farther defocus has a wider spread');
 	const perspectiveDefocused = (metrics) => metrics.height < ortho.height && blurred(far)(metrics);
 	await set(camera, 'position', { Vec3: [x, y, z * 2] });
-	await set(camera, 'projection', { Enum: 'Perspective' });
+	await set(camera, 'lens_type', { Enum: 'Perspective' });
 	const perspectiveBlurred = await frame('perspective behind focus', perspectiveDefocused);
+	await set(camera, 'focus_range', { Float: focus * 2 });
+	await frame('focus range also keeps perspective particles sharp', sharp(far));
+	await set(camera, 'focus_range', { Float: 0 });
+	await frame('zero focus range restores perspective blur', sharp(perspectiveBlurred));
 	await set(camera, 'focus_distance', { Float: focus * 2 });
 	await frame('perspective refocused at the larger distance', sharp(far));
 	await intent({ kind: 'undo' });
@@ -232,16 +260,20 @@ try {
 	await frame('zero blur bypass', sharp(far));
 	await set(camera, 'max_blur', { Float: 48 });
 	await frame('blur radius restored', perspectiveDefocused);
-	await set(camera, 'depth_of_field', { Bool: false });
+	await setDepthOfField(false);
 	await frame('depth of field off', sharp(far));
+	await intent({ kind: 'undo' });
+	await frame('undo disabling the Depth of Field folder', perspectiveDefocused);
+	await intent({ kind: 'redo' });
+	await frame('redo disabling the Depth of Field folder', sharp(far));
 	const bypassedCamera = (await snapshot()).find((node) => node.uuid === camera.uuid);
 	assert.equal(child(bypassedCamera, 'max_blur').uuid, blurParam.uuid);
 	assert.deepEqual(child(bypassedCamera, 'max_blur').data.param.value, { Float: 48 });
-	await set(camera, 'projection', { Enum: 'Orthographic' });
+	await set(camera, 'lens_type', { Enum: 'Orthographic' });
 	await frame('original orthographic size', sharp(ortho));
 
 	// Compare profiles for the same held particle and maximum lens radius.
-	await set(camera, 'depth_of_field', { Bool: true });
+	await setDepthOfField(true);
 	await set(camera, 'max_blur', { Float: 64 });
 	const softBlur = await frame('original Soft look at high blur', blurred(ortho));
 	await set(camera, 'blur_style', { Enum: 'Fast' });
@@ -270,7 +302,7 @@ try {
 	await frame('redo Blur Brightness', sharp(brighterBlur));
 	await set(camera, 'focus_distance', { Float: focus * 2 });
 	await frame('Bokeh and Blur Brightness leave the focus plane sharp', sharp(ortho));
-	await set(camera, 'depth_of_field', { Bool: false });
+	await setDepthOfField(false);
 	await set(camera, 'max_blur', { Float: 48 });
 	await set(camera, 'blur_style', { Enum: 'Soft' });
 	await set(camera, 'blur_brightness', { Float: 1 });
@@ -295,12 +327,11 @@ try {
 	assert.deepEqual((await softEdge()).data.param.value, { Float: 0 });
 	await intent({ kind: 'redo' });
 	assert.deepEqual((await softEdge()).data.param.value, { Float: 0.75 });
-	await set(camera, 'depth_of_field', { Bool: true });
+	await setDepthOfField(true);
 	await set(camera, 'focus_distance', { Float: focus * 2 });
 
-	// Use a motionless overlapping population so changing blend/boost can be measured
-	// independently of emission, camera motion, and the previous style checks.
-	await set(camera, 'depth_of_field', { Bool: false });
+	// Prewarm eight stationary, overlapping particles and hold them for the blend comparisons.
+	await setDepthOfField(false);
 	await set(camera, 'position', { Vec3: [0, 0.5, -6] });
 	await set(camera, 'target_position', { Vec3: [0, 0.5, 0] });
 	await set(particles, 'appearance', { Enum: 'Square' });
@@ -308,21 +339,43 @@ try {
 	await set(particles, 'blend_mode', { Enum: 'Alpha' });
 	await set(emitter, 'position', { Vec3: [0.85, 1.15, 0.35] });
 	await set(emitter, 'birth_color', { Color: [0.16, 0, 0, 0.4] });
-	await set(emitter, 'rate', { Float: 100 });
-	await set(emitter, 'lifetime', { Float: 20 });
-	await set(particles, 'paused', { Bool: false });
+	await set(emitter, 'rate', { Float: 8 });
+	await set(emitter, 'lifetime', { Float: 1 });
+	await set(particles, 'paused', { Bool: true });
 	await set(particles, 'reset', { Trigger: [] });
 	const alpha = await frame(
 		'multiple overlapping particles, alpha',
 		({ peak }) => peak > 85 && peak < 140
 	);
-	await set(particles, 'paused', { Bool: true });
 	await set(particles, 'blend_mode', { Enum: 'Additive' });
 	const additive = await frame(
 		'additive is brighter than alpha on held particles',
 		({ peak }) => peak > alpha.peak + 35
 	);
+	await set(particles, 'blend_mode', { Enum: 'Soft Additive' });
+	const softAdditive = await frame(
+		'Soft Additive brightens with overlap without reaching hard Additive',
+		({ peak }) => peak > alpha.peak + 35 && peak < additive.peak - 8
+	);
+	await intent({ kind: 'undo' });
+	await frame('undo Soft Additive', sharp(additive));
+	await intent({ kind: 'redo' });
+	await frame('redo Soft Additive', sharp(softAdditive));
+	// Cross the pool limit and verify pooled overlap uses the same screen equation.
+	await set(particles, 'capacity', { Int: 300000 });
+	await set(particles, 'blend_mode', { Enum: 'Additive' });
+	await set(particles, 'reset', { Trigger: [] });
+	await frame('Additive with two pools', ({ peak }) => Math.abs(peak - additive.peak) < 3);
+	await set(particles, 'blend_mode', { Enum: 'Soft Additive' });
+	await frame(
+		'Soft Additive across two pools',
+		({ peak }) => Math.abs(peak - softAdditive.peak) < 3
+	);
 	await set(particles, 'blend_mode', { Enum: 'Alpha' });
+	await frame(
+		'Alpha restored on the same particles',
+		({ peak }) => Math.abs(peak - alpha.peak) < 3
+	);
 	await set(particles, 'color_boost', { Float: 4 });
 	const boosted = await frame(
 		'color boost is live even when paused',
@@ -338,18 +391,42 @@ try {
 		'tilt rotates the held scene around the target',
 		({ y }) => Math.abs(y - panned.y) > 7
 	);
+	const atAuthoredPose = ({ x, y }) => Math.abs(x - tilted.x) < 2 && Math.abs(y - tilted.y) < 2;
+	await set(camera, 'animation_fade_time', { Float: 0.45 });
+	await toggle(animation, false);
 	await set(camera, 'pan_speed', { Float: 95 });
+	await delay(250);
+	await frame('disabled animation leaves the authored camera alone', atAuthoredPose);
+	await toggle(animation, true);
 	await frame('automatic pan moves the held scene', ({ x }) => Math.abs(x - tilted.x) > 15);
 	await set(camera, 'pan_speed', { Float: 0 });
-	await frame(
-		'stopping pan returns to the authored pose',
-		({ x, y }) => Math.abs(x - tilted.x) < 2 && Math.abs(y - tilted.y) < 2
+	await delay(250);
+	const heldPan = await frame(
+		'zero speed retains the accumulated pan',
+		({ x }) => Math.abs(x - tilted.x) > 8
 	);
+	await delay(250);
+	await frame(
+		'zero speed holds on subsequent render frames',
+		({ x, y }) => Math.abs(x - heldPan.x) < 2 && Math.abs(y - heldPan.y) < 2
+	);
+	await toggle(animation, false);
+	await frame('disabling eases the camera back to its authored pose', atAuthoredPose);
+	await toggle(animation, true);
 	await set(camera, 'tilt_speed', { Float: 95 });
 	await frame('automatic tilt moves the held scene', ({ y }) => Math.abs(y - tilted.y) > 7);
 	await set(camera, 'tilt_speed', { Float: 0 });
+	await toggle(animation, false);
+	await frame('the tilt offset also eases away', atAuthoredPose);
+	await set(camera, 'pan_speed', { Float: -95 });
+	await toggle(animation, true);
+	await frame('negative pan moves the held scene', ({ x }) => Math.abs(x - tilted.x) > 15);
+	await toggle(animation, false);
+	await frame('disabling a moving camera settles at the authored pose', atAuthoredPose);
 	await set(particles, 'soft_edge', { Float: 0.75 });
-	await set(camera, 'depth_of_field', { Bool: true });
+	await set(particles, 'blend_mode', { Enum: 'Soft Additive' });
+	await setDepthOfField(true);
+	await set(camera, 'focus_range', { Float: 3 });
 	await set(camera, 'blur_style', { Enum: 'Gaussian' });
 	await set(camera, 'blur_brightness', { Float: 3.5 });
 	const saved = path.join(directory, 'appearance.mapgyver');
@@ -360,16 +437,64 @@ try {
 	assert.equal(restored.meta.enabled, true);
 	assert.deepEqual(restored.data.param.value, { Float: 0.75 });
 	const restoredCamera = graph.find((node) => node.uuid === camera.uuid);
-	assert.deepEqual(child(restoredCamera, 'depth_of_field').data.param.value, { Bool: true });
+	assertLens(restoredCamera, true);
 	assert.deepEqual(child(restoredCamera, 'focus_distance').data.param.value, { Float: focus * 2 });
+	assert.deepEqual(child(restoredCamera, 'focus_range').data.param.value, { Float: 3 });
 	assert.deepEqual(child(restoredCamera, 'max_blur').data.param.value, { Float: 48 });
 	assert.deepEqual(child(restoredCamera, 'blur_style').data.param.value, { Enum: 'Gaussian' });
 	assert.deepEqual(child(restoredCamera, 'blur_brightness').data.param.value, { Float: 3.5 });
 	assert.deepEqual(child(restoredCamera, 'pan').data.param.value, { Float: 50 });
 	assert.deepEqual(child(restoredCamera, 'tilt').data.param.value, { Float: 40 });
 	const restoredParticles = graph.find((node) => node.uuid === particles.uuid);
-	assert.deepEqual(child(restoredParticles, 'blend_mode').data.param.value, { Enum: 'Alpha' });
+	assert.deepEqual(child(restoredParticles, 'blend_mode').data.param.value, {
+		Enum: 'Soft Additive'
+	});
 	assert.deepEqual(child(restoredParticles, 'color_boost').data.param.value, { Float: 4 });
+
+	// Import older saved switches in both the grouped and original flat layouts.
+	for (const [location, enabled] of [
+		['grouped', true],
+		['flat', true],
+		['flat', false],
+		['flat-only', true]
+	]) {
+		const document = JSON.parse(await readFile(saved, 'utf8'));
+		const findRecord = (record, uuid) =>
+			record.uuid === uuid
+				? record
+				: (record.children ?? []).map((node) => findRecord(node, uuid)).find(Boolean);
+		const cameraRecord = findRecord(document.root, camera.uuid);
+		const lensRecord = findRecord(cameraRecord, lens.uuid);
+		lensRecord.meta.enabled = true;
+		lensRecord.meta.can_be_disabled = false;
+		if (location === 'flat-only') {
+			cameraRecord.children = cameraRecord.children.filter((node) => node !== lensRecord);
+		}
+		const legacySwitch = {
+			uuid: randomUUID(),
+			type: 'bool',
+			meta: {
+				decl_id: location === 'grouped' ? 'depth_of_field/depth_of_field' : 'depth_of_field'
+			},
+			data: { value: { Bool: enabled } }
+		};
+		(location === 'grouped' ? lensRecord : cameraRecord).children.push(legacySwitch);
+		cameraRecord.children.push({
+			uuid: randomUUID(),
+			type: 'bool',
+			meta: { decl_id: 'bool' },
+			data: { value: { Bool: true } }
+		});
+		const pathToOldSwitch = path.join(directory, `depth-of-field-${location}-${enabled}.mapgyver`);
+		await writeFile(pathToOldSwitch, JSON.stringify(document));
+		assert.equal((await post('project-load', { path: pathToOldSwitch })).path, pathToOldSwitch);
+		const migrated = (await snapshot()).find((node) => node.uuid === camera.uuid);
+		assertLens(migrated, enabled);
+		if (location !== 'flat-only') assert.equal(folder(migrated, 'depth_of_field').uuid, lens.uuid);
+		assert.deepEqual(child(migrated, 'focus_range').data.param.value, {
+			Float: location === 'flat-only' ? 0 : 3
+		});
+	}
 
 	const legacyPath = path.resolve('apps/mapgyver/tests/fixtures/particle-phase3.mapgyver');
 	assert.equal((await post('project-load', { path: legacyPath })).path, legacyPath);
@@ -379,9 +504,14 @@ try {
 	const legacyEdge = child(child(legacyScene, 'particles'), 'soft_edge');
 	assert.equal(legacyEdge.meta.enabled, false);
 	assert.deepEqual(legacyEdge.data.param.value, { Float: 0.5 });
-	assert.deepEqual(child(child(legacyScene, 'camera'), 'depth_of_field').data.param.value, {
-		Bool: false
+	assertLens(child(legacyScene, 'camera'), false);
+	assert.deepEqual(child(child(legacyScene, 'camera'), 'focus_range').data.param.value, {
+		Float: 0
 	});
+	assert.deepEqual(child(child(legacyScene, 'particles'), 'blend_mode').data.param.value, {
+		Enum: 'Additive'
+	});
+	await set(child(legacyScene, 'particles'), 'blend_mode', { Enum: 'Soft Additive' });
 	console.log(
 		JSON.stringify({
 			near,
@@ -394,6 +524,7 @@ try {
 			lensStyles: { softBlur, fastBlur, gaussian, bokeh, brighterBlur },
 			alpha,
 			additive,
+			softAdditive,
 			boosted,
 			panned,
 			tilted,

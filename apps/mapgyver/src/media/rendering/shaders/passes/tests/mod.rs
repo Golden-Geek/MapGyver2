@@ -1,6 +1,7 @@
 use super::*;
 use golden_video::plan::{GraphLimit, PlanError, PlanLimits, PlanOutput, RenderPlan};
 use golden_video::shader::FragmentFormat;
+use golden_video::{AlphaMode, ColorEncoding, PixelFormat};
 use golden_video::{Extent2D, OutputId};
 
 #[test]

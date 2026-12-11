@@ -306,6 +306,7 @@ export async function verifyScreenSelectionLifetime({ page, post, scene, directo
 		await manager.getByRole('button', { name: 'Off-page selected Surface', exact: true }).click();
 		await search.fill('');
 		await selected('Off-page selected Surface');
+		await page.locator(`[data-content-panel-id="${scene.mainId}"] .gc-dv-tab-label`).click();
 		await main
 			.getByRole('group', { name: 'Warp handles for Off-page selected Surface', exact: true })
 			.waitFor();

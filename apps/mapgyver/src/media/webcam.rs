@@ -152,6 +152,17 @@ pub struct WebcamControlInfo {
     pub supports_manual: bool,
 }
 
+#[cfg(webcam_runtime)]
+impl WebcamControlInfo {
+    pub(super) fn normalize_manual(&self, value: i32) -> i32 {
+        let min = i64::from(self.minimum);
+        let step = i64::from(self.step.max(1));
+        let max_steps = (i64::from(self.maximum) - min) / step;
+        let steps = ((i64::from(value) - min + step / 2) / step).clamp(0, max_steps);
+        (min + steps * step) as i32
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub struct WebcamDevice {
     pub id: String,

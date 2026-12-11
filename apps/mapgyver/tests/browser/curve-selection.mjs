@@ -179,16 +179,13 @@ try {
 	await page.mouse.up();
 	assert.equal(await inspectorTitle.textContent(), layer.meta.label);
 	checks.push({ stage });
-	await canvas.focus();
-	await page.keyboard.press('Escape');
-	await inspectorTitle.filter({ hasText: /^Curve$/ }).waitFor();
-	await canvas.scrollIntoViewIfNeeded();
 	const undo = () => page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
 	const redo = () => page.getByTitle('Ctrl/Cmd+Shift+Z or Ctrl+Y', { exact: true }).click();
 	const history = async () => (await snapshot()).history;
 	const before = await curveState(),
 		beforeKeys = await keys(),
 		beforeHistory = await history();
+	const original = await canvas.elementHandle();
 	stage = 'real key creation and exact history';
 	const box = await canvas.boundingBox();
 	assert(box);
@@ -216,16 +213,16 @@ try {
 		.locator(`.selected-key-node-inspector [data-node-id="${created.node_id}"]`)
 		.first()
 		.waitFor();
+	assert.equal(await inspectorTitle.textContent(), layer.meta.label);
 	checks.push({
 		stage,
 		created: { uuid: created.uuid, node_id: created.node_id },
 		one_history_step: true,
 		typed_inspector: true
 	});
-	stage = 'primary-down shared selection, live drag and owner Escape';
-	await canvas.click({ position: { x: box.width * 0.3, y: box.height * 0.85 } });
+	stage = 'local primary-down selection, live drag and local Escape';
+	await canvas.click({ position: { x: box.width * 0.2, y: box.height * 0.2 } });
 	await page.locator('.selected-key-node-inspector').waitFor({ state: 'detached' });
-	const original = await canvas.elementHandle();
 	await canvas.scrollIntoViewIfNeeded();
 	const currentBox = await canvas.boundingBox();
 	const x = currentBox.x + currentBox.width * 0.6,
@@ -245,9 +242,10 @@ try {
 		.locator(`.selected-key-node-inspector [data-node-id="${created.node_id}"]`)
 		.first()
 		.waitFor();
+	assert.equal(await inspectorTitle.textContent(), layer.meta.label);
 	assert(
 		await canvas.evaluate((node, previous) => node === previous, original),
-		'shared selection retains the captured canvas'
+		'local selection retains the captured canvas'
 	);
 	const ownership = await canvas.evaluate((element) => ({
 		captured: element.hasPointerCapture(Number(element.dataset.curvePointer)),
@@ -276,17 +274,14 @@ try {
 	await canvas.focus();
 	await page.keyboard.press('Escape');
 	await page.locator('.selected-key-node-inspector').waitFor({ state: 'detached' });
-	await page
-		.locator('.inspector-header .title-text')
-		.filter({ hasText: /^Curve$/ })
-		.waitFor();
+	assert.equal(await inspectorTitle.textContent(), layer.meta.label);
 	checks.push({
 		stage,
 		selection_before_release: true,
 		canvas_retained: true,
 		live_backend_write: true,
 		one_history_step: true,
-		owner_inspector: true
+		parent_inspector: true
 	});
 	stage = 'exact creation and drag Undo/Redo';
 	await undo();

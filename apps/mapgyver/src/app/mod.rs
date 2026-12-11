@@ -1,6 +1,7 @@
 use golden_core::app::{DesktopHostConfig, FrontendDevServerConfig, ProjectFileSpec, ProjectLifecycle, UiServerConfig};
 
 pub(crate) mod labels;
+pub(crate) mod render_quality;
 mod updates;
 
 golden_core::define_node_enum!(
@@ -64,6 +65,7 @@ golden_core::define_node_enum!(
         WarpGrid(crate::screens::WarpGridNode),
         WarpPoint(crate::screens::WarpPointNode),
         VideoPreferences(crate::preferences::VideoPreferencesNode),
+        RenderQuality(render_quality::RenderQualityNode),
         AudioPreferences(crate::audio::AudioPreferencesNode),
         AudioOutput(crate::audio::OutputNode),
         Recorder(crate::recording::RecorderNode),
@@ -119,7 +121,7 @@ impl ProjectLifecycle for AppNode {
     }
 
     fn project_settings_tree() -> Option<golden_core::edit::NodeTree> {
-        Some(golden_core::app::default_project_settings_tree())
+        Some(render_quality::tree())
     }
 
     fn initialize_new_project(engine: &mut AppEngine) -> Result<(), String> {
@@ -140,6 +142,7 @@ impl ProjectLifecycle for AppNode {
     fn project_opened(engine: &mut AppEngine) -> Result<(), String> {
         // New candidates may still hold their initialization forest as queued edits.
         engine.apply_edits().map_err(|error| error.to_string())?;
+        render_quality::restore_group_metadata(engine)?;
         crate::recording::ensure(engine)?;
         crate::screens::host_inventory::prepare(engine)?;
         crate::matrix::play_at_load(engine)

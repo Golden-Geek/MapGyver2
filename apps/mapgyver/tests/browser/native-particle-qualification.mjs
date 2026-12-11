@@ -346,7 +346,7 @@ async function qualify(hardwareIndex) {
 			child(current.nodes, owner, 'shape')
 		);
 		const camera = objects(current.nodes, current.scene, 'camera')[0];
-		const projection = child(current.nodes, camera, 'projection');
+		const projection = child(current.nodes, camera, 'lens_type');
 		for (const shape of shapeLeaves) await set(shape, { Enum: 'Box' });
 		await set(projection, { Enum: 'Orthographic' });
 		const conditional = await sceneFor(media);

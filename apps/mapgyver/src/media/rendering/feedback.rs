@@ -1,11 +1,48 @@
-//! Bounded request-to-Matrix correlation; reliable outcomes authorize installation metadata.
+//! Bounded request-to-plan correlation; reliable outcomes authorize installation metadata.
 use super::{ChannelRenderer, PreparedChannel};
 use crate::{
     matrix::protocol::*,
-    media::{capture::CapturedChannels, protocol::ChannelReference},
+    media::{
+        capture::CapturedChannels,
+        protocol::{ChannelReference, MediaActivitySnapshot, MediaId},
+    },
 };
 use golden_video::runtime::{OutcomeKind, PlanIdentity, RequestId, RuntimeOutcome, RuntimeSnapshot, RuntimeState};
-use std::collections::HashMap;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex, Weak},
+};
+
+type ActivityView = Mutex<Option<Arc<[MediaId]>>>;
+
+/// A project-local union of the native, browser and recorder owners' current plan metadata.
+/// No registry entry keeps a renderer alive, and closing one does not clear the others.
+#[derive(Default)]
+pub(in crate::media) struct RuntimeActivity(Mutex<Vec<Weak<ActivityView>>>);
+
+impl RuntimeActivity {
+    fn attach(&self) -> Arc<ActivityView> {
+        let view = Arc::new(ActivityView::default());
+        let mut views = self.0.lock().expect("media activity registry lock poisoned");
+        views.retain(|view| view.strong_count() != 0);
+        views.push(Arc::downgrade(&view));
+        view
+    }
+
+    pub(in crate::media) fn read(&self) -> MediaActivitySnapshot {
+        let mut live = HashSet::new();
+        for view in self.0.lock().expect("media activity registry lock poisoned").iter() {
+            if let Some(view) = view.upgrade()
+                && let Some(media) = &*view.lock().expect("media activity view lock poisoned")
+            {
+                live.extend(media.iter().copied());
+            }
+        }
+        let mut live_media: Vec<_> = live.into_iter().collect();
+        live_media.sort_unstable_by_key(|media| (media.0).0);
+        MediaActivitySnapshot { live_media }
+    }
+}
 
 #[derive(Clone)]
 struct Binding {
@@ -18,6 +55,7 @@ struct Publication {
     request: RequestId,
     project: uuid::Uuid,
     bindings: Vec<Binding>,
+    live_media: Arc<[MediaId]>,
 }
 
 #[derive(Default)]
@@ -27,9 +65,20 @@ pub(super) struct Feedback {
     installed: Option<(PlanIdentity, Publication)>,
     rejected: Option<(RequestId, String)>,
     latest: Option<RequestId>,
+    activity: Option<Arc<ActivityView>>,
 }
 impl Feedback {
-    pub fn publish(&mut self, request: RequestId, capture: &CapturedChannels, channels: &[PreparedChannel]) {
+    pub fn publish(
+        &mut self,
+        request: RequestId,
+        capture: &CapturedChannels,
+        channels: &[PreparedChannel],
+        live_media: Vec<MediaId>,
+        reports_activity: bool,
+    ) {
+        if reports_activity && !live_media.is_empty() {
+            self.activity.get_or_insert_with(|| capture.activity.attach());
+        }
         let bindings = capture
             .channels
             .iter()
@@ -52,6 +101,7 @@ impl Feedback {
                 request,
                 project: capture.project,
                 bindings,
+                live_media: live_media.into(),
             },
         );
         self.rejected = None;
@@ -80,6 +130,19 @@ impl Feedback {
                 .active
                 .is_some_and(|active| active.identity == *identity && identity.project == snapshot.project))
         .then_some(publication)
+    }
+
+    pub fn reports_activity(&self) -> bool {
+        self.activity.is_some()
+    }
+
+    pub fn report_activity(&self, snapshot: &RuntimeSnapshot, project: Option<uuid::Uuid>) {
+        if let Some(activity) = &self.activity {
+            let media = project
+                .and_then(|project| self.installed(snapshot, project))
+                .map(|publication| publication.live_media.clone());
+            *activity.lock().expect("media activity view lock poisoned") = media;
+        }
     }
 }
 impl ChannelRenderer {

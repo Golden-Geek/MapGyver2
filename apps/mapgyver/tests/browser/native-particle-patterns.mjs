@@ -40,7 +40,11 @@ export async function verifyParticlePatterns({
 			`set ${node.decl_id} to ${JSON.stringify(value)}`
 		);
 	};
-	const set = (owner, key, value) => write(child(owner, key), value);
+	const set = async (owner, key, value) => {
+		// Shape and appearance edits can materialize optional parameter children.
+		if (!particleChild(nodes, current(owner), key)) await graph();
+		await write(child(owner, key), value);
+	};
 	const pause = (paused) => set(particles, 'paused', { Bool: paused });
 	const reset = () => set(particles, 'reset', { Trigger: [] });
 	let serial = 0;
@@ -161,7 +165,7 @@ export async function verifyParticlePatterns({
 	await set(particles, 'appearance', { Enum: 'Square' });
 	await set(particles, 'point_size', { Float: 64 });
 	await set(particles, 'fade', { Float: 0 });
-	await set(camera, 'projection', { Enum: 'Orthographic' });
+	await set(camera, 'lens_type', { Enum: 'Orthographic' });
 
 	setStage('orient paused particles along their projected velocity and stretch only that axis');
 	const orientation = inspectorParam(particles, 'orient_particle')?.locator('select');
@@ -366,7 +370,11 @@ export async function verifyParticlePatterns({
 	await set(template, 'birth_color', red);
 	await reset();
 
-	await set(pattern, 'animation', { Enum: 'Along Shape' });
+	const animatePattern = async (enabled) =>
+		assert(
+			(await post('intent', { kind: 'patchMeta', node: child(pattern, 'speed').node_id, patch: { enabled } })).success
+		);
+	await animatePattern(true);
 	await set(pattern, 'speed', { Float: 0.7 });
 	await pause(false);
 	await delay(420);
@@ -375,12 +383,12 @@ export async function verifyParticlePatterns({
 		({ red, rgbaHash }) => red.count > 400 && red.height < 40 && rgbaHash !== line.rgbaHash
 	);
 	await pause(true);
-	await set(pattern, 'animation', { Enum: 'Still' });
+	await animatePattern(false);
 	await set(pattern, 'size', { Float: 1.5 });
 	await set(pattern, 'shape', { Enum: 'Circle' });
 	await reset();
 	const circle = await pixel('circle', ({ red }) => red.count > 400 && red.height > 120);
-	await set(pattern, 'animation', { Enum: 'Along Shape' });
+	await animatePattern(true);
 	await pause(false);
 	await delay(420);
 	await pixel(
@@ -390,7 +398,7 @@ export async function verifyParticlePatterns({
 	await pause(true);
 
 	setStage('edit the locked Scale Over Life curve and redraw a paused distribution');
-	await set(pattern, 'animation', { Enum: 'Still' });
+	await animatePattern(false);
 	await reset();
 	const still = await pixel(
 		'before-size',
@@ -448,7 +456,7 @@ export async function verifyParticlePatterns({
 	}
 	await set(template, 'active', { Bool: false });
 
-	setStage('verify independent inside and outside weights and the smooth outer cutoff');
+	setStage('verify independent inside and outside weights and the smooth outer ramp');
 	await set(field, 'local_force', { Bool: true });
 	await inspectorParam(field, 'position')?.waitFor();
 	await set(field, 'field', { Enum: 'Axial' });
@@ -483,12 +491,16 @@ export async function verifyParticlePatterns({
 	};
 	const moving = (distance) => distance > 10;
 	const held = (distance) => Math.abs(distance) < 2;
+	// Separate the held surface cases so neither can pass on the other's cached reset frame.
 	const sphereWeights = {
 		inside: await weightTrial('inside-full', 0.3, 0, 1, 0, moving),
 		insideOff: await weightTrial('inside-zero', 0.3, 0, 0, 1, held),
-		outsideFull: await weightTrial('outside-full', 2.2, 0, 0, 1, moving),
-		outsideFading: await weightTrial('outside-fading', 1.4, 100, 0, 1, moving),
-		outsideCutoff: await weightTrial('outside-cutoff', 2.2, 100, 0, 1, held)
+		outsideFlat: await weightTrial('outside-flat-near-surface', 1.01, 0, 0, 1, moving),
+		outsideNear: await weightTrial('outside-near-zero', 1.01, 100, 0, 1, held),
+		outsideRising: await weightTrial('outside-rising', 1.5, 100, 0, 1, moving),
+		surface: await weightTrial('zero-at-surface', 1, 100, 1, 1, held),
+		outsideFull: await weightTrial('outside-full-at-double-radius', 2, 100, 0, 1, moving),
+		outsideBeyond: await weightTrial('outside-full-beyond-double-radius', 2.2, 100, 0, 1, moving)
 	};
 	await set(field, 'local_force', { Bool: false });
 	await inspectorParam(field, 'position')?.waitFor({ state: 'hidden' });
@@ -570,7 +582,7 @@ export async function verifyParticlePatterns({
 	const forceGroup = await add('Force Group', 'force_group');
 	const forcePattern = child(forceGroup, 'pattern');
 	const force = child(forceGroup, 'template');
-	await set(force, 'local_force', { Bool: true });
+	assert.deepEqual(child(force, 'local_force').data.param.value, { Bool: true });
 	for (const layout of [pattern, forcePattern]) {
 		await set(layout, 'shape', { Enum: 'Line' });
 		await set(layout, 'count', { Int: 2 });

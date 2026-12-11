@@ -12,6 +12,7 @@ pub struct MediaManagerNode {
     pub(crate) instance: uuid::Uuid,
     pub(crate) sources: Arc<super::retention::RuntimeSources>,
     pub(crate) resolutions: Arc<super::resolution::RuntimeResolutions>,
+    pub(super) activity: Arc<super::rendering::RuntimeActivity>,
 
     #[cfg(web_runtime)]
     pub(super) web: Arc<super::web::runtime::Project>,
@@ -43,6 +44,7 @@ impl MediaManagerNode {
             instance: uuid::Uuid::new_v4(),
             sources: Default::default(),
             resolutions: Default::default(),
+            activity: Default::default(),
 
             #[cfg(web_runtime)]
             web: Default::default(),
@@ -118,6 +120,7 @@ impl Node for MediaManagerNode {
         self.instance = uuid::Uuid::new_v4();
         self.sources = Default::default();
         self.resolutions = Default::default();
+        self.activity = Default::default();
         self.applications = Default::default();
         self.oscquery = Default::default();
         self.osc_playback = Default::default();

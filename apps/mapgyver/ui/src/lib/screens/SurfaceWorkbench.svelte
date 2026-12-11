@@ -8,6 +8,7 @@
 		type PanelProps,
 		type PanelState
 	} from 'golden_ui';
+	import { usePanelVisibility } from 'golden_ui/dockview/panel-visibility.svelte';
 	import fillIcon from './icons/fill.svg';
 	import fitIcon from './icons/fit.svg';
 	import relatedIcon from './icons/related.svg';
@@ -76,6 +77,41 @@
 	const { view, controller, gestureState, gesture } = owner;
 	const screen = $derived(owner.screen),
 		surface = $derived(owner.surface);
+	const visibility = usePanelVisibility();
+	let editorElement: HTMLElement;
+	let warpFocused = $state(false);
+	const focused = $derived(visibility.visible && warpFocused);
+	// An editor may retain its target after the document selection moves elsewhere.
+	const selectedWarpSurface = $derived(
+		surface && surface.reference.surface === appState.session?.selectedNodeUuid
+			? surface.reference.surface
+			: null
+	);
+	$effect(() => {
+		if (editor !== 'screen') return;
+		function followInteraction(target: EventTarget | null) {
+			const tab =
+				target instanceof Element &&
+				(target.closest('[data-content-panel-id]') ??
+					target.closest('[role="tab"]')?.querySelector('[data-content-panel-id]'));
+			warpFocused =
+				(target instanceof Node && editorElement.contains(target)) ||
+				(tab && tab.getAttribute('data-content-panel-id') === panelId) ||
+				false;
+		}
+		const follow = (event: Event) => followInteraction(event.target);
+		followInteraction(document.activeElement);
+		// A pointer press on another panel's background may never move DOM focus.
+		window.addEventListener('pointerdown', follow, true);
+		window.addEventListener('focusin', follow, true);
+		return () => {
+			window.removeEventListener('pointerdown', follow, true);
+			window.removeEventListener('focusin', follow, true);
+		};
+	});
+	$effect(() => {
+		if (!visibility.visible) warpFocused = false;
+	});
 	const allSurfacesGrid = $derived(controller.page?.all_surfaces_grid ?? null);
 	let warpTool = $state<'corners' | 'inner'>('corners');
 	const warp = $derived(surface?.inner_warp);
@@ -281,6 +317,7 @@
 </script>
 
 <section
+	bind:this={editorElement}
 	class="workbench-editor"
 	aria-label={panel?.title ?? title ?? (editor === 'screen' ? 'Screen Warping' : 'Surface Source')}
 	data-panel-id={panelId}
@@ -426,6 +463,7 @@
 			</p>{/if}
 		{#if editor === 'screen' && screen}
 			<ScreenPreview
+				{focused}
 				{inner}
 				showMasks={choice.showMasks}
 				resetInner={(handle) => void editInner({ kind: 'ResetHandle', handle })}
@@ -444,7 +482,7 @@
 				acknowledgedWarp={owner.acknowledgedWarp}
 				{actions}
 				{screen}
-				selected={surface?.reference.surface ?? null}
+				selected={selectedWarpSurface}
 				disabled={dragDisabled}
 				select={selectSurface}
 				start={(reference, handle) => gesture.start(reference, handle)}

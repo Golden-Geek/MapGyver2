@@ -161,7 +161,7 @@ fn sender_catalog(context: &UserItemCreationContext<'_>, kind: MediaKind) -> sup
 
 fn live_media(context: &UserItemCreationContext<'_>, kind: MediaKind, label: String) -> (NodeTree, ChannelReference) {
     if !kind.has_sender_selection() {
-        return media_tree(label, ChannelDefinition::for_media(kind));
+        return default_media_tree(kind, label);
     }
     let catalog = sender_catalog(context, kind);
     let external_only = catalog.default_sender.is_some();
@@ -179,6 +179,21 @@ fn live_media(context: &UserItemCreationContext<'_>, kind: MediaKind, label: Str
         if let Some(channel) = child.node.as_any_mut().downcast_mut::<super::ChannelNode>() {
             channel.initialize_sender_defaults(catalog.options.clone(), external_only);
         }
+    }
+    (tree, reference)
+}
+
+fn default_media_tree(kind: MediaKind, label: String) -> (NodeTree, ChannelReference) {
+    #[allow(unused_mut)]
+    let (mut tree, reference) = media_tree(label, ChannelDefinition::for_media(kind));
+    #[cfg(webcam_runtime)]
+    if kind == MediaKind::Webcam {
+        tree.children[0].children[0]
+            .node
+            .as_any_mut()
+            .downcast_mut::<ChannelNode>()
+            .unwrap()
+            .select_initial_webcam();
     }
     (tree, reference)
 }
@@ -218,5 +233,5 @@ pub(super) fn tree(node_type: &str) -> Option<NodeTree> {
         return Some(NodeTree::new(MediaFolderNode::new("Folder".into())));
     }
     let (_, kind) = SOURCES.into_iter().find(|(alias, _)| *alias == node_type)?;
-    Some(media_tree(kind.default_label().into(), ChannelDefinition::for_media(kind)).0)
+    Some(default_media_tree(kind, kind.default_label().into()).0)
 }

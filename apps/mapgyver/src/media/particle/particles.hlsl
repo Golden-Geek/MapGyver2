@@ -4,6 +4,8 @@
 #define MAX_HOOKS 8
 #define POOL_HEADER (1 + MAX_EMITTERS)
 #define GLOBAL_FORCE (1u << 14)
+#define SOFT_ADDITIVE (1u << 15)
+#define NEGATIVE_INITIAL_PAN (1u << 20)
 
 struct Emitter {
     float4 positionRate;
@@ -33,15 +35,15 @@ cbuffer ParticleFrame : register(b0) {
     float4 work;                  // slot count including counters, show time, elapsed, reserved
     float4 camera;                // position and tan(vertical fov/2)
     float4 cameraRight;           // right axis; positive fixed ortho half height, negative editor offset
-    float4 cameraUp;              // .w = scene capacity in simulation, negative width in editor raster
-    float4 cameraForward;         // .w = packed pool info in simulation, height in editor raster
+    float4 cameraUp;              // initial pan magnitude, negative editor width, or immersive geometry
+    float4 cameraForward;         // initial tilt, editor height, or immersive distance bounds
     float4 colorOverride;         // straight linear RGBA
     float4 appearance;            // reference diameter in pixels, age fade, blur brightness, scene seed
-    float4 counts;                // emitter, force and GLSL instance counts, packed appearance flags
+    float4 look;                  // packed counts/pool, capacity, focus half-range, flags
     Emitter emitters[MAX_EMITTERS];
     Force forces[MAX_FORCES];
     Hook hooks[MAX_HOOKS];
-    float4 routes;
+    float4 routes;                // emitter routes, force routes, orbit clock anchor and signed fade
     float4 gradients[8];          // life stops then speed stops, two stops per register
 };
 
@@ -71,24 +73,47 @@ float random(uint seed) {
 
 // MG_HOOK_LIBRARY
 
-uint poolCount() { return (uint)cameraForward.w >> 3; }
-uint poolIndex() { return (uint)cameraForward.w & 7; }
+uint emitterCount() { return (uint)look.x & 15; }
+uint forceCount() { return ((uint)look.x >> 4) & 15; }
+uint poolCount() { return (uint)look.x >> 11; }
+uint poolIndex() { return ((uint)look.x >> 8) & 7; }
 uint sceneIndex(uint slot) { return (slot - POOL_HEADER) * poolCount() + poolIndex(); }
+uint hookCount() { return ((uint)look.w >> 16) & 15u; }
 
 uint routeAt(uint index, uint category) {
-    uint packed = (uint)routes[2 * category + index / 4];
-    return (packed >> (4 * (index % 4))) & 15;
+    uint packed = asuint(routes[category]);
+    if (index == 0) return (packed & 1) << 3;
+    return (packed >> (4 * index - 3)) & 15;
 }
 
-float3 patternOffset(float4 rightSize, float4 upShape, float4 settings, uint member) {
-    float time = work.z * settings.y + settings.z;
-    if (upShape.w == 1.0) {
-        float phase = frac(time + 0.5 * (float)member / (settings.x - 1.0));
+// Match the cyclic trajectory in trajectory.rs: position/rate and initial momentum weights.
+float2 trajectoryWeights(float elapsed, float fade, float fastest) {
+    if (fade < 0.0) {
+        float u = saturate(elapsed / -fade);
+        float duration = fastest > 0.0 ? min(-fade, 0.25 / fastest) : -fade;
+        float rest = 1.0 - saturate(elapsed / duration);
+        return float2((1.0 - u) * (1.0 - u) * (1.0 + 2.0 * u), min(elapsed, duration) * rest * rest);
+    }
+    if (fade > 0.0) {
+        float t = min(elapsed, fade), u = t / fade;
+        float ramp = t * u * u * (1.0 - 0.5 * u);
+        return float2(ramp + (elapsed - t), t - ramp);
+    }
+    return float2(elapsed, 0.0);
+}
+
+float3 patternOffset(float4 rightSize, float4 upFade, float4 settings, uint member) {
+    float layout = abs(settings.x);
+    float count = floor(layout);
+    float2 weights = trajectoryWeights(max(0.0, work.y - settings.w), upFade.w, abs(settings.z));
+    float time = 2.0 * frac(layout) + dot(settings.yz, weights);
+    if (settings.x < 0.0) {
+        float phase = frac(time + 0.5 * (float)member / (count - 1.0));
         float linePosition = 0.5 - abs(2.0 * phase - 1.0);
         return rightSize.xyz * (rightSize.w * linePosition);
     }
-    float angle = 6.2831853 * frac(time + (float)member / settings.x);
-    return rightSize.w * (cos(angle) * rightSize.xyz + sin(angle) * upShape.xyz);
+    float angle = 6.2831853 * frac(time + (float)member / count);
+    return rightSize.w * (cos(angle) * rightSize.xyz + sin(angle) * upFade.xyz);
 }
 
 Emitter emitterAt(uint index) {
@@ -166,7 +191,7 @@ Particle spawn(Emitter emitter, uint slot, uint generation, float age) {
     p.group = shapeGroup & 15;
     p.emitterSeed = (uint)emitter.identity.x;
 #ifdef MG_HAS_SPAWN
-    for (uint hookIndex = 0; hookIndex < (uint)counts.z; ++hookIndex) {
+    for (uint hookIndex = 0; hookIndex < hookCount(); ++hookIndex) {
         Hook hook = hooks[hookIndex];
         if (!applies(hook, p, 0)) continue;
         Particle edited = p;
@@ -185,7 +210,7 @@ Particle spawn(Emitter emitter, uint slot, uint generation, float age) {
 [numthreads(1, 1, 1)]
 void setup() {
     Particle total = (Particle)0;
-    uint count = (uint)counts.x;
+    uint count = emitterCount();
     uint first = 0;
     if (frame.w == 0.0 && count > 0) first = pool[0].generation % count;
     for (uint rank = 0; rank < count; ++rank) {
@@ -216,12 +241,12 @@ void setup() {
 
 Particle prewarm(uint slot) {
     float population = 0.0;
-    for (uint i = 0; i < (uint)counts.x; ++i) {
+    for (uint i = 0; i < emitterCount(); ++i) {
         Emitter emitter = emitterAt(i);
         population += emitter.positionRate.w * emitter.upLifetime.w;
     }
-    float sample = ((float)sceneIndex(slot) + 0.5) * max(1.0, population / cameraUp.w);
-    for (uint index = 0; index < (uint)counts.x; ++index) {
+    float sample = ((float)sceneIndex(slot) + 0.5) * max(1.0, population / look.y);
+    for (uint index = 0; index < emitterCount(); ++index) {
         Emitter emitter = emitterAt(index);
         float count = emitter.positionRate.w * emitter.upLifetime.w;
         if (sample < count) return spawn(emitter, slot, 0, sample / emitter.positionRate.w);
@@ -309,7 +334,7 @@ float forceWeight(uint targetFade, uint kindFactors, float3 offset, float radius
     bool inSphere = distance <= 1.0;
     float factor = (inSphere ? inside : outside) / 1023.0;
     if (factor == 0.0 || fade == 0) return factor;
-    float progress = inSphere ? distance : distance - 1.0;
+    float progress = inSphere ? distance : 2.0 - distance;
     return factor * (1.0 - (fade / 1023.0) * smoothstep(0.0, 1.0, progress));
 }
 
@@ -317,7 +342,7 @@ float forceWeight(uint targetFade, uint kindFactors, float3 offset, float radius
 float4 forcesAt(Particle p, uint slot) {
     float3 sum = 0.0;
     float damping = 0.0;
-    for (uint i = 0; i < (uint)counts.y; ++i) {
+    for (uint i = 0; i < forceCount(); ++i) {
         Force force = forceAt(i);
         uint targetFade = (uint)force.targetKind.x;
         uint target = targetFade & 15;
@@ -338,7 +363,7 @@ float4 forcesAt(Particle p, uint slot) {
 #ifdef MG_HAS_FORCE
     uint seed = (uint)appearance.w ^ (p.emitterSeed * 0x85ebca6b)
         ^ (sceneIndex(slot) + POOL_HEADER + 0x9e3779b9 * (p.generation + 1));
-    for (uint hookIndex = 0; hookIndex < (uint)counts.z; ++hookIndex) {
+    for (uint hookIndex = 0; hookIndex < hookCount(); ++hookIndex) {
         Hook hook = hooks[hookIndex];
         if (!applies(hook, p, 1)) continue;
         float3 extra = mgForce(p, hook, seed, sceneIndex(slot));
@@ -379,7 +404,7 @@ void advance(uint3 invocation : SV_DispatchThreadID) {
         uint ticket;
         InterlockedAdd(pool[0].claims, 1, ticket);
         if (ticket < births) {
-            for (uint i = 0; i < (uint)counts.x; ++i) {
+            for (uint i = 0; i < emitterCount(); ++i) {
                 Particle counters = pool[1 + i];
                 if (ticket >= counters.group && ticket < counters.emitterSeed) {
                     p = spawn(emitterAt(i), slot, p.generation + 1, frame.z * (ticket + 0.5) / births);
@@ -445,6 +470,51 @@ float3 orbitYaw(float3 v, float s, float c) {
     return float3(c * v.x + s * v.z, v.y, c * v.z - s * v.x);
 }
 
+// Mirror immersive_clip in particles.wgsl. The CPU stores the quaternion with W >= 0.
+float3 immersiveClip(int mode, float3 worldView) {
+    float3 q = -cameraUp.xyz;
+    float qw = sqrt(saturate(1.0 - dot(q, q)));
+    float3 t = 2.0 * cross(q, worldView);
+    float3 view = worldView + qw * t + cross(q, t);
+    float4 geometry = cameraRight;
+    if (mode == 1) {
+        if (view.z <= 0.0001 || cameraUp.w <= 0.0001) return 0.0;
+        float scale = cameraUp.w / view.z;
+        return float3(view.xy * geometry.xy * scale + geometry.zw, 1.0 / (scale * geometry.y));
+    }
+    float distance = length(view);
+    if (distance <= 0.0001) return 0.0;
+    const float pi = 3.14159265359;
+    if (mode == 2) {
+        float3 eye = float3(hooks[5].configuration.w, hooks[6].configuration.w, hooks[7].configuration.w);
+        float3 ray = view / distance;
+        float a = dot(ray.xz, ray.xz);
+        float b = dot(eye.xz, ray.xz);
+        float c = dot(eye.xz, eye.xz) - geometry.x * geometry.x;
+        float discriminant = b * b - a * c;
+        if (a <= 0.00000001 || discriminant < 0.0) return 0.0;
+        float root = sqrt(discriminant);
+        float hit = (-b - root) / a;
+        if (hit <= 0.00001) hit = (-b + root) / a;
+        if (hit <= 0.00001) return 0.0;
+        float3 surfaceHit = eye + hit * ray;
+        float angle = atan2(surfaceHit.x, surfaceHit.z) - geometry.z;
+        float wrapped = (frac(angle / (2.0 * pi) + 0.5) - 0.5) * (2.0 * pi);
+        return float3(wrapped / geometry.w, 2.0 * surfaceHit.y / geometry.y - 1.0,
+                      (0.5 * geometry.y) * (distance / hit));
+    }
+    float horizontal = length(view.xz);
+    float vertical = view.y * geometry.x;
+    float theta = atan2(horizontal, vertical);
+    if (mode == 5) {
+        float azimuth = horizontal > 0.000001 ? atan2(view.x, view.z) : 0.0;
+        return float3(azimuth / pi, 1.0 - 2.0 * theta / pi, distance * (pi * 0.5));
+    }
+    float halfFov = mode == 4 ? 7.0 * pi / 12.0 : pi * 0.5;
+    if (horizontal <= 0.000001 && vertical < 0.0) return 0.0;
+    return float3(float2(view.x, -view.z) * ((theta / halfFov) / max(horizontal, 0.000001)), distance * halfFov);
+}
+
 Raster vertex(uint id : SV_VertexID, uint slot : SV_InstanceID) {
     static const float2 quad[6] = {
         float2(-1, -1), float2(-1, 1), float2(1, -1),
@@ -452,17 +522,28 @@ Raster vertex(uint id : SV_VertexID, uint slot : SV_InstanceID) {
     };
     Particle p = particles[slot];
     Raster result;
-    result.local = quad[id];
+    result.local = quad[id % 6];
     result.tint = 0.0;
     result.defocus = 0.0;
     result.position = float4(2.0, 2.0, 0.5, 1.0);
     if (slot < POOL_HEADER || p.lifetime <= 0.0) return result;
+    int mode = (int)max(-camera.w, 0.0);
+    bool wrapping = mode == 5 || (mode == 2 && cameraRight.w >= 3.1415925);
+    if (mode == 6 || (id >= 6 && !wrapping)) return result;
+    bool editorView = mode == 0 && cameraUp.w < 0.0;
     float3 eye = camera.xyz, right = cameraRight.xyz, up = cameraUp.xyz, forward = cameraForward.xyz;
+    if (mode == 0 && !editorView) {
+        right.y = 0.0;
+        up = cross(forward, right);
+    }
     float2 speed = float2(hooks[5].configuration.w, hooks[6].configuration.w);
     // The editor replaces the camera registers and must never inherit output orbit.
-    if (cameraUp.w >= 0.0 && any(speed != 0.0)) {
+    float2 initialSpeed = float2(((uint)look.w & NEGATIVE_INITIAL_PAN) != 0 ? -cameraUp.w : cameraUp.w, cameraForward.w);
+    if (mode == 0 && !editorView && (any(speed != 0.0) || any(initialSpeed != 0.0))) {
+        float elapsed = max(0.0, work.y - routes.z);
+        float2 weights = trajectoryWeights(elapsed, routes.w, max(abs(initialSpeed.x), abs(initialSpeed.y)));
         float2 s, c;
-        sincos(frac(speed * work.y) * 6.28318530718, s, c);
+        sincos(frac(speed * weights.x + initialSpeed * weights.y) * 6.28318530718, s, c);
         right = orbitYaw(right, s.x, c.x);
         up = orbitYaw(up, s.x, c.x);
         forward = orbitYaw(forward, s.x, c.x);
@@ -472,9 +553,16 @@ Raster vertex(uint id : SV_VertexID, uint slot : SV_InstanceID) {
         forward = pitched;
     }
     float3 view = p.position - eye;
-    float depth = dot(view, forward);
-    if (depth <= 0.05) return result;
-    uint flags = (uint)counts.w;
+    float depth = mode == 0 ? dot(view, forward) : length(view);
+    if (mode == 0 && depth <= 0.05) return result;
+    float distanceAlpha = 1.0;
+    if (!editorView) {
+        float4 limits = mode == 0 ? float4(cameraUp.xyz, cameraRight.y) : cameraForward;
+        if (depth < limits.x || (limits.z >= 0.0 && depth > limits.z)) return result;
+        if (limits.y > 0.0) distanceAlpha *= smoothstep(0.0, limits.y, depth - limits.x);
+        if (limits.w > 0.0) distanceAlpha *= smoothstep(0.0, limits.w, limits.z - depth);
+    }
+    uint flags = (uint)look.w;
     float age = saturate(p.age / max(p.lifetime, 0.0001));
     result.tint = (flags & 1) != 0 ? colorOverride : p.tint;
     uint lifeStops = (flags >> 2) & 31;
@@ -485,19 +573,35 @@ Raster vertex(uint id : SV_VertexID, uint slot : SV_InstanceID) {
         result.tint *= gradientAt((lifeStops + 1) / 2, speedStops, speed);
     }
     if (appearance.y > 0.0) result.tint.a *= saturate((1.0 - age) / appearance.y);
+    result.tint.a *= distanceAlpha;
     float denominator = cameraRight.w > 0.0 ? cameraRight.w : depth * camera.w - cameraRight.w;
-    float2 viewPlane = float2(dot(view, right), dot(view, up)) / denominator;
-    float2 viewport = cameraUp.w < 0.0 ? float2(-cameraUp.w, cameraForward.w) : frame.xy;
-    float2 clip = viewPlane * float2(viewport.y / viewport.x, 1.0);
+    float2 viewport = editorView ? float2(-cameraUp.w, cameraForward.w) : frame.xy;
+    float2 viewPlane = 0.0, clip = 0.0;
+    if (mode == 0) {
+        viewPlane = float2(dot(view, right), dot(view, up)) / denominator;
+        clip = viewPlane * float2(viewport.y / viewport.x, 1.0);
+    } else {
+        float3 projected = immersiveClip(mode, view);
+        if (projected.z <= 0.0) return result;
+        clip = projected.xy;
+        denominator = max(projected.z, 0.0001);
+    }
     float2 offset = result.local;
     float2 along = float2(1.0, 0.0);
     float aspect = 1.0;
     float stretch = hooks[0].configuration.w;
     if (stretch > 0.0) {
         float2 motion = float2(dot(p.velocity, right), dot(p.velocity, up));
-        // Differentiate the projected position, omitting the common positive
-        // scale. Fixed orthographic output has no depth term.
-        if (cameraRight.w <= 0.0) motion -= viewPlane * (dot(p.velocity, forward) * camera.w);
+        if (mode > 0) {
+            float3 nextView = view + p.velocity * (max(length(view), 0.01) * 0.001 / max(length(p.velocity), 0.0001));
+            float3 next = immersiveClip(mode, nextView);
+            motion = next.z > 0.0 ? next.xy - clip : 0.0;
+            if (wrapping) motion.x -= 2.0 * round(0.5 * motion.x);
+            motion.x *= viewport.x / viewport.y;
+        } else if (cameraRight.w <= 0.0) {
+            // Differentiate the projected position up to a common positive scale.
+            motion -= viewPlane * (dot(p.velocity, forward) * camera.w);
+        }
         float speed = length(motion);
         if (speed > 0.00001) {
             along = motion / speed;
@@ -508,12 +612,14 @@ Raster vertex(uint id : SV_VertexID, uint slot : SV_InstanceID) {
     // At the default framing the visible half-height is about 2.67 world units.
     // Use the center's projection for the quad too, including the editor's blended lens.
     float diameter = appearance.x * sizeAt(age, flags) * (2.67 / denominator);
+    if (id >= 6) clip.x += clip.x >= 0.0 ? -2.0 : 2.0;
     clip += offset * diameter / viewport;
     float maxBlur = hooks[3].configuration.w;
     // The negative viewport-width marker selects the unblurred editor camera.
-    if (cameraUp.w >= 0.0 && maxBlur > 0.0 && diameter > 0.0) {
+    if (!editorView && maxBlur > 0.0 && diameter > 0.0) {
         float focus = hooks[2].configuration.w;
-        float blur = maxBlur * saturate(abs(depth - focus) / (cameraRight.w > 0.0 ? focus : depth));
+        float defocus = max(abs(depth - focus) - look.z, 0.0);
+        float blur = maxBlur * saturate(defocus / (mode == 0 && cameraRight.w > 0.0 ? focus : max(depth, 0.0001)));
         if (blur > 0.0) {
             float2 halfSize = max((0.5 * diameter) * float2(aspect, 1.0), 0.0001);
             float2 halo = along * result.local.x + float2(-along.y, along.x) * result.local.y;
@@ -563,8 +669,13 @@ float defocusShape(float2 uv, float2 halfSize, float blur, float edge, bool squa
 }
 
 float4 pixel(Raster input) : SV_Target {
+    int mode = (int)max(-camera.w, 0.0);
+    if (mode == 3 || mode == 4) {
+        float2 circle = input.position.xy * 2.0 / frame.xy - 1.0;
+        if (dot(circle, circle) > 1.0) discard;
+    }
     float2 uv = abs(input.local);
-    uint flags = (uint)counts.w;
+    uint flags = (uint)look.w;
     bool square = (flags & (1u << 12)) != 0;
     float edge = hooks[1].configuration.w;
     float shape;
@@ -575,5 +686,7 @@ float4 pixel(Raster input) : SV_Target {
         shape = edge > 0.0 ? smoothstep(0.0, edge, 1.0 - radius) : step(radius, 1.0);
     }
     float alpha = input.tint.a * shape;
-    return float4(input.tint.rgb * (alpha * hooks[4].configuration.w), alpha);
+    float3 light = input.tint.rgb * (alpha * hooks[4].configuration.w);
+    if ((flags & SOFT_ADDITIVE) != 0) light = saturate(light);
+    return float4(light, alpha);
 }

@@ -1,6 +1,7 @@
 //! Screen quality policy over reusable, pixel-aligned native raster tiles.
 use super::{ScreenEntry, plan::allocate};
 use crate::{
+    app::render_quality::Precision,
     media::protocol::ChannelReference,
     screens::{
         CalibrationAssets,
@@ -10,7 +11,7 @@ use crate::{
 use golden_video::plan::{
     BlendMode, BlitRegion, Layer, RasterTile, RenderOperation, RenderPass, RenderPlan, SampleFilter, UnitRect,
 };
-use golden_video::{AlphaMode, ColorEncoding, Extent2D, PassId, PixelFormat, TextureDescriptor, TextureId};
+use golden_video::{Extent2D, PassId, TextureDescriptor, TextureId};
 use std::collections::HashMap;
 
 /// A raw Screen may reuse a rendered target only for exactly the same resolved texture layers.
@@ -59,6 +60,7 @@ pub(super) struct Inputs<'a> {
     pub tiles: &'a [RasterTile],
     pub channels: &'a HashMap<ChannelReference, TextureId>,
     pub assets: &'a mut CalibrationAssets,
+    pub precision: Precision,
 }
 
 pub(super) fn append(
@@ -73,6 +75,7 @@ pub(super) fn append(
         tiles,
         channels,
         assets,
+        precision,
     } = inputs;
     let groups = screen.layer_groups(channels, extent, assets)?;
     while entry.smooth4.len() < tiles.len() {
@@ -95,13 +98,19 @@ pub(super) fn append(
                 extent,
                 viewport,
                 raster_extent,
+                precision,
             },
         )?;
-        push(plan, raster, raster_extent, RenderOperation::Composite { layers });
+        push(
+            plan,
+            raster,
+            precision.target(raster_extent),
+            RenderOperation::Composite { layers },
+        );
         push(
             plan,
             half,
-            tile.raster_extent(2).ok_or("2× Screen resolve overflows")?,
+            precision.target(tile.raster_extent(2).ok_or("2× Screen resolve overflows")?),
             RenderOperation::Sample {
                 source: raster,
                 filter: SampleFilter::Linear,
@@ -112,7 +121,7 @@ pub(super) fn append(
         push(
             plan,
             output,
-            tile.extent,
+            precision.target(tile.extent),
             RenderOperation::Sample {
                 source: half,
                 filter: SampleFilter::Linear,
@@ -133,7 +142,7 @@ pub(super) fn append(
         push(
             plan,
             entry.target,
-            extent,
+            precision.target(extent),
             RenderOperation::Regions {
                 regions,
                 visibility: None,
@@ -150,6 +159,7 @@ pub(super) struct Raster<'a> {
     pub extent: Extent2D,
     pub viewport: UnitRect,
     pub raster_extent: Extent2D,
+    pub precision: Precision,
 }
 
 pub(super) fn raster_layers(
@@ -191,7 +201,7 @@ pub(super) fn raster_layers(
             push(
                 _plan,
                 pass.source,
-                raster.raster_extent,
+                raster.precision.target(raster.raster_extent),
                 RenderOperation::Composite { layers: group.layers },
             );
             let mut textures = [None; TEXTURE_BINDINGS];
@@ -199,7 +209,7 @@ pub(super) fn raster_layers(
             push(
                 _plan,
                 pass.target,
-                raster.raster_extent,
+                raster.precision.target(raster.raster_extent),
                 RenderOperation::Shader {
                     program,
                     inputs: textures,
@@ -221,16 +231,11 @@ pub(super) fn raster_layers(
     Ok(result)
 }
 
-fn push(plan: &mut RenderPlan, output: TextureId, extent: Extent2D, operation: RenderOperation) {
+fn push(plan: &mut RenderPlan, output: TextureId, descriptor: TextureDescriptor, operation: RenderOperation) {
     plan.passes.push(RenderPass {
         id: PassId::new(output.get()).unwrap(),
         output,
-        descriptor: TextureDescriptor {
-            extent,
-            format: PixelFormat::Rgba8Unorm,
-            color_encoding: ColorEncoding::Linear,
-            alpha_mode: AlphaMode::Premultiplied,
-        },
+        descriptor,
         operation,
     });
 }

@@ -212,19 +212,19 @@ impl Device {
                 rejected.push(format!("{control:?}"));
                 continue;
             };
-            let valid = match value {
-                WebcamControlValue::Auto => info.supports_auto,
-                WebcamControlValue::Manual { value } => {
-                    info.supports_manual
-                        && (info.minimum..=info.maximum).contains(&value)
-                        && (i64::from(value) - i64::from(info.minimum)) % i64::from(info.step) == 0
+            let value = match value {
+                WebcamControlValue::Manual { value } if info.supports_manual => WebcamControlValue::Manual {
+                    value: info.normalize_manual(value),
+                },
+                _ => {
+                    rejected.push(info.label.clone());
+                    continue;
                 }
             };
-            if !valid
-                || self
-                    .controls
-                    .as_ref()
-                    .is_none_or(|ks| controls::set(ks, info, value).is_err())
+            if self
+                .controls
+                .as_ref()
+                .is_none_or(|ks| controls::set(ks, info, value).is_err())
             {
                 rejected.push(info.label.clone());
             } else {

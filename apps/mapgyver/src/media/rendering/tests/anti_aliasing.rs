@@ -1,5 +1,6 @@
 use super::*;
 use crate::screens::{protocol::*, rendering::capture_screen};
+use golden_video::PixelFormat;
 use golden_video::plan::{RenderOperation, SampleFilter};
 
 fn prepare(
@@ -83,6 +84,11 @@ fn smooth_resolves_once_and_raw_roundtrip_preserves_graph_and_texture_identities
     let smooth = prepare(&engine, screen, Some(&raw), limits, &mut next).unwrap();
     let passes = &smooth.submission.plan.passes;
     assert_eq!(passes.len(), 3);
+    assert!(
+        passes
+            .iter()
+            .all(|pass| pass.descriptor.format == PixelFormat::Rgba16Float)
+    );
     assert_eq!(smooth.entries.len(), raw.entries.len());
     assert_eq!(
         format!("{:?}", passes[0]),
@@ -171,6 +177,11 @@ fn four_density_resolves_all_subpixels_and_preserves_producers_and_output_identi
     let smooth = prepare(&engine, screen, Some(&raw), limits, &mut next).unwrap();
     let passes = &smooth.submission.plan.passes;
     assert_eq!(passes.len(), 4);
+    assert!(
+        passes
+            .iter()
+            .all(|pass| pass.descriptor.format == PixelFormat::Rgba16Float)
+    );
     assert_eq!(
         format!("{:?}", passes[0]),
         format!("{:?}", raw.submission.plan.passes[0])
@@ -255,10 +266,11 @@ fn smooth_is_rejected_without_fallback_at_existing_pass_dimension_and_byte_limit
     mode(&mut engine, screen, ScreenAntiAliasing::Raw);
     assert!(prepare(&engine, screen, None, limits, &mut 3).is_ok());
     limits = config().plan_limits;
-    limits.max_texture_bytes = (8 * 2 + 64 * 32) * 4;
+    let bytes_per_pixel = PixelFormat::Rgba16Float.bytes_per_pixel();
+    limits.max_texture_bytes = (8 * 2 + 64 * 32) * bytes_per_pixel;
     assert!(prepare(&engine, screen, None, limits, &mut 3).is_ok());
     mode(&mut engine, screen, ScreenAntiAliasing::Smooth2x);
     assert!(prepare(&engine, screen, None, limits, &mut 3).is_err());
-    limits.max_texture_bytes += 128 * 64 * 4;
+    limits.max_texture_bytes += 128 * 64 * bytes_per_pixel;
     assert!(prepare(&engine, screen, None, limits, &mut 3).is_ok());
 }

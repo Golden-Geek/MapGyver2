@@ -10,9 +10,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { openNativeEditor } from './native-editor.mjs';
 
 const directory = path.resolve(process.argv[2]);
-const expected = process.argv.includes('--chataigne')
+const isChataigne = process.argv.includes('--chataigne');
+const expected = isChataigne
 	? { title: 'Chataigne 2', port: 42000, roots: ['modulemanager', 'preferences'] }
-	: { title: 'MapGyver', port: 43000, roots: ['medias', 'screens'] };
+	: { title: 'MapGyver 2', port: 43000, roots: ['medias', 'screens'] };
 await mkdir(directory);
 const reservation = createServer();
 reservation.listen(0, '127.0.0.1');
@@ -356,7 +357,12 @@ try {
 	const allowLan = nodes.find(
 		(node) => category.children.includes(node.node_id) && node.decl_id === 'allow_lan'
 	);
+	const niceNames = nodes.find(
+		(node) =>
+			category.children.includes(node.node_id) && node.decl_id === 'nice_name_in_description'
+	);
 	assert.equal(allowLan.data.param.value.Bool, false);
+	assert.equal(niceNames.data.param.value.Bool, false);
 	defaultPort = port.data.param.value.Int;
 	assert.equal(defaultPort, expected.port);
 	await edit({
@@ -394,7 +400,23 @@ try {
 	const portPath = await query('/preferences/oscquery/port?VALUE');
 	assert.equal(portPath.status, 200);
 	assert.deepEqual(await portPath.json(), { VALUE: [selectedPort] });
-	if (expected.title === 'MapGyver') {
+	const readPortDescription = async () => {
+		const response = await query('/preferences/oscquery/port?DESCRIPTION&FULL_PATH');
+		assert.equal(response?.status, 200);
+		const { FULL_PATH, DESCRIPTION } = await response.json();
+		assert.equal(FULL_PATH, '/preferences/oscquery/port');
+		return DESCRIPTION;
+	};
+	assert.equal(await readPortDescription(), port.meta.description);
+	assert.notEqual(port.meta.description, port.meta.label);
+	await edit({
+		kind: 'setParam',
+		node: niceNames.node_id,
+		value: { Bool: true },
+		behaviour: 'Append'
+	});
+	assert.equal(await readPortDescription(), port.meta.label);
+	if (!isChataigne) {
 		const opacity = findOpacity(tree.CONTENTS.screens);
 		assert(opacity, 'The default Surface publishes its writable Opacity address');
 		const [original] = opacity.VALUE;
@@ -421,6 +443,7 @@ try {
 		(node) => savedCategory.children.includes(node.node_id) && node.decl_id === 'port'
 	);
 	assert.equal(savedPort.data.param.value.Int, selectedPort);
+	assert.equal(await readPortDescription(), savedPort.meta.label);
 	if (addressTools) {
 		const show = replaced.find((node) => node.decl_id === 'show_osc_address_in_help');
 		assert.equal(show.data.param.value.Bool, true);

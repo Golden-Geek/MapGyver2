@@ -49,6 +49,7 @@ impl Bounds {
                 BlendMode::Normal => s + t * (1.0 - sa),
                 BlendMode::Multiply => s * (1.0 - da) + t * (1.0 - sa) + s * t,
                 BlendMode::Screen => s + t - s * t,
+                BlendMode::AdditiveLight => s + t,
                 BlendMode::Add => unreachable!(),
             };
             result.low[c] = evaluate(self.low[c], d.low[c], self.high[3], d.high[3]);
@@ -313,13 +314,17 @@ fn over(source: Pixel, destination: Pixel, blend: BlendMode) -> Pixel {
     let mut result = [0.0; 4];
     result[3] = sa + da * (1.0 - sa);
     for c in 0..3 {
+        if blend == BlendMode::AdditiveLight {
+            result[c] = source[c] + destination[c];
+            continue;
+        }
         let s = if sa > 0.0 { source[c] / sa } else { 0.0 };
         let d = if da > 0.0 { destination[c] / da } else { 0.0 };
         let mixed = match blend {
             BlendMode::Normal => s,
             BlendMode::Multiply => s * d,
             BlendMode::Screen => 1.0 - (1.0 - s) * (1.0 - d),
-            BlendMode::Add => unreachable!(),
+            BlendMode::Add | BlendMode::AdditiveLight => unreachable!(),
         };
         result[c] = sa * (1.0 - da) * s + sa * da * mixed + (1.0 - sa) * da * d;
     }
@@ -339,6 +344,10 @@ fn reference_checks_known_coverage_order_and_srgb_values() {
     assert_eq!(
         over([0.5, 0.0, 0.0, 0.5], [0.0, 0.5, 0.0, 0.5], BlendMode::Multiply),
         [0.25, 0.25, 0.0, 0.75]
+    );
+    assert_eq!(
+        over([0.75, 0.0, 0.0, 0.5], [0.75, 0.5, 0.0, 0.5], BlendMode::AdditiveLight),
+        [1.5, 0.5, 0.0, 0.75]
     );
 }
 

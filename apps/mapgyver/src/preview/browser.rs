@@ -197,7 +197,9 @@ impl Thumbnails {
         }
         let result = (|| {
             if self.owner.is_none() {
-                self.owner = Some(open()?);
+                let mut owner = open()?;
+                owner.renderer.ignore_media_activity();
+                self.owner = Some(owner);
             }
             self.owner.as_mut().unwrap().service(
                 runtime,

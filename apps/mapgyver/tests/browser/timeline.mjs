@@ -348,24 +348,39 @@ try {
 		['out', -1]
 	]) {
 		const fade = block.getByRole('button', { name: 'Fade ' + edge, exact: true });
+		const circle = fade.locator('.fade-grip circle');
 		const handle = await fade.boundingBox();
 		const x = handle.x + handle.width / 2;
 		const y = handle.y + handle.height / 2;
 		await page.mouse.move(x, y);
 		assert.equal(await fade.evaluate((node) => getComputedStyle(node).cursor), 'ew-resize');
+		assert.equal(await circle.evaluate((node) => getComputedStyle(node).fill), 'rgb(255, 227, 77)');
+		assert.deepEqual(
+			await fade.evaluate((node) => {
+				const style = getComputedStyle(node);
+				return [style.backgroundColor, style.outlineStyle];
+			}),
+			['rgba(0, 0, 0, 0)', 'none'],
+			'Hover highlights the circle without a visible hit box'
+		);
 		await page.mouse.down();
 		await page.mouse.move(x + direction * 8, y, { steps: 4 });
 		const line = block.locator(`[data-fade="${edge}"]`);
 		await line.waitFor();
-		const tip = await fade
-			.locator('.fade-grip path')
-			.evaluate((node) => new DOMPoint(1, 9).matrixTransform(node.getScreenCTM()).toJSON());
+		const center = await circle.evaluate((node) =>
+			new DOMPoint(node.cx.baseVal.value, node.cy.baseVal.value)
+				.matrixTransform(node.getScreenCTM())
+				.toJSON()
+		);
 		const end = await line.evaluate((node) =>
 			new DOMPoint(node.x2.baseVal.value, node.y2.baseVal.value)
 				.matrixTransform(node.getScreenCTM())
 				.toJSON()
 		);
-		assert.ok(Math.hypot(tip.x - end.x, tip.y - end.y) < 1, 'Fade line meets the grip tip');
+		assert.ok(
+			Math.hypot(center.x - end.x, center.y - end.y) < 1,
+			'Fade line meets the grip center'
+		);
 		await page.mouse.up();
 		await line.waitFor();
 		await page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();

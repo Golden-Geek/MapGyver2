@@ -216,7 +216,7 @@ try {
 		await set(primary, 'lifetime', { Float: 1 });
 		await set(primary, 'speed', { Float: 2 });
 		await set(outputCamera, 'position', { Vec3: [0, 0, -6] });
-		await set(outputCamera, 'projection', { Enum: 'Orthographic' });
+		await set(outputCamera, 'lens_type', { Enum: 'Orthographic' });
 		await create(owner, 'behavior_definition', 'GPU Probe');
 		await refresh();
 		const definition = find(nodes, 'behavior_definition');

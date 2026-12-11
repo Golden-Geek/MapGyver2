@@ -1,6 +1,6 @@
 //! Immutable app queries share the authored DTO and result with all operation callers.
 use super::protocol::*;
-use crate::app::AppEngine;
+use crate::app::{AppEngine, AppNode};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -20,6 +20,14 @@ pub(super) fn inspect_channel(
 pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Value) -> Option<Result<Value, String>> {
     if operation == WEB_RUNTIME_STATUS_OPERATION {
         return Some(serde_json::to_value(super::web::runtime_status()).map_err(|error| error.to_string()));
+    }
+    if operation == MEDIA_ACTIVITY_OPERATION {
+        return Some((|| {
+            let Some(AppNode::MediaManager(manager)) = engine.nodes.get(super::authoring::manager(engine)?) else {
+                return Err("Medias is missing".into());
+            };
+            serde_json::to_value(manager.activity.read()).map_err(|error| error.to_string())
+        })());
     }
     if operation != MEDIA_OPERATION {
         return None;
@@ -90,6 +98,12 @@ pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Val
         MediaEdit::InspectSpatialEditor { query } => {
             super::spatial::inspect(engine, query).map(|binding| MediaEditResult::SpatialEditor { binding })
         }
+        MediaEdit::InspectParticleCamera { camera } => Ok(MediaEditResult::ParticleCamera {
+            preview: super::particle::camera::inspect(engine, camera),
+        }),
+        MediaEdit::InspectParticlePatterns { scene } => Ok(MediaEditResult::ParticlePatterns {
+            preview: super::particle::groups::animation::inspect(engine, scene),
+        }),
         MediaEdit::InspectChannels { query } => {
             super::catalog::channels(engine, query).map(|page| MediaEditResult::Channels { page })
         }

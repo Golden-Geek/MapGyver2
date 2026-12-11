@@ -56,70 +56,54 @@ type ShaderStatus = ();
             enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_capture_mode_options());
         webcam_flip: bool = true (label = "Flip", description = "Flip the webcam image horizontally.",
             dependency = |node: &Self| node.kind() == MediaKind::Webcam);
-        folder(webcam_brightness, label = "Brightness", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Brightness), can_be_disabled = true) {
-            webcam_brightness_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_brightness_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_contrast, label = "Contrast", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Contrast), can_be_disabled = true) {
-            webcam_contrast_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_contrast_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_hue, label = "Hue", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Hue), can_be_disabled = true) {
-            webcam_hue_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_hue_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_saturation, label = "Saturation", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Saturation), can_be_disabled = true) {
-            webcam_saturation_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_saturation_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_sharpness, label = "Sharpness", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Sharpness), can_be_disabled = true) {
-            webcam_sharpness_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_sharpness_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_gamma, label = "Gamma", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Gamma), can_be_disabled = true) {
-            webcam_gamma_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_gamma_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_white_balance, label = "White Balance", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::WhiteBalance), can_be_disabled = true) {
-            webcam_white_balance_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_white_balance_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_backlight_compensation, label = "Backlight Compensation", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::BacklightCompensation), can_be_disabled = true) {
-            webcam_backlight_compensation_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_backlight_compensation_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_gain, label = "Gain", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Gain), can_be_disabled = true) {
-            webcam_gain_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_gain_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_exposure, label = "Exposure", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Exposure), can_be_disabled = true) {
-            webcam_exposure_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_exposure_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_focus, label = "Focus", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Focus), can_be_disabled = true) {
-            webcam_focus_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_focus_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_zoom, label = "Zoom", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Zoom), can_be_disabled = true) {
-            webcam_zoom_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_zoom_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_pan, label = "Pan", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Pan), can_be_disabled = true) {
-            webcam_pan_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_pan_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_tilt, label = "Tilt", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Tilt), can_be_disabled = true) {
-            webcam_tilt_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_tilt_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_roll, label = "Roll", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Roll), can_be_disabled = true) {
-            webcam_roll_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_roll_value: i32 = 0 (label = "Value");
-        }
-        folder(webcam_iris, label = "Iris", enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Iris), can_be_disabled = true) {
-            webcam_iris_mode: Enum = "Device setting" (label = "Mode", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_control_options());
-            webcam_iris_value: i32 = 0 (label = "Value");
-        }
+        webcam_brightness: i32 = 0 (label = "Brightness", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Brightness), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_contrast: i32 = 0 (label = "Contrast", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Contrast), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_hue: i32 = 0 (label = "Hue", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Hue), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_saturation: i32 = 0 (label = "Saturation", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Saturation), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_sharpness: i32 = 0 (label = "Sharpness", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Sharpness), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_gamma: i32 = 0 (label = "Gamma", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Gamma), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_white_balance: i32 = 0 (label = "White Balance", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::WhiteBalance), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_backlight_compensation: i32 = 0 (label = "Backlight Compensation", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::BacklightCompensation), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_gain: i32 = 0 (label = "Gain", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Gain), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_exposure: i32 = 0 (label = "Exposure", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Exposure), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_focus: i32 = 0 (label = "Focus", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Focus), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_zoom: i32 = 0 (label = "Zoom", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Zoom), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_pan: i32 = 0 (label = "Pan", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Pan), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_tilt: i32 = 0 (label = "Tilt", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Tilt), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_roll: i32 = 0 (label = "Roll", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Roll), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
+        webcam_iris: i32 = 0 (label = "Iris", description = "Enable to override the device setting manually.",
+            enabled = self.webcam_initial_controls.contains(&super::webcam::WebcamControl::Iris), can_be_disabled = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Webcam);
         kinect_mode: Enum = "RGB" (label = "Stream", enum_options = crate::parameters::enum_options(KinectMode::LABELS),
             dependency = |node: &Self| node.kind() == MediaKind::KinectV2);
         kinect_brightness: i32 = 0 [-100..100] (label = "Brightness", unit = "%", constraint_policy = "reject",
@@ -984,6 +968,7 @@ impl Node for ChannelNode {
 
     fn project_preserve_identity(&self) -> bool {
         super::sequence::outputs::row(self).is_some()
+            || (self.kind() == MediaKind::ParticleSystem && self.node_data().meta.decl_id.0.starts_with("room/"))
     }
 
     fn init(&mut self, ctx: &mut ProcessCtx) {
