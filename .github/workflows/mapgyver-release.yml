@@ -2,30 +2,67 @@ name: Publish MapGyver 2 beta
 
 on:
   push:
-    tags: ['1.0.0b*']
+    tags: ['mapgyver-b13-recovery-1']
 
 permissions:
+  actions: read
   contents: read
+
+env:
+  MAPGYVER_RELEASE_TAG: '1.0.0b13'
+  MAPGYVER_RELEASE_COMMIT: 'e8e5ba12710e4c8da2e469ef829dbcd04bbffa47'
+  MAPGYVER_VERIFIED_RUN: '48883598612'
 
 concurrency:
   group: mapgyver-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  source:
+    name: Verify the original beta tag and reusable packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - name: Confirm release source and previously verified platform jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "refs/tags/$MAPGYVER_RELEASE_TAG:refs/tags/$MAPGYVER_RELEASE_TAG"
+          tag_commit=$(git rev-parse "refs/tags/$MAPGYVER_RELEASE_TAG^{commit}")
+          test "$tag_commit" = "$MAPGYVER_RELEASE_COMMIT"
+          git diff --exit-code "$tag_commit" HEAD -- . \
+            ':(exclude).github/workflows/mapgyver-platform.yml' \
+            ':(exclude).github/workflows/mapgyver-windows-arm64.yml' \
+            ':(exclude).github/workflows/mapgyver-release.yml' \
+            ':(exclude)apps/mapgyver/tests/headless/portable-particle.mjs'
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$MAPGYVER_VERIFIED_RUN"
+          gh api "$run" | jq -e --arg sha "$tag_commit" --arg tag "$MAPGYVER_RELEASE_TAG" \
+            '.head_sha == $sha and .head_branch == $tag and .event == "push"'
+          jobs=$(gh api "$run/attempts/1/jobs")
+          for job in \
+            'desktop / MapGyver Debian package, desktop and preview (Linux x86_64)' \
+            'desktop / MapGyver Windows x64 installer' \
+            'linux-arm / Build and test the Debian 13 arm64 package' \
+            'linux-arm / Build and test the Debian 13 armhf package'; do
+            jq -e --arg name "$job" '.jobs | any(.name == $name and .conclusion == "success")' <<< "$jobs"
+          done
+
   desktop:
+    needs: source
     uses: ./.github/workflows/mapgyver-platform.yml
 
-  linux-arm:
-    uses: ./.github/workflows/mapgyver-linux-arm.yml
-
   windows-arm64:
+    needs: source
     uses: ./.github/workflows/mapgyver-windows-arm64.yml
 
   publish:
     name: Publish the CI-verified installers
-    needs: [desktop, linux-arm, windows-arm64]
+    needs: [desktop, windows-arm64]
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v6
@@ -34,8 +71,15 @@ jobs:
 
       - uses: actions/download-artifact@v8
         with:
-          pattern: mapgyver*
+          pattern: '{mapgyver2-macos-*-release,mapgyver-windows-arm64-installer}'
           path: packages-to-publish
+
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: '16575726954,16574887902,16574509022,16573387997'
+          path: packages-to-publish
+          run-id: ${{ env.MAPGYVER_VERIFIED_RUN }}
+          github-token: ${{ github.token }}
 
       - uses: actions/setup-node@v6
         with:
@@ -46,7 +90,7 @@ jobs:
         env:
           MAPGYVER_UPDATE_PUBLIC_KEY: ${{ vars.MAPGYVER_UPDATE_PUBLIC_KEY }}
         run: |
-          tag=$GITHUB_REF_NAME
+          tag=$MAPGYVER_RELEASE_TAG
           [[ "$tag" =~ ^([0-9]+\.[0-9]+\.[0-9]+)b([1-9][0-9]*)$ ]]
           version="${BASH_REMATCH[1]}-beta.${BASH_REMATCH[2]}"
           test "$(jq -r .version apps/mapgyver/tauri.conf.json)" = "$version"
@@ -91,14 +135,16 @@ jobs:
             # Use a signer that records the version in the authenticated signature comment.
             npx --yes --package=@tauri-apps/cli@2.13.0 -- tauri signer sign --app-version "$version" "$file"
           done
-          node tools/release/mapgyver-update.mjs release "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" "$version"
+          node tools/release/mapgyver-update.mjs release "$MAPGYVER_RELEASE_TAG" "$GITHUB_REPOSITORY" "$version"
 
       - name: Publish the GitHub prerelease
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=$GITHUB_REF_NAME
+          tag=$MAPGYVER_RELEASE_TAG
+          remote_commit=$(git ls-remote --exit-code origin "refs/tags/$tag^{}" | cut -f1)
+          test "$remote_commit" = "$MAPGYVER_RELEASE_COMMIT"
           expected=$(find release -maxdepth 1 -type f -printf '%f\n' | sort)
           if ! draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
             gh release create "$tag" --verify-tag --draft --prerelease --latest=false \
