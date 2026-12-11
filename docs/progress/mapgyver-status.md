@@ -4,9 +4,26 @@
 
 [Implementation plan](../plan/MapGyver_Implementation_Plan.md) ·
 [Qualification ledger](mapgyver-ledger.md) ·
-[Beta 11 release notes](../../apps/mapgyver/releases/1.0.0b11.md)
+[Beta 12 release notes](../../apps/mapgyver/releases/1.0.0b12.md)
 
 ## Current qualification
+
+The reported shadow banding reproduces in the previous Windows build without Video decoding.
+A lossless grayscale ramp with 48 shadow codes collapsed to eight in Media Preview. One
+project-wide Color precision setting in Project Settings → Render Quality defaults Media
+and Screens to 16-bit float working color and offers an explicit 8-bit Economy option.
+The Render Quality group is always on. Windows Media Preview and the mapped Raw and 2× Smooth
+Screen paths preserved all 48 codes exactly. The setting applies live and supports Undo and
+project reopen. This does not change the final connector or encoder bit depth.
+Native Video file workers now wake at the prepared frame boundary when it precedes the normal
+poll, and Windows outputs use the renderer's cadence origin instead of re-anchoring to first
+delivery. The renderer samples the committed Video clock and GPU publication without taking the
+writer locks. Two 1080p60 numbered-frame runs delivered all 720 measured frames in sequence,
+without repeats or skips. The user accepted 60 fps as the scope of this feedback gate. Higher
+rates remain available. Sustained and physical playback qualification is still open.
+[Local color and cadence evidence](evidence/mapgyver-render-quality-2026-12-11.json) ·
+[Shadow ramp fixture](../../apps/mapgyver/tests/headless/render-quality.mjs) ·
+[Numbered Video fixture](../../apps/mapgyver/tests/browser/native-video-cadence.mjs)
 
 Windows 4× anti-aliasing now uses 126.6 MiB less memory per tested 1080p or 4K Screen
 generation. Pixel, allocation and retirement checks passed on Intel and NVIDIA. NVIDIA
@@ -35,6 +52,15 @@ Physical recovery and mixed-display checks remain open. No manual action is need
   settings, and per-node enable switches. Numeric controls no longer impose arbitrary caps.
   Scene settings live under Particles. Disableable folders organize emitters, forces, and
   behaviors without moving Particles or Output Camera, and scenes can retain no emitters.
+  Outliner eye buttons hide viewport gizmos without disabling objects, and a held drag
+  paints the first eye's new state across rows. The toolbar below search filters force,
+  emitter, and unselected gizmos. Overridden eyes are blue and locked until the
+  filter clears, preserving individual eye states.
+  Emitter and Force Groups show read-only gizmos for each generated member at its
+  live simulation position. New Force Groups start with Local Force on.
+  Their disableable Animation Speed preserves the current position when edited.
+  Animation Fade Time eases motion in and carries the current momentum into a smooth return
+  to the authored phase when disabled.
   Drag adds targeted damping, and Perlin and Curl
   support up to five octaves while retaining the single-octave defaults in older projects.
   The Windows workbench and portable previews verified targeted damping and force bypass.
@@ -51,18 +77,30 @@ Physical recovery and mixed-display checks remain open. No manual action is need
   Color Over Life and Color Over Speed are optional Golden gradients, and Scale Over Life
   now uses its curve's own enable switch.
   Plane and Torus add oriented emission surfaces. Built-in forces expose Local Force
-  first, off by default, with separate inside and outside weights and smoothstep fade
-  in local mode.
+  first, with separate inside and outside weights and smoothstep fade in local mode.
+  Standalone forces default to global.
   Orient Particle defaults to Face Camera. Along Velocity follows projected motion and
   reveals Particle Stretch to adjust length without affecting width.
   Particle Inspector sections now use standard Golden folders, and Capacity, Rate,
-  and Stretch are draggable. Additive is the default Blend Mode, with Alpha available.
-  Color Boost keeps overbright RGB in the particle render targets. The Output Camera
-  orbits a target with independently animatable Pan and Tilt. The editor feathers
-  the grid edges and eases notched wheel zoom.
-  Camera depth of field keeps the original Soft style and offers Fast, Gaussian,
+  and Stretch are draggable. Additive is the default Blend Mode, with Alpha and
+  Soft Additive available. Soft Additive brightens overlapping particles with a
+  gentler roll-off. Color Boost keeps overbright RGB in Additive and Alpha. The Output Camera
+  orbits a target with independently animatable Pan and Tilt. Its Animation folder
+  can be disabled, and speed edits retain the current angles. The editor previews the
+  animated camera along a continuously recorded trail and a prediction. Disabling animation
+  carries the current momentum into the return, and the camera toolbar's Path slider controls
+  the displayed time range. The editor also feathers the grid edges and eases notched wheel zoom.
+  The Output Camera's Depth of Field folder has its own enable switch. It keeps
+  the original Soft style and offers Fast, Gaussian,
   and hexagonal Bokeh. Blur Brightness adjusts the light in wide halos without
-  changing opacity or the sharp focus plane.
+  changing opacity or the sharp area. Focus Range extends that area in front of
+  and behind Focus Distance.
+  Projection Mode offers six routable Room faces, a partial or wrapping Cylinder, and
+  180°/210° Dome Master or equirectangular output. Room checkboxes mute the face signal
+  without changing its route. The immersive camera can move and rotate as one rig, and
+  distance fades and depth of field apply in all four modes.
+  [Projection rendering fixture](../../apps/mapgyver/tests/headless/particle-projections.mjs)
+  [Projection Inspector check](../../apps/mapgyver/tests/browser/native-particle-projections.mjs)
   [Windows editor check](../../apps/mapgyver/tests/browser/native-particle-controls.mjs) ?
   [Rendered appearance check](../../apps/mapgyver/tests/headless/particle-appearance.mjs)
   [Scale fixture](../../apps/mapgyver/tests/headless/particle-scale.mjs)
@@ -88,7 +126,8 @@ Physical recovery and mixed-display checks remain open. No manual action is need
   [Preview check](../../apps/mapgyver/tests/browser/preview-tab-handoff.mjs)
 - **Inputs and outputs.** Windows x64 OMT video works as a Media input and Screen output.
   NDI receive and send with routed audio passed local checks. Webcam settings use Golden's
-  standard Inspector. Device overrides are off by default so the camera keeps its own settings.
+  standard Inspector. New Webcam media select the first detected camera. Each manual override
+  is one optional value, off by default so the camera keeps its own settings.
   Horizontal Flip is on by default and changes the rendered feed without restarting capture. Kinect v2
   pixel modes, Shader Media FX and Screen masks are available on their supported Windows paths.
   [OMT contract](../architecture/mapgyver-omt.md) ·

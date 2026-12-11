@@ -42,12 +42,18 @@ try {
 	await viewport.waitFor();
 	const nodes = await graph();
 	const ofType = (type) => nodes.find((node) => node.node_type === 'mapgyver.particle.' + type);
+	const scene = ofType('scene');
+	assert(scene);
+	const media = nodes.find((node) => node.children?.includes(scene.node_id));
+	assert(media, 'Particle System media owns the scene');
 	const emitter = ofType('emitter');
 	const particles = ofType('particles');
 	const camera = ofType('camera');
+	const inspectorHeader = (node) =>
+		page.locator(`.inspector-header[data-node-id="${node.node_id}"]`);
 	const select = async (node) => {
 		await panel.locator('[data-tree-node-id="' + node.node_id + '"] .outliner-item-label').click();
-		await page.locator('.inspector-header[data-node-id="' + node.node_id + '"]').waitFor();
+		await inspectorHeader(node).waitFor();
 	};
 	const folder = async (owner, key, snapshot = nodes) => {
 		const node = directChildren(snapshot, owner).find((child) => child.decl_id === key);
@@ -80,12 +86,50 @@ try {
 		assert.notDeepEqual(current, previous, node.meta.label + ' slider changes authored value');
 	};
 	await select(emitter);
+	const tree = panel.getByRole('tree', { name: 'Manager items', exact: true });
+	const treeBounds = await tree.boundingBox();
+	assert(treeBounds);
+	await tree.click({ position: { x: 12, y: treeBounds.height - 8 } });
+	await inspectorHeader(media).waitFor();
+	await select(emitter);
 	await folder(emitter, 'emission');
 	await folder(emitter, 'positioning');
 	await useSlider(particleChild(nodes, emitter, 'rate'));
 	await select(particles);
 	await folder(particles, 'appearance');
 	await folder(particles, 'simulation');
+	const scaleCurve = particleChild(nodes, particles, 'size_over_life');
+	const scaleInspector = page.locator(`.node-inspector[data-node-id="${scaleCurve.node_id}"]`);
+	const scaleTitle = scaleInspector.locator('.node-title');
+	await scaleTitle.click();
+	const resizeScale = scaleInspector.getByRole('slider', { name: 'Resize curve editor' });
+	const scalePlot = scaleInspector.locator('.curve-canvas-shell');
+	await resizeScale.waitFor();
+	const scaleHeight = await scalePlot.evaluate((element) => {
+		const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+		const compactHeight = Math.round(Math.max(96, Math.min(11 * rem, innerHeight * 0.24)));
+		return { actual: element.clientHeight, compactHeight };
+	});
+	assert.equal(scaleHeight.actual, scaleHeight.compactHeight, 'Scale Over Life starts compact');
+	await resizeScale.press('ArrowUp');
+	assert.equal(
+		await scalePlot.evaluate((element) => element.clientHeight),
+		scaleHeight.actual + 16
+	);
+	await resizeScale.press('ArrowDown');
+	assert.equal(await scalePlot.evaluate((element) => element.clientHeight), scaleHeight.actual);
+	await scaleTitle.click();
+	const blend = particleChild(nodes, particles, 'blend_mode');
+	const chooseBlend = inspector(blend).locator('select');
+	assert.equal(await chooseBlend.inputValue(), 'Additive');
+	await chooseBlend.selectOption('Soft Additive');
+	const blendDeadline = Date.now() + 1500;
+	let selectedBlend = await get(blend);
+	while (selectedBlend.Enum !== 'Soft Additive' && Date.now() < blendDeadline) {
+		await delay(40);
+		selectedBlend = await get(blend);
+	}
+	assert.deepEqual(selectedBlend, { Enum: 'Soft Additive' });
 	await useSlider(particleChild(nodes, particles, 'capacity'));
 	const orientation = particleChild(nodes, particles, 'orient_particle');
 	await intent({
@@ -101,24 +145,29 @@ try {
 	await slider(particleChild(nodes, camera, 'pan_speed')).waitFor();
 	await slider(particleChild(nodes, camera, 'tilt_speed')).waitFor();
 	const lens = await folder(camera, 'depth_of_field');
+	assert.equal(lens.meta.can_be_disabled, true);
+	assert.equal(lens.meta.enabled, false);
+	assert(!directChildren(nodes, camera).some((entry) => entry.node_type === 'bool'));
+	assert(!directChildren(nodes, lens).some((entry) => entry.node_type === 'bool'));
 	const blurStyle = particleChild(nodes, camera, 'blur_style');
 	const blurBrightness = particleChild(nodes, camera, 'blur_brightness');
+	const focusRange = particleChild(nodes, camera, 'focus_range');
 	assert(
-		lens.children.includes(blurStyle.node_id) && lens.children.includes(blurBrightness.node_id)
+		[blurStyle, blurBrightness, focusRange].every(({ node_id }) => lens.children.includes(node_id))
 	);
 	const chooseBlur = inspector(blurStyle).locator('select');
-	await chooseBlur.waitFor({ state: 'hidden' });
-	const dof = particleChild(nodes, camera, 'depth_of_field');
-	await intent({
-		kind: 'setParam',
-		node: dof.node_id,
-		value: { Bool: true },
-		behaviour: 'Append'
-	});
+	const lensHeader = page.locator(`.node-inspector[data-node-id="${lens.node_id}"] > .node-header`);
+	const toggleLens = lensHeader.getByRole('switch', { name: 'Toggle node enabled', exact: true });
+	await toggleLens.click();
+	await lensHeader.locator('.enable-button[aria-checked="true"]').waitFor();
 	assert.equal(await chooseBlur.inputValue(), 'Soft');
 	await chooseBlur.selectOption('Bokeh');
+	await useSlider(focusRange);
 	await useSlider(blurBrightness);
 	assert.deepEqual(await get(blurStyle), { Enum: 'Bokeh' });
+	await toggleLens.click();
+	await lensHeader.locator('.enable-button[aria-checked="false"]').waitFor();
+	assert.equal((await graph()).find(({ uuid }) => uuid === lens.uuid).meta.enabled, false);
 
 	await panel.getByRole('button', { name: 'Add child item', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Drag Force', exact: true }).click();

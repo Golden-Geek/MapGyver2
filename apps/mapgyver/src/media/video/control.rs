@@ -52,14 +52,30 @@ struct State {
     matrix_owned_audio: bool,
 }
 
+#[cfg(all(windows, feature = "native-video", feature = "video-files"))]
+struct ClockView {
+    clock: SystemClock,
+    transport: super::transport::TransportProjection,
+}
+
 /// Shared per-media runtime control, retained by demanded sources rather than per Reference.
-pub struct VideoControl(Mutex<State>, golden_io::RevisionSource);
+pub struct VideoControl(
+    Mutex<State>,
+    golden_io::RevisionSource,
+    #[cfg(all(windows, feature = "native-video", feature = "video-files"))] arc_swap::ArcSwap<ClockView>,
+);
 impl Default for VideoControl {
     fn default() -> Self {
         let clock = SystemClock::new();
+        let transport = MediaTransport::new(clock.clone()).expect("fresh monotonic clock is representable");
+        #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
+        let view = ClockView {
+            clock: clock.clone(),
+            transport: transport.presentation_projection(),
+        };
         Self(
             Mutex::new(State {
-                transport: MediaTransport::new(clock.clone()).expect("fresh monotonic clock is representable"),
+                transport,
                 #[cfg(feature = "video-files")]
                 clock,
                 settings: Default::default(),
@@ -94,10 +110,23 @@ impl Default for VideoControl {
                 matrix_owned_audio: false,
             }),
             Default::default(),
+            #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
+            arc_swap::ArcSwap::from_pointee(view),
         )
     }
 }
 impl VideoControl {
+    fn transport_changed(&self, state: &State) {
+        #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
+        self.2.store(Arc::new(ClockView {
+            clock: state.clock.clone(),
+            transport: state.transport.presentation_projection(),
+        }));
+        #[cfg(not(all(windows, feature = "native-video", feature = "video-files")))]
+        let _ = state;
+        self.1.advance();
+    }
+
     pub(crate) fn position_range(&self) -> Result<golden_core::parameter::RuntimeScalarRange, String> {
         Ok(self
             .0
@@ -144,7 +173,7 @@ impl VideoControl {
         state.seek_pending = true;
         state.settings = settings;
         state.apply(true)?;
-        self.1.advance();
+        self.transport_changed(&state);
         drop(state);
         self.publish_feedback()
     }
@@ -169,7 +198,7 @@ impl VideoControl {
             state.settings.position_ms = 0.0;
         }
         state.apply(mode == VideoPlaybackMode::Playing)?;
-        self.1.advance();
+        self.transport_changed(&state);
         drop(state);
         self.publish_feedback()
     }
@@ -385,7 +414,7 @@ impl VideoControl {
                 }
                 file.loop_files = loop_files;
                 state.update_repeat()?;
-                self.1.advance();
+                self.transport_changed(&state);
             }
             return Ok(());
         }
@@ -414,7 +443,7 @@ impl VideoControl {
         );
         state.update_repeat()?;
         state.duration_changed(old.and_then(|file| file.duration), None)?;
-        self.1.advance();
+        self.transport_changed(&state);
         drop(state);
         Ok(())
     }
@@ -427,7 +456,7 @@ impl VideoControl {
             state.frames.remove(channel);
             let _ = state.update_repeat();
             let _ = state.duration_changed(old, None);
-            self.1.advance();
+            self.transport_changed(&state);
             drop(state);
         }
     }
@@ -472,7 +501,7 @@ impl VideoControl {
             if repeat.duration != Some(duration) {
                 repeat.duration = Some(duration);
                 state.update_repeat()?;
-                self.1.advance();
+                self.transport_changed(&state);
             }
             return Ok(true);
         }
@@ -493,7 +522,7 @@ impl VideoControl {
         }
         let old = file.duration.replace(duration);
         state.duration_changed(old, Some(duration))?;
-        self.1.advance();
+        self.transport_changed(&state);
         drop(state);
         Ok(true)
     }
@@ -596,6 +625,17 @@ impl VideoControl {
             .sample()
             .map_err(|e| e.to_string())
     }
+    #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
+    pub(super) fn sample_with_instant(&self) -> Result<(std::time::Instant, super::TransportSample), String> {
+        let state = self.0.lock().map_err(|_| "Video control poisoned")?;
+        let instant = std::time::Instant::now();
+        let monotonic = state.clock.monotonic_at(instant).map_err(|error| error.to_string())?;
+        let sample = state
+            .transport
+            .sample_at(monotonic)
+            .map_err(|error| error.to_string())?;
+        Ok((instant, sample))
+    }
     pub fn channel_duration(
         &self,
         channel: super::super::protocol::ChannelId,
@@ -617,7 +657,7 @@ impl VideoControl {
         }
         let old = binding.duration.replace(duration);
         state.duration_changed(old, Some(duration))?;
-        self.1.advance();
+        self.transport_changed(&state);
         drop(state);
         Ok(())
     }
@@ -721,7 +761,7 @@ impl VideoControl {
         state.seek_pending |= seek || state.settings.position_ms != settings.position_ms;
         state.settings = settings;
         state.apply(play)?;
-        self.1.advance();
+        self.transport_changed(&state);
         drop(state);
         self.publish_feedback()
     }
@@ -734,7 +774,7 @@ impl VideoControl {
         state.ready_once |= !duration.is_zero();
         state.load_pending = false;
         state.apply(first)?;
-        self.1.advance();
+        self.transport_changed(&state);
         drop(state);
         self.publish_feedback()
     }

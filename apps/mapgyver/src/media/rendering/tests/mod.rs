@@ -1,3 +1,4 @@
+mod activity;
 mod anti_aliasing;
 mod applications;
 mod capacity;

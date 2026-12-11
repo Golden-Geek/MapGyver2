@@ -129,7 +129,7 @@ impl BehaviorScene {
         })
     }
 
-    pub(in crate::media) fn write(&self, compiled: &Linked, dst: &mut [[f32; 4]]) -> f32 {
+    pub(in crate::media) fn write(&self, compiled: &Linked, dst: &mut [[f32; 4]]) -> u32 {
         let mut count = 0;
         for item in &self.instances {
             let Some((index, definition)) = compiled
@@ -170,7 +170,7 @@ impl BehaviorScene {
             dst[first + 1..first + 1 + MAX_INPUTS].copy_from_slice(&values);
             count += 1;
         }
-        count as f32
+        count as u32
     }
 }
 

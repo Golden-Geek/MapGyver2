@@ -8,6 +8,8 @@ pub struct SourceObservations {
     pub(super) sources: Vec<Source>,
     #[cfg(particle_gpu)]
     pub(super) gpu_procedures: bool,
+    #[cfg(particle_gpu)]
+    pub(super) particle_clock: (f64, f64),
     #[cfg(kinect_runtime)]
     pub(super) kinect: super::kinect::Observations,
     #[cfg(webcam_runtime)]
@@ -116,6 +118,8 @@ pub(super) fn capture(
         gpu_procedures: runtime.d3d11_control().is_some(),
         #[cfg(portable_preview)]
         gpu_procedures: runtime.null_control().is_none(),
+        #[cfg(particle_gpu)]
+        particle_clock: (0.0, 0.0),
         #[cfg(kinect_runtime)]
         kinect,
         #[cfg(webcam_runtime)]

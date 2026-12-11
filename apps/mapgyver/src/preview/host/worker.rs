@@ -897,6 +897,11 @@ pub(super) fn run(input: Input) -> io::Result<()> {
         let now = Instant::now();
         if status_sampler.due(now) {
             let snapshot = owner.as_ref().map(|owner| owner.renderer.snapshot());
+            // A capture or refresh error can skip the normal outcome drain. Clear activity
+            // on a stopped/lost device in that case as well.
+            if let Some((owner, snapshot)) = owner.as_ref().zip(snapshot.as_ref()) {
+                owner.renderer.report_activity(snapshot);
+            }
             let observed = snapshot
                 .as_ref()
                 .zip(owner.as_ref())

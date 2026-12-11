@@ -47,9 +47,9 @@ is unchanged.
 Filmstrip requests yield during playback. Moving another clip leaves loaded frames alone, and
 zooming reuses existing frames until finer ones are ready. Thumbnails keep the full picture,
 with perforated borders for movies and a readable name and media icon on each sourced clip.
-Shader strips sample Sequence time. Other renderable media reuse a still. Fade handles
-highlight under the pointer with a resize cursor. The diagonal meets the rounded grip at
-its tip, inset from the clip border. Dark triangles show each manual fade and diagonal
+Shader strips sample Sequence time. Other renderable media reuse a still. The circular fade
+handles turn yellow under the pointer with a resize cursor. The diagonal meets the center
+of the grip, inset from the clip border. Dark triangles show each manual fade and diagonal
 stripes show where clips overlap, including as you drag. A Shader clip uses its
 Sequence's playhead for shader time, including on seeks, pauses and loops. The same
 Shader opened on its own still uses the renderer's clock.

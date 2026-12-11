@@ -291,6 +291,12 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         MediaEdit::InspectSpatialEditor { query } => MediaEditResult::SpatialEditor {
             binding: super::spatial::inspect(engine, query)?,
         },
+        MediaEdit::InspectParticleCamera { camera } => MediaEditResult::ParticleCamera {
+            preview: super::particle::camera::inspect(engine, camera),
+        },
+        MediaEdit::InspectParticlePatterns { scene } => MediaEditResult::ParticlePatterns {
+            preview: super::particle::groups::animation::inspect(engine, scene),
+        },
         MediaEdit::Matrix { media, edit } => crate::matrix::apply(engine, media, edit)?,
         MediaEdit::Composition { reference, edit } => super::composition::apply(engine, reference, edit)?,
         MediaEdit::ImportPicture { locator, target, label } => {
@@ -742,6 +748,19 @@ pub(crate) fn effective_definition(engine: &AppEngine, channel: &dyn Node) -> Re
                 .downcast_ref::<ChannelNode>()
                 .ok_or("invalid source channel")?;
             let mut definition = channel.definition(media, engine);
+            if let Some(camera) = super::particle::projection::camera(engine, media) {
+                use super::particle::projection::{Face, Projection};
+                let projection = Projection::read(camera);
+                let face = Face::find(camera, channel.id());
+                if projection == Projection::Room && face.is_none() {
+                    // Private simulation owner. Each public face allocates its own render target.
+                    definition.size = SizePolicy::Fixed {
+                        extent: golden_video::Extent2D::new(1, 1).unwrap(),
+                    };
+                } else if face.is_none() {
+                    projection.shape(&mut definition);
+                }
+            }
             if super::fx::owner(engine, media.as_ref()).is_some() {
                 definition.size = SizePolicy::Automatic;
                 if let ChannelSource::Shader { textures, .. } = &mut definition.source {

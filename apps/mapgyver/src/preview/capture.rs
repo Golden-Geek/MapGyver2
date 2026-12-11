@@ -166,6 +166,7 @@ pub(super) fn capture_preview_with_time(
             PreviewSource::Channel { reference } => channels.push(reference),
             PreviewSource::ParticleView { reference } | PreviewSource::BrowserParticleView { reference, .. } => {
                 channels.push(reference);
+                editors.push(source);
                 statuses.push(PreviewStatus {
                     source,
                     extent: Some(super::layout::particle_extent()),

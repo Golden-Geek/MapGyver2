@@ -162,7 +162,7 @@ impl VideoControl {
         state.settings.start_ms = start;
         state.settings.end_ms = end;
         state.apply(false)?;
-        self.1.advance();
+        self.transport_changed(&state);
         Ok(())
     }
 }

@@ -1,9 +1,28 @@
 ﻿<script lang="ts">
 	import { ManagerListPanel, type UiNodeDto, type WorkbenchSession } from 'golden_ui';
 	import { forceIcon } from '../icons/particle';
+	import emitterIcon from '../icons/nodes/particle-emitter.svg';
+	import forceCategoryIcon from '../icons/nodes/particle-force.svg';
+	import GizmoVisibilityButton, { setGizmoRowVisibility } from './GizmoVisibilityButton.svelte';
 	import { fieldForceType, particleFolderType } from './scene';
 
-	let { session, scene }: { session: WorkbenchSession; scene: UiNodeDto } = $props();
+	let {
+		session,
+		media,
+		scene,
+		gizmoNodes,
+		hiddenGizmos,
+		overriddenGizmos,
+		filters = $bindable()
+	}: {
+		session: WorkbenchSession;
+		media: UiNodeDto;
+		scene: UiNodeDto;
+		gizmoNodes: ReadonlySet<string>;
+		hiddenGizmos: Set<string>;
+		overriddenGizmos: ReadonlySet<string>;
+		filters: { forces: boolean; emitters: boolean; onlySelected: boolean };
+	} = $props();
 	const isTreeNode = (node: UiNodeDto | null): node is UiNodeDto =>
 		!!node && node.node_type.startsWith('mapgyver.particle.');
 	const isGroup = (node: UiNodeDto) =>
@@ -25,9 +44,99 @@
 			item.node_type === fieldForceType ? { ...item, icon: forceIcon(item.item_kind) } : item
 		)
 	);
+	let outliner: HTMLElement = $state()!;
+	function selectMediaFromBackground(event: PointerEvent) {
+		if (event.button !== 0 && event.button !== 2) return;
+		const target = event.target;
+		if (!(target instanceof Element) || !target.closest('[role="tree"]')) return;
+		if (target.closest('[role="treeitem"]')) return;
+		// Keep the scene as the tree root, but replace Golden's default background selection.
+		event.stopPropagation();
+		session.selectNode(media.node_id, 'REPLACE');
+	}
+	let paint: { pointerId: number; shown: boolean } | null = null;
+	function setShown(uuid: string, shown: boolean) {
+		if (overriddenGizmos.has(uuid)) return;
+		if (shown) hiddenGizmos.delete(uuid);
+		else hiddenGizmos.add(uuid);
+	}
+	function beginPaint(event: PointerEvent, uuid: string) {
+		event.stopPropagation();
+		if (event.button !== 0 || !event.isPrimary || paint || overriddenGizmos.has(uuid)) return;
+		event.preventDefault();
+		// Capture on the stable panel rather than a row, which can be recycled while scrolling.
+		outliner.setPointerCapture(event.pointerId);
+		paint = { pointerId: event.pointerId, shown: hiddenGizmos.has(uuid) };
+		setShown(uuid, paint.shown);
+	}
+	function paintAtPointer(event: PointerEvent) {
+		if (paint?.pointerId !== event.pointerId) return;
+		const button = outliner.ownerDocument
+			.elementFromPoint(event.clientX, event.clientY)
+			?.closest<HTMLButtonElement>('[data-particle-gizmo-visibility]');
+		if (button && outliner.contains(button))
+			setShown(button.dataset.particleGizmoVisibility!, paint.shown);
+	}
+	function clearPaint(pointerId = paint?.pointerId) {
+		if (paint === null || paint.pointerId !== pointerId) return;
+		paint = null;
+		if (outliner.hasPointerCapture(pointerId)) outliner.releasePointerCapture(pointerId);
+	}
+	setGizmoRowVisibility({
+		hasControl: (node) => isFolder(node) || gizmoNodes.has(node.uuid),
+		isShown: (uuid) => !hiddenGizmos.has(uuid),
+		isOverridden: (uuid) => overriddenGizmos.has(uuid),
+		toggle: (uuid) => setShown(uuid, hiddenGizmos.has(uuid)),
+		beginPaint
+	});
+
+	const categories = [
+		{ id: 'forces', label: 'Force gizmos', icon: forceCategoryIcon },
+		{ id: 'emitters', label: 'Emitter gizmos', icon: emitterIcon }
+	] as const;
 </script>
 
-<aside class="outliner" aria-label="Particle outliner">
+<svelte:window onblur={() => clearPaint()} />
+
+<aside
+	class="outliner"
+	aria-label="Particle outliner"
+	style:reading-flow="grid-rows"
+	bind:this={outliner}
+	onpointerdowncapture={selectMediaFromBackground}
+	onpointermove={(event) => {
+		if (event.buttons & 1) paintAtPointer(event);
+		else clearPaint(event.pointerId);
+	}}
+	onpointerup={(event) => {
+		paintAtPointer(event);
+		clearPaint(event.pointerId);
+	}}
+	onpointercancel={(event) => clearPaint(event.pointerId)}
+	onlostpointercapture={(event) => clearPaint(event.pointerId)}>
+	<div class="gizmo-filters" role="group" aria-label="Gizmo visibility">
+		{#each categories as { id, label, icon } (id)}
+			<button
+				type="button"
+				aria-label={label}
+				aria-pressed={filters[id]}
+				title={`${filters[id] ? 'Hide' : 'Show'} all ${label.toLowerCase()}`}
+				onclick={() => (filters = { ...filters, [id]: !filters[id] })}>
+				<img src={icon} alt="" draggable="false" />
+			</button>
+		{/each}
+		<button
+			type="button"
+			aria-label="Show only selected gizmos"
+			aria-pressed={filters.onlySelected}
+			title="Show only selected gizmos"
+			onclick={() => (filters = { ...filters, onlySelected: !filters.onlySelected })}>
+			<svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
+				<path
+					d="M1 1h4v1.5H2.5V5H1zm10 0h4v4h-1.5V2.5H11zM1 11h1.5v2.5H5V15H1zm12.5 0H15v4h-4v-1.5h2.5zM8 5c2.8 0 4.8 3 4.8 3S10.8 11 8 11s-4.8-3-4.8-3S5.2 5 8 5zm0 1.5A1.5 1.5 0 1 0 8 9.5a1.5 1.5 0 0 0 0-3z" />
+			</svg>
+		</button>
+	</div>
 	<ManagerListPanel
 		managerNode={scene}
 		addTargetNode={selectedFolder}
@@ -38,6 +147,7 @@
 			session.loading.visible ||
 			session.hasActiveEditSession}
 		{isTreeNode}
+		rowSupplementComponent={GizmoVisibilityButton}
 		canRenderNodeChildren={(node) => isGroup(node) || isFolder(node)}
 		canCreateNodeChildren={isFolder}
 		nodeDraggable={(node) => node.meta.user_permissions.can_remove_and_duplicate} />
@@ -45,12 +155,62 @@
 
 <style>
 	.outliner {
+		display: grid;
+		grid-template-areas: 'search' 'filters' 'items';
+		grid-template-rows: auto auto minmax(0, 1fr);
+		grid-template-columns: minmax(0, 1fr);
+		gap: 0.3rem;
 		width: clamp(10rem, 24%, 16rem);
 		flex: none;
 		min-height: 0;
 		padding: 0.3rem;
 		background: var(--gc-color-panel);
 		border-right: 1px solid #8da6c326;
+	}
+	.gizmo-filters {
+		grid-area: filters;
+		display: flex;
+		gap: 0.25rem;
+	}
+	.gizmo-filters button {
+		display: grid;
+		place-items: center;
+		width: 1.65rem;
+		height: 1.6rem;
+		padding: 0;
+		border: 1px solid transparent;
+		border-radius: 0.3rem;
+		background: transparent;
+		color: var(--gc-color-text);
+		cursor: pointer;
+	}
+	.gizmo-filters button[aria-pressed='true'] {
+		border-color: color-mix(in srgb, var(--gc-color-selection) 56%, transparent);
+		background: color-mix(in srgb, var(--gc-color-selection) 18%, transparent);
+	}
+	.gizmo-filters button[aria-pressed='false'] > * {
+		opacity: 0.55;
+	}
+	.gizmo-filters button:hover {
+		background: color-mix(in srgb, var(--gc-color-text) 12%, transparent);
+	}
+	.gizmo-filters button:hover > * {
+		opacity: 1;
+	}
+	.gizmo-filters img,
+	.gizmo-filters svg {
+		width: 1rem;
+		height: 1rem;
+	}
+	/* Keep Golden's search, add menu and tree while placing our controls between them. */
+	.outliner :global(.manager-list-panel) {
+		display: contents;
+	}
+	.outliner :global(.manager-list-header) {
+		grid-area: search;
+	}
+	.outliner :global(.manager-list-content) {
+		grid-area: items;
 	}
 	.outliner :global(.manager-list-search) {
 		min-width: 0;

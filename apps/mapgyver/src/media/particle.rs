@@ -2,12 +2,14 @@
 use crate::app::{AppEngine, AppNode};
 use golden_core::{
     edit::{Edit, NodeTree},
-    engine::ProjectNodeRecord,
+    engine::{NodeExecutionRule, ProjectNodeRecord},
+    events::EventFrame,
     node,
     node::{
         DeclId, GRADIENT_STOP_NODE_TYPE, GradientInterpolation, GradientNode, GradientStopNode, Node,
         NodeCreationContext, NodeId, NodeUserPermissions, PARAMETER_ANIMATION_KEY_NODE_TYPE,
         PARAMETER_ANIMATION_RANGE_NODE_TYPE, ParameterValidationContext, UserContainerRules, UserCreatableItem,
+        UserItemCreationContext,
         curve::{CurveEasing, CurveHandle, CurveKeyNode, CurveNode, CurveRangeConstraint},
     },
     parameter::{Color, Enum, ParamValue, RangeConstraint, Vec2, Vec3},
@@ -16,13 +18,14 @@ use golden_core::{
 use std::borrow::Cow;
 
 pub(crate) mod behavior;
-#[cfg(particle_gpu)]
 pub(super) mod camera;
 pub(crate) mod forces;
 #[cfg(particle_gpu)]
 pub(super) mod gpu;
 pub(crate) mod groups;
 pub(super) mod project;
+pub(super) mod projection;
+mod trajectory;
 
 const MAX_CAPACITY: i32 = 2_000_000;
 #[cfg(particle_gpu)]
@@ -42,9 +45,9 @@ const TARGETS: &[&str] = &[
 #[cfg(particle_gpu)]
 pub(crate) fn composite_pools(
     sources: impl IntoIterator<Item = golden_video::TextureId>,
-    additive: bool,
+    blend: golden_video::plan::BlendMode,
 ) -> golden_video::plan::RenderOperation {
-    use golden_video::plan::{BlendMode, Layer, RenderOperation, SampleFilter};
+    use golden_video::plan::{Layer, RenderOperation, SampleFilter};
     RenderOperation::Composite {
         layers: sources
             .into_iter()
@@ -52,11 +55,7 @@ pub(crate) fn composite_pools(
                 source: source.into(),
                 opacity: golden_video::Opacity::OPAQUE,
                 opacity_envelope: None,
-                blend: if additive {
-                    BlendMode::AdditiveLight
-                } else {
-                    BlendMode::Normal
-                },
+                blend,
                 filter: SampleFilter::Linear,
                 mapping: None,
             })
@@ -204,18 +203,40 @@ fn editable_object() -> NodeUserPermissions {
 pub struct SceneNode {
     #[state(default = false)]
     z_forward: bool,
+    #[state(default = groups::animation::Animation::default())]
+    pattern_animation: groups::animation::Animation,
 }
 
 #[node("mapgyver.particle.scene", from_struct)]
 impl Node for SceneNode {
+    fn init(&mut self, ctx: &mut ProcessCtx) {
+        ctx.add_event_listener_subtree(self.id(), self.id(), u32::MAX);
+    }
+
     fn on_node_ready(&mut self, ctx: &mut ProcessCtx, creation: NodeCreationContext) {
         self.z_forward = true;
+        self.sync_pattern_animation(ctx, None);
         // Only fresh scenes get the preset. Loading, duplicating, and history restore authored items.
         if !creation.has_loaded_data()
             && let Some(particles) = self.particles.current_id()
         {
             seed_particle_effects(ctx, particles);
         }
+    }
+
+    fn inbox_requires_tree_snapshot(&self, events: &EventFrame) -> bool {
+        self.pattern_animation.changed(events)
+    }
+
+    fn on_inbox(&mut self, ctx: &mut ProcessCtx) {
+        self.dispatch_inbox(ctx);
+        if self.pattern_animation.changed(&ctx.events) {
+            self.sync_pattern_animation(ctx, Some(&ctx.events));
+        }
+    }
+
+    fn on_effective_enabled_changed(&mut self, ctx: &mut ProcessCtx, _: bool) {
+        self.sync_pattern_animation(ctx, None);
     }
 
     fn project_migrate_children<'a>(
@@ -249,13 +270,17 @@ impl Node for SceneNode {
     fn create_user_item(&self, node_type: &str) -> Option<Box<dyn Node>> {
         create_object(node_type)
     }
+
+    fn create_user_item_tree_with_context(&self, node_type: &str, _: &UserItemCreationContext<'_>) -> Option<NodeTree> {
+        create_live_object(node_type)
+    }
 }
 
 #[node("mapgyver.particle.particles", label = "Particles", user_permissions = NodeUserPermissions::none(), can_be_disabled = false)]
 #[children(
     folder(appearance, label = "Appearance", can_be_disabled = false) {
         appearance: Enum = "Soft Disc" (label = "Appearance", enum_options = crate::parameters::enum_options(&["Soft Disc", "Disc", "Square"]), constraint_policy = "reject");
-        blend_mode: Enum = "Additive" (label = "Blend Mode", description = "Additive sums light where particles overlap. Alpha blends particles over one another.", enum_options = crate::parameters::enum_options(&["Additive", "Alpha"]), constraint_policy = "reject");
+        blend_mode: Enum = "Additive" (label = "Blend Mode", description = "Additive sums light. Alpha blends particles over one another. Soft Additive adds less light as the overlap brightens.", enum_options = crate::parameters::enum_options(&["Additive", "Alpha", "Soft Additive"]), constraint_policy = "reject");
         color_boost: f64 = 1.0 (label = "Color Boost", unit = "?", description = "Multiply the final linear RGB after particle color and gradients. Does not change alpha.");
         point_size: f64 = 10.0 (label = "Particle Size", unit = "px", description = "Diameter at the default camera framing. In perspective, farther particles appear smaller.", constraint_policy = "reject", min = 0.0);
         orient_particle: Enum = "Face Camera" (label = "Orient Particle", enum_options = crate::parameters::enum_options(&["Face Camera", "Along Velocity"]), constraint_policy = "reject");
@@ -340,6 +365,10 @@ impl Node for FolderNode {
     fn create_user_item(&self, node_type: &str) -> Option<Box<dyn Node>> {
         create_object(node_type)
     }
+
+    fn create_user_item_tree_with_context(&self, node_type: &str, _: &UserItemCreationContext<'_>) -> Option<NodeTree> {
+        create_live_object(node_type)
+    }
 }
 
 fn object_rules() -> UserContainerRules {
@@ -391,6 +420,14 @@ fn create_object(node_type: &str) -> Option<Box<dyn Node>> {
     }
 }
 
+fn create_live_object(node_type: &str) -> Option<NodeTree> {
+    // Keep the intrinsic factory's former sparse baseline for existing projects.
+    if node_type == groups::FORCE_GROUP {
+        return Some(NodeTree::new(groups::ForceGroupNode::local_by_default()));
+    }
+    create_object(node_type).map(NodeTree::boxed)
+}
+
 fn owner_scene<'a>(mut id: NodeId, lookup: impl Fn(NodeId) -> Option<&'a dyn Node>) -> Option<NodeId> {
     loop {
         let node = lookup(id)?;
@@ -427,6 +464,13 @@ pub(super) fn scene_contents(engine: &AppEngine, id: NodeId) -> Result<Vec<NodeI
 }
 
 impl SceneNode {
+    fn sync_pattern_animation(&mut self, ctx: &ProcessCtx, frame: Option<&EventFrame>) {
+        if let (Some(tree), Some(settings)) = (ctx.tree_snapshot(), self.particles.current_id()) {
+            let scene = self.id();
+            self.pattern_animation.sync(tree, scene, settings, frame, camera::now());
+        }
+    }
+
     pub(super) fn validate(&self, engine: &AppEngine) -> Result<(), String> {
         use super::protocol::MediaKind;
         let owner = self.node_data().parent.and_then(|id| engine.nodes.get(id));
@@ -647,7 +691,7 @@ impl EmitterNode {
         position: Vec3 = Vec3::new(0.0, 0.0, 0.0) (label = "Center", tags = vec!["mapgyver.spatial.translation".into()]);
         rotation: Vec3 = Vec3::new(0.0, 0.0, 0.0) (label = "Rotation", unit = "deg", description = "Local +Z is the direction of positive acceleration.", tags = vec!["mapgyver.spatial.rotation".into()]);
         radius: f64 = 4.0 (label = "Radius", description = "Radius of the sphere that separates inside from outside.", tags = vec!["mapgyver.spatial.radius".into()], constraint_policy = "reject", min = 0.000001);
-        weight_fade: f64 = 100.0 [0.0..100.0] (label = "Weight Fade", unit = "%", description = "Blends flat weight into a smooth fade through the sphere and through one radius beyond it.", constraint_policy = "reject");
+        weight_fade: f64 = 100.0 [0.0..100.0] (label = "Weight Fade", unit = "%", description = "Blends flat weights with a smooth curve that drops to zero at the surface and rises to the full outside weight at twice the radius.", constraint_policy = "reject");
         inside_factor: f64 = 1.0 [0.0..1.0] (label = "Inside Factor", description = "Strength multiplier inside the sphere.", constraint_policy = "reject");
         outside_factor: f64 = 0.0 [0.0..1.0] (label = "Outside Factor", description = "Strength multiplier outside the sphere.", constraint_policy = "reject");
     }
@@ -679,7 +723,7 @@ impl Node for DirectionalForceNode {
         position: Vec3 = Vec3::new(0.0, 0.0, 0.0) (label = "Center", tags = vec!["mapgyver.spatial.translation".into()]);
         rotation: Vec3 = Vec3::new(0.0, 0.0, 0.0) (label = "Rotation", unit = "deg", description = "Local +Z is the axis of rotation.", tags = vec!["mapgyver.spatial.rotation".into()]);
         radius: f64 = 4.0 (label = "Radius", description = "Radius of the sphere that separates inside from outside.", tags = vec!["mapgyver.spatial.radius".into()], constraint_policy = "reject", min = 0.000001);
-        weight_fade: f64 = 100.0 [0.0..100.0] (label = "Weight Fade", unit = "%", description = "Blends flat weight into a smooth fade through the sphere and through one radius beyond it.", constraint_policy = "reject");
+        weight_fade: f64 = 100.0 [0.0..100.0] (label = "Weight Fade", unit = "%", description = "Blends flat weights with a smooth curve that drops to zero at the surface and rises to the full outside weight at twice the radius.", constraint_policy = "reject");
         inside_factor: f64 = 1.0 [0.0..1.0] (label = "Inside Factor", description = "Strength multiplier inside the sphere.", constraint_policy = "reject");
         outside_factor: f64 = 0.0 [0.0..1.0] (label = "Outside Factor", description = "Strength multiplier outside the sphere.", constraint_policy = "reject");
     }
@@ -706,38 +750,129 @@ impl Node for VortexNode {
 
 #[node("mapgyver.particle.camera", label = "Output Camera", user_permissions = NodeUserPermissions::none())]
 #[children(
+    projection: Enum = "Standard" (label = "Projection Mode", enum_options = crate::parameters::enum_options(&["Standard", "Room", "Cylinder", "Dome"]), constraint_policy = "reject");
+    folder(projection_transform, label = "Positioning", can_be_disabled = false) {
+        projection_position: Vec3 = Vec3::new(0.0, 0.0, 0.0) (label = "Position", description = "World position of the immersive projection setup, before applying its camera offset.", tags = vec!["mapgyver.spatial.translation".into()]);
+        projection_rotation: Vec3 = Vec3::new(0.0, 0.0, 0.0) (label = "Rotation", unit = "deg", description = "Rotate the entire projection setup and camera around Position.", tags = vec!["mapgyver.spatial.rotation".into()]);
+    }
     folder(positioning, label = "Positioning", can_be_disabled = false) {
         position: Vec3 = Vec3::new(0.0, 0.5, -6.0) (label = "Position", description = "Camera's starting point before applying pan and tilt around the target.", tags = vec!["mapgyver.spatial.translation".into()]);
         target_position: Vec3 = Vec3::new(0.0, 0.5, 0.0) (label = "Target Position", description = "Aim at and orbit this point.", tags = vec!["mapgyver.spatial.cameraTarget".into()]);
         pan: f64 = 0.0 (label = "Pan", unit = "deg", description = "Orbit the target around the scene's vertical axis.");
         tilt: f64 = 0.0 (label = "Tilt", unit = "deg", description = "Orbit the target around the camera's horizontal axis.");
     }
-    folder(animation, label = "Animation", can_be_disabled = false) {
-        pan_speed: f64 = 0.0 (label = "Pan Speed", unit = "deg/s", description = "Continuous pan on the render clock. Use zero to stop or a negative speed to reverse.");
-        tilt_speed: f64 = 0.0 (label = "Tilt Speed", unit = "deg/s", description = "Continuous tilt on the render clock. Use zero to stop or a negative speed to reverse.");
+    folder(animation, label = "Animation", enabled = true, can_be_disabled = true) {
+        pan_speed: f64 = 0.0 (label = "Pan Speed", unit = "deg/s", description = "Continuous pan around the target. Zero holds the current angle and negative values reverse the motion.");
+        tilt_speed: f64 = 0.0 (label = "Tilt Speed", unit = "deg/s", description = "Continuous tilt around the target. Zero holds the current angle and negative values reverse the motion.");
+        animation_fade_time: f64 = 0.75 (label = "Animation Fade Time", unit = "s", description = "Ease into animation when enabled. When disabled, carry the current momentum into a smooth return to the authored pose. Zero switches instantly.", min = 0.0, constraint_policy = "reject");
     }
     folder(lens, label = "Lens", can_be_disabled = false) {
-        projection: Enum = "Perspective" (label = "Projection", enum_options = crate::parameters::enum_options(&["Perspective", "Orthographic"]), constraint_policy = "reject");
-        field_of_view: f64 = 48.0 [0.01..179.99] (label = "Vertical Field of View", unit = "deg", dependency = |node: &Self| node.projection.get_ref().as_str() == "Perspective", constraint_policy = "reject");
-        view_height: f64 = 5.34 (label = "View Height", dependency = |node: &Self| node.projection.get_ref().as_str() == "Orthographic", constraint_policy = "reject", min = 0.000001);
+        lens_type: Enum = "Perspective" (label = "Lens Type", enum_options = crate::parameters::enum_options(&["Perspective", "Orthographic"]), constraint_policy = "reject");
+        field_of_view: f64 = 48.0 [0.01..179.99] (label = "Vertical Field of View", unit = "deg", constraint_policy = "reject");
+        view_height: f64 = 5.34 (label = "View Height", constraint_policy = "reject", min = 0.000001);
+        min_distance: f64 = 0.05 (label = "Min Distance", unit = "units", description = "Hide particles nearer than this depth. Standard measures along the viewing axis; immersive modes measure from the camera eye.", enabled = false, can_be_disabled = true);
+        min_dist_fade: f64 = 0.0 (label = "Min Dist Fade", unit = "units", description = "Fade in over this distance beyond Min Distance. Zero clips at the limit.");
+        max_distance: f64 = 100.0 (label = "Max Distance", unit = "units", description = "Hide particles farther than this depth. Standard measures along the viewing axis; immersive modes measure from the camera eye.", enabled = false, can_be_disabled = true);
+        max_dist_fade: f64 = 0.0 (label = "Max Dist Fade", unit = "units", description = "Fade out over this distance before Max Distance. Zero clips at the limit.");
     }
-    folder(depth_of_field, label = "Depth of Field", can_be_disabled = false) {
-        depth_of_field: bool = false (label = "Depth of Field", description = "Blur particles in front of and behind the focus plane in rendered output.");
+    folder(depth_of_field, label = "Depth of Field", description = "Blur particles outside the focus range in rendered output.", enabled = false, can_be_disabled = true) {
         blur_style: Enum = "Soft" (label = "Blur Style", description = "Soft keeps the original look. Fast uses a cheaper falloff. Gaussian gives a soft halo and Bokeh uses a hexagonal aperture.", enum_options = crate::parameters::enum_options(&["Soft", "Fast", "Gaussian", "Bokeh"]), constraint_policy = "reject");
-        focus_distance: f64 = 6.0 (label = "Focus Distance", unit = "units", description = "Distance forward from the camera to the plane that stays sharp.", constraint_policy = "reject", min = 0.05);
+        focus_distance: f64 = 6.0 (label = "Focus Distance", unit = "units", description = "Center of the sharp depth range. Immersive modes measure this distance from the camera eye.", constraint_policy = "reject", min = 0.05);
+        focus_range: f64 = 0.0 (label = "Focus Range", unit = "units", description = "Total depth that stays sharp, centered on Focus Distance. At zero, only the focus plane stays sharp.", constraint_policy = "reject", min = 0.0);
         max_blur: f64 = 16.0 [0.0..64.0] (label = "Max Blur", unit = "px", description = "Maximum blur radius for out-of-focus particles.", constraint_policy = "reject");
         blur_brightness: f64 = 1.0 (label = "Blur Brightness", unit = "×", description = "Boost or dim the RGB of defocused particles without changing their opacity. At 1, the selected style keeps its normal brightness.", min = 0.0, constraint_policy = "reject");
     }
+    folder(room, label = "Room", can_be_disabled = false) {
+        room_size: Vec3 = Vec3::new(8.0, 4.0, 8.0) (label = "Room Size", unit = "units", description = "Width, height and depth. The room is centered on local X and Z with its floor at local Y = 0.");
+        room_anchor: Enum = "Center" (label = "Camera Anchor", description = "The selected point on the floor, before the camera offset.", enum_options = crate::parameters::enum_options(&["Center", "Front", "Right", "Back", "Left"]), constraint_policy = "reject");
+        room_offset: Vec3 = Vec3::new(0.0, 1.6, 0.0) (label = "Camera Offset", unit = "units", description = "Offset from the selected floor anchor in room coordinates. Move inward when projecting onto the anchor wall.");
+        front_enabled: bool = true (label = "Front Wall");
+        right_enabled: bool = true (label = "Right Wall");
+        back_enabled: bool = true (label = "Back Wall");
+        left_enabled: bool = true (label = "Left Wall");
+        floor_enabled: bool = true (label = "Floor");
+        ceiling_enabled: bool = true (label = "Ceiling");
+        node front: super::ChannelNode = (projection::face_channel("Front Wall")) (label = "Front Wall", can_be_disabled = false, show_in_inspector_content = false);
+        node right: super::ChannelNode = (projection::face_channel("Right Wall")) (label = "Right Wall", can_be_disabled = false, show_in_inspector_content = false);
+        node back: super::ChannelNode = (projection::face_channel("Back Wall")) (label = "Back Wall", can_be_disabled = false, show_in_inspector_content = false);
+        node left: super::ChannelNode = (projection::face_channel("Left Wall")) (label = "Left Wall", can_be_disabled = false, show_in_inspector_content = false);
+        node floor: super::ChannelNode = (projection::face_channel("Floor")) (label = "Floor", can_be_disabled = false, show_in_inspector_content = false);
+        node ceiling: super::ChannelNode = (projection::face_channel("Ceiling")) (label = "Ceiling", can_be_disabled = false, show_in_inspector_content = false);
+    }
+    folder(cylinder, label = "Cylinder", can_be_disabled = false) {
+        cylinder_spread: f64 = 360.0 [0.01..360.0] (label = "Angle Spread", unit = "deg", constraint_policy = "reject");
+        cylinder_angle: f64 = 0.0 [0.0..360.0] (label = "Angle Offset", unit = "deg", description = "Rotate the middle of the panorama from local +Z towards +X.");
+        cylinder_radius: f64 = 4.0 (label = "Radius", unit = "units");
+        cylinder_height: f64 = 4.0 (label = "Height", unit = "units");
+        cylinder_ground: f64 = 0.0 (label = "Ground Offset", unit = "units", description = "Local Y of the cylinder's bottom edge.");
+        cylinder_eye: Vec3 = Vec3::new(0.0, 1.6, 0.0) (label = "Camera Offset", unit = "units", description = "Offset from the cylinder's center at its bottom edge, in cylinder coordinates.");
+    }
+    folder(dome, label = "Dome", can_be_disabled = false) {
+        dome_radius: f64 = 4.0 (label = "Radius", unit = "units");
+        dome_height: f64 = 4.0 (label = "Height", unit = "units", description = "Height from the rim to the zenith. Set equal to Radius for a hemisphere.");
+        dome_mode: Enum = "Dome Master 180°" (label = "Dome Projection Mode", enum_options = crate::parameters::enum_options(&["Dome Master 180°", "Dome Master 210°", "Equirectangular"]), constraint_policy = "reject");
+    }
 )]
-pub struct CameraNode {}
+pub struct CameraNode {
+    #[state(default = camera::Orbit::default())]
+    orbit: camera::Orbit,
+}
 
 #[node("mapgyver.particle.camera", from_struct)]
 impl Node for CameraNode {
+    fn init(&mut self, ctx: &mut ProcessCtx) {
+        ctx.add_event_listener_subtree(self.id(), self.id(), 2);
+    }
+
+    fn on_node_ready(&mut self, ctx: &mut ProcessCtx, _: NodeCreationContext) {
+        self.sync_orbit(ctx);
+    }
+
+    fn on_inbox(&mut self, ctx: &mut ProcessCtx) {
+        self.dispatch_inbox(ctx);
+        self.sync_orbit(ctx);
+    }
+
+    fn on_effective_enabled_changed(&mut self, ctx: &mut ProcessCtx, _: bool) {
+        self.sync_orbit(ctx);
+    }
+
+    fn execution_rule(&self) -> NodeExecutionRule {
+        NodeExecutionRule::periodic(camera::HISTORY_HZ).with_compiled_kernel("mapgyver.particle.camera_history")
+    }
+
+    fn needs_update(&self) -> bool {
+        self.orbit.is_moving()
+    }
+
+    fn update(&mut self, _: &mut ProcessCtx) {
+        self.orbit.record(camera::now());
+    }
+
     fn project_migrate_children<'a>(
         &self,
         children: &'a [ProjectNodeRecord],
     ) -> Result<Cow<'a, [ProjectNodeRecord]>, String> {
         Ok(project::group_camera(self.node_data().meta.uuid, children))
+    }
+}
+
+impl CameraNode {
+    fn sync_orbit(&mut self, ctx: &ProcessCtx) {
+        let Some(folder) = ctx.tree_snapshot().and_then(|tree| {
+            tree.find_child_by_decl_id(self.id(), "animation")
+                .and_then(|id| tree.node(id))
+        }) else {
+            return;
+        };
+        let rig = camera::Rig::read(self);
+        self.orbit.configure(
+            camera::now(),
+            rig,
+            folder.enabled && self.projection.get_ref().as_str() == "Standard",
+            [self.pan_speed.get(), self.tilt_speed.get()],
+            self.animation_fade_time.get(),
+        );
     }
 }
 

@@ -1,5 +1,5 @@
 use super::*;
-use golden_video::{AlphaMode, ColorEncoding, LinearColor};
+use golden_video::{AlphaMode, ColorEncoding, LinearColor, PixelFormat};
 
 #[test]
 fn solid_color_channels_keep_backend_extents_linear_alpha_and_one_production_per_shared_channel() {
@@ -80,6 +80,7 @@ fn solid_color_channels_keep_backend_extents_linear_alpha_and_one_production_per
     assert!(plan.external_textures.is_empty());
     for (index, pass) in plan.passes.iter().enumerate() {
         assert_eq!(pass.descriptor.extent, extents[index]);
+        assert_eq!(pass.descriptor.format, PixelFormat::Rgba16Float);
         assert_eq!(pass.descriptor.color_encoding, ColorEncoding::Linear);
         assert_eq!(pass.descriptor.alpha_mode, AlphaMode::Premultiplied);
         let rgba = colors[index];

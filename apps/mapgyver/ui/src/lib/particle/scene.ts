@@ -11,6 +11,7 @@ import {
 	plus,
 	radians,
 	scale,
+	type Basis,
 	type V2,
 	type V3
 } from './geometry';
@@ -116,8 +117,17 @@ export interface SpatialObject {
 	ortho: number;
 	cameraPose?: ReturnType<typeof outputCamera>;
 	cameraTarget?: V3;
+	cameraAngles?: V2;
+	projectionGuide?: { wires: Wire[]; radius: number };
 	fieldKind?: string;
-	pattern?: { shape: 'Circle' | 'Line'; count: number; size: number; phase: number };
+	pattern?: {
+		id: string;
+		shape: 'Circle' | 'Line';
+		count: number;
+		size: number;
+		phase: number;
+		template: SpatialObject;
+	};
 }
 
 export function objectFor(
@@ -128,8 +138,18 @@ export function objectFor(
 	if (node.node_type === behaviorDefinitionType) return null;
 	const declaredKind = kinds[node.node_type as keyof typeof kinds];
 	const items = children(session, node);
+	const projectionNode = items.find((child) => child.decl_id === 'projection');
+	const projection =
+		projectionNode?.data.kind === 'parameter' ? projectionNode.data.param.value : null;
+	const mode = projection?.kind === 'enum' ? projection.value : null;
+	const immersiveMode =
+		declaredKind === 'camera' && (mode === 'Room' || mode === 'Cylinder' || mode === 'Dome')
+			? mode
+			: null;
 	const template = items.find((child) => child.decl_id === 'template');
 	const pattern = items.find((child) => child.node_type === patternType);
+	const shared =
+		declaredKind === 'group' && template ? objectFor(session, template, directionIndex) : null;
 	const groupParams =
 		declaredKind === 'group' && pattern && template
 			? [
@@ -143,7 +163,15 @@ export function objectFor(
 	const values = new Map<string, ParamValue>();
 	for (const child of groupParams ?? particleParameterChildren(session, node)) {
 		if (child.data.kind !== 'parameter') continue;
-		values.set(child.decl_id.split('/').at(-1)!, child.data.param.value);
+		// Older hosts use lens/projection for the lens, not the camera's projection mode.
+		const field =
+			child.decl_id === 'lens/projection' ? 'lens_type' : child.decl_id.split('/').at(-1)!;
+		values.set(field, child.data.param.value);
+		if (declaredKind === 'camera') {
+			const folder = child.decl_id.split('/')[0];
+			if (immersiveMode ? folder !== 'projection_transform' : folder === 'projection_transform')
+				continue;
+		}
 		for (const role of roles)
 			if (child.meta.tags?.includes(prefix + role)) {
 				// Role metadata, rather than a node-kind/field switch, is the gizmo contract.
@@ -161,14 +189,22 @@ export function objectFor(
 		value?.kind === 'float' ? value.value : fallback;
 	const shape = values.get('shape');
 	const planeSize = values.get('plane_size');
-	const projection = values.get('projection');
+	const lens = values.get('lens_type') ?? values.get('projection');
+	const immersive = immersiveMode
+		? immersiveGuide(immersiveMode, values, vec('translation'), vec('rotation'))
+		: null;
 	const fieldKind = values.get('field');
 	const count = values.get('count');
 	const local = values.get('local_force');
 	const globalForce = local?.kind === 'bool' && !local.value;
 	const target = values.get('target_position');
 	const cameraTarget: V3 | undefined =
-		kind === 'camera' ? (target?.kind === 'vec3' ? target.value : [0, 0.5, 0]) : undefined;
+		kind === 'camera' && !immersive
+			? target?.kind === 'vec3'
+				? target.value
+				: [0, 0.5, 0]
+			: undefined;
+	const cameraAngles: V2 = [num(values.get('pan'), 0), num(values.get('tilt'), 0)];
 	return {
 		node,
 		kind,
@@ -192,13 +228,10 @@ export function objectFor(
 				),
 		rotation: vec('rotation'),
 		cameraTarget,
+		cameraAngles: cameraTarget ? cameraAngles : undefined,
+		projectionGuide: immersive ?? undefined,
 		cameraPose: cameraTarget
-			? outputCamera(
-					vec('translation'),
-					cameraTarget,
-					num(values.get('pan'), 0),
-					num(values.get('tilt'), 0)
-				)
+			? outputCamera(vec('translation'), cameraTarget, ...cameraAngles)
 			: undefined,
 		extent: vec('extent', [1, 1, 1]),
 		planeSize: planeSize?.kind === 'vec2' ? planeSize.value : [2, 2],
@@ -211,19 +244,119 @@ export function objectFor(
 		field: num(values.get('field_of_view'), 48),
 		fieldKind: fieldKind?.kind === 'enum' ? fieldKind.value : undefined,
 		pattern:
-			groupParams && !globalForce
+			groupParams && pattern && shared && !globalForce
 				? {
+						id: pattern.uuid,
 						shape: shape?.kind === 'enum' && shape.value === 'Line' ? 'Line' : 'Circle',
 						count: count?.kind === 'int' ? clampCount(count.value) : 2,
 						size: num(values.get('size'), 2),
-						phase: num(values.get('phase'), 0)
+						phase: num(values.get('phase'), 0),
+						template: shared
 					}
 				: undefined,
 		ortho:
-			projection?.kind === 'enum' && projection.value === 'Orthographic'
+			lens?.kind === 'enum' && lens.value === 'Orthographic'
 				? num(values.get('view_height'), 5.34) / 2
 				: 0
 	};
+}
+
+function immersiveGuide(
+	mode: 'Room' | 'Cylinder' | 'Dome',
+	fields: Map<string, ParamValue>,
+	position: V3,
+	rotation: V3
+) {
+	const read = (key: string) => fields.get(key);
+	const num = (key: string, fallback: number) => {
+		const value = read(key);
+		return value?.kind === 'float' ? value.value : fallback;
+	};
+	const vec = (key: string, fallback: V3): V3 => {
+		const value = read(key);
+		return value?.kind === 'vec3' ? value.value : fallback;
+	};
+	const wires: Wire[] = [];
+	const dim = (v: number) => Math.min(1e15, Math.max(0.0001, Math.abs(v)));
+	const [right, up, forward] = basis(rotation);
+	const world = ([x, y, z]: V3) =>
+		plus(position, plus(scale(right, x), plus(scale(up, y), scale(forward, z))));
+	const line = (points: V3[]) => {
+		for (let i = 1; i < points.length; i++) wires.push([world(points[i - 1]), world(points[i])]);
+	};
+	const showEye = (center: V3, direction: V3) => {
+		line([center, plus(center, scale(direction, 0.6))]);
+	};
+	if (mode === 'Room') {
+		const [w, h, d] = vec('room_size', [8, 4, 8]).map(dim);
+		const anchor = read('room_anchor');
+		const at = anchor?.kind === 'enum' ? anchor.value : 'Center';
+		const x = w / 2,
+			z = d / 2;
+		const [a, b, c, e]: V3[] = [
+			[-x, 0, z],
+			[x, 0, z],
+			[x, 0, -z],
+			[-x, 0, -z]
+		];
+		const top = ([x, , z]: V3): V3 => [x, h, z];
+		for (const [name, corners] of [
+			['front', [a, b, top(b), top(a), a]],
+			['right', [b, c, top(c), top(b), b]],
+			['back', [c, e, top(e), top(c), c]],
+			['left', [e, a, top(a), top(e), e]],
+			['floor', [a, b, c, e, a]],
+			['ceiling', [top(a), top(b), top(c), top(e), top(a)]]
+		] as const) {
+			const enabled = read(`${name}_enabled`);
+			if (enabled?.kind !== 'bool' || enabled.value) line([...corners]);
+		}
+		const eye = plus(
+			[at === 'Right' ? x : at === 'Left' ? -x : 0, 0, at === 'Front' ? z : at === 'Back' ? -z : 0],
+			vec('room_offset', [0, 1.6, 0])
+		);
+		showEye(eye, axes[2]);
+		return {
+			wires,
+			radius: Math.max(length([x, h, z]), length(eye))
+		};
+	}
+	if (mode === 'Cylinder') {
+		const r = dim(num('cylinder_radius', 4)),
+			h = dim(num('cylinder_height', 4)),
+			ground = num('cylinder_ground', 0);
+		const spread = num('cylinder_spread', 360) * radians,
+			offset = num('cylinder_angle', 0) * radians;
+		const point = (fraction: number, y: number): V3 => {
+			const angle = offset + spread * (fraction - 0.5);
+			return [r * Math.sin(angle), y, r * Math.cos(angle)];
+		};
+		for (const y of [ground, ground + h])
+			line(Array.from({ length: 49 }, (_, i) => point(i / 48, y)));
+		for (let i = 0; i <= 8; i++) line([point(i / 8, ground), point(i / 8, ground + h)]);
+		const eye = plus([0, ground, 0], vec('cylinder_eye', [0, 1.6, 0]));
+		showEye(eye, [Math.sin(offset), 0, Math.cos(offset)]);
+		return {
+			wires,
+			radius: Math.max(Math.hypot(r, Math.max(Math.abs(ground), Math.abs(ground + h))), length(eye))
+		};
+	}
+	const r = dim(num('dome_radius', 4)),
+		h = dim(num('dome_height', 4));
+	const format = read('dome_mode');
+	const rim =
+		format?.kind === 'enum' && format.value === 'Dome Master 210°' ? 105 * radians : Math.PI / 2;
+	const point = (azimuth: number, polar: number): V3 => [
+		r * Math.sin(polar) * Math.sin(azimuth),
+		h * Math.cos(polar),
+		r * Math.sin(polar) * Math.cos(azimuth)
+	];
+	for (const polar of [rim / 3, (2 * rim) / 3, rim])
+		line(Array.from({ length: 49 }, (_, i) => point((i * Math.PI) / 24, polar)));
+	for (let i = 0; i < 8; i++)
+		line(Array.from({ length: 13 }, (_, j) => point((i * Math.PI) / 4, (j * rim) / 12)));
+	showEye(origin, axes[2]);
+	return { wires, radius: Math.max(r, h) };
 }
 
 const clampCount = (value: number) => Math.min(8, Math.max(2, value));
@@ -276,31 +409,31 @@ const orientedEmitter = (shape: SpatialObject['shape']) =>
 	shape === 'Directional' || shape === 'Box' || shape === 'Plane' || shape === 'Torus';
 const omniRadius = 0.5;
 
+function sphereWires(at: V3, [right, up, forward]: Basis, radius: number): Wire[] {
+	return [
+		...loop(circle(at, right, up, radius)),
+		...loop(circle(at, right, forward, radius)),
+		...loop(circle(at, up, forward, radius))
+	];
+}
+
+export function outerFadeWires(object: SpatialObject): Wire[] {
+	return object.outerFade && object.params.radius && !object.globalForce
+		? sphereWires(object.position, basis(object.rotation), 2 * object.radius)
+		: [];
+}
+
 export function shapeWires(object: SpatialObject, aspect: number): Wire[] {
 	const { position: at, rotation, extent, kind, shape, radius, spread, field, ortho } = object;
-	const [right, up, forward] = basis(rotation);
+	const orientation = basis(rotation);
+	const [right, up, forward] = orientation;
 	const result: Wire[] = [];
 	if (object.pattern) {
-		const { shape, size, count, phase } = object.pattern;
-		if (shape === 'Circle') result.push(...loop(circle(at, right, up, size)));
-		else result.push([plus(at, scale(right, -size / 2)), plus(at, scale(right, size / 2))]);
-		// The guide shows the authored start layout. Live motion belongs to the GPU simulation.
-		for (let member = 0; member < count; member++) {
-			const cycle = phase + (shape === 'Circle' ? member / count : (0.5 * member) / (count - 1));
-			const angle = 2 * Math.PI * cycle;
-			const line = 0.5 - Math.abs(2 * (cycle - Math.floor(cycle)) - 1);
-			const offset =
-				shape === 'Circle'
-					? plus(scale(right, Math.cos(angle) * size), scale(up, Math.sin(angle) * size))
-					: scale(right, line * size);
-			const memberAt = plus(at, offset);
-			for (const axis of [right, up]) {
-				const arm = scale(axis, Math.max(0.03, Math.min(0.13, size * 0.1)));
-				result.push([plus(memberAt, scale(arm, -1)), plus(memberAt, arm)]);
-			}
-		}
-		return result;
+		const { shape, size } = object.pattern;
+		if (shape === 'Circle') return loop(circle(at, right, up, size));
+		return [[plus(at, scale(right, -size / 2)), plus(at, scale(right, size / 2))]];
 	}
+	if (object.projectionGuide) return object.projectionGuide.wires;
 	if (object.cameraPose) {
 		const {
 			eye,
@@ -329,15 +462,8 @@ export function shapeWires(object: SpatialObject, aspect: number): Wire[] {
 			...crosshair
 		];
 	}
-	if (object.params.radius && !object.globalForce) {
-		for (const r of object.outerFade ? [radius, 2 * radius] : [radius]) {
-			result.push(
-				...loop(circle(at, right, up, r)),
-				...loop(circle(at, right, forward, r)),
-				...loop(circle(at, up, forward, r))
-			);
-		}
-	}
+	if (object.params.radius && !object.globalForce)
+		result.push(...sphereWires(at, orientation, radius));
 	if (
 		kind === 'directional' ||
 		kind === 'vortex' ||
@@ -410,14 +536,49 @@ export function shapeWires(object: SpatialObject, aspect: number): Wire[] {
 	return result;
 }
 
-export function framingRadius(object: SpatialObject) {
+/** Generated guides never enter the editor's object/selection/transform list. */
+export function memberGuides(object: SpatialObject, phaseOffset: number, aspect: number) {
+	const pattern = object.pattern;
+	if (!pattern) return [];
+	const { shape, size, count, phase, template } = pattern;
+	const [right, up] = basis(object.rotation);
+	const wrap = (cycle: number) => cycle - Math.floor(cycle);
+	// Match the pattern offset in both particle shaders. Template orientation is independent.
+	const time = wrap(phase) + phaseOffset;
+	if (!Number.isFinite(time)) return [];
+	return Array.from({ length: count }, (_, index) => {
+		const offset = shape === 'Circle' ? index / count : (0.5 * index) / (count - 1);
+		const cycle = wrap(time + offset);
+		const angle = 2 * Math.PI * cycle;
+		const line = 0.5 - Math.abs(2 * cycle - 1);
+		const position = plus(
+			object.position,
+			shape === 'Circle'
+				? plus(scale(right, Math.cos(angle) * size), scale(up, Math.sin(angle) * size))
+				: scale(right, line * size)
+		);
+		const member = { ...template, position };
+		return {
+			index,
+			position,
+			wires: shapeWires(member, aspect),
+			outerWires: outerFadeWires(member)
+		};
+	});
+}
+
+export function framingRadius(object: SpatialObject): number {
 	if (object.pattern)
-		return object.pattern.shape === 'Circle' ? object.pattern.size : object.pattern.size / 2;
+		return (
+			(object.pattern.shape === 'Circle' ? object.pattern.size : object.pattern.size / 2) +
+			framingRadius(object.pattern.template)
+		);
 	if (object.params.radius && !object.globalForce)
 		return object.radius * (object.outerFade ? 2 : 1);
 	if (object.params.extent && (object.kind !== 'emitter' || object.shape === 'Box'))
 		return length(object.extent) / 2;
-	if (object.kind === 'camera') return Math.max(1.7, object.ortho * 1.78);
+	if (object.kind === 'camera')
+		return object.projectionGuide?.radius ?? Math.max(1.7, object.ortho * 1.78);
 	if (object.kind === 'emitter' && object.shape === 'Omni') return omniRadius;
 	if (object.kind === 'emitter' && object.shape === 'Plane')
 		return Math.hypot(...object.planeSize) / 2;

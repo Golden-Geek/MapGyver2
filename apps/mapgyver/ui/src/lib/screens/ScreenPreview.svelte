@@ -28,6 +28,7 @@
 		unlink = () => {},
 		inner = false,
 		showMasks = false,
+		focused,
 		resetInner = () => {},
 		screen,
 		inputAvailable,
@@ -50,6 +51,7 @@
 		unlink?(corner: number): void;
 		inner?: boolean;
 		showMasks?: boolean;
+		focused: boolean;
 		resetInner?(handle: InnerWarpHandle): void;
 		screen: ScreenSnapshot;
 		inputAvailable: boolean;
@@ -90,7 +92,13 @@
 	const documentIdentity = $derived(`${appState.session?.projectGeneration ?? 0}:${screen.id}`);
 	let corner = $state<{ document: string; surface: SurfaceId; index: number } | null>(null);
 	const keyboardTarget = $derived.by<KeyboardTarget | null>(() => {
-		if (inner || !corner || corner.document !== documentIdentity || corner.surface !== selected)
+		if (
+			!focused ||
+			inner ||
+			!corner ||
+			corner.document !== documentIdentity ||
+			corner.surface !== selected
+		)
 			return null;
 		const surface = screen.surfaces.find((surface) => surface.reference.surface === selected);
 		const origin = surface?.definition.quad.corners[corner.index];
@@ -145,7 +153,7 @@
 		warpOutlines(screen, presentation ? warpDraft(presentation, extent) : acknowledgedWarp, groups)
 	);
 	const selection = $derived(
-		selectedSurface
+		focused && selectedSurface
 			? pointBounds(
 					selectedSurface.warp_guides?.outline.length
 						? selectedSurface.warp_guides.outline
@@ -166,12 +174,12 @@
 		aspect={extent ? extent.width / extent.height : 16 / 9}
 		identity={documentIdentity}
 		onselectionclear={() => {
-			if (!inputAvailable || gestureActive) return;
+			if (!focused || !inputAvailable || gestureActive) return;
 			corner = null;
 			select(null);
 		}}
 		onkeydown={(event) => {
-			if (event.key === 'Escape' && corner) {
+			if (event.key === 'Escape' && focused && corner) {
 				keyboard.cancel();
 				corner = null;
 				select(null);
@@ -215,7 +223,7 @@
 					{presentation}
 					onoverlays={setOverlays}
 					{screen}
-					{selected}
+					selected={focused ? selected : null}
 					{disabled}
 					selectionAvailable={inputAvailable}
 					{select}

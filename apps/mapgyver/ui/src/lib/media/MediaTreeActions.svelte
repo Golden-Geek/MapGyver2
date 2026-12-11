@@ -2,23 +2,86 @@
 	import { appState, IconButton, type UiNodeDto } from 'golden_ui';
 	import NodeAddButton from 'golden_ui/components/common/NodeAddButton.svelte';
 	import { mediaEditorFor, openEditorIcon, openMediaEditor } from './editors';
+	import { useMediaActivity } from './activity.svelte';
 	let { node }: { node: UiNodeDto } = $props();
 	const session = $derived(appState.session);
 	const editor = $derived(session && mediaEditorFor(session, node));
+	const isLive = useMediaActivity();
+	const mediaRow = $derived(
+		['mapgyver.media', 'mapgyver.media.reference'].includes(node.node_type)
+	);
 </script>
 
-{#if node.node_type === 'mapgyver.media.folder'}
-	<NodeAddButton
-		{node}
-		disabled={appState.session?.status !== 'connected' ||
-			appState.session.loading.visible ||
-			appState.session.hasActiveEditSession} />
-{:else if editor}
-	<IconButton
-		icon={openEditorIcon}
-		label={editor.label}
-		onclick={(event) => {
-			event.stopPropagation();
-			if (session) openMediaEditor(session, node);
-		}} />
-{/if}
+<span class="media-tree-actions">
+	<span class="live-slot">
+		{#if mediaRow && isLive(node.uuid)}
+			<span class="media-live" role="img" aria-label="Live" title="Live · Rendering">
+				<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+					<circle cx="8" cy="8" r="2" />
+					<path
+						d="M4.6 4.6a4.8 4.8 0 0 0 0 6.8l1.2-1.2a3.1 3.1 0 0 1 0-4.4zm6.8 0-1.2 1.2a3.1 3.1 0 0 1 0 4.4l1.2 1.2a4.8 4.8 0 0 0 0-6.8zM2.8 2.8a7.35 7.35 0 0 0 0 10.4L4 12a5.65 5.65 0 0 1 0-8zm10.4 0L12 4a5.65 5.65 0 0 1 0 8l1.2 1.2a7.35 7.35 0 0 0 0-10.4z" />
+				</svg>
+			</span>
+		{/if}
+	</span>
+	<span class="action-slot">
+		{#if node.node_type === 'mapgyver.media.folder'}
+			<NodeAddButton
+				{node}
+				disabled={session?.status !== 'connected' ||
+					session.loading.visible ||
+					session.hasActiveEditSession} />
+		{:else if editor}
+			<IconButton
+				class="media-tree-open-editor"
+				icon={openEditorIcon}
+				label={editor.label}
+				onclick={(event) => {
+					event.stopPropagation();
+					if (session) openMediaEditor(session, node);
+				}} />
+		{/if}
+	</span>
+</span>
+
+<style>
+	.media-tree-actions {
+		display: inline-grid;
+		grid-template-columns: 1.25rem 1.65rem;
+		align-items: center;
+		justify-items: center;
+		gap: 0.15rem;
+	}
+
+	.live-slot,
+	.action-slot,
+	.media-live {
+		display: inline-flex;
+	}
+
+	.media-live {
+		color: var(--gc-color-success);
+	}
+
+	.media-live > svg {
+		inline-size: 0.95rem;
+		block-size: 0.95rem;
+	}
+
+	:global(.media-tree-open-editor > img) {
+		inline-size: 1.05rem;
+		block-size: 1.05rem;
+		opacity: 0.58;
+		transition: opacity 120ms ease-out;
+	}
+
+	:global(.media-tree-open-editor:is(:hover, :focus-visible) > img) {
+		opacity: 1;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		:global(.media-tree-open-editor > img) {
+			transition: none;
+		}
+	}
+</style>

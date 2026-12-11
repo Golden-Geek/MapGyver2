@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-11",
+  "platform": "Windows x64, D3D11",
+  "adapter": "NVIDIA GeForce RTX 5080 Laptop GPU",
+  "color": {
+    "source": "Lossless PNG with 48 consecutive SDR shadow codes",
+    "previous_build_media_preview": { "distinct_codes": 8, "max_code_error": 7 },
+    "high_media_preview": { "distinct_codes": 48, "max_code_error": 0 },
+    "high_mapped_raw_screen_preview": { "distinct_codes": 48, "max_code_error": 0 },
+    "high_mapped_smooth_2x_screen_preview": { "distinct_codes": 48, "max_code_error": 0 },
+    "economy_each_stage": { "distinct_codes": 8, "max_code_error": 7 },
+    "ordinary_workbench_settings": true,
+    "live_edit_undo_new_and_reopen": true,
+    "changed_connector_or_encoder_bit_depth": false
+  },
+  "timing": {
+    "user_accepted_feedback_target_fps": 60,
+    "source": "1080p H.264 High with independently read pixel frame numbers",
+    "measurement": "Six seconds per run after trimming source startup and terminal hold, independent Spout consumer. Two final 60 fps runs and one run per other case. Not physical scanout.",
+    "aligned_output_clock_before_lock_free_sampling": [
+      { "fps": 60, "received": 360, "repeated": 2, "skipped": 2 },
+      { "fps": 120, "received": 720, "repeated": 12, "skipped": 12 }
+    ],
+    "aligned_output_clock_and_lock_free_sampling": [
+      {
+        "fps": 60,
+        "run": 1,
+        "received": 360,
+        "repeated": 0,
+        "skipped": 0,
+        "receiver_p99_interval_ms": 18.1317,
+        "receiver_max_interval_ms": 19.4373
+      },
+      {
+        "fps": 60,
+        "run": 2,
+        "received": 360,
+        "repeated": 0,
+        "skipped": 0,
+        "receiver_p99_interval_ms": 17.9421,
+        "receiver_max_interval_ms": 18.1379
+      },
+      {
+        "fps": 120,
+        "received": 718,
+        "repeated": 2,
+        "skipped": 4,
+        "receiver_p99_interval_ms": 11.3612,
+        "receiver_max_interval_ms": 20.1584
+      }
+    ],
+    "remaining": "The 120 fps trace includes late render wakes and missed delivery slots. Sustained, mixed-rate, physical display and original reported footage checks remain open."
+  }
+}

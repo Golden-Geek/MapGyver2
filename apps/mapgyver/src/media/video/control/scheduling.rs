@@ -10,10 +10,9 @@ use std::time::{Duration, Instant};
 
 impl GpuFrameClock for VideoControl {
     fn position_at(&self, instant: Instant) -> Option<FramePosition> {
-        let state = self.0.try_lock().ok()?;
-        state
-            .transport
-            .sample_at(state.clock.monotonic_at(instant).ok()?)
+        let view = self.2.load();
+        view.transport
+            .sample_at(view.clock.monotonic_at(instant).ok()?)
             .ok()?
             .frame_position()
             .ok()

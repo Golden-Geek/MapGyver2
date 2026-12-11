@@ -19,7 +19,9 @@ fn product_configuration_admits_eight_4k_sources_and_recovers_from_retained_gene
             reference
         })
         .collect::<Vec<_>>();
-    let config = crate::preview::config::configuration(1024 * 1024 * 1024, None).video;
+    let active_bytes = 8 * 4096 * 4096 * golden_video::PixelFormat::Rgba16Float.bytes_per_pixel();
+    let ceiling = 2 * active_bytes;
+    let config = crate::preview::config::configuration(ceiling, None).video;
     let mut renderer = ChannelRenderer::new(
         VideoRuntime::spawn_null(config.clone(), NullConfig::default()).unwrap(),
         config.plan_limits,
@@ -38,7 +40,7 @@ fn product_configuration_admits_eight_4k_sources_and_recovers_from_retained_gene
         .unwrap();
     installed(&renderer, first);
     assert_eq!(renderer.channels().len(), 8);
-    assert_eq!(renderer.snapshot().resources.unwrap().bytes_used, 512 * 1024 * 1024);
+    assert_eq!(renderer.snapshot().resources.unwrap().bytes_used, active_bytes);
     edit(
         &mut engine,
         MediaEdit::ConfigureMediaResolution {
@@ -66,7 +68,7 @@ fn product_configuration_admits_eight_4k_sources_and_recovers_from_retained_gene
             true
         })
     });
-    assert_eq!(renderer.snapshot().resources.unwrap().bytes_used, 512 * 1024 * 1024);
+    assert_eq!(renderer.snapshot().resources.unwrap().bytes_used, active_bytes);
     edit(
         &mut engine,
         MediaEdit::ConfigureMediaResolution {
@@ -89,10 +91,10 @@ fn product_configuration_admits_eight_4k_sources_and_recovers_from_retained_gene
                 .is_some_and(|active| active.generation == recovered.generation)
                 && resources.retiring_generations == 0
                 && resources.prepared_generations == 0
-                && resources.bytes_used == 512 * 1024 * 1024
+                && resources.bytes_used == active_bytes
         })
     });
-    assert_eq!(renderer.snapshot().resources.unwrap().bytes_used, 512 * 1024 * 1024);
-    assert!(renderer.snapshot().resources.unwrap().peak_bytes <= 1024 * 1024 * 1024);
+    assert_eq!(renderer.snapshot().resources.unwrap().bytes_used, active_bytes);
+    assert!(renderer.snapshot().resources.unwrap().peak_bytes <= ceiling);
     close(renderer);
 }

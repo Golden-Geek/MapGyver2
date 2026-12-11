@@ -1,7 +1,12 @@
 #![cfg(all(windows, feature = "native-qualification"))]
-//! Actual app plans under unchanged 1080p/4K byte ceilings.
+//! Historical 8-bit resource cohorts under unchanged 1080p/4K byte ceilings.
 
-use golden_core::{application::apply_project_intent, ui_sync::UiEditIntent};
+use golden_core::{
+    application::apply_project_intent,
+    node::Node,
+    parameter::{ParamValue, ParameterEventBehaviour},
+    ui_sync::UiEditIntent,
+};
 use golden_video::{
     AlphaMode, ColorEncoding, Extent2D, OutputId, PixelFormat, TextureDescriptor,
     native::{AdapterInfo, D3d11Config, InputLimits, OutputBinding, adapters, query_adapter_memory},
@@ -53,6 +58,22 @@ impl Scene {
     fn new(count: usize) -> Self {
         let mut engine = golden_core::app::create_new_project_engine::<AppNode>().unwrap();
         engine.apply_edits().unwrap();
+        // Preserve the original storage workload. Default High is covered separately by
+        // the MapGyver authoring and near-black pixel fixtures.
+        let node = engine
+            .nodes
+            .iter()
+            .find_map(|(id, node)| (node.node_data().meta.label == "Color precision").then_some(id))
+            .unwrap();
+        let ack = apply_project_intent(
+            &mut engine,
+            UiEditIntent::SetParam {
+                node,
+                value: ParamValue::Enum("Economy (8-bit)".into()),
+                behaviour: ParameterEventBehaviour::Append,
+            },
+        );
+        assert!(ack.success, "{ack:?}");
         let MediaEditResult::Created { reference: channel } = media_edit(
             &mut engine,
             MediaEdit::CreateMedia {

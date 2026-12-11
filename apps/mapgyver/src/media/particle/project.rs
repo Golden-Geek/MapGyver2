@@ -154,21 +154,218 @@ pub(super) const FORCE_GROUPS: Groups = &[
 
 pub(super) const CAMERA_GROUPS: Groups = &[
     ("positioning", &["position", "target_position", "pan", "tilt"]),
-    ("animation", &["pan_speed", "tilt_speed"]),
-    ("lens", &["projection", "field_of_view", "view_height"]),
-    ("depth_of_field", &["depth_of_field", "focus_distance", "max_blur"]),
+    ("animation", &["pan_speed", "tilt_speed", "animation_fade_time"]),
+    ("lens", &["lens_type", "field_of_view", "view_height"]),
+    ("depth_of_field", &["focus_distance", "max_blur"]),
 ];
 
+pub(super) fn migrate_pattern(owner: NodeUuid, children: &[ProjectNodeRecord]) -> Cow<'_, [ProjectNodeRecord]> {
+    let Some(legacy) = children.iter().find(|child| key(child) == "animation") else {
+        return Cow::Borrowed(children);
+    };
+    let enabled = legacy
+        .data
+        .as_ref()
+        .and_then(|data| data.get("value").or_else(|| data.get("default_value")))
+        .and_then(|value| value.get("Enum")?.as_str())
+        == Some("Along Shape");
+    let mut retained = children
+        .iter()
+        .filter(|child| key(child) != "animation")
+        .cloned()
+        .collect::<Vec<_>>();
+    if let Some(speed) = retained.iter_mut().find(|child| key(child) == "speed") {
+        speed.meta.enabled = Some(enabled);
+        speed.meta.can_be_disabled = None;
+    } else if enabled {
+        let mut speed = record(owner, "float", "speed");
+        speed.meta.enabled = Some(true);
+        retained.push(speed);
+    }
+    Cow::Owned(retained)
+}
+
 pub(super) fn group_camera(owner: NodeUuid, children: &[ProjectNodeRecord]) -> Cow<'_, [ProjectNodeRecord]> {
-    if children.iter().any(|child| key(child) == "rotation") {
-        let retained: Vec<_> = children
+    let legacy_projection = |node: &ProjectNodeRecord| {
+        key(node) == "projection"
+            && matches!(
+                node.data
+                    .as_ref()
+                    .and_then(|data| data.get("value")?.get("Enum")?.as_str()),
+                Some("Perspective" | "Orthographic")
+            )
+    };
+    let legacy_lens = |node: &ProjectNodeRecord| {
+        key(node) == "lens" && node.children.iter().any(|child| key(child) == "lens/projection")
+    };
+    let mut grouped = if children
+        .iter()
+        .any(|child| key(child) == "rotation" || legacy_projection(child) || legacy_lens(child))
+    {
+        let retained = children
             .iter()
             .filter(|child| key(child) != "rotation")
             .cloned()
-            .collect();
-        return Cow::Owned(group_parameters(owner, &retained, CAMERA_GROUPS).into_owned());
+            .map(|mut child| {
+                if legacy_projection(&child) {
+                    child.meta.decl_id = Some(DeclId("lens_type".into()));
+                    child.meta.label = None;
+                }
+                if legacy_lens(&child) {
+                    for field in &mut child.children {
+                        if key(field) == "lens/projection" {
+                            field.meta.decl_id = Some(DeclId("lens/lens_type".into()));
+                            field.meta.label = None;
+                        }
+                    }
+                }
+                child
+            })
+            .collect::<Vec<_>>();
+        Cow::Owned(group_parameters(owner, &retained, CAMERA_GROUPS).into_owned())
+    } else {
+        group_parameters(owner, children, CAMERA_GROUPS)
+    };
+    if let Some(index) = grouped.iter().position(|child| {
+        child.node_type == "folder" && key(child) == "animation" && child.meta.can_be_disabled == Some(false)
+    }) {
+        grouped.to_mut()[index].meta.can_be_disabled = None;
     }
-    group_parameters(owner, children, CAMERA_GROUPS)
+    migrate_depth_of_field(owner, &mut grouped);
+    migrate_projection(owner, &mut grouped);
+    grouped
+}
+
+fn migrate_projection(owner: NodeUuid, children: &mut Cow<'_, [ProjectNodeRecord]>) {
+    const FACES: [(&str, &str); 6] = [
+        ("room/front", "room/front_enabled"),
+        ("room/right", "room/right_enabled"),
+        ("room/back", "room/back_enabled"),
+        ("room/left", "room/left_enabled"),
+        ("room/floor", "room/floor_enabled"),
+        ("room/ceiling", "room/ceiling_enabled"),
+    ];
+    let unranged = |decl: &str| {
+        matches!(
+            decl,
+            "room/room_size"
+                | "room/room_offset"
+                | "dome/dome_radius"
+                | "dome/dome_height"
+                | "cylinder/cylinder_radius"
+                | "cylinder/cylinder_height"
+                | "cylinder/cylinder_ground"
+                | "cylinder/cylinder_eye"
+                | "lens/min_distance"
+                | "lens/max_distance"
+                | "lens/min_dist_fade"
+                | "lens/max_dist_fade"
+        )
+    };
+    for i in 0..children.len() {
+        let group = &children[i];
+        if key(group) == "projection" && group.meta.label.as_deref() == Some("Projection") {
+            children.to_mut()[i].meta.label = None;
+        } else if key(group) == "room"
+            && group.children.iter().any(|node| {
+                FACES.iter().any(|(face, _)| key(node) == *face)
+                    && (node.meta.enabled.is_some() || node.meta.can_be_disabled.is_some())
+            })
+        {
+            let room = &mut children.to_mut()[i].children;
+            for (face, pref) in FACES {
+                let Some(channel) = room.iter_mut().find(|node| key(node) == face) else {
+                    continue;
+                };
+                let disabled = channel.meta.enabled.take() == Some(false);
+                channel.meta.can_be_disabled = None;
+                if disabled && !room.iter().any(|node| key(node) == pref) {
+                    let mut toggle = record(owner, "bool", pref);
+                    toggle.data = Some(serde_json::json!({ "value": ParamValue::Bool(false) }));
+                    room.push(toggle);
+                }
+            }
+        }
+        for j in 0..children[i].children.len() {
+            let child = &children[i].children[j];
+            let remove_range = unranged(key(child))
+                && child
+                    .data
+                    .as_ref()
+                    .and_then(|d| d.get("constraints")?.get("range"))
+                    .is_some();
+            let angle = key(child) == "cylinder/cylinder_angle"
+                && child.data.as_ref().is_some_and(|d| {
+                    ["value", "default_value"].into_iter().any(|field| {
+                        d.get(field)
+                            .and_then(|v| v.get("Float")?.as_f64())
+                            .is_some_and(|v| !(0.0..=360.0).contains(&v))
+                    })
+                });
+            if remove_range || angle {
+                let Some(data) = children.to_mut()[i].children[j].data.as_mut() else {
+                    continue;
+                };
+                if remove_range
+                    && let Some(constraints) = data.get_mut("constraints").and_then(serde_json::Value::as_object_mut)
+                {
+                    constraints.remove("range");
+                }
+                if angle {
+                    for field in ["value", "default_value"] {
+                        if let Some(value) = data.get_mut(field).and_then(|v| v.get_mut("Float"))
+                            && let Some(degrees) = value.as_f64()
+                            && !(0.0..=360.0).contains(&degrees)
+                        {
+                            *value = serde_json::json!(degrees.rem_euclid(360.0));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn migrate_depth_of_field(owner: NodeUuid, children: &mut Cow<'_, [ProjectNodeRecord]>) {
+    let is_folder = |node: &ProjectNodeRecord| node.node_type == "folder" && key(node) == "depth_of_field";
+    let is_legacy_switch = |node: &ProjectNodeRecord| {
+        node.node_type == "bool" && matches!(key(node), "depth_of_field" | "depth_of_field/depth_of_field")
+    };
+    // Unkeyed/generic leftovers in the old lens layout do not carry a reliable lens state.
+    let obsolete = |node: &ProjectNodeRecord| {
+        is_legacy_switch(node) || (node.node_type == "bool" && matches!(key(node), "bool" | ""))
+    };
+    let legacy_enabled = |records: &[ProjectNodeRecord]| {
+        records
+            .iter()
+            .filter(|node| is_legacy_switch(node))
+            .find_map(|node| node.data.as_ref()?.get("value")?.get("Bool")?.as_bool())
+    };
+    let folder = children.iter().find(|node| is_folder(node));
+    let old_enabled = folder
+        .and_then(|node| legacy_enabled(&node.children))
+        .or_else(|| legacy_enabled(children));
+    // Old dense records can retain an always-on folder even when their switch was off.
+    let locked_folder = folder.is_some_and(|node| node.meta.can_be_disabled == Some(false));
+    let nested_obsolete = folder.is_some_and(|node| node.children.iter().any(obsolete));
+    if !locked_folder && !nested_obsolete && !children.iter().any(obsolete) {
+        return;
+    }
+    let nodes = children.to_mut();
+    nodes.retain(|node| !obsolete(node));
+    if let Some(folder) = nodes.iter_mut().find(|node| is_folder(node)) {
+        folder.children.retain(|node| !obsolete(node));
+        if locked_folder {
+            folder.meta.can_be_disabled = None;
+        }
+        if let Some(enabled) = old_enabled.or(locked_folder.then_some(false)) {
+            folder.meta.enabled = Some(enabled);
+        }
+    } else if old_enabled == Some(true) {
+        let mut folder = record(owner, "folder", "depth_of_field");
+        folder.meta.enabled = Some(true);
+        nodes.push(folder);
+    }
 }
 
 /// Move legacy standalone fields into Golden schema-owned folders without changing

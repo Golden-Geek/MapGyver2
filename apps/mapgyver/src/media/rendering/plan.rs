@@ -2,7 +2,7 @@
 use super::shaders::passes::PreparationIssue;
 use super::{ChannelRoute, Entry, PreparedChannel, ScreenEntry, ScreenRoute, SourceObservations};
 use crate::media::capture::CapturedChannels;
-use crate::media::protocol::{ChannelReference, ChannelSource};
+use crate::media::protocol::{ChannelReference, ChannelSource, MediaId};
 use crate::media::resolution::{self, ChannelAvailability, ChannelResolution, SourceObservation};
 use crate::preview::layout::{Handoff, PreviewImages, PreviewOutputs};
 use crate::screens::protocol::ScreenId;
@@ -20,6 +20,7 @@ pub(super) struct Prepared {
     pub submission: PlanSubmission,
     pub entries: HashMap<ChannelReference, Entry>,
     pub channels: Vec<PreparedChannel>,
+    pub live_media: Vec<MediaId>,
     pub screens: HashMap<ScreenId, ScreenEntry>,
     pub preview_images: PreviewImages,
 }
@@ -113,6 +114,12 @@ pub(super) fn build(
         captured
             .get(&reference)
             .filter(|channel| channel.enabled && observations.gpu_procedures)
+            .map(|channel| {
+                channel
+                    .particle_owner()
+                    .and_then(|owner| captured.get(&owner).copied())
+                    .unwrap_or(channel)
+            })
             .and_then(|channel| channel.particle.as_ref())
             .map_or(0, |scene| scene.pool_count())
     };
@@ -142,6 +149,8 @@ pub(super) fn build(
     let mut guards = capture.base_guards().cloned().collect::<Vec<_>>();
     let mut image_sources = HashMap::new();
     let mut prepared_channels = HashMap::<ChannelReference, PreparedChannel>::new();
+    #[cfg(particle_gpu)]
+    let mut particle_owners = HashMap::<ChannelReference, Vec<TextureId>>::new();
     for route in routes {
         if !seen_outputs.insert(route.output) {
             return Err("output routes must be unique".into());
@@ -574,39 +583,61 @@ pub(super) fn build(
                     resolution =
                         resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
                     #[cfg(particle_gpu)]
-                    if observations.gpu_procedures
-                        && !rejected.contains(&reference)
-                        && let Some(scene) = &channel.particle
-                    {
-                        let mut pools = scene.operations(particles.and_then(|worker| worker.active(reference)))?;
-                        if pools.len() == 1 {
-                            entry.particle_pools.clear();
-                            operation = pools.pop().unwrap();
+                    if observations.gpu_procedures && !rejected.contains(&reference) {
+                        let draw = if let Some(scene) = &channel.particle {
+                            Some((
+                                scene.operations(
+                                    particles.and_then(|worker| worker.active(reference)),
+                                    observations.particle_clock,
+                                )?,
+                                scene.pool_blend(),
+                            ))
+                        } else if let Some((owner, parameters)) = &channel.particle_view
+                            && let Some(sources) = particle_owners.get(owner)
+                            && let Some(scene) = &captured[owner].particle
+                        {
+                            Some((
+                                sources
+                                    .iter()
+                                    .map(|&source| RenderOperation::ProcedureView {
+                                        source,
+                                        parameters: parameters.clone(),
+                                    })
+                                    .collect(),
+                                scene.pool_blend(),
+                            ))
                         } else {
-                            entry.particle_pools.truncate(pools.len());
-                            while entry.particle_pools.len() < pools.len() {
-                                entry.particle_pools.push(allocate(next)?);
+                            None
+                        };
+                        if let Some((mut pools, blend)) = draw {
+                            if pools.len() == 1 {
+                                entry.particle_pools.clear();
+                                operation = pools.pop().unwrap();
+                            } else {
+                                entry.particle_pools.truncate(pools.len());
+                                while entry.particle_pools.len() < pools.len() {
+                                    entry.particle_pools.push(allocate(next)?);
+                                }
+                                let descriptor = crate::app::render_quality::Precision::High
+                                    .target(resolution.extent.ok_or("missing Particle System extent")?);
+                                submission
+                                    .plan
+                                    .passes
+                                    .extend(entry.particle_pools.iter().zip(pools).map(|(&output, operation)| {
+                                        RenderPass {
+                                            id: PassId::new(output.get()).unwrap(),
+                                            output,
+                                            descriptor,
+                                            operation,
+                                        }
+                                    }));
+                                operation = crate::media::particle::composite_pools(
+                                    entry.particle_pools.iter().copied(),
+                                    blend,
+                                );
                             }
-                            let mut descriptor =
-                                linear_target(resolution.extent.ok_or("missing Particle System extent")?);
-                            descriptor.format = PixelFormat::Rgba16Float;
-                            submission
-                                .plan
-                                .passes
-                                .extend(entry.particle_pools.iter().zip(pools).map(|(&output, operation)| {
-                                    RenderPass {
-                                        id: PassId::new(output.get()).unwrap(),
-                                        output,
-                                        descriptor,
-                                        operation,
-                                    }
-                                }));
-                            operation = crate::media::particle::composite_pools(
-                                entry.particle_pools.iter().copied(),
-                                scene.additive,
-                            );
+                            resolution.availability = ChannelAvailability::Ready;
                         }
-                        resolution.availability = ChannelAvailability::Ready;
                     }
                 }
                 Some(ChannelSource::Shader { .. }) => {
@@ -655,12 +686,7 @@ pub(super) fn build(
                             crate::media::protocol::SizePolicy::Automatic => matrix.canvas,
                             crate::media::protocol::SizePolicy::Fixed { extent } => extent,
                         };
-                        let descriptor = TextureDescriptor {
-                            extent,
-                            format: PixelFormat::Rgba8Unorm,
-                            color_encoding: ColorEncoding::Linear,
-                            alpha_mode: AlphaMode::Premultiplied,
-                        };
+                        let descriptor = capture.quality.target(extent);
                         if let Ok(mut layers) = super::derived::matrix_layers(channel, &prepared_channels) {
                             if matrix.opacity < 1.0 && layers.len() > 1 {
                                 let scratch = match entry.scratch {
@@ -706,12 +732,7 @@ pub(super) fn build(
                     if !rejected.contains(&reference) {
                         match super::derived::composition_layers(channel, *canvas, &prepared_channels) {
                             Ok(layers) => {
-                                let descriptor = TextureDescriptor {
-                                    extent: resolution.extent.unwrap(),
-                                    format: PixelFormat::Rgba8Unorm,
-                                    color_encoding: ColorEncoding::Linear,
-                                    alpha_mode: AlphaMode::Premultiplied,
-                                };
+                                let descriptor = capture.quality.target(resolution.extent.unwrap());
                                 resolution = resolution::resolve(definition, SourceObservation::Available(descriptor))?;
                                 operation = RenderOperation::Composite { layers };
                                 #[cfg(feature = "video-files")]
@@ -820,7 +841,7 @@ pub(super) fn build(
             {
                 entry.sequence_frame = None;
             }
-            let descriptor = linear_target(extent);
+            let descriptor = capture.quality.target(extent);
             #[cfg(particle_gpu)]
             let descriptor = if matches!(source, Some(ChannelSource::ParticleSystem))
                 && resolution.availability == ChannelAvailability::Ready
@@ -845,6 +866,15 @@ pub(super) fn build(
             }
             let target = alias.unwrap_or(entry.target);
             let raw_target = target;
+            #[cfg(particle_gpu)]
+            if channel.particle.is_some() && resolution.availability == ChannelAvailability::Ready {
+                let sources = if entry.particle_pools.is_empty() {
+                    vec![raw_target]
+                } else {
+                    entry.particle_pools.clone()
+                };
+                particle_owners.insert(reference, sources);
+            }
             #[cfg(all(windows, feature = "native-video"))]
             let target = if resolution.availability == ChannelAvailability::Ready && !rejected.contains(&reference) {
                 fx.append(
@@ -993,6 +1023,7 @@ pub(super) fn build(
                         tiles: &screen_tiles[&route.screen.id],
                         channels: &source_targets,
                         assets: calibration,
+                        precision: capture.quality,
                     },
                 )?;
                 target
@@ -1019,6 +1050,7 @@ pub(super) fn build(
                         extent: route.extent,
                         viewport: golden_video::plan::UnitRect::FULL,
                         raster_extent: render_extent,
+                        precision: capture.quality,
                     },
                 )?;
                 #[cfg(all(windows, feature = "native-video"))]
@@ -1032,12 +1064,7 @@ pub(super) fn build(
                     submission.plan.passes.push(RenderPass {
                         id: PassId::new(composite.get()).unwrap(),
                         output: composite,
-                        descriptor: TextureDescriptor {
-                            extent: render_extent,
-                            format: PixelFormat::Rgba8Unorm,
-                            color_encoding: ColorEncoding::Linear,
-                            alpha_mode: AlphaMode::Premultiplied,
-                        },
+                        descriptor: capture.quality.target(render_extent),
                         operation: RenderOperation::Composite { layers },
                     });
                 }
@@ -1045,12 +1072,7 @@ pub(super) fn build(
                     submission.plan.passes.push(RenderPass {
                         id: PassId::new(target.get()).unwrap(),
                         output: target,
-                        descriptor: TextureDescriptor {
-                            extent: route.extent,
-                            format: PixelFormat::Rgba8Unorm,
-                            color_encoding: ColorEncoding::Linear,
-                            alpha_mode: AlphaMode::Premultiplied,
-                        },
+                        descriptor: capture.quality.target(route.extent),
                         operation: RenderOperation::Sample {
                             source: composite,
                             filter: SampleFilter::Linear,
@@ -1081,6 +1103,7 @@ pub(super) fn build(
                     && captured[&channel.reference].particle.is_some()
             })
             .map(|channel| {
+                let scene = captured[&channel.reference].particle.as_ref().unwrap();
                 let pools = &entries[&channel.reference].particle_pools;
                 let sources = if pools.is_empty() {
                     std::slice::from_ref(&channel.raw_target)
@@ -1091,7 +1114,7 @@ pub(super) fn build(
                     channel.reference,
                     crate::preview::layout::ParticleDraws {
                         sources,
-                        additive: captured[&channel.reference].particle.as_ref().unwrap().additive,
+                        blend: scene.pool_blend(),
                     },
                 )
             })
@@ -1126,6 +1149,29 @@ pub(super) fn build(
     } else {
         PreviewImages::new()
     };
+    // Validate before publication and project activity from actual demanded passes, not
+    // from every captured channel. Preview-only and internal passes can also do live work.
+    let compiled = submission
+        .plan
+        .clone()
+        .compile_with_source_demands(&limits, &submission.source_demands)
+        .map_err(|error| error.to_string())?;
+    let targets: HashSet<_> = compiled.passes().iter().map(|pass| pass.output).collect();
+    let live_media: HashSet<_> = channels
+        .iter()
+        .filter(|channel| {
+            #[cfg(particle_gpu)]
+            let pool_live = entries[&channel.reference]
+                .particle_pools
+                .iter()
+                .any(|id| targets.contains(id));
+            #[cfg(not(particle_gpu))]
+            let pool_live = false;
+            channel.resolution.availability == ChannelAvailability::Ready
+                && (targets.contains(&channel.target) || targets.contains(&channel.raw_target) || pool_live)
+        })
+        .map(|channel| channel.reference.media)
+        .collect();
     for channel in &mut channels {
         if !captured[&channel.reference].public_output {
             channel.resolution = ChannelResolution {
@@ -1135,27 +1181,13 @@ pub(super) fn build(
             channel.source = None;
         }
     }
-    // Pure preparation validation, before publication can change a live runtime's desired plan.
-    submission
-        .plan
-        .clone()
-        .compile_with_source_demands(&limits, &submission.source_demands)
-        .map_err(|error| error.to_string())?;
     submission.guards = std::sync::Arc::from(guards);
     Ok(Prepared {
         submission,
         entries,
         channels,
+        live_media: live_media.into_iter().collect(),
         screens: screen_entries,
         preview_images,
     })
-}
-
-fn linear_target(extent: Extent2D) -> TextureDescriptor {
-    TextureDescriptor {
-        extent,
-        format: PixelFormat::Rgba8Unorm,
-        color_encoding: ColorEncoding::Linear,
-        alpha_mode: AlphaMode::Premultiplied,
-    }
 }

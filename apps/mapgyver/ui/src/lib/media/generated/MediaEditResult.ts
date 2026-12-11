@@ -33,6 +33,8 @@ import type { MediaKind } from "./MediaKind";
 import type { MediaManagerSnapshot } from "./MediaManagerSnapshot";
 import type { MediaPreviewPage } from "./MediaPreviewPage";
 import type { NodeUuid } from "./NodeUuid";
+import type { ParticleCameraPreview } from "./ParticleCameraPreview";
+import type { ParticlePatternPreview } from "./ParticlePatternPreview";
 import type { PictureFileBinding } from "./PictureFileBinding";
 import type { ShaderUniformRow } from "./ShaderUniformRow";
 import type { SpatialEditorBinding } from "./SpatialEditorBinding";
@@ -45,7 +47,7 @@ import type { VideoTransportSnapshot } from "./VideoTransportSnapshot";
 import type { WebControlRow } from "./WebControlRow";
 import type { WebcamCatalog } from "./WebcamCatalog";
 
-export type MediaEditResult = { "kind": "ParticleBehaviorInstantiated", instance: string, } | { "kind": "SequenceWaveform", pending: boolean, bin_ms: number, peaks: Array<[number, number]>, } | { "kind": "SequenceBlock", video: ChannelReference | null, duration_ms: number | null, preview: ChannelReference | null, preview_kind: MediaKind | null,
+export type MediaEditResult = { "kind": "ParticlePatterns", preview: ParticlePatternPreview | null, } | { "kind": "ParticleCamera", preview: ParticleCameraPreview | null, } | { "kind": "ParticleBehaviorInstantiated", instance: string, } | { "kind": "SequenceWaveform", pending: boolean, bin_ms: number, peaks: Array<[number, number]>, } | { "kind": "SequenceBlock", video: ChannelReference | null, duration_ms: number | null, preview: ChannelReference | null, preview_kind: MediaKind | null,
 /**
  * Identity of the still image source, independent of clip edits and playback.
  */

@@ -196,6 +196,20 @@ pub struct MediaTransport<C: Clock> {
     held_repeat: bool,
 }
 
+/// Immutable view of the same transport mapping and policy. Render sampling does not
+/// observe/advance the authority or acquire the mutex used by authoring and publishing.
+#[derive(Clone, Copy)]
+pub(super) struct TransportProjection {
+    mapping: TimeMapping,
+    source_range: Option<SourceRange>,
+    rate: PlaybackRate,
+    playing: bool,
+    looping: bool,
+    loop_overlap: Duration,
+    loop_start: Duration,
+    held_repeat: bool,
+}
+
 impl<C: Clock> MediaTransport<C> {
     /// New Video starts paused at zero, rate one and looping off.
     pub fn new(clock: C) -> Result<Self, TransportError> {
@@ -232,56 +246,31 @@ impl<C: Clock> MediaTransport<C> {
     /// Observe the immutable clock mapping. Reading never accumulates rounded frame periods.
     pub fn sample(&mut self) -> Result<TransportSample, TransportError> {
         let time = self.authority.sample()?;
-        self.project(time.show_position().as_nanos(), time.mapping())
+        self.projection_with_mapping(time.mapping())
+            .project(time.show_position().as_nanos())
     }
 
     #[cfg(feature = "video-files")]
     pub(super) fn sample_at(&self, time: MonotonicTime) -> Result<TransportSample, TransportError> {
-        let mapping = self.authority.mapping();
-        self.project(mapping.show_at(time)?.as_nanos(), mapping)
+        self.presentation_projection().sample_at(time)
     }
 
-    fn project(&self, raw: i64, mapping: TimeMapping) -> Result<TransportSample, TransportError> {
-        let reverse = self.reverse();
-        let crop_duration = self.duration();
-        let duration = nanos(crop_duration)?;
-        let timeline = (self.looping && (!self.loop_overlap.is_zero() || !self.loop_start.is_zero()))
-            .then(|| LoopTimeline::with_loop_start(crop_duration, self.loop_start, self.loop_overlap))
-            .flatten();
-        let loops = self.looping && duration > 0 && (self.loop_start.is_zero() || timeline.is_some());
-        let (position, cycle, playing) = if loops && (self.playing || self.held_repeat) {
-            if let Some(timeline) = timeline {
-                let projected = timeline
-                    .sample(ShowPosition::from_nanos(raw), reverse)
-                    .ok_or(TransportError::Overflow)?;
-                (nanos(projected.position)?, projected.cycle, self.playing)
-            } else {
-                let position = raw.rem_euclid(duration);
-                let cycle = raw.div_euclid(duration);
-                if reverse && position == 0 {
-                    (duration, cycle.checked_sub(1).ok_or(TransportError::Overflow)?, true)
-                } else {
-                    (position, cycle, true)
-                }
-            }
-        } else {
-            let ended = duration == 0
-                || (self.rate.numerator() > 0 && raw >= duration)
-                || (self.rate.numerator() < 0 && raw <= 0);
-            (raw.clamp(0, duration), 0, self.playing && !ended)
-        };
-        Ok(TransportSample {
-            epoch: mapping.epoch(),
-            cycle,
-            position: Duration::from_nanos(position as u64),
-            playing,
+    #[cfg(feature = "video-files")]
+    pub(super) fn presentation_projection(&self) -> TransportProjection {
+        self.projection_with_mapping(self.authority.mapping())
+    }
+
+    fn projection_with_mapping(&self, mapping: TimeMapping) -> TransportProjection {
+        TransportProjection {
             mapping,
-            duration: crop_duration,
-            looping: loops,
             source_range: self.source_range,
-            timeline,
-            reverse,
-        })
+            rate: self.rate,
+            playing: self.playing,
+            looping: self.looping,
+            loop_overlap: self.loop_overlap,
+            loop_start: self.loop_start,
+            held_repeat: self.held_repeat,
+        }
     }
 
     /// Atomically adopt freshly probed duration without resetting healthy channel consumers.
@@ -445,6 +434,56 @@ impl<C: Clock> MediaTransport<C> {
         self.playing = playing;
         self.held_repeat = false;
         Ok(())
+    }
+}
+
+impl TransportProjection {
+    #[cfg(feature = "video-files")]
+    pub(super) fn sample_at(self, time: MonotonicTime) -> Result<TransportSample, TransportError> {
+        self.project(self.mapping.show_at(time)?.as_nanos())
+    }
+
+    fn project(self, raw: i64) -> Result<TransportSample, TransportError> {
+        let reverse = self.rate.numerator() < 0;
+        let crop_duration = self.source_range.map_or(Duration::ZERO, SourceRange::duration);
+        let duration = nanos(crop_duration)?;
+        let timeline = (self.looping && (!self.loop_overlap.is_zero() || !self.loop_start.is_zero()))
+            .then(|| LoopTimeline::with_loop_start(crop_duration, self.loop_start, self.loop_overlap))
+            .flatten();
+        let loops = self.looping && duration > 0 && (self.loop_start.is_zero() || timeline.is_some());
+        let (position, cycle, playing) = if loops && (self.playing || self.held_repeat) {
+            if let Some(timeline) = timeline {
+                let projected = timeline
+                    .sample(ShowPosition::from_nanos(raw), reverse)
+                    .ok_or(TransportError::Overflow)?;
+                (nanos(projected.position)?, projected.cycle, self.playing)
+            } else {
+                let position = raw.rem_euclid(duration);
+                let cycle = raw.div_euclid(duration);
+                if reverse && position == 0 {
+                    (duration, cycle.checked_sub(1).ok_or(TransportError::Overflow)?, true)
+                } else {
+                    (position, cycle, true)
+                }
+            }
+        } else {
+            let ended = duration == 0
+                || (self.rate.numerator() > 0 && raw >= duration)
+                || (self.rate.numerator() < 0 && raw <= 0);
+            (raw.clamp(0, duration), 0, self.playing && !ended)
+        };
+        Ok(TransportSample {
+            epoch: self.mapping.epoch(),
+            cycle,
+            position: Duration::from_nanos(position as u64),
+            playing,
+            mapping: self.mapping,
+            duration: crop_duration,
+            looping: loops,
+            source_range: self.source_range,
+            timeline,
+            reverse,
+        })
     }
 }
 

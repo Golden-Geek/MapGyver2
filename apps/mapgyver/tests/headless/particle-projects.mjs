@@ -56,7 +56,8 @@ async function load(file) {
 	assert.equal(moreChannels.length, 0);
 	const [screen] = (await edit('screens', { kind: 'InspectManager' })).snapshot.screens;
 	assert.deepEqual(screen.surfaces[0].definition.source, channel.reference);
-	const sub = (parent) => nodes.filter(({ node_id }) => parent.children?.includes(node_id));
+	const byId = new Map(nodes.map((node) => [node.node_id, node]));
+	const sub = (parent) => (parent.children ?? []).map((id) => byId.get(id));
 	const child = (owner, key) => particleChild(nodes, owner, key);
 	const read = (owner, key) => child(owner, key)?.data.param.value;
 	const scene = child(

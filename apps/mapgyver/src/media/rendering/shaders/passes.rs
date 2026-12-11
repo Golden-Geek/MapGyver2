@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use golden_video::plan::{RenderOperation, RenderPass, SampleFilter, ShaderTexture};
 use golden_video::shader::{FragmentEffect, FragmentInput, FragmentStage, TEXTURE_INPUTS};
-use golden_video::{AlphaMode, ColorEncoding, PassId, PixelFormat, TextureDescriptor, TextureId};
+use golden_video::{PassId, TextureDescriptor, TextureId};
 
 use crate::media::capture::{CapturedChannel, CapturedChannels};
 use crate::media::protocol::{ChannelReference, ChannelSource};
@@ -52,12 +52,7 @@ pub(in crate::media::rendering) fn prepare(
                     .and_then(|extent| {
                         Passes::new(
                             program,
-                            TextureDescriptor {
-                                extent,
-                                format: PixelFormat::Rgba8Unorm,
-                                color_encoding: ColorEncoding::Linear,
-                                alpha_mode: AlphaMode::Premultiplied,
-                            },
+                            capture.quality.target(extent),
                             dimension_limit,
                             &channel.shader_uniforms,
                         )

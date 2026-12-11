@@ -85,10 +85,11 @@ cold Video cuts and seeks, and playback with the editor closed. Headless file te
 frame-aligned Duration extension, replacement trims and Undo/Redo. The Windows audio suite
 passed all 16 tests, and five Sequence audio tests passed five additional runs. Those checks
 covered gain changes, metadata edits, seeks and a stalled actor. The broader Audio Layer
-browser check hit a pre-existing replacement-undo failure. Clicking or dragging empty space in
-an embedded Curve Inspector now preserves the parent inspection. The shared browser fixture
-passed, and the MapGyver runtime check verified the parent selection and key creation before
-reproducing the existing key-drag pointer-capture failure. Physical listening, dedicated App Control
+browser check hit a pre-existing replacement-undo failure. An embedded Curve editor now keeps
+key, segment, and handle interaction in the current Inspector. Selection-only clicks no longer
+open history edits, and a new drag can capture while the previous Curve edit finishes. The shared
+browser fixture covered nested handle editing and the delayed edit handoff. The MapGyver runtime
+check passed live key editing and exact Undo/Redo. Physical listening, dedicated App Control
   layers, layer/group blending, and external timecode remain open. The isolated Windows
   workbench verified opt-in Media Layer and Layer Group channels in the Inspector and
   Reference picker, distinct Media Preview and mapped Screen pixels, Undo/Redo, copy,

@@ -111,9 +111,11 @@ impl MatrixVideoUse {
         } else {
             false
         };
+        if changed {
+            control.transport_changed(&state);
+        }
         drop(state);
         if changed {
-            control.1.advance();
             control.publish_feedback()?;
         }
         Ok(())
@@ -182,6 +184,9 @@ impl VideoControl {
             state.matrix_uses.pending = None;
         }
         let generation = state.matrix_generation;
+        if changed {
+            self.transport_changed(&state);
+        }
         drop(state);
         let lease = MatrixVideoUse {
             control: Some(self.clone()),
@@ -190,7 +195,6 @@ impl VideoControl {
             active: incoming,
         };
         if changed {
-            self.1.advance();
             self.publish_feedback()?;
         }
         Ok(lease)

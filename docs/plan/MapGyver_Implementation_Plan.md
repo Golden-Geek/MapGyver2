@@ -68,6 +68,24 @@ texture-sharing and NDI support against their native SDKs before advertising the
   Parameters, including triggers and optional-Parameter metadata. Interaction feedback must
   remain smooth at the display refresh rate independently of media/output frame cadence.
 
+### Color and motion quality follow-up
+
+- Default new and existing projects to 16-bit float linear working targets throughout Media,
+  effects, mixes and Screen warps, masks and resolves. Expose one project-wide Color precision
+  setting in the non-disableable Project Settings → Render Quality group. The 8-bit Economy
+  mode is an explicit memory/throughput trade-off and must never be selected automatically.
+  Keep actual source and endpoint formats separate from the working setting.
+- Verify near-black color using numbered shadow levels through ordinary Media and mapped Screen
+  output. Keep precision through Render Quality changes, history and project reopen. Recheck
+  allocation and cadence when comparing Raw and supersampled outputs.
+- Track Video decode readiness, source PTS, render delivery and physical presentation separately.
+  Use the next prepared frame's real timestamp when it gives a native file worker an earlier
+  deadline. Sample the committed clock and completed GPU images without contending with authoring
+  or a concurrent publication. Use numbered-frame output to distinguish repeated/missing source
+  frames from steady output ticks. The user accepted 60 fps as the target for this feedback
+  on 11 December. Keep higher rates available, but don't make them a condition of this gate.
+  Keep the existing sustained, mixed-rate and physical display qualification scopes separate.
+
 ## Milestones and dependencies
 
 IDs remain stable. Counts refer to numbered acceptance gates, not commits or
@@ -178,12 +196,13 @@ omit it for Solid Color. Remove authored Kind/SourceKind and generic Filter/Samp
 source kinds remain typed backend identity and sampling defaults to Linear. Keep each channel's
 actual source difference directly editable in expanded, compact Inspector rows.
 Webcam Camera and Capture Resolution remain active independently of device overrides. Each
-is a standard Golden enum Parameter populated from the device catalog. Flip is a standard
+is a standard Golden enum Parameter populated from the device catalog. New Webcam media
+select the first discovered camera, if any. Flip is a standard
 Golden boolean Parameter, on by default, that mirrors the rendered frame horizontally without
-restarting camera capture. Each camera property has a disableable Golden folder with standard
-Mode and Value parameters in the Inspector. It starts
-disabled and leaves the property at the device setting. Disabling an override restores the
-previous device setting without discarding the authored value.
+restarting camera capture. Each camera property is a single disableable numeric Golden
+Parameter. Enabling it applies its manual value. It starts disabled, letting the camera
+manage the property. Disabling it restores the device setting without discarding the
+authored value. Older explicit Auto overrides migrate to the disabled state.
 M11/5 adds media-level Manual/Auto Shared Texture selection with typed per-channel fields.
 Remove authored Shared Texture format, encoding, alpha and maximum dimensions:
 discover format/encoding at the native boundary, use straight alpha, and retain internal
@@ -1675,8 +1694,11 @@ the normalized Scale Over Life curve, emitter birth color, optional live scene c
 Color Over Life and Color Over Speed gradients, and
 Emitter and Force Groups as typed Golden authoring. Groups use one template for
 evenly spaced Circle and Line members, with optional motion driven by the particle
-simulation clock. Preserve existing particle targeting, object budgets and old projects.
+simulation clock. Ease back to the authored phase with continuous phase velocity when
+animation is disabled. Preserve existing particle targeting, object budgets and old projects.
 Expose emitter and force enable states and group children through the shared Golden Outliner tree.
+Keep viewport gizmo visibility separate from simulation enable states. Support per-object
+and folder visibility, drag painting, and force, emitter, and selection filters below search.
 Keep the fixed Particles and Output Camera nodes separate from disableable folders.
 Allow the starter emitter to be replaced or removed, and keep budgets scene-wide.
 Keep numeric authoring open-ended where the domain permits it.
@@ -1700,6 +1722,14 @@ Keep depth of field optional on the Output Camera. Expose typed focus distance, 
 blur style, and blur brightness in its Golden folder. Retain the original Soft style and offer
 Fast, Gaussian, and Bokeh without adding separate blur passes. Blur brightness adjusts
 defocused RGB without changing opacity. Leave the independent editor orbit sharp.
+Extend the Output Camera with Standard, Room, Cylinder and Dome modes. Standard preserves
+perspective and orthographic lenses. All modes share the optional distance fades and depth
+of field. Room publishes six stable face channels from one off-axis eye and shared simulation.
+Typed Boolean controls mute face signals without breaking routes. Allow translation and
+rotation of the entire immersive rig. Cylinder publishes a partial or wrapping unwrapped
+panorama. Dome supports 180° and 210° Dome Masters and a 2:1 equirectangular source. Keep
+projection-specific settings through mode changes and preserve the identities of existing
+channels and migrated lens parameters.
 Verify editor and automation authoring, history and persistence, and rendered behavior
 on the D3D11 and portable particle routes. See the [Particle System guide](../architecture/mapgyver-particle-media.md#authoring-forces-patterns-and-size).
 

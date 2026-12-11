@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { leafName, parameterChildren, particleChild } from '../particle-graph.mjs';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -186,7 +186,8 @@ try {
 		const field = nodes.find(({ uuid }) => uuid === created.uuid);
 		assert.deepEqual(value(nodes, field, 'field'), { Enum: type });
 		const local = child(nodes, field, 'local_force');
-		assert.equal(field.children[0], local.node_id);
+		const positioning = subtree(nodes, field).find(({ decl_id }) => decl_id === 'positioning');
+		assert.equal(positioning?.children[0], local.node_id);
 		assert.deepEqual(local.data.param.value, { Bool: false });
 		fields.set(type, field);
 	}
@@ -268,8 +269,13 @@ try {
 	await write(child(nodes, template, 'torus_inner_radius'), { Float: 2.5 });
 	await write(child(nodes, template, 'torus_tube_radius'), { Float: 0.6 });
 	await write(child(nodes, layout, 'shape'), { Enum: 'Line' });
-	await write(child(nodes, layout, 'animation'), { Enum: 'Along Shape' });
-	await write(child(nodes, layout, 'speed'), { Float: -15 });
+	const animationSpeed = child(nodes, layout, 'speed');
+	assert.equal(particleChild(nodes, layout, 'animation'), undefined);
+	assert.equal(animationSpeed.meta.enabled, false);
+	assert.equal(animationSpeed.meta.can_be_disabled, true);
+	await write(animationSpeed, { Float: -15 });
+	await write(child(nodes, layout, 'animation_fade_time'), { Float: 0.41 });
+	await intent({ kind: 'patchMeta', node: animationSpeed.node_id, patch: { enabled: true } });
 	await write(child(nodes, layout, 'size'), { Float: 1500 });
 	await write(child(nodes, layout, 'phase'), { Float: -2.25 });
 	await write(child(nodes, layout, 'rotation'), { Vec3: [0, 0, 720] });
@@ -280,7 +286,7 @@ try {
 	);
 	await write(child(nodes, forceTemplate, 'field'), { Enum: 'Curl' });
 	const localForce = child(nodes, forceTemplate, 'local_force');
-	await write(localForce, { Bool: true });
+	assert.deepEqual(localForce.data.param.value, { Bool: true });
 	await write(child(nodes, forceTemplate, 'weight_fade'), { Float: 42 });
 	await write(child(nodes, forceTemplate, 'inside_factor'), { Float: 0.25 });
 	await write(child(nodes, forceTemplate, 'outside_factor'), { Float: 0.8 });
@@ -301,7 +307,10 @@ try {
 	assert.deepEqual(value(await graph(), particles, 'particle_stretch'), { Float: 3.5 });
 	const curve = child(nodes, particles, 'size_over_life');
 	assert.equal(curve.meta.label, 'Scale Over Life');
-	assert.equal(subtree(nodes, curve).some(({ node_type }) => node_type === 'animation_curve_range'), false);
+	assert.equal(
+		subtree(nodes, curve).some(({ node_type }) => node_type === 'animation_curve_range'),
+		false
+	);
 	const byPosition = (nodes, owner, type) =>
 		subtree(nodes, owner)
 			.filter(({ node_type }) => node_type === type)
@@ -406,6 +415,7 @@ try {
 			groups: groups.map((group) => ({
 				uuid: group.uuid,
 				pattern: parameters(child(nodes, group, 'pattern')),
+				moving: child(nodes, child(nodes, group, 'pattern'), 'speed').meta.enabled,
 				template: parameters(child(nodes, group, 'template'))
 			})),
 			forces: roots
@@ -430,6 +440,8 @@ try {
 	assert.deepEqual(sharedForce.inside_factor, { Float: 0.25 });
 	assert.deepEqual(sharedForce.outside_factor, { Float: 0.8 });
 	assert.equal(largeEmitter.pattern.phase.Float, -2.25);
+	assert.equal(largeEmitter.pattern.animation_fade_time.Float, 0.41);
+	assert.equal(largeEmitter.moving, true);
 	assert.deepEqual(largeEmitter.pattern.rotation.Vec3, [0, 0, 720]);
 	assert.equal(before.forces.find(({ uuid }) => uuid === drag.uuid).damping.Float, 65);
 	const strongNoise = before.forces.find(({ uuid }) => uuid === curl.uuid);
@@ -441,13 +453,61 @@ try {
 	assert.equal((await post('project-load', { path: saved })).path, saved);
 	assert.deepEqual(authored(await graph()), before);
 
+	const globalPath = path.join(directory, 'global-force-group.mapgyver');
+	const loaded = await graph();
+	const loadedForce = child(
+		loaded,
+		loaded.find(({ uuid }) => uuid === force.uuid),
+		'template'
+	);
+	await write(child(loaded, loadedForce, 'local_force'), { Bool: false });
+	assert.equal((await post('project-save', { path: globalPath })).ok, true);
+	assert.equal((await post('project-new', {})).ok, true);
+	assert.equal((await post('project-load', { path: globalPath })).path, globalPath);
+	const globalNodes = await graph();
+	const globalForce = child(
+		globalNodes,
+		globalNodes.find(({ uuid }) => uuid === force.uuid),
+		'template'
+	);
+	const globalLocal = child(globalNodes, globalForce, 'local_force').data.param;
+	assert.deepEqual(globalLocal.value, { Bool: false });
+	assert.deepEqual(
+		globalLocal.default_value,
+		{ Bool: true },
+		'Reset to Default stays local after reload'
+	);
+
 	const previous = JSON.parse(await readFile(saved, 'utf8'));
+	function legacyPattern(node) {
+		if (node.type === scope + 'group_pattern') {
+			const children = node.children ?? [];
+			const speed = children.find((child) => child.meta?.decl_id === 'speed');
+			const wasMoving = speed?.meta.enabled === true;
+			if (speed) {
+				delete speed.meta.enabled;
+				delete speed.meta.can_be_disabled;
+			}
+			node.children = children.filter((child) => child.meta?.decl_id !== 'animation_fade_time');
+			if (wasMoving) {
+				node.children.push({
+					uuid: randomUUID(),
+					type: 'enum',
+					meta: { decl_id: 'animation' },
+					data: { value: { Enum: 'Along Shape' } }
+				});
+			}
+		}
+		for (const child of node.children ?? []) legacyPattern(child);
+	}
+	legacyPattern(previous.root);
 	function removeNewParameters(node) {
-		const fields = node.type === scope + 'field_force'
-			? ['damping', 'octaves', 'roughness', 'lacunarity']
-			: node.type === scope + 'particles'
-				? ['orient_particle', 'particle_stretch']
-				: [];
+		const fields =
+			node.type === scope + 'field_force'
+				? ['damping', 'octaves', 'roughness', 'lacunarity']
+				: node.type === scope + 'particles'
+					? ['orient_particle', 'particle_stretch']
+					: [];
 		const retain = (child) => !fields.includes(child.meta?.decl_id?.split('/').at(-1));
 		if (fields.length && node.children) {
 			node.children = node.children.filter(retain);
@@ -464,6 +524,11 @@ try {
 	const legacy = authored(await graph());
 	assert.deepEqual(legacy.orientation, { Enum: 'Face Camera' });
 	assert.deepEqual(legacy.stretch, { Float: 1 });
+	const legacyEmitter = legacy.groups.find(({ uuid }) => uuid === group.uuid);
+	assert.equal(legacyEmitter.moving, true);
+	assert.deepEqual(legacyEmitter.pattern.speed, { Float: -15 });
+	assert.deepEqual(legacyEmitter.pattern.animation_fade_time, { Float: 0.75 });
+	assert.equal(legacy.groups.find(({ uuid }) => uuid === force.uuid).moving, false);
 	const oldNoise = legacy.forces.filter(({ field }) => ['Perlin', 'Curl'].includes(field.Enum));
 	assert.equal(oldNoise.length, 2);
 	for (const force of oldNoise) {
@@ -471,6 +536,19 @@ try {
 		assert.deepEqual(force.roughness, { Float: 0.5 });
 		assert.deepEqual(force.lacunarity, { Float: 2 });
 	}
+	function omitDefaultLegacySpeed(node) {
+		if (node.type === scope + 'group_pattern') {
+			node.children = (node.children ?? []).filter(({ meta }) => meta?.decl_id !== 'speed');
+		}
+		for (const child of node.children ?? []) omitDefaultLegacySpeed(child);
+	}
+	omitDefaultLegacySpeed(previous.root);
+	const implicitSpeedPath = path.join(directory, 'legacy-default-pattern-speed.mapgyver');
+	await writeFile(implicitSpeedPath, JSON.stringify(previous));
+	assert.equal((await post('project-load', { path: implicitSpeedPath })).path, implicitSpeedPath);
+	const implicitSpeed = authored(await graph()).groups.find(({ uuid }) => uuid === group.uuid);
+	assert.equal(implicitSpeed.moving, true);
+	assert.deepEqual(implicitSpeed.pattern.speed, { Float: 0.25 });
 	console.log(
 		JSON.stringify({
 			effectDefaults: true,
@@ -481,6 +559,94 @@ try {
 			legacyNoiseDefaults: true
 		})
 	);
+	if (process.argv.includes('--motion-pixels')) {
+		assert.equal((await post('project-new', {})).ok, true);
+		const reference = await createMedia();
+		let tree = await graph();
+		const owner = child(
+			tree,
+			tree.find(({ uuid }) => uuid === reference.media),
+			'particle_scene'
+		);
+		const item = owner.creatable_user_items.find(({ label }) => label === 'Emitter Group');
+		const added = await create(owner, item);
+		tree = await graph();
+		const emitterGroup = tree.find(({ uuid }) => uuid === added.uuid);
+		const pattern = child(tree, emitterGroup, 'pattern');
+		const shared = child(tree, emitterGroup, 'template');
+		const particles = child(tree, owner, 'particles');
+		const camera = tree.find(({ node_type }) => node_type === scope + 'camera');
+		const set = (node, key, value) => write(child(tree, node, key), value);
+		const pause = (paused) => set(particles, 'paused', { Bool: paused });
+		const animation = (enabled) =>
+			intent({
+				kind: 'patchMeta',
+				node: child(tree, pattern, 'speed').node_id,
+				patch: { enabled }
+			});
+		const phase = async () => {
+			const { result } = await intent({
+				kind: 'invokeAppOperation',
+				namespace: 'mapgyver.media',
+				operation: 'edit',
+				payload: { kind: 'InspectParticlePatterns', scene: owner.uuid }
+			});
+			return result.value.preview.phases.find((entry) => entry.pattern === pattern.uuid).offset;
+		};
+		const capture = async (test) => {
+			let frame;
+			for (let i = 0; i < 10; i++) {
+				frame = await capturePortable(reference);
+				if (test(frame.red)) return frame.red;
+				await delay(80);
+			}
+			assert.fail(`Unexpected pattern pixels: ${JSON.stringify(frame)}`);
+		};
+		await pause(true);
+		await set(child(tree, owner, 'emitter'), 'active', { Bool: false });
+		await set(particles, 'point_size', { Float: 30 });
+		await set(particles, 'fade', { Float: 0 });
+		await set(camera, 'lens_type', { Enum: 'Orthographic' });
+		await set(camera, 'position', { Vec3: [0, 0.5, -6] });
+		await set(camera, 'target_position', { Vec3: [0, 0.5, 0] });
+		await set(shared, 'position', { Vec3: [0, 0.5, 0] });
+		await set(shared, 'speed', { Float: 0 });
+		await set(shared, 'rate', { Float: 2000 });
+		await set(shared, 'lifetime', { Float: 0.1 });
+		await set(shared, 'birth_color', { Color: [1, 0, 0, 1] });
+		await set(pattern, 'speed', { Float: 0.35 });
+		await set(pattern, 'animation_fade_time', { Float: 0.4 });
+		await animation(true);
+		await set(particles, 'reset', { Trigger: [] });
+		const atStart = await capture(({ count, height }) => count > 100 && height < 55);
+		await pause(false);
+		let current = 0;
+		for (let i = 0; i < 150 && current < 0.22; i++) {
+			await delay(10);
+			current = await phase();
+		}
+		assert(current >= 0.22 && current <= 0.35, `expected quarter turn, got ${current}`);
+		await pause(true);
+		const atTurn = await capture(({ count, height }) => count > 100 && height > 170);
+		const heldPhase = await phase();
+		await set(pattern, 'animation_fade_time', { Float: 1.25 });
+		await animation(false);
+		assert.equal(await phase(), heldPhase, 'disabling while paused retains the held phase');
+		await pause(false);
+		let carried = heldPhase;
+		for (let i = 0; i < 20 && carried <= heldPhase + 0.002; i++) {
+			carried = await phase();
+			await delay(5);
+		}
+		assert(carried > heldPhase + 0.002, 'the return initially carries the outgoing phase velocity');
+		const deadline = Date.now() + 5000;
+		while ((await phase()) !== 0 && Date.now() < deadline) await delay(30);
+		assert.equal(await phase(), 0);
+		const atReturn = await capture(
+			({ count, y, height }) => count > 100 && height < 55 && Math.abs(y - atStart.y) < 6
+		);
+		console.log(JSON.stringify({ patternPixels: [atStart, atTurn, atReturn] }));
+	}
 	if (process.argv.includes('--portable-pixels')) {
 		assert.equal((await post('project-new', {})).ok, true);
 		const reference = await createMedia();

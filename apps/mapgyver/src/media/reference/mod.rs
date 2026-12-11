@@ -121,15 +121,20 @@ pub(super) struct Channels<'a> {
     engine: &'a AppEngine,
     next: Option<NodeId>,
     rows: super::sequence::outputs::Rows,
+    faces: std::array::IntoIter<Option<NodeId>, 6>,
     include_hidden: bool,
 }
 impl<'a> Channels<'a> {
     pub fn new(engine: &'a AppEngine, owner: Option<NodeId>, include_hidden: bool) -> Self {
         let mut rows = super::sequence::outputs::Rows::default();
+        let mut faces = [None; 6];
         let next = owner.and_then(|id| match engine.nodes.get(id)? {
             AppNode::Media(media) => {
                 if media.kind() == MediaKind::Sequence {
                     rows = super::sequence::outputs::Rows::new(engine, id);
+                }
+                if let Some(camera) = super::particle::projection::camera(engine, media) {
+                    faces = super::particle::projection::outputs(camera);
                 }
                 engine.nodes.get(media.channels_node()?)?.node_data().first_child
             }
@@ -140,6 +145,7 @@ impl<'a> Channels<'a> {
             engine,
             next,
             rows,
+            faces: faces.into_iter(),
             include_hidden,
         }
     }
@@ -166,6 +172,13 @@ impl<'a> Iterator for Channels<'a> {
                     .is_some_and(|row| super::sequence::outputs::exposed(self.engine, row))
             {
                 return Some(node);
+            }
+        }
+        for id in self.faces.by_ref().flatten() {
+            if let Some(AppNode::MediaChannel(channel)) = self.engine.nodes.get(id)
+                && (self.include_hidden || super::visibility::channel_exposed(self.engine, channel))
+            {
+                return Some(channel.as_ref());
             }
         }
         None

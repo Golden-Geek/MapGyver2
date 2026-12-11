@@ -420,6 +420,7 @@ pub fn capture_screen(engine: &AppEngine, screen: ScreenId, maximum_surfaces: us
     guards.extend(project.guards.iter().cloned());
     let mut surfaces = Vec::new();
     let mut masks = Vec::new();
+    let mut resolved_sources = HashMap::new();
     let mut slots = 0;
     let mut child = node.node_data().first_child;
     while let Some(id) = child {
@@ -449,6 +450,24 @@ pub fn capture_screen(engine: &AppEngine, screen: ScreenId, maximum_surfaces: us
         };
         let mut definition = surface.definition();
         definition.enabled = surface.node_data().effective_enabled;
+        if definition.enabled
+            && definition.calibration == Calibration::Off
+            && let Some(source) = definition.source
+        {
+            // An unexposed camera face or timeline export keeps its authored route, but
+            // contributes no layer until it is exposed again. Capture the route guard even
+            // while hidden so an old image cannot stay installed after an authoring edit.
+            definition.source = match resolved_sources.entry(source) {
+                std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                std::collections::hash_map::Entry::Vacant(entry) => *entry.insert(
+                    crate::media::MediaSource {
+                        media: source.media,
+                        channel: Some(source.channel),
+                    }
+                    .capture(engine, &mut guards)?,
+                ),
+            };
+        }
         let warp = surface.inner_warp(engine);
         surfaces.push(CapturedSurface {
             definition,

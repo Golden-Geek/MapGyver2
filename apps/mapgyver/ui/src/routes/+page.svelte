@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { chooseNewMediaSource, chooseSourceEvent } from '../lib/media/choose-source';
 	import { channelsType, visibleChannel } from '../lib/media/hierarchy';
 	import {
@@ -15,9 +15,9 @@
 		type UserPanelDefinitionMap
 	} from 'golden_ui';
 	import { hasDesktopHost } from 'golden_ui/host/desktop';
-	import { BrowserPreviewQuality, provideBrowserPreviews } from 'golden_video_ui';
+	import { BrowserPreviewQuality } from 'golden_video_ui';
 	import explorerIcon from 'golden_ui/style/icons/node/folder.svg';
-	import { providePreview } from '../lib/preview/context.svelte';
+	import { usePreview } from '../lib/preview/context.svelte';
 	import MediaManagerPanel from '../lib/media/MediaManagerPanel.svelte';
 	import ChannelsInspector from '../lib/media/ChannelsInspector.svelte';
 	import MediaPreviewPanel from '../lib/media/MediaPreviewPanel.svelte';
@@ -52,8 +52,7 @@
 	import RecorderPanel from '../lib/recording/RecorderPanel.svelte';
 	import RecorderToolbar from '../lib/recording/RecorderToolbar.svelte';
 	const host = useApplicationHost(),
-		browserPreviews = provideBrowserPreviews(),
-		preview = providePreview(() => hasDesktopHost() || browserPreviews.mode !== 'disabled');
+		preview = usePreview();
 	provideDocumentSelection();
 	provideRecorder();
 	provideVideoStatus();
@@ -65,7 +64,7 @@
 	registerCompositionContextMenu();
 	registerActionIcon('remove', removeIcon);
 	registerNodeInspectorMatcher(
-		'mapgyver.sequence.channels',
+		'mapgyver.derived.channels',
 		(node) => {
 			if (node.node_type !== channelsType) return false;
 			const session = appState.session;
@@ -74,8 +73,10 @@
 				owner != null &&
 				session
 					?.getNodeData(owner)
-					?.children.some(
-						(id) => session.getNodeData(id)?.node_type === 'golden.timeline.sequence'
+					?.children.some((id) =>
+						['golden.timeline.sequence', 'mapgyver.particle.scene'].includes(
+							session.getNodeData(id)?.node_type ?? ''
+						)
 					) === true
 			);
 		},
@@ -107,7 +108,6 @@
 				void chooseNewMediaSource(session, media);
 		});
 	});
-	onMount(() => preview.mount());
 	// Medias is a container. Its children are already presented in the Medias panel.
 	registerNodeInspector('mapgyver.media.manager', { childFilter: () => false });
 	registerNodeInspector('mapgyver.recorder', {

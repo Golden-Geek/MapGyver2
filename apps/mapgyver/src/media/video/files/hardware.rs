@@ -140,7 +140,7 @@ impl Run {
         let mut cached = None;
         let mut retry = None;
         let mut cursor = None;
-        let mut loop_cursor = None;
+        let mut cursor_window = None;
         let mut loop_pair: Option<LoopPair> = None;
         let mut epoch = None;
         let mut software_image: Option<(i64, Arc<golden_video::image::ImageData>)> = None;
@@ -157,12 +157,12 @@ impl Run {
             let revision = self.control.revisions();
             let _subscription = revision.guard_at(revision.current()).subscribe(worker.wake_notifier());
             let _subtitles = self.subtitle_channel.subscribe(worker.wake_notifier());
-            let sample = self.control.sample()?;
+            let (observed_at, sample) = self.control.sample_with_instant()?;
             subtitles.service(self, worker, &reader, sample);
             if epoch != Some(sample.epoch) {
                 epoch = Some(sample.epoch);
                 cursor = None;
-                loop_cursor = None;
+                cursor_window = None;
                 retry = None;
                 if let Some(publisher) = &publisher {
                     // Old windows plus a completed rejected image can otherwise pin all three
@@ -241,7 +241,7 @@ impl Run {
                     } else if self.control.sample()?.epoch != expected.sample.epoch {
                         ready = None;
                         cursor = None;
-                        loop_cursor = None;
+                        cursor_window = None;
                     }
                 }
                 waiting = publisher.is_pending() || ready.is_some();
@@ -258,11 +258,12 @@ impl Run {
                 );
                 continue;
             }
+            let mut scheduled_wake = None;
             if !waiting {
                 let target = if let Some(target) = retry {
                     Some(target)
                 } else if sample.timeline.is_some() {
-                    scheduling::loop_target(sample, loop_cursor)?
+                    scheduling::loop_target(sample, cursor_window)?
                 } else {
                     scheduling::target(
                         sample,
@@ -423,7 +424,7 @@ impl Run {
                             });
                             retry = None;
                             cursor = Some(target);
-                            loop_cursor = if target.timeline.is_some() { window } else { None };
+                            cursor_window = window;
                             reader.mark_published();
                             if software && target.playing && target.timeline.is_none() {
                                 let now = self.control.sample()?;
@@ -453,9 +454,12 @@ impl Run {
                                     image.clone(),
                                 ));
                                 cursor = Some(target);
-                                if target.timeline.is_some() {
-                                    loop_cursor = Some(super::super::frames::loop_window(target, frame)?);
-                                }
+                                let window = super::super::frames::loop_window(target, frame);
+                                cursor_window = if target.timeline.is_some() {
+                                    Some(window?)
+                                } else {
+                                    window.ok()
+                                };
                                 waiting = true;
                             } else {
                                 self.control.refresh_gpu_neighbours(
@@ -470,15 +474,17 @@ impl Run {
                             reader.prepare_previous()?;
                         }
                     }
+                } else if scheduling::timed(sample)
+                    && let Some(window) = cursor_window
+                {
+                    scheduled_wake =
+                        pacing::ahead_deadline(observed_at, sample.frame_position()?, sample.mapping.rate(), window);
                 }
             }
+            let deadline = pacing::deadline(turn_started, sample.playing, waiting || reader.catching_up);
             worker.wait_until(
                 checkpoint,
-                subtitles.deadline(pacing::deadline(
-                    turn_started,
-                    sample.playing,
-                    waiting || reader.catching_up,
-                )),
+                subtitles.deadline(scheduled_wake.map_or(deadline, |wake| wake.min(deadline))),
             );
         }
         Ok(())

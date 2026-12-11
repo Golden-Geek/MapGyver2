@@ -4,6 +4,12 @@ MapGyver owns selected-media resolution and panel presentation choices. Golden o
 transport, native preview geometry and completion-based view retirement. The Inspector keeps
 authored Parameters and Channels; it no longer embeds media images.
 
+The Medias outliner shows a Live icon while at least one usable channel of a media is in
+an installed render plan and its passes are demanded. This includes nested inputs and
+shared References, whether or not they are selected. Preview, output and recording
+renderers contribute independently. One-shot thumbnails and unavailable placeholders
+do not light the icon. The status is runtime-only and never saved with the project.
+
 ## Browser previews
 
 Golden's browser components request frames while intersecting a visible document. A single
@@ -40,6 +46,11 @@ visible cells. Scrolling a source out of view releases its grid registration.
 
 ## Native presentation
 
+The root layout owns the preview session for the window. A development hot update can
+remount the workbench and replace its viewport registrations without replacing that
+session. The same owner clears the old retirement covers once the replacement layout
+is confirmed. A full page reload starts a fresh session.
+
 The native window canvas follows Golden's `--gc-color-panel`, matching Composition's grey
 surround. Preview protocol v7 carries one straight-alpha sRGB byte colour per measured Layout
 cohort. Golden UI caches a one-pixel CSS colour sample per window session and resamples only
@@ -51,9 +62,10 @@ Image bounds and overlay clipping have separate responsibilities. Content-only b
 the clipped image destination, including when the source is absent or translucent. The larger
 viewport clip remains available for native frames, handles and hit testing outside the image.
 Screen Warping and Surface Source retain their existing shared Viewport2D/NativePreview
-adapters; no app-specific theme reader or duplicate geometry owner is added. The existing five
-preview passes/textures and linear RGBA8 precision are unchanged. Authored output plans never
-consume the window canvas colour.
+adapters; no app-specific theme reader or duplicate geometry owner is added. One project-wide
+Color precision setting under Project Settings → Render Quality sets the working format for
+Media and Screens. It defaults to linear RGBA16 float. The final browser or native delivery
+format is separate. Authored output plans never consume the window canvas colour.
 
 `media::preview_selection` resolves the nearest actual Media/Reference ancestor from a selected
 node UUID. The immutable `InspectMediaPreview` operation returns a bounded channel page plus

@@ -10,35 +10,29 @@ use golden_core::{
 };
 use std::borrow::Cow;
 
-const DEVICE: &str = "Device setting";
-const AUTO: &str = "Auto";
-const MANUAL: &str = "Manual";
-
-const CONTROLS: [(WebcamControl, &str, &str); 16] = [
-    (WebcamControl::Brightness, "webcam_brightness", "Brightness"),
-    (WebcamControl::Contrast, "webcam_contrast", "Contrast"),
-    (WebcamControl::Hue, "webcam_hue", "Hue"),
-    (WebcamControl::Saturation, "webcam_saturation", "Saturation"),
-    (WebcamControl::Sharpness, "webcam_sharpness", "Sharpness"),
-    (WebcamControl::Gamma, "webcam_gamma", "Gamma"),
-    (WebcamControl::WhiteBalance, "webcam_white_balance", "White Balance"),
-    (
-        WebcamControl::BacklightCompensation,
-        "webcam_backlight_compensation",
-        "Backlight Compensation",
-    ),
-    (WebcamControl::Gain, "webcam_gain", "Gain"),
-    (WebcamControl::Exposure, "webcam_exposure", "Exposure"),
-    (WebcamControl::Focus, "webcam_focus", "Focus"),
-    (WebcamControl::Zoom, "webcam_zoom", "Zoom"),
-    (WebcamControl::Pan, "webcam_pan", "Pan"),
-    (WebcamControl::Tilt, "webcam_tilt", "Tilt"),
-    (WebcamControl::Roll, "webcam_roll", "Roll"),
-    (WebcamControl::Iris, "webcam_iris", "Iris"),
+const CONTROLS: [(WebcamControl, &str); 16] = [
+    (WebcamControl::Brightness, "webcam_brightness"),
+    (WebcamControl::Contrast, "webcam_contrast"),
+    (WebcamControl::Hue, "webcam_hue"),
+    (WebcamControl::Saturation, "webcam_saturation"),
+    (WebcamControl::Sharpness, "webcam_sharpness"),
+    (WebcamControl::Gamma, "webcam_gamma"),
+    (WebcamControl::WhiteBalance, "webcam_white_balance"),
+    (WebcamControl::BacklightCompensation, "webcam_backlight_compensation"),
+    (WebcamControl::Gain, "webcam_gain"),
+    (WebcamControl::Exposure, "webcam_exposure"),
+    (WebcamControl::Focus, "webcam_focus"),
+    (WebcamControl::Zoom, "webcam_zoom"),
+    (WebcamControl::Pan, "webcam_pan"),
+    (WebcamControl::Tilt, "webcam_tilt"),
+    (WebcamControl::Roll, "webcam_roll"),
+    (WebcamControl::Iris, "webcam_iris"),
 ];
 
 #[derive(Default)]
 pub(super) struct Discovery {
+    #[cfg(webcam_runtime)]
+    select_initial_device: bool,
     #[cfg(webcam_runtime)]
     waker: Option<std::sync::Arc<golden_core::engine::NodeWaker>>,
     #[cfg(webcam_runtime)]
@@ -58,16 +52,17 @@ fn option(id: &str, label: impl Into<String>) -> ParameterEnumOption {
 }
 
 impl ChannelNode {
-    pub(super) fn webcam_control_options(&self) -> ParameterEnumOptions {
-        crate::parameters::enum_options(&[DEVICE, AUTO, MANUAL]).into()
-    }
-
     pub(super) fn webcam_device_options(&self) -> ParameterEnumOptions {
         vec![option("", "No camera selected")].into()
     }
 
     pub(super) fn webcam_capture_mode_options(&self) -> ParameterEnumOptions {
         vec![option("", "Automatic")].into()
+    }
+
+    #[cfg(webcam_runtime)]
+    pub(in crate::media) fn select_initial_webcam(&mut self) {
+        self.webcam_discovery.select_initial_device = true;
     }
 
     #[cfg(webcam_runtime)]
@@ -90,7 +85,17 @@ impl ChannelNode {
         self.webcam_discovery.controls = catalog.controls;
 
         let mut devices = self.webcam_device_options().as_slice().to_vec();
-        devices.extend(catalog.devices.iter().map(|camera| option(&camera.id, &camera.name)));
+        devices.extend(catalog.devices.iter().map(|camera| {
+            let mut item = option(&camera.id, &camera.name);
+            if camera.id == device {
+                item.tags.extend(CONTROLS.iter().filter_map(|&(control, key)| {
+                    self.webcam_control_info(control)
+                        .is_some_and(|info| info.supports_manual)
+                        .then(|| key.to_owned())
+                }));
+            }
+            item
+        }));
         if !device.is_empty() && !catalog.devices.iter().any(|camera| camera.id == device) {
             devices.push(option(device, "Selected camera (unavailable)"));
         }
@@ -99,56 +104,56 @@ impl ChannelNode {
         if let Some(mode) = settings.mode.filter(|mode| !catalog.modes.contains(mode)) {
             modes.push(option(&mode.key(), format!("{} (unavailable)", mode.label())));
         }
+        let owner = self.id();
         let publish = |ctx: &mut golden_core::process_ctx::ProcessCtx,
                        field: &ParameterHandle<Enum>,
-                       mut options: Vec<ParameterEnumOption>| {
+                       mut options: Vec<ParameterEnumOption>,
+                       selected_value: Option<ParamValue>| {
             for (index, option) in options.iter_mut().enumerate() {
                 option.ordering = Some(index as i32);
             }
             let options = ParameterEnumOptions::from(options);
             let id = field.id();
             if let Some(node) = ctx.tree_snapshot().and_then(|tree| tree.node(id))
-                && node
-                    .param_constraints
-                    .as_ref()
-                    .is_some_and(|constraints| constraints.enum_options != options)
+                && (selected_value.is_some()
+                    || node
+                        .param_constraints
+                        .as_ref()
+                        .is_some_and(|constraints| constraints.enum_options != options))
             {
                 ctx.edits.push_from(
-                    self.id(),
+                    owner,
                     Edit::SetParamEnumOptions {
                         node: id,
                         expected_uuid: node.uuid,
                         expected_value: ParamValue::Enum(field.get_ref().as_str().into()),
-                        selected_value: None,
+                        selected_value,
                         options,
                     },
                 );
             }
         };
-        publish(ctx, &self.webcam_device, devices);
-        publish(ctx, &self.webcam_capture_mode, modes);
-        for (control, _, _) in CONTROLS {
-            let (field, _) = self.webcam_control(control);
-            let selected = field.get_ref().as_str();
-            let mut options = vec![option(DEVICE, DEVICE)];
-            if let Some(info) = self
-                .webcam_discovery
-                .controls
-                .iter()
-                .find(|info| info.control == control)
-            {
-                options[0].tags.push("webcam-supported".into());
-                if info.supports_auto || selected == AUTO {
-                    options.push(option(AUTO, AUTO));
-                }
-                if info.supports_manual || selected == MANUAL {
-                    options.push(option(MANUAL, MANUAL));
-                }
-            } else {
-                options.extend([option(AUTO, AUTO), option(MANUAL, MANUAL)]);
-            }
-            publish(ctx, field, options);
-        }
+        // Only new media get a default. A completed empty scan also consumes the request, so
+        // plugging in a camera later will not change an unassigned channel.
+        let initial_device = if self.webcam_discovery.select_initial_device
+            && (!device.is_empty()
+                || (!catalog.loading
+                    && ctx
+                        .tree_snapshot()
+                        .and_then(|tree| tree.node(self.webcam_device.id()))
+                        .is_some()))
+        {
+            self.webcam_discovery.select_initial_device = false;
+            catalog
+                .devices
+                .first()
+                .filter(|_| device.is_empty())
+                .map(|camera| ParamValue::Enum(camera.id.clone()))
+        } else {
+            None
+        };
+        publish(ctx, &self.webcam_device, devices, initial_device);
+        publish(ctx, &self.webcam_capture_mode, modes, None);
     }
 
     #[cfg(webcam_runtime)]
@@ -161,14 +166,10 @@ impl ChannelNode {
         };
         let control = CONTROLS
             .iter()
-            .find(|&&(control, _, _)| self.webcam_control(control).1.id() == change.parameter)?
+            .find(|&&(control, _)| self.webcam_control(control).id() == change.parameter)?
             .0;
         let info = self.webcam_control_info(control)?;
-        let min = i64::from(info.minimum);
-        let step = i64::from(info.step.max(1));
-        let max_steps = (i64::from(info.maximum) - min) / step;
-        let steps = ((i64::from(value) - min + step / 2) / step).clamp(0, max_steps);
-        let normalized = (min + steps * step) as i32;
+        let normalized = info.normalize_manual(value);
         (normalized != value).then_some(ParamValue::Int(normalized))
     }
 
@@ -193,32 +194,13 @@ impl ChannelNode {
         &self,
         change: &ParameterValidationContext<'_>,
     ) -> Vec<(NodeId, ParamValue)> {
-        if change.parameter == self.webcam_device.id() && self.webcam_device_changing(change) {
-            // Plain Camera edits reset the old device's capture selection and overrides in the
-            // same history entry. An explicit atomic configuration may supply replacements.
-            let reset = std::iter::once((self.webcam_capture_mode.id(), ParamValue::Enum(String::new()))).chain(
-                CONTROLS.iter().flat_map(|&(control, _, _)| {
-                    let (mode, value) = self.webcam_control(control);
-                    [
-                        (mode.id(), ParamValue::Enum(DEVICE.into())),
-                        (value.id(), ParamValue::Int(0)),
-                    ]
-                }),
-            );
-            return reset.filter(|(id, _)| !change.is_proposed(*id)).collect();
-        }
-        #[cfg(webcam_runtime)]
-        if !self.webcam_device_changing(change) && matches!(change.value, ParamValue::Enum(mode) if mode == MANUAL) {
-            for (control, _, _) in CONTROLS {
-                let (mode, value) = self.webcam_control(control);
-                if mode.id() == change.parameter
-                    && mode.get_ref().as_str() == DEVICE
-                    && !change.is_proposed(value.id())
-                    && let Some(info) = self.webcam_control_info(control)
-                {
-                    return vec![(value.id(), ParamValue::Int(info.value))];
-                }
-            }
+        let mode = self.webcam_capture_mode.id();
+        if change.parameter == self.webcam_device.id()
+            && self.webcam_device_changing(change)
+            && !change.is_proposed(mode)
+        {
+            // Capture modes are device-specific. A full configuration can supply its own replacement.
+            return vec![(mode, ParamValue::Enum(String::new()))];
         }
         Vec::new()
     }
@@ -227,47 +209,28 @@ impl ChannelNode {
         if [self.webcam_device.id(), self.webcam_capture_mode.id()].contains(&change.parameter) {
             self.webcam_capture_settings(Some(change))?;
         }
-        if let ParamValue::Enum(value) = change.value
-            && !matches!(value.as_str(), DEVICE | AUTO | MANUAL)
-            && CONTROLS
-                .iter()
-                .any(|&(control, _, _)| self.webcam_control(control).0.id() == change.parameter)
-        {
-            return Err("Invalid Webcam override mode".into());
-        }
         Ok(())
     }
 
-    fn webcam_control(&self, control: WebcamControl) -> (&ParameterHandle<Enum>, &ParameterHandle<i32>) {
+    fn webcam_control(&self, control: WebcamControl) -> &ParameterHandle<i32> {
         match control {
-            WebcamControl::Brightness => (&self.webcam_brightness_mode, &self.webcam_brightness_value),
-            WebcamControl::Contrast => (&self.webcam_contrast_mode, &self.webcam_contrast_value),
-            WebcamControl::Hue => (&self.webcam_hue_mode, &self.webcam_hue_value),
-            WebcamControl::Saturation => (&self.webcam_saturation_mode, &self.webcam_saturation_value),
-            WebcamControl::Sharpness => (&self.webcam_sharpness_mode, &self.webcam_sharpness_value),
-            WebcamControl::Gamma => (&self.webcam_gamma_mode, &self.webcam_gamma_value),
-            WebcamControl::WhiteBalance => (&self.webcam_white_balance_mode, &self.webcam_white_balance_value),
-            WebcamControl::BacklightCompensation => (
-                &self.webcam_backlight_compensation_mode,
-                &self.webcam_backlight_compensation_value,
-            ),
-            WebcamControl::Gain => (&self.webcam_gain_mode, &self.webcam_gain_value),
-            WebcamControl::Exposure => (&self.webcam_exposure_mode, &self.webcam_exposure_value),
-            WebcamControl::Focus => (&self.webcam_focus_mode, &self.webcam_focus_value),
-            WebcamControl::Zoom => (&self.webcam_zoom_mode, &self.webcam_zoom_value),
-            WebcamControl::Pan => (&self.webcam_pan_mode, &self.webcam_pan_value),
-            WebcamControl::Tilt => (&self.webcam_tilt_mode, &self.webcam_tilt_value),
-            WebcamControl::Roll => (&self.webcam_roll_mode, &self.webcam_roll_value),
-            WebcamControl::Iris => (&self.webcam_iris_mode, &self.webcam_iris_value),
+            WebcamControl::Brightness => &self.webcam_brightness,
+            WebcamControl::Contrast => &self.webcam_contrast,
+            WebcamControl::Hue => &self.webcam_hue,
+            WebcamControl::Saturation => &self.webcam_saturation,
+            WebcamControl::Sharpness => &self.webcam_sharpness,
+            WebcamControl::Gamma => &self.webcam_gamma,
+            WebcamControl::WhiteBalance => &self.webcam_white_balance,
+            WebcamControl::BacklightCompensation => &self.webcam_backlight_compensation,
+            WebcamControl::Gain => &self.webcam_gain,
+            WebcamControl::Exposure => &self.webcam_exposure,
+            WebcamControl::Focus => &self.webcam_focus,
+            WebcamControl::Zoom => &self.webcam_zoom,
+            WebcamControl::Pan => &self.webcam_pan,
+            WebcamControl::Tilt => &self.webcam_tilt,
+            WebcamControl::Roll => &self.webcam_roll,
+            WebcamControl::Iris => &self.webcam_iris,
         }
-    }
-
-    fn webcam_control_folder(&self, engine: &AppEngine, control: WebcamControl) -> Option<NodeId> {
-        engine
-            .nodes
-            .get(self.webcam_control(control).0.id())?
-            .node_data()
-            .parent
     }
 
     fn webcam_capture_ids(&self) -> [NodeId; 3] {
@@ -280,10 +243,9 @@ impl ChannelNode {
 
     pub(super) fn is_webcam_parameter(&self, parameter: NodeId) -> bool {
         self.webcam_capture_ids().contains(&parameter)
-            || CONTROLS.iter().any(|&(control, _, _)| {
-                let (mode, value) = self.webcam_control(control);
-                parameter == mode.id() || parameter == value.id()
-            })
+            || CONTROLS
+                .iter()
+                .any(|&(control, _)| parameter == self.webcam_control(control).id())
     }
 
     pub(super) fn seed_webcam(&mut self, settings: WebcamSettings) {
@@ -292,75 +254,30 @@ impl ChannelNode {
             settings.mode.as_ref().map(WebcamMode::key).unwrap_or_default(),
         ));
         self.webcam_flip = ParameterHandle::new(settings.flip);
-        self.webcam_initial_controls = settings.controls.keys().copied().collect();
-        for (control, settings) in settings.controls {
-            let (mode, value) = control_values(settings);
-            match control {
-                WebcamControl::Brightness => {
-                    self.webcam_brightness_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_brightness_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::Contrast => {
-                    self.webcam_contrast_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_contrast_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::Hue => {
-                    self.webcam_hue_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_hue_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::Saturation => {
-                    self.webcam_saturation_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_saturation_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::Sharpness => {
-                    self.webcam_sharpness_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_sharpness_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::Gamma => {
-                    self.webcam_gamma_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_gamma_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::WhiteBalance => {
-                    self.webcam_white_balance_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_white_balance_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::BacklightCompensation => {
-                    self.webcam_backlight_compensation_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_backlight_compensation_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::Gain => {
-                    self.webcam_gain_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_gain_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::Exposure => {
-                    self.webcam_exposure_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_exposure_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::Focus => {
-                    self.webcam_focus_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_focus_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::Zoom => {
-                    self.webcam_zoom_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_zoom_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::Pan => {
-                    self.webcam_pan_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_pan_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::Tilt => {
-                    self.webcam_tilt_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_tilt_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::Roll => {
-                    self.webcam_roll_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_roll_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-                WebcamControl::Iris => {
-                    self.webcam_iris_mode = ParameterHandle::new(Enum::new(mode));
-                    self.webcam_iris_value = ParameterHandle::new(value.unwrap_or_default());
-                }
-            }
+        for (control, setting) in settings.controls {
+            let WebcamControlValue::Manual { value } = setting else {
+                continue;
+            };
+            self.webcam_initial_controls.insert(control);
+            let field = match control {
+                WebcamControl::Brightness => &mut self.webcam_brightness,
+                WebcamControl::Contrast => &mut self.webcam_contrast,
+                WebcamControl::Hue => &mut self.webcam_hue,
+                WebcamControl::Saturation => &mut self.webcam_saturation,
+                WebcamControl::Sharpness => &mut self.webcam_sharpness,
+                WebcamControl::Gamma => &mut self.webcam_gamma,
+                WebcamControl::WhiteBalance => &mut self.webcam_white_balance,
+                WebcamControl::BacklightCompensation => &mut self.webcam_backlight_compensation,
+                WebcamControl::Gain => &mut self.webcam_gain,
+                WebcamControl::Exposure => &mut self.webcam_exposure,
+                WebcamControl::Focus => &mut self.webcam_focus,
+                WebcamControl::Zoom => &mut self.webcam_zoom,
+                WebcamControl::Pan => &mut self.webcam_pan,
+                WebcamControl::Tilt => &mut self.webcam_tilt,
+                WebcamControl::Roll => &mut self.webcam_roll,
+                WebcamControl::Iris => &mut self.webcam_iris,
+            };
+            *field = ParameterHandle::new(value);
         }
     }
 
@@ -394,19 +311,16 @@ impl ChannelNode {
             .webcam_capture_settings(None)
             .expect("validated Webcam capture settings");
         if settings.device.is_some() {
-            for (control, _, _) in CONTROLS {
-                if self
-                    .webcam_control_folder(engine, control)
-                    .and_then(|id| engine.nodes.get(id))
+            for (control, _) in CONTROLS {
+                let value = self.webcam_control(control);
+                if engine
+                    .nodes
+                    .get(value.id())
                     .is_some_and(|node| node.node_data().meta.enabled)
                 {
-                    let (mode, value) = self.webcam_control(control);
-                    let setting = match mode.get_ref().as_str() {
-                        AUTO => WebcamControlValue::Auto,
-                        MANUAL => WebcamControlValue::Manual { value: value.get() },
-                        _ => continue,
-                    };
-                    settings.controls.insert(control, setting);
+                    settings
+                        .controls
+                        .insert(control, WebcamControlValue::Manual { value: value.get() });
                 }
             }
         }
@@ -415,33 +329,27 @@ impl ChannelNode {
 
     pub(super) fn webcam_edits(&self, engine: &AppEngine, settings: WebcamSettings) -> Result<Vec<Edit>, String> {
         settings.validate()?;
-        let device_changed = settings.device.as_deref().unwrap_or_default() != self.webcam_device.get_ref().as_str();
         let mut values: Vec<_> = self
             .webcam_capture_ids()
             .into_iter()
             .zip(capture_values(&settings))
             .collect();
         let mut edits = Vec::new();
-        for (control, _, _) in CONTROLS {
-            let node = self
-                .webcam_control_folder(engine, control)
-                .ok_or("Webcam device setting is not bound")?;
-            let was_enabled = engine.nodes.get(node).is_some_and(|node| node.node_data().meta.enabled);
-            let setting = settings.controls.get(&control);
-            let (mode, value) = self.webcam_control(control);
-            if let Some(&setting) = setting {
-                let (selection, manual) = control_values(setting);
-                values.push((mode.id(), ParamValue::Enum(selection.into())));
-                if let Some(manual) = manual.or(device_changed.then_some(0)) {
-                    values.push((value.id(), ParamValue::Int(manual)));
-                }
-            } else if device_changed {
-                values.push((mode.id(), ParamValue::Enum(DEVICE.into())));
-                values.push((value.id(), ParamValue::Int(0)));
-            }
-            // An enabled control that hasn't been authored yet still uses the device.
-            // A capture selection edit must not switch it off as a side effect.
-            let enabled = setting.is_some() || (was_enabled && !device_changed && mode.get_ref().as_str() == DEVICE);
+        for (control, _) in CONTROLS {
+            let node = self.webcam_control(control).id();
+            let was_enabled = engine
+                .nodes
+                .get(node)
+                .ok_or("Webcam device setting is not bound")?
+                .node_data()
+                .meta
+                .enabled;
+            let enabled = if let Some(&WebcamControlValue::Manual { value }) = settings.controls.get(&control) {
+                values.push((node, ParamValue::Int(value)));
+                true
+            } else {
+                false
+            };
             if enabled != was_enabled {
                 edits.push(Edit::PatchMeta {
                     node,
@@ -471,24 +379,60 @@ fn capture_values(settings: &WebcamSettings) -> [ParamValue; 3] {
     ]
 }
 
-fn control_values(setting: WebcamControlValue) -> (&'static str, Option<i32>) {
-    match setting {
-        WebcamControlValue::Auto => (AUTO, None),
-        WebcamControlValue::Manual { value } => (MANUAL, Some(value)),
-    }
+fn declaration(record: &ProjectNodeRecord) -> &str {
+    record.meta.decl_id.as_ref().map_or("", |id| id.0.as_str())
+}
+
+fn legacy_control_key(record: &ProjectNodeRecord) -> Option<&str> {
+    let key = declaration(record).strip_prefix("parameters/")?;
+    (record.node_type == "folder" && CONTROLS.iter().any(|&(_, name)| name == key)).then_some(key)
 }
 
 pub(super) fn migrate(children: &[ProjectNodeRecord]) -> Result<Cow<'_, [ProjectNodeRecord]>, String> {
-    let decl = |record: &ProjectNodeRecord, name| record.meta.decl_id.as_ref().is_some_and(|id| id.0 == name);
-    let Some(folder) = children.iter().position(|record| decl(record, "parameters")) else {
+    let Some(folder) = children.iter().position(|record| declaration(record) == "parameters") else {
         return Ok(Cow::Borrowed(children));
     };
     let Some(legacy) = children[folder]
         .children
         .iter()
-        .position(|record| decl(record, "parameters/webcam_settings"))
+        .position(|record| declaration(record) == "parameters/webcam_settings")
     else {
-        return migrate_split_capture(children, folder);
+        let split = migrate_split_capture(children, folder)?;
+        if !split[folder]
+            .children
+            .iter()
+            .any(|record| legacy_control_key(record).is_some())
+        {
+            return Ok(split);
+        }
+        let mut children = split.into_owned();
+        for record in &mut children[folder].children {
+            let Some(key) = legacy_control_key(record) else {
+                continue;
+            };
+            let path = format!("parameters/{key}");
+            let mode_path = format!("{path}/{key}_mode");
+            let mode = record.children.iter().find(|child| declaration(child) == mode_path);
+            let manual = match mode.map(record_value).transpose()?.flatten() {
+                Some(ParamValue::Enum(mode)) => mode == "Manual",
+                None => false,
+                _ => return Err(format!("Invalid legacy Webcam control mode for {key}")),
+            };
+            // Keep the numeric parameter's UUID for saved links and automation.
+            let value_path = format!("{path}/{key}_value");
+            let mut value = record
+                .children
+                .iter()
+                .find(|child| declaration(child) == value_path)
+                .cloned()
+                .unwrap_or_else(|| parameter_record(path.clone(), ParamValue::Int(0)));
+            value.meta.decl_id = Some(DeclId(path));
+            value.meta.label = record.meta.label.clone();
+            value.meta.enabled = Some(manual && record.meta.enabled.unwrap_or(false));
+            value.meta.can_be_disabled = Some(true);
+            *record = value;
+        }
+        return Ok(Cow::Owned(children));
     };
     let mut children = children.to_vec();
     let parameters = &mut children[folder].children;
@@ -504,32 +448,12 @@ pub(super) fn migrate(children: &[ProjectNodeRecord]) -> Result<Cow<'_, [Project
     {
         parameters.push(parameter_record(format!("parameters/webcam_{name}"), value));
     }
-    for (control, key, label) in CONTROLS {
-        let Some(&setting) = settings.controls.get(&control) else {
-            continue;
-        };
-        let (mode, manual) = control_values(setting);
-        let path = format!("parameters/{key}");
-        parameters.push(ProjectNodeRecord {
-            uuid: NodeUuid(uuid::Uuid::new_v4()),
-            node_type: "folder".into(),
-            user_role: Default::default(),
-            meta: ProjectNodeMeta {
-                decl_id: Some(DeclId(path.clone())),
-                label: Some(label.into()),
-                enabled: Some(true),
-                can_be_disabled: Some(true),
-                ..Default::default()
-            },
-            data: None,
-            children: vec![
-                parameter_record(format!("{path}/{key}_mode"), ParamValue::Enum(mode.into())),
-                parameter_record(
-                    format!("{path}/{key}_value"),
-                    ParamValue::Int(manual.unwrap_or_default()),
-                ),
-            ],
-        });
+    for (control, key) in CONTROLS {
+        if let Some(&WebcamControlValue::Manual { value }) = settings.controls.get(&control) {
+            let mut record = parameter_record(format!("parameters/{key}"), ParamValue::Int(value));
+            record.meta.enabled = Some(true);
+            parameters.push(record);
+        }
     }
     Ok(Cow::Owned(children))
 }

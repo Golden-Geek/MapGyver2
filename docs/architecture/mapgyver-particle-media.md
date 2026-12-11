@@ -23,15 +23,20 @@ maximum capacity, before render targets or other scene resources.
 ## Authoring forces, patterns and size
 
 The Inspector uses Golden Folder nodes for Appearance, Emission, Physics, Positioning,
-Simulation and camera settings. In Particles ? Appearance, **Blend Mode** defaults to
-Additive and can be set to Alpha. **Color Boost** multiplies the final linear RGB after
-birth color, overrides and gradients, without increasing alpha. Particle pool and
-channel textures preserve values above 1.0 until a downstream SDR stage clips them.
+Simulation and camera settings. In **Particles → Appearance**, **Blend Mode** defaults to
+Additive. **Soft Additive** uses screen blending so overlapping particles add less light
+as each color channel approaches white. **Alpha** layers particles over one another.
+**Color Boost** multiplies the final linear RGB after birth color, overrides and gradients,
+without increasing alpha. Additive and Alpha retain RGB values above 1.0 until a downstream
+SDR stage clips them. Soft Additive caps each particle's RGB contribution at 1.0 before blending.
 
 **Output Camera ? Positioning** has a starting Position and a Target Position. Pan and
-Tilt orbit that target from the starting pose. **Animation** provides independent
-Pan Speed and Tilt Speed on the render clock, in degrees per second. These do not
-move the editor camera.
+Tilt orbit that target from the starting pose. The **Animation** folder can be turned
+on or off. Pan Speed and Tilt Speed accumulate angles in degrees per second. Changing
+either speed keeps the current angle, zero holds it, and negative values reverse it.
+**Animation Fade Time** eases into the selected speeds when enabled. When disabled, the
+camera carries its current pan and tilt velocities into the return and settles at the
+authored pose. Zero switches instantly.
 
 The **Particles** node contains capacity, transport, appearance, and the lifetime
 and speed modifiers. It and **Output Camera** stay at the root of the scene.
@@ -57,8 +62,9 @@ other position-based directions use world coordinates in this mode. When Local F
 is on, **Radius** defines a sphere around **Center**. **Inside Factor**
 and **Outside Factor** multiply the strength on their respective sides of the sphere.
 At **Weight Fade** 0%, each factor applies uniformly in its region. At 100%, smoothstep
-fades the inside weight from the center to the surface, and the outside weight from
-the surface to twice the radius. Intermediate settings blend the flat and eased weights.
+fades the inside weight from full at the center to zero at the surface. The outside
+weight rises from zero at the surface to full at twice the radius and stays full beyond
+that. Intermediate settings blend the flat and eased weights.
 Axial, Orthoaxial and Orthoradial use their local +Z axis for direction, not for weighting.
 
 | Force | Positive strength |
@@ -85,13 +91,21 @@ forces add their weighted rates. A Directional Force with Local Force off has un
 strength, while the other force types still determine their direction as usual.
 
 An **Emitter Group** or **Force Group** has one **Pattern** and one **Shared Emitter** or
-**Shared Force**. The template's position is the pattern center. A global Force Group
-does not offset its members by the pattern. Circle uses the
+**Shared Force**. The template's position is the pattern center. New Force Groups start
+with **Local Force** on. A global Force Group does not offset its members by the pattern
+and has no individual influence volumes. Circle uses the
 pattern's local XY plane, and Line uses its local X axis. Size is the circle radius or
 full line length. Shared force or emitter rotation remains independent of the pattern's
-rotation. Choose **Along Shape** for a looping orbit or a line that travels back and forth.
-Phase sets the starting layout, which is marked in the editor guide. Simulation pause
-holds the motion, and reset returns it to its starting phase. An emitter's Rate applies
+rotation. Enable **Animation Speed** for a looping orbit or a line that travels back and
+forth. Changing speed or direction preserves the current phase. **Animation Fade Time**
+eases motion in when enabled. When disabled, the pattern carries its current phase
+velocity into a smooth return and comes to rest at the authored phase. Re-enabling
+mid-return also preserves momentum. Zero Fade Time switches instantly.
+**Phase** sets that starting layout. The viewport draws read-only member gizmos along the
+pattern, showing each emitter's shape and each local force's influence sphere and axis
+where applicable. The gizmos use the same relative motion as the renderer and inherit the group's
+visibility. Edit the Pattern or shared template to change them. Simulation pause holds
+the motion, and reset returns it to its starting phase. An emitter's Rate applies
 to each member. Member counts share the existing eight emitter and eight force slots
 per scene, including standalone objects and the primary emitter. These layout groups
 are separate from the emitter tags used for force targeting.
@@ -126,12 +140,17 @@ Both axes are locked to 0–1. X is lifetime progress and Y multiplies Particle 
 (0 is invisible, 1 is unchanged). The default curve eases in from zero, holds near full
 size, then eases back to zero. It is off by default. Toggling or editing any of
 these effects redraws live particles without resetting their simulation.
+Curves start compact when nested in another node's Inspector. Selecting a curve
+directly gives it a taller plot. Drag the grip below the plot to resize it, or focus
+the grip and use the up and down arrow keys.
 Older projects import their saved scene color and emitter tint into emitter birth
 colors, and their previous size-effect toggle into the curve's enable state. Saved scale
 values above 1 are clamped to 1.
 
 The authored state consists of typed Golden nodes and parameters. The renderer packs
-one template per group and derives member offsets from the same clock as the simulation.
+one template per group and samples the same relative motion used by the viewport.
+Scene Pause and Reset also apply to this motion. Projects saved with the former Animation
+menu import Along Shape as enabled Animation Speed and Still as disabled.
 It samples the shared Golden curve into a 30-point lookup. The vertex stage interpolates
 size and samples the gradients. The two gradients share GPU space for up to sixteen
 stops, packed in pairs with their authored positions and interpolation modes. Larger
@@ -140,7 +159,8 @@ portable wgpu use the same bounds and register layout.
 
 Run the [D3D11 editor and mapped Screen fixture](../../apps/mapgyver/tests/browser/native-particle-media.mjs)
 with `--patterns` or the [startup automation fixture](../../apps/mapgyver/tests/headless/particle-patterns.mjs)
-with `--portable-pixels` against a portable build.
+with `--portable-pixels` against a portable build. Use `--motion-pixels` for the focused
+pattern trajectory and fade-back pixel check.
 
 ## Initial integration
 
@@ -341,9 +361,9 @@ emitters spawn inside their rotated local extents. Particles retain their birth
 group, tint and lifetime. Forces target All or one of eight groups. A directional force adds
 constant acceleration and a vortex adds signed tangential acceleration with radial falloff.
 
-Emitter and force rotations apply X, Y, then Z with local +Z forward. The output camera aims at
-its target and supports perspective and orthographic projection. Camera position, target, Pan,
-Tilt and projection use typed Golden controls, as do the particle appearance settings.
+Emitter and force rotations apply X, Y, then Z with local +Z forward. In Standard mode the output
+camera aims at its target and its Lens Type can be Perspective or Orthographic. Camera position,
+target, Pan, Tilt and lens use typed Golden controls, as do the particle appearance settings.
 **Particle Size** is the reference diameter in pixels at the default camera framing. Perspective
 makes farther particles smaller in the editor and rendered output. With an orthographic lens,
 depth does not affect size. In **Particles**, enable **Soft Edge** to override the appearance
@@ -352,9 +372,12 @@ its built-in feather and Disc and Square keep hard edges. Camera and appearance 
 the same particles, even while paused. The [appearance fixture](../../apps/mapgyver/tests/headless/particle-appearance.mjs)
 checks perspective and orthographic pixels, feathering, depth of field, Undo/Redo, and project reload.
 
-In **Output Camera**, turn on **Depth of Field** and set **Focus Distance** in scene units.
-Particles on that plane stay sharp, while particles in front or behind spread into a softer
-footprint. **Max Blur** limits the radius in output pixels. **Blur Style** offers Soft (the
+In **Output Camera**, use the **Depth of Field** folder's enable switch and set
+**Focus Distance** in scene units. The folder starts disabled and keeps its settings when off.
+**Focus Range** sets the total depth that stays sharp, extending half that distance in
+front of and half behind Focus Distance. At 0, only the focus plane stays sharp, as in older
+projects. Particles outside the range gradually blur from its edges.
+**Max Blur** limits the radius in output pixels. **Blur Style** offers Soft (the
 original look), Fast (a simpler falloff), Gaussian (a bright core and soft halo), and Bokeh
 (a six-sided aperture). All four draw directly with the particles, without a separate
 blur pass. Fast simplifies the shading, and reducing Max Blur also reduces the number
@@ -362,14 +385,56 @@ of pixels large halos cover.
 
 Wide halos spread the particle's light over more pixels and look dimmer. Raise
 **Blur Brightness** above 1 to restore some of that light without changing opacity.
-It affects defocused particles only. Depth of field applies to perspective and orthographic
-output. The independent editor orbit stays sharp.
+It affects defocused particles only. The independent editor orbit stays sharp.
 
-Select **Output Camera** and use **Move (W)** to translate the camera or its target independently.
+### Immersive output
+
+Select **Output Camera** in the Particle Editor and change **Projection Mode**. The editor keeps its
+own view of the scene and draws guides for the selected projection.
+
+- **Standard** exposes the existing `Final` channel with a perspective or orthographic lens.
+- **Room** exposes six channels, one per wall, floor and ceiling. The Room checkboxes
+  switch the signal on or off without changing the channel IDs or breaking Screen routes.
+  The room is centered horizontally with its floor at local Y = 0. Front is +Z and right is +X.
+  An anchor chooses the center of the floor or the point below the middle of a wall. Apply a
+  local offset to put the eye inside the room. When using a wall anchor, move the eye inward
+  to make that wall projectable. Each face uses an off-axis view from the same eye, so its physical
+  edges meet the neighboring faces. The authored `Final` identity becomes private in Room mode
+  and returns when another projection is selected.
+- **Cylinder** exposes one unwrapped `Final` channel. Set the angle spread, center angle, radius,
+  height, ground offset and camera offset from the center of the cylinder's bottom. Zero degrees
+  looks towards +Z. Positive angles turn towards +X. The default 360° output wraps across the seam.
+- **Dome** exposes `Final` as a square 180° or 210° **Dome Master**, or as a 2:1 full-sphere
+  **Equirectangular** image. A circular master uses equidistant fisheye geometry with the zenith
+  at center and the +Z front at the bottom. Pixels outside the circle contain no particle image.
+  Use equal radius and height for a hemisphere. Changing their ratio adjusts the angular
+  mapping for a taller or flatter dome. The format fits inside the media resolution, so a square
+  4096 × 4096 media resolution gives a 4K square master. These are source layouts for the venue's
+  playback, warp or blend pipeline, not projector calibration profiles.
+  [IMERSA Dome Master guidelines](https://imersa.org/guidelines) ·
+  [Fulldome UK format recommendations](https://www.fulldome.org.uk/wp-content/uploads/FDUK-2026-Film-Submission-Guide.pdf)
+
+In Room, Cylinder and Dome, **Move (W)** and **Rotate (E)** transform the whole projection rig
+and its camera. Position and Rotation are shared across the immersive modes. Room anchors and
+cylinder camera offsets are local to the rig. Positions, offsets and dimensions are unranged.
+
+**Min Distance**, **Max Distance**, their fades and **Depth of Field** stay active across all
+projection modes. Standard measures depth along the viewing axis. Immersive modes measure it
+from the eye, so clipping and blur agree where room faces meet. A zero fade clips at the limit.
+Projection changes do not restart the simulation while the scene stays in use.
+The [immersive projection fixture](../../apps/mapgyver/tests/headless/particle-projections.mjs)
+exercises face routing, rig transforms, shared optics, history and legacy imports.
+
+In Standard mode, selecting **Output Camera** automatically shows **Move (W)** handles for the
+camera and target, without changing the tool used for other objects.
 The target has a labeled round handle and dashed axes. Turn on the link icon in the viewport
 toolbar to move both by the same amount, preserving the camera's aim and distance. Either set
 of handles moves the pair, and a linked drag is one Undo step. These handles edit the rendered
-camera without moving the editor's own view.
+camera without moving the editor's own view. The animated camera has a separate live
+frustum. The purple trail records the camera's actual past positions and ages out even
+after animation stops. The cyan trail predicts its motion. Select the camera and use the
+viewport toolbar's **Path** slider to set the time window for both trails from 0.25 to
+6 seconds. It starts at 2 seconds and does not change the rendered output.
 
 The shared Golden procedure
 at `681cb9103bbd437f77b4b784f38a471ad78eecc4` carries a bounded parameter block without changing

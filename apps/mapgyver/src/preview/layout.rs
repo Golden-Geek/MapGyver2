@@ -19,7 +19,7 @@ pub(crate) use recording::RecordingAtlas;
 #[cfg_attr(not(particle_gpu), allow(dead_code))]
 pub(crate) struct ParticleDraws<'a> {
     pub sources: &'a [TextureId],
-    pub additive: bool,
+    pub blend: BlendMode,
 }
 
 pub(super) fn particle_extent() -> Extent2D {
@@ -563,7 +563,7 @@ fn append_particle_view(
             id: PassId::new(view.get()).unwrap(),
             output: view,
             descriptor,
-            operation: crate::media::particle::composite_pools(draws, pools.additive),
+            operation: crate::media::particle::composite_pools(draws, pools.blend),
         });
     }
     view
