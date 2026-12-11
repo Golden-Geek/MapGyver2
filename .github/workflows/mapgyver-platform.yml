@@ -72,6 +72,24 @@ jobs:
         if: matrix.architecture == 'x86_64'
         run: brew install nasm
 
+      - name: Prepare the pinned Intel FFmpeg test command
+        if: matrix.architecture == 'x86_64'
+        shell: bash
+        run: |
+          # This command only creates and reads test clips. The app still ships its own pinned libraries.
+          fixture_bin="$RUNNER_TEMP/mapgyver-test-bin"
+          archive="$fixture_bin/ffmpeg-darwin-x64.gz"
+          mkdir -p "$fixture_bin"
+          curl --fail --location --retry 3 --max-time 120 --output "$archive" \
+            https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/ffmpeg-darwin-x64.gz
+          printf '%s  %s\n' 929b375c1182d956c51f7ac25e0b2b0411fb01f6f407aa15c9758efeb4242106 "$archive" |
+            shasum -a 256 -c -
+          gzip -dc "$archive" > "$fixture_bin/ffmpeg"
+          chmod +x "$fixture_bin/ffmpeg"
+          "$fixture_bin/ffmpeg" -hide_banner -loglevel error -f lavfi -i 'color=red:s=16x16:d=0.1' \
+            -c:v libx264 -y "$fixture_bin/check.mp4"
+          printf '%s\n' "$fixture_bin" >> "$GITHUB_PATH"
+
       - name: Identify the macOS FFmpeg SDK
         id: ffmpeg
         run: |
@@ -133,6 +151,7 @@ jobs:
             -ShutdownFile $shutdown
 
       - name: Install the FFmpeg command used to create test clips
+        if: matrix.architecture == 'arm64'
         run: brew install ffmpeg
 
       - name: Check particle output from the relocated app
