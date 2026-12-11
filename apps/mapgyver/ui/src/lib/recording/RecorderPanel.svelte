@@ -1,10 +1,14 @@
 <script lang="ts">
+	import { invoke } from '@tauri-apps/api/core';
 	import { appState, IconButton, OutlinerItem, type PanelProps, type PanelState } from 'golden_ui';
+	import { hasDesktopHost } from 'golden_ui/host/desktop';
+	import folderIcon from 'golden_ui/style/icons/node/folder.svg';
+	import playIcon from 'golden_ui/style/icons/play.svg';
 	import settingsIcon from 'golden_ui/style/icons/settings.svg';
-	import addIcon from 'golden_ui/style/icons/panels/add_tab.svg';
 	import { useDocumentSelection } from '../selection.svelte';
 	import recorderIcon from '../icons/nodes/recorder.svg';
 	import addSourceIcon from './add-source.svg';
+	import addTrackIcon from './add-track.svg';
 	import { useRecorder } from './state.svelte';
 
 	let props: PanelProps = $props();
@@ -27,6 +31,12 @@
 	const source = $derived(selected && sourceTypes.has(selected.node_type) ? selected : null);
 	const status = $derived(recorder.snapshot?.status);
 	const live = $derived(recorder.canStop || recorder.phase === 'finalizing');
+	let opening = $state(false);
+	let fileError = $state<string | null>(null);
+	const fileActionsDisabled = $derived(!recorder.snapshot?.hasLastVideo || opening);
+	$effect(() => {
+		if (!recorder.snapshot?.hasLastVideo || recorder.phase === 'arming') fileError = null;
+	});
 	const createDisabled = $derived(
 		!root || recorder.pending || live || session?.hasActiveEditSession
 	);
@@ -54,6 +64,25 @@
 		const identity = await recorder.edit('addTrack', sourceId);
 		if (typeof identity === 'string') select(identity);
 	}
+
+	async function openRecording(reveal: boolean) {
+		const snapshot = recorder.snapshot;
+		const generation = session?.snapshotGeneration;
+		if (!snapshot || fileActionsDisabled) return;
+		opening = true;
+		fileError = null;
+		try {
+			await invoke('plugin:mapgyver-recorder|open_recording', {
+				recorder: snapshot.recorder,
+				reveal
+			});
+		} catch (error) {
+			if (session?.snapshotGeneration === generation)
+				fileError = error instanceof Error ? error.message : String(error);
+		} finally {
+			opening = false;
+		}
+	}
 </script>
 
 <section
@@ -77,7 +106,7 @@
 		</h2>
 		<div class="track-actions" role="group" aria-label="Add video tracks">
 			<IconButton
-				icon={addIcon}
+				icon={addTrackIcon}
 				label="Add video track"
 				disabled={createDisabled}
 				onclick={() => void add(null)} />
@@ -125,16 +154,32 @@
 	</div>
 
 	<footer class="take-status" class:live>
-		<div
-			class="status-line"
-			title={recorder.phase === 'idle' ? (recorder.startBlock ?? undefined) : undefined}>
-			<span
-				class="status-dot"
-				class:error={recorder.error || recorder.phase === 'failed'}
-				aria-hidden="true"></span>
-			<span>{statusText}</span>
-			{#if recorder.phase === 'recording' || recorder.phase === 'saved'}
-				<span class="frames">{status?.frames ?? 0} frames</span>
+		<div class="take-summary">
+			<div
+				class="status-line"
+				title={recorder.phase === 'idle' ? (recorder.startBlock ?? undefined) : undefined}>
+				<span
+					class="status-dot"
+					class:error={recorder.error || recorder.phase === 'failed'}
+					aria-hidden="true"></span>
+				<span>{statusText}</span>
+				{#if recorder.phase === 'recording' || recorder.phase === 'saved'}
+					<span class="frames">{status?.frames ?? 0} frames</span>
+				{/if}
+			</div>
+			{#if hasDesktopHost()}
+				<div class="file-actions" role="group" aria-label="Last recorded video">
+					<IconButton
+						icon={folderIcon}
+						label="Show last recorded video in folder"
+						disabled={fileActionsDisabled}
+						onclick={() => void openRecording(true)} />
+					<IconButton
+						icon={playIcon}
+						label="Open last recorded video"
+						disabled={fileActionsDisabled}
+						onclick={() => void openRecording(false)} />
+				</div>
 			{/if}
 		</div>
 		{#if status?.repeatedFrames}
@@ -142,6 +187,9 @@
 		{/if}
 		{#if recorder.error || status?.message}
 			<p class="message" role="alert">{recorder.error ?? status?.message}</p>
+		{/if}
+		{#if fileError}
+			<p class="message" role="alert">{fileError}</p>
 		{/if}
 		{#if status?.folder && !live}
 			<p class="path" title={status.folder}>{status.folder}</p>
@@ -286,9 +334,21 @@
 	}
 	.status-line {
 		display: flex;
+		flex: 1;
 		flex-wrap: wrap;
 		align-items: center;
 		gap: 0.35rem;
+	}
+	.take-summary {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.4rem;
+	}
+	.file-actions {
+		display: flex;
+		flex: none;
+		gap: 0.1rem;
 	}
 	.status-dot {
 		inline-size: 0.38rem;

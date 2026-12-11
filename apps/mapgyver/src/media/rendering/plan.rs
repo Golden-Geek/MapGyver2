@@ -2,6 +2,8 @@
 use super::shaders::passes::PreparationIssue;
 use super::{ChannelRoute, Entry, PreparedChannel, ScreenEntry, ScreenRoute, SourceObservations};
 use crate::media::capture::CapturedChannels;
+#[cfg(particle_gpu)]
+use crate::media::particle::optical::analysis as optical;
 use crate::media::protocol::{ChannelReference, ChannelSource, MediaId};
 use crate::media::resolution::{self, ChannelAvailability, ChannelResolution, SourceObservation};
 use crate::preview::layout::{Handoff, PreviewImages, PreviewOutputs};
@@ -110,7 +112,7 @@ pub(super) fn build(
     let channel_passes = super::derived::base_passes(capture) + usize::from(hidden_route);
     let preview_passes = preview.map(PreviewOutputs::pass_count).transpose()?.unwrap_or(0);
     #[cfg(particle_gpu)]
-    let pool_count = |reference| {
+    let particle_scene = |reference| {
         captured
             .get(&reference)
             .filter(|channel| channel.enabled && observations.gpu_procedures)
@@ -121,10 +123,10 @@ pub(super) fn build(
                     .unwrap_or(channel)
             })
             .and_then(|channel| channel.particle.as_ref())
-            .map_or(0, |scene| scene.pool_count())
     };
     #[cfg(particle_gpu)]
     let (preview_passes, particle_preview_dependencies) = {
+        let pool_count = |reference| particle_scene(reference).map_or(0, |scene| scene.pool_count());
         let (passes, dependencies) = preview.map_or((0, 0), |preview| preview.particle_overhead(pool_count));
         (preview_passes + passes, dependencies)
     };
@@ -151,6 +153,14 @@ pub(super) fn build(
     let mut prepared_channels = HashMap::<ChannelReference, PreparedChannel>::new();
     #[cfg(particle_gpu)]
     let mut particle_owners = HashMap::<ChannelReference, Vec<TextureId>>::new();
+    #[cfg(particle_gpu)]
+    let previous_flows = previous
+        .channels
+        .values()
+        .flat_map(|entry| entry.optical_flows.iter().copied())
+        .collect::<HashMap<_, _>>();
+    #[cfg(particle_gpu)]
+    let mut optical_flows = HashMap::<optical::Key, TextureId>::new();
     for route in routes {
         if !seen_outputs.insert(route.output) {
             return Err("output routes must be unique".into());
@@ -206,7 +216,7 @@ pub(super) fn build(
     let image_guards = capture
         .assets
         .iter()
-        .filter_map(|asset| pictures.and_then(|pictures| pictures.get(asset.record.id)))
+        .filter_map(|asset| pictures.and_then(|pictures| pictures.prepared(asset.record.id)))
         .filter(|image| images.insert(image.id()))
         .map(|image| image.guards().len())
         .sum::<usize>();
@@ -229,11 +239,21 @@ pub(super) fn build(
             .saturating_sub(preview_passes),
         |_channel| {
             #[cfg(particle_gpu)]
-            {
-                let pools = pool_count(_channel.reference);
-                if pools > 1 {
-                    return (pools, 2 * pools - 1);
-                }
+            if let Some(scene) = particle_scene(_channel.reference) {
+                let pools = scene.pool_count();
+                let background = usize::from(scene.background.is_some());
+                let flows = _channel
+                    .particle
+                    .as_ref()
+                    .map_or(0, |scene| scene.flows.iter().flatten().count());
+                // Room face dependency traversal already counts one edge to its owner.
+                let pool_dependencies = 2 * pools - usize::from(_channel.particle_owner().is_some());
+                // Include pool draws, a solid background when visible, and the bound
+                // for unique analysis targets plus each pool's sampled inputs.
+                return (
+                    pools + background + flows,
+                    pool_dependencies + background + flows * (3 + pools),
+                );
             }
             #[cfg(all(windows, feature = "native-video"))]
             if let Some(Ok(passes)) = shader_passes.get(&_channel.reference) {
@@ -246,10 +266,18 @@ pub(super) fn build(
     #[cfg(all(windows, feature = "native-video"))]
     let mut fx = super::shaders::passes::Chain {
         shaders,
+        pictures,
         dimension_limit: limits.max_texture_dimension,
+        external_limit: limits.max_external_textures,
         passes_left: ordered.passes_left,
         dependencies_left: ordered.dependencies_left,
         stages: HashMap::new(),
+        luts: HashMap::new(),
+        previous_luts: previous
+            .channels
+            .values()
+            .flat_map(|entry| entry.effects.values().filter_map(|effect| effect.lut))
+            .collect(),
     };
     for reference in ordered.references {
         if let std::collections::hash_map::Entry::Vacant(slot) = entries.entry(reference) {
@@ -270,10 +298,14 @@ pub(super) fn build(
                     shader_buffers: Vec::new(),
                     #[cfg(particle_gpu)]
                     particle_pools: Vec::new(),
+                    #[cfg(particle_gpu)]
+                    optical_flows: Vec::new(),
                     #[cfg(all(windows, feature = "native-video"))]
                     effects: HashMap::new(),
                 },
             };
+            #[cfg(particle_gpu)]
+            entry.optical_flows.clear();
             let mut resolution = ChannelResolution {
                 extent: None,
                 availability: ChannelAvailability::Missing,
@@ -585,12 +617,49 @@ pub(super) fn build(
                     #[cfg(particle_gpu)]
                     if observations.gpu_procedures && !rejected.contains(&reference) {
                         let draw = if let Some(scene) = &channel.particle {
+                            let mut textures = [None; golden_video::procedure::MAX_PROCEDURE_TEXTURES];
+                            let ready = |source| {
+                                let input = prepared_channels.get(&source)?;
+                                (input.resolution.availability == ChannelAvailability::Ready)
+                                    .then(|| Some((input.target, input.resolution.extent?)))
+                                    .flatten()
+                            };
+                            for (slot, input) in textures.iter_mut().zip(&scene.flows) {
+                                let Some(input) = input else { continue };
+                                let Some((motion, extent)) = ready(input.motion) else {
+                                    continue;
+                                };
+                                let depth = input.depth.and_then(ready);
+                                let key = optical::Key {
+                                    inputs: optical::Inputs {
+                                        motion,
+                                        depth: depth.map(|(texture, _)| texture),
+                                    },
+                                    extent,
+                                    depth_extent: depth.map(|(_, extent)| extent),
+                                };
+                                let target = match optical_flows.entry(key) {
+                                    std::collections::hash_map::Entry::Occupied(flow) => *flow.get(),
+                                    std::collections::hash_map::Entry::Vacant(flow) => {
+                                        let target = match previous_flows.get(&key) {
+                                            Some(&target) => target,
+                                            None => allocate(next)?,
+                                        };
+                                        submission.plan.passes.push(optical::pass(key, target)?);
+                                        *flow.insert(target)
+                                    }
+                                };
+                                *slot = Some(target);
+                                entry.optical_flows.push((key, target));
+                            }
                             Some((
                                 scene.operations(
                                     particles.and_then(|worker| worker.active(reference)),
                                     observations.particle_clock,
+                                    textures,
                                 )?,
                                 scene.pool_blend(),
+                                scene.background,
                             ))
                         } else if let Some((owner, parameters)) = &channel.particle_view
                             && let Some(sources) = particle_owners.get(owner)
@@ -605,37 +674,53 @@ pub(super) fn build(
                                     })
                                     .collect(),
                                 scene.pool_blend(),
+                                scene.background,
                             ))
                         } else {
                             None
                         };
-                        if let Some((mut pools, blend)) = draw {
-                            if pools.len() == 1 {
-                                entry.particle_pools.clear();
-                                operation = pools.pop().unwrap();
-                            } else {
-                                entry.particle_pools.truncate(pools.len());
-                                while entry.particle_pools.len() < pools.len() {
-                                    entry.particle_pools.push(allocate(next)?);
-                                }
-                                let descriptor = crate::app::render_quality::Precision::High
-                                    .target(resolution.extent.ok_or("missing Particle System extent")?);
-                                submission
-                                    .plan
-                                    .passes
-                                    .extend(entry.particle_pools.iter().zip(pools).map(|(&output, operation)| {
-                                        RenderPass {
-                                            id: PassId::new(output.get()).unwrap(),
-                                            output,
-                                            descriptor,
-                                            operation,
-                                        }
-                                    }));
-                                operation = crate::media::particle::composite_pools(
-                                    entry.particle_pools.iter().copied(),
-                                    blend,
-                                );
+                        if let Some((pools, blend, background)) = draw {
+                            // Keep stable procedure targets when the background changes. Raster-only
+                            // views share those procedures and compose their own output.
+                            entry.particle_pools.truncate(pools.len());
+                            while entry.particle_pools.len() < pools.len() {
+                                entry.particle_pools.push(allocate(next)?);
                             }
+                            let precision = crate::app::render_quality::Precision::High;
+                            let descriptor =
+                                precision.target(resolution.extent.ok_or("missing Particle System extent")?);
+                            submission
+                                .plan
+                                .passes
+                                .extend(entry.particle_pools.iter().zip(pools).map(|(&output, operation)| {
+                                    RenderPass {
+                                        id: PassId::new(output.get()).unwrap(),
+                                        output,
+                                        descriptor,
+                                        operation,
+                                    }
+                                }));
+                            let background = if let Some(background) = background {
+                                let output = match entry.scratch {
+                                    Some(output) => output,
+                                    None => allocate(next)?,
+                                };
+                                entry.scratch = Some(output);
+                                submission.plan.passes.push(RenderPass {
+                                    id: PassId::new(output.get()).unwrap(),
+                                    output,
+                                    descriptor: precision.target(Extent2D::new(1, 1).unwrap()),
+                                    operation: RenderOperation::Clear(background),
+                                });
+                                Some(output)
+                            } else {
+                                None
+                            };
+                            operation = crate::media::particle::composite_pools(
+                                entry.particle_pools.iter().copied(),
+                                blend,
+                                background,
+                            );
                             resolution.availability = ChannelAvailability::Ready;
                         }
                     }
@@ -868,12 +953,7 @@ pub(super) fn build(
             let raw_target = target;
             #[cfg(particle_gpu)]
             if channel.particle.is_some() && resolution.availability == ChannelAvailability::Ready {
-                let sources = if entry.particle_pools.is_empty() {
-                    vec![raw_target]
-                } else {
-                    entry.particle_pools.clone()
-                };
-                particle_owners.insert(reference, sources);
+                particle_owners.insert(reference, entry.particle_pools.clone());
             }
             #[cfg(all(windows, feature = "native-video"))]
             let target = if resolution.availability == ChannelAvailability::Ready && !rejected.contains(&reference) {
@@ -882,7 +962,7 @@ pub(super) fn build(
                     descriptor,
                     &prepared_channels,
                     &mut entry,
-                    &mut submission.plan.passes,
+                    &mut submission.plan,
                     next,
                     target,
                 )?
@@ -924,20 +1004,26 @@ pub(super) fn build(
             let pools = entry.particle_pools.as_slice();
             #[cfg(not(particle_gpu))]
             let pools: &[TextureId] = &[];
+            #[cfg(particle_gpu)]
+            let flows = entry.optical_flows.iter().map(|(_, output)| *output);
+            #[cfg(not(particle_gpu))]
+            let flows = std::iter::empty();
             std::iter::once(entry.target)
                 .chain(entry.scratch)
                 .chain(entry.shader_buffers.iter().copied())
                 .chain(pools.iter().copied())
+                .chain(flows)
         })
         .collect::<HashSet<_>>();
     #[cfg(all(windows, feature = "native-video"))]
     let targets = {
         let mut targets = targets;
         targets.extend(entries.values().flat_map(|entry| {
-            entry
-                .effects
-                .values()
-                .flat_map(|effect| std::iter::once(effect.target).chain(effect.buffers.iter().copied()))
+            entry.effects.values().flat_map(|effect| {
+                std::iter::once(effect.target)
+                    .chain(effect.buffers.iter().copied())
+                    .chain(effect.lut_conversion)
+            })
         }));
         targets
     };
@@ -952,6 +1038,17 @@ pub(super) fn build(
             input.into_iter().chain(captions)
         })
         .collect::<HashSet<_>>();
+    #[cfg(native_d3d11)]
+    let sources = {
+        let mut sources = sources;
+        sources.extend(entries.values().flat_map(|entry| {
+            entry
+                .effects
+                .values()
+                .filter_map(|effect| effect.lut.map(|(_, texture)| texture))
+        }));
+        sources
+    };
     submission.plan.passes.retain(|pass| targets.contains(&pass.output));
     submission
         .plan
@@ -1104,16 +1201,10 @@ pub(super) fn build(
             })
             .map(|channel| {
                 let scene = captured[&channel.reference].particle.as_ref().unwrap();
-                let pools = &entries[&channel.reference].particle_pools;
-                let sources = if pools.is_empty() {
-                    std::slice::from_ref(&channel.raw_target)
-                } else {
-                    pools.as_slice()
-                };
                 (
                     channel.reference,
                     crate::preview::layout::ParticleDraws {
-                        sources,
+                        sources: &entries[&channel.reference].particle_pools,
                         blend: scene.pool_blend(),
                     },
                 )

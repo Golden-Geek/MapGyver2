@@ -6,100 +6,80 @@ const AUTO: u32 = KSPROPERTY_CAMERACONTROL_FLAGS_AUTO as u32;
 const MANUAL: u32 = KSPROPERTY_CAMERACONTROL_FLAGS_MANUAL as u32;
 
 use WebcamControl::*;
-const PROPERTIES: &[(WebcamControl, &str, GUID, u32)] = &[
+const PROPERTIES: &[(WebcamControl, GUID, u32)] = &[
     (
         Brightness,
-        "Brightness",
         PROPSETID_VIDCAP_VIDEOPROCAMP,
         KSPROPERTY_VIDEOPROCAMP_BRIGHTNESS.0 as u32,
     ),
     (
         Contrast,
-        "Contrast",
         PROPSETID_VIDCAP_VIDEOPROCAMP,
         KSPROPERTY_VIDEOPROCAMP_CONTRAST.0 as u32,
     ),
-    (
-        Hue,
-        "Hue",
-        PROPSETID_VIDCAP_VIDEOPROCAMP,
-        KSPROPERTY_VIDEOPROCAMP_HUE.0 as u32,
-    ),
+    (Hue, PROPSETID_VIDCAP_VIDEOPROCAMP, KSPROPERTY_VIDEOPROCAMP_HUE.0 as u32),
     (
         Saturation,
-        "Saturation",
         PROPSETID_VIDCAP_VIDEOPROCAMP,
         KSPROPERTY_VIDEOPROCAMP_SATURATION.0 as u32,
     ),
     (
         Sharpness,
-        "Sharpness",
         PROPSETID_VIDCAP_VIDEOPROCAMP,
         KSPROPERTY_VIDEOPROCAMP_SHARPNESS.0 as u32,
     ),
     (
         Gamma,
-        "Gamma",
         PROPSETID_VIDCAP_VIDEOPROCAMP,
         KSPROPERTY_VIDEOPROCAMP_GAMMA.0 as u32,
     ),
     (
         WhiteBalance,
-        "White Balance",
         PROPSETID_VIDCAP_VIDEOPROCAMP,
         KSPROPERTY_VIDEOPROCAMP_WHITEBALANCE.0 as u32,
     ),
     (
         BacklightCompensation,
-        "Backlight Compensation",
         PROPSETID_VIDCAP_VIDEOPROCAMP,
         KSPROPERTY_VIDEOPROCAMP_BACKLIGHT_COMPENSATION.0 as u32,
     ),
     (
         Gain,
-        "Gain",
         PROPSETID_VIDCAP_VIDEOPROCAMP,
         KSPROPERTY_VIDEOPROCAMP_GAIN.0 as u32,
     ),
     (
         Exposure,
-        "Exposure",
         PROPSETID_VIDCAP_CAMERACONTROL,
         KSPROPERTY_CAMERACONTROL_EXPOSURE.0 as u32,
     ),
     (
         Focus,
-        "Focus",
         PROPSETID_VIDCAP_CAMERACONTROL,
         KSPROPERTY_CAMERACONTROL_FOCUS.0 as u32,
     ),
     (
         Zoom,
-        "Zoom",
         PROPSETID_VIDCAP_CAMERACONTROL,
         KSPROPERTY_CAMERACONTROL_ZOOM.0 as u32,
     ),
     (
         Pan,
-        "Pan",
         PROPSETID_VIDCAP_CAMERACONTROL,
         KSPROPERTY_CAMERACONTROL_PAN.0 as u32,
     ),
     (
         Tilt,
-        "Tilt",
         PROPSETID_VIDCAP_CAMERACONTROL,
         KSPROPERTY_CAMERACONTROL_TILT.0 as u32,
     ),
     (
         Roll,
-        "Roll",
         PROPSETID_VIDCAP_CAMERACONTROL,
         KSPROPERTY_CAMERACONTROL_ROLL.0 as u32,
     ),
     (
         Iris,
-        "Iris",
         PROPSETID_VIDCAP_CAMERACONTROL,
         KSPROPERTY_CAMERACONTROL_IRIS.0 as u32,
     ),
@@ -120,7 +100,7 @@ fn property(set: GUID, id: u32, flags: u32) -> KSIDENTIFIER {
 pub(super) fn inspect(ks: &IKsControl) -> Vec<WebcamControlInfo> {
     PROPERTIES
         .iter()
-        .filter_map(|&(control, label, set, id)| {
+        .filter_map(|&(control, set, id)| {
             let request = KSPROPERTY_CAMERACONTROL_S {
                 Property: property(set, id, KSPROPERTY_TYPE_GET),
                 ..Default::default()
@@ -150,7 +130,7 @@ pub(super) fn inspect(ks: &IKsControl) -> Vec<WebcamControlInfo> {
             let (minimum, maximum, step) = range.unwrap_or((current.Value, current.Value, 1));
             Some(WebcamControlInfo {
                 control,
-                label: label.into(),
+                label: control.label().into(),
                 minimum,
                 maximum,
                 step,
@@ -164,7 +144,7 @@ pub(super) fn inspect(ks: &IKsControl) -> Vec<WebcamControlInfo> {
 }
 
 pub(super) fn set(ks: &IKsControl, info: &WebcamControlInfo, value: WebcamControlValue) -> windows::core::Result<()> {
-    let &(_, _, set, id) = PROPERTIES
+    let &(_, set, id) = PROPERTIES
         .iter()
         .find(|&&(control, ..)| control == info.control)
         .expect("known camera control");

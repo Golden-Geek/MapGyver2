@@ -304,7 +304,7 @@ impl Builder<'_> {
                             end: None,
                         });
                         self.shape.push(Shape::File(index));
-                        let envelope = node.envelope();
+                        let envelope = super::animation::envelope(engine, node.id());
                         if let Some(curve) = &envelope {
                             *self.budget = self
                                 .budget

@@ -94,17 +94,24 @@ export function sequenceOutputRows(
 	return result;
 }
 
+export function channelParameter(
+	session: WorkbenchSession,
+	owner: UiNodeDto | undefined,
+	field: string
+) {
+	const read = (id: number) => session.getNodeData(id);
+	const folder = owner?.children.map(read).find((child) => child?.decl_id === 'parameters');
+	const child = folder?.children
+		.map(read)
+		.find((child) => child?.decl_id === `parameters/${field}`);
+	return child?.data.kind === 'parameter' ? child.data.param.value : null;
+}
+
 /** The normal Inspector shows only the public Matrix outputs, matching the source picker. */
 export function visibleChannel(node: UiNodeDto, session: WorkbenchSession | null | undefined) {
 	if (node.node_type !== 'mapgyver.media.channel' || !session) return true;
-	const parameter = (owner: UiNodeDto | undefined, field: string) => {
-		const read = (id: number) => session.getNodeData(id);
-		const folder = owner?.children.map(read).find((child) => child?.decl_id === 'parameters');
-		const child = folder?.children
-			.map(read)
-			.find((child) => child?.decl_id === `parameters/${field}`);
-		return child?.data.kind === 'parameter' ? child.data.param.value : null;
-	};
+	const parameter = (owner: UiNodeDto | undefined, field: string) =>
+		channelParameter(session, owner, field);
 	const kind = parameter(node, 'source_kind');
 	if (kind?.kind === 'enum' && kind.value === 'ParticleSystem') {
 		const room = roomCamera(channelOwner(session, node), (id) => session.getNodeData(id));

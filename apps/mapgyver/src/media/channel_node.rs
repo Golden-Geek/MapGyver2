@@ -24,7 +24,7 @@ mod audio;
 mod subtitles;
 mod webcam;
 
-fn texture_targets() -> Vec<String> {
+pub(super) fn texture_targets() -> Vec<String> {
     [
         "mapgyver.media",
         "mapgyver.media.channel",
@@ -129,28 +129,30 @@ type ShaderStatus = ();
         shader_input: Enum = "Embedded" (label = "Source", enum_options = crate::parameters::enum_options(&["Embedded", "File"]),
             dependency = |node: &Self| node.kind() == MediaKind::Shader);
         // Both source values belong to the channel even while the other source is active.
-        shader_code: String = String::new() (label = "Shader Code", widget = "code",
+        shader_code: String = String::new() (label = "Shader Code", widget = "code:shader",
             description = "Fragment source. The shader format is detected automatically.",
             dependency = |node: &Self| node.kind() == MediaKind::Shader);
         shader_file: File = File::default() (label = "Shader File", file_allowed_extensions = vec!["glsl".into(), "frag".into(), "fs".into(), "isf".into(), "json".into()],
             description = "Project-relative or absolute fragment source. Changes reload automatically.",
             dependency = |node: &Self| node.kind() == MediaKind::Shader);
-        shader_texture_0: NodeReference = NodeReference::empty() (label = "Texture 0",
-            description = "iChannel0 in GLSL and ShaderToy, or the first ISF image input.",
-            reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
-            dependency = |node: &Self| node.kind() == MediaKind::Shader);
-        shader_texture_1: NodeReference = NodeReference::empty() (label = "Texture 1",
-            description = "iChannel1 in GLSL and ShaderToy, or the second ISF image input.",
-            reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
-            dependency = |node: &Self| node.kind() == MediaKind::Shader);
-        shader_texture_2: NodeReference = NodeReference::empty() (label = "Texture 2",
-            description = "iChannel2 in GLSL and ShaderToy, or the third ISF image input.",
-            reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
-            dependency = |node: &Self| node.kind() == MediaKind::Shader);
-        shader_texture_3: NodeReference = NodeReference::empty() (label = "Texture 3",
-            description = "iChannel3 in GLSL and ShaderToy, or the fourth ISF image input.",
-            reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
-            dependency = |node: &Self| node.kind() == MediaKind::Shader);
+        folder(shader_textures, label = "Textures", color = crate::parameters::folder_colors::MEDIA, collapsed = true) {
+            shader_texture_0: NodeReference = NodeReference::empty() (label = "Texture 0",
+                description = "iChannel0 in GLSL and ShaderToy, or the first ISF image input.",
+                reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
+                dependency = |node: &Self| node.kind() == MediaKind::Shader);
+            shader_texture_1: NodeReference = NodeReference::empty() (label = "Texture 1",
+                description = "iChannel1 in GLSL and ShaderToy, or the second ISF image input.",
+                reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
+                dependency = |node: &Self| node.kind() == MediaKind::Shader);
+            shader_texture_2: NodeReference = NodeReference::empty() (label = "Texture 2",
+                description = "iChannel2 in GLSL and ShaderToy, or the third ISF image input.",
+                reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
+                dependency = |node: &Self| node.kind() == MediaKind::Shader);
+            shader_texture_3: NodeReference = NodeReference::empty() (label = "Texture 3",
+                description = "iChannel3 in GLSL and ShaderToy, or the fourth ISF image input.",
+                reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
+                dependency = |node: &Self| node.kind() == MediaKind::Shader);
+        }
         web_input: Enum = "URL" (label = "Source", enum_options = crate::parameters::enum_options(&["URL", "Local HTML"]),
             dependency = |node: &Self| node.kind() == MediaKind::Web);
         web_url: String = String::new() (label = "URL",
@@ -495,6 +497,14 @@ impl ChannelNode {
         }
     }
     pub(crate) fn definition(&self, media: &super::MediaNode, engine: &crate::app::AppEngine) -> ChannelDefinition {
+        self.definition_with_samples(media, engine, &Default::default())
+    }
+    pub(super) fn definition_with_samples(
+        &self,
+        media: &super::MediaNode,
+        engine: &crate::app::AppEngine,
+        values: &super::sequence::animation::Samples,
+    ) -> ChannelDefinition {
         let size = media.size_policy(engine);
         let canvas = match size {
             SizePolicy::Automatic => super::resolution::default_canvas(),
@@ -575,7 +585,7 @@ impl ChannelNode {
                 },
             },
             _ => {
-                let c = self.rgba.get();
+                let c = super::sequence::animation::read(values, &self.rgba);
                 ChannelSource::SolidColor {
                     rgba: [c.red as f32, c.green as f32, c.blue as f32, c.alpha as f32],
                 }
@@ -584,7 +594,7 @@ impl ChannelNode {
         ChannelDefinition {
             source,
             size,
-            fit_mode: media.fit_mode(),
+            fit_mode: media.fit_mode_with_samples(values),
         }
     }
     pub(crate) fn parameter_edits(
@@ -963,7 +973,17 @@ impl Node for ChannelNode {
         &self,
         children: &'a [golden_core::engine::ProjectNodeRecord],
     ) -> Result<std::borrow::Cow<'a, [golden_core::engine::ProjectNodeRecord]>, String> {
-        webcam::migrate(children)
+        let children = super::shader::migrate_texture_folder(children)?;
+        match children {
+            std::borrow::Cow::Borrowed(children) => webcam::migrate(children),
+            std::borrow::Cow::Owned(children) => {
+                let migrated = match webcam::migrate(&children)? {
+                    std::borrow::Cow::Owned(migrated) => migrated,
+                    std::borrow::Cow::Borrowed(_) => children,
+                };
+                Ok(std::borrow::Cow::Owned(migrated))
+            }
+        }
     }
 
     fn project_preserve_identity(&self) -> bool {

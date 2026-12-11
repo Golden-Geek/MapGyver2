@@ -12,6 +12,8 @@ mod kinect;
 mod matrix;
 #[cfg(all(windows, target_arch = "x86_64"))]
 mod ndi;
+#[cfg(particle_gpu)]
+mod optical;
 mod outputs;
 mod pictures;
 mod preview;

@@ -132,6 +132,29 @@ pub enum WebcamControl {
     Iris,
 }
 
+impl WebcamControl {
+    pub(super) const fn label(self) -> &'static str {
+        match self {
+            Self::Brightness => "Brightness",
+            Self::Contrast => "Contrast",
+            Self::Hue => "Hue",
+            Self::Saturation => "Saturation",
+            Self::Sharpness => "Sharpness",
+            Self::Gamma => "Gamma",
+            Self::WhiteBalance => "White Balance",
+            Self::BacklightCompensation => "Backlight Compensation",
+            Self::Gain => "Gain",
+            Self::Exposure => "Exposure",
+            Self::Focus => "Focus",
+            Self::Zoom => "Zoom",
+            Self::Pan => "Pan",
+            Self::Tilt => "Tilt",
+            Self::Roll => "Roll",
+            Self::Iris => "Iris",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Deserialize, Serialize, TS)]
 #[serde(tag = "kind")]
 pub enum WebcamControlValue {

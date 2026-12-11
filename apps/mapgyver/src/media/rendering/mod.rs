@@ -9,6 +9,8 @@ pub(crate) mod ndi;
 #[cfg(particle_gpu)]
 mod particles;
 mod plan;
+#[cfg(browser_preview)]
+mod recording;
 #[cfg(all(windows, feature = "native-video"))]
 mod screen_masks;
 mod screen_raster;
@@ -141,8 +143,10 @@ struct Entry {
     shader_buffers: Vec<TextureId>,
     #[cfg(particle_gpu)]
     particle_pools: Vec<TextureId>,
+    #[cfg(particle_gpu)]
+    optical_flows: Vec<(super::particle::optical::analysis::Key, TextureId)>,
     #[cfg(all(windows, feature = "native-video"))]
-    effects: HashMap<ChannelReference, shaders::passes::EffectTargets>,
+    effects: HashMap<golden_core::node::NodeUuid, shaders::passes::EffectTargets>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -516,6 +520,7 @@ impl ChannelRenderer {
                 .into_iter()
                 .filter(|route| match route.source {
                     PreviewSource::Channel { .. }
+                    | PreviewSource::ChannelTransparency { .. }
                     | PreviewSource::MatrixCell { .. }
                     | PreviewSource::BrowserParticleView { .. } => route
                         .source
@@ -542,6 +547,29 @@ impl ChannelRenderer {
         screens: Vec<ScreenRoute>,
         preview: Option<PreviewOutputs>,
     ) -> Result<RequestId, String> {
+        #[cfg(portable_preview)]
+        let capture = {
+            let mut capture = capture;
+            // Optical inputs are optional dependencies. A format unsupported by this backend
+            // should leave the scene alive, not pull an unrenderable pass into its plan.
+            let supported = portable_channels(&capture);
+            for scene in capture
+                .channels
+                .iter_mut()
+                .filter_map(|channel| channel.particle.as_mut())
+            {
+                for flow in &mut scene.flows {
+                    if let Some(inputs) = flow {
+                        if !supported.contains(&inputs.motion) {
+                            *flow = None;
+                        } else {
+                            inputs.depth = inputs.depth.filter(|depth| supported.contains(depth));
+                        }
+                    }
+                }
+            }
+            capture
+        };
         if !capture.is_current() {
             return Err("captured channels are stale".into());
         }

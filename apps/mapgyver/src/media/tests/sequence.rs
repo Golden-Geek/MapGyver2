@@ -127,6 +127,175 @@ fn media_blocks_capture_references_and_independent_copies_in_authored_time() {
 }
 
 #[test]
+fn clip_animation_projects_typed_values_without_editing_the_source() {
+    let mut engine = fixture();
+    let library = create(&mut engine, MediaKind::SolidColor);
+    let sequence = create(&mut engine, MediaKind::Sequence);
+    let owner = engine.node_id_by_uuid(sequence.media.0).unwrap();
+    let timeline = child(&engine, owner, "timeline");
+    let layer = add(&mut engine, timeline, MEDIA_LAYER);
+    let layer = engine.nodes.get(layer).unwrap().node_data().meta.uuid;
+    for (layer, start_ms) in [(layer, 0.0), (layer, 400.0)] {
+        apply(
+            &mut engine,
+            MediaEdit::DropSequenceSource {
+                layer,
+                source: library.channel.0,
+                start_ms,
+                copy: false,
+            },
+        );
+    }
+    let layer = engine.node_id_by_uuid(layer).unwrap();
+    let tree = engine.process_tree_snapshot();
+    let block = tree
+        .child_ids(layer)
+        .into_iter()
+        .find(|&id| tree.node(id).unwrap().node_type == "mapgyver.sequence.media_block")
+        .unwrap();
+    let block = tree.node(block).unwrap().uuid;
+    let MediaEditResult::SequenceAnimations { targets } =
+        apply(&mut engine, MediaEdit::InspectSequenceAnimations { block })
+    else {
+        panic!("expected animation targets")
+    };
+    let uuid = |label: &str, group: &str| {
+        targets
+            .iter()
+            .find(|row| row.label == label && row.path.iter().any(|entry| entry == group))
+            .unwrap()
+            .parameter
+    };
+    let color = uuid("Color", "Channels");
+    let rotation = uuid("Rotation", "Positioning");
+    let fit = uuid("Fit Mode", "Positioning");
+    assert!(!invoke(&mut engine, MediaEdit::AddSequenceAnimation { block, parameter: None }).success);
+    let mut add_lane = |parameter| {
+        let history = engine.undo_len();
+        let MediaEditResult::SequenceAnimationAdded { lane } =
+            apply(&mut engine, MediaEdit::AddSequenceAnimation { block, parameter })
+        else {
+            panic!("expected animation lane")
+        };
+        assert_eq!(engine.undo_len(), history + 1);
+        lane
+    };
+    let color_lane = add_lane(color);
+    let rotation_lane = add_lane(rotation);
+    let fit_lane = add_lane(fit);
+    apply(
+        &mut engine,
+        MediaEdit::InsertSequenceAnimationKey {
+            block,
+            lane: fit_lane,
+            position: 0.25,
+        },
+    );
+    let lane_children = |engine: &AppEngine, lane, kind| {
+        let tree = engine.process_tree_snapshot();
+        tree.child_ids(engine.node_id_by_uuid(lane).unwrap())
+            .into_iter()
+            .filter(|&id| tree.node(id).unwrap().node_type == kind)
+            .collect::<Vec<_>>()
+    };
+    let gradient = lane_children(&engine, color_lane, "gradient")[0];
+    let stops = engine.process_tree_snapshot().child_ids(gradient);
+    assert_eq!(stops.len(), 2);
+    let set = |engine: &mut AppEngine, node, value| {
+        let ack = apply_project_intent(
+            engine,
+            UiEditIntent::SetParam {
+                node,
+                value,
+                behaviour: ParameterEventBehaviour::Append,
+            },
+        );
+        assert!(ack.success, "{ack:?}");
+    };
+    for (stop, color) in stops.into_iter().zip([
+        ParamValue::Color(1.0, 0.0, 0.0, 1.0),
+        ParamValue::Color(0.0, 0.0, 1.0, 1.0),
+    ]) {
+        let id = child(&engine, stop, "color");
+        set(&mut engine, id, color);
+    }
+    let curve = lane_children(&engine, rotation_lane, "animation_curve")[0];
+    let tree = engine.process_tree_snapshot();
+    let keys: Vec<_> = tree
+        .child_ids(curve)
+        .into_iter()
+        .filter(|&id| tree.node(id).unwrap().node_type == "animation_curve_key")
+        .collect();
+    let rotation_value = child(&engine, keys[1], "value");
+    set(&mut engine, rotation_value, ParamValue::Float(1.0));
+    let step = lane_children(&engine, fit_lane, "mapgyver.sequence.animation_key")[1];
+    let step_value = child(&engine, step, "value");
+    set(&mut engine, step_value, ParamValue::Enum("Fill".into()));
+    let playhead = child(&engine, timeline, "position_ms");
+    set(&mut engine, playhead, ParamValue::Float(500.0));
+
+    let check = |engine: &AppEngine| {
+        let capture = capture_channels(engine, &[sequence, library], 32).unwrap();
+        let lookup = |reference| {
+            capture
+                .channels
+                .iter()
+                .find(|channel| channel.reference == reference)
+                .unwrap()
+        };
+        let channel = lookup(sequence);
+        let instances = channel.instances.as_ref().unwrap();
+        let placements = channel.sequence_placements.as_ref().unwrap();
+        assert_eq!(instances.len(), 2);
+        assert_eq!(placements[0].rotation, 0.0);
+        assert!((placements[1].rotation - 0.5).abs() < 1e-6);
+        assert_eq!(placements[1].fit, MediaFitMode::Fill);
+        let color = |mut reference| loop {
+            match lookup(reference).definition.as_ref().unwrap().source {
+                ChannelSource::Reference { target: Some(target) } => reference = target,
+                ChannelSource::SolidColor { rgba } => break rgba,
+                ref other => panic!("unexpected source: {other:?}"),
+            }
+        };
+        assert_eq!(color(instances[1].source.unwrap()), [0.5, 0.0, 0.5, 1.0]);
+        assert_eq!(color(instances[0].source.unwrap()), [1.0; 4]);
+        assert_eq!(color(library), [1.0; 4]);
+    };
+    check(&engine);
+    let capture = capture_channels(&engine, &[sequence], 32).unwrap();
+    apply(
+        &mut engine,
+        MediaEdit::RemoveSequenceAnimation {
+            block,
+            lane: color_lane,
+        },
+    );
+    assert!(
+        !capture.is_current(),
+        "a deleted animation invalidates a retained capture"
+    );
+    assert!(engine.node_id_by_uuid(color_lane).is_none());
+    assert!(engine.undo().unwrap());
+    check(&engine);
+    assert!(engine.redo().unwrap());
+    assert!(engine.undo().unwrap());
+    let saved = to_sparse_project_json_pretty(&engine).unwrap();
+    let mut restored = from_sparse_project_json::<AppNode>(&saved).unwrap();
+    golden_core::app::prepare_engine_for_runtime(&mut restored).unwrap();
+    let playhead = child(
+        &restored,
+        restored.node_id_by_uuid(timeline_uuid(&engine, timeline)).unwrap(),
+        "position_ms",
+    );
+    set(&mut restored, playhead, ParamValue::Float(500.0));
+    check(&restored);
+}
+
+fn timeline_uuid(engine: &AppEngine, timeline: NodeId) -> golden_core::node::NodeUuid {
+    engine.nodes.get(timeline).unwrap().node_data().meta.uuid
+}
+
+#[test]
 fn movie_block_seek_survives_late_metadata_and_relink() {
     use crate::media::protocol::{ChannelSource, MediaId};
     use golden_core::node::NodeUuid;

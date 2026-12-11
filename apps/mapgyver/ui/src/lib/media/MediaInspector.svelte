@@ -8,32 +8,34 @@
 		type UiNodeDto,
 		type NodeInspectorChildFilter
 	} from 'golden_ui';
-	import { sendDuplicateNodeIntent, sendMoveNodeIntent } from 'golden_ui/store/ui-intents';
-	import { openNodePickerModal } from 'golden_ui/store/node-picker-modal.svelte';
+	import { sendMoveNodeIntent } from 'golden_ui/store/ui-intents';
 	import type { ChannelSnapshot } from './generated/ChannelSnapshot';
 	import type { MediaEdit } from './generated/MediaEdit';
+	import type { WebcamMode } from './generated/WebcamMode';
 	import { invokeMediaEdit } from './operations';
 	import { ASSET_NODE_TYPE, MEDIA_NAMESPACE } from './generated/constants';
 	import reloadIcon from 'golden_ui/style/icons/reset.svg';
 	import arrowIcon from 'golden_ui/style/icons/arrow.svg';
+	import addIcon from 'golden_ui/style/icons/node/add.svg';
 	import removeIcon from 'golden_ui/style/icons/panels/close.svg';
-	import shaderIcon from 'golden_ui/style/icons/node/script.svg';
-	import copyIcon from 'golden_ui/style/icons/copy.svg';
 	import { mediaIconKind } from '../icons/media-kind';
 	import stepPreviousIcon from '../icons/step-previous.svg';
 	import stepNextIcon from '../icons/step-next.svg';
-	import { channelOwner, channelsType, mediaChannels } from './hierarchy';
+	import { channelOwner, channelParameter } from './hierarchy';
+	import { fxManagerType, isBuiltinFx } from './tree';
+	import MediaFormatChip from './MediaFormatChip.svelte';
 	import VideoSourceStatus from './VideoSourceStatus.svelte';
-	import WebcamStatus from './WebcamStatus.svelte';
 	let {
 		node,
+		level,
 		defaultHeader,
 		defaultContent,
 		defaultChildren,
 		collapsed = false
 	}: {
 		node: UiNodeDto;
-		defaultHeader?: Snippet<[Snippet?]>;
+		level: number;
+		defaultHeader?: Snippet<[Snippet?, Snippet?]>;
 		defaultContent?: Snippet<[Snippet?]>;
 		defaultChildren?: Snippet<[String?, NodeInspectorChildFilter?]>;
 		collapsed?: boolean;
@@ -41,8 +43,13 @@
 	const session = $derived(appState.session);
 	const parentId = $derived(session?.graph.state.parentById.get(node.node_id));
 	const fx = $derived(parentId == null ? null : session?.getNodeData(parentId));
-	const isEffect = $derived(fx?.node_type === 'mapgyver.media.fx');
-	const isFxManager = $derived(node.node_type === 'mapgyver.media.fx');
+	const isEffect = $derived(fx?.node_type === fxManagerType);
+	const isFxManager = $derived(node.node_type === fxManagerType);
+	const isKeyColors = $derived(
+		node.node_type === 'folder' &&
+			node.decl_id === 'colors' &&
+			fx?.node_type === 'mapgyver.media.fx.color_key'
+	);
 	const fxIndex = $derived(isEffect ? (fx?.children.indexOf(node.node_id) ?? -1) : -1);
 	const isMatrix = $derived(mediaIconKind(node, (id) => session?.getNodeData(id)) === 'Matrix');
 	const parametersOnly = (child: UiNodeDto) =>
@@ -65,6 +72,12 @@
 			? snapshot
 			: null
 	);
+	const isWebcam = $derived.by(() => {
+		if (!session || node.node_type !== 'mapgyver.media.channel') return false;
+		const source = channelParameter(session, node, 'source_kind');
+		return source?.kind === 'enum' && source.value === 'Webcam';
+	});
+	let webcamStatus = $state.raw<{ mode?: WebcamMode | null; message?: string | null }>({});
 	const busy = $derived(
 		pending ||
 			session?.status !== 'connected' ||
@@ -76,52 +89,23 @@
 		const previous = fx.children[fxIndex + (direction === -1 ? -2 : 1)];
 		await sendMoveNodeIntent(node.node_id, fx.node_id, previous);
 	}
-	async function copyShader(event: MouseEvent) {
+	async function addKeyColor() {
 		const current = session;
-		if (!current || busy || !(event.currentTarget instanceof HTMLElement)) return;
-		const id = node.node_id;
-		const generation = current.snapshotGeneration;
-		const parents = current.graph.state.parentById;
-		const readNode = (id: number) => current.getNodeData(id);
-		let root = readNode(id);
-		while (root && root.node_type !== 'mapgyver.media.manager')
-			root = readNode(parents.get(root.node_id) ?? -1);
-		if (!root) return;
-		const canCopy = (candidate: UiNodeDto) => {
-			if (mediaIconKind(candidate, readNode) !== 'Shader') return false;
-			const children = candidate.children.map(readNode);
-			return (
-				mediaChannels(candidate, readNode).length === 1 &&
-				children.every(
-					(child) =>
-						child?.decl_id === 'parameters' ||
-						child?.node_type === channelsType ||
-						(child?.node_type === 'mapgyver.media.fx' && child.children.length === 0)
-				)
-			);
-		};
-		const result = await openNodePickerModal({
-			rootNode: root,
-			title: 'Copy Shader Media into FX',
-			clearable: false,
-			nodeFilter: canCopy,
-			nodeVisibilityFilter: (candidate) =>
-				candidate.node_type === 'mapgyver.media.folder' || canCopy(candidate),
-			anchorElement: event.currentTarget
-		});
-		if (
-			result.kind !== 'pick' ||
-			session !== current ||
-			generation !== current.snapshotGeneration ||
-			busy ||
-			current.getNodeData(id)?.uuid !== node.uuid
-		)
-			return;
-		await sendDuplicateNodeIntent(
-			result.node.node_id,
-			id,
-			current.getNodeData(id)?.children.at(-1)
-		);
+		if (!current || !fx || busy) return;
+		pending = true;
+		error = '';
+		try {
+			await current.invokeAppOperation({
+				kind: 'invokeAppOperation',
+				namespace: MEDIA_NAMESPACE,
+				operation: 'addKeyColor',
+				payload: fx.uuid
+			});
+		} catch (cause) {
+			error = String(cause);
+		} finally {
+			pending = false;
+		}
 	}
 	async function refresh() {
 		const current = session,
@@ -199,6 +183,7 @@
 		}
 	}
 	$effect(() => {
+		if (node.node_type !== 'mapgyver.media.channel') return;
 		const current = session;
 		void node.uuid;
 		void collapsed;
@@ -215,6 +200,45 @@
 			void refresh();
 		});
 	});
+	$effect(() => {
+		webcamStatus = {};
+		const current = session;
+		if (!isWebcam || current?.status !== 'connected' || current.loading.visible) return;
+		const parent = channelOwner(current, node);
+		if (!parent) return;
+		const reference = { media: parent.uuid, channel: node.uuid };
+		const generation = current.snapshotGeneration;
+		// Invalidate the previous chip when the authored camera or capture mode changes.
+		void channelParameter(current, node, 'webcam_device');
+		void channelParameter(current, node, 'webcam_capture_mode');
+		let stopped = false;
+		let timer: ReturnType<typeof setTimeout>;
+		const stale = () => stopped || generation !== current.snapshotGeneration;
+		const readStatus = async () => {
+			let interval = 2000;
+			try {
+				const result = await invokeMediaEdit(current, {
+					kind: 'InspectWebcam',
+					reference,
+					refresh: false
+				});
+				if (stale() || result.kind !== 'WebcamCatalog') return;
+				const catalog = result.catalog;
+				webcamStatus = { mode: catalog.active_mode, message: catalog.message };
+				if (!catalog.supported) return;
+				if (catalog.loading) interval = 400;
+			} catch (cause) {
+				if (stale()) return;
+				webcamStatus = { message: String(cause) };
+			}
+			timer = setTimeout(readStatus, interval);
+		};
+		void readStatus();
+		return () => {
+			stopped = true;
+			clearTimeout(timer);
+		};
+	});
 	onDestroy(() => {
 		disposed = true;
 		++read;
@@ -222,22 +246,10 @@
 </script>
 
 {#snippet channelActions()}
-	{#if session && node.node_type === 'mapgyver.media.channel' && channel?.definition.source.kind === 'Shader'}
-		<ShaderFormatHint {session} {node} />
-	{/if}
-	{#if isFxManager}
-		<IconButton
-			icon={copyIcon}
-			label="Copy Shader Media into FX"
-			disabled={busy}
-			onclick={copyShader} />
+	{#if isKeyColors}
+		<IconButton icon={addIcon} label="Add key color" disabled={busy} onclick={addKeyColor} />
 	{/if}
 	{#if isEffect && fx}
-		<IconButton
-			icon={shaderIcon}
-			label="Inspect effect"
-			disabled={busy}
-			onclick={() => session?.selectNode(node.node_id)} />
 		<IconButton
 			icon={arrowIcon}
 			class="fx-up"
@@ -253,6 +265,7 @@
 		<IconButton
 			icon={removeIcon}
 			label="Remove effect"
+			tone="danger"
 			disabled={busy}
 			onclick={() => requestRemoveNodesById([node.node_id])} />
 	{/if}
@@ -293,50 +306,69 @@
 			onclick={() => edit({ kind: 'ReloadPicture', reference })} />
 	{/if}
 {/snippet}
-{@render defaultHeader?.(channelActions)}
+{#snippet formatHint()}
+	{#if session && node.node_type === 'mapgyver.media.channel'}
+		{#if isWebcam}
+			{#if webcamStatus.mode && !webcamStatus.message}
+				{@const mode = webcamStatus.mode}
+				{@const fps = Number((mode.fps_numerator / mode.fps_denominator).toFixed(2))}
+				<MediaFormatChip
+					label={`${mode.width} × ${mode.height} · ${fps} fps · ${mode.format}`}
+					title="Active webcam capture format" />
+			{/if}
+		{:else}
+			<ShaderFormatHint {session} {node} />
+		{/if}
+	{/if}
+{/snippet}
+{@render defaultHeader?.(channelActions, formatHint)}
 {#snippet content()}
-	{@render defaultChildren?.(
-		'',
-		(child) =>
-			child.node_type === 'golden.timeline.sequence' ||
-			child.node_type === 'mapgyver.particle.scene'
-	)}
-	{#if node.node_type === 'mapgyver.matrix.cell'}
+	{#if isKeyColors}
+		{@render defaultChildren?.()}
+		{#if error}<p class="properties" role="alert">{error}</p>{/if}
+	{:else if isBuiltinFx(node)}
+		{@render defaultChildren?.()}
+	{:else}
 		{@render defaultChildren?.(
 			'',
 			(child) =>
-				child.node_type === 'mapgyver.media' || child.node_type === 'mapgyver.media.reference'
+				child.node_type === 'golden.timeline.sequence' ||
+				child.node_type === 'mapgyver.particle.scene'
 		)}
-	{/if}
-	{@render defaultChildren?.('', (child) => child.decl_id === 'channels')}
-	{@render defaultChildren?.('', parametersOnly)}
-	{#if isFxManager}
-		{@render defaultChildren?.('', (child) => child.node_type === 'mapgyver.media')}
-	{/if}
-	{#if !isEffect}
-		{@render defaultChildren?.('', (child) => child.node_type === 'mapgyver.media.fx')}
-	{/if}
-	<div class="properties" class:channel-properties={node.node_type === 'mapgyver.media.channel'}>
-		{#if channel?.definition.source.kind === 'Video'}
-			<VideoSourceStatus reference={channel.reference} file={channel.definition.source.file} />
-		{:else if session && channel?.definition.source.kind === 'Webcam'}
-			{#key `${session.snapshotGeneration}:${node.uuid}`}
-				<WebcamStatus
-					{session}
-					reference={channel.reference}
-					device={channel.definition.source.settings.device}
-					{busy} />
-			{/key}
+		{#if node.node_type === 'mapgyver.matrix.cell'}
+			{@render defaultChildren?.(
+				'',
+				(child) =>
+					child.node_type === 'mapgyver.media' || child.node_type === 'mapgyver.media.reference'
+			)}
 		{/if}
-		{#if error}<p role="alert">{error}</p>{/if}
-		{#if node.node_type === ASSET_NODE_TYPE}
-			<IconButton
-				icon={reloadIcon}
-				label="Reload asset"
-				disabled={busy}
-				onclick={() => edit({ kind: 'ReloadAsset', asset: node.uuid })} />
+		{@render defaultChildren?.('', (child) => child.decl_id === 'channels')}
+		{@render defaultChildren?.('', parametersOnly)}
+		{#if isFxManager}
+			{@render defaultChildren?.(
+				'',
+				(child) => child.node_type === 'mapgyver.media' || isBuiltinFx(child)
+			)}
 		{/if}
-	</div>
+		{#if !isEffect}
+			{@render defaultChildren?.('', (child) => child.node_type === 'mapgyver.media.fx')}
+		{/if}
+		<div class="properties" class:channel-properties={node.node_type === 'mapgyver.media.channel'}>
+			{#if channel?.definition.source.kind === 'Video'}
+				<VideoSourceStatus reference={channel.reference} file={channel.definition.source.file} />
+			{:else if isWebcam && webcamStatus.message}
+				<p class="webcam-message" role="status">{webcamStatus.message}</p>
+			{/if}
+			{#if error}<p role="alert">{error}</p>{/if}
+			{#if node.node_type === ASSET_NODE_TYPE}
+				<IconButton
+					icon={reloadIcon}
+					label="Reload asset"
+					disabled={busy}
+					onclick={() => edit({ kind: 'ReloadAsset', asset: node.uuid })} />
+			{/if}
+		</div>
+	{/if}
 {/snippet}
 {@render defaultContent?.(content)}
 
@@ -353,6 +385,10 @@
 	.channel-properties {
 		padding: 0.15rem 0.3rem;
 		gap: 0.25rem;
+	}
+	.webcam-message {
+		margin: 0;
+		font-size: 0.75rem;
 	}
 	:global(.fx-up img) {
 		transform: rotate(-90deg);

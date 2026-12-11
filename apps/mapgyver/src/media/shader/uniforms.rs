@@ -82,7 +82,11 @@ pub(crate) fn inspect(engine: &AppEngine, reference: ChannelReference) -> Result
 }
 
 #[cfg(all(windows, feature = "native-video"))]
-pub(in crate::media) fn capture(engine: &AppEngine, channel: NodeId) -> Values {
+pub(in crate::media) fn capture_with_samples(
+    engine: &AppEngine,
+    channel: NodeId,
+    values: &crate::media::sequence::animation::Samples,
+) -> Values {
     let Some(parent) = source_parameters::parameters(engine, channel) else {
         return Default::default();
     };
@@ -96,7 +100,10 @@ pub(in crate::media) fn capture(engine: &AppEngine, channel: NodeId) -> Values {
                     return None;
                 }
                 let name = parameter.node_data().meta.decl_id.0.strip_prefix(PREFIX)?;
-                Some((name.to_owned(), parameter.get().clone()))
+                Some((
+                    name.to_owned(),
+                    values.get(&parameter.id()).unwrap_or_else(|| parameter.get()).clone(),
+                ))
             })
             .collect(),
     )

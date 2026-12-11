@@ -10,6 +10,7 @@ use golden_io::{BoundedWorker, RetirementPool, WorkerLimits, WorkerNotifier};
 use golden_video::shader::{CompileError, FragmentEffect, FragmentFormat};
 
 use crate::media::capture::CapturedChannels;
+use crate::media::fx::EffectProgram;
 use crate::media::protocol::{ChannelReference, ChannelSource, ShaderInput};
 use crate::media::resolution::ChannelAvailability;
 
@@ -145,7 +146,10 @@ impl Shaders {
                     });
                 source
                     .into_iter()
-                    .chain(channel.effects.iter().map(|fx| (fx.format, &fx.input)))
+                    .chain(channel.effects.iter().filter_map(|fx| match &fx.program {
+                        EffectProgram::Custom { format, input, .. } => Some((*format, input)),
+                        EffectProgram::Builtin(_) => None,
+                    }))
             })
             .collect::<Vec<_>>();
         self.sync_inputs(capture.project, &inputs)

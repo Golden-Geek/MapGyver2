@@ -1,4 +1,5 @@
 //! MapGyver's media and audio layers. Timing and transport are shared Golden document nodes.
+pub(crate) mod animation;
 #[cfg(feature = "video-files")]
 pub(crate) mod audio;
 pub(crate) mod audio_clip;
@@ -96,6 +97,7 @@ impl Node for MediaLayerNode {
     folder(parameters, label = "Parameters", short_name = "parameters", can_be_disabled = false) {
     node timing: BlockNode = (block_layers::create_timing()) (label = "Block Timing");
     node positioning: PositioningNode = PositioningNode::new() (label = "Positioning", can_be_disabled = false);
+    opacity: f64 = 1.0 [0.0..1.0] (label = "Opacity", description = "Clip opacity before timing fades.");
     output: NodeReference = NodeReference::empty() (label = "Output", show_in_nested_inspector = false, show_in_inspector_content = false, reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.media.channel".into(), super::reference::OUTPUT_TYPE.into()]);
     fit_imported_video: bool = false (label = "Pending Video Fit", show_in_nested_inspector = false, show_in_inspector_content = false);
     }
@@ -152,6 +154,7 @@ impl Node for MediaBlockNode {
         Some(UserContainerRules::new(&[
             "mapgyver.media",
             super::reference::NODE_TYPE,
+            animation::LANE,
         ]))
     }
     fn normalize_parameter_change(
@@ -277,6 +280,9 @@ impl MediaBlockNode {
         let mut source = None;
         for id in crate::parameters::domain_children(engine, self.id())? {
             if self.timing.current_id() == Some(id) {
+                continue;
+            }
+            if matches!(engine.nodes.get(id), Some(AppNode::SequenceAnimationLane(_))) {
                 continue;
             }
             if !matches!(
@@ -535,9 +541,10 @@ fn placement(
     engine: &AppEngine,
     id: Option<NodeId>,
     canvas: golden_video::Extent2D,
+    values: &animation::Samples,
 ) -> Result<positioning::Placement, String> {
     match id.and_then(|id| engine.nodes.get(id)) {
-        Some(AppNode::SequencePositioning(node)) => node.placement(engine, canvas),
+        Some(AppNode::SequencePositioning(node)) => node.placement_with_samples(engine, canvas, values),
         _ => Ok(positioning::Placement::automatic(canvas)),
     }
 }
@@ -567,7 +574,10 @@ pub(super) fn capture(
             }
             let timing = block.timing(engine)?;
             if let Some(selection) = block.selection(engine)? {
-                selections.insert(timing.id, (selection, block.positioning.current_id()));
+                selections.insert(
+                    timing.id,
+                    (selection, block.positioning.current_id(), block.id(), timing),
+                );
                 layers.last_mut().unwrap().1.push(timing);
             }
             Ok(())
@@ -606,7 +616,7 @@ pub(super) fn capture(
                 .collect::<Vec<_>>();
             upcoming.sort_by_key(|(delay, _)| *delay);
             upcoming.into_iter().find_map(|(delay, block)| {
-                let (selection, _) = selections[&block.id];
+                let (selection, ..) = selections[&block.id];
                 let time = instances::BlockTime::new(parent, block.id, block.source_offset, block.start);
                 instances.warm_video(selection, time, delay, guards)
             })
@@ -619,21 +629,38 @@ pub(super) fn capture(
         let Some(AppNode::SequenceMediaLayer(node)) = engine.nodes.get(layer) else {
             continue;
         };
-        let layer_placement = placement(engine, node.positioning.current_id(), canvas)?;
+        let layer_placement = placement(engine, node.positioning.current_id(), canvas, instances.values(parent))?;
         let mut content = VisualInstances::default();
         golden_timeline::BlockLayer::new(blocks)?.sample(position, &mut samples);
         // Front-first within each layer, preserving front-first authored layer order.
         for sample in samples.iter().rev().filter(|sample| sample.opacity > 0.0) {
-            let (selection, positioning) = selections[&sample.id];
+            let (selection, positioning, block, timing) = selections[&sample.id];
             if let Some(source) = selection.capture(engine, guards)? {
                 let mut instance = InstanceDefinition::for_canvas(canvas);
-                instance.source = Some(instances.source(
-                    source,
-                    instances::BlockTime::new(parent, sample.id, sample.source_time, position),
-                )?);
-                instance.opacity = sample.opacity as f32;
+                let time = instances::BlockTime::new(parent, sample.id, sample.source_time, position);
+                let phase = position.saturating_sub(timing.start) as f64 / timing.length.max(1) as f64;
+                let mut values = instances.values(parent).clone();
+                animation::samples(engine, block, phase, &mut values, guards);
+                let Some(AppNode::SequenceMediaBlock(node)) = engine.nodes.get(block) else {
+                    continue;
+                };
+                let opacity = animation::read(&values, &node.opacity);
+                values.remove(&node.opacity.id());
+                if opacity <= 0.0 {
+                    continue;
+                }
+                content
+                    .placements
+                    .push(placement(engine, positioning, canvas, &values)?);
+                if let Some(positioning) = positioning {
+                    values.retain(|id, _| {
+                        engine.nodes.get(*id).and_then(|param| param.node_data().parent) != Some(positioning)
+                    });
+                }
+                instances.set_values(time, values);
+                instance.source = Some(instances.source(source, time)?);
+                instance.opacity = (sample.opacity * opacity) as f32;
                 content.instances.push(instance);
-                content.placements.push(placement(engine, positioning, canvas)?);
             }
         }
         if content.instances.is_empty() {

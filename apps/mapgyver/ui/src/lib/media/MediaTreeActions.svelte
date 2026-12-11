@@ -3,12 +3,17 @@
 	import NodeAddButton from 'golden_ui/components/common/NodeAddButton.svelte';
 	import { mediaEditorFor, openEditorIcon, openMediaEditor } from './editors';
 	import { useMediaActivity } from './activity.svelte';
+	import { mediaFxManager } from './tree';
+	import fxIcon from '../icons/fx/fx.svg';
 	let { node }: { node: UiNodeDto } = $props();
 	const session = $derived(appState.session);
 	const editor = $derived(session && mediaEditorFor(session, node));
 	const isLive = useMediaActivity();
 	const mediaRow = $derived(
 		['mapgyver.media', 'mapgyver.media.reference'].includes(node.node_type)
+	);
+	const hasFx = $derived(
+		mediaRow && !!mediaFxManager(node, (id) => session?.getNodeData(id))?.children.length
 	);
 </script>
 
@@ -22,6 +27,11 @@
 						d="M4.6 4.6a4.8 4.8 0 0 0 0 6.8l1.2-1.2a3.1 3.1 0 0 1 0-4.4zm6.8 0-1.2 1.2a3.1 3.1 0 0 1 0 4.4l1.2 1.2a4.8 4.8 0 0 0 0-6.8zM2.8 2.8a7.35 7.35 0 0 0 0 10.4L4 12a5.65 5.65 0 0 1 0-8zm10.4 0L12 4a5.65 5.65 0 0 1 0 8l1.2 1.2a7.35 7.35 0 0 0 0-10.4z" />
 				</svg>
 			</span>
+		{/if}
+	</span>
+	<span class="fx-slot">
+		{#if hasFx}
+			<img src={fxIcon} alt="Has FX" title="Has FX" />
 		{/if}
 	</span>
 	<span class="action-slot">
@@ -47,16 +57,22 @@
 <style>
 	.media-tree-actions {
 		display: inline-grid;
-		grid-template-columns: 1.25rem 1.65rem;
+		grid-template-columns: 1.25rem 1.25rem 1.65rem;
 		align-items: center;
 		justify-items: center;
 		gap: 0.15rem;
 	}
 
 	.live-slot,
+	.fx-slot,
 	.action-slot,
 	.media-live {
 		display: inline-flex;
+	}
+
+	.fx-slot > img {
+		inline-size: 1rem;
+		block-size: 1rem;
 	}
 
 	.media-live {

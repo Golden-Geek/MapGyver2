@@ -10,6 +10,7 @@
 	let {
 		channel,
 		fill = false,
+		showTransparency = false,
 		preview,
 		label,
 		ondependencies,
@@ -21,6 +22,7 @@
 	}: {
 		channel: Pick<ChannelSnapshot, 'label' | 'reference'>;
 		fill?: boolean;
+		showTransparency?: boolean;
 		preview?: PreviewSource;
 		label?: string;
 		ondependencies?(dependencies: readonly UiBrowserPreviewDependency[]): void;
@@ -32,7 +34,10 @@
 	} = $props();
 	const owner = usePreview();
 	const identity = $derived<PreviewSource>(
-		preview ?? { kind: 'Channel', reference: channel.reference }
+		preview ?? {
+			kind: showTransparency ? 'ChannelTransparency' : 'Channel',
+			reference: channel.reference
+		}
 	);
 	const view = useViewSource(() => identity);
 	const status = $derived(view.status);

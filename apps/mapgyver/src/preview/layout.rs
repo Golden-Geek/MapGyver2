@@ -9,6 +9,7 @@ use golden_video::{Extent2D, LinearColor, Opacity, OutputId, PassId, TextureDesc
 use std::collections::HashMap;
 
 mod handoff;
+mod transparency;
 pub(crate) use handoff::{Handoff, PreviewImages};
 #[cfg(browser_preview)]
 mod recording;
@@ -127,7 +128,12 @@ impl PreviewOutputs {
             Self::Frames { routes, .. } => Ok(calibrations(routes.iter().map(|route| route.source))?.len()
                 + routes
                     .iter()
-                    .filter(|route| matches!(route.source, PreviewSource::BrowserParticleView { .. }))
+                    .filter(|route| {
+                        matches!(
+                            route.source,
+                            PreviewSource::BrowserParticleView { .. } | PreviewSource::ChannelTransparency { .. }
+                        )
+                    })
                     .count()),
             #[cfg(browser_preview)]
             Self::Recording { .. } => Ok(1),
@@ -141,8 +147,12 @@ impl PreviewOutputs {
             Self::Frames { routes, .. } => Ok(calibration_work(calibrations(routes.iter().map(|route| route.source))?)
                 + routes
                     .iter()
-                    .filter(|route| matches!(route.source, PreviewSource::BrowserParticleView { .. }))
-                    .count()),
+                    .map(|route| match route.source {
+                        PreviewSource::BrowserParticleView { .. } => 1,
+                        PreviewSource::ChannelTransparency { .. } => 2,
+                        _ => 0,
+                    })
+                    .sum::<usize>()),
             #[cfg(browser_preview)]
             Self::Recording { atlas, .. } => Ok(atlas.sources.len()),
         }
@@ -201,7 +211,7 @@ impl PreviewOutputs {
                     *descriptor,
                     assets,
                 )?;
-                for route in routes {
+                for (slot, route) in routes.iter().enumerate() {
                     #[cfg(portable_preview)]
                     if let PreviewSource::BrowserParticleView { reference, .. } = route.source {
                         if let Some((&draws, parameters)) = particles.get(&reference).zip(route.particle_camera.clone())
@@ -225,6 +235,11 @@ impl PreviewOutputs {
                         continue;
                     }
                     if let Some(source) = resolve_texture(route.source, channels, screens, &patterns) {
+                        let source = if matches!(route.source, PreviewSource::ChannelTransparency { .. }) {
+                            transparency::frame(&mut submission.plan, slot, *descriptor, source)
+                        } else {
+                            source
+                        };
                         submission.plan.outputs.push(PlanOutput {
                             id: route.output,
                             source,
@@ -313,7 +328,9 @@ fn resolve_texture(
     patterns: &HashMap<PreviewSource, TextureId>,
 ) -> Option<TextureId> {
     match source {
-        PreviewSource::Channel { .. } | PreviewSource::MatrixCell { .. } => channels.get(&source.reference()?).copied(),
+        PreviewSource::Channel { .. }
+        | PreviewSource::ChannelTransparency { .. }
+        | PreviewSource::MatrixCell { .. } => channels.get(&source.reference()?).copied(),
         PreviewSource::Screen { screen } => screens.get(&screen).copied(),
         PreviewSource::Calibration { .. } => patterns.get(&source).copied(),
         PreviewSource::MatrixPlayback { .. }
@@ -324,7 +341,7 @@ fn resolve_texture(
 
 impl PreviewLayout {
     /// The fixed window-compositor passes precede ordinary channel allocations.
-    pub(crate) const RESERVED_TEXTURES: u64 = 5;
+    pub(crate) const RESERVED_TEXTURES: u64 = transparency::LAST_RESERVED_TEXTURE;
     pub(crate) const PASS_COUNT: usize = 5;
     /// Calibration route identities encode mode and extent in a separate namespace.
     pub(crate) const CALIBRATION_TEXTURE_BASE: u64 = 1 << 63;
@@ -332,11 +349,26 @@ impl PreviewLayout {
     pub(crate) fn maximum_dependencies(&self) -> Result<usize, String> {
         Ok(self.layout.maximum_dependencies()
             + calibration_work(calibrations(self.sources()?)?)
+            + self.transparency_views().count()
             + self.particle_view_count())
     }
 
     pub(crate) fn pass_count(&self) -> Result<usize, String> {
-        Ok(Self::PASS_COUNT + calibrations(self.sources()?)?.len() + self.particle_view_count())
+        Ok(Self::PASS_COUNT
+            + calibrations(self.sources()?)?.len()
+            + self.transparency_views().count()
+            + self.particle_view_count())
+    }
+
+    fn transparency_views(&self) -> impl Iterator<Item = (usize, ChannelReference)> + '_ {
+        self.layout.views.iter().enumerate().filter_map(|(slot, view)| {
+            if view.tile_groups.is_none()
+                && let Ok(PreviewSource::ChannelTransparency { reference }) = serde_json::from_str(&view.source)
+            {
+                return Some((slot, reference));
+            }
+            None
+        })
     }
 
     fn particle_view_count(&self) -> usize {
@@ -388,7 +420,13 @@ impl PreviewLayout {
         let patterns = append_patterns(submission, calibrations(self.sources()?)?, self.descriptor, assets)?;
         let particle_views = self.append_particle_views(submission, _particles);
         let images = handoff
-            .map(|handoff| handoff.images(&self.layout, &mut submission.plan, channels, &patterns))
+            .map(|handoff| {
+                Handoff {
+                    max_passes: handoff.max_passes.saturating_sub(self.transparency_views().count()),
+                    ..handoff
+                }
+                .images(&self.layout, &mut submission.plan, channels, &patterns)
+            })
             .unwrap_or_default();
         let texture = TextureId::new(1).unwrap();
         submission.plan.passes.push(RenderPass {
@@ -430,17 +468,28 @@ impl PreviewLayout {
             },
             operation: RenderOperation::Clear(LinearColor::from_straight(0., 0., 0., 1.).unwrap()),
         });
+        let mut backdrops = self.layout.backdrops(black);
+        for (slot, reference) in self.transparency_views() {
+            let content = images
+                .get(&self.layout.views[slot].id)
+                .map(|image| image.extent())
+                .or_else(|| {
+                    channels
+                        .get(&reference)
+                        .and_then(|&source| transparency::source_extent(&submission.plan, source))
+                })
+                .unwrap_or_else(|| Extent2D::new(16, 9).unwrap());
+            backdrops[slot].source = transparency::backdrop(&mut submission.plan, slot, self.descriptor, content);
+        }
         submission.plan.passes.push(RenderPass {
             id: PassId::new(5).unwrap(),
             output: active_areas,
             descriptor: self.descriptor,
-            // Content stays black even without a source; the larger overlay clip retains the
-            // themed canvas. Source alpha composites over content black, never the surround.
+            // The content backing stays confined to each image aperture. The larger overlay
+            // clip retains the themed canvas.
             operation: RenderOperation::Regions {
                 visibility: None,
-                regions: self
-                    .layout
-                    .backdrops(black)
+                regions: backdrops
                     .into_iter()
                     // Ordinary backdrops already cover their complete canvas. Reusing their
                     // decorated image regions here paints selection fills twice through alpha.
@@ -563,7 +612,7 @@ fn append_particle_view(
             id: PassId::new(view.get()).unwrap(),
             output: view,
             descriptor,
-            operation: crate::media::particle::composite_pools(draws, pools.blend),
+            operation: crate::media::particle::composite_pools(draws, pools.blend, None),
         });
     }
     view

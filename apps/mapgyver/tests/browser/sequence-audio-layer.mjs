@@ -118,7 +118,6 @@ try {
 	await lane.dblclick({ position: { x: 25, y: 22 } });
 	const clip = row.getByRole('group', { name: 'Long Sound', exact: true });
 	await clip.waitFor();
-	await clip.locator('[data-sequence-envelope]').waitFor();
 	const wave = clip.locator('[data-sequence-waveform] path:not(.baseline)');
 	await wave.waitFor({ state: 'attached' });
 	assert.match(await wave.getAttribute('d'), /M.+V/);
@@ -133,7 +132,13 @@ try {
 		const block = graph.nodes.find((node) => node.uuid === uuid);
 		const params = child(graph, block, 'parameters');
 		const timing = child(graph, params, 'parameters/timing');
-		const curve = child(graph, params, 'parameters/envelope');
+		const lane = graph.nodes.find(
+			(node) =>
+				block.children.includes(node.node_id) && node.node_type === 'mapgyver.sequence.animation'
+		);
+		const curve = graph.nodes.find(
+			(node) => lane?.children.includes(node.node_id) && node.node_type === 'animation_curve'
+		);
 		const get = (parent, name) => child(graph, parent, name).data.param.value;
 		return {
 			file: get(params, 'parameters/file').File,
@@ -142,13 +147,13 @@ try {
 			keys: graph.nodes
 				.filter(
 					(node) =>
-						curve.children.includes(node.node_id) && node.node_type === 'animation_curve_key'
+						curve?.children.includes(node.node_id) && node.node_type === 'animation_curve_key'
 				)
 				.map((node) => get(node, 'value').Float)
 		};
 	}
 	assert.equal((await authored()).length, 4000);
-	assert.deepEqual((await authored()).keys, [0, 0]);
+	assert.deepEqual((await authored()).keys, []);
 
 	const box = await clip.boundingBox();
 	const trim = await clip.getByRole('button', { name: 'Trim start', exact: true }).boundingBox();
@@ -188,11 +193,16 @@ try {
 	);
 	assert.match(await wave.getAttribute('d'), /M.+V/);
 
-	await body.click({ button: 'right' });
-	await page.getByRole('menuitem', { name: 'Edit Envelope', exact: true }).click();
-	const envelope = clip.getByRole('group', { name: 'Gain envelope editor' });
+	async function envelopeMenu() {
+		await body.click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Animate', exact: true }).hover();
+	}
+	await envelopeMenu();
+	await page.getByRole('menuitem', { name: 'Gain Envelope', exact: true }).click();
+	const envelope = editor.getByRole('group', { name: 'Gain envelope editor' });
 	const canvas = envelope.locator('canvas');
 	await canvas.waitFor();
+	assert.deepEqual((await authored()).keys, [0, 0]);
 	for (const guide of ['0 dB', '−6 dB', '−∞ dB']) {
 		await envelope.getByText(guide, { exact: true }).waitFor();
 	}
@@ -203,8 +213,8 @@ try {
 	await page.keyboard.press('Escape');
 	await envelope.waitFor({ state: 'detached' });
 	assert(await body.evaluate((element) => document.activeElement === element));
-	await body.click({ button: 'right' });
-	await page.getByRole('menuitem', { name: 'Edit Envelope', exact: true }).click();
+	await envelopeMenu();
+	await page.getByRole('menuitem', { name: 'Gain Envelope Hidden', exact: true }).click();
 	await canvas.waitFor();
 	const plot = await canvas.boundingBox();
 	await canvas.dblclick({
@@ -214,7 +224,7 @@ try {
 		const values = (await authored()).keys;
 		return values.length === 3 && values.some((value) => value < -0.15);
 	}, 'Editing in the clip did not author a gain key');
-	await envelope.getByRole('button', { name: 'Close envelope editor', exact: true }).click();
+	await envelope.getByRole('button', { name: 'Hide gain envelope lane', exact: true }).click();
 	await envelope.waitFor({ state: 'detached' });
 	assert.equal((await authored()).keys.length, 3);
 
@@ -246,15 +256,18 @@ try {
 	await page.getByTitle('Ctrl/Cmd+Shift+Z or Ctrl+Y', { exact: true }).click();
 	await second.waitFor();
 	assert.deepEqual(await secondClipTiming(), { duration, end });
-	assert.equal(await row.locator('[data-sequence-envelope-editor]').count(), 0);
-	const toggle = editor.getByRole('button', { name: 'Edit all clip envelopes' });
-	await toggle.click();
-	await row.locator('[data-sequence-envelope-editor]').nth(1).waitFor();
-	await envelope.getByRole('button', { name: 'Close envelope editor', exact: true }).click();
-	assert.equal(await row.locator('[data-sequence-envelope-editor]').count(), 1);
-	await toggle.click();
-	await row.locator('[data-sequence-envelope-editor]').first().waitFor({ state: 'detached' });
-	assert.equal(await row.locator('[data-sequence-envelope]').count(), 2);
+	assert.equal(await editor.locator('[data-sequence-envelope-editor]').count(), 0);
+	await envelopeMenu();
+	await page.getByRole('menuitem', { name: 'Remove Gain Envelope animation', exact: true }).click();
+	await until(
+		async () => (await authored()).keys.length === 0,
+		'Removing a hidden envelope did not delete it'
+	);
+	await page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
+	await until(
+		async () => (await authored()).keys.length === 3,
+		'Undo did not restore the envelope'
+	);
 	const dialogs = await page.evaluate(() => window.audioDialogs);
 	assert.deepEqual(
 		dialogs.map(({ title }) => title),

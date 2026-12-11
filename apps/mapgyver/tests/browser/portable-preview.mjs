@@ -124,6 +124,35 @@ try {
 	await waitForPixels([240, 180, [0, 99, 188]]);
 	console.log('Solid Color preview preserved aspect and alpha and followed a live edit');
 
+	const transparency = page.getByRole('button', { name: 'Show transparency' });
+	assert.equal(await transparency.getAttribute('aria-pressed'), 'false');
+	await setColor([0, 0, 0, 0]);
+	await waitForPixels([10, 10, black], [30, 10, black]);
+	await transparency.click();
+	await page.waitForFunction((selector) => {
+		const canvas = document.querySelector(selector);
+		if (!canvas || canvas.width !== 480 || canvas.height !== 360) return false;
+		const context = canvas.getContext('2d');
+		return [
+			[10, 10, 46],
+			[30, 10, 60],
+			[10, 30, 60],
+			[30, 30, 46]
+		].every(([x, y, gray]) =>
+			Array.from(context.getImageData(x, y, 1, 1).data.slice(0, 3)).every(
+				(value) => Math.abs(value - gray) < 5
+			)
+		);
+	}, selector);
+	await setColor([0, 0, 1, 0.5]);
+	await waitForPixels([10, 10, [32, 32, 190]], [30, 10, [42, 42, 191]]);
+	await setColor([1, 0, 0, 1]);
+	await waitForPixels([10, 10, red], [30, 10, red]);
+	await transparency.click();
+	await setColor([0, 0, 0, 0]);
+	await waitForPixels([10, 10, black], [30, 10, black]);
+	console.log('Transparency toggle displayed muted square cells through alpha only');
+
 	const pictureLabel = 'Portable Picture';
 	const { reference: picture } = await edit({
 		kind: 'CreateMedia',

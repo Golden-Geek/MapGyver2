@@ -11,6 +11,7 @@
 	} from 'golden_ui';
 	import viewIcon from 'golden_ui/style/icons/viewport/frame.svg';
 	import arrowIcon from 'golden_ui/style/icons/arrow.svg';
+	import transparencyIcon from '../icons/transparency.svg';
 	import ChannelPreview from './ChannelPreview.svelte';
 	import { invokeMediaEdit } from './operations';
 	import { MEDIA_NAMESPACE } from './generated/constants';
@@ -90,6 +91,15 @@
 				choice.grid = !choice.grid;
 				persist();
 			}} />
+		<IconButton
+			icon={transparencyIcon}
+			label="Show transparency"
+			class="transparency-toggle"
+			aria-pressed={choice.showTransparency}
+			onclick={() => {
+				choice.showTransparency = !choice.showTransparency;
+				persist();
+			}} />
 		{#if !choice.grid && current}
 			<select
 				aria-label="Preview channel"
@@ -147,10 +157,13 @@
 				<!-- A viewport slot keeps its native view while its channel source is replaced. -->
 				{#each channels as channel, index (index)}<figure>
 						<figcaption>{channel.label}</figcaption>
-						<div class="image"><ChannelPreview {channel} fill /></div>
+						<div class="image">
+							<ChannelPreview {channel} fill showTransparency={choice.showTransparency} />
+						</div>
 					</figure>{/each}
 			</div>
-		{:else if !choice.grid && current}<ChannelPreview channel={current} fill />
+		{:else if !choice.grid && current}
+			<ChannelPreview channel={current} fill showTransparency={choice.showTransparency} />
 		{:else if page.channels?.status === 'MissingTarget'}
 			<p class="editor-error" role="alert">
 				The target media is missing. Choose an existing target in the Inspector.
@@ -208,5 +221,9 @@
 	}
 	:global(.media-preview-panel .previous img) {
 		transform: rotate(180deg);
+	}
+	.editor-toolbar :global(.transparency-toggle[aria-pressed='true']) {
+		background: var(--gc-control-hover-background, #ffffff18);
+		box-shadow: inset 0 -2px var(--gc-focus-color, #a3bfff);
 	}
 </style>

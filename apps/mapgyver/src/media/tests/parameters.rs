@@ -7,27 +7,35 @@ use golden_core::{
 };
 use std::collections::HashMap;
 
-fn parameters(engine: &AppEngine, root: NodeId) -> HashMap<String, NodeId> {
+fn parameter_folder(engine: &AppEngine, root: NodeId) -> NodeId {
     let mut child = engine.nodes.get(root).unwrap().node_data().first_child;
     while let Some(id) = child {
         let node = engine.nodes.get(id).unwrap();
         if crate::parameters::is_parameter_folder(node) {
-            let mut values = HashMap::new();
-            let mut parameter = node.node_data().first_child;
-            while let Some(id) = parameter {
-                let node = engine.nodes.get(id).unwrap();
-                if node.engine_param_snapshot().is_some() {
-                    values.insert(node.node_data().meta.decl_id.0.clone(), id);
-                } else {
-                    assert!(node.get_type() == "folder" || matches!(node, AppNode::MatrixPresets(_)));
-                }
-                parameter = node.node_data().next_sibling;
-            }
-            return values;
+            return id;
         }
         child = node.node_data().next_sibling;
     }
     panic!("missing declared Parameters folder")
+}
+
+fn parameter_children(engine: &AppEngine, folder: NodeId) -> HashMap<String, NodeId> {
+    let mut values = HashMap::new();
+    let mut child = engine.nodes.get(folder).unwrap().node_data().first_child;
+    while let Some(id) = child {
+        let node = engine.nodes.get(id).unwrap();
+        if node.engine_param_snapshot().is_some() {
+            values.insert(node.node_data().meta.decl_id.0.clone(), id);
+        } else {
+            assert!(node.get_type() == "folder" || matches!(node, AppNode::MatrixPresets(_)));
+        }
+        child = node.node_data().next_sibling;
+    }
+    values
+}
+
+fn parameters(engine: &AppEngine, root: NodeId) -> HashMap<String, NodeId> {
+    parameter_children(engine, parameter_folder(engine, root))
 }
 
 fn set(engine: &mut AppEngine, node: NodeId, value: ParamValue) -> UiAck {
@@ -259,13 +267,28 @@ fn media_channel_parameters_are_the_document_and_hidden_settings_keep_stable_ide
                 MediaKind::Picture => 6,
                 MediaKind::Video | MediaKind::SharedTexture => 7,
                 MediaKind::Ndi => 8,
-                MediaKind::Shader => 14,
+                MediaKind::Shader => 10,
                 _ => 5,
             },
             "{fields:?}"
         );
         if kind == MediaKind::Shader {
             assert!(fields.contains_key("parameters/shader_detected_format"));
+            let folder = parameter_folder(&engine, root);
+            let (textures, node) = engine
+                .nodes
+                .iter()
+                .find(|(_, node)| {
+                    node.node_data().parent == Some(folder)
+                        && node.node_data().meta.decl_id.0 == "parameters/shader_textures"
+                })
+                .expect("Texture references have a declared folder");
+            assert_eq!(node.get_type(), "folder");
+            let slots = parameter_children(&engine, textures);
+            assert_eq!(slots.len(), 4);
+            for slot in 0..4 {
+                assert!(slots.contains_key(&format!("parameters/shader_textures/shader_texture_{slot}")));
+            }
         }
         for removed in [
             "maximum_width",

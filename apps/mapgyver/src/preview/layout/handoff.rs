@@ -50,6 +50,7 @@ impl Handoff<'_> {
             let Ok(source) = serde_json::from_str::<PreviewSource>(&view.source) else {
                 continue;
             };
+            let source = source.image_source();
             let (replacement, waiting) = match source {
                 PreviewSource::Channel { reference } => match self.availability.get(&reference) {
                     Some(ChannelAvailability::Ready) => (channels.get(&reference), false),
@@ -104,5 +105,9 @@ impl Handoff<'_> {
 impl PreviewImage {
     pub(super) fn texture(self) -> TextureId {
         self.texture
+    }
+
+    pub(super) fn extent(self) -> golden_video::Extent2D {
+        self.descriptor.extent
     }
 }

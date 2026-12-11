@@ -88,6 +88,7 @@
 		<IconButton
 			icon={removeIcon}
 			label="Delete configuration"
+			tone="danger"
 			title="Delete configuration"
 			disabled={busy}
 			onclick={() => apply({ kind: 'Delete', preset: node.uuid })} />

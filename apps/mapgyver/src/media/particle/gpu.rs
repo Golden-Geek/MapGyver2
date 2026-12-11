@@ -7,19 +7,24 @@ use super::behavior::{
 use super::{
     EmitterNode, camera,
     groups::{PatternNode, animation::Clock as PatternClock},
+    optical::{FORCE_KIND as OPTICAL_FORCE_KIND, analysis::Inputs},
     projection::{self, Projection},
     trajectory::Trajectory,
 };
 use super::{MAX_EMITTERS, MAX_FORCES, MAX_POOLS, TARGETS};
 use crate::app::{AppEngine, AppNode};
+use crate::media::protocol::ChannelReference;
 use golden_core::node::{
     Gradient, GradientInterpolation, Node, NodeUuid, curve::curve_from_snapshot, gradient_from_snapshot,
 };
 use golden_core::parameter::{Color, Vec3};
 use golden_core::process_ctx::ProcessTreeSnapshot;
 use golden_video::{
+    LinearColor, TextureId,
     plan::BlendMode,
-    procedure::{MAX_PROCEDURE_PARAMETERS, Procedure, ProcedureBlend, ProcedureLayout, ProcedureProgram},
+    procedure::{
+        MAX_PROCEDURE_PARAMETERS, MAX_PROCEDURE_TEXTURES, Procedure, ProcedureBlend, ProcedureLayout, ProcedureProgram,
+    },
 };
 use std::cell::OnceCell;
 use std::sync::{Arc, OnceLock};
@@ -48,7 +53,9 @@ const BLUR_STYLE_SHIFT: u32 = 13;
 const SOFT_ADDITIVE_FLAG: u32 = 1 << 15;
 const HOOK_COUNT_SHIFT: u32 = 16;
 const NEGATIVE_INITIAL_PAN: u32 = 1 << 20;
-const PARAMETERS: usize = GRADIENTS + GRADIENT_REGISTERS;
+const OPTICAL_EMITTERS: usize = GRADIENTS + GRADIENT_REGISTERS;
+const OPTICAL_FORCES: usize = OPTICAL_EMITTERS + MAX_EMITTERS;
+const PARAMETERS: usize = OPTICAL_FORCES + 2 * MAX_FORCES;
 pub(in crate::media) const PROGRAM_SOURCE: &str = if cfg!(native_d3d11) {
     include_str!("particles.hlsl")
 } else {
@@ -60,6 +67,7 @@ const PARTICLE_BYTES: u32 = 64;
 const SLOTS_PER_POOL: u32 = 262_144 - POOL_HEADER;
 const _: () = assert!(PARAMETERS <= MAX_PROCEDURE_PARAMETERS);
 const _: () = assert!(MAX_EMITTERS == 8 && MAX_FORCES == 8);
+const _: () = assert!(MAX_EMITTERS + MAX_FORCES <= MAX_PROCEDURE_TEXTURES);
 const _: () = assert!(1 + SIZE_SAMPLES.div_ceil(2) <= MAX_EMITTERS * 2);
 const _: () = assert!(super::MAX_CAPACITY as u32 <= SLOTS_PER_POOL * MAX_POOLS);
 const _: () = assert!(MAX_INSTANCES < 16);
@@ -68,6 +76,7 @@ const _: () = assert!(MAX_INSTANCES < 16);
 pub(in crate::media) struct Scene {
     capacity: u32,
     blend: ProcedureBlend,
+    pub background: Option<LinearColor>,
     paused: bool,
     reset_revision: u64,
     parameters: Arc<[[f32; 4]]>,
@@ -78,6 +87,16 @@ pub(in crate::media) struct Scene {
     pub behaviors: BehaviorScene,
     pattern_clock: PatternClock,
     patterns: Vec<(usize, Trajectory<1>)>,
+    authored_flows: Vec<Inputs<NodeUuid>>,
+    pub flows: Vec<Option<Inputs<ChannelReference>>>,
+}
+
+fn flow_slot(flows: &mut Vec<Inputs<NodeUuid>>, inputs: Inputs<NodeUuid>) -> f32 {
+    let index = flows.iter().position(|&entry| entry == inputs).unwrap_or_else(|| {
+        flows.push(inputs);
+        flows.len() - 1
+    });
+    (index + 1) as f32
 }
 
 pub(super) fn vector(Vec3 { x, y, z }: Vec3, w: f32) -> [f32; 4] {
@@ -92,7 +111,7 @@ pub(super) fn force_sphere(local: bool, center: Vec3, radius: f64) -> [f32; 4] {
     if local { vector(center, radius as f32) } else { [0.0; 4] }
 }
 
-fn seed(id: NodeUuid) -> f32 {
+pub(super) fn seed(id: NodeUuid) -> f32 {
     let id = id.0.as_u128();
     (((id ^ (id >> 32) ^ (id >> 64) ^ (id >> 96)) & 0x007f_ffff) + 1) as f32
 }
@@ -182,7 +201,7 @@ pub(super) fn force_configuration(target: &str, kind: u32, weighting: Option<[f6
     ]
 }
 
-fn rgba(color: Color) -> [f32; 4] {
+pub(super) fn rgba(color: Color) -> [f32; 4] {
     [color.r() as f32, color.g() as f32, color.b() as f32, color.a() as f32]
 }
 
@@ -338,6 +357,7 @@ impl Scene {
         let mut emitters = 0;
         let mut forces = 0;
         let mut patterns = Vec::new();
+        let mut authored_flows = Vec::new();
         for id in super::scene_contents(engine, scene_id).ok()? {
             match engine.nodes.get(id)? {
                 AppNode::ParticleEmitter(emitter) => {
@@ -348,6 +368,11 @@ impl Scene {
                         emitter_data(emitter, emitter.node_data().effective_enabled),
                         None,
                     )?;
+                }
+                AppNode::ParticleOpticalEmitter(emitter) => {
+                    let packed = emitter.pack(|input| flow_slot(&mut authored_flows, input));
+                    parameters[OPTICAL_EMITTERS + emitters] = packed.extra[0];
+                    write_object(&mut parameters, &mut emitters, 0, packed.data, None)?;
                 }
                 AppNode::ParticleEmitterGroup(group) => {
                     let (pattern, template) = group.slots();
@@ -416,6 +441,12 @@ impl Scene {
                 }
                 AppNode::ParticleFieldForce(force) if force.node_data().effective_enabled => {
                     write_object(&mut parameters, &mut forces, 1, force.gpu_parameters(), None)?;
+                }
+                AppNode::ParticleOpticalForce(force) => {
+                    if let Some(packed) = force.pack(|input| flow_slot(&mut authored_flows, input)) {
+                        parameters[OPTICAL_FORCES + 2 * forces..][..2].copy_from_slice(&packed.extra);
+                        write_object(&mut parameters, &mut forces, 1, packed.data, None)?;
+                    }
                 }
                 AppNode::ParticleForceGroup(group) if group.node_data().effective_enabled => {
                     let (pattern, template) = group.slots();
@@ -486,7 +517,7 @@ impl Scene {
         // when they are both larger than their half.
         let half = GRADIENT_REGISTERS / 2;
         let life_registers = life_need.min(GRADIENT_REGISTERS - speed_need.min(half));
-        let (life, speed) = parameters[GRADIENTS..].split_at_mut(life_registers);
+        let (life, speed) = parameters[GRADIENTS..OPTICAL_EMITTERS].split_at_mut(life_registers);
         for (index, (gradient, registers)) in gradients.into_iter().zip([life, speed]).enumerate() {
             if let Some(gradient) = gradient {
                 flags |= write_gradient(&gradient, registers) << (2 + index * 5);
@@ -494,9 +525,12 @@ impl Scene {
         }
         let counts = emitters | (forces << 4) | ((capacity.div_ceil(SLOTS_PER_POOL) as usize) << 11);
         parameters[LOOK] = [counts as f32, capacity as f32, focus_half_range, flags as f32];
+        let [red, green, blue, alpha] = rgba(camera.background_color.get());
+        let background = LinearColor::from_straight(red, green, blue, alpha).ok()?;
         Some(Self {
             capacity,
             blend,
+            background: (background != LinearColor::TRANSPARENT).then_some(background),
             paused: settings.paused.get(),
             reset_revision: settings.reset_revision,
             parameters: Arc::from(parameters),
@@ -507,7 +541,26 @@ impl Scene {
             behaviors: BehaviorScene::capture(engine, scene_id)?,
             pattern_clock: scene.pattern_animation.clock,
             patterns,
+            authored_flows,
+            flows: Vec::new(),
         })
+    }
+
+    pub(in crate::media) fn resolve_flows(
+        &mut self,
+        mut resolve: impl FnMut(NodeUuid) -> Result<Option<ChannelReference>, String>,
+    ) -> Result<(), String> {
+        self.flows.clear();
+        for inputs in &self.authored_flows {
+            self.flows.push(match resolve(inputs.motion)? {
+                Some(motion) => Some(Inputs {
+                    motion,
+                    depth: inputs.depth.map(&mut resolve).transpose()?.flatten(),
+                }),
+                None => None,
+            });
+        }
+        Ok(())
     }
 
     pub(in crate::media) fn pool_count(&self) -> usize {
@@ -522,13 +575,38 @@ impl Scene {
         }
     }
 
+    #[cfg(browser_preview)]
+    pub(in crate::media) fn held_operations(
+        &self,
+        linked: Option<&Linked>,
+        clock: (f64, f64),
+    ) -> Result<Vec<golden_video::plan::RenderOperation>, String> {
+        let mut held = self.clone();
+        held.paused = true;
+        held.operations(linked, clock, [None; MAX_PROCEDURE_TEXTURES])
+    }
+
     pub(in crate::media) fn operations(
         &self,
         linked: Option<&Linked>,
         (now, show): (f64, f64),
+        textures: [Option<TextureId>; MAX_PROCEDURE_TEXTURES],
     ) -> Result<Vec<golden_video::plan::RenderOperation>, String> {
         static PROGRAM: OnceLock<Result<ProcedureProgram, String>> = OnceLock::new();
         let mut parameters = self.parameters.to_vec();
+        for index in 0..MAX_EMITTERS {
+            let slot = &mut parameters[OPTICAL_EMITTERS + index][0];
+            if *slot > 0.0 && textures[*slot as usize - 1].is_none() {
+                *slot = 0.0;
+                parameters[HEADER + EMITTER_BLOCK * index][3] = 0.0;
+            }
+        }
+        for index in 0..MAX_FORCES {
+            let entry = &mut parameters[FORCE_OFFSET + FORCE_BLOCK * index + 2];
+            if entry[1] == OPTICAL_FORCE_KIND && textures[entry[2] as usize - 1].is_none() {
+                entry[2] = 0.0;
+            }
+        }
         for &(register, motion) in &self.patterns {
             let sample = self.pattern_clock.raster(motion, now, show);
             parameters[register + 1][3] = sample.fade as f32;
@@ -608,6 +686,7 @@ impl Scene {
                 let pass = Procedure::with_parameter_block(program.clone(), layout, parameters)
                     .ok_or("non-finite particle parameter or unsupported parameter block")?
                     .with_blend(self.blend)
+                    .with_compute_textures(textures)
                     .with_transport(self.paused, self.reset_revision);
                 Ok(golden_video::plan::RenderOperation::Procedure(pass))
             })

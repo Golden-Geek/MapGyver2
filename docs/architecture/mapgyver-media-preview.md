@@ -75,8 +75,13 @@ resolved in that order by the backend. Reference identities use the existing pub
 contracts. Reads neither change history nor checkpoint the graph.
 
 Each `MediaPreviewPanel` stores only presentation choices through Golden's public panel-state
-API: locked media/project UUID pair, channel UUID, single/grid mode and page. Locks are scoped
-to the persisted project-root UUID and reject a different project, including a New project.
+API. These include the locked media/project UUID pair, channel UUID, single/grid mode, page,
+and Show transparency. That toggle replaces black with a muted gray checkerboard behind the
+image in single-channel and grid views. It defaults off and is independent per panel. The native
+window uses the same clipped backing geometry as black, and browser previews composite the
+checkerboard before JPEG encoding. Neither path changes authored Media or Screen outputs.
+Locks are scoped to the persisted project-root UUID and reject a different project, including
+a New project.
 Follow mode sends the shared workbench selection UUID without walking a UI copy of the graph.
 Late replies are fenced by session, generation, history and the latest selection request.
 The last valid page in the same document stays displayed while selection/paging resolves;
@@ -161,7 +166,7 @@ of temporary control availability.
 Historical retirement paint uses Golden's background token, remaining opaque while matching
 the host's surrounding backdrop instead of introducing black rectangles outside live apertures.
 
-MapGyver's `PreviewLayout` composes the themed surround, black canvas backing and source image
+MapGyver's `PreviewLayout` composes the themed surround, canvas backing and source image
 as separate passes. Selection decorations belong only to the source-image pass. Ordinary
 canvas backdrops already cover their active images; adding decorated image regions to the
 black pass would paint fills twice through transparent pixels. Passive tiled views alone need

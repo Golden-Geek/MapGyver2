@@ -40,4 +40,9 @@
 		flex: 1;
 		min-height: 0;
 	}
+	.manager :global(.outliner-item-trailing:has(> .outliner-item-supplement > .screen-details)),
+	.manager :global(.outliner-item-supplement:has(> .screen-details)) {
+		flex: 1 1 0;
+		min-width: min-content;
+	}
 </style>

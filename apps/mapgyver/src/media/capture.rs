@@ -139,6 +139,19 @@ impl CapturedChannel {
                     .flat_map(|effect| effect.inputs.iter().flatten().copied()),
             )
             .chain(self.particle_owner())
+            .chain(self.particle_flows())
+    }
+    fn particle_flows(&self) -> impl Iterator<Item = ChannelReference> + '_ {
+        #[cfg(particle_gpu)]
+        return self.particle.iter().flat_map(|scene| {
+            scene
+                .flows
+                .iter()
+                .flatten()
+                .flat_map(|input| [Some(input.motion), input.depth].into_iter().flatten())
+        });
+        #[cfg(not(particle_gpu))]
+        std::iter::empty()
     }
     pub fn particle_owner(&self) -> Option<ChannelReference> {
         #[cfg(particle_gpu)]
@@ -148,6 +161,7 @@ impl CapturedChannel {
     }
     pub fn derived(&self) -> bool {
         self.particle_owner().is_some()
+            || self.particle_flows().next().is_some()
             || !self.effects.is_empty()
             || self.definition.as_ref().is_some_and(|definition| {
                 matches!(
@@ -393,7 +407,7 @@ pub(crate) fn capture_channels_with_time(
     let mut instance_budget = 4096usize;
     let mut playback = super::sequence::instances::PlaybackChannels::new(engine);
     #[cfg(particle_gpu)]
-    let particle_tree = std::cell::OnceCell::new();
+    let curve_tree = std::cell::OnceCell::new();
     while let Some(output) = pending.pop_front() {
         if let Some((canvas, content)) = playback.take_layer(output) {
             let mut channel = CapturedChannel::sequence_layer(output, canvas, content);
@@ -449,7 +463,7 @@ pub(crate) fn capture_channels_with_time(
                 guards.push(node.guard());
                 guards.push(manager.membership_guard());
                 Some((
-                    node.definition(engine, reference.channel),
+                    node.definition_with_samples(engine, playback.values(block_time)),
                     super::routing_enabled(engine, node.as_ref()),
                 ))
             }
@@ -489,7 +503,7 @@ pub(crate) fn capture_channels_with_time(
                             } else {
                                 #[cfg(particle_gpu)]
                                 {
-                                    particle = super::particle::gpu::Scene::capture(engine, media, &particle_tree);
+                                    particle = super::particle::gpu::Scene::capture(engine, media, &curve_tree);
                                 }
                             }
                         }
@@ -499,7 +513,11 @@ pub(crate) fn capture_channels_with_time(
                         }
                         #[cfg(all(windows, feature = "native-video"))]
                         if channel.kind() == super::protocol::MediaKind::Shader {
-                            shader_uniforms = super::shader::uniforms::capture(engine, channel.node_data().id);
+                            shader_uniforms = super::shader::uniforms::capture_with_samples(
+                                engine,
+                                channel.id(),
+                                playback.values(block_time),
+                            );
                             shader_file_revision = channel.shader_file_revision();
                         }
                         #[cfg(web_runtime)]
@@ -513,7 +531,11 @@ pub(crate) fn capture_channels_with_time(
                         }
                         guards.push(channel.guard());
                         Some((
-                            super::authoring::effective_definition(engine, channel.as_ref())?,
+                            super::authoring::effective_definition_with_samples(
+                                engine,
+                                channel.as_ref(),
+                                playback.values(block_time),
+                            )?,
                             signal_enabled && super::routing_enabled(engine, channel.as_ref()),
                         ))
                     }
@@ -534,6 +556,34 @@ pub(crate) fn capture_channels_with_time(
             Some((definition, enabled)) => (Some(definition), enabled),
             None => (None, false),
         };
+        #[cfg(particle_gpu)]
+        if enabled && let Some(scene) = &mut particle {
+            let mut resolved = std::collections::HashMap::new();
+            scene.resolve_flows(|source| {
+                if let Some(&known) = resolved.get(&source) {
+                    return Ok(known);
+                }
+                guards.push(manager.membership_guard());
+                let selection = super::source_selection(engine, source).ok();
+                let input = selection
+                    .map(|selection| selection.capture(engine, &mut guards))
+                    .transpose()?
+                    .flatten()
+                    .filter(|input| input.media != reference.media)
+                    .filter(|input| {
+                        if seen.contains(input) || seen.len() < limit {
+                            if seen.insert(*input) {
+                                pending.push_back(*input);
+                            }
+                            true
+                        } else {
+                            false
+                        }
+                    });
+                resolved.insert(source, input);
+                Ok(input)
+            })?;
+        }
         #[cfg(particle_gpu)]
         if enabled && let Some((owner, _)) = &particle_view {
             if seen.contains(owner) || seen.len() < limit {
@@ -628,7 +678,14 @@ pub(crate) fn capture_channels_with_time(
                 && public_output
                 && let Some(media) = media
             {
-                effects = super::fx::capture(engine, media, &mut instance_guards, &mut instance_budget)?;
+                effects = super::fx::capture(
+                    engine,
+                    media,
+                    &curve_tree,
+                    &mut instance_guards,
+                    &mut instance_budget,
+                    playback.values(block_time),
+                )?;
             }
             for effect in &mut effects {
                 for slot in &mut effect.inputs {
@@ -692,7 +749,11 @@ pub(crate) fn capture_channels_with_time(
                 next = node.node_data().next_sibling;
                 let placement = super::composition::children::placement(engine, id)?;
                 instance_guards.push(placement.guard());
-                let mut definition = super::composition::children::definition(engine, id)?;
+                let mut definition = placement.definition_with_samples(
+                    super::protocol::MediaId(node.node_data().meta.uuid),
+                    node.node_data().meta.enabled,
+                    playback.values(block_time),
+                );
                 if node.node_data().effective_enabled && definition.opacity > 0.0 {
                     definition.source = super::MediaSource {
                         media: super::protocol::MediaId(node.node_data().meta.uuid),
@@ -857,6 +918,21 @@ pub(crate) fn capture_channels_with_time(
         } else {
             None
         };
+        #[cfg(native_d3d11)]
+        for effect in &effects {
+            if let Some(id) = effect.lut_id()
+                && let Some(file) = effect.lut_file()
+                && seen_assets.insert(id)
+            {
+                assets.push(CapturedAsset {
+                    reload: 0,
+                    record: AssetRecord {
+                        id,
+                        locator: file.clone(),
+                    },
+                });
+            }
+        }
         if enabled
             && let Some(ChannelDefinition {
                 source: ChannelSource::Picture { file: Some(file) },

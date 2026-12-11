@@ -14,16 +14,9 @@ use golden_core::{
     node,
     node::{
         Node, NodeId, NodeUuid, ParameterHandle, ParameterValidationContext, UserContainerRules, UserCreatableItem,
-        curve::{CurveNode, CurveRangeConstraint},
     },
     parameter::{Enum, File, ParamValue, ParameterEventBehaviour},
     process_ctx::ProcessCtx,
-};
-#[cfg(feature = "video-files")]
-use golden_core::{
-    engine::SubtreeRevision,
-    events::Event,
-    node::curve::{Curve, curve_from_snapshot},
 };
 use golden_timeline::nodes::{BlockNode, LAYER_KIND};
 use std::sync::Arc;
@@ -34,12 +27,6 @@ use std::{
 
 pub const AUDIO_LAYER: &str = "mapgyver.sequence.audio_layer";
 pub const AUDIO_BLOCK: &str = "mapgyver.sequence.audio_block";
-pub(super) const ENVELOPE_RANGE: CurveRangeConstraint = CurveRangeConstraint {
-    x_min: 0.0,
-    x_max: 1.0,
-    y_min: -1.0,
-    y_max: 0.0,
-};
 
 #[node("mapgyver.sequence.audio_layer", label = "Audio Layer", user_permissions = editable())]
 #[children(
@@ -68,13 +55,6 @@ impl AudioLayerNode {
     }
 }
 
-fn envelope() -> CurveNode {
-    // Both of Golden's default keys clamp to zero attenuation (unity).
-    CurveNode::new_with_label("Gain Envelope")
-        .with_user_editable_range(false)
-        .with_range_constraint(Some(ENVELOPE_RANGE))
-}
-
 #[node("mapgyver.sequence.audio_block", label = "Audio Block", user_permissions = editable())]
 #[children(
     folder(parameters, label = "Parameters", short_name = "parameters", can_be_disabled = false) {
@@ -86,7 +66,6 @@ fn envelope() -> CurveNode {
             enum_options = voice::default_options(), constraint_policy = "reject");
         right: Enum = voice::RIGHT (label = "Right output", enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open,
             enum_options = voice::default_options(), constraint_policy = "reject");
-        node envelope: CurveNode = (envelope()) (label = "Gain Envelope", description = "Relative gain across the clip. Zero is unity and -1 is silence.");
     }
 )]
 pub struct AudioBlockNode {
@@ -102,16 +81,19 @@ pub struct AudioBlockNode {
     #[cfg_attr(not(feature = "video-files"), allow(dead_code))]
     #[state(default = Arc::new(voice::Binding::default()))]
     options: Arc<voice::Binding>,
-    #[cfg_attr(not(feature = "video-files"), allow(dead_code))]
-    #[state(default = None)]
-    compiled_envelope: Option<(
-        golden_core::engine::SubtreeRevision,
-        Arc<golden_core::node::curve::Curve>,
-    )>,
 }
 
 #[node("mapgyver.sequence.audio_block", from_struct)]
 impl Node for AudioBlockNode {
+    fn project_migrate_children<'a>(
+        &self,
+        children: &'a [golden_core::engine::ProjectNodeRecord],
+    ) -> Result<std::borrow::Cow<'a, [golden_core::engine::ProjectNodeRecord]>, String> {
+        Ok(super::animation::migrate_audio(children))
+    }
+    fn user_container_rules(&self) -> Option<UserContainerRules> {
+        Some(UserContainerRules::new(&[super::animation::LANE]))
+    }
     fn needs_update(&self) -> bool {
         false
     }
@@ -122,7 +104,6 @@ impl Node for AudioBlockNode {
         self.refresh_source(ctx);
         #[cfg(feature = "video-files")]
         {
-            self.refresh_envelope(ctx);
             self.options.watch_options(ctx.node_waker().ok());
             let id = self.node_data().meta.uuid.0;
             let options = Arc::downgrade(&self.options);
@@ -134,16 +115,6 @@ impl Node for AudioBlockNode {
                 Ok(true)
             });
         }
-    }
-    #[cfg(feature = "video-files")]
-    fn child_event_interest_depth(&self, _: &Event) -> u32 {
-        // Parameters / Gain Envelope / Key / Easing / Parameter.
-        5
-    }
-    #[cfg(feature = "video-files")]
-    fn on_inbox(&mut self, ctx: &mut ProcessCtx) {
-        self.dispatch_inbox(ctx);
-        self.refresh_envelope(ctx);
     }
     #[cfg(feature = "video-files")]
     fn worker_wake_requires_tree_snapshot(&self) -> bool {
@@ -336,25 +307,6 @@ impl AudioBlockNode {
         };
         let reader = self.contents.reader();
         Ok(Some((block, locator, routing, reader.guard_at(reader.current()))))
-    }
-
-    #[cfg(feature = "video-files")]
-    fn refresh_envelope(&mut self, ctx: &ProcessCtx) {
-        let Some(tree) = ctx.tree_snapshot() else { return };
-        let Some(id) = self.envelope.current_id() else {
-            self.compiled_envelope = None;
-            return;
-        };
-        let revision = tree.subtree_revision(id);
-        if self.compiled_envelope.as_ref().map(|(revision, _)| *revision) != revision {
-            self.compiled_envelope = revision
-                .and_then(|revision: SubtreeRevision| Some((revision, Arc::new(curve_from_snapshot(tree, id)?))));
-        }
-    }
-
-    #[cfg(feature = "video-files")]
-    pub(super) fn envelope(&self) -> Option<Arc<Curve>> {
-        self.compiled_envelope.as_ref().map(|(_, curve)| curve.clone())
     }
 }
 

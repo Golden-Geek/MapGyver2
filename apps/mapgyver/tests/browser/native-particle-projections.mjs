@@ -53,6 +53,11 @@ try {
 	const projection = param('projection').locator('select');
 	assert.equal(await projection.inputValue(), 'Standard');
 	assert.equal(particleChild(nodes, camera, 'projection').meta.label, 'Projection Mode');
+	const background = param('background_color');
+	await background.waitFor();
+	assert.deepEqual(particleChild(nodes, camera, 'background_color').data.param.value, {
+		Color: [0, 0, 0, 1]
+	});
 	const switchControl = (locator) =>
 		locator.getByRole('switch', { name: 'Toggle node enabled', exact: true });
 	for (const side of ['min', 'max']) {
@@ -64,6 +69,7 @@ try {
 		await fade.waitFor();
 	}
 	await projection.selectOption('Room');
+	await background.waitFor();
 	await param('min_distance').waitFor();
 	await node(group('depth_of_field')).waitFor();
 	await param('lens_type').waitFor({ state: 'hidden' });
@@ -102,8 +108,10 @@ try {
 	const moved = await drag('Move (W)', 'translation-X', 'projection_position', 24, 0);
 	const rotated = await drag('Rotate (E)', 'rotation-view', 'projection_rotation', 12, 27);
 	await projection.selectOption('Cylinder');
+	await background.waitFor();
 	await node(group('cylinder')).waitFor();
 	await projection.selectOption('Dome');
+	await background.waitFor();
 	await node(group('dome')).waitFor();
 	assert.equal(await param('dome_mode').locator('select').inputValue(), 'Dome Master 180°');
 	const all = await graph();

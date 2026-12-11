@@ -7,13 +7,15 @@
 	import type { NodeInspectorChildFilter } from 'golden_ui';
 	let {
 		node,
+		level,
 		defaultHeader,
 		defaultContent,
 		defaultChildren,
 		collapsed = false
 	}: {
 		node: UiNodeDto;
-		defaultHeader?: Snippet<[Snippet?]>;
+		level: number;
+		defaultHeader?: Snippet<[Snippet?, Snippet?]>;
 		defaultContent?: Snippet<[Snippet?]>;
 		defaultChildren?: Snippet<[String?, NodeInspectorChildFilter?]>;
 		collapsed?: boolean;
@@ -30,4 +32,10 @@
 		{defaultHeader}
 		{defaultContent}
 		{defaultChildren} />
-{:else}<MediaInspector {node} {collapsed} {defaultHeader} {defaultContent} {defaultChildren} />{/if}
+{:else}<MediaInspector
+		{node}
+		{level}
+		{collapsed}
+		{defaultHeader}
+		{defaultContent}
+		{defaultChildren} />{/if}

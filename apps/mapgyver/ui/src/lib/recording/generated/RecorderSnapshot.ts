@@ -2,4 +2,4 @@
 import type { RecorderTrackRow } from "./RecorderTrackRow";
 import type { TakeStatus } from "./TakeStatus";
 
-export type RecorderSnapshot = { recorder: string, tracks: Array<RecorderTrackRow>, status: TakeStatus, supported: boolean, };
+export type RecorderSnapshot = { recorder: string, tracks: Array<RecorderTrackRow>, status: TakeStatus, supported: boolean, hasLastVideo: boolean, };

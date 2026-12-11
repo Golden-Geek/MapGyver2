@@ -1,10 +1,15 @@
 use std::collections::HashMap;
 
-use golden_video::plan::{RenderOperation, RenderPass, SampleFilter, ShaderTexture};
-use golden_video::shader::{FragmentEffect, FragmentInput, FragmentStage, TEXTURE_INPUTS};
+use golden_video::plan::{
+    ExternalSource, ExternalTexture, RenderOperation, RenderPass, RenderPlan, SampleFilter, ShaderTexture,
+};
+use golden_video::shader::{
+    FragmentEffect, FragmentInput, FragmentStage, FragmentUniform, TEXTURE_INPUTS, UniformValue,
+};
 use golden_video::{PassId, TextureDescriptor, TextureId};
 
 use crate::media::capture::{CapturedChannel, CapturedChannels};
+use crate::media::fx::{EffectProgram, Kind};
 use crate::media::protocol::{ChannelReference, ChannelSource};
 use crate::media::resolution::{self, ChannelAvailability, SourceObservation};
 
@@ -71,12 +76,21 @@ impl Passes {
         dimension_limit: u32,
         values: &crate::media::shader::uniforms::Values,
     ) -> Result<Self, ChannelAvailability> {
+        Self::with_uniforms(effect, output, dimension_limit, |uniform| {
+            values
+                .get(&uniform.name)
+                .and_then(crate::media::shader::uniforms::value)
+        })
+    }
+
+    fn with_uniforms(
+        effect: &FragmentEffect,
+        output: TextureDescriptor,
+        dimension_limit: u32,
+        read: impl FnMut(&FragmentUniform) -> Option<UniformValue>,
+    ) -> Result<Self, ChannelAvailability> {
         let stages = effect
-            .stage_layout_with_uniforms(output, |uniform| {
-                values
-                    .get(&uniform.name)
-                    .and_then(crate::media::shader::uniforms::value)
-            })
+            .stage_layout_with_uniforms(output, read)
             .map_err(|_| ChannelAvailability::Incompatible)?;
         if stages.iter().any(|stage| {
             stage.target.extent.width() > dimension_limit || stage.target.extent.height() > dimension_limit
@@ -177,14 +191,21 @@ impl Passes {
 pub(in crate::media::rendering) struct EffectTargets {
     pub target: TextureId,
     pub buffers: Vec<TextureId>,
+    pub lut: Option<(golden_assets::AssetId, TextureId)>,
+    pub lut_conversion: Option<TextureId>,
+    history_input: Option<(TextureId, TextureDescriptor)>,
 }
 
 pub(in crate::media::rendering) struct Chain<'a> {
     pub shaders: Option<&'a Shaders>,
+    pub pictures: Option<&'a crate::media::picture::Pictures>,
     pub dimension_limit: u32,
+    pub external_limit: usize,
     pub passes_left: usize,
     pub dependencies_left: usize,
     pub stages: HashMap<(ChannelReference, ChannelReference), TextureId>,
+    pub luts: HashMap<golden_assets::AssetId, TextureId>,
+    pub previous_luts: HashMap<golden_assets::AssetId, TextureId>,
 }
 
 impl Chain<'_> {
@@ -195,17 +216,41 @@ impl Chain<'_> {
         descriptor: TextureDescriptor,
         prepared: &HashMap<ChannelReference, PreparedChannel>,
         entry: &mut Entry,
-        passes: &mut Vec<RenderPass>,
+        plan: &mut RenderPlan,
         next: &mut u64,
         mut source: TextureId,
     ) -> Result<TextureId, String> {
         let mut previous = std::mem::take(&mut entry.effects);
         for effect in &channel.effects {
-            if let Some(Program::Ready(program)) = self
-                .shaders
-                .and_then(|shaders| shaders.program(effect.format, &effect.input).ok())
-                && let Ok(draws) = Passes::new(program, descriptor, self.dimension_limit, &effect.uniforms)
-            {
+            let (draws, custom_stage, kind) = match &effect.program {
+                EffectProgram::Builtin(settings) => {
+                    let draws =
+                        Passes::with_uniforms(settings.kind.program()?, descriptor, self.dimension_limit, |uniform| {
+                            settings
+                                .values
+                                .iter()
+                                .find(|(name, _)| *name == uniform.name)
+                                .map(|(_, value)| *value)
+                        })
+                        .ok();
+                    (draws, None, Some(settings.kind))
+                }
+                EffectProgram::Custom {
+                    reference,
+                    format,
+                    input,
+                    uniforms,
+                } => {
+                    let draws = match self.shaders.and_then(|shaders| shaders.program(*format, input).ok()) {
+                        Some(Program::Ready(program)) => {
+                            Passes::new(program, descriptor, self.dimension_limit, uniforms).ok()
+                        }
+                        _ => None,
+                    };
+                    (draws, Some(*reference), None)
+                }
+            };
+            if let Some(draws) = draws {
                 let mut inputs = effect.inputs.map(|input| {
                     prepared
                         .get(&input?)
@@ -213,20 +258,92 @@ impl Chain<'_> {
                         .map(|input| input.target)
                 });
                 inputs[0] = Some(source);
-                let pass_count = draws.buffer_count() + 1;
-                let dependencies = draws.dependencies(|slot| inputs[slot].is_some());
+                let lut = if let Some(id) = effect.lut_id() {
+                    let Some(lut) = self.pictures.and_then(|pictures| pictures.lut(id)) else {
+                        continue;
+                    };
+                    let extent = lut.value().descriptor().extent;
+                    if extent.width() > self.dimension_limit
+                        || extent.height() > self.dimension_limit
+                        || (!self.luts.contains_key(&lut.id()) && plan.external_textures.len() >= self.external_limit)
+                    {
+                        continue;
+                    }
+                    Some(lut)
+                } else {
+                    None
+                };
+                if kind == Some(Kind::Displacement) && inputs[1].is_none() {
+                    continue;
+                }
+                let raster_lut = lut
+                    .is_some_and(|asset| asset.value().descriptor().format != golden_video::PixelFormat::Rgba32Float);
+                let history_input =
+                    matches!(kind, Some(Kind::FeedbackLoop | Kind::OpticalFlow)).then_some((source, descriptor));
+                let pass_count = draws.buffer_count() + 1 + usize::from(raster_lut);
+                let dependencies = draws.dependencies(|slot| inputs[slot].is_some() || (slot == 1 && lut.is_some()))
+                    + 2 * usize::from(raster_lut);
                 if pass_count <= self.passes_left && dependencies <= self.dependencies_left {
                     self.passes_left -= pass_count;
                     self.dependencies_left -= dependencies;
-                    let mut targets = match previous.remove(&effect.reference) {
+                    let mut targets = match previous
+                        .remove(&effect.id)
+                        .filter(|old| old.history_input == history_input)
+                    {
                         Some(targets) => targets,
                         None => EffectTargets {
                             target: plan::allocate(next)?,
                             buffers: Vec::new(),
+                            lut: None,
+                            lut_conversion: None,
+                            history_input,
                         },
                     };
+                    if let Some(lut) = lut {
+                        let asset = lut.id();
+                        let target = match self.luts.entry(asset) {
+                            std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                            std::collections::hash_map::Entry::Vacant(entry) => {
+                                let id = match self.previous_luts.get(&asset) {
+                                    Some(&id) => id,
+                                    None => plan::allocate(next)?,
+                                };
+                                plan.external_textures.push(ExternalTexture {
+                                    id,
+                                    descriptor: lut.value().descriptor(),
+                                    source: Some(ExternalSource::Image(lut.clone())),
+                                });
+                                *entry.insert(id)
+                            }
+                        };
+                        inputs[1] = Some(target);
+                        targets.lut = Some((asset, target));
+                        if raster_lut {
+                            let converted = match targets.lut_conversion {
+                                Some(id) => id,
+                                None => plan::allocate(next)?,
+                            };
+                            plan.passes.push(RenderPass {
+                                id: PassId::new(converted.get()).unwrap(),
+                                output: converted,
+                                descriptor: crate::app::render_quality::Precision::High
+                                    .target(lut.value().descriptor().extent),
+                                operation: RenderOperation::Sample {
+                                    source: target,
+                                    filter: SampleFilter::Nearest,
+                                },
+                            });
+                            inputs[1] = Some(converted);
+                            targets.lut_conversion = Some(converted);
+                        } else {
+                            targets.lut_conversion = None;
+                        }
+                    } else {
+                        targets.lut = None;
+                        targets.lut_conversion = None;
+                    }
                     let operation = draws.append(
-                        passes,
+                        &mut plan.passes,
                         targets.target,
                         &mut targets.buffers,
                         inputs,
@@ -234,16 +351,18 @@ impl Chain<'_> {
                         next,
                     )?;
                     source = targets.target;
-                    passes.push(RenderPass {
+                    plan.passes.push(RenderPass {
                         id: PassId::new(source.get()).unwrap(),
                         output: source,
                         descriptor,
                         operation,
                     });
-                    entry.effects.insert(effect.reference, targets);
+                    entry.effects.insert(effect.id, targets);
                 }
             }
-            self.stages.insert((channel.reference, effect.reference), source);
+            if let Some(reference) = custom_stage {
+                self.stages.insert((channel.reference, reference), source);
+            }
         }
         Ok(source)
     }

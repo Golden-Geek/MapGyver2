@@ -11,7 +11,7 @@ use golden_core::{
 use golden_io::{RevisionGuard, RevisionSource};
 use golden_video::Extent2D;
 
-#[node("mapgyver.media.reference", label = "Reference", user_permissions = golden_core::node::NodeUserPermissions {
+#[node("mapgyver.media.reference", label = "Reference", collapsed = true, user_permissions = golden_core::node::NodeUserPermissions {
     can_edit_name: true, can_edit_color: true, can_remove_and_duplicate: true, ..Default::default()
 })]
 #[children(
@@ -142,6 +142,14 @@ impl ReferenceNode {
         reader.guard_at(reader.current())
     }
     pub(crate) fn definition(&self, engine: &AppEngine, _channel: ChannelId) -> ChannelDefinition {
+        self.definition_with_samples(engine, &Default::default())
+    }
+    pub(in crate::media) fn definition_with_samples(
+        &self,
+        engine: &AppEngine,
+        values: &crate::media::sequence::animation::Samples,
+    ) -> ChannelDefinition {
+        use crate::media::sequence::animation::read;
         let size = if engine
             .nodes
             .get(self.resolution.id())
@@ -155,7 +163,7 @@ impl ReferenceNode {
             SizePolicy::Automatic
         };
         ChannelDefinition {
-            fit_mode: MediaFitMode::parse(self.fit_mode.get_ref().as_str()).expect("validated Reference Fit Mode"),
+            fit_mode: MediaFitMode::parse(read(values, &self.fit_mode).as_str()).expect("validated Reference Fit Mode"),
             source: ChannelSource::Reference {
                 target: self.source(engine),
             },

@@ -15,6 +15,8 @@ golden_core::define_node_enum!(
         ParticleEmitter(crate::media::particle::EmitterNode),
         ParticleDirectionalForce(crate::media::particle::DirectionalForceNode),
         ParticleVortex(crate::media::particle::VortexNode),
+        ParticleOpticalForce(crate::media::particle::optical::ForceNode),
+        ParticleOpticalEmitter(crate::media::particle::optical::EmitterNode),
         ParticleFieldForce(crate::media::particle::forces::FieldNode),
         ParticleEmitterGroup(crate::media::particle::groups::EmitterGroupNode),
         ParticleForceGroup(crate::media::particle::groups::ForceGroupNode),
@@ -36,8 +38,35 @@ golden_core::define_node_enum!(
         SequenceMediaBlock(crate::media::sequence::MediaBlockNode),
         SequenceFileAudioLayer(crate::media::sequence::audio_clip::AudioLayerNode),
         SequenceAudioBlock(crate::media::sequence::audio_clip::AudioBlockNode),
+        SequenceAnimationLane(crate::media::sequence::animation::AnimationLane),
+        SequenceAnimationKey(crate::media::sequence::animation::StepKey),
         SequencePositioning(crate::media::sequence::PositioningNode),
         MediaFx(crate::media::FxManagerNode),
+        FxBrightness(crate::media::fx::builtin::Brightness),
+        FxCurves(crate::media::fx::builtin::Curves),
+        FxHsl(crate::media::fx::builtin::Hsl),
+        FxLevels(crate::media::fx::builtin::Levels),
+        FxBloom(crate::media::fx::builtin::Bloom),
+        FxBlur(crate::media::fx::builtin::Blur),
+        FxChromatic(crate::media::fx::builtin::Chromatic),
+        FxEdge(crate::media::fx::builtin::Edge),
+        FxChromaKey(crate::media::fx::builtin::ChromaKey),
+        FxThreshold(crate::media::fx::builtin::Threshold),
+        FxDelay(crate::media::fx::builtin::Delay),
+        FxFeedbackLoop(crate::media::fx::builtin::FeedbackLoop),
+        FxOpticalFlow(crate::media::fx::builtin::OpticalFlow),
+        FxKaleidoscope(crate::media::fx::builtin::Kaleidoscope),
+        FxMirror(crate::media::fx::builtin::Mirror),
+        FxLut(crate::media::fx::builtin::Lut),
+        FxNoiseReduction(crate::media::fx::builtin::NoiseReduction),
+        FxFilmGrain(crate::media::fx::builtin::FilmGrain),
+        FxExtract(crate::media::fx::builtin::Extract),
+        FxColorKey(crate::media::fx::builtin::ColorKey),
+        FxPixelate(crate::media::fx::builtin::Pixelate),
+        FxVignette(crate::media::fx::builtin::Vignette),
+        FxDisplacement(crate::media::fx::builtin::Displacement),
+        FxPixelSorting(crate::media::fx::builtin::PixelSorting),
+        FxStrobe(crate::media::fx::builtin::Strobe),
         ReferenceMedia(crate::media::ReferenceNode),
         ReferenceOutput(crate::media::ReferenceOutputNode),
         MediaChannels(crate::media::channels::ChannelsNode),
@@ -250,11 +279,25 @@ pub fn run() -> std::io::Result<()> {
     if let Some(updates) = updates::config() {
         services = services.with_desktop_updates(updates);
     }
+    #[cfg(browser_preview)]
+    let (services, start_recorder) = {
+        use golden_core::application::ProductionRuntime;
+        use std::sync::{Arc, OnceLock};
+
+        let runtime = Arc::new(OnceLock::new());
+        let services = services.with_desktop_plugin(crate::recording::desktop::plugin(runtime.clone()));
+        let start = move |app: ProductionRuntime<AppNode>, audio| {
+            let recorder = crate::recording::start(app.clone(), audio)?;
+            let _ = runtime.set(app);
+            Ok::<_, std::io::Error>(recorder)
+        };
+        (services, start)
+    };
     #[cfg(native_d3d11)]
     let services = services.with_background(move |runtime| {
         let shader_authoring = crate::media::shader::service::start(runtime.clone())?;
         let recorder_audio = crate::recording::AudioHub::default();
-        let recorder = crate::recording::start(runtime.clone(), recorder_audio.clone())?;
+        let recorder = start_recorder(runtime.clone(), recorder_audio.clone())?;
         let oscquery = crate::applications::oscquery::start(runtime.clone())?;
         let audio = crate::audio::start(
             runtime.clone(),
@@ -266,12 +309,12 @@ pub fn run() -> std::io::Result<()> {
         Ok((audio, previews, oscquery, recorder, shader_authoring))
     });
     #[cfg(not(native_d3d11))]
-    let services = services.with_background(|runtime| {
+    let services = services.with_background(move |runtime| {
         let oscquery = crate::applications::oscquery::start(runtime.clone())?;
         #[cfg(portable_preview)]
         {
             let recorder_audio = crate::recording::AudioHub::default();
-            let recorder = crate::recording::start(runtime.clone(), recorder_audio.clone())?;
+            let recorder = start_recorder(runtime.clone(), recorder_audio.clone())?;
             Ok((
                 crate::audio::start(
                     runtime,

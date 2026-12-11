@@ -115,6 +115,7 @@ fn routes(previews: &BrowserPreviews, generation: u64) -> Vec<Route> {
             if !matches!(
                 source,
                 PreviewSource::Channel { .. }
+                    | PreviewSource::ChannelTransparency { .. }
                     | PreviewSource::MatrixCell { .. }
                     | PreviewSource::Screen { .. }
                     | PreviewSource::BrowserParticleView { .. }
@@ -333,8 +334,7 @@ fn start_worker(
                                 }
                             };
                             let next = Owner::new(
-                                OUTPUT_SLOTS,
-                                browser_capture_extent(),
+                                std::iter::repeat_n(browser_capture_extent(), OUTPUT_SLOTS),
                                 None,
                                 #[cfg(all(windows, feature = "native-video"))]
                                 id,
@@ -393,8 +393,7 @@ fn start_worker(
                         }
                     };
                     Owner::new(
-                        1,
-                        browser_capture_extent(),
+                        [browser_capture_extent()].into_iter(),
                         None,
                         #[cfg(all(windows, feature = "native-video"))]
                         id,
@@ -422,8 +421,7 @@ fn start_worker(
                         }
                     };
                     Owner::new(
-                        textures::SLOTS,
-                        textures::extent(),
+                        std::iter::repeat_n(textures::extent(), textures::SLOTS),
                         None,
                         #[cfg(native_d3d11)]
                         id,
@@ -480,14 +478,15 @@ fn browser_capture_extent() -> Extent2D {
 
 impl Owner {
     fn new(
-        slots: usize,
-        extent: Extent2D,
+        extents: impl ExactSizeIterator<Item = Extent2D>,
         capture_rate: Option<golden_time::RationalRate>,
         #[cfg(all(windows, feature = "native-video"))] adapter: AdapterId,
         #[cfg(not(all(windows, feature = "native-video")))] windows: Option<WindowOutputs>,
         #[cfg(portable_web)] web_adapter: WebAdapter,
         notifier: WorkerNotifier,
     ) -> Result<Self, String> {
+        let mut extents = extents.peekable();
+        let extent = *extents.peek().ok_or("A readback owner needs an output")?;
         #[cfg(all(windows, feature = "native-video"))]
         let admission = query_adapter_memory(adapter)
             .map_err(|error| error.to_string())?
@@ -514,9 +513,10 @@ impl Owner {
         {
             config.video.notifier = Some(notifier.clone());
         }
-        let mut frames = Vec::with_capacity(slots);
-        let outputs = (0..slots)
-            .map(|slot| {
+        let mut frames = Vec::with_capacity(extents.len());
+        let outputs = extents
+            .enumerate()
+            .map(|(slot, extent)| {
                 let (sender, receiver) = readback_channel();
                 frames.push(receiver);
                 #[cfg(all(windows, feature = "native-video"))]

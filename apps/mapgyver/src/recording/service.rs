@@ -1,8 +1,8 @@
 pub(crate) use super::audio::AudioHub;
 use super::{
-    Controller, NAMESPACE, RecorderPhase, Spec, TakeStatus,
+    Controller, LogLevel, NAMESPACE, RecorderPhase, Spec, TakeStatus,
     audio::{AudioInput, Wave},
-    encode, recorder,
+    encode, log_message, recorder,
 };
 use crate::{app::AppNode, preview::browser::recorder::Renderer};
 use golden_core::{
@@ -75,9 +75,29 @@ pub(crate) fn start(runtime: ProductionRuntime<AppNode>, audio: AudioHub) -> io:
                         Err("The project changed before the take could start".into())
                     };
                     let mut state = controller.0.lock().unwrap();
-                    if let Err(message) = result {
-                        state.status.phase = RecorderPhase::Failed;
-                        state.status.message = Some(message);
+                    match result {
+                        Ok(Some((folder, take))) => {
+                            if let Some(video) = take.first_video {
+                                state.last_video = Some(folder.join(video));
+                            }
+                            state.status.phase = RecorderPhase::Saved;
+                            state.status.folder = Some(folder.to_string_lossy().into_owned());
+                            state.status.message = take.note;
+                            owner.log(LogLevel::Success, format_args!("Saved to {}", folder.display()));
+                        }
+                        Ok(None) => {
+                            let message = "Recording cancelled before the take started";
+                            state.status = TakeStatus {
+                                message: Some(message.into()),
+                                ..Default::default()
+                            };
+                            owner.log(LogLevel::Info, message);
+                        }
+                        Err(message) => {
+                            owner.log(LogLevel::Error, format_args!("Recording failed: {message}"));
+                            state.status.phase = RecorderPhase::Failed;
+                            state.status.message = Some(message);
+                        }
                     }
                     state.spec = None;
                 } else {
@@ -100,7 +120,21 @@ struct TakeOwner<'a> {
     cancelled: &'a dyn Fn() -> bool,
 }
 
+struct RecordedTake {
+    first_video: Option<String>,
+    note: Option<String>,
+}
+
 impl TakeOwner<'_> {
+    fn log(&self, level: LogLevel, message: impl std::fmt::Display) {
+        log_message(
+            level,
+            NAMESPACE.into(),
+            None,
+            format!("Take {}: {message}", self.spec.id),
+        );
+    }
+
     fn interrupted(&self) -> bool {
         (self.cancelled)() || self.runtime.current_project_generation().get() != self.generation
     }
@@ -113,11 +147,10 @@ impl TakeOwner<'_> {
         self.interrupted() || self.stop_time().is_some()
     }
 
-    fn run(&self) -> Result<(), String> {
+    fn run(&self) -> Result<Option<(PathBuf, RecordedTake)>, String> {
         let spec = self.spec;
         if self.arming_cancelled() {
-            self.controller.0.lock().unwrap().status.phase = RecorderPhase::Idle;
-            return Ok(());
+            return Ok(None);
         }
         let root = self
             .runtime
@@ -139,30 +172,17 @@ impl TakeOwner<'_> {
             path: working,
             preserve: false,
         };
-        let archive = self.record(&root, &mut staging);
-        let cancelled = !staging.preserve && self.arming_cancelled();
-        let mut state = self.controller.0.lock().unwrap();
-        match archive {
-            Ok(None) => state.status = TakeStatus::default(),
-            Ok(Some(note)) => {
-                drop(state);
-                fs::rename(&staging.path, &finished)
-                    .map_err(|error| format!("Could not finalize the take folder: {error}"))?;
-                state = self.controller.0.lock().unwrap();
-                state.status.phase = RecorderPhase::Saved;
-                state.status.folder = Some(finished.to_string_lossy().into_owned());
-                state.status.message = note;
-            }
-            Err(_) if cancelled => {
-                state.status = TakeStatus::default();
-                state.status.message = Some("Recording cancelled before the take started".into());
-            }
+        let take = match self.record(&root, &mut staging) {
+            Ok(Some(take)) => take,
+            Ok(None) => return Ok(None),
+            Err(_) if !staging.preserve && self.arming_cancelled() => return Ok(None),
             Err(error) => return Err(error),
-        }
-        Ok(())
+        };
+        fs::rename(&staging.path, &finished).map_err(|error| format!("Could not finalize the take folder: {error}"))?;
+        Ok(Some((finished, take)))
     }
 
-    fn record(&self, root: &Path, staging: &mut Staging) -> Result<Option<Option<String>>, String> {
+    fn record(&self, root: &Path, staging: &mut Staging) -> Result<Option<RecordedTake>, String> {
         let spec = self.spec;
         let files: Vec<_> = spec
             .tracks
@@ -262,6 +282,7 @@ impl TakeOwner<'_> {
             state.status.phase = RecorderPhase::Recording;
             state.status.folder = Some(staging.path.to_string_lossy().into_owned());
         }
+        self.log(LogLevel::Info, "Recording started");
         let mut written = 0u32;
         let mut interrupted = None;
         let captured = (|| -> Result<Duration, String> {
@@ -269,11 +290,16 @@ impl TakeOwner<'_> {
                 let now = Instant::now();
                 let stop = self.stop_time().or_else(|| {
                     self.interrupted().then(|| {
-                        interrupted = Some("The host or project changed. The take was stopped and saved.".into());
+                        interrupted = Some("The host or project changed. The take was stopped.".into());
                         now
                     })
                 });
-                if stop.is_none() {
+                if stop.is_some() {
+                    self.log(
+                        LogLevel::Info,
+                        interrupted.as_deref().unwrap_or("Recording stopped. Finalizing take"),
+                    );
+                } else {
                     frames.read(self.runtime, root, &mut renderer)?;
                     if frames.stalled(epoch, now) {
                         return Err("A recording source stopped delivering frames".into());
@@ -336,7 +362,7 @@ impl TakeOwner<'_> {
             "frameRate": spec.fps, "frameCount": written, "durationNs": take_duration.as_nanos() as u64,
             "resolution": [spec.extent.width(), spec.extent.height()],
             "codec": spec.codec,
-            "tracks": spec.tracks.iter().zip(files).map(|(track, file)| json!({
+            "tracks": spec.tracks.iter().zip(&files).map(|(track, file)| json!({
                 "file": file, "label": track.label, "source": track.source,
             })).collect::<Vec<_>>(),
             "repeatedVideoFrames": frames.repeats,
@@ -350,7 +376,10 @@ impl TakeOwner<'_> {
             serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?,
         )
         .map_err(|error| error.to_string())?;
-        Ok(Some(interrupted))
+        Ok(Some(RecordedTake {
+            first_video: files.into_iter().next(),
+            note: interrupted,
+        }))
     }
 
     fn begin(&self) -> Result<(), String> {

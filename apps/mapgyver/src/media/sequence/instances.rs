@@ -51,6 +51,8 @@ pub(in crate::media) struct PlaybackChannels<'a> {
     resolver: Resolver<'a>,
     pub observed: Instant,
     aliases: HashMap<ChannelReference, (ChannelReference, BlockTime)>,
+    values: HashMap<Uuid, super::animation::Samples>,
+    empty: super::animation::Samples,
     layers: HashMap<ChannelReference, (golden_video::Extent2D, super::VisualInstances)>,
 }
 
@@ -61,7 +63,19 @@ impl<'a> PlaybackChannels<'a> {
             resolver: Resolver::new(engine),
             observed: Instant::now(),
             aliases: HashMap::new(),
+            values: HashMap::new(),
+            empty: Default::default(),
             layers: HashMap::new(),
+        }
+    }
+
+    pub fn values(&self, time: Option<BlockTime>) -> &super::animation::Samples {
+        time.and_then(|time| self.values.get(&time.path)).unwrap_or(&self.empty)
+    }
+
+    pub(super) fn set_values(&mut self, time: BlockTime, values: super::animation::Samples) {
+        if !values.is_empty() {
+            self.values.insert(time.path, values);
         }
     }
 
@@ -99,10 +113,12 @@ impl<'a> PlaybackChannels<'a> {
         let Some(AppNode::Media(media)) = media else {
             return Ok(source);
         };
-        if !matches!(
-            media.kind(),
-            MediaKind::Sequence | MediaKind::Video | MediaKind::Composition | MediaKind::Shader
-        ) {
+        if self.values(Some(time)).is_empty()
+            && !matches!(
+                media.kind(),
+                MediaKind::Sequence | MediaKind::Video | MediaKind::Composition | MediaKind::Shader
+            )
+        {
             return Ok(source);
         }
         let output = ChannelReference {

@@ -32,7 +32,13 @@
 		element.closest<HTMLElement>('.outliner-item-content[data-node-id]');
 
 	function canRenderChildren(node: UiNodeDto) {
-		return canRenderMediaTreeChildren(node, (id) => appState.session?.getNodeData(id));
+		const session = appState.session;
+		const parent = session?.graph.state.parentById.get(node.node_id);
+		return canRenderMediaTreeChildren(
+			node,
+			(id) => session?.getNodeData(id),
+			parent == null ? null : session?.getNodeData(parent)
+		);
 	}
 
 	function fileDestination(element: Element): FileDropDestination | null {

@@ -103,6 +103,12 @@ fn label(engine: &AppEngine, parent: NodeId, requested: Option<String>, fallback
 }
 
 pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) -> Result<Value, String> {
+    if operation == "addKeyColor" {
+        let effect = serde_json::from_value(payload).map_err(|error| error.to_string())?;
+        super::fx::builtin::add_key_color(engine, effect)?;
+        notify_changed(engine)?;
+        return Ok(Value::Null);
+    }
     if operation == "webInput" {
         return super::web::input_operation(engine, payload);
     }
@@ -167,6 +173,20 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             MediaEditResult::Changed
         }
         MediaEdit::InspectSequenceBlock { block } => super::sequence::inspect_block(engine, block)?,
+        MediaEdit::InspectSequenceAnimations { block } => MediaEditResult::SequenceAnimations {
+            targets: super::sequence::animation::inspect(engine, block)?,
+        },
+        MediaEdit::AddSequenceAnimation { block, parameter } => MediaEditResult::SequenceAnimationAdded {
+            lane: super::sequence::animation::add(engine, block, parameter)?,
+        },
+        MediaEdit::RemoveSequenceAnimation { block, lane } => {
+            super::sequence::animation::remove(engine, block, lane)?;
+            MediaEditResult::Changed
+        }
+        MediaEdit::InsertSequenceAnimationKey { block, lane, position } => {
+            super::sequence::animation::insert_key(engine, block, lane, position)?;
+            MediaEditResult::Changed
+        }
         MediaEdit::InspectSequenceWaveform { block } => super::sequence::waveforms::inspect(engine, block),
         MediaEdit::SetSequenceBlockTiming {
             block,
@@ -741,13 +761,21 @@ fn move_channel(
 }
 
 pub(crate) fn effective_definition(engine: &AppEngine, channel: &dyn Node) -> Result<ChannelDefinition, String> {
+    effective_definition_with_samples(engine, channel, &Default::default())
+}
+
+pub(super) fn effective_definition_with_samples(
+    engine: &AppEngine,
+    channel: &dyn Node,
+    values: &super::sequence::animation::Samples,
+) -> Result<ChannelDefinition, String> {
     match super::channels::owner(engine, channel).and_then(|id| engine.nodes.get(id)) {
         Some(AppNode::Media(media)) => {
             let channel = channel
                 .as_any()
                 .downcast_ref::<ChannelNode>()
                 .ok_or("invalid source channel")?;
-            let mut definition = channel.definition(media, engine);
+            let mut definition = channel.definition_with_samples(media, engine, values);
             if let Some(camera) = super::particle::projection::camera(engine, media) {
                 use super::particle::projection::{Face, Projection};
                 let projection = Projection::read(camera);
@@ -966,6 +994,8 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
             | AppNode::ParticleFolder(_)
             | AppNode::ParticleDirectionalForce(_)
             | AppNode::ParticleVortex(_)
+            | AppNode::ParticleOpticalForce(_)
+            | AppNode::ParticleOpticalEmitter(_)
             | AppNode::ParticleFieldForce(_)
             | AppNode::ParticleBehaviorDefinition(_)
             | AppNode::ParticleBehaviorInstance(_)
@@ -990,10 +1020,13 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                     return Err("FX must occupy its owner's declared manager slot".into());
                 }
                 for child in crate::parameters::domain_children(engine, id)? {
-                    if !super::fx::accepts_shader(engine, child, id) {
-                        return Err("FX entries require a Shader Media with one channel".into());
+                    if !super::fx::accepts_effect(engine, child, id) {
+                        return Err("FX entries must be built-in effects or Shader Media with one channel".into());
                     }
                 }
+            }
+            node if super::fx::is_builtin(node) && super::fx::owner(engine, node).is_none() => {
+                return Err("Built-in effects belong to a Media FX stack".into());
             }
             AppNode::ReferenceOutput(node) => {
                 if super::channels::owner(engine, node.as_ref()).is_none()

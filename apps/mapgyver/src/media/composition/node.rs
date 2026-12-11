@@ -110,6 +110,16 @@ impl PlacementNode {
         node
     }
     pub(crate) fn definition(&self, media: MediaId, enabled: bool) -> InstanceDefinition {
+        self.definition_with_samples(media, enabled, &Default::default())
+    }
+
+    pub(in crate::media) fn definition_with_samples(
+        &self,
+        media: MediaId,
+        enabled: bool,
+        values: &crate::media::sequence::animation::Samples,
+    ) -> InstanceDefinition {
+        use crate::media::sequence::animation::read;
         let channel = self.source_channel.get_ref().uuid;
         InstanceDefinition {
             source: (!channel.0.is_nil()).then_some(ChannelReference {
@@ -117,13 +127,13 @@ impl PlacementNode {
                 channel: ChannelId(channel),
             }),
             transform: Transform2D {
-                position: components(self.position.get()),
-                scale: components(self.scale.get()),
-                rotation_degrees: self.rotation_degrees.get() as f32,
-                pivot: components(self.pivot.get()),
+                position: components(read(values, &self.position)),
+                scale: components(read(values, &self.scale)),
+                rotation_degrees: read(values, &self.rotation_degrees) as f32,
+                pivot: components(read(values, &self.pivot)),
             },
-            opacity: self.opacity.get() as f32,
-            blend: match self.blend.get_ref().as_str() {
+            opacity: read(values, &self.opacity) as f32,
+            blend: match read(values, &self.blend).as_str() {
                 "Add" => BlendMode::Add,
                 "Multiply" => BlendMode::Multiply,
                 "Screen" => BlendMode::Screen,

@@ -2,13 +2,22 @@
 use super::*;
 use crate::media::resolution::ChannelAvailability;
 use crate::preview::layout::RecordingAtlas;
+use golden_video::runtime::{FailureCode, RequestId};
+
+const HANDOFF_OUTPUT: usize = 1;
+
+enum Handoff {
+    Installing(RequestId),
+    Retrying,
+}
 
 pub(crate) struct Renderer {
     owner: Owner,
     atlas: RecordingAtlas,
     capture: Option<CapturedPreview>,
     installed: Option<PlanIdentity>,
-    reset: Option<golden_video::runtime::RequestId>,
+    reset: Option<RequestId>,
+    handoff: Option<Handoff>,
     generation: u64,
 }
 
@@ -25,8 +34,7 @@ impl Renderer {
         let _ = runtime;
         let atlas = RecordingAtlas::new(extent, sources.into())?;
         let owner = Owner::new(
-            1,
-            atlas.extent,
+            [atlas.extent, Extent2D::new(1, 1).unwrap()].into_iter(),
             Some(golden_time::RationalRate::new(fps, 1).map_err(|error| error.to_string())?),
             #[cfg(native_d3d11)]
             preferred_adapter(runtime)?,
@@ -42,6 +50,7 @@ impl Renderer {
             capture: None,
             installed: None,
             reset: None,
+            handoff: None,
             generation,
         })
     }
@@ -82,21 +91,55 @@ impl Renderer {
                 self.reset = None;
                 continue;
             }
+            if let Some(Handoff::Installing(request)) = self.handoff {
+                if outcome.request == request {
+                    match outcome.result {
+                        OutcomeKind::Installed { .. } => {
+                            self.handoff = Some(Handoff::Retrying);
+                            self.capture = None;
+                        }
+                        OutcomeKind::Rejected(error) => return Err(format!("Recorder render handoff: {error}")),
+                        _ => return Err("The recorder render handoff was interrupted".into()),
+                    }
+                }
+                continue;
+            }
             if self.reset.is_some() || self.capture.is_none() || Some(outcome.request) != renderer.latest_request() {
                 continue;
             }
             match outcome.result {
-                OutcomeKind::Installed { generation, .. } => self.installed = Some(generation.identity),
+                OutcomeKind::Installed { generation, .. } => {
+                    self.installed = Some(generation.identity);
+                    self.handoff = None;
+                }
+                OutcomeKind::Rejected(error) if error.code() == FailureCode::StaleSource => {
+                    self.capture = None;
+                }
+                OutcomeKind::Rejected(error)
+                    if error.code() == FailureCode::ResourcePressure
+                        && self.handoff.is_none()
+                        && renderer
+                            .snapshot()
+                            .resources
+                            .is_some_and(|resources| resources.active.is_some()) =>
+                {
+                    let Some(request) =
+                        renderer.hold_recording_particles(output(HANDOFF_OUTPUT), Extent2D::new(1, 1).unwrap())?
+                    else {
+                        return Err(format!("Recorder render plan: {error}"));
+                    };
+                    self.handoff = Some(Handoff::Installing(request));
+                }
                 OutcomeKind::Rejected(error) => return Err(format!("Recorder render plan: {error}")),
                 _ => {}
             }
         }
-        if self.reset.is_some() {
-            return Ok(());
-        }
         let state = renderer.snapshot();
         if state.state == RuntimeState::Stopped {
             return Err("The recorder renderer stopped".into());
+        }
+        if self.reset.is_some() || matches!(self.handoff, Some(Handoff::Installing(_))) {
+            return Ok(());
         }
         if renderer.set_file_root(root)? || !self.capture.as_ref().is_some_and(CapturedPreview::is_current) {
             let sources = self.atlas.sources.clone();
@@ -132,7 +175,7 @@ impl Renderer {
                     }
                 }
             }
-            renderer.publish_recording(
+            let published = renderer.publish_recording(
                 capture.clone(),
                 self.atlas.clone(),
                 output(0),
@@ -142,10 +185,15 @@ impl Renderer {
                     color_encoding: ColorEncoding::Linear,
                     alpha_mode: AlphaMode::Premultiplied,
                 },
-            )?;
+            );
+            if let Err(error) = published {
+                return if capture.is_current() { Err(error) } else { Ok(()) };
+            }
             self.capture = Some(capture);
-        } else {
-            renderer.refresh()?;
+        } else if let Err(error) = renderer.refresh()
+            && self.capture.as_ref().is_some_and(CapturedPreview::is_current)
+        {
+            return Err(error);
         }
         if let Ok(frame) = self.owner.frames[0].try_recv()
             && self.installed == Some(frame.plan)

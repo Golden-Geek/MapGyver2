@@ -6,6 +6,7 @@ test('preview kinds have separate identities and channel property order is irrel
 	const first = { kind: 'Channel', reference: { media: 'same', channel: 'channel' } } as const;
 	const reordered = { kind: 'Channel', reference: { channel: 'channel', media: 'same' } } as const;
 	assert.equal(previewKey(first), previewKey(reordered));
+	assert.equal(previewKey(first), previewKey({ ...first, kind: 'ChannelTransparency' }));
 	assert.notEqual(previewKey(first), previewKey({ kind: 'Screen', screen: 'same' }));
 	assert.notEqual(
 		previewKey({ kind: 'Screen', screen: 'same' }),

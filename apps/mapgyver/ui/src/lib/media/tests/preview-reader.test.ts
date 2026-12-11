@@ -7,10 +7,19 @@ import type { MediaEdit } from '../generated/MediaEdit';
 import type { MediaEditResult } from '../generated/MediaEditResult';
 const id = '11111111-1111-1111-1111-111111111111';
 test('panel presentation state is independently normalized without sharing mutable objects', () => {
-	const first = previewState({ lockedMedia: id, document: id, channel: id, grid: true, page: 4 });
+	const first = previewState({
+		lockedMedia: id,
+		document: id,
+		channel: id,
+		grid: true,
+		showTransparency: true,
+		page: 4
+	});
 	const second = previewState();
 	assert.equal(first.lockedMedia, id);
 	assert.equal(second.lockedMedia, null);
+	assert.equal(first.showTransparency, true);
+	assert.equal(second.showTransparency, false);
 	second.page = 5;
 	assert.equal(first.page, 4);
 	assert.equal(previewState({ page: -1, lockedMedia: 'invalid' }).page, 0);

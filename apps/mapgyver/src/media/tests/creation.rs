@@ -7,6 +7,15 @@ use golden_core::{
 
 #[test]
 fn manager_catalog_and_api_share_defaults_unique_identity_and_atomic_history() {
+    let defaults = |mut definition: ChannelDefinition| {
+        // Webcam discovery can complete between the two creation requests.
+        if cfg!(webcam_runtime)
+            && let ChannelSource::Webcam { settings } = &mut definition.source
+        {
+            settings.device = None;
+        }
+        definition
+    };
     let mut engine = fixture();
     let manager = crate::media::authoring::manager(&engine).unwrap();
     for (kind, label) in [
@@ -44,7 +53,10 @@ fn manager_catalog_and_api_share_defaults_unique_identity_and_atomic_history() {
         let generic = catalog.media.iter().find(|media| media.label == label).unwrap();
         assert_eq!(generic.media_kind, kind);
         assert_eq!(generic.channels.len(), 1);
-        assert_eq!(generic.channels[0].definition, ChannelDefinition::for_media(kind));
+        assert_eq!(
+            defaults(generic.channels[0].definition.clone()),
+            ChannelDefinition::for_media(kind)
+        );
         let reference = generic.channels[0].reference;
         let receipt = ack
             .created_node
@@ -75,7 +87,10 @@ fn manager_catalog_and_api_share_defaults_unique_identity_and_atomic_history() {
         let catalog = crate::media::catalog::inspect(&engine).unwrap();
         let api = catalog.media.iter().find(|media| media.id == created.media).unwrap();
         assert_ne!(api.label, label);
-        assert_eq!(api.channels[0].definition, generic.channels[0].definition);
+        assert_eq!(
+            defaults(api.channels[0].definition.clone()),
+            defaults(generic.channels[0].definition.clone())
+        );
         assert_eq!(api.channels[0].label, generic.channels[0].label);
         assert!(engine.undo().unwrap());
         assert!(channel(&engine, created).is_err());

@@ -145,7 +145,7 @@ pub(super) fn capture_preview_with_time(
     let mut guards = vec![membership_guard(engine)?];
     let mut editors = Vec::new();
     for &source in sources {
-        if !seen.insert(source) {
+        if !seen.insert(source.image_source()) {
             continue;
         }
         if seen.len() > maximum_sources {
@@ -163,7 +163,9 @@ pub(super) fn capture_preview_with_time(
                     shader_file_revision: None,
                 });
             }
-            PreviewSource::Channel { reference } => channels.push(reference),
+            PreviewSource::Channel { reference } | PreviewSource::ChannelTransparency { reference } => {
+                channels.push(reference)
+            }
             PreviewSource::ParticleView { reference } | PreviewSource::BrowserParticleView { reference, .. } => {
                 channels.push(reference);
                 editors.push(source);
@@ -291,6 +293,7 @@ pub(crate) fn capture_presentation_with_time(
         .iter()
         .filter_map(|source| match source {
             PreviewSource::Channel { reference }
+            | PreviewSource::ChannelTransparency { reference }
             | PreviewSource::ParticleView { reference }
             | PreviewSource::BrowserParticleView { reference, .. } => Some(*reference),
             PreviewSource::MatrixCell { .. } | PreviewSource::MatrixPlayback { .. } => None,
