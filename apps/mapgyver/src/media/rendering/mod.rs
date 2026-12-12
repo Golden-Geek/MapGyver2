@@ -9,8 +9,6 @@ pub(crate) mod ndi;
 #[cfg(particle_gpu)]
 mod particles;
 mod plan;
-#[cfg(native_d3d11)]
-mod recording;
 #[cfg(all(windows, feature = "native-video"))]
 mod screen_masks;
 mod screen_raster;
@@ -499,20 +497,11 @@ impl ChannelRenderer {
     }
 
     #[cfg(native_d3d11)]
-    pub(crate) fn publish_recording(
-        &mut self,
-        capture: crate::preview::capture::CapturedPreview,
-        atlas: crate::preview::layout::RecordingAtlas,
-        output: golden_video::OutputId,
-        descriptor: golden_video::TextureDescriptor,
-    ) -> Result<RequestId, String> {
-        let (channels, screens) = capture.into_preview_scene();
-        self.publish_scene(
-            channels,
-            Vec::new(),
-            screens,
-            Some(PreviewOutputs::default().with_recording(atlas, output, descriptor)),
-        )
+    pub(crate) fn replace_native_outputs(
+        &self,
+        attachments: Vec<golden_video::native::OutputAttachment>,
+    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
+        self.runtime.replace_d3d11_outputs(attachments)
     }
 
     #[cfg(browser_preview)]
@@ -521,7 +510,7 @@ impl ChannelRenderer {
         capture: crate::preview::capture::CapturedPreview,
         routes: Vec<crate::preview::layout::PreviewFrameRoute>,
         descriptor: golden_video::TextureDescriptor,
-        #[cfg(portable_preview)] recording: Option<crate::preview::layout::RecordingOutput>,
+        recording: Option<crate::preview::layout::RecordingOutput>,
     ) -> Result<RequestId, String> {
         let (channels, screens) = capture.into_preview_scene();
         #[cfg(not(all(windows, feature = "native-video")))]
@@ -549,7 +538,6 @@ impl ChannelRenderer {
             (screens, routes)
         };
         let preview = PreviewOutputs::default().with_frames(routes, descriptor);
-        #[cfg(portable_preview)]
         let preview = match recording {
             Some(recording) => preview.with_recording(recording.atlas, recording.output, recording.descriptor),
             None => preview,

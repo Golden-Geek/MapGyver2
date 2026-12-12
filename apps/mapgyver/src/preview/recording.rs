@@ -34,6 +34,8 @@ pub(super) struct RecordingRequest {
     project: u64,
     pub atlas: RecordingAtlas,
     pub reset_time: bool,
+    #[cfg(native_d3d11)]
+    pub rate: golden_time::RationalRate,
 }
 
 pub(crate) struct RecordingLease {
@@ -42,7 +44,12 @@ pub(crate) struct RecordingLease {
 }
 
 impl RecordingDemand {
-    pub(crate) fn attach(&self, project: u64, atlas: RecordingAtlas) -> Result<RecordingLease, String> {
+    pub(crate) fn attach(
+        &self,
+        project: u64,
+        atlas: RecordingAtlas,
+        #[cfg(native_d3d11)] rate: golden_time::RationalRate,
+    ) -> Result<RecordingLease, String> {
         let mut state = self.0.lock().unwrap();
         if state.take.is_some() {
             return Err("The live renderer already has a recording consumer".into());
@@ -55,6 +62,8 @@ impl RecordingDemand {
                 project,
                 atlas,
                 reset_time: false,
+                #[cfg(native_d3d11)]
+                rate,
             },
             frame: None,
             error: None,

@@ -25,9 +25,17 @@ impl Renderer {
         extent: Extent2D,
         sources: Vec<PreviewSource>,
         demand: &RecordingDemand,
+        #[cfg(native_d3d11)] fps: u32,
     ) -> Result<Self, String> {
         let atlas = RecordingAtlas::new(extent, sources.into())?;
-        let lease = demand.attach(generation, atlas.clone())?;
+        #[cfg(native_d3d11)]
+        let rate = golden_time::RationalRate::new(fps, 1).map_err(|error| error.to_string())?;
+        let lease = demand.attach(
+            generation,
+            atlas.clone(),
+            #[cfg(native_d3d11)]
+            rate,
+        )?;
         Ok(Self {
             generation,
             atlas,

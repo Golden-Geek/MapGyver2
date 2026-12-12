@@ -255,8 +255,10 @@ pub fn run() -> std::io::Result<()> {
     let background_previews = browser_previews.clone();
     #[cfg(portable_preview)]
     let headless_previews = browser_previews.clone();
-    #[cfg(portable_preview)]
+    #[cfg(browser_preview)]
     let recording_demand = crate::preview::recording::RecordingDemand::default();
+    #[cfg(native_d3d11)]
+    let background_recording = recording_demand.clone();
     #[cfg(portable_preview)]
     let headless_recording = recording_demand.clone();
     let config = DesktopHostConfig {
@@ -303,15 +305,9 @@ pub fn run() -> std::io::Result<()> {
 
         let runtime = Arc::new(OnceLock::new());
         let services = services.with_desktop_plugin(crate::recording::desktop::plugin(runtime.clone()));
-        #[cfg(portable_preview)]
         let recorder_demand = recording_demand.clone();
         let start = move |app: ProductionRuntime<AppNode>, audio| {
-            let recorder = crate::recording::start(
-                app.clone(),
-                audio,
-                #[cfg(portable_preview)]
-                recorder_demand.clone(),
-            )?;
+            let recorder = crate::recording::start(app.clone(), audio, recorder_demand.clone())?;
             let _ = runtime.set(app);
             Ok::<_, std::io::Error>(recorder)
         };
@@ -329,7 +325,8 @@ pub fn run() -> std::io::Result<()> {
             recorder_audio,
         )?;
         // The background service runs in both desktop and headless hosts.
-        let previews = crate::preview::browser::start(runtime, background_previews, background_routes)?;
+        let previews =
+            crate::preview::browser::start(runtime, background_previews, background_routes, background_recording)?;
         Ok((audio, previews, oscquery, recorder, shader_authoring))
     });
     #[cfg(not(native_d3d11))]
@@ -354,7 +351,7 @@ pub fn run() -> std::io::Result<()> {
     });
     #[cfg(native_d3d11)]
     let services = services.with_native_presentation(move |runtime| {
-        crate::preview::host::presentation(runtime, browser_previews, desktop_routes)
+        crate::preview::host::presentation(runtime, browser_previews, desktop_routes, recording_demand)
     });
     #[cfg(portable_preview)]
     let services = services.with_native_presentation(move |runtime| {

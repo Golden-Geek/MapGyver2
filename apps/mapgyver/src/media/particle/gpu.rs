@@ -575,17 +575,6 @@ impl Scene {
         }
     }
 
-    #[cfg(native_d3d11)]
-    pub(in crate::media) fn held_operations(
-        &self,
-        linked: Option<&Linked>,
-        clock: (f64, f64),
-    ) -> Result<Vec<golden_video::plan::RenderOperation>, String> {
-        let mut held = self.clone();
-        held.paused = true;
-        held.operations(linked, clock, [None; MAX_PROCEDURE_TEXTURES])
-    }
-
     pub(in crate::media) fn operations(
         &self,
         linked: Option<&Linked>,
