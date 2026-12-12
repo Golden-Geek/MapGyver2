@@ -1,0 +1,1410 @@
+{
+  "application_id": "mapgyver",
+  "version": "1.0",
+  "root": {
+    "uuid": "02655320-8df6-4d8a-8fd3-f36dce2bf79c",
+    "type": "folder",
+    "meta": {
+      "decl_id": "root",
+      "short_name": "root",
+      "enabled": true,
+      "can_be_disabled": false,
+      "label": "Root"
+    },
+    "children": [
+      {
+        "uuid": "941cbf09-c258-42f7-a9c4-b9f19e418e9c",
+        "type": "dashboard",
+        "meta": {
+          "user_permissions": {
+            "can_edit_name": true,
+            "can_remove_and_duplicate": true,
+            "can_edit_constraints": true,
+            "can_edit_tags": true,
+            "can_edit_color": true
+          }
+        }
+      },
+      {
+        "uuid": "f93f423d-aa47-4e5a-a9c0-f1632c234394",
+        "type": "mapgyver.media.manager",
+        "children": [
+          {
+            "uuid": "cea260ac-ffe5-4da4-98a8-8bff3142342c",
+            "type": "mapgyver.media",
+            "user_role": "itemRoot",
+            "meta": {
+              "decl_id": "drawing",
+              "short_name": "drawing",
+              "label": "Drawing"
+            },
+            "children": [
+              {
+                "uuid": "204ee18e-3134-4ce7-b966-a6847f396b81",
+                "type": "mapgyver.media.channels",
+                "meta": {
+                  "decl_id": "channels"
+                },
+                "children": [
+                  {
+                    "uuid": "42f3422b-1d25-4a6f-a23b-5988b7d98180",
+                    "type": "mapgyver.media.channel",
+                    "meta": {
+                      "decl_id": "final",
+                      "short_name": "final",
+                      "label": "Final"
+                    },
+                    "children": [
+                      {
+                        "uuid": "2df349a9-c372-4055-b44f-959a6615a48e",
+                        "type": "folder",
+                        "meta": {
+                          "decl_id": "parameters"
+                        },
+                        "children": [
+                          {
+                            "uuid": "d1b43431-009d-40c5-957d-a4669a35393c",
+                            "type": "enum",
+                            "meta": {
+                              "decl_id": "parameters/source_kind"
+                            },
+                            "data": {
+                              "default_value": {
+                                "Enum": "Extension"
+                              },
+                              "value": {
+                                "Enum": "Extension"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "uuid": "a5c3d6f4-bf26-4689-a0eb-6131abc78879",
+                "type": "folder",
+                "meta": {
+                  "decl_id": "parameters"
+                },
+                "children": [
+                  {
+                    "uuid": "b46b27b9-d9a9-4f83-b055-5865ac2bdaef",
+                    "type": "enum",
+                    "meta": {
+                      "decl_id": "parameters/media_kind"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Enum": "Extension"
+                      },
+                      "value": {
+                        "Enum": "Extension"
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "53f4fc97-5ea2-4f37-8e6c-8e98014d07d7",
+                    "type": "str",
+                    "meta": {
+                      "decl_id": "parameters/extension_type",
+                      "short_name": "mediaExtension",
+                      "label": "Media extension"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Str": "mapgyver.examples.drawing:drawing"
+                      },
+                      "persist_read_only_value": true,
+                      "read_only": true,
+                      "value": {
+                        "Str": "mapgyver.examples.drawing:drawing"
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "3407f861-41f0-462e-92bb-209ce1e3e47d",
+                    "type": "vec2",
+                    "meta": {
+                      "decl_id": "parameters/resolution",
+                      "enabled": true
+                    }
+                  }
+                ]
+              },
+              {
+                "uuid": "320683f5-b7d5-49ad-a934-90fbfceeb7c3",
+                "type": "golden.extension.node",
+                "meta": {
+                  "decl_id": "extension_settings",
+                  "short_name": "drawingSettings",
+                  "label": "Drawing Settings"
+                },
+                "data": {
+                  "id": "mapgyver.examples.drawing:drawing",
+                  "schemaVersion": 1
+                },
+                "children": [
+                  {
+                    "uuid": "ebd91c5b-3f8c-4fea-82af-8fabeced0214",
+                    "type": "folder",
+                    "meta": {
+                      "decl_id": "brush",
+                      "short_name": "brush",
+                      "label": "Brush"
+                    },
+                    "data": {
+                      "schema_owned": true
+                    },
+                    "children": [
+                      {
+                        "uuid": "a5462d3e-f30c-4961-bdd6-ce536750a243",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "brush/radius",
+                          "short_name": "brushRadius",
+                          "label": "Brush radius"
+                        },
+                        "data": {
+                          "constraints": {
+                            "policy": "Reject",
+                            "range": {
+                              "kind": "uniform",
+                              "max": 0.2,
+                              "min": 0.001
+                            }
+                          },
+                          "default_value": {
+                            "Float": 0.028
+                          },
+                          "value": {
+                            "Float": 0.07
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "89f0c6e1-0b45-4445-bc27-b6958124c6a1",
+                        "type": "color",
+                        "meta": {
+                          "decl_id": "brush/color",
+                          "short_name": "brushColor",
+                          "label": "Brush color"
+                        },
+                        "data": {
+                          "default_value": {
+                            "Color": [
+                              0.05,
+                              0.58,
+                              0.78,
+                              1.0
+                            ]
+                          },
+                          "value": {
+                            "Color": [
+                              0.05,
+                              0.58,
+                              0.78,
+                              1.0
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "b22194bd-ad5b-4e56-9b8f-f18cf3395559",
+                        "type": "float",
+                        "meta": {
+                          "decl_id": "brush/wetness",
+                          "short_name": "wetness",
+                          "label": "Wetness"
+                        },
+                        "data": {
+                          "constraints": {
+                            "policy": "Reject",
+                            "range": {
+                              "kind": "uniform",
+                              "max": 1.0,
+                              "min": 0.0
+                            }
+                          },
+                          "default_value": {
+                            "Float": 0.65
+                          },
+                          "value": {
+                            "Float": 0.0
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "uuid": "cab311e8-ce9d-46fc-aac4-04cff8cf2940",
+                    "type": "folder",
+                    "meta": {
+                      "decl_id": "strokes",
+                      "short_name": "strokes",
+                      "label": "Strokes"
+                    },
+                    "data": {
+                      "schema_owned": true
+                    },
+                    "children": [
+                      {
+                        "uuid": "61803087-5fbe-4e79-80a7-a18ad0518470",
+                        "type": "folder",
+                        "meta": {
+                          "decl_id": "record:61803087-5fbe-4e79-80a7-a18ad0518470",
+                          "short_name": "stroke",
+                          "label": "Stroke"
+                        },
+                        "data": {
+                          "schema_owned": true
+                        },
+                        "children": [
+                          {
+                            "uuid": "0d9458a8-99e9-4b5d-86dc-c648e1c643d4",
+                            "type": "float",
+                            "meta": {
+                              "decl_id": "radius",
+                              "short_name": "brushRadius",
+                              "label": "Brush radius"
+                            },
+                            "data": {
+                              "constraints": {
+                                "policy": "Reject",
+                                "range": {
+                                  "kind": "uniform",
+                                  "max": 0.2,
+                                  "min": 0.001
+                                }
+                              },
+                              "default_value": {
+                                "Float": 0.028
+                              },
+                              "value": {
+                                "Float": 0.07
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "0a7c057f-3c87-4541-a861-378e4f7f9296",
+                            "type": "color",
+                            "meta": {
+                              "short_name": "brushColor",
+                              "label": "Brush color"
+                            },
+                            "data": {
+                              "default_value": {
+                                "Color": [
+                                  0.05,
+                                  0.58,
+                                  0.78,
+                                  1.0
+                                ]
+                              },
+                              "value": {
+                                "Color": [
+                                  0.05,
+                                  0.58,
+                                  0.78,
+                                  1.0
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "0f8d0e94-2fe0-433c-bba9-56b1a33bfb4a",
+                            "type": "float",
+                            "meta": {
+                              "decl_id": "wetness",
+                              "short_name": "wetness",
+                              "label": "Wetness"
+                            },
+                            "data": {
+                              "constraints": {
+                                "policy": "Reject",
+                                "range": {
+                                  "kind": "uniform",
+                                  "max": 1.0,
+                                  "min": 0.0
+                                }
+                              },
+                              "default_value": {
+                                "Float": 0.65
+                              },
+                              "value": {
+                                "Float": 1.0
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "527e7419-6b01-47e6-8e83-353bc4303d78",
+                            "type": "folder",
+                            "meta": {
+                              "decl_id": "samples",
+                              "short_name": "samples",
+                              "label": "Samples"
+                            },
+                            "data": {
+                              "schema_owned": true
+                            },
+                            "children": [
+                              {
+                                "uuid": "ce638439-83dc-4419-b1f3-bb8a52507bf6",
+                                "type": "folder",
+                                "meta": {
+                                  "decl_id": "record:ce638439-83dc-4419-b1f3-bb8a52507bf6",
+                                  "short_name": "sample",
+                                  "label": "Sample"
+                                },
+                                "data": {
+                                  "schema_owned": true
+                                },
+                                "children": [
+                                  {
+                                    "uuid": "c05207b9-c673-4c78-a919-7c89d0989489",
+                                    "type": "vec3",
+                                    "meta": {
+                                      "decl_id": "point",
+                                      "short_name": "positionAndPressure",
+                                      "label": "Position and pressure"
+                                    },
+                                    "data": {
+                                      "constraints": {
+                                        "policy": "Reject",
+                                        "range": {
+                                          "kind": "uniform",
+                                          "max": 1.0,
+                                          "min": 0.0
+                                        }
+                                      },
+                                      "default_value": {
+                                        "Vec3": [
+                                          0.0,
+                                          0.0,
+                                          1.0
+                                        ]
+                                      },
+                                      "value": {
+                                        "Vec3": [
+                                          0.18000001639528007,
+                                          0.3200000318574147,
+                                          1.0
+                                        ]
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "uuid": "dca20a90-0930-4532-95b5-8a73846ae478",
+                                "type": "folder",
+                                "meta": {
+                                  "decl_id": "record:dca20a90-0930-4532-95b5-8a73846ae478",
+                                  "short_name": "sample",
+                                  "label": "Sample"
+                                },
+                                "data": {
+                                  "schema_owned": true
+                                },
+                                "children": [
+                                  {
+                                    "uuid": "aa657088-cb3a-40fc-a060-4498e84efeb6",
+                                    "type": "vec3",
+                                    "meta": {
+                                      "decl_id": "point",
+                                      "short_name": "positionAndPressure",
+                                      "label": "Position and pressure"
+                                    },
+                                    "data": {
+                                      "constraints": {
+                                        "policy": "Reject",
+                                        "range": {
+                                          "kind": "uniform",
+                                          "max": 1.0,
+                                          "min": 0.0
+                                        }
+                                      },
+                                      "default_value": {
+                                        "Vec3": [
+                                          0.0,
+                                          0.0,
+                                          1.0
+                                        ]
+                                      },
+                                      "value": {
+                                        "Vec3": [
+                                          0.3933333512190934,
+                                          0.3200000318574147,
+                                          1.0
+                                        ]
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "uuid": "52f2767f-02e0-4ac3-9853-16948dac5823",
+                                "type": "folder",
+                                "meta": {
+                                  "decl_id": "record:52f2767f-02e0-4ac3-9853-16948dac5823",
+                                  "short_name": "sample",
+                                  "label": "Sample"
+                                },
+                                "data": {
+                                  "schema_owned": true
+                                },
+                                "children": [
+                                  {
+                                    "uuid": "afda1f95-ffc2-4211-8bb7-aeb873f2219b",
+                                    "type": "vec3",
+                                    "meta": {
+                                      "decl_id": "point",
+                                      "short_name": "positionAndPressure",
+                                      "label": "Position and pressure"
+                                    },
+                                    "data": {
+                                      "constraints": {
+                                        "policy": "Reject",
+                                        "range": {
+                                          "kind": "uniform",
+                                          "max": 1.0,
+                                          "min": 0.0
+                                        }
+                                      },
+                                      "default_value": {
+                                        "Vec3": [
+                                          0.0,
+                                          0.0,
+                                          1.0
+                                        ]
+                                      },
+                                      "value": {
+                                        "Vec3": [
+                                          0.6066666487809066,
+                                          0.3200000318574147,
+                                          1.0
+                                        ]
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "uuid": "647512e2-82c3-40bf-9e72-e02d96e14f12",
+                                "type": "folder",
+                                "meta": {
+                                  "decl_id": "record:647512e2-82c3-40bf-9e72-e02d96e14f12",
+                                  "short_name": "sample",
+                                  "label": "Sample"
+                                },
+                                "data": {
+                                  "schema_owned": true
+                                },
+                                "children": [
+                                  {
+                                    "uuid": "b3669ff8-fcef-4386-b4a3-dbdd27a7cfcf",
+                                    "type": "vec3",
+                                    "meta": {
+                                      "decl_id": "point",
+                                      "short_name": "positionAndPressure",
+                                      "label": "Position and pressure"
+                                    },
+                                    "data": {
+                                      "constraints": {
+                                        "policy": "Reject",
+                                        "range": {
+                                          "kind": "uniform",
+                                          "max": 1.0,
+                                          "min": 0.0
+                                        }
+                                      },
+                                      "default_value": {
+                                        "Vec3": [
+                                          0.0,
+                                          0.0,
+                                          1.0
+                                        ]
+                                      },
+                                      "value": {
+                                        "Vec3": [
+                                          0.8200000208667201,
+                                          0.3200000318574147,
+                                          1.0
+                                        ]
+                                      }
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "uuid": "7ed2fc7f-6b45-4c70-8cb9-33f44b7e27e5",
+                        "type": "folder",
+                        "meta": {
+                          "decl_id": "record:7ed2fc7f-6b45-4c70-8cb9-33f44b7e27e5",
+                          "short_name": "stroke",
+                          "label": "Stroke"
+                        },
+                        "data": {
+                          "schema_owned": true
+                        },
+                        "children": [
+                          {
+                            "uuid": "8a0acc52-85fd-4e81-8a85-dc9c4cda3ca6",
+                            "type": "float",
+                            "meta": {
+                              "decl_id": "radius",
+                              "short_name": "brushRadius",
+                              "label": "Brush radius"
+                            },
+                            "data": {
+                              "constraints": {
+                                "policy": "Reject",
+                                "range": {
+                                  "kind": "uniform",
+                                  "max": 0.2,
+                                  "min": 0.001
+                                }
+                              },
+                              "default_value": {
+                                "Float": 0.028
+                              },
+                              "value": {
+                                "Float": 0.07
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "0178eccb-a72b-4caf-b8e1-30cc0d73cb94",
+                            "type": "color",
+                            "meta": {
+                              "short_name": "brushColor",
+                              "label": "Brush color"
+                            },
+                            "data": {
+                              "default_value": {
+                                "Color": [
+                                  0.05,
+                                  0.58,
+                                  0.78,
+                                  1.0
+                                ]
+                              },
+                              "value": {
+                                "Color": [
+                                  0.05,
+                                  0.58,
+                                  0.78,
+                                  1.0
+                                ]
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "735b3eb4-fb29-4587-8560-e7dc6725f7fc",
+                            "type": "float",
+                            "meta": {
+                              "decl_id": "wetness",
+                              "short_name": "wetness",
+                              "label": "Wetness"
+                            },
+                            "data": {
+                              "constraints": {
+                                "policy": "Reject",
+                                "range": {
+                                  "kind": "uniform",
+                                  "max": 1.0,
+                                  "min": 0.0
+                                }
+                              },
+                              "default_value": {
+                                "Float": 0.65
+                              },
+                              "value": {
+                                "Float": 0.0
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "97df437b-21af-4ad1-9473-4d4c51df9ce3",
+                            "type": "folder",
+                            "meta": {
+                              "decl_id": "samples",
+                              "short_name": "samples",
+                              "label": "Samples"
+                            },
+                            "data": {
+                              "schema_owned": true
+                            },
+                            "children": [
+                              {
+                                "uuid": "d792cde3-8de8-4079-91ee-810dca6f7070",
+                                "type": "folder",
+                                "meta": {
+                                  "decl_id": "record:d792cde3-8de8-4079-91ee-810dca6f7070",
+                                  "short_name": "sample",
+                                  "label": "Sample"
+                                },
+                                "data": {
+                                  "schema_owned": true
+                                },
+                                "children": [
+                                  {
+                                    "uuid": "c7addb93-1e11-4434-9e79-2996c7789473",
+                                    "type": "vec3",
+                                    "meta": {
+                                      "decl_id": "point",
+                                      "short_name": "positionAndPressure",
+                                      "label": "Position and pressure"
+                                    },
+                                    "data": {
+                                      "constraints": {
+                                        "policy": "Reject",
+                                        "range": {
+                                          "kind": "uniform",
+                                          "max": 1.0,
+                                          "min": 0.0
+                                        }
+                                      },
+                                      "default_value": {
+                                        "Vec3": [
+                                          0.0,
+                                          0.0,
+                                          1.0
+                                        ]
+                                      },
+                                      "value": {
+                                        "Vec3": [
+                                          0.18000001639528007,
+                                          0.6799999681425853,
+                                          0.20000000298023224
+                                        ]
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "uuid": "a0fcc799-d683-4d29-98a1-83b63ada8fc2",
+                                "type": "folder",
+                                "meta": {
+                                  "decl_id": "record:a0fcc799-d683-4d29-98a1-83b63ada8fc2",
+                                  "short_name": "sample",
+                                  "label": "Sample"
+                                },
+                                "data": {
+                                  "schema_owned": true
+                                },
+                                "children": [
+                                  {
+                                    "uuid": "8576f3ed-4ba2-462c-910a-e97825252cd7",
+                                    "type": "vec3",
+                                    "meta": {
+                                      "decl_id": "point",
+                                      "short_name": "positionAndPressure",
+                                      "label": "Position and pressure"
+                                    },
+                                    "data": {
+                                      "constraints": {
+                                        "policy": "Reject",
+                                        "range": {
+                                          "kind": "uniform",
+                                          "max": 1.0,
+                                          "min": 0.0
+                                        }
+                                      },
+                                      "default_value": {
+                                        "Vec3": [
+                                          0.0,
+                                          0.0,
+                                          1.0
+                                        ]
+                                      },
+                                      "value": {
+                                        "Vec3": [
+                                          0.3933333512190934,
+                                          0.6799999681425853,
+                                          0.3499999940395355
+                                        ]
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "uuid": "fbaac2ae-bfcb-4a4c-8f10-b3be79bea776",
+                                "type": "folder",
+                                "meta": {
+                                  "decl_id": "record:fbaac2ae-bfcb-4a4c-8f10-b3be79bea776",
+                                  "short_name": "sample",
+                                  "label": "Sample"
+                                },
+                                "data": {
+                                  "schema_owned": true
+                                },
+                                "children": [
+                                  {
+                                    "uuid": "9fca54d6-6002-49d3-9277-0a70287d40d4",
+                                    "type": "vec3",
+                                    "meta": {
+                                      "decl_id": "point",
+                                      "short_name": "positionAndPressure",
+                                      "label": "Position and pressure"
+                                    },
+                                    "data": {
+                                      "constraints": {
+                                        "policy": "Reject",
+                                        "range": {
+                                          "kind": "uniform",
+                                          "max": 1.0,
+                                          "min": 0.0
+                                        }
+                                      },
+                                      "default_value": {
+                                        "Vec3": [
+                                          0.0,
+                                          0.0,
+                                          1.0
+                                        ]
+                                      },
+                                      "value": {
+                                        "Vec3": [
+                                          0.6066666487809066,
+                                          0.6799999681425853,
+                                          0.6499999761581421
+                                        ]
+                                      }
+                                    }
+                                  }
+                                ]
+                              },
+                              {
+                                "uuid": "6b6aff81-790f-4491-a8cb-34963ef7a7fc",
+                                "type": "folder",
+                                "meta": {
+                                  "decl_id": "record:6b6aff81-790f-4491-a8cb-34963ef7a7fc",
+                                  "short_name": "sample",
+                                  "label": "Sample"
+                                },
+                                "data": {
+                                  "schema_owned": true
+                                },
+                                "children": [
+                                  {
+                                    "uuid": "de4e51c0-0f6e-4b16-a9b6-d6a47da038f6",
+                                    "type": "vec3",
+                                    "meta": {
+                                      "decl_id": "point",
+                                      "short_name": "positionAndPressure",
+                                      "label": "Position and pressure"
+                                    },
+                                    "data": {
+                                      "constraints": {
+                                        "policy": "Reject",
+                                        "range": {
+                                          "kind": "uniform",
+                                          "max": 1.0,
+                                          "min": 0.0
+                                        }
+                                      },
+                                      "default_value": {
+                                        "Vec3": [
+                                          0.0,
+                                          0.0,
+                                          1.0
+                                        ]
+                                      },
+                                      "value": {
+                                        "Vec3": [
+                                          0.8200000208667201,
+                                          0.6799999681425853,
+                                          1.0
+                                        ]
+                                      }
+                                    }
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "uuid": "53d6a922-f1a7-46d6-bda9-e9c5f7a0ffdc",
+            "type": "mapgyver.media",
+            "user_role": "itemRoot",
+            "meta": {
+              "decl_id": "drawingComposition",
+              "short_name": "drawingComposition",
+              "label": "Drawing Composition"
+            },
+            "children": [
+              {
+                "uuid": "2e26d6c4-8477-44a9-96e0-ac685fc9609d",
+                "type": "mapgyver.media.channels",
+                "meta": {
+                  "decl_id": "channels"
+                },
+                "children": [
+                  {
+                    "uuid": "06415505-6411-4993-9b51-bdfa6282c283",
+                    "type": "mapgyver.media.channel",
+                    "meta": {
+                      "decl_id": "final",
+                      "short_name": "final",
+                      "label": "Final"
+                    },
+                    "children": [
+                      {
+                        "uuid": "43da75e6-6087-4b26-9729-f24d7ce5726b",
+                        "type": "folder",
+                        "meta": {
+                          "decl_id": "parameters"
+                        },
+                        "children": [
+                          {
+                            "uuid": "6f632f9c-139f-4930-8b68-76f6c29c0ea5",
+                            "type": "enum",
+                            "meta": {
+                              "decl_id": "parameters/source_kind"
+                            },
+                            "data": {
+                              "default_value": {
+                                "Enum": "Composition"
+                              },
+                              "value": {
+                                "Enum": "Composition"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "uuid": "01a5cd79-0c2a-4a1c-ace1-332ca42acff0",
+                "type": "folder",
+                "meta": {
+                  "decl_id": "parameters"
+                },
+                "children": [
+                  {
+                    "uuid": "866caabc-298d-4fc2-abf5-56fbedfda845",
+                    "type": "enum",
+                    "meta": {
+                      "decl_id": "parameters/media_kind"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Enum": "Composition"
+                      },
+                      "value": {
+                        "Enum": "Composition"
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "6886357c-1caa-4399-b810-0c0345c236d1",
+                    "type": "vec2",
+                    "meta": {
+                      "decl_id": "parameters/resolution",
+                      "enabled": true
+                    },
+                    "data": {
+                      "value": {
+                        "Vec2": [
+                          320.0,
+                          180.0
+                        ]
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "uuid": "4e36bac5-8414-4738-aba0-1ff221a88e93",
+                "type": "mapgyver.media.reference",
+                "user_role": "itemRoot",
+                "meta": {
+                  "decl_id": "reference",
+                  "short_name": "reference",
+                  "can_be_disabled": true,
+                  "label": "Instance 1",
+                  "user_permissions": {
+                    "can_edit_name": true,
+                    "can_remove_and_duplicate": true,
+                    "can_edit_color": true
+                  },
+                  "presentation": {
+                    "collapsed": true
+                  }
+                },
+                "children": [
+                  {
+                    "uuid": "997feaa6-45a2-48af-a1d9-a035ed3e6fa4",
+                    "type": "folder",
+                    "meta": {
+                      "decl_id": "channels"
+                    },
+                    "children": [
+                      {
+                        "uuid": "d3912a97-d02e-45a6-8f28-c190c7f592e0",
+                        "type": "mapgyver.media.reference.output",
+                        "meta": {
+                          "decl_id": "channels/output"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "uuid": "8e70dd62-2f63-4fd6-aaa6-edb619d2b40c",
+                    "type": "folder",
+                    "meta": {
+                      "decl_id": "parameters"
+                    },
+                    "children": [
+                      {
+                        "uuid": "3b9a9f0d-b326-42b6-8b53-2bcbff054e6a",
+                        "type": "reference",
+                        "meta": {
+                          "decl_id": "parameters/target"
+                        },
+                        "data": {
+                          "default_value": {
+                            "Reference": {
+                              "uuid": "cea260ac-ffe5-4da4-98a8-8bff3142342c"
+                            }
+                          },
+                          "value": {
+                            "Reference": {
+                              "cached_name": "Drawing",
+                              "relative_path_from_root": [
+                                "mapgyver_media_manager",
+                                "drawing"
+                              ],
+                              "uuid": "cea260ac-ffe5-4da4-98a8-8bff3142342c"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "0fdb1c86-3b94-441a-8648-1d25eef51536",
+                        "type": "reference",
+                        "meta": {
+                          "decl_id": "parameters/channel"
+                        },
+                        "data": {
+                          "default_value": {
+                            "Reference": {
+                              "uuid": "42f3422b-1d25-4a6f-a23b-5988b7d98180"
+                            }
+                          },
+                          "value": {
+                            "Reference": {
+                              "cached_name": "Final",
+                              "relative_path_from_root": [
+                                "mapgyver_media_manager",
+                                "drawing",
+                                "channels",
+                                "final"
+                              ],
+                              "uuid": "42f3422b-1d25-4a6f-a23b-5988b7d98180"
+                            }
+                          }
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "uuid": "707ad458-c099-428b-9c53-c0e0492e11db",
+                    "type": "mapgyver.composition.placement",
+                    "children": [
+                      {
+                        "uuid": "d93e3bd4-912d-42fc-9b1e-f06ead2159ce",
+                        "type": "folder",
+                        "meta": {
+                          "decl_id": "parameters"
+                        },
+                        "children": [
+                          {
+                            "uuid": "8700c654-3b75-4b5a-9caf-9e99484f27ab",
+                            "type": "vec2",
+                            "meta": {
+                              "decl_id": "parameters/position"
+                            },
+                            "data": {
+                              "default_value": {
+                                "Vec2": [
+                                  160.0,
+                                  90.0
+                                ]
+                              },
+                              "value": {
+                                "Vec2": [
+                                  160.0,
+                                  90.0
+                                ]
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "uuid": "999b19e8-f589-44fd-9109-6cade709d297",
+        "type": "mapgyver.screen.manager",
+        "children": [
+          {
+            "uuid": "8343f9e5-200c-4dc2-87c2-516d9947631a",
+            "type": "mapgyver.screen",
+            "user_role": "itemRoot",
+            "children": [
+              {
+                "uuid": "53a54745-70f4-4368-8075-9bcafb93ff14",
+                "type": "folder",
+                "meta": {
+                  "decl_id": "parameters"
+                },
+                "children": [
+                  {
+                    "uuid": "923783d7-a7db-4dc1-94cf-f5bab210b0e6",
+                    "type": "enum",
+                    "meta": {
+                      "decl_id": "parameters/target_kind"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Enum": "Fullscreen"
+                      },
+                      "value": {
+                        "Enum": "Shared Texture"
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "106bb8ff-7154-4377-a280-30e2f961f72d",
+                    "type": "enum",
+                    "meta": {
+                      "decl_id": "parameters/display"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Enum": "\\\\?\\display#rtk3b3a#5&31070012&0&uid8450#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}"
+                      },
+                      "value": {
+                        "Enum": "\\\\?\\display#rtk3b3a#5&31070012&0&uid8450#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}"
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "8f1b57cb-9f5c-4ba3-a92d-418aeeffe00a",
+                    "type": "str",
+                    "meta": {
+                      "decl_id": "parameters/sender"
+                    },
+                    "data": {
+                      "value": {
+                        "Str": "M20 Drawing 1080p60"
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "1eaaaece-3df2-4d77-bce0-a4d06e21e69e",
+                    "type": "enum",
+                    "meta": {
+                      "decl_id": "parameters/frame_rate_mode"
+                    },
+                    "data": {
+                      "value": {
+                        "Enum": "Explicit"
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "e84539b6-e8b8-48b3-8d8d-48c76d0284e2",
+                    "type": "str",
+                    "meta": {
+                      "decl_id": "parameters/display_edid"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Str": "00ffffffffffff004a8b3a3b0101010111200104b50000783fee91a3544c99260f5054210800d1c081c0010101010101010101010101023a801871382d40582c450058c31000001e000000fc0052544b20464844204844520a20000000ff0064656d6f7365742d310a203020000000fd00323d545411010a202020202020011f"
+                      },
+                      "value": {
+                        "Str": "00ffffffffffff004a8b3a3b0101010111200104b50000783fee91a3544c99260f5054210800d1c081c0010101010101010101010101023a801871382d40582c450058c31000001e000000fc0052544b20464844204844520a20000000ff0064656d6f7365742d310a203020000000fd00323d545411010a202020202020011f"
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "f7cf8507-7572-4def-ac2f-d4578783a6f5",
+                    "type": "str",
+                    "meta": {
+                      "decl_id": "parameters/display_name"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Str": "RTK FHD HDR"
+                      },
+                      "value": {
+                        "Str": "RTK FHD HDR"
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "ae141bc4-6364-444a-9bf2-1808bb94ad74",
+                    "type": "int",
+                    "meta": {
+                      "decl_id": "parameters/display_os_index"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Int": 5
+                      },
+                      "value": {
+                        "Int": 5
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "6ca4eb0b-66ca-4ac5-8c62-79ea7096f22f",
+                    "type": "int",
+                    "meta": {
+                      "decl_id": "parameters/display_left"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Int": 2560
+                      },
+                      "value": {
+                        "Int": 2560
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "0266cfa0-467d-4a40-ba3f-c88fc0611444",
+                    "type": "int",
+                    "meta": {
+                      "decl_id": "parameters/display_width"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Int": 1920
+                      },
+                      "value": {
+                        "Int": 1920
+                      }
+                    }
+                  },
+                  {
+                    "uuid": "426793ab-38c6-4c89-839c-54e451cc3327",
+                    "type": "int",
+                    "meta": {
+                      "decl_id": "parameters/display_height"
+                    },
+                    "data": {
+                      "default_value": {
+                        "Int": 1080
+                      },
+                      "value": {
+                        "Int": 1080
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "uuid": "1e270ad2-df1c-4a28-9d03-0cc1068a44fe",
+                "type": "mapgyver.surface",
+                "user_role": "itemRoot",
+                "meta": {
+                  "decl_id": "surface1",
+                  "short_name": "surface1",
+                  "can_be_disabled": true,
+                  "label": "Surface 1",
+                  "user_permissions": {
+                    "can_edit_name": true,
+                    "can_remove_and_duplicate": true,
+                    "can_edit_color": true
+                  },
+                  "presentation": {}
+                },
+                "children": [
+                  {
+                    "uuid": "4b5441cc-80d6-458e-8130-a0e845816e94",
+                    "type": "folder",
+                    "meta": {
+                      "decl_id": "parameters"
+                    },
+                    "children": [
+                      {
+                        "uuid": "d160d904-6431-4017-bbc7-fa1d617db91b",
+                        "type": "reference",
+                        "meta": {
+                          "decl_id": "parameters/source_media"
+                        },
+                        "data": {
+                          "value": {
+                            "Reference": {
+                              "cached_name": "Drawing",
+                              "relative_path_from_root": [
+                                "mapgyver_media_manager",
+                                "drawing"
+                              ],
+                              "uuid": "cea260ac-ffe5-4da4-98a8-8bff3142342c"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "8b3bb626-59ca-42bd-9439-41ec02c9a198",
+                        "type": "reference",
+                        "meta": {
+                          "decl_id": "parameters/source_channel"
+                        },
+                        "data": {
+                          "value": {
+                            "Reference": {
+                              "cached_name": "Final",
+                              "relative_path_from_root": [
+                                "mapgyver_media_manager",
+                                "drawing",
+                                "channels",
+                                "final"
+                              ],
+                              "uuid": "42f3422b-1d25-4a6f-a23b-5988b7d98180"
+                            }
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "061ee144-e08c-47bb-a72a-5d1aeb586c34",
+                        "type": "vec2",
+                        "meta": {
+                          "decl_id": "parameters/top_left"
+                        },
+                        "data": {
+                          "value": {
+                            "Vec2": [
+                              0.1599999964237213,
+                              0.10000000149011612
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "ddd5920a-dcc0-4b48-8a8b-8480219d266a",
+                        "type": "vec2",
+                        "meta": {
+                          "decl_id": "parameters/top_right"
+                        },
+                        "data": {
+                          "value": {
+                            "Vec2": [
+                              0.8399999737739563,
+                              0.10000000149011612
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "3cbbbe57-eb26-4c77-bdfc-f5d0daabc404",
+                        "type": "vec2",
+                        "meta": {
+                          "decl_id": "parameters/bottom_right"
+                        },
+                        "data": {
+                          "value": {
+                            "Vec2": [
+                              0.8399999737739563,
+                              0.8999999761581421
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "uuid": "857eed08-4c0f-4fa0-8c7e-491a93bcee0f",
+                        "type": "vec2",
+                        "meta": {
+                          "decl_id": "parameters/bottom_left"
+                        },
+                        "data": {
+                          "value": {
+                            "Vec2": [
+                              0.1599999964237213,
+                              0.8999999761581421
+                            ]
+                          }
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "uuid": "b79c6ba6-9a12-4fe2-a2b8-7a06889fb801",
+        "type": "mapgyver.recorder"
+      },
+      {
+        "uuid": "0bd011f9-f089-480f-b45b-f0f7b8dc7c22",
+        "type": "folder",
+        "meta": {
+          "decl_id": "project_settings",
+          "short_name": "projectSettings",
+          "label": "Project Settings"
+        },
+        "data": {
+          "schema_owned": true
+        },
+        "children": [
+          {
+            "uuid": "3b617aed-306e-40ca-a842-6367efce395a",
+            "type": "file",
+            "meta": {
+              "decl_id": "project_folder",
+              "short_name": "projectFolder",
+              "label": "Project Folder",
+              "description": "Leave empty to use the folder containing the project file."
+            },
+            "data": {
+              "control_modes_enabled": false,
+              "ui_hints": {
+                "widget": "directory"
+              }
+            }
+          },
+          {
+            "uuid": "28543ed2-3b31-4a79-b773-f193f63884cd",
+            "type": "mapgyver.project.render_quality",
+            "meta": {
+              "decl_id": "mapgyver_render_quality"
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

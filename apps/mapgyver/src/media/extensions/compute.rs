@@ -165,7 +165,9 @@ impl Layout {
         };
         let program =
             ComputeProgram::compile(source, definition, MAX_COMPUTE_BYTES).map_err(|error| error.to_string())?;
-        ComputeInvocation::new(program, self.output).map_err(|error| error.to_string())
+        ComputeInvocation::new(program, self.output)
+            .map(ComputeInvocation::on_primary_ticks)
+            .map_err(|error| error.to_string())
     }
 
     pub(super) fn capture(
