@@ -2,8 +2,9 @@
 
 Slime is an installable GPU simulation. Agents follow a trail, deposit material,
 and leave patterns as the field diffuses and decays. Paint seed strokes with a
-mouse or pen in **Slime Editor**. Use **Media Preview** to see the Final channel,
-or route it to a Composition or Screen. You can close the editor while the output runs.
+mouse or pen in **Slime Editor**. The simulation runs beneath the live brush
+overlay. The same Final channel is available in **Media Preview**, Composition,
+and Screens. You can close the editor while the output runs.
 
 From the workspace root with the pinned Node and Cargo tools installed:
 

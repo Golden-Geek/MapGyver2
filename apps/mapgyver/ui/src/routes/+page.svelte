@@ -44,7 +44,10 @@
 	import { registerMatrixContextMenu } from '../lib/matrix/context-menu';
 	import { registerMediaContextMenus } from '../lib/media/context-menu';
 	import { mediaEditors } from '../lib/media/editors';
-	import { loadExtensionEditors } from '../lib/media/extension-editors.svelte';
+	import {
+		loadExtensionEditors,
+		provideMediaExtensionFrames
+	} from '../lib/media/extension-editors.svelte';
 	import { registerCompositionContextMenu } from '../lib/composition/context-menu';
 	import removeIcon from 'golden_ui/style/icons/panels/close.svg';
 	import '../lib/workbench.css';
@@ -56,6 +59,7 @@
 	const host = useApplicationHost(),
 		preview = usePreview();
 	provideDocumentSelection();
+	provideMediaExtensionFrames();
 	provideRecorder();
 	provideVideoStatus();
 	registerParameterVisibility();

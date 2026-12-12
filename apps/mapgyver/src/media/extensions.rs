@@ -34,6 +34,7 @@ pub(crate) fn capabilities() -> HostCapabilities {
     HostCapabilities {
         apis: [
             (POINT.into(), 1),
+            ("mapgyver.media.editor-frame".into(), 1),
             ("mapgyver.media.canvas-strokes".into(), 1),
             #[cfg(particle_gpu)]
             ("mapgyver.media.compute".into(), 1),

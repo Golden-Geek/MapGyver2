@@ -79,6 +79,11 @@ pub(crate) fn portable_channels(channels: &CapturedChannels) -> std::collections
             Some(ChannelSource::SolidColor { .. } | ChannelSource::Picture { .. } | ChannelSource::KinectV2 { .. }) => {
                 true
             }
+            Some(
+                ChannelSource::Extension { .. }
+                | ChannelSource::ExtensionCanvas
+                | ChannelSource::ExtensionCompute { .. },
+            ) => true,
             Some(ChannelSource::Video { .. }) => cfg!(feature = "video-files"),
             Some(ChannelSource::Web { .. }) => cfg!(portable_web),
             Some(ChannelSource::ParticleSystem) => {

@@ -32,7 +32,7 @@ See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](map
 
 | Phase | State | Gates | Evidence |
 | --- | --- | ---: | --- |
-| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 3/5 | Packages and the reusable host are accepted. The non-media fixture passed in Windows WebView2, Chromium on Windows and Linux, and the headless SDK matrix on Windows, macOS, and Linux. Golden Video's runtime fixture verified shared Slime output, state retention across plan edits, and reset on project replacement on Windows D3D11, Windows wgpu over DirectX 12, and Ubuntu wgpu over software Vulkan. macOS compiled the Metal path and passed the device-independent tests. The null-runtime fixture verified budget admission and completion-based retirement. [Open SDK tasks](mapgyver-status.md#media-extension-sdk) · [Render-plan tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48996900972) |
+| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 4/5 | Packages and the reusable host are accepted. The non-media fixture passed in Windows WebView2, Chromium on Windows and Linux, and the headless SDK matrix on Windows, macOS, and Linux. Golden Video's runtime fixture verified shared Slime output, state retention across plan edits, and reset on project replacement on Windows D3D11, Windows wgpu over DirectX 12, and Ubuntu wgpu over software Vulkan. macOS compiled the Metal path and passed the device-independent tests. The null-runtime fixture verified budget admission and completion-based retirement. [Open SDK tasks](mapgyver-status.md#media-extension-sdk) · [Render-plan tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48996900972) |
 
 Golden Video's public canvas now draws geometry, brush dabs, bitmaps, and literal or tiled
 text through the existing compositor on both backends. Runtime pixel checks covered hard
@@ -53,6 +53,20 @@ perspective and orthographic pixels. macOS passed software checks. MapGyver uses
 in the Particle editor. A focused native workbench smoke check exercised orbit, pan, wheel zoom,
 and one authored emitter axis edit using the development frontend. The broader gizmo suite
 stopped at its Directional Force menu lookup. [3D fixture and matrix](https://github.com/Golden-Geek/GoldenCore/actions/runs/49002752495)
+
+**M20/4 accepted.** Drawing and Slime 1.1.0 installed from Golden archives into clean
+profiles. Tests used the ordinary Add Media menu and docked editors, captured mouse
+and pen strokes, checked undo and redo and independent copied records, and reopened
+the saved project. The Golden viewport displayed rendered pixels beneath the live
+gesture. Preview, Composition and mapped Screen frames matched with both editors open
+and closed. Slime restored the authored seed and changed pixels when simulation resumed.
+The browser and automation fixtures passed with Windows x64 D3D11 and Ubuntu 26.04
+under WSL2/Xvfb with wgpu and llvmpipe over Vulkan. The mapped Screen evidence is
+rendered output sampled by the host. Native display, device recovery, shared Recorder
+cadence and 1080p60 measurement are part of the final qualification.
+[Drawing test](../../apps/mapgyver/tests/browser/drawing-extension.mjs) ·
+[Slime test](../../apps/mapgyver/tests/browser/slime-extension.mjs) ·
+[Golden SDK matrix](https://github.com/Golden-Geek/GoldenCore/actions/runs/49033510682)
 
 ## Recorder software check
 

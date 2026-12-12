@@ -1,6 +1,8 @@
-import type { UiNodeDto, WorkbenchSession } from 'golden_ui';
+import { provideExtensionPanelFrames, type UiNodeDto, type WorkbenchSession } from 'golden_ui';
 import { extensionPanelRequest } from 'golden_ui/extensions/panel';
 import type { MediaExtensionEditor } from './generated/MediaExtensionEditor';
+import { channelParameter, mediaChannels } from './hierarchy';
+import type { PreviewSource } from '../preview/generated/PreviewSource';
 import { invokeMediaEdit } from './operations';
 
 let catalog = $state.raw<{
@@ -24,6 +26,30 @@ export function loadExtensionEditors(session: WorkbenchSession) {
 		active = false;
 		if (catalog?.session === session) catalog = undefined;
 	};
+}
+
+export function provideMediaExtensionFrames() {
+	provideExtensionPanelFrames(async ({ session, panel, target, after, signal }) => {
+		const owner = session.graph.state.parentById.get(target.node_id);
+		const media = owner == null ? undefined : session.getNodeData(owner);
+		if (media?.node_type !== 'mapgyver.media' || target.decl_id !== 'extension_settings')
+			return null;
+		const editor = extensionEditorFor(session, media);
+		if (editor?.request.panelType !== extensionPanelRequest(panel.id).panelType) return null;
+		const [channel] = mediaChannels(media, (id) => session.getNodeData(id));
+		const kind = channelParameter(session, channel, 'source_kind');
+		if (!channel || kind?.kind !== 'enum' || kind.value !== 'Extension') return null;
+		const source: PreviewSource = {
+			kind: 'Channel',
+			reference: { media: media.uuid, channel: channel.uuid }
+		};
+		return (
+			(await session.client.browserPreview?.(
+				{ source: JSON.stringify(source), quality: 'high', after: after ?? null, refresh: false },
+				signal
+			)) ?? null
+		);
+	});
 }
 
 export function extensionEditorFor(session: WorkbenchSession, media: UiNodeDto) {
