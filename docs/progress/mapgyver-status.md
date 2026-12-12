@@ -13,10 +13,15 @@ dockable panels. MapGyver contributes the Media extension point and routes exten
 through its ordinary Preview, Composition, Screen, and Recorder paths.
 The first Golden commit adds package validation, local installation, developer folder
 discovery, and a CLI to validate and pack extensions. Locked tests passed on Windows and
-Ubuntu under WSL. The crate compiled for Apple Silicon. macOS runtime testing and the
-non-media host fixture remain open.
+Ubuntu under WSL. The crate compiled for Apple Silicon. macOS runtime testing remains open.
+A non-media Golden node fixture now installs a Counter package and creates it through
+the normal Add Item catalog. Windows and Ubuntu tests verified typed parameters, grouped
+Undo and Redo, and save/reopen with the package absent. The document retained its node
+identities and references, and the fixture resolved the same node again with a compatible
+package. Shared host startup, operation execution and dockable panels remain open.
 [Acceptance gates](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) ·
-[Golden package commit](https://github.com/Golden-Geek/GoldenCore/commit/017068860c8d74b3cae3dd33484aaa67fa780f5b)
+[Golden package commit](https://github.com/Golden-Geek/GoldenCore/commit/017068860c8d74b3cae3dd33484aaa67fa780f5b) ·
+[Golden node fixture](https://github.com/Golden-Geek/GoldenCore/commit/665f296b7651fbfe86a517eab32b625a57b798d3)
 
 ## Current qualification
 
