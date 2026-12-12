@@ -4,9 +4,9 @@ Updated 12 December 2026. Progress is based on accepted gates.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| Overall delivery | `████████░░` **85%** | 132 / 156 gates |
+| Overall delivery | `████████░░` **85%** | 133 / 156 gates |
 | Phase completion | `████░░░░░░` **43%** | 9 / 21 phases |
-| Media Extension SDK · M20 | `████░░░░░░` **40%** | 2 / 5 gates |
+| Media Extension SDK · M20 | `██████░░░░` **60%** | 3 / 5 gates |
 | Editor and Screen feedback · M14 | `███████░░░` **70%** | 7 / 10 gates |
 | Cross-platform delivery · M19 | `██░░░░░░░░` **17%** | 1 / 6 gates |
 | Final Windows qualification · M09 | `░░░░░░░░░░` **0%** | 0 / 1 gate |
@@ -22,11 +22,11 @@ notes preserve the feature and release history. [Qualification ledger](mapgyver-
 
 ### Media Extension SDK
 
-Golden Video now composites canvas layers and runs instanced drawing from one WGSL source
-on D3D11 and wgpu. Multiple views share the same GPU instance pool and use independent
-view parameters. [Instancing tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/49001040586)
+Golden Video and the shared 3D viewport helpers passed M20/3. The 3D fixture matched
+editor projection to D3D11 and wgpu pixels. The next gate is installing and authoring
+custom Media types in MapGyver. [3D viewport checks](https://github.com/Golden-Geek/GoldenCore/actions/runs/49002752495)
 
-- [ ] Share camera navigation and transform gizmos, with a 3D fixture.
+- [ ] Register installed types in Add Media, owned-media creation, and automation.
 - [ ] Ship installable Drawing and Slime media with pressure-aware editors and typed authoring.
 
 ### Windows Screen rendering

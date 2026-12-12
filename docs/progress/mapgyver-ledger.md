@@ -1,6 +1,6 @@
 # MapGyver qualification ledger
 
-**132/156 accepted (85%) · 9/21 phases complete.** Only complete gates are counted.
+**133/156 accepted (85%) · 9/21 phases complete.** Only complete gates are counted.
 See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](mapgyver-status.md).
 
 ## Phase acceptance
@@ -32,7 +32,7 @@ See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](map
 
 | Phase | State | Gates | Evidence |
 | --- | --- | ---: | --- |
-| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 2/5 | Packages and the reusable host are accepted. The non-media fixture passed in Windows WebView2, Chromium on Windows and Linux, and the headless SDK matrix on Windows, macOS, and Linux. Golden Video's runtime fixture verified shared Slime output, state retention across plan edits, and reset on project replacement on Windows D3D11, Windows wgpu over DirectX 12, and Ubuntu wgpu over software Vulkan. macOS compiled the Metal path and passed the device-independent tests. The null-runtime fixture verified budget admission and completion-based retirement. [Open SDK tasks](mapgyver-status.md#media-extension-sdk) · [Render-plan tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48996900972) |
+| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 3/5 | Packages and the reusable host are accepted. The non-media fixture passed in Windows WebView2, Chromium on Windows and Linux, and the headless SDK matrix on Windows, macOS, and Linux. Golden Video's runtime fixture verified shared Slime output, state retention across plan edits, and reset on project replacement on Windows D3D11, Windows wgpu over DirectX 12, and Ubuntu wgpu over software Vulkan. macOS compiled the Metal path and passed the device-independent tests. The null-runtime fixture verified budget admission and completion-based retirement. [Open SDK tasks](mapgyver-status.md#media-extension-sdk) · [Render-plan tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48996900972) |
 
 Golden Video's public canvas now draws geometry, brush dabs, bitmaps, and literal or tiled
 text through the existing compositor on both backends. Runtime pixel checks covered hard
@@ -45,6 +45,14 @@ One WGSL procedure rendered two instances through the regular Video runtime on W
 Windows wgpu over DirectX 12, and Ubuntu wgpu over software Vulkan. It verified a plan texture
 read, a transparent fallback, and an independent raster view sharing the same GPU instance pool.
 macOS passed compilation and program validation. [Instancing tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/49001040586)
+
+**M20/3 accepted.** Golden ships orbit, pan, zoom, framing, projection and transform-gizmo
+helpers. The TypeScript tests validated the camera rows and projected sample positions consumed
+by the instanced Video fixture. Both Windows GPU paths and Ubuntu software Vulkan matched
+perspective and orthographic pixels. macOS passed software checks. MapGyver uses the shared API
+in the Particle editor. A focused native workbench smoke check exercised orbit, pan, wheel zoom,
+and one authored emitter axis edit using the development frontend. The broader gizmo suite
+stopped at its Directional Force menu lookup. [3D fixture and matrix](https://github.com/Golden-Geek/GoldenCore/actions/runs/49002752495)
 
 ## Recorder software check
 
