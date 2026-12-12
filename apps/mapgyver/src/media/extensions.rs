@@ -14,7 +14,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use super::{
     MediaNode,
-    protocol::{ChannelDefinition, ChannelReference, MediaKind},
+    protocol::{ChannelDefinition, ChannelReference, MediaExtensionEditor, MediaKind},
     sequence::animation::Samples,
 };
 
@@ -46,8 +46,10 @@ enum Renderer {
 }
 
 struct Registration {
-    definition: Definition,
+    label: String,
     node_type: String,
+    renderer: Renderer,
+    editor: Option<MediaExtensionEditor>,
 }
 
 #[derive(Default)]
@@ -64,7 +66,7 @@ impl Registry {
                 let manifest = package.manifest();
                 for contribution in manifest.contributions.iter().filter(|item| item.point == POINT) {
                     let id = qualified_id(&manifest.id, &contribution.id);
-                    match registration(package, &contribution.definition) {
+                    match registration(package, &id, &contribution.definition) {
                         Ok(registration) => {
                             registrations.insert(id, registration);
                         }
@@ -80,17 +82,13 @@ impl Registry {
     }
 
     pub(super) fn items(&self) -> impl Iterator<Item = UserCreatableItem> + '_ {
-        self.registrations.iter().map(|(id, item)| {
-            UserCreatableItem::new(
-                format!("{CATALOG_PREFIX}{id}"),
-                "mapgyver.media",
-                &item.definition.label,
-            )
-        })
+        self.registrations
+            .iter()
+            .map(|(id, item)| UserCreatableItem::new(format!("{CATALOG_PREFIX}{id}"), "mapgyver.media", &item.label))
     }
 
     pub(super) fn label(&self, id: &str) -> Option<&str> {
-        self.registrations.get(id).map(|item| item.definition.label.as_str())
+        self.registrations.get(id).map(|item| item.label.as_str())
     }
 
     pub(super) fn create(&self, id: &str, label: Option<String>) -> Option<(NodeTree, ChannelReference)> {
@@ -102,7 +100,7 @@ impl Registry {
         meta.user_permissions = NodeUserPermissions::none();
 
         let (mut tree, reference) = super::authoring::media_tree(
-            label.unwrap_or_else(|| item.definition.label.clone()),
+            label.unwrap_or_else(|| item.label.clone()),
             ChannelDefinition::for_media(MediaKind::Extension),
         );
         tree.node
@@ -114,7 +112,7 @@ impl Registry {
     }
 }
 
-fn registration(package: &ExtensionPackage, definition: &serde_json::Value) -> Result<Registration, String> {
+fn registration(package: &ExtensionPackage, id: &str, definition: &serde_json::Value) -> Result<Registration, String> {
     let manifest = package.manifest();
     let definition: Definition = serde_json::from_value(definition.clone()).map_err(|error| error.to_string())?;
     if definition.label.trim().is_empty() {
@@ -125,14 +123,22 @@ fn registration(package: &ExtensionPackage, definition: &serde_json::Value) -> R
         .iter()
         .find(|node| node.id == definition.node)
         .ok_or("media settings node is missing")?;
-    if let Some(editor) = &definition.editor
-        && !manifest
+    let node_type = qualified_id(&manifest.id, &node.id);
+    let editor = if let Some(editor) = &definition.editor {
+        let panel = manifest
             .panels
             .iter()
-            .any(|panel| &panel.id == editor && panel.nodes.contains(&node.id))
-    {
-        return Err("editor panel must declare access to the media settings node".into());
-    }
+            .find(|panel| &panel.id == editor && panel.nodes.contains(&node.id))
+            .ok_or("editor panel must declare access to the media settings node")?;
+        Some(MediaExtensionEditor {
+            extension_type: id.into(),
+            node_type: node_type.clone(),
+            panel_id: qualified_id(&manifest.id, &panel.id),
+            label: panel.label.clone(),
+        })
+    } else {
+        None
+    };
     let Renderer::FlatColor { parameter } = &definition.renderer;
     if !matches!(
         field(&node.fields, parameter),
@@ -144,8 +150,20 @@ fn registration(package: &ExtensionPackage, definition: &serde_json::Value) -> R
         return Err("flatColor requires a Color parameter on the media settings node".into());
     }
     Ok(Registration {
-        node_type: qualified_id(&manifest.id, &node.id),
-        definition,
+        label: definition.label,
+        node_type,
+        renderer: definition.renderer,
+        editor,
+    })
+}
+
+pub(super) fn editors(engine: &AppEngine) -> Vec<MediaExtensionEditor> {
+    super::creation::registry(engine).map_or_else(Vec::new, |registry| {
+        registry
+            .registrations
+            .values()
+            .filter_map(|item| item.editor.clone())
+            .collect()
     })
 }
 
@@ -227,7 +245,7 @@ pub(super) fn color(engine: &AppEngine, media: &MediaNode, samples: &Samples) ->
         return None;
     }
 
-    let Renderer::FlatColor { parameter } = &item.definition.renderer;
+    let Renderer::FlatColor { parameter } = &item.renderer;
     let mut parent = settings;
     let mut end = 0;
     for segment in parameter.split('/') {
