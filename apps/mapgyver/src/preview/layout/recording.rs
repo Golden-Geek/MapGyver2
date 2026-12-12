@@ -10,6 +10,8 @@ use golden_video::{
 };
 use std::{collections::HashMap, sync::Arc};
 
+pub(super) const TARGET: u64 = super::transparency::LAST_RESERVED_TEXTURE + 1;
+
 #[derive(Clone)]
 pub(crate) struct RecordingAtlas {
     pub(crate) sources: Arc<[PreviewSource]>,
@@ -78,7 +80,7 @@ impl RecordingAtlas {
                 mapping: Some(ProjectiveMapping::new(UnitRect::FULL, quad).map_err(|error| error.to_string())?),
             });
         }
-        let texture = TextureId::new(1).unwrap(); // Reserved preview-pass namespace.
+        let texture = TextureId::new(TARGET).unwrap();
         plan.passes.push(RenderPass {
             id: PassId::new(texture.get()).unwrap(),
             output: texture,
