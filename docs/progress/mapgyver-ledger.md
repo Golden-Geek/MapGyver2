@@ -41,6 +41,11 @@ working target. They passed on Windows D3D11, Windows wgpu over DirectX 12, and 
 software Vulkan. macOS passed compilation and shader validation. Local-time and FPS labels
 remain native D3D11 features. [Canvas tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48999176401)
 
+One WGSL procedure rendered two instances through the regular Video runtime on Windows D3D11,
+Windows wgpu over DirectX 12, and Ubuntu wgpu over software Vulkan. It verified a plan texture
+read, a transparent fallback, and an independent raster view sharing the same GPU instance pool.
+macOS passed compilation and program validation. [Instancing tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/49001040586)
+
 ## Recorder software check
 
 The Windows ordinary host passed the bundled workbench and automation fixture for

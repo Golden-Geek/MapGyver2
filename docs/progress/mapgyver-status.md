@@ -22,11 +22,10 @@ notes preserve the feature and release history. [Qualification ledger](mapgyver-
 
 ### Media Extension SDK
 
-Golden Video now composites canvas layers and hard or soft brush dabs on D3D11 and wgpu.
-Pixel checks passed on Windows and Ubuntu, with macOS compilation and shader validation.
-[Canvas tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48999176401)
+Golden Video now composites canvas layers and runs instanced drawing from one WGSL source
+on D3D11 and wgpu. Multiple views share the same GPU instance pool and use independent
+view parameters. [Instancing tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/49001040586)
 
-- [ ] Run instanced drawing from the same WGSL source on D3D11 and wgpu.
 - [ ] Share camera navigation and transform gizmos, with a 3D fixture.
 - [ ] Ship installable Drawing and Slime media with pressure-aware editors and typed authoring.
 
