@@ -106,6 +106,10 @@ Physical recovery and mixed-display checks remain open. No manual action is need
 
 ## Recent delivery
 
+- **Particle groups.** Light Groups share light settings across their members. Perlin Noise
+  layers move grouped emitters, forces, and lights within a box or sphere centered on the group.
+  Solid particles use up to 32 active lights per scene, and zero intensity frees the slot.
+  [Particle authoring](../architecture/mapgyver-particle-media.md)
 - **Recorder.** A take can save multiple Media, Channel and composed Screen outputs plus
   routed audio. The top bar groups Record/Stop and settings, and the compact track
   outliner shares the Medias and Screens dock. The Windows workbench fixture decoded

@@ -32,7 +32,7 @@ See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](map
 
 | Phase | State | Gates | Evidence |
 | --- | --- | ---: | --- |
-| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 2/5 | Packages and the reusable host are accepted. The non-media fixture passed in Windows WebView2, Chromium on Windows and Linux, and the headless SDK matrix on Windows, macOS, and Linux. The Slime compute chain passed on Windows D3D11 and wgpu on Windows and Linux. Render-plan ownership, drawing, and viewport APIs remain open. [Progress and evidence](mapgyver-status.md#media-extension-sdk) |
+| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 2/5 | Packages and the reusable host are accepted. The non-media fixture passed in Windows WebView2, Chromium on Windows and Linux, and the headless SDK matrix on Windows, macOS, and Linux. Golden Video's runtime fixture verified shared Slime output, state retention across plan edits, and reset on project replacement on Windows D3D11, Windows wgpu over DirectX 12, and Ubuntu wgpu over software Vulkan. macOS compiled the Metal path and passed the device-independent tests. The null-runtime fixture verified budget admission and completion-based retirement. [Open SDK tasks](mapgyver-status.md#media-extension-sdk) · [Render-plan tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48996900972) |
 
 ## Recorder software check
 

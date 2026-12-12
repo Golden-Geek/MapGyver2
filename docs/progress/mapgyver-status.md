@@ -22,9 +22,11 @@ notes preserve the feature and release history. [Qualification ledger](mapgyver-
 
 ### Media Extension SDK
 
-The Slime compute fixture runs on Windows D3D11 and wgpu on Windows and Linux. [Compute tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48990467768)
+Golden Video render plans share one Slime simulation across output branches and retain its resources
+through GPU completion. The runtime fixture passed on Windows D3D11 and wgpu, and on Ubuntu
+with software Vulkan. [Render-plan tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48996900972)
 
-- [ ] Verify render-plan ownership and GPU retirement, and expose canvas and instanced drawing.
+- [ ] Expose canvas and instanced drawing through the SDK.
 - [ ] Share camera navigation and transform gizmos, with a 3D fixture.
 - [ ] Ship installable Drawing and Slime media with pressure-aware editors and typed authoring.
 
