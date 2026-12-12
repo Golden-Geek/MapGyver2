@@ -1,6 +1,6 @@
 # MapGyver status
 
-**Delivery through 12 December 2026 · 130/156 gates accepted (83%) · 9/21 phases complete**
+**Delivery through 12 December 2026 · 131/156 gates accepted (84%) · 9/21 phases complete**
 
 [Implementation plan](../plan/MapGyver_Implementation_Plan.md) ·
 [Qualification ledger](mapgyver-ledger.md) ·
@@ -12,8 +12,8 @@ M20 is in progress. Golden owns package discovery, typed extension nodes, operat
 dockable panels. MapGyver contributes the Media extension point and routes extension output
 through its ordinary Preview, Composition, Screen, and Recorder paths.
 The first Golden commit adds package validation, local installation, developer folder
-discovery, and a CLI to validate and pack extensions. Locked tests passed on Windows and
-Ubuntu under WSL. The crate compiled for Apple Silicon. macOS runtime testing remains open.
+discovery, and a CLI to validate and pack extensions. Native CI verified package validation,
+installation, and discovery on Windows, macOS, and Linux. M20/1 is accepted.
 A non-media Golden node fixture now installs a Counter package and creates it through
 the normal Add Item catalog. Windows and Ubuntu tests verified typed parameters, grouped
 Undo and Redo, and save/reopen with the package absent. The document retained its node
@@ -23,13 +23,19 @@ Golden's WebAssembly worker now compiles and executes extension operations away 
 engine thread. Windows and Ubuntu tests covered instruction and memory limits, invalid
 guest output, and rejection of results after project replacement. The Rust starter was
 built, validated, and packed on Windows. The same archive installed and returned its
-expected result on both platforms. Shared host startup, operation dispatch from the app
-and dockable panels remain open.
+expected result on both platforms.
+Golden's shared desktop and headless host now discovers packages before publishing the
+first project. Apps can opt into a local store and expose declared node types through
+their normal Add Item catalogs. Launch flags support archive installation and developer
+directories. The non-media headless fixture passed on Windows and Ubuntu, including New,
+Save, Open, and reopening with the package absent. Operation dispatch from the app and
+dockable panels remain open.
 [Acceptance gates](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) ·
 [Golden package commit](https://github.com/Golden-Geek/GoldenCore/commit/017068860c8d74b3cae3dd33484aaa67fa780f5b) ·
 [Golden node fixture](https://github.com/Golden-Geek/GoldenCore/commit/665f296b7651fbfe86a517eab32b625a57b798d3) ·
 [WebAssembly worker and starter](https://github.com/Golden-Geek/GoldenCore/commit/3c8ba81744ede6c56f9127f614d3837799e10915) ·
-[Native SDK test matrix](https://github.com/Golden-Geek/GoldenCore/actions/runs/48964043837)
+[Native SDK test matrix](https://github.com/Golden-Geek/GoldenCore/actions/runs/48964043837) ·
+[Shared host tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48965868679)
 
 ## Current qualification
 

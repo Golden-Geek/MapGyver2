@@ -1,6 +1,6 @@
 # MapGyver qualification ledger
 
-**130/156 accepted (83%) · 9/21 phases complete.** Only complete gates are counted.
+**131/156 accepted (84%) · 9/21 phases complete.** Only complete gates are counted.
 See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](mapgyver-status.md).
 
 ## Phase acceptance
@@ -32,7 +32,7 @@ See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](map
 
 | Phase | State | Gates | Evidence |
 | --- | --- | ---: | --- |
-| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 0/5 | Windows and Ubuntu passed package, non-media node, and WebAssembly worker tests. macOS runtime, host startup, operation dispatch and panels are open. [Progress and evidence](mapgyver-status.md#media-extension-sdk) |
+| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 1/5 | Package, non-media node, and WebAssembly worker tests passed on Windows, macOS, and Linux. Shared headless startup and project I/O passed on Windows and Ubuntu. Operation dispatch and panels are open. [Progress and evidence](mapgyver-status.md#media-extension-sdk) |
 
 ## Recorder software check
 
