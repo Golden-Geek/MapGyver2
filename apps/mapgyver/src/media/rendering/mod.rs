@@ -9,7 +9,7 @@ pub(crate) mod ndi;
 #[cfg(particle_gpu)]
 mod particles;
 mod plan;
-#[cfg(browser_preview)]
+#[cfg(native_d3d11)]
 mod recording;
 #[cfg(all(windows, feature = "native-video"))]
 mod screen_masks;
@@ -484,7 +484,7 @@ impl ChannelRenderer {
         self.publish_scene(capture, routes, screens, preview.map(PreviewOutputs::from))
     }
 
-    #[cfg(browser_preview)]
+    #[cfg(native_d3d11)]
     pub(crate) fn publish_recording(
         &mut self,
         capture: crate::preview::capture::CapturedPreview,
@@ -507,6 +507,7 @@ impl ChannelRenderer {
         capture: crate::preview::capture::CapturedPreview,
         routes: Vec<crate::preview::layout::PreviewFrameRoute>,
         descriptor: golden_video::TextureDescriptor,
+        #[cfg(portable_preview)] recording: Option<crate::preview::layout::RecordingOutput>,
     ) -> Result<RequestId, String> {
         let (channels, screens) = capture.into_preview_scene();
         #[cfg(not(all(windows, feature = "native-video")))]
@@ -533,12 +534,13 @@ impl ChannelRenderer {
                 .collect();
             (screens, routes)
         };
-        self.publish_scene(
-            channels,
-            Vec::new(),
-            screens,
-            Some(PreviewOutputs::default().with_frames(routes, descriptor)),
-        )
+        let preview = PreviewOutputs::default().with_frames(routes, descriptor);
+        #[cfg(portable_preview)]
+        let preview = match recording {
+            Some(recording) => preview.with_recording(recording.atlas, recording.output, recording.descriptor),
+            None => preview,
+        };
+        self.publish_scene(channels, Vec::new(), screens, Some(preview))
     }
 
     fn publish_scene(

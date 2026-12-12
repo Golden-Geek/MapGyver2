@@ -73,10 +73,10 @@ struct FrameOutputs {
 
 #[cfg(browser_preview)]
 #[derive(Clone)]
-struct RecordingOutput {
-    atlas: RecordingAtlas,
-    output: OutputId,
-    descriptor: TextureDescriptor,
+pub(crate) struct RecordingOutput {
+    pub(crate) atlas: RecordingAtlas,
+    pub(crate) output: OutputId,
+    pub(crate) descriptor: TextureDescriptor,
 }
 
 impl From<PreviewLayout> for PreviewOutputs {

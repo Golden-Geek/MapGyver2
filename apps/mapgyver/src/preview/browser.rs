@@ -50,6 +50,15 @@ mod textures;
 mod desktop;
 #[cfg(portable_preview)]
 mod particle_views;
+#[cfg(portable_preview)]
+mod shared_recording;
+#[cfg(portable_preview)]
+use super::recording::{RecordingDemand, RecordingKey};
+#[cfg(portable_preview)]
+use shared_recording::LiveRecording;
+#[cfg(portable_preview)]
+pub(crate) mod portable_recorder;
+#[cfg(native_d3d11)]
 pub(crate) mod recorder;
 #[cfg(not(all(windows, feature = "native-video")))]
 use desktop::Desktop;
@@ -231,6 +240,7 @@ impl Thumbnails {
 pub(crate) fn start(
     runtime: ProductionRuntime<AppNode>,
     previews: BrowserPreviews,
+    #[cfg(portable_preview)] recording: RecordingDemand,
 ) -> io::Result<BoundedWorker<(), ()>> {
     static POOL: OnceLock<RetirementPool> = OnceLock::new();
     let pool = POOL.get_or_init(|| RetirementPool::new(NonZeroUsize::new(4).unwrap()));
@@ -242,6 +252,8 @@ pub(crate) fn start(
         None,
         #[cfg(portable_preview)]
         particle_views::Views::default(),
+        #[cfg(portable_preview)]
+        recording,
     )
 }
 
@@ -251,6 +263,7 @@ fn start_worker(
     pool: &RetirementPool,
     #[cfg(not(all(windows, feature = "native-video")))] mut desktop: Option<Desktop>,
     #[cfg(portable_preview)] views: particle_views::Views,
+    #[cfg(portable_preview)] recording: RecordingDemand,
 ) -> io::Result<BoundedWorker<(), ()>> {
     BoundedWorker::spawn(
         "mapgyver-browser-preview",
@@ -264,6 +277,8 @@ fn start_worker(
         move |context| {
             let notifier = context.wake_notifier();
             previews.set_notifier(notifier.clone());
+            #[cfg(portable_preview)]
+            recording.set_notifier(notifier.clone());
             #[cfg(all(windows, feature = "native-video"))]
             let mut adapter = None;
             #[cfg(portable_web)]
@@ -312,6 +327,8 @@ fn start_worker(
                 #[cfg(not(portable_web))]
                 let has_web = false;
                 let has_visual_demand = !routes.is_empty() || has_display_output;
+                #[cfg(portable_preview)]
+                let has_visual_demand = has_visual_demand || recording.request(generation).is_some();
                 let next = if !has_visual_demand && !has_web {
                     if owner.take().is_some() {
                         eprintln!("[mapgyver-browser-preview] renderer retired");
@@ -343,6 +360,8 @@ fn start_worker(
                                 #[cfg(portable_web)]
                                 web_adapter.clone(),
                                 notifier.clone(),
+                                #[cfg(portable_preview)]
+                                Some(recording.clone()),
                             )?;
                             #[cfg(portable_preview)]
                             let next = next.use_particle_views(views.clone());
@@ -402,6 +421,8 @@ fn start_worker(
                         #[cfg(portable_web)]
                         web_adapter.clone(),
                         notifier.clone(),
+                        #[cfg(portable_preview)]
+                        None,
                     )
                 });
                 let next = if thumbnail_work {
@@ -430,6 +451,8 @@ fn start_worker(
                         #[cfg(portable_web)]
                         web_adapter.clone(),
                         notifier.clone(),
+                        #[cfg(portable_preview)]
+                        None,
                     )
                 }));
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
@@ -460,10 +483,14 @@ struct Owner {
     installed: Option<Installed>,
     #[cfg(portable_preview)]
     particle_views: Option<particle_views::Views>,
+    #[cfg(portable_preview)]
+    recording: Option<LiveRecording>,
 }
 
 struct Installed {
     plan: PlanIdentity,
+    #[cfg(portable_preview)]
+    recording: Option<RecordingKey>,
     extents: Vec<Extent2D>,
     thumbnail_ready: bool,
     dependencies: Arc<[UiBrowserPreviewDependency]>,
@@ -484,6 +511,7 @@ impl Owner {
         #[cfg(not(all(windows, feature = "native-video")))] windows: Option<WindowOutputs>,
         #[cfg(portable_web)] web_adapter: WebAdapter,
         notifier: WorkerNotifier,
+        #[cfg(portable_preview)] recording: Option<RecordingDemand>,
     ) -> Result<Self, String> {
         let mut extents = extents.peekable();
         let extent = *extents.peek().ok_or("A readback owner needs an output")?;
@@ -500,9 +528,9 @@ impl Owner {
             golden_video::native::GpuFrameBudget::new(admission / 4),
         );
         let mut config = config::configuration(admission, None);
-        #[cfg(portable_web)]
-        let preview_only = windows.is_none();
-        #[cfg(not(portable_web))]
+        #[cfg(portable_preview)]
+        let preview_only = windows.is_none() && recording.is_none();
+        #[cfg(not(portable_preview))]
         let preview_only = true;
         if let Some(rate) = capture_rate {
             config.video.frame_rate = rate;
@@ -553,8 +581,15 @@ impl Owner {
             },
         )
         .map_err(|error| error.to_string())?;
-        #[cfg(not(all(windows, feature = "native-video")))]
-        let runtime = VideoRuntime::spawn_wgpu(
+        #[cfg(portable_preview)]
+        let (recording, readbacks) = if let Some(demand) = recording {
+            let (sink, owner) = LiveRecording::new(demand);
+            (Some(owner), vec![sink])
+        } else {
+            (None, Vec::new())
+        };
+        #[cfg(portable_preview)]
+        let runtime = VideoRuntime::spawn_wgpu_with_plan_readbacks(
             config.video,
             WgpuConfig {
                 outputs,
@@ -564,6 +599,7 @@ impl Owner {
                 #[cfg(macos_web)]
                 io_surface: Some(web_adapter.clone()),
             },
+            readbacks,
         )
         .map_err(|error| error.to_string())?;
         let mut owner = Self {
@@ -576,6 +612,8 @@ impl Owner {
             installed: None,
             #[cfg(portable_preview)]
             particle_views: None,
+            #[cfg(portable_preview)]
+            recording,
         };
         let root = std::env::current_dir().map_err(|error| error.to_string())?;
         #[cfg(all(windows, feature = "native-video"))]
@@ -620,12 +658,23 @@ impl Owner {
         self.renderer
             .drain_outcomes(&mut outcomes, NonZeroUsize::new(8).unwrap());
         for outcome in outcomes {
+            #[cfg(portable_preview)]
+            if self
+                .recording
+                .as_mut()
+                .is_some_and(|recording| recording.observe_reset(&outcome))
+            {
+                self.captured = None;
+                continue;
+            }
             if Some(outcome.request) == self.renderer.latest_request() {
                 match outcome.result {
                     OutcomeKind::Installed { generation, .. } => {
                         self.installed =
                             Some(Installed {
                                 plan: generation.identity,
+                                #[cfg(portable_preview)]
+                                recording: self.recording.as_ref().and_then(|recording| recording.planned),
                                 extents: self.source_extents(),
                                 thumbnail_ready: self.routes.first().filter(|route| route.thumbnail).is_some_and(
                                     |route| {
@@ -652,12 +701,38 @@ impl Owner {
                     }
                     OutcomeKind::Rejected(error) => {
                         self.captured = None;
+                        #[cfg(portable_preview)]
+                        if error.code() != golden_video::runtime::FailureCode::StaleSource
+                            && let Some(recording) = &self.recording
+                            && let Some(key) = recording.planned
+                        {
+                            recording.demand.fail(key, error.to_string());
+                        }
                         return Err(error.to_string());
                     }
                     _ => {}
                 }
             }
         }
+
+        #[cfg(portable_preview)]
+        let record_request = self
+            .recording
+            .as_ref()
+            .and_then(|recording| recording.demand.request(generation));
+        #[cfg(portable_preview)]
+        if let (Some(recording), Some(request)) = (&mut self.recording, &record_request)
+            && !recording.ready_to_submit(request, &mut self.renderer)?
+        {
+            return Ok(false);
+        }
+        #[cfg(portable_preview)]
+        let record_changed = self
+            .recording
+            .as_ref()
+            .is_some_and(|recording| recording.planned != record_request.as_ref().map(|request| request.key));
+        #[cfg(not(portable_preview))]
+        let record_changed = false;
 
         let project = runtime.read_model().current_project_file();
         let root = project
@@ -679,13 +754,21 @@ impl Owner {
         if desktop_changed {
             self.captured = None;
         }
-        if routes_changed || root_changed || !self.captured.as_ref().is_some_and(CapturedPreview::is_current) {
+        if routes_changed
+            || root_changed
+            || record_changed
+            || !self.captured.as_ref().is_some_and(CapturedPreview::is_current)
+        {
             let sources = routes.iter().map(|route| route.source).collect::<Vec<_>>();
             #[cfg(not(all(windows, feature = "native-video")))]
             let sources = {
                 let mut sources = sources;
                 if let Some(desktop) = desktop.as_ref() {
                     sources.extend(desktop.sources());
+                }
+                #[cfg(portable_preview)]
+                if let Some(request) = &record_request {
+                    sources.extend(request.atlas.sources.iter().copied());
                 }
                 sources
             };
@@ -746,7 +829,16 @@ impl Owner {
                     },
                 })
                 .collect();
-            self.renderer.publish_preview_frames(
+            #[cfg(portable_preview)]
+            let recording_output = record_request
+                .as_ref()
+                .and_then(|request| self.recording.as_ref()?.output(request, &capture));
+            #[cfg(portable_preview)]
+            let planned_recording = recording_output
+                .as_ref()
+                .and(record_request.as_ref())
+                .map(|request| request.key);
+            let publication = self.renderer.publish_preview_frames(
                 capture.clone(),
                 outputs,
                 TextureDescriptor {
@@ -755,7 +847,22 @@ impl Owner {
                     color_encoding: ColorEncoding::Linear,
                     alpha_mode: AlphaMode::Premultiplied,
                 },
-            )?;
+                #[cfg(portable_preview)]
+                recording_output,
+            );
+            if let Err(error) = publication {
+                #[cfg(portable_preview)]
+                if capture.is_current()
+                    && let (Some(recording), Some(key)) = (&self.recording, planned_recording)
+                {
+                    recording.demand.fail(key, error.clone());
+                }
+                return Err(error);
+            }
+            #[cfg(portable_preview)]
+            if let Some(recording) = &mut self.recording {
+                recording.planned = planned_recording;
+            }
             self.captured = Some(capture);
             self.routes = routes;
             self.project_generation = generation;
@@ -810,6 +917,10 @@ impl Owner {
                 }
             }
             thumbnail_published |= route.thumbnail;
+        }
+        #[cfg(portable_preview)]
+        if let Some(recording) = &self.recording {
+            recording.deliver(record_request.as_ref(), self.installed.as_ref(), &self.renderer);
         }
         Ok(thumbnail_published)
     }

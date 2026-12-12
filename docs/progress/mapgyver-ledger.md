@@ -85,6 +85,15 @@ warmup. The capture records CPU and GPU intervals, owned texture bytes, driver,
 workload and fixture hashes. The direct-submit comparison and shared-consumer
 measurement remain open. [Baseline measurements](evidence/mapgyver-m20-screen-baseline.json)
 
+Portable recording now takes an atlas from the same plan as browser Preview and
+desktop Screens. Golden sizes its readback from the current plan. In Linux WSL2
+with software Vulkan, the ordinary host recorded paused, already-advanced Slime
+through both Screen and direct Media tracks. The captured image was closer to the
+live field than the original seed. A second take changed resolution and reset the
+shared clock on request, and the Screen and recording both returned to the seed.
+[Recorder test](../../apps/mapgyver/tests/headless/recorder-slime.mjs) ·
+[Golden GPU checks](https://github.com/Golden-Geek/GoldenCore/actions/runs/49037007614)
+
 ## Recorder software check
 
 The Windows ordinary host passed the bundled workbench and automation fixture for

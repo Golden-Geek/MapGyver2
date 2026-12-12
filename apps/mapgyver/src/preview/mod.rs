@@ -12,3 +12,6 @@ pub(crate) mod runtime_status;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(portable_preview)]
+pub(crate) mod recording;

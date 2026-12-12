@@ -1,6 +1,6 @@
 # MapGyver status
 
-Updated 12 December 2026. Progress is based on accepted gates.
+Updated 13 December 2026. Progress is based on accepted gates.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
@@ -37,7 +37,12 @@ The first Windows D3D11 Screen runs accepted 60 frames per second at 1080p.
 GPU frame time at p95 was **0.41 ms** for Drawing and **0.21 ms** for Slime
 on the RTX 5080 Laptop GPU. [Screen baseline](evidence/mapgyver-m20-screen-baseline.json)
 
-- [ ] Share the Screen's simulation tick with editor, Preview and Recorder.
+Portable Preview and Recorder now share the live renderer. Linux wgpu recorded
+the already-advanced Slime field from both the Screen and direct Media tracks.
+Changing take resolution worked, and an explicit time reset restored the seed
+in both Preview and the recording. [Recorder test](../../apps/mapgyver/tests/headless/recorder-slime.mjs)
+
+- [ ] Connect Windows D3D11 Preview and Recorder to the Screen's live renderer and verify shared ticks under load.
 - [ ] Verify device recovery and representative native desktop editing on Windows and a portable platform.
 
 ### Windows Screen rendering
