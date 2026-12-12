@@ -32,7 +32,7 @@ See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](map
 
 | Phase | State | Gates | Evidence |
 | --- | --- | ---: | --- |
-| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 2/5 | Packages and the reusable host are accepted. The non-media fixture passed in Windows WebView2, Chromium on Windows and Linux, and the headless SDK matrix on Windows, macOS, and Linux. Golden Video is the next gate. [Progress and evidence](mapgyver-status.md#media-extension-sdk) |
+| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 2/5 | Packages and the reusable host are accepted. The non-media fixture passed in Windows WebView2, Chromium on Windows and Linux, and the headless SDK matrix on Windows, macOS, and Linux. The Slime compute chain passed on Windows D3D11 and wgpu on Windows and Linux. Render-plan ownership, drawing, and viewport APIs remain open. [Progress and evidence](mapgyver-status.md#media-extension-sdk) |
 
 ## Recorder software check
 

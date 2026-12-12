@@ -50,6 +50,17 @@ attempt to invoke the native window command left the window state unchanged. Sav
 preserved the node identity and typed values with the package absent. Reinstalling restored
 the editor and operation. The same saved project opened headless and passed edits, undo and
 redo, and operation invocation with no editor. M20/2 is accepted.
+
+Golden Video now validates an ordered WGSL compute chain before allocating its resources.
+It binds persistent buffers and textures on the caller's device and uses Golden time to
+handle pause, reset, and repeated demand at the same tick. The same Slime shader ran two
+reset and three update passes on Windows native D3D11 and wgpu over DirectX 12. The
+fixture checked the seeded and updated pixels, pause and reset, and identical output
+when a second demand reused a tick. Ubuntu ran the same wgpu fixture on llvmpipe over
+Vulkan. The macOS job compiled the Metal path and passed the device-independent tests.
+Render-plan ownership, resource retirement, shared output across MapGyver consumers,
+canvas and instanced drawing, and reusable 3D viewport helpers remain part of M20/3.
+
 [Acceptance gates](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) ·
 [Golden package commit](https://github.com/Golden-Geek/GoldenCore/commit/017068860c8d74b3cae3dd33484aaa67fa780f5b) ·
 [Golden node fixture](https://github.com/Golden-Geek/GoldenCore/commit/665f296b7651fbfe86a517eab32b625a57b798d3) ·
@@ -62,7 +73,9 @@ redo, and operation invocation with no editor. M20/2 is accepted.
 [Workbench and cross-platform tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48986230105) ·
 [Native desktop and headless fixture](../../golden/crates/golden_core/tests/fixtures/extension-workbench/README.md) ·
 [Fixture compile and SDK matrix](https://github.com/Golden-Geek/GoldenCore/actions/runs/48988410055) ·
-[TypeScript panel starter](../../golden/crates/golden_extensions/examples/panel-starter/README.md)
+[TypeScript panel starter](../../golden/crates/golden_extensions/examples/panel-starter/README.md) ·
+[Golden Video compute](https://github.com/Golden-Geek/GoldenCore/commit/34fbdf7548c6c147cbdb58c2fb9f9c851a63e378) ·
+[Compute test matrix](https://github.com/Golden-Geek/GoldenCore/actions/runs/48990467768)
 
 ## Current qualification
 
