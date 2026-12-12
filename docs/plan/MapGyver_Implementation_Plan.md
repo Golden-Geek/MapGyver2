@@ -113,6 +113,30 @@ elapsed work. New or changed behavior does not inherit acceptance from an older 
 | M18 | File drops, Project Settings, File Explorer, Shader Media, Inspector selection and browser previews | Existing media authoring, editor and browser-preview contracts | 6 |
 | M09 | Actual-app qualification and Windows artifact                     | All retained feature/qualification gates, including M10–M18                | 1     |
 | M19 | Shared desktop product and native platform packages | Native SDK, workbench, renderer and display stack on each platform | 6 |
+| M20 | Golden Extensions and the MapGyver Media SDK | Golden project, workbench, and render-plan contracts | 5 |
+
+### M20 — Deliver the Media Extension SDK
+
+1. **Packages.** Golden validates local archives and developer folders against a versioned
+   manifest and the host's supported APIs. Installation and discovery run on Windows,
+   Linux, and macOS. Authors have portable validation and packing commands.
+2. **Golden host.** A non-media Golden app discovers packages before loading projects,
+   exposes their typed nodes and operations, and opens isolated dockable panels. Verify
+   desktop and headless workflows, history, missing-package preservation and recovery, and
+   bounded execution of optional WebAssembly behavior. Ship a starter for TypeScript panels
+   and Rust-to-Wasm behavior.
+3. **Golden Video.** Expose compositing, canvas and instanced drawing, and ordered WGSL GPU
+   passes with persistent resources. A Slime pass chain runs from one shader source on
+   Windows D3D11 and portable wgpu. Verify resource admission, retirement, and shared
+   simulation state. Provide reusable camera/navigation and gizmo helpers with a 3D fixture.
+4. **MapGyver.** Installed types appear in ordinary Add Media, owned-media creation, and
+   automation. Ship installable Drawing and Slime samples with dedicated pressure-aware
+   editors, authored settings and strokes, undo, duplication, and project reload. Verify
+   Preview, Composition and mapped Screen pixels with the editor open and closed.
+5. **Qualification.** Measure the two 1080p60 workloads and compare SDK and direct-host GPU
+   submission. Additional Preview and Recorder consumers share the Screen's simulation tick.
+   Verify representative desktop startup and editing on Windows and a portable platform
+   after the focused software checks. Record platform, adapter and workload.
 
 ### M00 — Reconcile and define evidence
 

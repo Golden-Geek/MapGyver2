@@ -1,10 +1,22 @@
 # MapGyver status
 
-**Delivery through 10 December 2026 · 130/151 gates accepted (86%) · 9/20 phases complete**
+**Delivery through 12 December 2026 · 130/156 gates accepted (83%) · 9/21 phases complete**
 
 [Implementation plan](../plan/MapGyver_Implementation_Plan.md) ·
 [Qualification ledger](mapgyver-ledger.md) ·
 [Beta 12 release notes](../../apps/mapgyver/releases/1.0.0b12.md)
+
+## Media Extension SDK
+
+M20 is in progress. Golden owns package discovery, typed extension nodes, operations, and
+dockable panels. MapGyver contributes the Media extension point and routes extension output
+through its ordinary Preview, Composition, Screen, and Recorder paths.
+The first Golden commit adds package validation, local installation, developer folder
+discovery, and a CLI to validate and pack extensions. Locked tests passed on Windows and
+Ubuntu under WSL. The crate compiled for Apple Silicon. macOS runtime testing and the
+non-media host fixture remain open.
+[Acceptance gates](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) ·
+[Golden package commit](https://github.com/Golden-Geek/GoldenCore/commit/017068860c8d74b3cae3dd33484aaa67fa780f5b)
 
 ## Current qualification
 

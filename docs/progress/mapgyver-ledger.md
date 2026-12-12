@@ -1,6 +1,6 @@
 # MapGyver qualification ledger
 
-**130/151 accepted (86%) · 9/20 phases complete.** Only complete gates are counted.
+**130/156 accepted (83%) · 9/21 phases complete.** Only complete gates are counted.
 See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](mapgyver-status.md).
 
 ## Phase acceptance
@@ -27,6 +27,12 @@ See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](map
 | [M18 Feedback after NDI](../plan/MapGyver_Implementation_Plan.md#m18--deliver-feedback-after-ndi) | Blocked | 4/6 | Project Settings, [File Explorer](evidence/mapgyver-m18-file-explorer-2026-11-19.json), [Inspector selection](evidence/mapgyver-m18-creation-selection-2026-11-20.json) and [browser previews](evidence/mapgyver-m18-browser-spatial-2026-11-20.json) Accepted. Direct OS file drops and live ShaderToy verification are Blocked. |
 | [M09 Final qualification](../plan/MapGyver_Implementation_Plan.md#m09--qualify-the-actual-app-and-windows-artifact) | Waiting | 0/1 | Revised actual-app qualification 0/1 |
 | [M19 Cross-platform](../plan/MapGyver_Implementation_Plan.md#m19--cross-platform-delivery) | Pending | 1/6 | [Apple Silicon workbench accepted](https://github.com/Golden-Geek/Chataigne2/actions/runs/44933901297). [Remaining gates](#execution-board-and-return-queue). |
+
+### M20 Media Extension SDK
+
+| Phase | State | Gates | Evidence |
+| --- | --- | ---: | --- |
+| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 0/5 | Windows and Ubuntu package tests passed. Apple Silicon cross-check passed. macOS runtime and the Golden host fixture are open. [Package milestone](mapgyver-status.md#media-extension-sdk) |
 
 ## Recorder software check
 
