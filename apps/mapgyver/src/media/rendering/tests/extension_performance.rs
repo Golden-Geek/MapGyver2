@@ -34,9 +34,11 @@ use crate::{
 };
 
 #[test]
-#[ignore = "requires the 1080p60 fixture projects and a hardware D3D11 adapter"]
+#[ignore = "requires packed sample extensions and a hardware D3D11 adapter"]
 fn compare_extension_screen_1080p60() {
-    let fixtures = PathBuf::from(std::env::var_os("MAPGYVER_M20_WORKLOADS").expect("fixture-project directory"));
+    let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/media-extensions");
+    let traces = PathBuf::from(std::env::var_os("MAPGYVER_M20_TRACE_DIR").expect("trace output directory"));
+    std::fs::create_dir_all(&traces).unwrap();
     let adapter = if let Ok(key) = std::env::var("MAPGYVER_M20_ADAPTER") {
         adapters()
             .unwrap()
@@ -126,7 +128,7 @@ fn compare_extension_screen_1080p60() {
         );
 
         for mode in ["sdk", "direct"] {
-            let traces = fixtures.join(format!("{name}-{mode}.jsonl"));
+            let trace_file = traces.join(format!("{name}-{mode}.jsonl"));
             let mut runtime = VideoRuntime::spawn_d3d11(
                 cfg.clone(),
                 D3d11Config {
@@ -155,7 +157,7 @@ fn compare_extension_screen_1080p60() {
             let control = runtime.d3d11_control().unwrap();
             let diagnostics = DiagnosticCapture::spawn(
                 control.clone(),
-                BufWriter::new(File::create(traces).unwrap()),
+                BufWriter::new(File::create(trace_file).unwrap()),
                 DiagnosticCaptureLimits {
                     max_bytes: NonZeroU64::new(64 * 1024 * 1024).unwrap(),
                     max_duration: Duration::from_secs(30),

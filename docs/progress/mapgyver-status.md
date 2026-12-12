@@ -4,9 +4,8 @@ Updated 13 December 2026. Progress is based on accepted gates.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| Overall delivery | `████████░░` **86%** | 134 / 156 gates |
-| Phase completion | `████░░░░░░` **43%** | 9 / 21 phases |
-| Media Extension SDK · M20 | `████████░░` **80%** | 4 / 5 gates |
+| Overall delivery | `█████████░` **87%** | 135 / 156 gates |
+| Phase completion | `█████░░░░░` **48%** | 10 / 21 phases |
 | Editor and Screen feedback · M14 | `███████░░░` **70%** | 7 / 10 gates |
 | Cross-platform delivery · M19 | `██░░░░░░░░` **17%** | 1 / 6 gates |
 | Final Windows qualification · M09 | `░░░░░░░░░░` **0%** | 0 / 1 gate |
@@ -19,20 +18,6 @@ notes preserve the feature and release history. [Qualification ledger](mapgyver-
 [Beta 12 release notes](../../apps/mapgyver/releases/1.0.0b12.md)
 
 ## Current
-
-### Media Extension SDK
-
-Drawing and Slime passed packaged authoring, pressure input, undo, duplication,
-reload, and mapped Screen previews in the Windows WebView2 workbench and the
-Linux desktop host with wgpu. D3D11 recovered compute and both readbacks after
-an injected loss. [Qualification ledger](mapgyver-ledger.md#m20-media-extension-sdk)
-
-At 1080p60, Drawing GPU p95 was **0.36 ms SDK / 0.38 ms direct** and Slime was
-**0.16 ms / 0.16 ms** for the same Screen plans. With the Window, Browser Preview
-and Recorder attached, all accepted outputs used matching GPU submissions.
-Slime's encoded take reported 42 repeats. [Timing evidence](evidence/mapgyver-m20-1080p60.json)
-
-- [ ] Keep the simulation step count unchanged when a live Screen gains Preview or Recorder consumers at different frame rates.
 
 ### Windows Screen rendering
 

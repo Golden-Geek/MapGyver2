@@ -526,8 +526,8 @@ impl Owner {
         let mut config = config::configuration(admission, None);
         #[cfg(portable_preview)]
         let preview_only = windows.is_none() && recording.is_none();
-        #[cfg(not(portable_preview))]
-        let preview_only = true;
+        #[cfg(native_d3d11)]
+        let preview_only = recording.is_none();
         if let Some(rate) = capture_rate {
             config.video.frame_rate = rate;
         } else if preview_only {

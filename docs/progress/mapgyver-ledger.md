@@ -1,6 +1,6 @@
 # MapGyver qualification ledger
 
-**133/156 accepted (85%) · 9/21 phases complete.** Only complete gates are counted.
+**135/156 accepted (87%) · 10/21 phases complete.** Only complete gates are counted.
 See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](mapgyver-status.md).
 
 ## Phase acceptance
@@ -32,7 +32,7 @@ See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](map
 
 | Phase | State | Gates | Evidence |
 | --- | --- | ---: | --- |
-| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 4/5 | Packages and the reusable host are accepted. The non-media fixture passed in Windows WebView2, Chromium on Windows and Linux, and the headless SDK matrix on Windows, macOS, and Linux. Golden Video's runtime fixture verified shared Slime output, state retention across plan edits, and reset on project replacement on Windows D3D11, Windows wgpu over DirectX 12, and Ubuntu wgpu over software Vulkan. macOS compiled the Metal path and passed the device-independent tests. The null-runtime fixture verified budget admission and completion-based retirement. [Open SDK tasks](mapgyver-status.md#media-extension-sdk) · [Render-plan tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48996900972) |
+| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | Accepted | 5/5 | Packages, the reusable host, Golden Video, the MapGyver samples and qualification are accepted. The non-media fixture passed in Windows WebView2, Chromium on Windows and Linux, and the headless SDK matrix on Windows, macOS, and Linux. Golden Video's runtime fixture verified shared Slime output, state retention across plan edits, and reset on project replacement on Windows D3D11, Windows wgpu over DirectX 12, and Ubuntu wgpu over software Vulkan. macOS compiled the Metal path and passed the device-independent tests. The null-runtime fixture verified budget admission and completion-based retirement. [1080p60 measurements](evidence/mapgyver-m20-1080p60.json) · [Render-plan tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48996900972) |
 
 Golden Video's public canvas now draws geometry, brush dabs, bitmaps, and literal or tiled
 text through the existing compositor on both backends. Runtime pixel checks covered hard
@@ -131,13 +131,21 @@ readbacks to the same submission. [Golden recovery test](https://github.com/Gold
 The 1080p60 comparison used identical saved Drawing and Slime projects and a
 single Spout sink for both the SDK and direct Golden Video routes. Both used the
 same number of render passes and matched owned texture bytes. The SDK and direct
-GPU p95 times were 0.36 and 0.38 ms for Drawing, and 0.16 and 0.16 ms for Slime.
+GPU p95 times were 0.32 and 0.33 ms for Drawing, and 0.14 and 0.15 ms for Slime.
 With Browser Preview, native Window and Recorder active, every Recorder submission
 matched Screen and Window. All browser samples matched those same submissions.
-Both H.264 takes decoded 665 frames. Slime reported 42 encoder repeats. The
-mixed-rate simulation step count remains open.
+Both H.264 takes decoded 665 frames. Slime reported 42 encoder repeats.
 [1080p60 measurements](evidence/mapgyver-m20-1080p60.json) ·
 [Matched benchmark](../../apps/mapgyver/src/media/rendering/tests/extension_performance.rs)
+
+**M20/5 accepted.** MapGyver compute extensions advance on the renderer's primary
+clock. A hardware D3D11 test compared 30 Hz Screen frames before and after a 24 Hz
+consumer joined a 60 Hz simulation. Every corresponding image matched. The wgpu
+test compared the same trajectory with and without the extra 24 Hz submissions.
+Golden passed the compute workflow on Windows, Ubuntu and macOS. The packaged
+editors and Recorder were replayed with the final pin on Windows and Ubuntu.
+[Mixed-cadence tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/49042285371) ·
+[Benchmark fixtures](../../apps/mapgyver/tests/fixtures/media-extensions)
 
 ## Recorder software check
 

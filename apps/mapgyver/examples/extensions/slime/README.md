@@ -34,7 +34,9 @@ declares the shader asset, indexed resources, ordered `reset` and `step`
 dispatches, and the index of its color `output`. Each dispatch specifies
 group-zero binding numbers and the resource index at each slot. Both phases
 must write the output using linear premultiplied RGBA. Golden validates shader
-binding layouts, dispatch sizes, and memory use before allocation.
+binding layouts, dispatch sizes, and memory use before allocation. MapGyver
+advances the step passes on its primary renderer clock. Screen, Preview and
+Recorder sample the current field at their configured output rates.
 
 Each `uniforms` entry maps a buffer resource to ordered Golden parameter
 paths. Float, Int, and Bool values occupy one 32-bit word each. Bool values are

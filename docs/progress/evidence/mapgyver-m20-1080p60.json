@@ -17,22 +17,22 @@
     "drawing": {
       "projectSha256": "478a604de7a95790b4c9d0c0ce33625709b54bfec0dd24049873bee48454bfee",
       "directHost": {
-        "rawTrace": "drawing-direct.jsonl",
-        "rawTraceSha256": "cc6b04adf03220e0b80ce87eeed84069cd3b0385ffc2de4f33c191b8912fbda8",
+        "rawTrace": "primary-content-screen/drawing-direct.jsonl",
+        "rawTraceSha256": "edee79766c875b4ecc694378b4b70568ab48d86e790cbd251177ab3883eca156",
         "acceptedFrames": 570,
-        "seconds": 9.483263,
-        "acceptedHz": 60.000445,
+        "seconds": 9.483412,
+        "acceptedHz": 59.999502,
         "cpuMs": {
           "count": 570,
-          "median": 0.2495,
-          "p95": 0.3859,
-          "maximum": 0.5754
+          "median": 0.37875,
+          "p95": 0.591,
+          "maximum": 8.9104
         },
         "gpuMs": {
           "count": 570,
-          "median": 0.320928,
-          "p95": 0.377504,
-          "maximum": 0.50576
+          "median": 0.317888,
+          "p95": 0.325792,
+          "maximum": 8.461568
         },
         "peakOwnedTexelBytes": 49766400,
         "renderedPassRange": [
@@ -75,22 +75,22 @@
       "decodedFrames": 665,
       "recorderReportedRepeatedFrames": 0,
       "sdkScreen": {
-        "rawTrace": "drawing-sdk.jsonl",
-        "rawTraceSha256": "83019d5096b668a99c876691daef21436cb58eb02cbd18d30e8b5641ebc7fdf8",
+        "rawTrace": "primary-content-screen/drawing-sdk.jsonl",
+        "rawTraceSha256": "e28608e1c427194b79ba73d818e7acfc10491d614d6befdbd2b83cf4a4b2648d",
         "acceptedFrames": 570,
-        "seconds": 9.483416,
-        "acceptedHz": 59.999477,
+        "seconds": 9.482881,
+        "acceptedHz": 60.002863,
         "cpuMs": {
           "count": 570,
-          "median": 0.3005,
-          "p95": 0.4364,
-          "maximum": 2.8509
+          "median": 0.37675,
+          "p95": 0.5075,
+          "maximum": 0.735
         },
         "gpuMs": {
           "count": 570,
-          "median": 0.317728,
-          "p95": 0.36336,
-          "maximum": 0.414368
+          "median": 0.317952,
+          "p95": 0.32304,
+          "maximum": 0.337536
         },
         "peakOwnedTexelBytes": 49766400,
         "renderedPassRange": [
@@ -103,22 +103,22 @@
     "slime": {
       "projectSha256": "3479c92416c58e98af3f5b2a7fafd853eae5e48fe6f86dd49bab953753837b74",
       "directHost": {
-        "rawTrace": "slime-direct.jsonl",
-        "rawTraceSha256": "f1cfe89057ed6a0a567f81723a266e8217e83c95095b9180333cba40b16fafd4",
+        "rawTrace": "primary-content-screen/slime-direct.jsonl",
+        "rawTraceSha256": "1cf8022951cbc19546e8a0c920772e78c9c1435fea1221bfd2461e89bf75b095",
         "acceptedFrames": 570,
-        "seconds": 9.483612,
-        "acceptedHz": 59.998236,
+        "seconds": 9.483518,
+        "acceptedHz": 59.998829,
         "cpuMs": {
           "count": 570,
-          "median": 0.2266,
-          "p95": 0.344,
-          "maximum": 0.8605
+          "median": 0.414,
+          "p95": 0.7282,
+          "maximum": 5.7444
         },
         "gpuMs": {
           "count": 570,
-          "median": 0.137296,
-          "p95": 0.159424,
-          "maximum": 0.348544
+          "median": 0.135456,
+          "p95": 0.14592,
+          "maximum": 5.3952
         },
         "peakOwnedTexelBytes": 50356224,
         "renderedPassRange": [
@@ -161,22 +161,22 @@
       "decodedFrames": 665,
       "recorderReportedRepeatedFrames": 42,
       "sdkScreen": {
-        "rawTrace": "slime-sdk.jsonl",
-        "rawTraceSha256": "a741d89aa2c4dd68c6e7f80d7688c162a243dadca2a297c30f8aae7e29ce2515",
+        "rawTrace": "primary-content-screen/slime-sdk.jsonl",
+        "rawTraceSha256": "6ab98c08cb27c89b4087cbdd14a89ca107f75e7913e6396f11ea7165b402bf90",
         "acceptedFrames": 570,
-        "seconds": 9.483357,
-        "acceptedHz": 59.999848,
+        "seconds": 9.483073,
+        "acceptedHz": 60.001645,
         "cpuMs": {
           "count": 570,
-          "median": 0.21355,
-          "p95": 0.3279,
-          "maximum": 0.6104
+          "median": 0.33875,
+          "p95": 1.0752,
+          "maximum": 9.7135
         },
         "gpuMs": {
           "count": 570,
-          "median": 0.13648,
-          "p95": 0.1552,
-          "maximum": 0.29104
+          "median": 0.135424,
+          "p95": 0.14224,
+          "maximum": 9.01216
         },
         "peakOwnedTexelBytes": 50356224,
         "renderedPassRange": [
@@ -188,5 +188,14 @@
     }
   },
   "goldenRecording": "c8cf48cb",
-  "goldenMatchedBenchmark": "fdb60560"
+  "goldenMatchedBenchmark": "ed3b9a82e38820c43b86df87e5e7f9b960e50515",
+  "mixedCadence": {
+    "golden": "ed3b9a82e38820c43b86df87e5e7f9b960e50515",
+    "simulationHz": 60,
+    "d3d11ScreenHz": 30,
+    "additionalConsumerHz": 24,
+    "result": "The live Screen trajectory matched the run without the additional consumer on D3D11 and wgpu.",
+    "workflow": "https://github.com/Golden-Geek/GoldenCore/actions/runs/49042285371"
+  },
+  "matchedFixtures": "../../apps/mapgyver/tests/fixtures/media-extensions"
 }
