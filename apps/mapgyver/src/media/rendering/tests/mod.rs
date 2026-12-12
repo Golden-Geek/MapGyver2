@@ -7,6 +7,8 @@ mod cell_editor;
 mod cell_placement;
 mod composition;
 mod exposure;
+#[cfg(native_d3d11)]
+mod extension_performance;
 #[cfg(kinect_runtime)]
 mod kinect;
 mod matrix;

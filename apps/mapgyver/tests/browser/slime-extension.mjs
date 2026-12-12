@@ -1,4 +1,4 @@
-// Exercise the packaged editor and sampled pixels from MapGyver's ordinary headless host.
+// Exercise the packaged editor and sampled pixels through the ordinary MapGyver host.
 import assert from 'node:assert/strict';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,17 +10,32 @@ import {
 	installExtensionArchive,
 	mediaExtensionHost
 } from './media-extension-host.mjs';
-import { openInitialScreenHeadless } from '../headless/initial-screen-host.mjs';
+import {
+	openInitialScreenDesktop,
+	openInitialScreenHeadless
+} from '../headless/initial-screen-host.mjs';
 
 assert(process.env.MAPGYVER_TEST_BINARY, 'Select a MapGyver build with browser preview enabled');
 const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-slime-'));
 const archive = process.env.MAPGYVER_TEST_SLIME_PACKAGE;
-assert(archive, 'Select a packed Slime extension archive');
-await installExtensionArchive(directory, archive);
-const host = await openInitialScreenHeadless(directory, {
-	frontend: true,
-	environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' }
-});
+const desktop = process.argv.includes('--desktop');
+const nativeWindows = desktop && process.platform === 'win32';
+const environment = { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' };
+let host;
+if (nativeWindows) {
+	assert(archive, 'Select an installed extension archive for the native desktop');
+	const { openNativeEditor } = await import('./native-editor.mjs');
+	host = await openNativeEditor({
+		prepareProfile: (data) => installExtensionArchive(path.dirname(data), archive),
+		environment
+	});
+} else {
+	assert(archive, 'Select a packed Slime extension archive');
+	await installExtensionArchive(directory, archive);
+	host = desktop
+		? await openInitialScreenDesktop(directory, { environment })
+		: await openInitialScreenHeadless(directory, { frontend: true, environment });
+}
 let browser;
 const {
 	authenticate,
@@ -37,13 +52,15 @@ const {
 try {
 	await authenticate();
 	const extent = { width: 320, height: 180 };
-	browser = await chromium.launch({ headless: true });
-	const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+	if (!nativeWindows) browser = await chromium.launch({ headless: true });
+	const page = nativeWindows
+		? host.page
+		: await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 	page.setDefaultTimeout(10000);
 	const pixels = (source, positions) => samplePixels(page, source, positions);
 	const errors = [];
 	page.on('pageerror', (error) => errors.push(String(error)));
-	await page.goto(host.base);
+	if (!nativeWindows) await page.goto(host.base);
 	await page
 		.getByRole('tab')
 		.filter({ hasText: /^Medias$/ })

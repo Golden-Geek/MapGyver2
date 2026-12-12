@@ -22,40 +22,17 @@ notes preserve the feature and release history. [Qualification ledger](mapgyver-
 
 ### Media Extension SDK
 
-Drawing and Slime install from Golden archives. Windows D3D11 and Linux wgpu
-passed Add Media, pressure authoring, duplication, undo and redo, save and reopen,
-and editor, Preview, Composition and mapped Screen pixels. The editors show
-host-rendered frames beneath the live brush overlay.
-[Qualification evidence](mapgyver-ledger.md#m20-media-extension-sdk)
+Drawing and Slime passed packaged authoring, pressure input, undo, duplication,
+reload, and mapped Screen previews in the Windows WebView2 workbench and the
+Linux desktop host with wgpu. D3D11 recovered compute and both readbacks after
+an injected loss. [Qualification ledger](mapgyver-ledger.md#m20-media-extension-sdk)
 
-One render plan now supports native and browser previews alongside a recording.
-The shared-plan test keeps one Slime compute pass as consumers join and leave.
-Golden readbacks identify the GPU submission that produced each frame.
-[Shared plan and readback checks](mapgyver-ledger.md#m20-media-extension-sdk)
+At 1080p60, Drawing GPU p95 was **0.36 ms SDK / 0.38 ms direct** and Slime was
+**0.16 ms / 0.16 ms** for the same Screen plans. With the Window, Browser Preview
+and Recorder attached, all accepted outputs used matching GPU submissions.
+Slime's encoded take reported 42 repeats. [Timing evidence](evidence/mapgyver-m20-1080p60.json)
 
-The first Windows D3D11 Screen runs accepted 60 frames per second at 1080p.
-GPU frame time at p95 was **0.41 ms** for Drawing and **0.21 ms** for Slime
-on the RTX 5080 Laptop GPU. [Screen baseline](evidence/mapgyver-m20-screen-baseline.json)
-
-Portable Preview and Recorder now share the live renderer. Linux wgpu recorded
-the already-advanced Slime field from both the Screen and direct Media tracks.
-The same checks passed with a desktop Screen window open under Xvfb. Changing
-take resolution worked, and an explicit time reset restored the seed in both
-Preview and the recording. [Recorder test](../../apps/mapgyver/tests/headless/recorder-slime.mjs)
-
-On Windows D3D11, browser Preview can join a running Spout Screen and read the
-Slime state the Screen already advanced. Golden's native attachment check confirms
-that a new readback can join the same GPU submission as its peer without replacing
-the device or clock. [Windows Preview test](../../apps/mapgyver/tests/headless/recorder-slime.mjs)
-
-Windows Recorder now uses the same live D3D11 renderer as Screen and Preview.
-The desktop Spout and headless tests recorded the already-advanced Slime state
-from both the Screen and direct Media tracks. A resized take restored the seed
-after an explicit reset. Linux wgpu passed the same checks in the headless and
-X11 desktop hosts. [Shared recording test](../../apps/mapgyver/tests/headless/recorder-slime.mjs)
-
-- [ ] Verify shared Screen, Preview and Recorder submissions during a sustained Windows take.
-- [ ] Verify device recovery and representative native desktop editing on Windows and a portable platform.
+- [ ] Keep the simulation step count unchanged when a live Screen gains Preview or Recorder consumers at different frame rates.
 
 ### Windows Screen rendering
 
@@ -63,7 +40,6 @@ X11 desktop hosts. [Shared recording test](../../apps/mapgyver/tests/headless/re
 
 ## Next
 
-- [ ] Measure Drawing and Slime at 1080p60. Compare SDK and direct GPU submission using the same workload and adapter.
 - [ ] Finish Sequence and Web Media qualification. Verify published Web runtimes and native macOS and Linux playback. [Sequence](mapgyver-ledger.md#sequence-media) · [Web Media](mapgyver-ledger.md#web-media)
 - [ ] Qualify sustained Video, Recorder and solid particle throughput. Verify Shared Texture recovery, Video overlap on device loss, and physical audio routing and reconnect.
 - [ ] Run controlled Windows desktop checks for physical pointer input, Explorer drops, native New and external-display defaults, cadence and reconnect.

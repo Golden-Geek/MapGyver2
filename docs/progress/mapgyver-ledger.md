@@ -74,7 +74,7 @@ pass and checks that the browser's Screen image and recording atlas use the same
 Screen texture. Golden readback tests match two outputs by device and submission
 serial before comparing their pixels. The plan fixture passed on Windows and Linux.
 D3D11 and wgpu matched the readbacks on Windows. The Golden compute workflow also
-passed on Windows, Ubuntu and macOS. The desktop and Recorder workers still need to publish through the same runtime.
+passed on Windows, Ubuntu and macOS.
 [MapGyver plan fixture](../../apps/mapgyver/src/media/rendering/tests/shared_extension.rs) ·
 [Golden readback tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/49035398551)
 
@@ -82,8 +82,7 @@ The 1080p60 native baseline measured the normal mapped Spout Screen with the
 extension editor closed and Recorder off. D3D11 on an RTX 5080 Laptop GPU accepted
 558 Drawing frames over 9.28 seconds and 565 Slime frames over 9.40 seconds after
 warmup. The capture records CPU and GPU intervals, owned texture bytes, driver,
-workload and fixture hashes. The direct-submit comparison and shared-consumer
-measurement remain open. [Baseline measurements](evidence/mapgyver-m20-screen-baseline.json)
+workload and fixture hashes. [Baseline measurements](evidence/mapgyver-m20-screen-baseline.json)
 
 Portable recording now takes an atlas from the same plan as browser Preview and
 desktop Screens. Golden sizes its readback from the current plan. In Linux WSL2
@@ -114,6 +113,31 @@ the seed. Ubuntu wgpu under WSL2 passed the same test with llvmpipe in headless
 and X11 desktop sessions. Golden wakes the preparation worker when pixels enter
 the bounded readback queue. [Recorder test](../../apps/mapgyver/tests/headless/recorder-slime.mjs) ·
 [Golden compute checks](https://github.com/Golden-Geek/GoldenCore/actions/runs/49039674023)
+
+The Windows WebView2 workbench and Ubuntu X11 desktop host passed both packaged
+editors after a capture-loss fix. A pressed pointer can keep drawing inside the
+canvas when WebView2 releases capture. The tests used real mouse and pen events,
+checked the live overlay and committed typed paths, and verified undo, duplication,
+save and reopen, Composition, and mapped Screen pixels. The Ubuntu test drove the
+desktop service from Chromium under Xvfb with software Vulkan.
+[Drawing test](../../apps/mapgyver/tests/browser/drawing-extension.mjs) ·
+[Slime test](../../apps/mapgyver/tests/browser/slime-extension.mjs)
+
+Golden's D3D11 test injected the renderer loss status after completing GPU work.
+The real device rebuild restored the plan identity on a new hardware device
+generation, reconstructed the authored compute seed, and reconnected both
+readbacks to the same submission. [Golden recovery test](https://github.com/Golden-Geek/GoldenCore/commit/fdb60560)
+
+The 1080p60 comparison used identical saved Drawing and Slime projects and a
+single Spout sink for both the SDK and direct Golden Video routes. Both used the
+same number of render passes and matched owned texture bytes. The SDK and direct
+GPU p95 times were 0.36 and 0.38 ms for Drawing, and 0.16 and 0.16 ms for Slime.
+With Browser Preview, native Window and Recorder active, every Recorder submission
+matched Screen and Window. All browser samples matched those same submissions.
+Both H.264 takes decoded 665 frames. Slime reported 42 encoder repeats. The
+mixed-rate simulation step count remains open.
+[1080p60 measurements](evidence/mapgyver-m20-1080p60.json) ·
+[Matched benchmark](../../apps/mapgyver/src/media/rendering/tests/extension_performance.rs)
 
 ## Recorder software check
 
