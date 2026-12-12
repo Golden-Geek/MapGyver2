@@ -1,6 +1,6 @@
 # MapGyver qualification ledger
 
-**131/156 accepted (84%) · 9/21 phases complete.** Only complete gates are counted.
+**132/156 accepted (85%) · 9/21 phases complete.** Only complete gates are counted.
 See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](mapgyver-status.md).
 
 ## Phase acceptance
@@ -32,7 +32,7 @@ See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](map
 
 | Phase | State | Gates | Evidence |
 | --- | --- | ---: | --- |
-| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 1/5 | Headless startup, operations, and panel transport passed on Windows, macOS, and Linux. The non-media dock and typed bridge passed in Chromium on Windows. Native desktop verification is open. [Progress and evidence](mapgyver-status.md#media-extension-sdk) |
+| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 2/5 | Packages and the reusable host are accepted. The non-media fixture passed in Windows WebView2, Chromium on Windows and Linux, and the headless SDK matrix on Windows, macOS, and Linux. Golden Video is the next gate. [Progress and evidence](mapgyver-status.md#media-extension-sdk) |
 
 ## Recorder software check
 

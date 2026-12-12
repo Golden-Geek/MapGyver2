@@ -1,6 +1,6 @@
 # MapGyver status
 
-**Delivery through 12 December 2026 · 131/156 gates accepted (84%) · 9/21 phases complete**
+**Delivery through 12 December 2026 · 132/156 gates accepted (85%) · 9/21 phases complete**
 
 [Implementation plan](../plan/MapGyver_Implementation_Plan.md) ·
 [Qualification ledger](mapgyver-ledger.md) ·
@@ -40,10 +40,16 @@ The authenticated panel catalog serves package assets for isolated web panels. T
 tests passed on Windows, macOS, and Linux. Golden's workbench lists installed panels in the
 dock menu and restores them by stable package ID. Panels can follow selection or bind to a
 node, group typed parameter edits, and call declared WebAssembly operations.
-The non-media Counter fixture passed in Chromium on Windows. It exercised grouped undo and
-redo, tab switching, dock restoration, selection, operation denial, guest failure recovery,
-and project replacement. The TypeScript starter built, validated, and packed on Windows.
-Linux browser verification runs in CI. Native desktop qualification remains open.
+The non-media Counter fixture passed in Chromium on Windows and Linux. It exercised grouped
+undo and redo, tab switching, dock restoration, selection, operation denial, guest failure
+recovery, and project replacement. The TypeScript starter built, validated, and packed on
+Windows.
+The Windows native fixture installed the Counter archive through the shared desktop launcher.
+WebView2 158.0.4370.61 verified panel authoring, history, and dock restoration. An iframe's
+attempt to invoke the native window command left the window state unchanged. Save and reopen
+preserved the node identity and typed values with the package absent. Reinstalling restored
+the editor and operation. The same saved project opened headless and passed edits, undo and
+redo, and operation invocation with no editor. M20/2 is accepted.
 [Acceptance gates](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) ·
 [Golden package commit](https://github.com/Golden-Geek/GoldenCore/commit/017068860c8d74b3cae3dd33484aaa67fa780f5b) ·
 [Golden node fixture](https://github.com/Golden-Geek/GoldenCore/commit/665f296b7651fbfe86a517eab32b625a57b798d3) ·
@@ -54,6 +60,8 @@ Linux browser verification runs in CI. Native desktop qualification remains open
 [Script operation tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48983095774) ·
 [Panel transport tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48983807342) ·
 [Workbench and cross-platform tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48986230105) ·
+[Native desktop and headless fixture](../../golden/crates/golden_core/tests/fixtures/extension-workbench/README.md) ·
+[Fixture compile and SDK matrix](https://github.com/Golden-Geek/GoldenCore/actions/runs/48988410055) ·
 [TypeScript panel starter](../../golden/crates/golden_extensions/examples/panel-starter/README.md)
 
 ## Current qualification
