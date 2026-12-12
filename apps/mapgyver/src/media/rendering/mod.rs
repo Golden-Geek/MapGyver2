@@ -497,11 +497,7 @@ impl ChannelRenderer {
             channels,
             Vec::new(),
             screens,
-            Some(PreviewOutputs::Recording {
-                atlas,
-                output,
-                descriptor,
-            }),
+            Some(PreviewOutputs::default().with_recording(atlas, output, descriptor)),
         )
     }
 
@@ -541,7 +537,7 @@ impl ChannelRenderer {
             channels,
             Vec::new(),
             screens,
-            Some(PreviewOutputs::Frames { routes, descriptor }),
+            Some(PreviewOutputs::default().with_frames(routes, descriptor)),
         )
     }
 
@@ -719,7 +715,11 @@ impl ChannelRenderer {
             }
             #[cfg(feature = "video-files")]
             if let Some(videos) = &mut self.videos {
-                videos.sync(&capture, &demanded, matches!(preview, Some(PreviewOutputs::Window(_))))?;
+                videos.sync(
+                    &capture,
+                    &demanded,
+                    preview.as_ref().is_some_and(PreviewOutputs::has_window),
+                )?;
             }
             #[cfg(all(windows, target_arch = "x86_64"))]
             if let Some(ndi) = &mut self.ndi {

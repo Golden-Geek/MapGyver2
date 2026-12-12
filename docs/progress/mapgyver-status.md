@@ -28,6 +28,11 @@ and editor, Preview, Composition and mapped Screen pixels. The editors show
 host-rendered frames beneath the live brush overlay.
 [Qualification evidence](mapgyver-ledger.md#m20-media-extension-sdk)
 
+One render plan now supports native and browser previews alongside a recording.
+The shared-plan test keeps one Slime compute pass as consumers join and leave.
+Golden readbacks identify the GPU submission that produced each frame.
+[Shared plan and readback checks](mapgyver-ledger.md#m20-media-extension-sdk)
+
 - [ ] Share the Screen's simulation tick with editor, Preview and Recorder.
 - [ ] Verify device recovery and representative native desktop editing on Windows and a portable platform.
 

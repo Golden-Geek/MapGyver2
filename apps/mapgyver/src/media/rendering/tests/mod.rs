@@ -24,6 +24,8 @@ mod references;
 mod retention;
 mod screens;
 mod shader;
+#[cfg(particle_gpu)]
+mod shared_extension;
 mod solid_color;
 mod transitions;
 mod unavailable;

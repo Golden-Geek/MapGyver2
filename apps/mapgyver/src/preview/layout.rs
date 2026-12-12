@@ -53,109 +53,159 @@ pub(crate) struct PreviewFrameRoute {
     pub particle_camera: Option<golden_video::plan::RasterParameters>,
 }
 
-/// A window composites its measured regions together. Independent preview frames expose the
-/// same source textures to consumers that position and clip images in their own viewports.
+/// The views and readbacks attached to one render plan. Every sink samples the
+/// same captured channels and Screen textures.
+#[derive(Clone, Default)]
+pub(crate) struct PreviewOutputs {
+    window: Option<Box<PreviewLayout>>,
+    #[cfg(browser_preview)]
+    frames: Option<FrameOutputs>,
+    #[cfg(browser_preview)]
+    recording: Option<RecordingOutput>,
+}
+
+#[cfg(browser_preview)]
 #[derive(Clone)]
-pub(crate) enum PreviewOutputs {
-    Window(Box<PreviewLayout>),
-    #[cfg(browser_preview)]
-    Frames {
-        routes: Vec<PreviewFrameRoute>,
-        descriptor: TextureDescriptor,
-    },
-    #[cfg(browser_preview)]
-    Recording {
-        atlas: RecordingAtlas,
-        output: OutputId,
-        descriptor: TextureDescriptor,
-    },
+struct FrameOutputs {
+    routes: Vec<PreviewFrameRoute>,
+    descriptor: TextureDescriptor,
+}
+
+#[cfg(browser_preview)]
+#[derive(Clone)]
+struct RecordingOutput {
+    atlas: RecordingAtlas,
+    output: OutputId,
+    descriptor: TextureDescriptor,
 }
 
 impl From<PreviewLayout> for PreviewOutputs {
     fn from(layout: PreviewLayout) -> Self {
-        Self::Window(Box::new(layout))
+        Self {
+            window: Some(Box::new(layout)),
+            ..Self::default()
+        }
     }
 }
 
 impl PreviewOutputs {
+    #[cfg(browser_preview)]
+    pub(crate) fn with_frames(mut self, routes: Vec<PreviewFrameRoute>, descriptor: TextureDescriptor) -> Self {
+        self.frames = Some(FrameOutputs { routes, descriptor });
+        self
+    }
+
+    #[cfg(browser_preview)]
+    pub(crate) fn with_recording(
+        mut self,
+        atlas: RecordingAtlas,
+        output: OutputId,
+        descriptor: TextureDescriptor,
+    ) -> Self {
+        self.recording = Some(RecordingOutput {
+            atlas,
+            output,
+            descriptor,
+        });
+        self
+    }
+
+    #[cfg(feature = "video-files")]
+    pub(crate) fn has_window(&self) -> bool {
+        self.window.is_some()
+    }
+
     pub(crate) fn routing_guard(&self) -> Option<golden_io::RevisionGuard> {
-        match self {
-            Self::Window(layout) => Some(layout.layout.routing_guard.clone()),
-            #[cfg(browser_preview)]
-            Self::Frames { .. } => None,
-            #[cfg(browser_preview)]
-            Self::Recording { .. } => None,
-        }
+        self.window.as_ref().map(|window| window.layout.routing_guard.clone())
+    }
+
+    fn output_ids(&self) -> impl Iterator<Item = OutputId> + '_ {
+        let ids = self.window.iter().map(|window| window.output);
+        #[cfg(browser_preview)]
+        let ids = ids
+            .chain(
+                self.frames
+                    .iter()
+                    .flat_map(|frames| frames.routes.iter().map(|route| route.output)),
+            )
+            .chain(self.recording.iter().map(|recording| recording.output));
+        ids
     }
 
     pub(crate) fn register_outputs(&self, outputs: &mut std::collections::HashSet<OutputId>) -> Result<(), String> {
-        let unique = match self {
-            Self::Window(layout) => outputs.insert(layout.output),
-            #[cfg(browser_preview)]
-            Self::Frames { routes, .. } => routes.iter().all(|route| outputs.insert(route.output)),
-            #[cfg(browser_preview)]
-            Self::Recording { output, .. } => outputs.insert(*output),
-        };
-        unique
+        self.output_ids()
+            .all(|id| outputs.insert(id))
             .then_some(())
             .ok_or_else(|| "preview output duplicates an output route".into())
     }
 
     pub(crate) fn references(&self) -> Result<Vec<ChannelReference>, String> {
-        match self {
-            Self::Window(layout) => layout.references(),
-            #[cfg(browser_preview)]
-            Self::Frames { routes, .. } => Ok(routes.iter().filter_map(|route| route.source.reference()).collect()),
-            #[cfg(browser_preview)]
-            Self::Recording { atlas, .. } => Ok(atlas.sources.iter().filter_map(|source| source.reference()).collect()),
-        }
+        let references = self
+            .window
+            .as_ref()
+            .map(|window| window.references())
+            .transpose()?
+            .unwrap_or_default();
+        #[cfg(browser_preview)]
+        let references = references
+            .into_iter()
+            .chain(
+                self.frames
+                    .iter()
+                    .flat_map(|frames| frames.routes.iter().filter_map(|route| route.source.reference())),
+            )
+            .chain(
+                self.recording
+                    .iter()
+                    .flat_map(|recording| recording.atlas.sources.iter().filter_map(|source| source.reference())),
+            )
+            .collect();
+        Ok(references)
     }
 
     pub(crate) fn count(&self) -> usize {
-        match self {
-            Self::Window(_) => 1,
-            #[cfg(browser_preview)]
-            Self::Frames { routes, .. } => routes.len(),
-            #[cfg(browser_preview)]
-            Self::Recording { .. } => 1,
-        }
+        self.output_ids().count()
     }
 
     pub(crate) fn pass_count(&self) -> Result<usize, String> {
-        match self {
-            Self::Window(layout) => layout.pass_count(),
-            #[cfg(browser_preview)]
-            Self::Frames { routes, .. } => Ok(calibrations(routes.iter().map(|route| route.source))?.len()
-                + routes
-                    .iter()
-                    .filter(|route| {
-                        matches!(
-                            route.source,
-                            PreviewSource::BrowserParticleView { .. } | PreviewSource::ChannelTransparency { .. }
-                        )
-                    })
-                    .count()),
-            #[cfg(browser_preview)]
-            Self::Recording { .. } => Ok(1),
-        }
+        let window = self
+            .window
+            .as_ref()
+            .map(|window| window.pass_count())
+            .transpose()?
+            .unwrap_or_default();
+        #[cfg(browser_preview)]
+        let window = window
+            + self
+                .frames
+                .as_ref()
+                .map(FrameOutputs::pass_count)
+                .transpose()?
+                .unwrap_or_default()
+            + usize::from(self.recording.is_some());
+        Ok(window)
     }
 
     pub(crate) fn maximum_dependencies(&self) -> Result<usize, String> {
-        match self {
-            Self::Window(layout) => layout.maximum_dependencies(),
-            #[cfg(browser_preview)]
-            Self::Frames { routes, .. } => Ok(calibration_work(calibrations(routes.iter().map(|route| route.source))?)
-                + routes
-                    .iter()
-                    .map(|route| match route.source {
-                        PreviewSource::BrowserParticleView { .. } => 1,
-                        PreviewSource::ChannelTransparency { .. } => 2,
-                        _ => 0,
-                    })
-                    .sum::<usize>()),
-            #[cfg(browser_preview)]
-            Self::Recording { atlas, .. } => Ok(atlas.sources.len()),
-        }
+        let window = self
+            .window
+            .as_ref()
+            .map(|window| window.maximum_dependencies())
+            .transpose()?
+            .unwrap_or_default();
+        #[cfg(browser_preview)]
+        let window = window
+            + self
+                .frames
+                .as_ref()
+                .map(FrameOutputs::maximum_dependencies)
+                .transpose()?
+                .unwrap_or_default()
+            + self
+                .recording
+                .as_ref()
+                .map_or(0, |recording| recording.atlas.sources.len());
+        Ok(window)
     }
 
     #[cfg(particle_gpu)]
@@ -168,26 +218,22 @@ impl PreviewOutputs {
                 extra.1 += 2 * pools - 1;
             }
         };
-        match self {
-            Self::Window(layout) => {
-                for view in &layout.layout.views {
-                    if view.tile_groups.is_none()
-                        && let Ok(PreviewSource::ParticleView { reference }) = serde_json::from_str(&view.source)
-                    {
-                        count(reference);
-                    }
+        if let Some(window) = &self.window {
+            for view in &window.layout.views {
+                if view.tile_groups.is_none()
+                    && let Ok(PreviewSource::ParticleView { reference }) = serde_json::from_str(&view.source)
+                {
+                    count(reference);
                 }
             }
-            #[cfg(browser_preview)]
-            Self::Frames { routes, .. } => {
-                for route in routes {
-                    if let PreviewSource::BrowserParticleView { reference, .. } = route.source {
-                        count(reference);
-                    }
+        }
+        #[cfg(browser_preview)]
+        if let Some(frames) = &self.frames {
+            for route in &frames.routes {
+                if let PreviewSource::BrowserParticleView { reference, .. } = route.source {
+                    count(reference);
                 }
             }
-            #[cfg(browser_preview)]
-            Self::Recording { .. } => {}
         }
         extra
     }
@@ -201,63 +247,111 @@ impl PreviewOutputs {
         assets: &mut crate::screens::CalibrationAssets,
         handoff: Handoff<'_>,
     ) -> Result<PreviewImages, String> {
-        match self {
-            Self::Window(layout) => layout.append(submission, channels, screens, particles, assets, Some(handoff)),
-            #[cfg(browser_preview)]
-            Self::Frames { routes, descriptor } => {
-                let patterns = append_patterns(
-                    submission,
-                    calibrations(routes.iter().map(|route| route.source))?,
-                    *descriptor,
-                    assets,
-                )?;
-                for (slot, route) in routes.iter().enumerate() {
-                    #[cfg(portable_preview)]
-                    if let PreviewSource::BrowserParticleView { reference, .. } = route.source {
-                        if let Some((&draws, parameters)) = particles.get(&reference).zip(route.particle_camera.clone())
-                        {
-                            let view = append_particle_view(
-                                submission,
-                                route.output.get(),
-                                draws,
-                                parameters,
-                                TextureDescriptor {
-                                    extent: particle_extent(),
-                                    format: golden_video::PixelFormat::Rgba16Float,
-                                    ..*descriptor
-                                },
-                            );
-                            submission.plan.outputs.push(PlanOutput {
-                                id: route.output,
-                                source: view,
-                            });
-                        }
-                        continue;
-                    }
-                    if let Some(source) = resolve_texture(route.source, channels, screens, &patterns) {
-                        let source = if matches!(route.source, PreviewSource::ChannelTransparency { .. }) {
-                            transparency::frame(&mut submission.plan, slot, *descriptor, source)
-                        } else {
-                            source
-                        };
-                        submission.plan.outputs.push(PlanOutput {
-                            id: route.output,
-                            source,
-                        });
-                    }
+        // Reserve readback passes before the window can fill the remaining budget with
+        // images from its outgoing generation.
+        #[cfg(browser_preview)]
+        if let Some(frames) = &self.frames {
+            frames.append(submission, channels, screens, particles, assets)?;
+        }
+        #[cfg(browser_preview)]
+        if let Some(recording) = &self.recording {
+            recording.atlas.append(
+                &mut submission.plan,
+                recording.output,
+                recording.descriptor,
+                channels,
+                screens,
+            )?;
+        }
+        self.window
+            .as_ref()
+            .map(|window| window.append(submission, channels, screens, particles, assets, Some(handoff)))
+            .transpose()
+            .map(Option::unwrap_or_default)
+    }
+}
+
+#[cfg(browser_preview)]
+impl FrameOutputs {
+    fn pass_count(&self) -> Result<usize, String> {
+        Ok(calibrations(self.routes.iter().map(|route| route.source))?.len()
+            + self
+                .routes
+                .iter()
+                .filter(|route| {
+                    matches!(
+                        route.source,
+                        PreviewSource::BrowserParticleView { .. } | PreviewSource::ChannelTransparency { .. }
+                    )
+                })
+                .count())
+    }
+
+    fn maximum_dependencies(&self) -> Result<usize, String> {
+        Ok(
+            calibration_work(calibrations(self.routes.iter().map(|route| route.source))?)
+                + self
+                    .routes
+                    .iter()
+                    .map(|route| match route.source {
+                        PreviewSource::BrowserParticleView { .. } => 1,
+                        PreviewSource::ChannelTransparency { .. } => 2,
+                        _ => 0,
+                    })
+                    .sum::<usize>(),
+        )
+    }
+
+    fn append(
+        &self,
+        submission: &mut PlanSubmission,
+        channels: &HashMap<ChannelReference, TextureId>,
+        screens: &HashMap<ScreenId, TextureId>,
+        _particles: &HashMap<ChannelReference, ParticleDraws<'_>>,
+        assets: &mut crate::screens::CalibrationAssets,
+    ) -> Result<(), String> {
+        let patterns = append_patterns(
+            submission,
+            calibrations(self.routes.iter().map(|route| route.source))?,
+            self.descriptor,
+            assets,
+            PreviewLayout::CALIBRATION_TEXTURE_BASE | (1 << 61),
+        )?;
+        for (slot, route) in self.routes.iter().enumerate() {
+            #[cfg(portable_preview)]
+            if let PreviewSource::BrowserParticleView { reference, .. } = route.source {
+                if let Some((&draws, parameters)) = _particles.get(&reference).zip(route.particle_camera.clone()) {
+                    let view = append_particle_view(
+                        submission,
+                        route.output.get(),
+                        draws,
+                        parameters,
+                        TextureDescriptor {
+                            extent: particle_extent(),
+                            format: golden_video::PixelFormat::Rgba16Float,
+                            ..self.descriptor
+                        },
+                    );
+                    submission.plan.outputs.push(PlanOutput {
+                        id: route.output,
+                        source: view,
+                    });
                 }
-                Ok(PreviewImages::new())
+                continue;
             }
-            #[cfg(browser_preview)]
-            Self::Recording {
-                atlas,
-                output,
-                descriptor,
-            } => {
-                atlas.append(&mut submission.plan, *output, *descriptor, channels, screens)?;
-                Ok(PreviewImages::new())
+            if let Some(source) = resolve_texture(route.source, channels, screens, &patterns) {
+                let source = if matches!(route.source, PreviewSource::ChannelTransparency { .. }) {
+                    transparency::frame(&mut submission.plan, slot, self.descriptor, source)?
+                } else {
+                    source
+                };
+                submission.plan.outputs.push(PlanOutput {
+                    id: route.output,
+                    source,
+                });
             }
         }
+        Ok(())
     }
 }
 
@@ -289,14 +383,12 @@ fn append_patterns(
     calibrations: Vec<(Calibration, Extent2D)>,
     descriptor: TextureDescriptor,
     assets: &mut crate::screens::CalibrationAssets,
+    texture_base: u64,
 ) -> Result<HashMap<PreviewSource, TextureId>, String> {
     let mut patterns = HashMap::new();
     for (mode, extent) in calibrations {
         let texture = TextureId::new(
-            PreviewLayout::CALIBRATION_TEXTURE_BASE
-                | ((mode as u64) << 32)
-                | (u64::from(extent.width()) << 16)
-                | u64::from(extent.height()),
+            texture_base | ((mode as u64) << 32) | (u64::from(extent.width()) << 16) | u64::from(extent.height()),
         )
         .unwrap();
         let pattern = crate::screens::calibration::pattern(mode, extent, assets)?
@@ -341,6 +433,9 @@ fn resolve_texture(
 
 impl PreviewLayout {
     /// The fixed window-compositor passes precede ordinary channel allocations.
+    #[cfg(browser_preview)]
+    pub(crate) const RESERVED_TEXTURES: u64 = recording::TARGET;
+    #[cfg(not(browser_preview))]
     pub(crate) const RESERVED_TEXTURES: u64 = transparency::LAST_RESERVED_TEXTURE;
     pub(crate) const PASS_COUNT: usize = 5;
     /// Calibration route identities encode mode and extent in a separate namespace.
@@ -417,7 +512,13 @@ impl PreviewLayout {
         assets: &mut crate::screens::CalibrationAssets,
         handoff: Option<Handoff<'_>>,
     ) -> Result<PreviewImages, String> {
-        let patterns = append_patterns(submission, calibrations(self.sources()?)?, self.descriptor, assets)?;
+        let patterns = append_patterns(
+            submission,
+            calibrations(self.sources()?)?,
+            self.descriptor,
+            assets,
+            Self::CALIBRATION_TEXTURE_BASE,
+        )?;
         let particle_views = self.append_particle_views(submission, _particles);
         let images = handoff
             .map(|handoff| {

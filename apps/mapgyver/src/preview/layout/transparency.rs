@@ -12,6 +12,13 @@ const SHADES: [u8; 2] = [46, 60];
 const BACKDROP_SIZE: u32 = CELLS * 8;
 const FIRST_TARGET: u64 = 6;
 const ATLAS: u64 = FIRST_TARGET + 64;
+#[cfg(browser_preview)]
+pub(super) const BROWSER_TARGET_COUNT: usize = golden_core::transport::BrowserPreviews::SOURCE_LIMIT;
+#[cfg(browser_preview)]
+const FIRST_BROWSER_TARGET: u64 = ATLAS + 1;
+#[cfg(browser_preview)]
+pub(super) const LAST_RESERVED_TEXTURE: u64 = ATLAS + BROWSER_TARGET_COUNT as u64;
+#[cfg(not(browser_preview))]
 pub(super) const LAST_RESERVED_TEXTURE: u64 = ATLAS;
 
 pub(super) fn source_extent(plan: &RenderPlan, source: TextureId) -> Option<Extent2D> {
@@ -57,9 +64,8 @@ fn pattern(extent: Extent2D) -> Layer {
     )
 }
 
-fn append(plan: &mut RenderPlan, slot: usize, descriptor: TextureDescriptor, layers: Vec<Layer>) -> TextureId {
-    assert!(slot < (ATLAS - FIRST_TARGET) as usize);
-    let output = TextureId::new(FIRST_TARGET + slot as u64).unwrap();
+fn append(plan: &mut RenderPlan, id: u64, descriptor: TextureDescriptor, layers: Vec<Layer>) -> TextureId {
+    let output = TextureId::new(id).unwrap();
     plan.passes.push(RenderPass {
         id: PassId::new(output.get()).unwrap(),
         output,
@@ -77,16 +83,25 @@ pub(super) fn backdrop(
 ) -> TextureId {
     // Keep an inexpensive backing separate from the native source image and its live placement.
     let extent = fit(content, Extent2D::new(BACKDROP_SIZE, BACKDROP_SIZE).unwrap());
+    assert!(slot < (ATLAS - FIRST_TARGET) as usize);
     append(
         plan,
-        slot,
+        FIRST_TARGET + slot as u64,
         TextureDescriptor { extent, ..descriptor },
         vec![pattern(extent)],
     )
 }
 
 #[cfg(browser_preview)]
-pub(super) fn frame(plan: &mut RenderPlan, slot: usize, descriptor: TextureDescriptor, source: TextureId) -> TextureId {
+pub(super) fn frame(
+    plan: &mut RenderPlan,
+    slot: usize,
+    descriptor: TextureDescriptor,
+    source: TextureId,
+) -> Result<TextureId, String> {
+    if slot >= BROWSER_TARGET_COUNT {
+        return Err("browser transparency routes exceed admitted source count".into());
+    }
     let content = source_extent(plan, source).unwrap_or(descriptor.extent);
     let extent = fit(content, descriptor.extent);
     #[cfg(not(portable_preview))]
@@ -94,12 +109,12 @@ pub(super) fn frame(plan: &mut RenderPlan, slot: usize, descriptor: TextureDescr
     #[cfg(portable_preview)]
     let checker = portable_pattern(plan, extent);
     // Composite before the opaque browser readback. Only this preview route samples the result.
-    append(
+    Ok(append(
         plan,
-        slot,
+        FIRST_BROWSER_TARGET + slot as u64,
         TextureDescriptor { extent, ..descriptor },
         vec![checker, layer(source.into(), SampleFilter::Linear)],
-    )
+    ))
 }
 
 #[cfg(portable_preview)]

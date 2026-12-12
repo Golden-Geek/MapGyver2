@@ -68,6 +68,16 @@ cadence and 1080p60 measurement are part of the final qualification.
 [Slime test](../../apps/mapgyver/tests/browser/slime-extension.mjs) ·
 [Golden SDK matrix](https://github.com/Golden-Geek/GoldenCore/actions/runs/49033510682)
 
+The combined plan fixture adds and removes window preview, browser frames and a
+recording atlas while the Screen stays active. It verifies one stable Slime compute
+pass and checks that the browser's Screen image and recording atlas use the same
+Screen texture. Golden readback tests match two outputs by device and submission
+serial before comparing their pixels. The plan fixture passed on Windows and Linux.
+D3D11 and wgpu matched the readbacks on Windows. The Golden compute workflow also
+passed on Windows, Ubuntu and macOS. The desktop and Recorder workers still need to publish through the same runtime.
+[MapGyver plan fixture](../../apps/mapgyver/src/media/rendering/tests/shared_extension.rs) ·
+[Golden readback tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/49035398551)
+
 ## Recorder software check
 
 The Windows ordinary host passed the bundled workbench and automation fixture for
