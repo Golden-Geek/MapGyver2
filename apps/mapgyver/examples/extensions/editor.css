@@ -30,17 +30,34 @@ input {
 input[type='range'] {
 	inline-size: min(7rem, 27vw);
 }
-canvas {
-	display: block;
-	inline-size: 100%;
-	max-block-size: 65vh;
-	aspect-ratio: 16 / 9;
+.viewport {
+	--frame-aspect: 1.7777778;
+	position: relative;
+	inline-size: min(100%, calc(65vh * var(--frame-aspect)));
+	aspect-ratio: var(--frame-aspect);
 	margin-block-start: 0.75rem;
 	border: 1px solid #444d5c;
 	background: #12151b;
+}
+.viewport > img,
+.viewport > canvas {
+	position: absolute;
+	inset: 0;
+	inline-size: 100%;
+	block-size: 100%;
+}
+.viewport > img {
+	pointer-events: none;
+	user-select: none;
+}
+.viewport > img:not([src]) {
+	visibility: hidden;
+}
+canvas {
 	touch-action: none;
 	cursor: crosshair;
 }
+
 p {
 	margin-block: 0.55rem 0;
 	color: #b7c1d3;

@@ -5,21 +5,35 @@ import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
-import { child, mediaExtensionHost } from './media-extension-host.mjs';
+import {
+	child,
+	editorPixels,
+	installExtensionArchive,
+	mediaExtensionHost
+} from './media-extension-host.mjs';
 import { openInitialScreenHeadless } from '../headless/initial-screen-host.mjs';
 
 assert(process.env.MAPGYVER_TEST_BINARY, 'Select a MapGyver build with browser preview enabled');
 const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-drawing-'));
-const installed = path.join(
-	directory,
-	'data',
-	'MapGyver',
-	'extensions',
-	'mapgyver.examples.drawing'
-);
-execFileSync(process.execPath, ['apps/mapgyver/examples/extensions/drawing/build.mjs', installed], {
-	stdio: 'inherit'
-});
+const archive = process.env.MAPGYVER_TEST_DRAWING_PACKAGE;
+if (archive) {
+	await installExtensionArchive(directory, archive);
+} else {
+	const installed = path.join(
+		directory,
+		'data',
+		'MapGyver',
+		'extensions',
+		'mapgyver.examples.drawing'
+	);
+	execFileSync(
+		process.execPath,
+		['apps/mapgyver/examples/extensions/drawing/build.mjs', installed],
+		{
+			stdio: 'inherit'
+		}
+	);
+}
 const host = await openInitialScreenHeadless(directory, {
 	frontend: true,
 	environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' }
@@ -32,26 +46,14 @@ const {
 	edit,
 	graph,
 	wait,
+	createFromMenu,
+	duplicateMedia,
 	pixels: samplePixels
 } = mediaExtensionHost(host);
 
 try {
 	await authenticate();
 	const extent = { width: 320, height: 180 };
-	const { reference } = await edit({
-		kind: 'CreateMediaByType',
-		media_type: 'mapgyver.media.extension:mapgyver.examples.drawing:drawing',
-		label: 'Drawing'
-	});
-	await edit({
-		kind: 'ConfigureMediaResolution',
-		media: reference.media,
-		size: { kind: 'Fixed', extent }
-	});
-	assert.equal(
-		(await edit({ kind: 'InspectChannel', reference })).snapshot.definition.source.kind,
-		'ExtensionCanvas'
-	);
 	browser = await chromium.launch({ headless: true });
 	const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 	page.setDefaultTimeout(10000);
@@ -63,6 +65,16 @@ try {
 		.getByRole('tab')
 		.filter({ hasText: /^Medias$/ })
 		.click();
+	const reference = await createFromMenu(page, 'Drawing');
+	await edit({
+		kind: 'ConfigureMediaResolution',
+		media: reference.media,
+		size: { kind: 'Fixed', extent }
+	});
+	assert.equal(
+		(await edit({ kind: 'InspectChannel', reference })).snapshot.definition.source.kind,
+		'ExtensionCanvas'
+	);
 	await page
 		.locator('[data-panel-id="media-manager"]')
 		.getByRole('button', { name: 'Open Drawing Editor' })
@@ -117,9 +129,9 @@ try {
 		);
 		await submit('mouseReleased', 0.82, 0, 0);
 	}
-	async function strokes() {
+	async function strokes(media = reference.media) {
 		const nodes = await graph();
-		const owner = nodes.find((node) => node.uuid === reference.media);
+		const owner = nodes.find((node) => node.uuid === media);
 		const settings = child(nodes, owner, 'extension_settings');
 		const folder = child(nodes, settings, 'strokes');
 		const read = (id) => nodes.find((node) => node.node_id === id);
@@ -145,6 +157,11 @@ try {
 	const painted = ([r, g, b]) => g > 65 && b > 90 && b > r + 30;
 	const blank = (rgb) => rgb.every((value) => value < 22);
 
+	await wait(
+		() => editorPixels(panel, positions),
+		(rgb) => !!rgb,
+		'First editor frame'
+	);
 	await panel.getByLabel('Size').waitFor();
 	await brush('radius', 0.07);
 	await brush('wetness', 1);
@@ -182,6 +199,8 @@ try {
 	const accepts = (rgb) =>
 		rgb && painted(rgb[0]) && rgb[1][2] > 30 && rgb[0][2] > rgb[1][2] + 30 && blank(rgb[2]);
 	await wait(() => pixels(drawing, positions), accepts, 'Wet and dry Preview pixels');
+
+	await wait(() => editorPixels(panel, positions), accepts, 'Host-rendered editor viewport');
 
 	const { reference: composition } = await edit({
 		kind: 'CreateMedia',
@@ -244,6 +263,16 @@ try {
 		[output, mapped]
 	])
 		await wait(() => pixels(source, points), accepts, 'Pixels with the editor closed');
+	const duplicate = await duplicateMedia(reference.media);
+	const copiedStrokes = await strokes(duplicate);
+	assert.deepEqual(
+		copiedStrokes.map(({ id, ...stroke }) => stroke),
+		savedStrokes.map(({ id, ...stroke }) => stroke)
+	);
+	assert(copiedStrokes.every((stroke, index) => stroke.id !== savedStrokes[index].id));
+	await edit({ kind: 'RemoveMedia', media: duplicate });
+	assert.deepEqual(await strokes(), savedStrokes);
+
 	const project = path.join(directory, 'drawing.mapgyver');
 	assert.equal((await post('project-save', { path: project })).ok, true);
 	assert.equal((await post('project-new', {})).ok, true);
@@ -252,7 +281,7 @@ try {
 	await wait(() => pixels(drawing, positions), accepts, 'Drawing replay after project reopen');
 	assert.deepEqual(errors, []);
 	console.log(
-		'Drawing package passed mouse and pen authoring, undo and redo, Preview, Composition, mapped Screen, and reload'
+		'Drawing package passed mouse and pen authoring, undo and redo, editor viewport, Preview, Composition, mapped Screen, and reload'
 	);
 } finally {
 	await browser?.close();

@@ -4,12 +4,18 @@ import {
 	type ExtensionPanelTarget
 } from 'golden_ui/extensions/panel';
 
-import { pointerSamples, unit, type Point } from '../pointer-stroke';
+import {
+	attachExtensionViewport,
+	pointerSamples,
+	unit,
+	type Point
+} from 'golden_ui/extensions/viewport';
 type Color = [r: number, g: number, b: number, a: number];
 type Brush = { radius: number; color: Color; wetness: number };
 type Stroke = { pointer: number; target: string; brush: Brush; points: Point[] };
 
 const golden = connectExtensionPanel();
+attachExtensionViewport(golden, document.querySelector('img')!);
 const canvas = document.querySelector('canvas')!;
 const ctx = canvas.getContext('2d')!;
 const radius = document.querySelector<HTMLInputElement>('#radius')!;
@@ -119,6 +125,7 @@ new ResizeObserver(resize).observe(canvas);
 
 canvas.addEventListener('pointerdown', (event) => {
 	if (!target || committing || stroke || event.button !== 0) return;
+	event.preventDefault();
 	stroke = { pointer: event.pointerId, target: target.uuid, brush: readBrush(), points: [] };
 	canvas.setPointerCapture(event.pointerId);
 	status.textContent = hint;

@@ -17,8 +17,11 @@
 				>Wetness <input id="wetness" type="range" min="0" max="1" step="0.01" value="0.65" disabled
 			/></label>
 		</div>
-		<canvas aria-label="Brush input"></canvas>
-		<p id="status" role="status">The Final channel shows the saved drawing in Media Preview.</p>
+		<div class="viewport">
+			<img alt="" draggable="false" />
+			<canvas aria-label="Brush input"></canvas>
+		</div>
+		<p id="status" role="status">Paint with a mouse or pen.</p>
 		<script type="module" src="./editor.ts"></script>
 	</body>
 </html>

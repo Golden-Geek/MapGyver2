@@ -17,8 +17,8 @@ MapGyver --install-extension target/drawing.golden-extension
 ```
 
 Launch MapGyver, choose **Drawing** from **Add Media**, and open **Drawing Editor**
-from the Drawing row. Use **Media Preview** to see saved strokes. The editor canvas
-shows the current gesture as you draw.
+from the Drawing row. The editor shows the rendered drawing beneath your current
+gesture. The same Final channel is available in **Media Preview**.
 
 The package uses the public Golden panel and record APIs and declares the MapGyver
 `canvasStrokes` renderer. The renderer reads X, Y, and pressure from a Vec3 parameter

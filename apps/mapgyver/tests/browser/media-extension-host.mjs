@@ -1,5 +1,19 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdir } from 'node:fs/promises';
+import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+
+export async function installExtensionArchive(directory, archive) {
+	const data = path.join(directory, 'data');
+	await mkdir(data);
+	const variable = process.platform === 'win32' ? 'APPDATA' : 'XDG_DATA_HOME';
+	execFileSync(process.env.MAPGYVER_TEST_BINARY, ['--install-extension', path.resolve(archive)], {
+		env: { ...process.env, [variable]: data },
+		stdio: 'inherit',
+		timeout: 10000
+	});
+}
 
 export function mediaExtensionHost(host) {
 	let token;
@@ -68,9 +82,59 @@ export function mediaExtensionHost(host) {
 		);
 	}
 
-	return { authenticate, post, intent, edit, graph, wait, pixels };
+	async function createFromMenu(page, label) {
+		const panel = page.locator('[data-panel-id="media-manager"]');
+		await panel.getByTitle('Create media or folder').getByRole('button').click();
+		await page.getByRole('menuitem', { name: label, exact: true }).click();
+		return wait(
+			async () => {
+				const nodes = await graph();
+				const media = nodes.find(
+					(node) => node.node_type === 'mapgyver.media' && node.meta.label === label
+				);
+				const channels = nodes.find(
+					(node) =>
+						media?.children.includes(node.node_id) && node.node_type === 'mapgyver.media.channels'
+				);
+				const channel = nodes.find(
+					(node) =>
+						channels?.children.includes(node.node_id) && node.node_type === 'mapgyver.media.channel'
+				);
+				return media && channel ? { media: media.uuid, channel: channel.uuid } : null;
+			},
+			(reference) => !!reference,
+			label + ' created from Add Media'
+		);
+	}
+
+	async function duplicateMedia(uuid) {
+		const before = await graph();
+		const owner = before.find((node) => node.uuid === uuid);
+		const parent = before.find((node) => node.children?.includes(owner.node_id));
+		await intent({ kind: 'duplicateNode', source: owner.node_id, new_parent: parent.node_id });
+		const existing = new Set(before.map((node) => node.uuid));
+		const duplicate = (await graph()).find(
+			(node) => node.node_type === 'mapgyver.media' && !existing.has(node.uuid)
+		);
+		assert(duplicate, 'Media can be duplicated');
+		return duplicate.uuid;
+	}
+
+	return { authenticate, post, intent, edit, graph, wait, pixels, createFromMenu, duplicateMedia };
 }
 
 export function child(nodes, parent, decl) {
 	return nodes.find((node) => parent.children?.includes(node.node_id) && node.decl_id === decl);
+}
+
+export async function editorPixels(panel, positions) {
+	return panel.locator('img').evaluate((image, positions) => {
+		if (!image.complete || !image.naturalWidth) return null;
+		const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
+		const ctx = canvas.getContext('2d');
+		ctx.drawImage(image, 0, 0);
+		return positions.map(([x, y]) =>
+			[...ctx.getImageData(x * canvas.width, y * canvas.height, 1, 1).data].slice(0, 3)
+		);
+	}, positions);
 }

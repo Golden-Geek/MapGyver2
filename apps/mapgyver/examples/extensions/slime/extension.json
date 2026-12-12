@@ -2,12 +2,13 @@
 	"manifestVersion": 1,
 	"id": "mapgyver.examples.slime",
 	"name": "Slime",
-	"version": "1.0.0",
+	"version": "1.1.0",
 	"requires": {
 		"golden.extensions": 1,
 		"golden.extensions.panels": 1,
 		"golden.extensions.records": 1,
 		"mapgyver.media": 1,
+    "mapgyver.media.editor-frame": 1,
 		"mapgyver.media.compute": 1
 	},
 	"nodes": [

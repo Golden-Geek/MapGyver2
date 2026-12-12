@@ -20,10 +20,11 @@
 			/></label>
 			<label><input id="paused" type="checkbox" disabled /> Pause</label>
 		</div>
-		<canvas aria-label="Seed brush input"></canvas>
-		<p id="status" role="status">
-			Paint seed strokes here and watch the simulation in Media Preview.
-		</p>
+		<div class="viewport">
+			<img alt="" draggable="false" />
+			<canvas aria-label="Seed brush input"></canvas>
+		</div>
+		<p id="status" role="status">Paint seed strokes to restart the simulation.</p>
 		<script type="module" src="./editor.ts"></script>
 	</body>
 </html>
