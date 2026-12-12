@@ -36,10 +36,14 @@ replaced project. Golden scripts can call installed operations through
 `gc.invokeAppOperation` and receive `onAppOperationResult` on a later engine turn.
 Headless fixtures on Windows, macOS, and Linux verified that a script receives a guest
 failure and can then complete another operation.
-The authenticated panel catalog serves package assets for isolated web panels. The Windows
-host fixture verified script delivery to an opaque panel origin and rejection of that
-origin by the authenticated project API. Workbench docking, the typed panel bridge, and
-the desktop fixture remain open.
+The authenticated panel catalog serves package assets for isolated web panels. Transport
+tests passed on Windows, macOS, and Linux. Golden's workbench lists installed panels in the
+dock menu and restores them by stable package ID. Panels can follow selection or bind to a
+node, group typed parameter edits, and call declared WebAssembly operations.
+The non-media Counter fixture passed in Chromium on Windows. It exercised grouped undo and
+redo, tab switching, dock restoration, selection, operation denial, guest failure recovery,
+and project replacement. The TypeScript starter built, validated, and packed on Windows.
+Linux browser verification runs in CI. Native desktop qualification remains open.
 [Acceptance gates](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) ·
 [Golden package commit](https://github.com/Golden-Geek/GoldenCore/commit/017068860c8d74b3cae3dd33484aaa67fa780f5b) ·
 [Golden node fixture](https://github.com/Golden-Geek/GoldenCore/commit/665f296b7651fbfe86a517eab32b625a57b798d3) ·
@@ -48,7 +52,9 @@ the desktop fixture remain open.
 [Shared host tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48965868679) ·
 [Hosted operation tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48978941076) ·
 [Script operation tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48983095774) ·
-[Panel transport tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48983807342)
+[Panel transport tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48983807342) ·
+[Workbench and cross-platform tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48986230105) ·
+[TypeScript panel starter](../../golden/crates/golden_extensions/examples/panel-starter/README.md)
 
 ## Current qualification
 
