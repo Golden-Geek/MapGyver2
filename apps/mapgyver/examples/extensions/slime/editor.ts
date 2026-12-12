@@ -81,11 +81,15 @@ canvas.addEventListener('pointerup', (event) => {
 	collect(event, stroke.points.at(-1)?.[2]);
 	void finishStroke();
 });
-for (const eventType of ['pointercancel', 'lostpointercapture']) {
-	canvas.addEventListener(eventType, (event) => {
-		if (stroke?.pointer === (event as PointerEvent).pointerId) cancelStroke();
-	});
-}
+canvas.addEventListener('pointercancel', (event) => {
+	if (stroke?.pointer === event.pointerId) cancelStroke();
+});
+canvas.addEventListener('pointerleave', (event) => {
+	if (stroke?.pointer === event.pointerId && !canvas.hasPointerCapture(event.pointerId)) {
+		cancelStroke();
+	}
+});
+window.addEventListener('blur', cancelStroke);
 
 function collect(event: PointerEvent, releasePressure?: number) {
 	if (stroke?.pointer !== event.pointerId) return;
