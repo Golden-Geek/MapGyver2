@@ -5,7 +5,9 @@ use crate::{
         browser::native_desktop::{self as browser, Frames},
         capture::{CapturedPreview, capture_presentation_at, capture_presentation_with_time},
         layout::PreviewOutputs,
+        live_recording::LiveRecording,
         protocol::{PREVIEW_INSTALLATION_EVENT, PREVIEW_STATUS_EVENT, PreviewSource, PreviewStatus},
+        recording::RecordingDemand,
     },
 };
 use golden_core::{app::NativePresentationStop, application::ProductionRuntime};
@@ -27,6 +29,7 @@ use tauri::Emitter;
 struct Owner {
     renderer: ChannelRenderer,
     browser: Frames,
+    recording: LiveRecording,
     #[cfg(target_arch = "x86_64")]
     omt: Vec<(OutputId, super::omt_output::Publisher)>,
     gpu: String,
@@ -102,6 +105,7 @@ fn create(
     targets: &[super::targets::Target],
     output_windows: &mut super::output_windows::OutputWindows,
     notifier: WorkerNotifier,
+    recording: RecordingDemand,
     #[cfg(feature = "video-files")] file_budget: &mut Option<(u64, golden_video::native::GpuFrameBudget)>,
 ) -> io::Result<(Owner, D3d11Control)> {
     // A renderer recreation follows complete old-owner retirement. Query this process on
@@ -129,8 +133,8 @@ fn create(
             .ok_or_else(|| io::Error::other("adapter memory cannot cover retained Video source admission"))?
     };
     let mut config = crate::preview::config::configuration(admission, Some(notifier.clone()));
-    config.video.plan_limits.max_outputs += browser::SLOTS;
-    config.video.plan_limits.max_passes += browser::SLOTS;
+    config.video.plan_limits.max_outputs += browser::SLOTS + 1;
+    config.video.plan_limits.max_passes += browser::SLOTS + 1;
     let limits = config.video.plan_limits;
     let mut outputs = vec![OutputBinding::Window {
         id: OutputId::new(1).unwrap(),
@@ -161,7 +165,7 @@ fn create(
             windows.push((target.id, lease));
         }
     }
-    let (bindings, browser) = Frames::new();
+    let (bindings, browser) = Frames::new(&notifier);
     outputs.extend(bindings);
     let diagnostics = super::diagnostics::prepare();
     let runtime = VideoRuntime::spawn_d3d11(
@@ -187,6 +191,7 @@ fn create(
     let mut owner = Owner {
         renderer: ChannelRenderer::new(runtime, limits),
         browser,
+        recording: LiveRecording::native(recording, notifier.clone()),
         #[cfg(target_arch = "x86_64")]
         omt,
         gpu: adapter.description.clone(),
@@ -236,6 +241,7 @@ fn create(
 pub(super) struct Input {
     pub runtime: ProductionRuntime<AppNode>,
     pub browser: golden_core::transport::BrowserPreviews,
+    pub recording: RecordingDemand,
     pub window: tauri::WebviewWindow,
     pub hwnd: isize,
     pub initial_extent: Extent2D,
@@ -252,6 +258,7 @@ pub(super) struct Input {
 
 pub(super) fn run(input: Input) -> io::Result<()> {
     let _session = SessionOwner(input.controller.clone());
+    input.recording.set_notifier(input.notifier.clone());
     #[cfg(feature = "video-files")]
     let _videos = crate::media::video::metadata::Service::start(input.runtime.clone())?;
     let mut owner: Option<Owner> = None;
@@ -530,16 +537,21 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 }
                 let mut presentation_changed =
                     published.is_none_or(|(routing, _)| routing != layout.routing_generation);
-                let browser_routes =
-                    browser::live_routes(&input.browser, input.runtime.current_project_generation().get());
+                let generation = input.runtime.current_project_generation().get();
+                let browser_routes = browser::live_routes(&input.browser, generation);
+                let record_request = input.recording.request(generation);
                 let mut changed = presentation_changed
                     || capture.as_ref().is_none_or(|capture| !capture.is_current())
-                    || owner
-                        .as_ref()
-                        .is_some_and(|owner| owner.browser.changed(&browser_routes));
+                    || owner.as_ref().is_some_and(|owner| {
+                        owner.browser.changed(&browser_routes)
+                            || owner.recording.planned != record_request.as_ref().map(|request| request.key)
+                    });
                 let sources = || {
                     let mut sources = preview.sources()?;
                     sources.extend(browser::sources(&browser_routes));
+                    if let Some(request) = &record_request {
+                        sources.extend(request.atlas.sources.iter().copied());
+                    }
                     Ok::<_, String>(sources)
                 };
                 if changed {
@@ -603,7 +615,11 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     capture = Some(next);
                 }
                 if owner.is_none() {
-                    if layout.views.is_empty() && topology.is_empty() && browser_routes.is_empty() {
+                    if layout.views.is_empty()
+                        && topology.is_empty()
+                        && browser_routes.is_empty()
+                        && record_request.is_none()
+                    {
                         let next = capture.as_ref().ok_or("presentation capture missing")?;
                         sync_applications(
                             &input,
@@ -629,6 +645,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                         &topology,
                         &mut output_windows,
                         input.notifier.clone(),
+                        input.recording.clone(),
                         #[cfg(feature = "video-files")]
                         &mut file_budget,
                     )
@@ -667,7 +684,18 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     changed = true;
                     presentation_changed = true;
                 }
-                let Owner { renderer, browser, .. } = owner.as_mut().unwrap();
+                let Owner {
+                    renderer,
+                    browser,
+                    recording,
+                    ..
+                } = owner.as_mut().unwrap();
+                let attached = recording.reconcile(record_request.as_ref(), renderer);
+                let recording_ready = if let Some(request) = &record_request {
+                    attached && recording.ready_to_submit(request, renderer)?
+                } else {
+                    true
+                };
                 let project = input.runtime.read_model().current_project_file();
                 let root = project
                     .current_path
@@ -676,7 +704,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     .map(std::path::Path::to_path_buf)
                     .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
                 changed |= renderer.set_file_root(&root)?;
-                if changed {
+                if changed && recording_ready {
                     let next = capture.as_ref().ok_or("presentation capture missing")?;
                     let project = next.channels.project;
                     let demand = next.channels.application_demand();
@@ -690,8 +718,26 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     )? {
                         renderer.bind_applications(retainer);
                     }
-                    let outputs = browser::plan(PreviewOutputs::from(preview), &browser_routes);
-                    renderer.publish_presentation(next, outputs)?;
+                    if input.runtime.current_project_generation().get() != generation {
+                        return Ok(());
+                    }
+                    let mut outputs = browser::plan(PreviewOutputs::from(preview), &browser_routes);
+                    let mut recording_key = None;
+                    if let Some(request) = &record_request
+                        && let Some(output) = recording.output(request, next)
+                    {
+                        outputs = outputs.with_recording(output.atlas, output.output, output.descriptor);
+                        recording_key = Some(request.key);
+                    }
+                    if let Err(error) = renderer.publish_presentation(next, outputs) {
+                        if next.is_current()
+                            && let Some(key) = recording_key
+                        {
+                            recording.demand.fail(key, error.clone());
+                        }
+                        return Err(error);
+                    }
+                    recording.planned = recording_key;
                     browser.submitted(browser_routes);
                     // A change to pixels or the Sequence playhead does not invalidate already
                     // presented geometry. Keep it visible until the replacement frame arrives.
@@ -701,7 +747,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     }
                     published = Some((layout.routing_generation, project));
                     installed = None;
-                } else {
+                } else if !changed {
                     renderer.refresh()?;
                 }
                 let project = capture.as_ref().ok_or("presentation capture missing")?.channels.project;
@@ -721,6 +767,9 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 let mut outcomes = Vec::new();
                 renderer.drain_outcomes(&mut outcomes, NonZeroUsize::new(8).unwrap());
                 for outcome in outcomes {
+                    if recording.observe_reset(&outcome) {
+                        continue;
+                    }
                     match outcome.result {
                         OutcomeKind::Installed { generation, .. }
                             if Some(outcome.request) == renderer.latest_request() =>
@@ -733,15 +782,22 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                                     topology.len()
                                 );
                             }
+                            recording.confirm(generation.identity);
                             browser.installed(generation.identity, capture.as_ref(), renderer);
                             installed = Some((layout.routing_generation, outcome.request, generation, None));
                         }
                         OutcomeKind::Rejected(failure) if Some(outcome.request) == renderer.latest_request() => {
+                            if failure.code() != golden_video::runtime::FailureCode::StaleSource
+                                && let Some(key) = recording.planned
+                            {
+                                recording.demand.fail(key, failure.to_string());
+                            }
                             return Err(failure.to_string());
                         }
                         _ => {}
                     }
                 }
+                recording.deliver(record_request.as_ref(), renderer);
                 browser.deliver()?;
                 if let Some((generation, request, plan, first)) = &mut installed
                     && let Some(frame) = renderer

@@ -48,7 +48,13 @@ Slime state the Screen already advanced. Golden's native attachment check confir
 that a new readback can join the same GPU submission as its peer without replacing
 the device or clock. [Windows Preview test](../../apps/mapgyver/tests/headless/recorder-slime.mjs)
 
-- [ ] Connect Windows Recorder to the Screen's live renderer and verify shared ticks under load.
+Windows Recorder now uses the same live D3D11 renderer as Screen and Preview.
+The desktop Spout and headless tests recorded the already-advanced Slime state
+from both the Screen and direct Media tracks. A resized take restored the seed
+after an explicit reset. Linux wgpu passed the same checks in the headless and
+X11 desktop hosts. [Shared recording test](../../apps/mapgyver/tests/headless/recorder-slime.mjs)
+
+- [ ] Verify shared Screen, Preview and Recorder submissions during a sustained Windows take.
 - [ ] Verify device recovery and representative native desktop editing on Windows and a portable platform.
 
 ### Windows Screen rendering

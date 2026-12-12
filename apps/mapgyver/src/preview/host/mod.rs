@@ -36,6 +36,7 @@ pub(crate) fn presentation(
     runtime: ProductionRuntime<AppNode>,
     browser: BrowserPreviews,
     browser_role: DesktopRoutes,
+    recording: super::recording::RecordingDemand,
 ) -> io::Result<NativePresentation<tauri::Wry>> {
     browser_role.claim();
     let (send, signal) = mpsc::sync_channel(1);
@@ -69,6 +70,7 @@ pub(crate) fn presentation(
             worker::run(worker::Input {
                 runtime,
                 browser,
+                recording,
                 window,
                 hwnd,
                 initial_extent,

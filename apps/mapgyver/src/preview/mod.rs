@@ -13,5 +13,7 @@ pub(crate) mod runtime_status;
 #[cfg(test)]
 mod tests;
 
-#[cfg(portable_preview)]
+#[cfg(browser_preview)]
+mod live_recording;
+#[cfg(browser_preview)]
 pub(crate) mod recording;

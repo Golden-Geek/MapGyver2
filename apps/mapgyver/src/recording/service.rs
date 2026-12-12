@@ -5,16 +5,11 @@ use super::{
     encode, log_message, recorder,
 };
 use crate::app::AppNode;
-#[cfg(portable_preview)]
-use crate::preview::browser::portable_recorder::Renderer;
-#[cfg(native_d3d11)]
-use crate::preview::browser::recorder::Renderer;
+use crate::preview::browser::live_recorder::Renderer;
 use golden_core::{
     application::{ProductionRuntime, ProjectTransactions},
     ui_sync::UiEditIntent,
 };
-#[cfg(native_d3d11)]
-use golden_io::WorkerNotifier;
 use golden_io::{BoundedWorker, RetirementPool, WorkerLimits};
 use serde_json::json;
 use std::{
@@ -33,7 +28,7 @@ const READBACK_TIMEOUT: Duration = Duration::from_secs(3);
 pub(crate) fn start(
     runtime: ProductionRuntime<AppNode>,
     audio: AudioHub,
-    #[cfg(portable_preview)] recording_demand: crate::preview::recording::RecordingDemand,
+    recording_demand: crate::preview::recording::RecordingDemand,
 ) -> io::Result<BoundedWorker<(), ()>> {
     static POOL: OnceLock<RetirementPool> = OnceLock::new();
     let pool = POOL.get_or_init(|| RetirementPool::new(NonZeroUsize::new(2).unwrap()));
@@ -47,8 +42,6 @@ pub(crate) fn start(
             event_weight: 1,
         },
         move |context| {
-            #[cfg(native_d3d11)]
-            let notifier = context.wake_notifier();
             let cancelled = || context.cancellation().is_cancelled();
             while !cancelled() {
                 let checkpoint = context.wake_checkpoint();
@@ -77,9 +70,6 @@ pub(crate) fn start(
                         controller: &controller,
                         spec: &spec,
                         audio: &audio,
-                        #[cfg(native_d3d11)]
-                        notifier: notifier.clone(),
-                        #[cfg(portable_preview)]
                         recording_demand: &recording_demand,
                         cancelled: &cancelled,
                     };
@@ -130,9 +120,6 @@ struct TakeOwner<'a> {
     controller: &'a Controller,
     spec: &'a Spec,
     audio: &'a AudioHub,
-    #[cfg(native_d3d11)]
-    notifier: WorkerNotifier,
-    #[cfg(portable_preview)]
     recording_demand: &'a crate::preview::recording::RecordingDemand,
     cancelled: &'a dyn Fn() -> bool,
 }
@@ -231,17 +218,14 @@ impl TakeOwner<'_> {
             None
         } else {
             let sources = spec.tracks.iter().map(|track| track.source).collect();
-            #[cfg(native_d3d11)]
             let renderer = Renderer::new(
-                self.runtime,
                 self.generation,
                 spec.extent,
-                spec.fps,
                 sources,
-                self.notifier.clone(),
+                self.recording_demand,
+                #[cfg(native_d3d11)]
+                spec.fps,
             )?;
-            #[cfg(portable_preview)]
-            let renderer = Renderer::new(self.generation, spec.extent, sources, self.recording_demand)?;
             Some(renderer)
         };
         let mut audio = if spec.audio.is_empty() {

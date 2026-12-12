@@ -5,6 +5,7 @@ use std::sync::{
 };
 
 use golden_core::{transport::BrowserPreviews, ui_sync::UiBrowserPreviewDependency};
+use golden_io::WorkerNotifier;
 use golden_time::RationalRate;
 use golden_video::{
     AlphaMode, ColorEncoding, Extent2D, OutputId, PixelFormat, TextureDescriptor,
@@ -92,7 +93,7 @@ struct Installed {
 }
 
 impl Frames {
-    pub fn new() -> (Vec<OutputBinding>, Self) {
+    pub fn new(wake: &WorkerNotifier) -> (Vec<OutputBinding>, Self) {
         let extent = browser_capture_extent();
         let (bindings, frames) = (0..SLOTS)
             .map(|slot| {
@@ -101,7 +102,7 @@ impl Frames {
                     OutputBinding::Readback {
                         id: output(slot),
                         extent,
-                        frames,
+                        frames: frames.with_notifier(wake.clone()),
                     },
                     receiver,
                 )

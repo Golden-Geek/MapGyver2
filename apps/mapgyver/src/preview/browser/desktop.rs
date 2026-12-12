@@ -99,7 +99,7 @@ impl Desktop {
             guards: None,
             subscriptions: Vec::new(),
             bindings: HashMap::new(),
-            next: super::shared_recording::OUTPUT_INDEX,
+            next: super::super::live_recording::OUTPUT_INDEX,
         }
     }
 

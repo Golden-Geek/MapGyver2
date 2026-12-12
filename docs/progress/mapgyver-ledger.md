@@ -105,6 +105,16 @@ generation and time epoch active.
 [Windows Preview test](../../apps/mapgyver/tests/headless/recorder-slime.mjs) ·
 [Golden compute checks](https://github.com/Golden-Geek/GoldenCore/actions/runs/49038614646)
 
+Windows desktop and headless Recorder now attach an atlas to the live renderer.
+The D3D11 desktop Spout take's first frame differed from the advanced Browser
+Preview by 0.44 RGB levels on average, versus 16.91 levels from the seed. The
+headless run measured 0.12 versus 3.09 levels. Both runs compared Screen and
+direct Media tracks, then changed the take resolution and explicitly reset to
+the seed. Ubuntu wgpu under WSL2 passed the same test with llvmpipe in headless
+and X11 desktop sessions. Golden wakes the preparation worker when pixels enter
+the bounded readback queue. [Recorder test](../../apps/mapgyver/tests/headless/recorder-slime.mjs) ·
+[Golden compute checks](https://github.com/Golden-Geek/GoldenCore/actions/runs/49039674023)
+
 ## Recorder software check
 
 The Windows ordinary host passed the bundled workbench and automation fixture for
