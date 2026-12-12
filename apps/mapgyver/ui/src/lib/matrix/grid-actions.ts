@@ -96,12 +96,14 @@ export function gridActions(
 		const create = (owner.matrixWindow?.media_types ?? []).map((choice) =>
 			action(
 				choice.label,
-				{
-					kind: 'CreateCellMedia',
-					layer,
-					column: column.id,
-					media_kind: choice.media_kind
-				},
+				choice.media_kind === 'Extension'
+					? {
+							kind: 'CreateCellMediaByType',
+							layer,
+							column: column.id,
+							media_type: choice.media_type
+						}
+					: { kind: 'CreateCellMedia', layer, column: column.id, media_kind: choice.media_kind },
 				mediaIcons[choice.media_kind]
 			)
 		);

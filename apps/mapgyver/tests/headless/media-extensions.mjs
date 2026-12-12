@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { openInitialScreenHeadless } from './initial-screen-host.mjs';
+import { observeRejectedRequests } from '../browser/intent-observer.mjs';
 
 const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-media-extensions-'));
 const profile = path.join(directory, 'installed');
@@ -73,9 +76,10 @@ process.env.MAPGYVER_TEST_BINARY ??= path.resolve(
 	process.platform === 'win32' ? 'MapGyver.exe' : 'MapGyver'
 );
 
-async function testHost(profile, test) {
+async function testHost(profile, test, frontend = false) {
 	await mkdir(profile, { recursive: true });
 	const host = await openInitialScreenHeadless(profile, {
+		frontend,
 		environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' }
 	});
 	let token;
@@ -95,7 +99,7 @@ async function testHost(profile, test) {
 	}
 	try {
 		token = (await post('session')).token;
-		await test(post);
+		await test(post, host.base);
 	} finally {
 		await host.close();
 	}
@@ -133,61 +137,273 @@ async function inspect(post, reference) {
 	return (await mediaEdit(post, { kind: 'InspectChannel', reference })).snapshot;
 }
 
-let reference;
-await testHost(profile, async (post) => {
-	const [panel] = await post('extension-panels');
-	assert.equal(panel.id, packageId + ':editor');
-	assert.deepEqual(panel.node_types, [packageId + ':settings']);
-	let nodes = await graph(post);
-	assert(offers(manager(nodes)));
-	assert(
-		!manager(nodes).creatable_user_items.some((choice) => choice.node_type.endsWith(':invalid'))
-	);
-	await mediaEdit(post, { kind: 'CreateMedia', media_kind: 'Extension', label: 'Invalid' }, false);
-	await create(post, manager(nodes), 'mapgyver.media.folder', 'Installed Media');
-	nodes = await graph(post);
-	const folder = nodes.find((node) => node.meta.label === 'Installed Media');
-	assert(offers(folder));
-	await create(post, folder, type, 'Editable Color');
-	nodes = await graph(post);
-	const media = nodes.find((node) => node.meta.label === 'Editable Color');
+async function inspectOwned(post, owner, mediaId, label, rgba = fixtureColor) {
+	const nodes = await graph(post);
+	const parent = nodes.find((node) => node.uuid === owner);
+	const media = nodes.find((node) => node.uuid === mediaId);
+	assert(parent.children.includes(media.node_id), 'expected an owned Media node');
+	assert.equal(media.meta.label, label);
+	const settings = child(nodes, media, 'extension_settings');
+	assert.equal(settings.extension.type_id, packageId + ':settings');
 	const channels = child(nodes, media, 'channels');
 	const final = nodes.find(
 		(node) => channels.children.includes(node.node_id) && node.meta.label === 'Final'
 	);
-	reference = { media: media.uuid, channel: final.uuid };
-	const settings = child(nodes, media, 'extension_settings');
-	assert.deepEqual(settings.extension, {
-		type_id: `${packageId}:settings`,
-		schema_version: 1,
-		available: true
+	const reference = { media: mediaId, channel: final.uuid };
+	assert.deepEqual((await inspect(post, reference)).definition.source, { kind: 'Extension', rgba });
+}
+
+async function createOwnedMedia(post, folder) {
+	const createOwner = async (media_kind) =>
+		(await mediaEdit(post, { kind: 'CreateMedia', media_kind, label: media_kind })).reference;
+	const choice = { media_kind: 'Extension', media_type: type, label: 'Package Color' };
+	const { reference: direct } = await mediaEdit(post, {
+		kind: 'CreateMediaByType',
+		media_type: type,
+		folder,
+		label: 'Automation'
 	});
-	const look = child(nodes, settings, 'look');
-	assert.equal(look.meta.can_be_disabled, false);
-	const color = child(nodes, look, 'look/rgba');
-	await invoke(post, { kind: 'removeNode', node: settings.node_id }, false);
-	assert.deepEqual(color.data.param.value, { Color: fixtureColor });
-	assert.deepEqual((await inspect(post, reference)).definition.source, {
-		kind: 'Extension',
-		rgba: fixtureColor
+	await inspectOwned(post, folder, direct.media, 'Automation');
+
+	const composition = await createOwner('Composition');
+	const { page } = await mediaEdit(post, {
+		kind: 'InspectCompositionEditor',
+		query: { selected: composition.media, start: 0, count: 16 }
 	});
-	await invoke(post, {
-		kind: 'setParam',
-		node: color.node_id,
-		value: { Color: editedColor },
-		behaviour: 'Append'
+	assert.deepEqual(
+		page.media_types.find((option) => option.media_type === type),
+		choice
+	);
+	const createChild = (media_type, success) =>
+		mediaEdit(
+			post,
+			{
+				kind: 'Composition',
+				reference: composition,
+				edit: {
+					kind: 'CreateMediaByType',
+					media_type,
+					label: 'Owned Color',
+					position: { x: 90, y: 120 }
+				}
+			},
+			success
+		);
+	await createChild(type + '-missing', false);
+	const {
+		instances: [{ instance }]
+	} = await createChild(type);
+	await inspectOwned(post, composition.media, instance, 'Owned Color');
+
+	const matrix = await createOwner('Matrix');
+	const { page: grid } = await mediaEdit(post, {
+		kind: 'InspectMatrixEditor',
+		query: {
+			selected: matrix.media,
+			viewport: { row_start: 0, row_count: 3, axis_start: 0, axis_count: 3 }
+		}
 	});
-	assert.deepEqual((await inspect(post, reference)).definition.source.rgba, editedColor);
+	const { media_types, rows, columns } = grid.snapshot;
+	assert.deepEqual(
+		media_types.find((option) => option.media_type === type),
+		choice
+	);
+	const createCell = () =>
+		mediaEdit(post, {
+			kind: 'Matrix',
+			media: matrix.media,
+			edit: {
+				kind: 'CreateCellMediaByType',
+				layer: rows[0].item.id.id,
+				column: columns[0].id,
+				media_type: type
+			}
+		});
+	const cell = await createCell();
+	await inspectOwned(post, cell.cell, cell.media, 'Package Color');
 	await invoke(post, { kind: 'undo' });
-	assert.deepEqual((await inspect(post, reference)).definition.source.rgba, fixtureColor);
+	assert(!(await graph(post)).some((node) => node.uuid === cell.media));
 	await invoke(post, { kind: 'redo' });
-	assert.deepEqual((await inspect(post, reference)).definition.source.rgba, editedColor);
-	assert.equal((await post('project-save', { path: saved })).ok, true);
-	assert.equal((await post('project-new')).ok, true);
-	assert(offers(manager(await graph(post))));
-	await post('project-load', { path: saved });
-	assert.deepEqual((await inspect(post, reference)).definition.source.rgba, editedColor);
-});
+	await inspectOwned(post, cell.cell, cell.media, 'Package Color');
+
+	const sequence = await createOwner('Sequence');
+	let nodes = await graph(post);
+	const timeline = child(
+		nodes,
+		nodes.find((node) => node.uuid === sequence.media),
+		'timeline'
+	);
+	await create(post, timeline, 'mapgyver.sequence.media_layer', 'Extension Layer');
+	nodes = await graph(post);
+	const layer = nodes.find((node) => node.meta.label === 'Extension Layer');
+	const block = await mediaEdit(post, {
+		kind: 'CreateSequenceMedia',
+		layer: layer.uuid,
+		media_type: type,
+		start_ms: 0
+	});
+	await inspectOwned(post, block.block, block.media, 'Package Color');
+	return [
+		[composition.media, instance, 'Owned Color'],
+		[cell.cell, cell.media, 'Package Color'],
+		[block.block, block.media, 'Package Color']
+	];
+}
+
+async function verifyEditorMenus(post, base) {
+	const { chromium } = createRequire(import.meta.url)('playwright-core');
+	const browser = await chromium.launch({ headless: true });
+	try {
+		const page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
+		page.setDefaultTimeout(7000);
+		const rejected = observeRejectedRequests(page, () => 'installed media menu');
+		await page.goto(base);
+		async function openEditor(name, editor = name) {
+			await page
+				.getByRole('tab')
+				.filter({ hasText: /^Medias$/ })
+				.click();
+			const row = page
+				.locator('[data-panel-id="media-manager"]')
+				.getByRole('treeitem', { name, exact: true });
+			await row.getByRole('button', { name: 'Open ' + editor, exact: true }).click();
+		}
+		async function choose(parentType) {
+			const seen = new Set((await graph(post)).map((node) => node.uuid));
+			await page.getByRole('menuitem', { name: 'Package Color', exact: true }).click();
+			const deadline = Date.now() + 7000;
+			for (;;) {
+				const nodes = await graph(post);
+				const media = nodes.find(
+					(node) =>
+						!seen.has(node.uuid) &&
+						node.meta.label === 'Package Color' &&
+						node.node_type === 'mapgyver.media'
+				);
+				if (media) {
+					const parent = nodes.find((node) => node.children?.includes(media.node_id));
+					assert.equal(parent.node_type, parentType);
+					await inspectOwned(post, parent.uuid, media.uuid, 'Package Color');
+					return;
+				}
+				assert(
+					Date.now() < deadline,
+					JSON.stringify({
+						parentType,
+						rejected,
+						media: nodes
+							.filter((node) => !seen.has(node.uuid) && node.node_type === 'mapgyver.media')
+							.map((node) => node.meta.label)
+					})
+				);
+				await delay(25);
+			}
+		}
+
+		await openEditor('Composition');
+		const canvas = page.locator('[data-panel-id="composition"]');
+		await canvas.locator('.active-zone').waitFor();
+		const zone = await canvas.locator('.active-zone').boundingBox();
+		assert(zone);
+		await canvas
+			.locator('.source-drop-zone')
+			.evaluate(
+				(element, point) =>
+					element.dispatchEvent(
+						new MouseEvent('contextmenu', { bubbles: true, clientX: point.x, clientY: point.y })
+					),
+				{ x: zone.x + zone.width / 2, y: zone.y + zone.height / 2 }
+			);
+		await choose('mapgyver.media');
+
+		await openEditor('Matrix');
+		const grid = page.locator('[data-panel-id="matrix"]');
+		await grid
+			.getByRole('gridcell', { name: 'Layer 1 / Column 2', exact: true })
+			.hover({ position: { x: 8, y: 8 } });
+		await grid
+			.getByRole('button', { name: 'Add Media to Layer 1 / Column 2', exact: true })
+			.click();
+		await choose('mapgyver.matrix.cell');
+
+		await openEditor('Sequence', 'Sequence Editor');
+		await page
+			.locator('[data-panel-id="timeline"] [data-sequence-layer-row] .source-drop-zone')
+			.first()
+			.click({ button: 'right', position: { x: 200, y: 7 } });
+		await choose('mapgyver.sequence.media_block');
+	} finally {
+		await browser.close();
+	}
+}
+
+const checkBrowser = process.argv.includes('--browser');
+let reference;
+await testHost(
+	profile,
+	async (post, base) => {
+		const [panel] = await post('extension-panels');
+		assert.equal(panel.id, packageId + ':editor');
+		assert.deepEqual(panel.node_types, [packageId + ':settings']);
+		let nodes = await graph(post);
+		assert(offers(manager(nodes)));
+		assert(
+			!manager(nodes).creatable_user_items.some((choice) => choice.node_type.endsWith(':invalid'))
+		);
+		await mediaEdit(
+			post,
+			{ kind: 'CreateMedia', media_kind: 'Extension', label: 'Invalid' },
+			false
+		);
+		await create(post, manager(nodes), 'mapgyver.media.folder', 'Installed Media');
+		nodes = await graph(post);
+		const folder = nodes.find((node) => node.meta.label === 'Installed Media');
+		assert(offers(folder));
+		await create(post, folder, type, 'Editable Color');
+		nodes = await graph(post);
+		const media = nodes.find((node) => node.meta.label === 'Editable Color');
+		const channels = child(nodes, media, 'channels');
+		const final = nodes.find(
+			(node) => channels.children.includes(node.node_id) && node.meta.label === 'Final'
+		);
+		reference = { media: media.uuid, channel: final.uuid };
+		const settings = child(nodes, media, 'extension_settings');
+		assert.deepEqual(settings.extension, {
+			type_id: `${packageId}:settings`,
+			schema_version: 1,
+			available: true
+		});
+		const look = child(nodes, settings, 'look');
+		assert.equal(look.meta.can_be_disabled, false);
+		const color = child(nodes, look, 'look/rgba');
+		await invoke(post, { kind: 'removeNode', node: settings.node_id }, false);
+		assert.deepEqual(color.data.param.value, { Color: fixtureColor });
+		assert.deepEqual((await inspect(post, reference)).definition.source, {
+			kind: 'Extension',
+			rgba: fixtureColor
+		});
+		await invoke(post, {
+			kind: 'setParam',
+			node: color.node_id,
+			value: { Color: editedColor },
+			behaviour: 'Append'
+		});
+		assert.deepEqual((await inspect(post, reference)).definition.source.rgba, editedColor);
+		await invoke(post, { kind: 'undo' });
+		assert.deepEqual((await inspect(post, reference)).definition.source.rgba, fixtureColor);
+		await invoke(post, { kind: 'redo' });
+		assert.deepEqual((await inspect(post, reference)).definition.source.rgba, editedColor);
+		const owned = await createOwnedMedia(post, folder.uuid);
+		assert.equal((await post('project-save', { path: saved })).ok, true);
+		assert.equal((await post('project-new')).ok, true);
+		assert(offers(manager(await graph(post))));
+		await post('project-load', { path: saved });
+		assert.deepEqual((await inspect(post, reference)).definition.source.rgba, editedColor);
+		for (const item of owned) await inspectOwned(post, ...item);
+		if (checkBrowser) await verifyEditorMenus(post, base);
+	},
+	checkBrowser
+);
 
 await testHost(path.join(directory, 'missing'), async (post) => {
 	await post('project-load', { path: saved });
@@ -206,5 +422,5 @@ await testHost(path.join(directory, 'missing'), async (post) => {
 });
 
 console.log(
-	'Installed media catalog, typed edits, project reload, and missing package state passed'
+	'Installed media catalogs, ownership, typed edits, project reload, and missing package state passed'
 );

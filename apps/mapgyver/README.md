@@ -423,6 +423,11 @@ Use Add Media from Medias or a media folder, or send Golden's `createUserItem` i
 that can be routed like other media. Projects retain settings and references when the package
 is unavailable, and recover the output when a compatible package is installed again.
 
+Composition, Matrix and Sequence can create owned instances from the same catalog.
+Automation can pass the catalog ID to the Media and Composition `CreateMediaByType`
+edits, Matrix `CreateCellMediaByType`, or Sequence `CreateSequenceMedia`. Hosted
+scripts can also use it with `local.createMedia` and `local.createCompositionMedia`.
+
 The Screens panel shows Screens and ordered Surfaces. Its Add menu creates actual Screens, each with
 an initial Surface. Automation wrappers and manager Script factories are not document objects. The public
 `mapgyver.screens.edit` app operation accepts the Rust `ScreenEdit` contract. Hosted scripts use

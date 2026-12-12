@@ -13,7 +13,7 @@ export type CompositionEdit = { "kind": "Inspect" } | { "kind": "CreateMedia", m
 /**
  * Canvas texels; defaults and placement Parameters are materialized by the backend.
  */
-position: Point, } | { "kind": "DropMediaFile", path: AbsoluteAssetPath, position: Point, } | { "kind": "AddInstances", sources: Array<ChannelReference>, } | { "kind": "DropSource", source: string, instance: InstanceId | null, copy: boolean,
+position: Point, } | { "kind": "CreateMediaByType", media_type: string, label: string | null, position: Point, } | { "kind": "DropMediaFile", path: AbsoluteAssetPath, position: Point, } | { "kind": "AddInstances", sources: Array<ChannelReference>, } | { "kind": "DropSource", source: string, instance: InstanceId | null, copy: boolean,
 /**
  * Canvas texels for a new instance; replacement preserves its existing transform.
  */

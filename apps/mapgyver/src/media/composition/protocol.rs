@@ -95,6 +95,11 @@ pub enum CompositionEdit {
         position: Point,
     },
     /// Import a file directly into the Composition alongside its existing children.
+    CreateMediaByType {
+        media_type: String,
+        label: Option<String>,
+        position: Point,
+    },
     DropMediaFile {
         path: golden_assets::AbsoluteAssetPath,
         position: Point,

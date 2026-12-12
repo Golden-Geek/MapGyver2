@@ -657,7 +657,7 @@ pub(super) fn inspect(
                 .meta
                 .label
                 .clone(),
-            media_types: crate::media::creation::media_choices(),
+            media_types: crate::media::creation::media_choices(engine),
             project: crate::media::authoring::project_instance(engine)?,
             media,
             final_output: crate::media::channel(
