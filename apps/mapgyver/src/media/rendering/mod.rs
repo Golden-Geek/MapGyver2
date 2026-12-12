@@ -485,6 +485,20 @@ impl ChannelRenderer {
     }
 
     #[cfg(native_d3d11)]
+    pub(crate) fn publish_presentation(
+        &mut self,
+        capture: &crate::preview::capture::CapturedPreview,
+        outputs: PreviewOutputs,
+    ) -> Result<RequestId, String> {
+        self.publish_scene(
+            capture.channels.clone(),
+            Vec::new(),
+            capture.screens.clone(),
+            Some(outputs),
+        )
+    }
+
+    #[cfg(native_d3d11)]
     pub(crate) fn publish_recording(
         &mut self,
         capture: crate::preview::capture::CapturedPreview,

@@ -11,9 +11,11 @@ mod output_windows;
 mod targets;
 mod worker;
 
+use super::browser::native_desktop::DesktopRoutes;
 use crate::app::AppNode;
 use golden_core::app::{NativePresentation, NativePresentationTask};
 use golden_core::application::ProductionRuntime;
+use golden_core::transport::BrowserPreviews;
 use golden_io::WorkerNotifier;
 use golden_video::preview::{HostViewport, PreviewController, PreviewLimits};
 use std::{
@@ -30,7 +32,12 @@ enum Request {
     Preview(golden_video::preview::protocol::PreviewRequest),
 }
 
-pub(crate) fn presentation(runtime: ProductionRuntime<AppNode>) -> io::Result<NativePresentation<tauri::Wry>> {
+pub(crate) fn presentation(
+    runtime: ProductionRuntime<AppNode>,
+    browser: BrowserPreviews,
+    browser_role: DesktopRoutes,
+) -> io::Result<NativePresentation<tauri::Wry>> {
+    browser_role.claim();
     let (send, signal) = mpsc::sync_channel(1);
     let notifier = WorkerNotifier::new(move || {
         let _ = send.try_send(());
@@ -61,6 +68,7 @@ pub(crate) fn presentation(runtime: ProductionRuntime<AppNode>) -> io::Result<Na
         Ok(NativePresentationTask::new(move |stop| {
             worker::run(worker::Input {
                 runtime,
+                browser,
                 window,
                 hwnd,
                 initial_extent,

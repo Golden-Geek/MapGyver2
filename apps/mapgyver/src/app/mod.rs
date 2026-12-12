@@ -247,6 +247,12 @@ impl ProjectLifecycle for AppNode {
 pub fn run() -> std::io::Result<()> {
     #[cfg(browser_preview)]
     let browser_previews = golden_core::transport::BrowserPreviews::default();
+    #[cfg(native_d3d11)]
+    let desktop_routes = crate::preview::browser::native_desktop::DesktopRoutes::default();
+    #[cfg(native_d3d11)]
+    let background_routes = desktop_routes.clone();
+    #[cfg(native_d3d11)]
+    let background_previews = browser_previews.clone();
     #[cfg(portable_preview)]
     let headless_previews = browser_previews.clone();
     #[cfg(portable_preview)]
@@ -323,7 +329,7 @@ pub fn run() -> std::io::Result<()> {
             recorder_audio,
         )?;
         // The background service runs in both desktop and headless hosts.
-        let previews = crate::preview::browser::start(runtime, browser_previews)?;
+        let previews = crate::preview::browser::start(runtime, background_previews, background_routes)?;
         Ok((audio, previews, oscquery, recorder, shader_authoring))
     });
     #[cfg(not(native_d3d11))]
@@ -347,7 +353,9 @@ pub fn run() -> std::io::Result<()> {
         Ok((crate::audio::start(runtime)?, oscquery))
     });
     #[cfg(native_d3d11)]
-    let services = services.with_native_presentation(crate::preview::host::presentation);
+    let services = services.with_native_presentation(move |runtime| {
+        crate::preview::host::presentation(runtime, browser_previews, desktop_routes)
+    });
     #[cfg(portable_preview)]
     let services = services.with_native_presentation(move |runtime| {
         Ok(crate::preview::browser::presentation(
