@@ -43,7 +43,12 @@ The same checks passed with a desktop Screen window open under Xvfb. Changing
 take resolution worked, and an explicit time reset restored the seed in both
 Preview and the recording. [Recorder test](../../apps/mapgyver/tests/headless/recorder-slime.mjs)
 
-- [ ] Connect Windows D3D11 Preview and Recorder to the Screen's live renderer and verify shared ticks under load.
+On Windows D3D11, browser Preview can join a running Spout Screen and read the
+Slime state the Screen already advanced. Golden's native attachment check confirms
+that a new readback can join the same GPU submission as its peer without replacing
+the device or clock. [Windows Preview test](../../apps/mapgyver/tests/headless/recorder-slime.mjs)
+
+- [ ] Connect Windows Recorder to the Screen's live renderer and verify shared ticks under load.
 - [ ] Verify device recovery and representative native desktop editing on Windows and a portable platform.
 
 ### Windows Screen rendering

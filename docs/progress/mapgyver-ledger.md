@@ -95,6 +95,16 @@ The same test passed through the native desktop host under Xvfb and observed the
 X11 Screen output window. [Recorder test](../../apps/mapgyver/tests/headless/recorder-slime.mjs) ·
 [Golden GPU checks](https://github.com/Golden-Geek/GoldenCore/actions/runs/49037007614)
 
+The Windows desktop uses its existing D3D11 device and render plan for browser
+Preview and the mapped Spout Screen. The preview-only run let the Screen advance
+Slime alone, paused the simulation, and then opened Preview. Its first frame
+showed the advanced state. Golden's hardware attachment test matched the
+completion token of a dynamically attached readback and its peer in one
+submission, then verified that removing the readback kept the peer, device
+generation and time epoch active.
+[Windows Preview test](../../apps/mapgyver/tests/headless/recorder-slime.mjs) ·
+[Golden compute checks](https://github.com/Golden-Geek/GoldenCore/actions/runs/49038614646)
+
 ## Recorder software check
 
 The Windows ordinary host passed the bundled workbench and automation fixture for

@@ -56,6 +56,8 @@ mod shared_recording;
 use super::recording::{RecordingDemand, RecordingKey};
 #[cfg(portable_preview)]
 use shared_recording::LiveRecording;
+#[cfg(native_d3d11)]
+pub(crate) mod native_desktop;
 #[cfg(portable_preview)]
 pub(crate) mod portable_recorder;
 #[cfg(native_d3d11)]
@@ -65,7 +67,7 @@ use desktop::Desktop;
 #[cfg(not(all(windows, feature = "native-video")))]
 pub(crate) use desktop::presentation;
 
-struct Route {
+pub(super) struct Route {
     sink: Sink,
     source: PreviewSource,
     thumbnail: bool,
@@ -240,6 +242,7 @@ impl Thumbnails {
 pub(crate) fn start(
     runtime: ProductionRuntime<AppNode>,
     previews: BrowserPreviews,
+    #[cfg(native_d3d11)] desktop_routes: native_desktop::DesktopRoutes,
     #[cfg(portable_preview)] recording: RecordingDemand,
 ) -> io::Result<BoundedWorker<(), ()>> {
     static POOL: OnceLock<RetirementPool> = OnceLock::new();
@@ -248,6 +251,8 @@ pub(crate) fn start(
         runtime,
         previews,
         pool,
+        #[cfg(native_d3d11)]
+        desktop_routes,
         #[cfg(not(all(windows, feature = "native-video")))]
         None,
         #[cfg(portable_preview)]
@@ -261,6 +266,7 @@ fn start_worker(
     runtime: ProductionRuntime<AppNode>,
     previews: BrowserPreviews,
     pool: &RetirementPool,
+    #[cfg(native_d3d11)] desktop_routes: native_desktop::DesktopRoutes,
     #[cfg(not(all(windows, feature = "native-video")))] mut desktop: Option<Desktop>,
     #[cfg(portable_preview)] views: particle_views::Views,
     #[cfg(portable_preview)] recording: RecordingDemand,
@@ -298,6 +304,8 @@ fn start_worker(
                 let (thumbnail_routes, routes): (Vec<_>, Vec<_>) = routes(&previews, generation)
                     .into_iter()
                     .partition(|route| route.thumbnail);
+                #[cfg(native_d3d11)]
+                let routes = if desktop_routes.claimed() { Vec::new() } else { routes };
                 let now = Instant::now();
                 #[cfg(not(all(windows, feature = "native-video")))]
                 let desktop_changed = match desktop
@@ -670,34 +678,35 @@ impl Owner {
             if Some(outcome.request) == self.renderer.latest_request() {
                 match outcome.result {
                     OutcomeKind::Installed { generation, .. } => {
-                        self.installed =
-                            Some(Installed {
-                                plan: generation.identity,
-                                #[cfg(portable_preview)]
-                                recording: self.recording.as_ref().and_then(|recording| recording.planned),
-                                extents: self.source_extents(),
-                                thumbnail_ready: self.routes.first().filter(|route| route.thumbnail).is_some_and(
-                                    |route| {
-                                        self.renderer.channels().iter().any(|channel| {
-                                            Some(channel.reference) == route.source.reference()
-                                                && channel.resolution.availability
-                                                    == crate::media::resolution::ChannelAvailability::Ready
-                                        })
-                                    },
-                                ),
-                                dependencies: self.source_dependencies(),
-                                #[cfg(web_runtime)]
-                                ready_channels: self
-                                    .renderer
-                                    .channels()
-                                    .iter()
-                                    .filter(|channel| {
-                                        channel.resolution.availability
-                                            == crate::media::resolution::ChannelAvailability::Ready
+                        self.installed = Some(Installed {
+                            plan: generation.identity,
+                            #[cfg(portable_preview)]
+                            recording: self.recording.as_ref().and_then(|recording| recording.planned),
+                            extents: source_extents(&self.routes, self.captured.as_ref(), &self.renderer, self.extent),
+                            thumbnail_ready: self
+                                .routes
+                                .first()
+                                .filter(|route| route.thumbnail)
+                                .is_some_and(|route| {
+                                    self.renderer.channels().iter().any(|channel| {
+                                        Some(channel.reference) == route.source.reference()
+                                            && channel.resolution.availability
+                                                == crate::media::resolution::ChannelAvailability::Ready
                                     })
-                                    .map(|channel| channel.reference)
-                                    .collect(),
-                            });
+                                }),
+                            dependencies: source_dependencies(&self.renderer),
+                            #[cfg(web_runtime)]
+                            ready_channels: self
+                                .renderer
+                                .channels()
+                                .iter()
+                                .filter(|channel| {
+                                    channel.resolution.availability
+                                        == crate::media::resolution::ChannelAvailability::Ready
+                                })
+                                .map(|channel| channel.reference)
+                                .collect(),
+                        });
                     }
                     OutcomeKind::Rejected(error) => {
                         self.captured = None;
@@ -895,13 +904,7 @@ impl Owner {
             }
             match &route.sink {
                 Sink::Preview(stream) => {
-                    stream
-                        .publish_frame(browser_extent(content), &installed.dependencies, |encoding| {
-                            let limit =
-                                Extent2D::new(encoding.width, encoding.height).expect("valid browser preview preset");
-                            encode_preview_jpeg(&frame.pixels, self.extent, content, limit, encoding.jpeg_quality)
-                        })
-                        .map_err(|error| error.to_string())?;
+                    publish_frame(stream, &frame, self.extent, content, &installed.dependencies)?;
                 }
                 #[cfg(web_runtime)]
                 Sink::Texture(project) => {
@@ -924,51 +927,70 @@ impl Owner {
         }
         Ok(thumbnail_published)
     }
+}
 
-    fn source_extents(&self) -> Vec<Extent2D> {
-        self.routes
-            .iter()
-            .map(|route| {
-                match route.source {
-                    PreviewSource::Calibration { extent, .. } => Some(extent),
-                    PreviewSource::BrowserParticleView { .. } => Some(super::layout::particle_extent()),
-                    PreviewSource::Screen { screen } => self.captured.as_ref().and_then(|capture| {
-                        capture
-                            .screens
-                            .iter()
-                            .find(|route| route.screen.id() == screen)
-                            .map(|route| route.extent)
-                    }),
-                    source => source.reference().and_then(|reference| {
-                        self.renderer
-                            .channels()
-                            .iter()
-                            .find(|channel| channel.reference == reference)
-                            .and_then(|channel| channel.resolution.extent)
-                    }),
-                }
-                .unwrap_or(self.extent)
-            })
-            .collect()
-    }
+fn source_extents(
+    routes: &[Route],
+    captured: Option<&CapturedPreview>,
+    renderer: &ChannelRenderer,
+    extent: Extent2D,
+) -> Vec<Extent2D> {
+    routes
+        .iter()
+        .map(|route| {
+            match route.source {
+                PreviewSource::Calibration { extent, .. } => Some(extent),
+                PreviewSource::BrowserParticleView { .. } => Some(super::layout::particle_extent()),
+                PreviewSource::Screen { screen } => captured.and_then(|capture| {
+                    capture
+                        .screens
+                        .iter()
+                        .find(|route| route.screen.id() == screen)
+                        .map(|route| route.extent)
+                }),
+                source => source.reference().and_then(|reference| {
+                    renderer
+                        .channels()
+                        .iter()
+                        .find(|channel| channel.reference == reference)
+                        .and_then(|channel| channel.resolution.extent)
+                }),
+            }
+            .unwrap_or(extent)
+        })
+        .collect()
+}
 
-    fn source_dependencies(&self) -> Arc<[UiBrowserPreviewDependency]> {
-        let mut dependencies = self
-            .renderer
-            .channels()
-            .iter()
-            .filter_map(|channel| {
-                let extent = browser_extent(channel.resolution.extent?);
-                let source = serde_json::to_string(&PreviewSource::Channel {
-                    reference: channel.reference,
-                })
-                .ok()?;
-                Some(UiBrowserPreviewDependency { source, extent })
+fn source_dependencies(renderer: &ChannelRenderer) -> Arc<[UiBrowserPreviewDependency]> {
+    let mut dependencies = renderer
+        .channels()
+        .iter()
+        .filter_map(|channel| {
+            let extent = browser_extent(channel.resolution.extent?);
+            let source = serde_json::to_string(&PreviewSource::Channel {
+                reference: channel.reference,
             })
-            .collect::<Vec<_>>();
-        dependencies.sort_unstable_by(|left, right| left.source.cmp(&right.source));
-        dependencies.into()
-    }
+            .ok()?;
+            Some(UiBrowserPreviewDependency { source, extent })
+        })
+        .collect::<Vec<_>>();
+    dependencies.sort_unstable_by(|left, right| left.source.cmp(&right.source));
+    dependencies.into()
+}
+
+fn publish_frame(
+    stream: &BrowserPreviewStream,
+    frame: &ReadbackFrame,
+    backing: Extent2D,
+    content: Extent2D,
+    dependencies: &Arc<[UiBrowserPreviewDependency]>,
+) -> Result<(), String> {
+    stream
+        .publish_frame(browser_extent(content), dependencies, |encoding| {
+            let limit = Extent2D::new(encoding.width, encoding.height).expect("valid browser preview preset");
+            encode_preview_jpeg(&frame.pixels, backing, content, limit, encoding.jpeg_quality)
+        })
+        .map_err(|error| error.to_string())
 }
 
 fn browser_extent(extent: Extent2D) -> UiBrowserPreviewExtent {

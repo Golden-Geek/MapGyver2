@@ -2,7 +2,9 @@ use crate::{
     app::AppNode,
     media::rendering::{ChannelRenderer, PreviewLayout},
     preview::{
+        browser::native_desktop::{self as browser, Frames},
         capture::{CapturedPreview, capture_presentation_at, capture_presentation_with_time},
+        layout::PreviewOutputs,
         protocol::{PREVIEW_INSTALLATION_EVENT, PREVIEW_STATUS_EVENT, PreviewSource, PreviewStatus},
     },
 };
@@ -24,6 +26,7 @@ use tauri::Emitter;
 
 struct Owner {
     renderer: ChannelRenderer,
+    browser: Frames,
     #[cfg(target_arch = "x86_64")]
     omt: Vec<(OutputId, super::omt_output::Publisher)>,
     gpu: String,
@@ -125,7 +128,9 @@ fn create(
             .filter(|remaining| *remaining > 0)
             .ok_or_else(|| io::Error::other("adapter memory cannot cover retained Video source admission"))?
     };
-    let config = crate::preview::config::configuration(admission, Some(notifier.clone()));
+    let mut config = crate::preview::config::configuration(admission, Some(notifier.clone()));
+    config.video.plan_limits.max_outputs += browser::SLOTS;
+    config.video.plan_limits.max_passes += browser::SLOTS;
     let limits = config.video.plan_limits;
     let mut outputs = vec![OutputBinding::Window {
         id: OutputId::new(1).unwrap(),
@@ -156,6 +161,8 @@ fn create(
             windows.push((target.id, lease));
         }
     }
+    let (bindings, browser) = Frames::new();
+    outputs.extend(bindings);
     let diagnostics = super::diagnostics::prepare();
     let runtime = VideoRuntime::spawn_d3d11(
         config.video,
@@ -164,6 +171,7 @@ fn create(
                 OutputId::new(1).unwrap(),
                 golden_time::RationalRate::new(60, 1).unwrap(),
             ))
+            .chain(browser::rates())
             .chain(targets.iter().map(|target| (target.id, target.frame_rate)))
             .collect(),
             diagnostics: diagnostics.as_ref().map(super::diagnostics::Pending::config),
@@ -178,6 +186,7 @@ fn create(
     .map_err(io::Error::other)?;
     let mut owner = Owner {
         renderer: ChannelRenderer::new(runtime, limits),
+        browser,
         #[cfg(target_arch = "x86_64")]
         omt,
         gpu: adapter.description.clone(),
@@ -226,6 +235,7 @@ fn create(
 
 pub(super) struct Input {
     pub runtime: ProductionRuntime<AppNode>,
+    pub browser: golden_core::transport::BrowserPreviews,
     pub window: tauri::WebviewWindow,
     pub hwnd: isize,
     pub initial_extent: Extent2D,
@@ -520,14 +530,25 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 }
                 let mut presentation_changed =
                     published.is_none_or(|(routing, _)| routing != layout.routing_generation);
-                let mut changed = presentation_changed || capture.as_ref().is_none_or(|capture| !capture.is_current());
+                let browser_routes =
+                    browser::live_routes(&input.browser, input.runtime.current_project_generation().get());
+                let mut changed = presentation_changed
+                    || capture.as_ref().is_none_or(|capture| !capture.is_current())
+                    || owner
+                        .as_ref()
+                        .is_some_and(|owner| owner.browser.changed(&browser_routes));
+                let sources = || {
+                    let mut sources = preview.sources()?;
+                    sources.extend(browser::sources(&browser_routes));
+                    Ok::<_, String>(sources)
+                };
                 if changed {
                     let time = owner
                         .as_ref()
                         .map(|owner| owner.renderer.read_time())
                         .transpose()
                         .map_err(|e| e.to_string())?;
-                    let sources = preview.sources()?;
+                    let sources = sources()?;
                     let displays = display_snapshot.displays.clone();
                     let mut next = input
                         .runtime
@@ -582,7 +603,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     capture = Some(next);
                 }
                 if owner.is_none() {
-                    if layout.views.is_empty() && topology.is_empty() {
+                    if layout.views.is_empty() && topology.is_empty() && browser_routes.is_empty() {
                         let next = capture.as_ref().ok_or("presentation capture missing")?;
                         sync_applications(
                             &input,
@@ -622,7 +643,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                         .renderer
                         .read_time()
                         .map_err(|e| e.to_string())?;
-                    let sources = preview.sources()?;
+                    let sources = sources()?;
                     let displays = display_snapshot.displays.clone();
                     let mut next = input
                         .runtime
@@ -646,7 +667,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     changed = true;
                     presentation_changed = true;
                 }
-                let renderer = &mut owner.as_mut().unwrap().renderer;
+                let Owner { renderer, browser, .. } = owner.as_mut().unwrap();
                 let project = input.runtime.read_model().current_project_file();
                 let root = project
                     .current_path
@@ -669,12 +690,9 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     )? {
                         renderer.bind_applications(retainer);
                     }
-                    renderer.publish_screen_targets(
-                        next.channels.clone(),
-                        Vec::new(),
-                        next.screens.clone(),
-                        Some(preview),
-                    )?;
+                    let outputs = browser::plan(PreviewOutputs::from(preview), &browser_routes);
+                    renderer.publish_presentation(next, outputs)?;
+                    browser.submitted(browser_routes);
                     // A change to pixels or the Sequence playhead does not invalidate already
                     // presented geometry. Keep it visible until the replacement frame arrives.
                     if presentation_changed {
@@ -715,6 +733,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                                     topology.len()
                                 );
                             }
+                            browser.installed(generation.identity, capture.as_ref(), renderer);
                             installed = Some((layout.routing_generation, outcome.request, generation, None));
                         }
                         OutcomeKind::Rejected(failure) if Some(outcome.request) == renderer.latest_request() => {
@@ -723,6 +742,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                         _ => {}
                     }
                 }
+                browser.deliver()?;
                 if let Some((generation, request, plan, first)) = &mut installed
                     && let Some(frame) = renderer
                         .snapshot()

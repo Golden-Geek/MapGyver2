@@ -18,6 +18,7 @@ assert(archive && process.env.MAPGYVER_TEST_BINARY, 'Set the archive and executa
 const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-recorder-slime-'));
 await installExtensionArchive(directory, archive);
 const desktop = process.argv.includes('--desktop');
+const native = desktop && process.platform === 'win32';
 const host = desktop
 	? await openInitialScreenDesktop(directory)
 	: await openInitialScreenHeadless(directory, { frontend: true });
@@ -82,7 +83,7 @@ try {
 		definition: {
 			...screen.definition,
 			enabled: true,
-			target: desktop
+			target: desktop && !native
 				? { kind: 'Rectangle', bounds: { left: 16, top: 16, extent } }
 				: { kind: 'Spout', sender: 'Shared Slime Recorder fixture', extent }
 		}
@@ -139,6 +140,16 @@ try {
 		const windows = async () => (await execute(process.env.XWININFO, ['-root', '-tree'])).stdout;
 		await wait(windows, (tree) => tree.includes('MapGyver Screen Output'), 'Desktop Screen window');
 	}
+	if (native) {
+		// Expire the seed readback, then advance only the mapped Spout Screen. The
+		// first Browser Preview frame after pausing must show that advanced state.
+		await delay(2700);
+		await write(pause, { Bool: false });
+		await delay(700);
+		await write(pause, { Bool: true });
+		const advanced = await decode('pipe:0', await wait(preview, Boolean, 'First native Screen readback'));
+		assert(difference(advanced, seeded) > 2, 'Joining Preview keeps the native Screen simulation');
+	}
 	await write(pause, { Bool: false });
 	await wait(
 		async () => {
@@ -164,63 +175,67 @@ try {
 	const frozen = await decode('pipe:0', frozenJpeg);
 	assert(difference(frozen, seeded) > 2);
 
-	await take('addTrack', { source: screen.id });
-	await take('addTrack', { source: reference.media });
-	await setting('fps', { Int: 24 });
-	await setting('extent', { Vec2: [320, 180] });
-	assert.equal(
-		(await post('project-save', { path: path.join(directory, 'slime.mapgyver') })).ok,
-		true
-	);
-	const phase = async () => {
-		await preview();
-		const { status } = await inspect();
-		assert.notEqual(status.phase, 'failed', JSON.stringify(status) + host.log());
-		return status;
-	};
-	async function record(resolution) {
-		await take('start');
-		await wait(
-			phase,
-			({ phase, frames }) => phase === 'recording' && frames >= 8,
-			'Live Screen take'
+	if (!process.argv.includes('--preview-only')) {
+		await take('addTrack', { source: screen.id });
+		await take('addTrack', { source: reference.media });
+		await setting('fps', { Int: 24 });
+		await setting('extent', { Vec2: [320, 180] });
+		assert.equal(
+			(await post('project-save', { path: path.join(directory, 'slime.mapgyver') })).ok,
+			true
 		);
-		await take('stop');
-		const ended = await wait(phase, ({ phase }) => phase === 'saved', 'Finalized take');
-		const manifest = JSON.parse(await readFile(path.join(ended.folder, 'take.json'), 'utf8'));
-		assert.deepEqual(manifest.resolution, resolution);
-		assert.equal(manifest.tracks.length, 2);
-		const videos = await Promise.all(
-			manifest.tracks.map((track) => decode(path.join(ended.folder, track.file)))
+		const phase = async () => {
+			await preview();
+			const { status } = await inspect();
+			assert.notEqual(status.phase, 'failed', JSON.stringify(status) + host.log());
+			return status;
+		};
+		async function record(resolution) {
+			await take('start');
+			await wait(
+				phase,
+				({ phase, frames }) => phase === 'recording' && frames >= 8,
+				'Live Screen take'
+			);
+			await take('stop');
+			const ended = await wait(phase, ({ phase }) => phase === 'saved', 'Finalized take');
+			const manifest = JSON.parse(await readFile(path.join(ended.folder, 'take.json'), 'utf8'));
+			assert.deepEqual(manifest.resolution, resolution);
+			assert.equal(manifest.tracks.length, 2);
+			const videos = await Promise.all(
+				manifest.tracks.map((track) => decode(path.join(ended.folder, track.file)))
+			);
+			assert(
+				difference(videos[0], videos[1]) < 0.5,
+				'Screen and direct media share the paused simulation'
+			);
+			return { video: videos[0], frames: manifest.frameCount };
+		}
+		const { video, frames } = await record([320, 180]);
+		const fromFrozen = difference(video, frozen);
+		const fromSeed = difference(video, seeded);
+		assert(fromFrozen + 1 < fromSeed, JSON.stringify({ fromFrozen, fromSeed }));
+		await delay(80);
+		const after = await decode(
+			'pipe:0',
+			await wait(preview, Boolean, 'Screen after Recorder detached')
 		);
-		assert(
-			difference(videos[0], videos[1]) < 0.5,
-			'Screen and direct media share the paused simulation'
+		assert(difference(after, frozen) < 0.5);
+		await setting('extent', { Vec2: [256, 144] });
+		await setting('reset_time', { Bool: true });
+		const reset = await record([256, 144]);
+		const resetScreen = await decode(
+			'pipe:0',
+			await wait(preview, Boolean, 'Screen after Recorder reset')
 		);
-		return { video: videos[0], frames: manifest.frameCount };
+		assert(difference(resetScreen, seeded) < 0.5);
+		const resetFromSeed = difference(reset.video, seeded);
+		const resetFromFrozen = difference(reset.video, frozen);
+		assert(resetFromSeed + 1 < resetFromFrozen, JSON.stringify({ resetFromSeed, resetFromFrozen }));
+		console.log(JSON.stringify({ fromFrozen, fromSeed, frames, afterResetFrames: reset.frames }));
+	} else {
+		console.log(JSON.stringify({ previewFromSeed: difference(frozen, seeded) }));
 	}
-	const { video, frames } = await record([320, 180]);
-	const fromFrozen = difference(video, frozen);
-	const fromSeed = difference(video, seeded);
-	assert(fromFrozen + 1 < fromSeed, JSON.stringify({ fromFrozen, fromSeed }));
-	await delay(80);
-	const after = await decode(
-		'pipe:0',
-		await wait(preview, Boolean, 'Screen after Recorder detached')
-	);
-	assert(difference(after, frozen) < 0.5);
-	await setting('extent', { Vec2: [256, 144] });
-	await setting('reset_time', { Bool: true });
-	const reset = await record([256, 144]);
-	const resetScreen = await decode(
-		'pipe:0',
-		await wait(preview, Boolean, 'Screen after Recorder reset')
-	);
-	assert(difference(resetScreen, seeded) < 0.5);
-	const resetFromSeed = difference(reset.video, seeded);
-	const resetFromFrozen = difference(reset.video, frozen);
-	assert(resetFromSeed + 1 < resetFromFrozen, JSON.stringify({ resetFromSeed, resetFromFrozen }));
-	console.log(JSON.stringify({ fromFrozen, fromSeed, frames, afterResetFrames: reset.frames }));
 } finally {
 	await host.close();
 }
