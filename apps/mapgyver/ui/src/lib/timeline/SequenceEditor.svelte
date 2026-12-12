@@ -530,7 +530,10 @@
 			)
 			.map((item) => ({
 				label: item.label,
-				icon: getIconURLForNodeType(item.node_type) ?? undefined,
+				icon:
+					getIconURLForNodeType(item.node_type) ??
+					getIconURLForNodeType(item.item_kind) ??
+					undefined,
 				action: () => {
 					if (
 						generation === session.snapshotGeneration &&

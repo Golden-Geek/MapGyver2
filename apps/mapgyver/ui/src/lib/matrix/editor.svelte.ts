@@ -88,7 +88,9 @@ export function createMatrixEditor(query: () => MatrixEditorQuery) {
 			const result = await controller.edit(intent);
 			if (
 				result?.kind === 'MatrixMediaCreated' &&
-				(intent.kind === 'CreateCellMedia' || intent.kind === 'DropSource') &&
+				(intent.kind === 'CreateCellMedia' ||
+					intent.kind === 'CreateCellMediaByType' ||
+					intent.kind === 'DropSource') &&
 				select(result.cell)
 			) {
 				controller.select({ kind: 'Layer', id: intent.layer }, intent.column, result.cell);

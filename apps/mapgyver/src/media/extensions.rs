@@ -89,7 +89,11 @@ impl Registry {
         })
     }
 
-    pub(super) fn create(&self, id: &str) -> Option<(NodeTree, ChannelReference)> {
+    pub(super) fn label(&self, id: &str) -> Option<&str> {
+        self.registrations.get(id).map(|item| item.definition.label.as_str())
+    }
+
+    pub(super) fn create(&self, id: &str, label: Option<String>) -> Option<(NodeTree, ChannelReference)> {
         let item = self.registrations.get(id)?;
         let mut settings =
             ExtensionNode::create_catalog_item(self.discovery.as_deref()?, &format!("extension:{}", item.node_type))?;
@@ -98,7 +102,7 @@ impl Registry {
         meta.user_permissions = NodeUserPermissions::none();
 
         let (mut tree, reference) = super::authoring::media_tree(
-            item.definition.label.clone(),
+            label.unwrap_or_else(|| item.definition.label.clone()),
             ChannelDefinition::for_media(MediaKind::Extension),
         );
         tree.node

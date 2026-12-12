@@ -109,8 +109,8 @@
 					return;
 				const selectCreated = selection.capture();
 				const result = await controller.edit({
-					kind: 'CreateMedia',
-					media_kind: type.media_kind,
+					kind: 'CreateMediaByType',
+					media_type: type.media_type,
 					label: null,
 					position
 				});

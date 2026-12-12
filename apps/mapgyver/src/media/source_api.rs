@@ -350,17 +350,32 @@ pub(super) fn operation(method: &str, args: &[ParamValue]) -> Result<Option<Medi
                 action: choice(args, 3)?,
             },
         },
-        "createCompositionMedia" => MediaEdit::Composition {
-            reference: reference(args)?,
-            edit: super::composition::protocol::CompositionEdit::CreateMedia {
-                media_kind: choice(args, 2)?,
-                label: optional_text(args, 3)?,
-                position: golden_video::plan::Point {
-                    x: number(args, 4)? as f32,
-                    y: number(args, 5)? as f32,
-                },
-            },
-        },
+        "createCompositionMedia" => {
+            use super::composition::protocol::CompositionEdit;
+            let media_type = text(args, 2)?;
+            let label = optional_text(args, 3)?;
+            let position = golden_video::plan::Point {
+                x: number(args, 4)? as f32,
+                y: number(args, 5)? as f32,
+            };
+            let edit = if super::creation::MediaType::from_catalog(media_type).is_ok() {
+                CompositionEdit::CreateMediaByType {
+                    media_type: media_type.into(),
+                    label,
+                    position,
+                }
+            } else {
+                CompositionEdit::CreateMedia {
+                    media_kind: choice(args, 2)?,
+                    label,
+                    position,
+                }
+            };
+            MediaEdit::Composition {
+                reference: reference(args)?,
+                edit,
+            }
+        }
         "dropMatrixMedia" => {
             let Some(ParamValue::Bool(copy)) = args.get(4) else {
                 return Err("copy must be boolean".into());
@@ -440,10 +455,22 @@ pub(super) fn operation(method: &str, args: &[ParamValue]) -> Result<Option<Medi
         "executeCommand" => MediaEdit::ExecuteCommand {
             command: uuid(args, 0)?,
         },
-        "createMedia" => MediaEdit::CreateMedia {
-            media_kind: choice(args, 0)?,
-            label: optional_text(args, 1)?,
-        },
+        "createMedia" => {
+            let media_type = text(args, 0)?;
+            let label = optional_text(args, 1)?;
+            if super::creation::MediaType::from_catalog(media_type).is_ok() {
+                MediaEdit::CreateMediaByType {
+                    media_type: media_type.into(),
+                    folder: None,
+                    label,
+                }
+            } else {
+                MediaEdit::CreateMedia {
+                    media_kind: choice(args, 0)?,
+                    label,
+                }
+            }
+        }
         "addChannel" => MediaEdit::AddChannel {
             media: MediaId(uuid(args, 0)?),
             label: optional_text(args, 1)?,

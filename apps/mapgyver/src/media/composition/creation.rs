@@ -2,7 +2,7 @@
 use super::{PlacementNode, authoring, children, protocol::*};
 use crate::{
     app::{AppEngine, labels},
-    media::{creation, importing::FileMedia, protocol::*},
+    media::{creation::MediaType, importing::FileMedia, protocol::*},
 };
 use golden_core::{
     edit::{Edit, NodeTree},
@@ -10,8 +10,8 @@ use golden_core::{
 };
 use golden_video::Extent2D;
 
-pub(super) enum Child {
-    Media { kind: MediaKind, label: Option<String> },
+pub(super) enum Child<'a> {
+    Media { kind: MediaType<'a>, label: Option<String> },
     File(FileMedia),
 }
 
@@ -21,7 +21,7 @@ pub(super) fn apply(
     channel: NodeId,
     canvas: Extent2D,
     position: Point,
-    child: Child,
+    child: Child<'_>,
 ) -> Result<MediaEditResult, String> {
     if !position.x.is_finite() || !position.y.is_finite() {
         return Err("Composition creation requires finite canvas coordinates".into());
@@ -34,8 +34,8 @@ pub(super) fn apply(
     let mut definition = InstanceDefinition::for_canvas(canvas);
     let (media, position) = match child {
         Child::Media { kind, label } => {
-            let label = labels::unique(engine, parent, label, kind.default_label(), &[])?;
-            (creation::owned_tree(engine, kind, label)?, [position.x, position.y])
+            let label = labels::unique(engine, parent, label, kind.label(engine)?, &[])?;
+            (kind.owned_tree(engine, label)?, [position.x, position.y])
         }
         Child::File(file) => (
             file.tree(engine, Some(parent))?.0,

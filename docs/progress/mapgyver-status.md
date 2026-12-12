@@ -22,12 +22,10 @@ notes preserve the feature and release history. [Qualification ledger](mapgyver-
 
 ### Media Extension SDK
 
-Installed types now appear in Add Media and folders. The color fixture uses typed
-Golden settings and a standard Final channel. Windows checks passed archive installation,
-creation, undo and redo, and project reload with and without the package.
-M20/4 ownership and editor work is in progress.
+Installed types appear in Add Media, Composition, Matrix, and Sequence. Windows
+headless and browser tests verified owned creation, typed settings, and the Final
+output. Projects preserve extension settings when a package is missing.
 
-- [ ] Add installed types to owned-media creation in Composition, Matrix, and Sequence.
 - [ ] Open package editors from their Media nodes.
 - [ ] Ship installable Drawing and Slime media with pressure-aware editors and typed authoring.
 

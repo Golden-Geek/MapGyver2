@@ -121,6 +121,8 @@ pub enum MediaKind {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub struct MediaCreationChoice {
     pub media_kind: MediaKind,
+    /// Stable creation ID from the Golden Add menu catalog.
+    pub media_type: String,
     pub label: String,
 }
 
@@ -632,6 +634,11 @@ pub enum MediaEdit {
     CreateFolder {
         #[ts(type = "string | null")]
         parent: Option<NodeUuid>,
+        label: Option<String>,
+    },
+    CreateMediaByType {
+        media_type: String,
+        folder: Option<NodeUuid>,
         label: Option<String>,
     },
     CreateMediaInFolder {

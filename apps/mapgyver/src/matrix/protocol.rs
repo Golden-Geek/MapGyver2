@@ -573,6 +573,11 @@ pub enum MatrixEdit {
         column: ColumnId,
         media_kind: crate::media::protocol::MediaKind,
     },
+    CreateCellMediaByType {
+        layer: LayerId,
+        column: ColumnId,
+        media_type: String,
+    },
     CreateCellAudio {
         layer: LayerId,
         column: ColumnId,

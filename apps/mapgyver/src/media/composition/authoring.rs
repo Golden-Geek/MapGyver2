@@ -128,7 +128,22 @@ pub(crate) fn apply(
             canvas,
             position,
             super::creation::Child::Media {
-                kind: media_kind,
+                kind: super::super::creation::MediaType::BuiltIn(media_kind),
+                label,
+            },
+        ),
+        CompositionEdit::CreateMediaByType {
+            media_type,
+            label,
+            position,
+        } => super::creation::apply(
+            engine,
+            reference,
+            parent,
+            canvas,
+            position,
+            super::creation::Child::Media {
+                kind: super::super::creation::MediaType::from_catalog(&media_type)?,
                 label,
             },
         ),

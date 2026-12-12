@@ -3,8 +3,8 @@ use golden_core::edit::{Edit, NodeTree};
 use golden_core::node::{Node, NodeId};
 use serde_json::Value;
 
-use super::protocol::*;
 use super::{ChannelNode, MediaManagerNode, MediaNode};
+use super::{creation::MediaType, protocol::*};
 use crate::app::labels::rename;
 pub(super) use crate::app::labels::unique as label_with_reserved;
 use crate::app::{AppEngine, AppNode};
@@ -221,8 +221,8 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             media_type,
             start_ms,
         } => {
-            let kind = super::creation::kind_for_item(&media_type).ok_or("unknown media type")?;
-            let source = super::creation::owned_tree(engine, kind, kind.default_label().into())?;
+            let kind = MediaType::from_catalog(&media_type)?;
+            let source = kind.owned_tree(engine, kind.label(engine)?.into())?;
             super::sequence::create_block(engine, layer, start_ms, source)?
         }
         MediaEdit::DropSequenceFile { layer, path, start_ms } => {
@@ -410,7 +410,15 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             label: requested,
         } => {
             let parent = manager(engine)?;
-            create_media(engine, parent, media_kind, requested)?
+            create_media(engine, parent, MediaType::BuiltIn(media_kind), requested)?
+        }
+        MediaEdit::CreateMediaByType {
+            media_type,
+            folder,
+            label,
+        } => {
+            let parent = super::folders::parent(engine, folder)?;
+            create_media(engine, parent, MediaType::from_catalog(&media_type)?, label)?
         }
         MediaEdit::DropMediaFile { path, target } => super::importing::drop_file(engine, path, target)?,
         MediaEdit::ImportLibraryShader { shader, folder } => super::importing::library_shader(engine, shader, folder)?,
@@ -420,7 +428,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             label,
         } => {
             let parent = super::folders::parent(engine, Some(folder))?;
-            create_media(engine, parent, media_kind, label)?
+            create_media(engine, parent, MediaType::BuiltIn(media_kind), label)?
         }
         MediaEdit::CreateFolder {
             parent,
@@ -1109,17 +1117,14 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
 fn create_media(
     engine: &mut AppEngine,
     parent: NodeId,
-    media_kind: MediaKind,
+    kind: MediaType<'_>,
     requested: Option<String>,
 ) -> Result<MediaEditResult, String> {
-    if media_kind == MediaKind::Reference {
+    if matches!(kind, MediaType::BuiltIn(MediaKind::Reference)) {
         return super::reference::create(engine, parent, None, requested);
     }
-    let (tree, reference) = super::creation::media(
-        engine,
-        media_kind,
-        label(engine, parent, requested, media_kind.default_label())?,
-    )?;
+    let label = label(engine, parent, requested, kind.label(engine)?)?;
+    let (tree, reference) = kind.media(engine, label)?;
     engine.edits.push(Edit::AddUserItemTree {
         tree,
         parent,

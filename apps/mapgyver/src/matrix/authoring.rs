@@ -164,7 +164,23 @@ pub(crate) fn apply(engine: &mut AppEngine, media: MediaId, edit: MatrixEdit) ->
             layer,
             column,
             media_kind,
-        } => return super::cells::create_media(engine, &document, layer, column, media_kind),
+        } => {
+            return super::cells::create_media(
+                engine,
+                &document,
+                layer,
+                column,
+                crate::media::creation::MediaType::BuiltIn(media_kind),
+            );
+        }
+        MatrixEdit::CreateCellMediaByType {
+            layer,
+            column,
+            media_type,
+        } => {
+            let kind = crate::media::creation::MediaType::from_catalog(&media_type)?;
+            return super::cells::create_media(engine, &document, layer, column, kind);
+        }
         MatrixEdit::CreateCellAudio { layer, column, file } => {
             return super::cells::create_audio(engine, &document, layer, column, file);
         }
