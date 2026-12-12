@@ -32,7 +32,7 @@ See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](map
 
 | Phase | State | Gates | Evidence |
 | --- | --- | ---: | --- |
-| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 1/5 | Package, non-media node, and WebAssembly worker tests passed on Windows, macOS, and Linux. Shared headless startup and project I/O passed on Windows and Ubuntu. Operation dispatch and panels are open. [Progress and evidence](mapgyver-status.md#media-extension-sdk) |
+| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 1/5 | Package, non-media node, WebAssembly worker, shared headless startup, and hosted operation tests passed on Windows, macOS, and Linux. Script dispatch and panels are open. [Progress and evidence](mapgyver-status.md#media-extension-sdk) |
 
 ## Recorder software check
 

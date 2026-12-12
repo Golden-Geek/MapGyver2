@@ -27,15 +27,19 @@ expected result on both platforms.
 Golden's shared desktop and headless host now discovers packages before publishing the
 first project. Apps can opt into a local store and expose declared node types through
 their normal Add Item catalogs. Launch flags support archive installation and developer
-directories. The non-media headless fixture passed on Windows and Ubuntu, including New,
-Save, Open, and reopening with the package absent. Operation dispatch from the app and
-dockable panels remain open.
+directories. The non-media headless fixture passed on Windows, macOS, and Linux, including
+New, Save, Open, and reopening with the package absent.
+The host can now invoke installed WebAssembly operations through its authenticated HTTP
+API and native runtime. Windows, macOS, and Linux tests verified JSON results, authoring permissions,
+instruction limits, malformed output, and rejection of pending and new requests from a
+replaced project. Script dispatch and dockable panels remain open.
 [Acceptance gates](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) ·
 [Golden package commit](https://github.com/Golden-Geek/GoldenCore/commit/017068860c8d74b3cae3dd33484aaa67fa780f5b) ·
 [Golden node fixture](https://github.com/Golden-Geek/GoldenCore/commit/665f296b7651fbfe86a517eab32b625a57b798d3) ·
 [WebAssembly worker and starter](https://github.com/Golden-Geek/GoldenCore/commit/3c8ba81744ede6c56f9127f614d3837799e10915) ·
 [Native SDK test matrix](https://github.com/Golden-Geek/GoldenCore/actions/runs/48964043837) ·
-[Shared host tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48965868679)
+[Shared host tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48965868679) ·
+[Hosted operation tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48978941076)
 
 ## Current qualification
 
