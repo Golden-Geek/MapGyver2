@@ -78,6 +78,13 @@ passed on Windows, Ubuntu and macOS. The desktop and Recorder workers still need
 [MapGyver plan fixture](../../apps/mapgyver/src/media/rendering/tests/shared_extension.rs) ·
 [Golden readback tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/49035398551)
 
+The 1080p60 native baseline measured the normal mapped Spout Screen with the
+extension editor closed and Recorder off. D3D11 on an RTX 5080 Laptop GPU accepted
+558 Drawing frames over 9.28 seconds and 565 Slime frames over 9.40 seconds after
+warmup. The capture records CPU and GPU intervals, owned texture bytes, driver,
+workload and fixture hashes. The direct-submit comparison and shared-consumer
+measurement remain open. [Baseline measurements](evidence/mapgyver-m20-screen-baseline.json)
+
 ## Recorder software check
 
 The Windows ordinary host passed the bundled workbench and automation fixture for

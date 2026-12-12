@@ -1,0 +1,71 @@
+{
+  "mapgyver": "0c132e87b20ca93656d81f72b41c3d8619a9ea95",
+  "golden": "1548fe5de960189bbdfc52de6229f76e3ee488a8",
+  "platform": "Windows x64 10.0.26300.0",
+  "graphicsDriver": "32.0.16.1656",
+  "backend": "D3D11",
+  "build": "Cargo dev profile, MapGyver opt-level 0, native-video and protocol-codegen",
+  "packages": "Drawing and Slime 1.1.0 installed in isolated ordinary bundled WebView2 profiles",
+  "output": "One mapped Screen with a 1920 × 1080 Spout sender configured for 60 fps. Extension editor closed and Recorder off.",
+  "sample": "Accepted native sender submissions after the first 30 accepted frames. CPU measurements are renderer wall intervals. GPU measurements are valid frame query spans. Owned texel bytes are renderer diagnostics.",
+  "cases": {
+    "drawing": {
+      "adapter": "NVIDIA GeForce RTX 5080 Laptop GPU",
+      "adapterKey": "dxgi:00000000:00015350",
+      "extent": {
+        "width": 1920,
+        "height": 1080
+      },
+      "acceptedFrames": 558,
+      "measuredSeconds": 9.2834322,
+      "acceptedHz": 59.99936101219116,
+      "cpuMs": {
+        "count": 558,
+        "median": 0.3441,
+        "p95": 0.4508,
+        "max": 0.5727
+      },
+      "gpuMs": {
+        "count": 558,
+        "median": 0.379392,
+        "p95": 0.4096,
+        "max": 1.444096
+      },
+      "peakOwnedTexelBytes": 97766408,
+      "rawCapture": "drawing/native-37688-734aa4d9-7991-4eab-af45-fdadc00f8cbf.jsonl",
+      "projectSha256": "478a604de7a95790b4c9d0c0ce33625709b54bfec0dd24049873bee48454bfee",
+      "rawCaptureSha256": "cde0566efd5d11a8f067ae9a97d4d340d67b48f80b8bd548f458071136e967f4",
+      "droppedDiagnosticRows": 0,
+      "workload": "Recorded mouse and pressure pen strokes, wet and dry brush, replayed at 1920 × 1080."
+    },
+    "slime": {
+      "adapter": "NVIDIA GeForce RTX 5080 Laptop GPU",
+      "adapterKey": "dxgi:00000000:00015350",
+      "extent": {
+        "width": 1920,
+        "height": 1080
+      },
+      "acceptedFrames": 565,
+      "measuredSeconds": 9.3999759,
+      "acceptedHz": 60.00015383018163,
+      "cpuMs": {
+        "count": 565,
+        "median": 0.3157,
+        "p95": 0.4316,
+        "max": 0.5988
+      },
+      "gpuMs": {
+        "count": 565,
+        "median": 0.182784,
+        "p95": 0.20992,
+        "max": 0.657408
+      },
+      "peakOwnedTexelBytes": 98356232,
+      "rawCapture": "slime/native-15568-d4de49e7-2587-4d72-a5d7-dc98b117d3d3.jsonl",
+      "projectSha256": "3479c92416c58e98af3f5b2a7fafd853eae5e48fe6f86dd49bab953753837b74",
+      "rawCaptureSha256": "fb2f4685315bcc4ace6de708c6bb08ee4109b5d7e66c6ef27f9ff45ff7c1f962",
+      "droppedDiagnosticRows": 0,
+      "workload": "16,384 agents, 512 × 288 trail field, two authored seed strokes, running at speed 2 and scaled to 1920 × 1080."
+    }
+  }
+}

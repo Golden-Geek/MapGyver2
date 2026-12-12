@@ -33,6 +33,10 @@ The shared-plan test keeps one Slime compute pass as consumers join and leave.
 Golden readbacks identify the GPU submission that produced each frame.
 [Shared plan and readback checks](mapgyver-ledger.md#m20-media-extension-sdk)
 
+The first Windows D3D11 Screen runs accepted 60 frames per second at 1080p.
+GPU frame time at p95 was **0.41 ms** for Drawing and **0.21 ms** for Slime
+on the RTX 5080 Laptop GPU. [Screen baseline](evidence/mapgyver-m20-screen-baseline.json)
+
 - [ ] Share the Screen's simulation tick with editor, Preview and Recorder.
 - [ ] Verify device recovery and representative native desktop editing on Windows and a portable platform.
 
