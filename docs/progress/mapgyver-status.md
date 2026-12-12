@@ -32,14 +32,18 @@ New, Save, Open, and reopening with the package absent.
 The host can now invoke installed WebAssembly operations through its authenticated HTTP
 API and native runtime. Windows, macOS, and Linux tests verified JSON results, authoring permissions,
 instruction limits, malformed output, and rejection of pending and new requests from a
-replaced project. Script dispatch and dockable panels remain open.
+replaced project. Golden scripts can now call installed operations through
+`gc.invokeAppOperation` and receive `onAppOperationResult` on a later engine turn. The
+Windows headless fixture verified that a script receives a guest failure and can then
+complete another operation. Dockable panels remain open.
 [Acceptance gates](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) ·
 [Golden package commit](https://github.com/Golden-Geek/GoldenCore/commit/017068860c8d74b3cae3dd33484aaa67fa780f5b) ·
 [Golden node fixture](https://github.com/Golden-Geek/GoldenCore/commit/665f296b7651fbfe86a517eab32b625a57b798d3) ·
 [WebAssembly worker and starter](https://github.com/Golden-Geek/GoldenCore/commit/3c8ba81744ede6c56f9127f614d3837799e10915) ·
 [Native SDK test matrix](https://github.com/Golden-Geek/GoldenCore/actions/runs/48964043837) ·
 [Shared host tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48965868679) ·
-[Hosted operation tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48978941076)
+[Hosted operation tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48978941076) ·
+[Script operation tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48983095774)
 
 ## Current qualification
 
