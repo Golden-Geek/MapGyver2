@@ -91,7 +91,8 @@ with software Vulkan, the ordinary host recorded paused, already-advanced Slime
 through both Screen and direct Media tracks. The captured image was closer to the
 live field than the original seed. A second take changed resolution and reset the
 shared clock on request, and the Screen and recording both returned to the seed.
-[Recorder test](../../apps/mapgyver/tests/headless/recorder-slime.mjs) ·
+The same test passed through the native desktop host under Xvfb and observed the
+X11 Screen output window. [Recorder test](../../apps/mapgyver/tests/headless/recorder-slime.mjs) ·
 [Golden GPU checks](https://github.com/Golden-Geek/GoldenCore/actions/runs/49037007614)
 
 ## Recorder software check

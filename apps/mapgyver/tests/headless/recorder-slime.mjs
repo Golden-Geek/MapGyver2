@@ -11,13 +11,16 @@ import {
 	installExtensionArchive,
 	mediaExtensionHost
 } from '../browser/media-extension-host.mjs';
-import { openInitialScreenHeadless } from './initial-screen-host.mjs';
+import { openInitialScreenDesktop, openInitialScreenHeadless } from './initial-screen-host.mjs';
 
 const archive = process.env.MAPGYVER_TEST_SLIME_PACKAGE;
 assert(archive && process.env.MAPGYVER_TEST_BINARY, 'Set the archive and executable paths');
 const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-recorder-slime-'));
 await installExtensionArchive(directory, archive);
-const host = await openInitialScreenHeadless(directory, { frontend: true });
+const desktop = process.argv.includes('--desktop');
+const host = desktop
+	? await openInitialScreenDesktop(directory)
+	: await openInitialScreenHeadless(directory, { frontend: true });
 const { authenticate, request, post, intent, edit, graph, wait } = mediaExtensionHost(host);
 const ffmpeg = process.env.MAPGYVER_RECORDER_FFMPEG ?? 'ffmpeg';
 const execute = promisify(execFile);
@@ -79,7 +82,9 @@ try {
 		definition: {
 			...screen.definition,
 			enabled: true,
-			target: { kind: 'Spout', sender: 'Shared Slime Recorder fixture', extent }
+			target: desktop
+				? { kind: 'Rectangle', bounds: { left: 16, top: 16, extent } }
+				: { kind: 'Spout', sender: 'Shared Slime Recorder fixture', extent }
 		}
 	});
 	const [surface] = screen.surfaces;
@@ -130,6 +135,10 @@ try {
 	const take = (kind, options) => edit({ kind, recorder, ...options }, 'mapgyver.recorder');
 	await write(pause, { Bool: true });
 	const seeded = await decode('pipe:0', await wait(preview, Boolean, 'Paused seed Screen'));
+	if (desktop && process.env.XWININFO) {
+		const windows = async () => (await execute(process.env.XWININFO, ['-root', '-tree'])).stdout;
+		await wait(windows, (tree) => tree.includes('MapGyver Screen Output'), 'Desktop Screen window');
+	}
 	await write(pause, { Bool: false });
 	await wait(
 		async () => {
