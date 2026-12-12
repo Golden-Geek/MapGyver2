@@ -34,6 +34,13 @@ See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](map
 | --- | --- | ---: | --- |
 | [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 2/5 | Packages and the reusable host are accepted. The non-media fixture passed in Windows WebView2, Chromium on Windows and Linux, and the headless SDK matrix on Windows, macOS, and Linux. Golden Video's runtime fixture verified shared Slime output, state retention across plan edits, and reset on project replacement on Windows D3D11, Windows wgpu over DirectX 12, and Ubuntu wgpu over software Vulkan. macOS compiled the Metal path and passed the device-independent tests. The null-runtime fixture verified budget admission and completion-based retirement. [Open SDK tasks](mapgyver-status.md#media-extension-sdk) · [Render-plan tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48996900972) |
 
+Golden Video's public canvas now draws geometry, brush dabs, bitmaps, and literal or tiled
+text through the existing compositor on both backends. Runtime pixel checks covered hard
+and feathered edges, paint order, filtered bitmap alpha, and literal text in a 16-bit float
+working target. They passed on Windows D3D11, Windows wgpu over DirectX 12, and Ubuntu
+software Vulkan. macOS passed compilation and shader validation. Local-time and FPS labels
+remain native D3D11 features. [Canvas tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/48999176401)
+
 ## Recorder software check
 
 The Windows ordinary host passed the bundled workbench and automation fixture for
