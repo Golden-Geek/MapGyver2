@@ -22,11 +22,13 @@ notes preserve the feature and release history. [Qualification ledger](mapgyver-
 
 ### Media Extension SDK
 
-Installed types appear in Add Media, Composition, Matrix, and Sequence. Media
-nodes can open their declared package editor. Windows browser checks verified
-instance-specific panels, typed edits, and undo.
+Installed types appear in Add Media, Composition, Matrix, and Sequence. Their
+editors can now append a stroke and its typed pressure samples in one undo step.
+MapGyver verified independent copies and reload with and without the package.
+[Golden Extension SDK checks](https://github.com/Golden-Geek/GoldenCore/actions/runs/49011265569)
 
-- [ ] Ship installable Drawing and Slime media with pressure-aware editors and typed authoring.
+- [ ] Ship Drawing with a pressure-sensitive brush and canvas rendering.
+- [ ] Ship Slime with seed strokes and GPU simulation.
 - [ ] Verify both packages in Preview, Composition, and mapped Screens with their editors open and closed.
 
 ### Windows Screen rendering

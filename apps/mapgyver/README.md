@@ -429,6 +429,10 @@ Automation can pass the catalog ID to the Media and Composition `CreateMediaByTy
 edits, Matrix `CreateCellMediaByType`, or Sequence `CreateSequenceMedia`. Hosted
 scripts can also use it with `local.createMedia` and `local.createCompositionMedia`.
 
+Panels can append typed records such as stroke settings and pressure samples through
+Golden's collection API. One append commits one undoable edit.
+[Golden extension package format](../../golden/crates/golden_extensions/README.md)
+
 The Screens panel shows Screens and ordered Surfaces. Its Add menu creates actual Screens, each with
 an initial Surface. Automation wrappers and manager Script factories are not document objects. The public
 `mapgyver.screens.edit` app operation accepts the Rust `ScreenEdit` contract. Hosted scripts use
