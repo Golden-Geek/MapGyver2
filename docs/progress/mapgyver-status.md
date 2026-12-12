@@ -22,12 +22,12 @@ notes preserve the feature and release history. [Qualification ledger](mapgyver-
 
 ### Media Extension SDK
 
-Installed types appear in Add Media, Composition, Matrix, and Sequence. Windows
-headless and browser tests verified owned creation, typed settings, and the Final
-output. Projects preserve extension settings when a package is missing.
+Installed types appear in Add Media, Composition, Matrix, and Sequence. Media
+nodes can open their declared package editor. Windows browser checks verified
+instance-specific panels, typed edits, and undo.
 
-- [ ] Open package editors from their Media nodes.
 - [ ] Ship installable Drawing and Slime media with pressure-aware editors and typed authoring.
+- [ ] Verify both packages in Preview, Composition, and mapped Screens with their editors open and closed.
 
 ### Windows Screen rendering
 

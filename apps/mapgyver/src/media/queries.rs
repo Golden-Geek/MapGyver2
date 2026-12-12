@@ -76,6 +76,9 @@ pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Val
         MediaEdit::InspectChannel { reference } => {
             inspect_channel(engine, reference).map(|snapshot| MediaEditResult::Channel { snapshot })
         }
+        MediaEdit::InspectExtensionEditors => Ok(MediaEditResult::ExtensionEditors {
+            editors: super::extensions::editors(engine),
+        }),
         MediaEdit::InspectManager => {
             super::catalog::inspect(engine).map(|snapshot| MediaEditResult::Manager { snapshot })
         }

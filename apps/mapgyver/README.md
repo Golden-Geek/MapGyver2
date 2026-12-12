@@ -416,7 +416,8 @@ Install a package with `MapGyver --install-extension example.golden-extension`, 
 `mapgyver.media` can contribute an entry at the `mapgyver.media` extension point.
 
 The media definition has a `label`, a package-local settings `node`, an optional `editor`
-panel, and a `renderer`. The current renderer, `{"kind":"flatColor","parameter":"look/rgba"}`,
+panel, and a `renderer`. The Media row and context menu open the declared panel.
+Each open editor is bound to the settings of that Media instance. The current renderer, `{"kind":"flatColor","parameter":"look/rgba"}`,
 reads a Color parameter on the settings node. A panel must declare access to that node type.
 Use Add Media from Medias or a media folder, or send Golden's `createUserItem` intent with
 `mapgyver.media.extension:<package-id>:<contribution-id>`. Each item has a Final channel

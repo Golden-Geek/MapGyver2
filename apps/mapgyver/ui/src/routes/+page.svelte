@@ -44,6 +44,7 @@
 	import { registerMatrixContextMenu } from '../lib/matrix/context-menu';
 	import { registerMediaContextMenus } from '../lib/media/context-menu';
 	import { mediaEditors } from '../lib/media/editors';
+	import { loadExtensionEditors } from '../lib/media/extension-editors.svelte';
 	import { registerCompositionContextMenu } from '../lib/composition/context-menu';
 	import removeIcon from 'golden_ui/style/icons/panels/close.svg';
 	import '../lib/workbench.css';
@@ -94,6 +95,11 @@
 		registerNodeInspector(type, { childFilter: (child) => child.decl_id !== 'channel_output' });
 	for (const type of ['mapgyver.matrix.presets', 'mapgyver.matrix.preset'])
 		registerNodeInspector(type, { component: MatrixConfigurationInspector });
+	$effect(() => {
+		const session = appState.session;
+		if (session?.status === 'connected' && !session.loading.visible)
+			return untrack(() => loadExtensionEditors(session));
+	});
 	let lastSourceRequest: { session: typeof appState.session; sequence: number } | null = null;
 	$effect(() => {
 		const session = appState.session;

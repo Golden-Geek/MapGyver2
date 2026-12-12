@@ -126,6 +126,14 @@ pub struct MediaCreationChoice {
     pub label: String,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
+pub struct MediaExtensionEditor {
+    pub extension_type: String,
+    pub node_type: String,
+    pub panel_id: String,
+    pub label: String,
+}
+
 impl MediaKind {
     pub(crate) fn default_label(self) -> &'static str {
         match self {
@@ -579,6 +587,7 @@ pub enum MediaEdit {
         edit: super::composition::protocol::CompositionEdit,
     },
     InspectManager,
+    InspectExtensionEditors,
     InspectCommandCatalog,
     CreateCommand {
         command_kind: MediaCommandKind,
@@ -963,6 +972,9 @@ pub enum MediaEditResult {
     },
     InstancesCreated {
         instances: Vec<super::composition::protocol::InstanceReference>,
+    },
+    ExtensionEditors {
+        editors: Vec<MediaExtensionEditor>,
     },
     Manager {
         snapshot: MediaManagerSnapshot,

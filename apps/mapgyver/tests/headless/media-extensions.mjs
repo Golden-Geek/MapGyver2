@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
-import { createRequire } from 'node:module';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { createRequire, stripTypeScriptTypes } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -19,7 +19,26 @@ const editedColor = [0.75, 0.25, 0.5, 1];
 await mkdir(packageDirectory, { recursive: true });
 await writeFile(
 	path.join(packageDirectory, 'editor.html'),
-	'<!doctype html><title>Color editor</title>'
+	'<!doctype html><title>Color editor</title><output></output><button disabled>Change Color</button><script type="module" src="editor.js"></script>'
+);
+const publicBridge = new URL(
+	'../../../../golden/packages/golden-ui/extensions/panel.ts',
+	import.meta.url
+);
+await writeFile(
+	path.join(packageDirectory, 'bridge.js'),
+	stripTypeScriptTypes(await readFile(publicBridge, 'utf8'))
+);
+await writeFile(
+	path.join(packageDirectory, 'editor.js'),
+	[
+		"import { connectExtensionPanel } from './bridge.js';",
+		'const bridge = connectExtensionPanel();',
+		"const output = document.querySelector('output');",
+		"const button = document.querySelector('button');",
+		"bridge.observeTarget((target) => { output.textContent = target?.uuid ?? ''; button.disabled = !target; });",
+		"button.onclick = () => bridge.edit(output.textContent, [{ path: 'look/rgba', value: { kind: 'color', value: [0.75, 0.25, 0.5, 1] } }]);"
+	].join('\n')
 );
 await writeFile(
 	path.join(packageDirectory, 'extension.json'),
@@ -55,6 +74,15 @@ await writeFile(
 					label: 'Package Color',
 					node: 'settings',
 					editor: 'editor',
+					renderer: { kind: 'flatColor', parameter: 'look/rgba' }
+				}
+			},
+			{
+				id: 'without-editor',
+				point: 'mapgyver.media',
+				definition: {
+					label: 'Color Without Editor',
+					node: 'settings',
 					renderer: { kind: 'flatColor', parameter: 'look/rgba' }
 				}
 			},
@@ -250,6 +278,60 @@ async function createOwnedMedia(post, folder) {
 	];
 }
 
+async function verifyPackageEditors(post, page) {
+	async function make(label, media_type = type) {
+		const { reference } = await mediaEdit(post, { kind: 'CreateMediaByType', media_type, label });
+		const nodes = await graph(post);
+		const media = nodes.find((node) => node.uuid === reference.media);
+		return { label, reference, settings: child(nodes, media, 'extension_settings').uuid };
+	}
+	const a = await make('Editor A');
+	const b = await make('Editor B');
+	const none = await make('No Editor', type.replace(/:color$/, ':without-editor'));
+	const medias = page.locator('[data-panel-id="media-manager"]');
+	const row = (item) => medias.getByRole('treeitem', { name: item.label, exact: true });
+	const editorButton = (item) => row(item).getByRole('button', { name: 'Open Color Editor' });
+	const frame = page.frameLocator('iframe[title="Color Editor"]:visible');
+	const selectMedias = () =>
+		page
+			.getByRole('tab')
+			.filter({ hasText: /^Medias$/ })
+			.click();
+	async function open(item) {
+		await selectMedias();
+		await editorButton(item).click();
+		await frame.getByText(item.settings, { exact: true }).waitFor();
+	}
+
+	await open(a);
+	await frame.getByRole('button', { name: 'Change Color' }).click();
+	const deadline = Date.now() + 7000;
+	while (
+		JSON.stringify((await inspect(post, a.reference)).definition.source.rgba) !==
+		JSON.stringify(editedColor)
+	) {
+		assert(Date.now() < deadline, 'editor did not commit its typed edit');
+		await delay(25);
+	}
+	assert.deepEqual((await inspect(post, b.reference)).definition.source.rgba, fixtureColor);
+	await invoke(post, { kind: 'undo' });
+	assert.deepEqual((await inspect(post, a.reference)).definition.source.rgba, fixtureColor);
+
+	await open(b);
+	const panels = 'iframe[title="Color Editor"]';
+	assert.equal(await page.locator(panels).count(), 2);
+	await open(a);
+	assert.equal(await page.locator(panels).count(), 2, 'reopen should focus the existing editor');
+
+	await selectMedias();
+	await row(none).waitFor();
+	assert.equal(
+		await editorButton(none).count(),
+		0,
+		'a schema shared with an editor does not declare one'
+	);
+}
+
 async function verifyEditorMenus(post, base) {
 	const { chromium } = createRequire(import.meta.url)('playwright-core');
 	const browser = await chromium.launch({ headless: true });
@@ -332,6 +414,7 @@ async function verifyEditorMenus(post, base) {
 			.first()
 			.click({ button: 'right', position: { x: 200, y: 7 } });
 		await choose('mapgyver.sequence.media_block');
+		await verifyPackageEditors(post, page);
 	} finally {
 		await browser.close();
 	}
@@ -345,6 +428,15 @@ await testHost(
 		const [panel] = await post('extension-panels');
 		assert.equal(panel.id, packageId + ':editor');
 		assert.deepEqual(panel.node_types, [packageId + ':settings']);
+		const { editors } = await mediaEdit(post, { kind: 'InspectExtensionEditors' });
+		assert.deepEqual(editors, [
+			{
+				extension_type: packageId + ':color',
+				panel_id: panel.id,
+				node_type: panel.node_types[0],
+				label: panel.label
+			}
+		]);
 		let nodes = await graph(post);
 		assert(offers(manager(nodes)));
 		assert(
@@ -409,6 +501,7 @@ await testHost(path.join(directory, 'missing'), async (post) => {
 	await post('project-load', { path: saved });
 	const nodes = await graph(post);
 	assert(!offers(manager(nodes)));
+	assert.deepEqual((await mediaEdit(post, { kind: 'InspectExtensionEditors' })).editors, []);
 	const media = nodes.find((node) => node.uuid === reference.media);
 	const settings = child(nodes, media, 'extension_settings');
 	assert.equal(settings.extension.available, false);

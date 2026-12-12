@@ -324,6 +324,9 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         MediaEdit::ImportPicture { locator, target, label } => {
             super::importing::picture(engine, locator, target, label)?
         }
+        MediaEdit::InspectExtensionEditors => MediaEditResult::ExtensionEditors {
+            editors: super::extensions::editors(engine),
+        },
         MediaEdit::InspectManager => MediaEditResult::Manager {
             snapshot: super::catalog::inspect(engine)?,
         },
