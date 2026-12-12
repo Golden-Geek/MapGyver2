@@ -76,6 +76,9 @@ fn particle_scene_for(engine: &AppEngine, parent: NodeId) -> Result<NodeId, Stri
 }
 
 fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> Result<(), String> {
+    if super::extensions::is_fixed_settings(engine, source) || super::extensions::is_fixed_settings(engine, parent) {
+        return Err("Copy the Media to copy its extension settings".into());
+    }
     if engine
         .nodes
         .get(source)
@@ -145,6 +148,9 @@ fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> R
 }
 
 pub(super) fn validate_move(engine: &AppEngine, id: NodeId, parent: NodeId) -> Result<(), String> {
+    if super::extensions::is_fixed_settings(engine, id) || super::extensions::is_fixed_settings(engine, parent) {
+        return Err("Extension settings are fixed to their Media".into());
+    }
     let Some(node) = engine.nodes.get(id) else {
         return Ok(());
     };
@@ -217,6 +223,9 @@ fn validate_removals(engine: &AppEngine, nodes: &[NodeId]) -> Result<(), String>
     let mut channels_by_owner = HashMap::<NodeId, usize>::new();
     let mut ancestor_removed = HashMap::<NodeId, bool>::new();
     for id in &selected {
+        if super::extensions::is_fixed_settings(engine, *id) {
+            return Err("Extension settings are fixed to their Media".into());
+        }
         if engine
             .nodes
             .get(*id)

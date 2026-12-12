@@ -408,6 +408,21 @@ does not allocate identities, choose backend defaults or mutate node internals.
 App invariants run at the detached candidate-validation boundary, after queued
 default/load edits attach and before live activation, for both startup and replacement.
 
+### Media packages
+
+MapGyver discovers Golden extension packages from the local application data directory at startup.
+Install a package with `MapGyver --install-extension example.golden-extension`, or run with
+`--extension-dev path/to/package` during development. A package requiring version 1 of
+`mapgyver.media` can contribute an entry at the `mapgyver.media` extension point.
+
+The media definition has a `label`, a package-local settings `node`, an optional `editor`
+panel, and a `renderer`. The current renderer, `{"kind":"flatColor","parameter":"look/rgba"}`,
+reads a Color parameter on the settings node. A panel must declare access to that node type.
+Use Add Media from Medias or a media folder, or send Golden's `createUserItem` intent with
+`mapgyver.media.extension:<package-id>:<contribution-id>`. Each item has a Final channel
+that can be routed like other media. Projects retain settings and references when the package
+is unavailable, and recover the output when a compatible package is installed again.
+
 The Screens panel shows Screens and ordered Surfaces. Its Add menu creates actual Screens, each with
 an initial Surface. Automation wrappers and manager Script factories are not document objects. The public
 `mapgyver.screens.edit` app operation accepts the Rust `ScreenEdit` contract. Hosted scripts use

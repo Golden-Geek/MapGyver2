@@ -9,11 +9,13 @@ use crate::app::labels::rename;
 pub(super) use crate::app::labels::unique as label_with_reserved;
 use crate::app::{AppEngine, AppNode};
 
-const MANAGER_DECL: &str = "mapgyver_media_manager";
+pub(super) const MANAGER_DECL: &str = "mapgyver_media_manager";
 
 pub fn initialize(engine: &mut AppEngine) {
     add_default_project_nodes(engine);
-    engine.add_node(MediaManagerNode::new().into(), None);
+    let mut manager = MediaManagerNode::new();
+    manager.extensions = super::extensions::Registry::new(engine.extension_discovery().cloned());
+    engine.add_node(manager.into(), None);
 }
 
 pub(crate) fn manager(engine: &AppEngine) -> Result<NodeId, String> {
@@ -220,7 +222,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             start_ms,
         } => {
             let kind = super::creation::kind_for_item(&media_type).ok_or("unknown media type")?;
-            let source = super::creation::owned_tree(engine, kind, kind.default_label().into());
+            let source = super::creation::owned_tree(engine, kind, kind.default_label().into())?;
             super::sequence::create_block(engine, layer, start_ms, source)?
         }
         MediaEdit::DropSequenceFile { layer, path, start_ms } => {
@@ -652,11 +654,7 @@ pub(crate) fn media_tree(label: String, definition: ChannelDefinition) -> (NodeT
     let media = MediaNode::from_definition(label, &definition);
     let sequence = definition.media_kind() == MediaKind::Sequence;
     let particle = definition.media_kind() == MediaKind::ParticleSystem;
-    let channel_label = if sequence || particle || definition.media_kind() == MediaKind::Matrix {
-        "Final"
-    } else {
-        "Channel 1"
-    };
+    let channel_label = if paired_export { "Final" } else { "Channel 1" };
     let channel = ChannelNode::from_definition(channel_label.into(), definition);
     let reference = ChannelReference {
         media: MediaId(media.node_data().meta.uuid),
@@ -776,6 +774,9 @@ pub(super) fn effective_definition_with_samples(
                 .downcast_ref::<ChannelNode>()
                 .ok_or("invalid source channel")?;
             let mut definition = channel.definition_with_samples(media, engine, values);
+            if let ChannelSource::Extension { rgba } = &mut definition.source {
+                *rgba = super::extensions::color(engine, media, values);
+            }
             if let Some(camera) = super::particle::projection::camera(engine, media) {
                 use super::particle::projection::{Face, Projection};
                 let projection = Projection::read(camera);
@@ -917,7 +918,13 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 }
                 let channels = super::channels::container(engine, id)?;
                 let mut has_timeline = false;
+                let mut has_extension = false;
                 for child in crate::parameters::domain_children(engine, id)? {
+                    if let Some(AppNode::ExtensionNode(settings)) = engine.nodes.get(child) {
+                        super::extensions::validate_settings(node, settings, has_extension)?;
+                        has_extension = true;
+                        continue;
+                    }
                     if let Some(AppNode::Sequence(sequence)) = engine.nodes.get(child) {
                         if node.kind() != MediaKind::Sequence
                             || has_timeline
@@ -950,6 +957,9 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                     }
                 }
                 let children = crate::parameters::domain_children(engine, channels)?;
+                if node.kind() == MediaKind::Extension && (!has_extension || children.len() != 1) {
+                    return Err("Extension media requires its settings and exactly one output channel".into());
+                }
                 if node.kind() == MediaKind::Sequence && !has_timeline {
                     return Err("Sequence media requires its Timeline".into());
                 }
@@ -1109,7 +1119,7 @@ fn create_media(
         engine,
         media_kind,
         label(engine, parent, requested, media_kind.default_label())?,
-    );
+    )?;
     engine.edits.push(Edit::AddUserItemTree {
         tree,
         parent,

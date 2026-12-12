@@ -65,6 +65,25 @@ impl Node for MediaFolderNode {
     fn user_creatable_items(&self) -> Vec<golden_core::node::UserCreatableItem> {
         super::creation::items()
     }
+    fn user_creatable_items_require_tree_snapshot(&self) -> bool {
+        true
+    }
+    fn user_creatable_items_with_context(
+        &self,
+        snapshot: &golden_core::process_ctx::ProcessTreeSnapshot,
+        _: NodeId,
+        catalog: &dyn Fn(NodeId) -> Vec<golden_core::node::UserCreatableItem>,
+    ) -> Vec<golden_core::node::UserCreatableItem> {
+        let mut items = super::creation::items();
+        if let Some(manager) = snapshot.find_child_by_decl_id(snapshot.root(), super::authoring::MANAGER_DECL) {
+            items.extend(
+                catalog(manager)
+                    .into_iter()
+                    .filter(|item| item.node_type.starts_with(super::extensions::CATALOG_PREFIX)),
+            );
+        }
+        items
+    }
     fn create_user_item_tree(&self, node_type: &str) -> Option<golden_core::edit::NodeTree> {
         super::creation::tree(node_type)
     }

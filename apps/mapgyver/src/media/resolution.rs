@@ -68,6 +68,7 @@ impl ChannelDefinition {
     pub fn for_media(kind: MediaKind) -> Self {
         let source = match kind {
             MediaKind::ParticleSystem => ChannelSource::ParticleSystem,
+            MediaKind::Extension => ChannelSource::Extension { rgba: None },
             MediaKind::Sequence => ChannelSource::Sequence {
                 canvas: default_canvas(),
             },
@@ -114,6 +115,7 @@ impl ChannelDefinition {
     pub fn media_kind(&self) -> MediaKind {
         match self.source {
             ChannelSource::ParticleSystem => MediaKind::ParticleSystem,
+            ChannelSource::Extension { .. } => MediaKind::Extension,
             ChannelSource::Sequence { .. } => MediaKind::Sequence,
             ChannelSource::Reference { .. } => MediaKind::Reference,
             ChannelSource::Picture { .. } => MediaKind::Picture,
@@ -136,7 +138,7 @@ impl ChannelDefinition {
             validate_extent(extent)?;
         }
         match &self.source {
-            ChannelSource::ParticleSystem => {}
+            ChannelSource::ParticleSystem | ChannelSource::Extension { rgba: None } => {}
             ChannelSource::Reference { .. } => {}
             ChannelSource::Matrix { output } => {
                 if let crate::matrix::protocol::MatrixOutput::Final { definition } = output {
@@ -156,7 +158,7 @@ impl ChannelDefinition {
                 ..
             } => {}
             ChannelSource::Composition { canvas } | ChannelSource::Sequence { canvas } => validate_extent(*canvas)?,
-            ChannelSource::SolidColor { rgba } => {
+            ChannelSource::Extension { rgba: Some(rgba) } | ChannelSource::SolidColor { rgba } => {
                 LinearColor::from_straight(rgba[0], rgba[1], rgba[2], rgba[3]).map_err(|e| e.to_string())?;
             }
             ChannelSource::Spout { sender } => {
@@ -255,7 +257,10 @@ pub fn resolve(definition: &ChannelDefinition, observed: SourceObservation) -> R
                 SourceObservation::Unavailable => ChannelAvailability::Unavailable,
             },
         ),
-        ChannelSource::SolidColor { .. } => (Some(default_canvas()), ChannelAvailability::Ready),
+        ChannelSource::SolidColor { .. } | ChannelSource::Extension { rgba: Some(_) } => {
+            (Some(default_canvas()), ChannelAvailability::Ready)
+        }
+        ChannelSource::Extension { rgba: None } => (None, ChannelAvailability::Unavailable),
         ChannelSource::ParticleSystem => (
             Some(default_canvas()),
             match observed {

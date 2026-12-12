@@ -44,6 +44,7 @@ export const mediaIcons = {
 	Web: web,
 	KinectV2: video,
 	Webcam: webcam,
+	Extension: media,
 	Media: media
 };
 export const panelIcons = { media, screen, surface, recorder };

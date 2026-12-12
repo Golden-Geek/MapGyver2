@@ -115,6 +115,7 @@ pub enum MediaKind {
     Matrix,
     Sequence,
     ParticleSystem,
+    Extension,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -141,6 +142,7 @@ impl MediaKind {
             Self::Matrix => "Matrix",
             Self::Sequence => "Sequence",
             Self::ParticleSystem => "Particle System",
+            Self::Extension => "Extension",
         }
     }
 
@@ -286,6 +288,10 @@ pub struct LibraryShader {
 #[serde(tag = "kind")]
 #[serde(deny_unknown_fields)]
 pub enum ChannelSource {
+    Extension {
+        /// Runtime render projection of the installed package's typed fields.
+        rgba: Option<[f32; 4]>,
+    },
     ParticleSystem,
     Sequence {
         canvas: Extent2D,
