@@ -1,5 +1,6 @@
 import {
 	axes,
+	axisHandle,
 	dot,
 	length,
 	localAxes,
@@ -77,10 +78,8 @@ export function handles(
 			gain?: number;
 		}
 	) => {
-		const point = plus(anchor, scale(axis, distance));
-		const screen = project(view, point);
-		const center = project(view, anchor);
-		if (!screen || !center || Math.hypot(screen[0] - center[0], screen[1] - center[1]) < 8) return;
+		const point = axisHandle(view, anchor, axis, distance);
+		if (!point) return;
 		result.push({
 			key,
 			label,

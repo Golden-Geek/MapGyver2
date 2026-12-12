@@ -1,15 +1,12 @@
 import type { ParamValue, UiRangeConstraint } from 'golden_ui';
 import {
-	axisCoordinate,
+	axisDrag,
 	clamp,
 	minus,
-	planePoint,
+	planeDrag,
 	plus,
-	project,
-	ringDelta,
-	ringVector,
+	ringDrag,
 	rotate,
-	scale,
 	type Axis,
 	type V2,
 	type V3,
@@ -38,59 +35,22 @@ export function spatialDrag(view: View, object: SpatialObject, handle: Handle, s
 	const anchor = role === 'cameraTarget' ? object.cameraTarget : object.position;
 	if (!anchor) return null;
 	const range = param.data.param.constraints?.range;
-	const planeStart = handle.style === 'center' ? planePoint(view, start, anchor, axis) : null;
-	const axisStart = axisCoordinate(view, start, anchor, axis);
-	let lastVector = role === 'rotation' ? ringVector(view, start, anchor, axis) : null;
-	let summedAngle = 0;
+	const plane = handle.style === 'center' ? planeDrag(view, start, anchor, axis) : null;
+	const delta =
+		role === 'rotation'
+			? ringDrag(view, start, anchor, axis, handle.wire, point)
+			: axisDrag(view, start, anchor, axis, point);
 	let previousRotation = object.rotation;
-	const startScreen = project(view, point);
-	const second = project(view, plus(point, axis));
-	let dsx = startScreen && second ? second[0] - startScreen[0] : 0;
-	let dsy = startScreen && second ? second[1] - startScreen[1] : 0;
-	if (role === 'rotation') {
-		// Edge-on rings have no unique ray/plane solution. Use the projected tangent at the grab.
-		let best = Infinity;
-		for (const [a, b] of handle.wire) {
-			const p = project(view, a);
-			const q = project(view, b);
-			if (!p || !q) continue;
-			const x = q[0] - p[0],
-				y = q[1] - p[1];
-			const square = x * x + y * y;
-			if (square < 0.1) continue;
-			const t = clamp(((start[0] - p[0]) * x + (start[1] - p[1]) * y) / square, 0, 1);
-			const distance = Math.hypot(start[0] - p[0] - t * x, start[1] - p[1] - t * y);
-			if (distance < best) {
-				best = distance;
-				dsx = (x * handle.wire.length) / 360;
-				dsy = (y * handle.wire.length) / 360;
-			}
-		}
-	}
 	return {
 		param,
 		initial,
 		value(pointer: V2): SpatialValue {
-			if (planeStart && initial.kind === 'vec3') {
-				const at = planePoint(view, pointer, anchor, axis);
-				const value = at ? plus(initial.value, minus(at, planeStart)) : initial.value;
+			if (plane && initial.kind === 'vec3') {
+				const displacement = plane(pointer);
+				const value = displacement ? plus(initial.value, displacement) : initial.value;
 				return { kind: 'vec3', value: value.map((v, i) => bounded(v, range, i as Axis)) as V3 };
 			}
-			const screenDelta =
-				((pointer[0] - start[0]) * dsx + (pointer[1] - start[1]) * dsy) /
-				Math.max(0.08, dsx * dsx + dsy * dsy);
-			let amount = screenDelta;
-			if (role === 'rotation' && lastVector) {
-				const next = ringVector(view, pointer, anchor, axis);
-				if (next) {
-					summedAngle += ringDelta(lastVector, next, axis);
-					lastVector = next;
-				}
-				amount = summedAngle;
-			} else if (role !== 'rotation' && axisStart !== null) {
-				const at = axisCoordinate(view, pointer, anchor, axis);
-				if (at !== null) amount = at - axisStart;
-			}
+			const amount = delta(pointer);
 			const change = amount * (handle.gain ?? 1);
 			if (initial.kind === 'float')
 				return { kind: 'float', value: bounded(initial.value + change, range, 0) };

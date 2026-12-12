@@ -41,16 +41,15 @@
 		gridLines,
 		height,
 		home,
-		plus,
+		orbitByPixels,
+		panByPixels,
 		project,
 		projectGridLine,
 		rasterParameters,
-		scale,
 		segment,
-		smooth,
 		width,
 		wheelZoom,
-		worldPerPixel,
+		zoomLogDistance,
 		type CubeFace,
 		type Orbit,
 		type V2
@@ -484,38 +483,11 @@
 			return;
 		}
 		const { initial, start, mode } = pointer;
-		const dx = at[0] - start[0],
-			dy = at[1] - start[1];
-		if (mode === 'orbit') {
-			const sensitivity = 3.6 / viewport[1];
-			const pitch = clamp(initial.pitch + dy * sensitivity, -Math.PI / 2, Math.PI / 2);
-			const yaw = initial.yaw + dx * sensitivity;
-			// Drag smoothly out of the snapped projection during the first few degrees of orbit.
-			const departure = Math.acos(
-				clamp(
-					Math.sin(initial.pitch) * Math.sin(pitch) +
-						Math.cos(initial.pitch) * Math.cos(pitch) * Math.cos(yaw - initial.yaw),
-					-1,
-					1
-				)
-			);
-			orbit = {
-				...initial,
-				yaw,
-				pitch,
-				orthographic: initial.orthographic * (1 - smooth(clamp(departure / 0.12, 0, 1)))
-			};
-		} else {
-			const current = camera(initial, viewport);
-			const units = worldPerPixel(current, initial.target);
-			orbit = {
-				...initial,
-				target: plus(
-					initial.target,
-					plus(scale(current.basis[0], -dx * units), scale(current.basis[1], dy * units))
-				)
-			};
-		}
+		const delta: V2 = [at[0] - start[0], at[1] - start[1]];
+		orbit =
+			mode === 'orbit'
+				? orbitByPixels(initial, delta, viewport)
+				: panByPixels(initial, delta, viewport);
 	}
 	function finish(cancel = false) {
 		const active = pointer;
@@ -549,7 +521,7 @@
 		const { logDelta, notched } = wheelZoom(event, viewport[1]);
 		if (logDelta === 0) return;
 		const from = Math.log(orbit.distance);
-		const target = (base: number) => clamp(base + logDelta, Math.log(0.35), Math.log(1600));
+		const target = (base: number) => zoomLogDistance(base, logDelta);
 		if (!notched || matchMedia('(prefers-reduced-motion: reduce)').matches) {
 			cancelWheel();
 			orbit = { ...orbit, distance: Math.exp(target(from)) };
