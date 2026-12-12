@@ -18,10 +18,18 @@ A non-media Golden node fixture now installs a Counter package and creates it th
 the normal Add Item catalog. Windows and Ubuntu tests verified typed parameters, grouped
 Undo and Redo, and save/reopen with the package absent. The document retained its node
 identities and references, and the fixture resolved the same node again with a compatible
-package. Shared host startup, operation execution and dockable panels remain open.
+package.
+Golden's WebAssembly worker now compiles and executes extension operations away from the
+engine thread. Windows and Ubuntu tests covered instruction and memory limits, invalid
+guest output, and rejection of results after project replacement. The Rust starter was
+built, validated, and packed on Windows. The same archive installed and returned its
+expected result on both platforms. Shared host startup, operation dispatch from the app
+and dockable panels remain open.
 [Acceptance gates](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) ·
 [Golden package commit](https://github.com/Golden-Geek/GoldenCore/commit/017068860c8d74b3cae3dd33484aaa67fa780f5b) ·
-[Golden node fixture](https://github.com/Golden-Geek/GoldenCore/commit/665f296b7651fbfe86a517eab32b625a57b798d3)
+[Golden node fixture](https://github.com/Golden-Geek/GoldenCore/commit/665f296b7651fbfe86a517eab32b625a57b798d3) ·
+[WebAssembly worker and starter](https://github.com/Golden-Geek/GoldenCore/commit/3c8ba81744ede6c56f9127f614d3837799e10915) ·
+[Native SDK test matrix](https://github.com/Golden-Geek/GoldenCore/actions/runs/48964043837)
 
 ## Current qualification
 

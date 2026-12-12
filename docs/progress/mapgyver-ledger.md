@@ -32,7 +32,7 @@ See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](map
 
 | Phase | State | Gates | Evidence |
 | --- | --- | ---: | --- |
-| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 0/5 | Windows and Ubuntu passed package and non-media node tests. Apple Silicon package cross-check passed. macOS runtime, host startup, operations and panels are open. [Progress and evidence](mapgyver-status.md#media-extension-sdk) |
+| [M20 Extensions](../plan/MapGyver_Implementation_Plan.md#m20--deliver-the-media-extension-sdk) | In progress | 0/5 | Windows and Ubuntu passed package, non-media node, and WebAssembly worker tests. macOS runtime, host startup, operation dispatch and panels are open. [Progress and evidence](mapgyver-status.md#media-extension-sdk) |
 
 ## Recorder software check
 
