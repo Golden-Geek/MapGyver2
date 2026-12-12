@@ -10,7 +10,10 @@ use golden_core::{
     parameter::{ParamValue, Parameter},
 };
 use serde::Deserialize;
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+};
 
 use super::{
     MediaNode,
@@ -18,6 +21,8 @@ use super::{
     sequence::animation::Samples,
 };
 
+#[cfg(particle_gpu)]
+mod compute;
 pub(super) mod drawing;
 pub(crate) use drawing::MAX_DRAWING_DABS;
 
@@ -27,7 +32,13 @@ const SETTINGS: &str = "extension_settings";
 
 pub(crate) fn capabilities() -> HostCapabilities {
     HostCapabilities {
-        apis: [(POINT.into(), 1), ("mapgyver.media.canvas-strokes".into(), 1)].into(),
+        apis: [
+            (POINT.into(), 1),
+            ("mapgyver.media.canvas-strokes".into(), 1),
+            #[cfg(particle_gpu)]
+            ("mapgyver.media.compute".into(), 1),
+        ]
+        .into(),
         extension_points: [POINT.into()].into(),
     }
 }
@@ -45,8 +56,18 @@ struct Definition {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum Renderer {
-    FlatColor { parameter: String },
-    CanvasStrokes { layout: drawing::Layout },
+    FlatColor {
+        parameter: String,
+    },
+    CanvasStrokes {
+        layout: drawing::Layout,
+    },
+    #[cfg(particle_gpu)]
+    Compute {
+        layout: compute::Layout,
+        #[serde(skip)]
+        prepared: Option<golden_video::compute::ComputeInvocation>,
+    },
 }
 
 struct Registration {
@@ -118,7 +139,7 @@ impl Registry {
 
 fn registration(package: &ExtensionPackage, id: &str, definition: &serde_json::Value) -> Result<Registration, String> {
     let manifest = package.manifest();
-    let definition: Definition = serde_json::from_value(definition.clone()).map_err(|error| error.to_string())?;
+    let mut definition: Definition = serde_json::from_value(definition.clone()).map_err(|error| error.to_string())?;
     if definition.label.trim().is_empty() {
         return Err("media contribution requires a label".into());
     }
@@ -143,7 +164,7 @@ fn registration(package: &ExtensionPackage, id: &str, definition: &serde_json::V
     } else {
         None
     };
-    match &definition.renderer {
+    match &mut definition.renderer {
         Renderer::FlatColor { parameter }
             if !matches!(
                 field(&node.fields, parameter),
@@ -156,6 +177,8 @@ fn registration(package: &ExtensionPackage, id: &str, definition: &serde_json::V
             return Err("flatColor requires a Color parameter on the media settings node".into());
         }
         Renderer::CanvasStrokes { layout } => layout.validate(&node.fields)?,
+        #[cfg(particle_gpu)]
+        Renderer::Compute { layout, prepared } => *prepared = Some(layout.prepare(package, &node.fields)?),
         Renderer::FlatColor { .. } => {}
     }
     Ok(Registration {
@@ -271,6 +294,10 @@ pub(super) fn source(
             })
         }
         Renderer::CanvasStrokes { .. } => Some(ChannelSource::ExtensionCanvas),
+        #[cfg(particle_gpu)]
+        Renderer::Compute { prepared, .. } => Some(ChannelSource::ExtensionCompute {
+            canvas: prepared.as_ref()?.output_descriptor().extent,
+        }),
     }
 }
 
@@ -278,9 +305,67 @@ pub(super) fn canvas(engine: &AppEngine, media: &MediaNode, samples: &Samples) -
     let (Renderer::CanvasStrokes { layout }, settings) = binding(engine, media)? else {
         return None;
     };
-    media
-        .drawing
-        .capture(media.preview_revision(), engine, layout, settings, samples)
+    media.extensions.drawing.get(media.preview_revision(), samples, || {
+        drawing::Scene::capture(engine, layout, settings, samples)
+    })
+}
+
+#[cfg(particle_gpu)]
+pub(super) fn compute(
+    engine: &AppEngine,
+    media: &MediaNode,
+    samples: &Samples,
+) -> Option<Arc<golden_video::compute::ComputeInvocation>> {
+    let (Renderer::Compute { layout, prepared }, settings) = binding(engine, media)? else {
+        return None;
+    };
+    let prepared = prepared.as_ref()?;
+    media.extensions.compute.get(media.preview_revision(), samples, || {
+        layout.capture(prepared, engine, settings, samples)
+    })
+}
+
+#[derive(Default)]
+pub(super) struct RuntimeCapture {
+    drawing: CaptureCache<drawing::Scene>,
+    #[cfg(particle_gpu)]
+    compute: CaptureCache<golden_video::compute::ComputeInvocation>,
+}
+
+struct CaptureCache<T>(Mutex<Option<(u64, Option<Arc<T>>)>>);
+
+impl<T> Default for CaptureCache<T> {
+    fn default() -> Self {
+        Self(Mutex::default())
+    }
+}
+
+impl<T> CaptureCache<T> {
+    fn get(&self, revision: u64, samples: &Samples, capture: impl FnOnce() -> Option<T>) -> Option<Arc<T>> {
+        if !samples.is_empty() {
+            return capture().map(Arc::new);
+        }
+        let mut slot = self.0.lock().ok()?;
+        if let Some((cached_revision, cached)) = &*slot
+            && *cached_revision == revision
+        {
+            return cached.clone();
+        }
+        let captured = capture().map(Arc::new);
+        *slot = Some((revision, captured.clone()));
+        captured
+    }
+}
+
+fn children(engine: &AppEngine, parent: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+    let first = engine.nodes.get(parent).and_then(|node| node.node_data().first_child);
+    std::iter::successors(first, |id| {
+        engine.nodes.get(*id).and_then(|node| node.node_data().next_sibling)
+    })
+}
+
+fn unit(value: f64) -> Option<f32> {
+    value.is_finite().then(|| value.clamp(0.0, 1.0) as f32)
 }
 
 fn value<'a>(engine: &'a AppEngine, owner: NodeId, path: &str, samples: &'a Samples) -> Option<&'a ParamValue> {

@@ -1,11 +1,7 @@
 //! Decode typed extension records on capture and lower bounded brush geometry on the plan worker.
 use std::sync::{Arc, Mutex};
 
-use golden_core::{
-    extensions::NodeField,
-    node::{Node, NodeId},
-    parameter::ParamValue,
-};
+use golden_core::{extensions::NodeField, node::NodeId, parameter::ParamValue};
 use golden_video::{
     Extent2D, LinearColor, Opacity,
     plan::{
@@ -16,6 +12,8 @@ use golden_video::{
 use serde::Deserialize;
 
 use crate::{app::AppEngine, media::sequence::animation::Samples};
+
+use super::{children, unit};
 
 const MAX_STROKES: usize = 512;
 const MAX_STROKE_SAMPLES: usize = 1024;
@@ -65,35 +63,6 @@ impl Layout {
     }
 }
 
-#[derive(Default)]
-pub(in crate::media) struct Cache {
-    scene: Mutex<Option<(u64, Option<Arc<Scene>>)>>,
-}
-
-impl Cache {
-    pub(super) fn capture(
-        &self,
-        revision: u64,
-        engine: &AppEngine,
-        layout: &Layout,
-        owner: NodeId,
-        sampled: &Samples,
-    ) -> Option<Arc<Scene>> {
-        if !sampled.is_empty() {
-            return Scene::capture(engine, layout, owner, sampled).map(Arc::new);
-        }
-        let mut scene = self.scene.lock().ok()?;
-        if let Some((cached_revision, cached)) = &*scene
-            && *cached_revision == revision
-        {
-            return cached.clone();
-        }
-        let captured = Scene::capture(engine, layout, owner, sampled).map(Arc::new);
-        *scene = Some((revision, captured.clone()));
-        captured
-    }
-}
-
 pub(in crate::media) struct Scene {
     strokes: Vec<Stroke>,
     compiled: Mutex<Option<Compiled>>,
@@ -110,7 +79,7 @@ struct Stroke {
 }
 
 impl Scene {
-    fn capture(engine: &AppEngine, layout: &Layout, owner: NodeId, sampled: &Samples) -> Option<Self> {
+    pub(super) fn capture(engine: &AppEngine, layout: &Layout, owner: NodeId, sampled: &Samples) -> Option<Self> {
         let strokes = super::child_path(engine, owner, &layout.collection)?;
         let mut scene = Self {
             strokes: Vec::new(),
@@ -179,17 +148,6 @@ impl Scene {
             .map(compile_batch)
             .collect::<Option<Arc<[_]>>>()
     }
-}
-
-fn children(engine: &AppEngine, parent: NodeId) -> impl Iterator<Item = NodeId> + '_ {
-    let first = engine.nodes.get(parent).and_then(|node| node.node_data().first_child);
-    std::iter::successors(first, |id| {
-        engine.nodes.get(*id).and_then(|node| node.node_data().next_sibling)
-    })
-}
-
-fn unit(value: f64) -> Option<f32> {
-    value.is_finite().then(|| value.clamp(0.0, 1.0) as f32)
 }
 
 struct Dab {

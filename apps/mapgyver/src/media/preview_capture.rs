@@ -53,6 +53,8 @@ pub(crate) fn capture_editor_channels(
             fx_parent: None,
             canvas: None,
             #[cfg(particle_gpu)]
+            compute: None,
+            #[cfg(particle_gpu)]
             particle: None,
             #[cfg(particle_gpu)]
             particle_view: None,
