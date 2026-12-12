@@ -15,6 +15,10 @@ const saved = path.join(directory, 'color.mapgyver');
 const type = `mapgyver.media.extension:${packageId}:color`;
 const fixtureColor = [0.25, 0.5, 0.75, 1];
 const editedColor = [0.75, 0.25, 0.5, 1];
+const strokePoints = [
+	[0.25, 0.5, 1],
+	[0.5, 0.6, 0.4]
+];
 
 await mkdir(packageDirectory, { recursive: true });
 await writeFile(
@@ -47,7 +51,12 @@ await writeFile(
 		id: packageId,
 		name: 'Color Fixture',
 		version: '1.0.0',
-		requires: { 'golden.extensions': 1, 'golden.extensions.panels': 1, 'mapgyver.media': 1 },
+		requires: {
+			'golden.extensions': 1,
+			'golden.extensions.panels': 1,
+			'golden.extensions.records': 1,
+			'mapgyver.media': 1
+		},
 		panels: [{ id: 'editor', label: 'Color Editor', entry: 'editor.html', nodes: ['settings'] }],
 		nodes: [
 			{
@@ -61,6 +70,26 @@ await writeFile(
 						label: 'Look',
 						fields: [
 							{ kind: 'parameter', id: 'rgba', label: 'Color', default: { Color: fixtureColor } }
+						]
+					},
+					{
+						kind: 'collection',
+						id: 'strokes',
+						label: 'Strokes',
+						rowLabel: 'Stroke',
+						maxRows: 16,
+						fields: [
+							{ kind: 'parameter', id: 'radius', label: 'Radius', default: { Float: 0.02 } },
+							{
+								kind: 'collection',
+								id: 'samples',
+								label: 'Samples',
+								rowLabel: 'Sample',
+								maxRows: 16,
+								fields: [
+									{ kind: 'parameter', id: 'point', label: 'Point', default: { Vec3: [0, 0, 1] } }
+								]
+							}
 						]
 					}
 				]
@@ -421,7 +450,28 @@ async function verifyEditorMenus(post, base) {
 }
 
 const checkBrowser = process.argv.includes('--browser');
-let reference;
+async function inspectStroke(post, settings, stroke, radius = 0.04) {
+	const nodes = await graph(post);
+	const owner = nodes.find((node) => node.uuid === settings);
+	const strokes = child(nodes, owner, 'strokes');
+	const entry = nodes.find((node) => node.uuid === stroke);
+	assert(strokes.children.includes(entry.node_id));
+	assert.equal(child(nodes, entry, 'radius').data.param.value.Float, radius);
+	const samples = child(nodes, entry, 'samples');
+	assert.deepEqual(
+		samples.children.map(
+			(id) =>
+				child(
+					nodes,
+					nodes.find((node) => node.node_id === id),
+					'point'
+				).data.param.value.Vec3
+		),
+		strokePoints
+	);
+}
+
+let reference, settingsUuid, strokeUuid;
 await testHost(
 	profile,
 	async (post, base) => {
@@ -485,6 +535,54 @@ await testHost(
 		assert.deepEqual((await inspect(post, reference)).definition.source.rgba, fixtureColor);
 		await invoke(post, { kind: 'redo' });
 		assert.deepEqual((await inspect(post, reference)).definition.source.rgba, editedColor);
+		settingsUuid = settings.uuid;
+		const appended = await invoke(post, {
+			kind: 'invokeAppOperation',
+			namespace: 'golden.extensions',
+			operation: 'append-record',
+			payload: {
+				target: settingsUuid,
+				collection: 'strokes',
+				record: {
+					values: { radius: { Float: 0.04 } },
+					collections: {
+						samples: strokePoints.map((point) => ({ values: { point: { Vec3: point } } }))
+					}
+				}
+			}
+		});
+		strokeUuid = appended.uuid;
+		await inspectStroke(post, settingsUuid, strokeUuid);
+		await invoke(post, { kind: 'undo' });
+		assert(!(await graph(post)).some((node) => node.uuid === strokeUuid));
+		await invoke(post, { kind: 'redo' });
+		await inspectStroke(post, settingsUuid, strokeUuid);
+
+		const existing = new Set((await graph(post)).map((node) => node.uuid));
+		await invoke(post, {
+			kind: 'duplicateNode',
+			source: media.node_id,
+			new_parent: folder.node_id
+		});
+		const duplicated = await graph(post);
+		const copy = duplicated.find(
+			(node) => node.node_type === 'mapgyver.media' && !existing.has(node.uuid)
+		);
+		const copySettings = child(duplicated, copy, 'extension_settings');
+		const copyStrokes = child(duplicated, copySettings, 'strokes');
+		const copyStroke = duplicated.find((node) => copyStrokes.children.includes(node.node_id));
+		assert.notEqual(copySettings.uuid, settingsUuid);
+		assert.notEqual(copyStroke.uuid, strokeUuid);
+		await inspectStroke(post, copySettings.uuid, copyStroke.uuid);
+		await invoke(post, {
+			kind: 'setParam',
+			node: child(duplicated, copyStroke, 'radius').node_id,
+			value: { Float: 0.08 },
+			behaviour: 'Append'
+		});
+		await inspectStroke(post, copySettings.uuid, copyStroke.uuid, 0.08);
+		await inspectStroke(post, settingsUuid, strokeUuid);
+
 		const owned = await createOwnedMedia(post, folder.uuid);
 		assert.equal((await post('project-save', { path: saved })).ok, true);
 		assert.equal((await post('project-new')).ok, true);
@@ -492,6 +590,7 @@ await testHost(
 		await post('project-load', { path: saved });
 		assert.deepEqual((await inspect(post, reference)).definition.source.rgba, editedColor);
 		for (const item of owned) await inspectOwned(post, ...item);
+		await inspectStroke(post, settingsUuid, strokeUuid);
 		if (checkBrowser) await verifyEditorMenus(post, base);
 	},
 	checkBrowser
@@ -505,6 +604,7 @@ await testHost(path.join(directory, 'missing'), async (post) => {
 	const media = nodes.find((node) => node.uuid === reference.media);
 	const settings = child(nodes, media, 'extension_settings');
 	assert.equal(settings.extension.available, false);
+	await inspectStroke(post, settingsUuid, strokeUuid);
 	assert.deepEqual(child(nodes, child(nodes, settings, 'look'), 'look/rgba').data.param.value, {
 		Color: editedColor
 	});
