@@ -115,7 +115,9 @@ impl ChannelDefinition {
     pub fn media_kind(&self) -> MediaKind {
         match self.source {
             ChannelSource::ParticleSystem => MediaKind::ParticleSystem,
-            ChannelSource::Extension { .. } | ChannelSource::ExtensionCanvas => MediaKind::Extension,
+            ChannelSource::Extension { .. }
+            | ChannelSource::ExtensionCanvas
+            | ChannelSource::ExtensionCompute { .. } => MediaKind::Extension,
             ChannelSource::Sequence { .. } => MediaKind::Sequence,
             ChannelSource::Reference { .. } => MediaKind::Reference,
             ChannelSource::Picture { .. } => MediaKind::Picture,
@@ -159,7 +161,9 @@ impl ChannelDefinition {
                 input: super::protocol::ShaderInput::File { .. },
                 ..
             } => {}
-            ChannelSource::Composition { canvas } | ChannelSource::Sequence { canvas } => validate_extent(*canvas)?,
+            ChannelSource::Composition { canvas }
+            | ChannelSource::Sequence { canvas }
+            | ChannelSource::ExtensionCompute { canvas } => validate_extent(*canvas)?,
             ChannelSource::Extension { rgba: Some(rgba) } | ChannelSource::SolidColor { rgba } => {
                 LinearColor::from_straight(rgba[0], rgba[1], rgba[2], rgba[3]).map_err(|e| e.to_string())?;
             }
@@ -262,6 +266,7 @@ pub fn resolve(definition: &ChannelDefinition, observed: SourceObservation) -> R
         ChannelSource::SolidColor { .. }
         | ChannelSource::Extension { rgba: Some(_) }
         | ChannelSource::ExtensionCanvas => (Some(default_canvas()), ChannelAvailability::Ready),
+        ChannelSource::ExtensionCompute { canvas } => (Some(*canvas), ChannelAvailability::Ready),
         ChannelSource::Extension { rgba: None } => (None, ChannelAvailability::Unavailable),
         ChannelSource::ParticleSystem => (
             Some(default_canvas()),

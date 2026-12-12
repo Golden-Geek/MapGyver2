@@ -422,6 +422,9 @@ instance's settings node type. The `flatColor` renderer reads a Color parameter.
 The Drawing package uses `canvasStrokes` to paint typed stroke records through Golden Video.
 [Drawing package](examples/extensions/drawing/README.md)
 
+The Slime package uses `compute` to run custom WGSL passes and sample the result
+through Golden Video. [Slime package](examples/extensions/slime/README.md)
+
 Use Add Media from Medias or a media folder, or send Golden's `createUserItem` intent with
 `mapgyver.media.extension:<package-id>:<contribution-id>`. Each item has a Final channel
 that can be routed like other media. Projects retain settings and references when the package

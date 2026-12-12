@@ -27,7 +27,11 @@ Windows checks verified mouse and pen input, undo and redo, and Preview, Composi
 and mapped Screen pixels with the editor open and closed. Saved drawings replay after reload.
 [Drawing package](../../apps/mapgyver/examples/extensions/drawing/README.md)
 
-- [ ] Ship Slime with seed strokes and GPU simulation.
+Slime installs from a Golden archive and runs package-provided WGSL on Windows D3D11.
+Mouse and pen seeds, typed settings, undo and redo, simulation, and seed replay after
+reload passed. Preview, Composition and mapped Screen pixels passed with the editor
+open and closed. [Slime package](../../apps/mapgyver/examples/extensions/slime/README.md)
+
 - [ ] Show host-rendered frames beneath the live gesture overlay in both editors.
 - [ ] Qualify both packages on a portable runtime and finish mapped Screen and device recovery checks.
 

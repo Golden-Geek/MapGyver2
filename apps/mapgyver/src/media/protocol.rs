@@ -300,6 +300,9 @@ pub struct LibraryShader {
 pub enum ChannelSource {
     /// An installed extension whose typed strokes are lowered to the shared canvas.
     ExtensionCanvas,
+    ExtensionCompute {
+        canvas: Extent2D,
+    },
     Extension {
         /// Runtime render projection of the installed package's typed fields.
         rgba: Option<[f32; 4]>,

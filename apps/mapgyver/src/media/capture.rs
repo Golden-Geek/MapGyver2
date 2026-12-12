@@ -59,6 +59,8 @@ pub(super) struct CapturedChannel {
     pub fx_parent: Option<ChannelReference>,
     pub canvas: Option<Arc<super::extensions::drawing::Scene>>,
     #[cfg(particle_gpu)]
+    pub compute: Option<Arc<golden_video::compute::ComputeInvocation>>,
+    #[cfg(particle_gpu)]
     pub particle: Option<super::particle::gpu::Scene>,
     #[cfg(particle_gpu)]
     pub particle_view: Option<(ChannelReference, golden_video::plan::RasterParameters)>,
@@ -102,6 +104,8 @@ impl CapturedChannel {
             effects: Vec::new(),
             fx_parent: None,
             canvas: None,
+            #[cfg(particle_gpu)]
+            compute: None,
             #[cfg(particle_gpu)]
             particle: None,
             #[cfg(particle_gpu)]
@@ -448,6 +452,8 @@ pub(crate) fn capture_channels_with_time(
         let mut sender_external_only = frozen.is_some_and(|channel| channel.sender_external_only);
         let mut canvas = frozen.and_then(|channel| channel.canvas.clone());
         #[cfg(particle_gpu)]
+        let mut compute = frozen.and_then(|channel| channel.compute.clone());
+        #[cfg(particle_gpu)]
         let mut particle = frozen.and_then(|channel| channel.particle.clone());
         #[cfg(particle_gpu)]
         let mut particle_view = frozen.and_then(|channel| channel.particle_view.clone());
@@ -539,6 +545,10 @@ pub(crate) fn capture_channels_with_time(
                         let enabled = signal_enabled && super::routing_enabled(engine, channel.as_ref());
                         if enabled && matches!(definition.source, ChannelSource::ExtensionCanvas) {
                             canvas = super::extensions::canvas(engine, media, values);
+                        }
+                        #[cfg(particle_gpu)]
+                        if enabled && matches!(definition.source, ChannelSource::ExtensionCompute { .. }) {
+                            compute = super::extensions::compute(engine, media, values);
                         }
                         Some((definition, enabled))
                     }
@@ -991,6 +1001,8 @@ pub(crate) fn capture_channels_with_time(
             fx_parent,
             canvas,
             #[cfg(particle_gpu)]
+            compute,
+            #[cfg(particle_gpu)]
             particle,
             #[cfg(particle_gpu)]
             particle_view,
@@ -1026,6 +1038,8 @@ pub(crate) fn capture_channels_with_time(
             effects: Vec::new(),
             fx_parent: None,
             canvas: None,
+            #[cfg(particle_gpu)]
+            compute: None,
             #[cfg(particle_gpu)]
             particle: None,
             #[cfg(particle_gpu)]

@@ -105,8 +105,8 @@ pub struct MediaNode {
     pulses: crate::matrix::controls::Pulses,
     #[state(default = RevisionSource::default())]
     membership: RevisionSource,
-    #[state(default = super::extensions::drawing::Cache::default())]
-    pub(super) drawing: super::extensions::drawing::Cache,
+    #[state(default = super::extensions::RuntimeCapture::default())]
+    pub(super) extensions: super::extensions::RuntimeCapture,
     #[state(default = RevisionSource::default())]
     source_lifecycle: RevisionSource,
     #[state(default = OnceLock::new())]

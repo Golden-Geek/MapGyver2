@@ -4,7 +4,7 @@ import {
 	type ExtensionPanelTarget
 } from 'golden_ui/extensions/panel';
 
-type Point = [x: number, y: number, pressure: number];
+import { pointerSamples, unit, type Point } from '../pointer-stroke';
 type Color = [r: number, g: number, b: number, a: number];
 type Brush = { radius: number; color: Color; wetness: number };
 type Stroke = { pointer: number; target: string; brush: Brush; points: Point[] };
@@ -25,7 +25,6 @@ let painted = 0;
 let frame = 0;
 const pendingBrush = new Map<string, ExtensionPanelParameter['value']>();
 
-const unit = (value: number) => Math.min(1, Math.max(0, value));
 const linear = (value: number) =>
 	value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 const srgb = (value: number) =>
@@ -144,14 +143,7 @@ canvas.addEventListener('lostpointercapture', (event) => {
 
 function collect(event: PointerEvent, lastPressure?: number) {
 	if (!stroke) return;
-	const bounds = canvas.getBoundingClientRect();
-	const batch = event.getCoalescedEvents?.();
-	for (const sample of batch?.length ? batch : [event]) {
-		const point: Point = [
-			unit((sample.clientX - bounds.left) / bounds.width),
-			unit((sample.clientY - bounds.top) / bounds.height),
-			sample.pointerType === 'mouse' ? 1 : unit(lastPressure ?? sample.pressure)
-		];
+	for (const point of pointerSamples(canvas, event, lastPressure)) {
 		const last = stroke.points.at(-1);
 		if (last && last.every((value, index) => value === point[index])) continue;
 		if (stroke.points.length >= sampleLimit) {

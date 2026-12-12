@@ -4,8 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
+import { child, mediaExtensionHost } from './media-extension-host.mjs';
 import { openInitialScreenHeadless } from '../headless/initial-screen-host.mjs';
 
 assert(process.env.MAPGYVER_TEST_BINARY, 'Select a MapGyver build with browser preview enabled');
@@ -25,51 +25,18 @@ const host = await openInitialScreenHeadless(directory, {
 	environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' }
 });
 let browser;
-let token;
-
-async function request(route, payload) {
-	const response = await fetch(host.base + '/api/ui/' + route, {
-		method: 'POST',
-		headers: {
-			'content-type': 'application/json',
-			...(token ? { authorization: 'Bearer ' + token } : {})
-		},
-		body: JSON.stringify(payload),
-		signal: AbortSignal.timeout(8000)
-	});
-	assert(
-		response.ok,
-		route + ': ' + response.status + ' ' + (response.ok ? '' : await response.text())
-	);
-	return response;
-}
-const post = async (route, payload) => (await request(route, payload)).json();
-async function intent(value) {
-	const ack = await post('intent', value);
-	assert(ack.success, JSON.stringify(ack) + '\n' + host.log().slice(-3000));
-	return ack.result?.value;
-}
-const edit = (payload, namespace = 'mapgyver.media') =>
-	intent({ kind: 'invokeAppOperation', namespace, operation: 'edit', payload });
-const graph = async () => (await post('snapshot', { scope: 'wholeGraph' })).nodes;
-function child(nodes, parent, decl) {
-	return nodes.find((node) => parent.children?.includes(node.node_id) && node.decl_id === decl);
-}
-async function wait(read, accept, label) {
-	const deadline = Date.now() + 12000;
-	for (;;) {
-		const value = await read();
-		if (accept(value)) return value;
-		assert(
-			Date.now() < deadline,
-			label + ': ' + JSON.stringify(value) + '\n' + host.log().slice(-3000)
-		);
-		await delay(40);
-	}
-}
+const {
+	authenticate,
+	post,
+	intent,
+	edit,
+	graph,
+	wait,
+	pixels: samplePixels
+} = mediaExtensionHost(host);
 
 try {
-	token = (await post('session', {})).token;
+	await authenticate();
 	const extent = { width: 320, height: 180 };
 	const { reference } = await edit({
 		kind: 'CreateMediaByType',
@@ -88,6 +55,7 @@ try {
 	browser = await chromium.launch({ headless: true });
 	const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
 	page.setDefaultTimeout(10000);
+	const pixels = (source, positions) => samplePixels(page, source, positions);
 	const errors = [];
 	page.on('pageerror', (error) => errors.push(String(error)));
 	await page.goto(host.base);
@@ -167,27 +135,6 @@ try {
 				)
 			};
 		});
-	}
-	async function pixels(source, positions) {
-		const response = await request('browser-preview', {
-			source: JSON.stringify(source),
-			quality: 'high',
-			refresh: true
-		});
-		if (response.status !== 200 || !response.headers.get('content-type')?.includes('image/'))
-			return null;
-		return page.evaluate(
-			async ({ bytes, positions }) => {
-				const bitmap = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
-				const ctx = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d');
-				ctx.drawImage(bitmap, 0, 0);
-				bitmap.close();
-				return positions.map(([x, y]) =>
-					[...ctx.getImageData(x * ctx.canvas.width, y * ctx.canvas.height, 1, 1).data].slice(0, 3)
-				);
-			},
-			{ bytes: [...new Uint8Array(await response.arrayBuffer())], positions }
-		);
 	}
 	const drawing = { kind: 'Channel', reference };
 	const positions = [

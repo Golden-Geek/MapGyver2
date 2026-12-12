@@ -259,6 +259,10 @@ pub(super) fn build(
             if let Some(Ok(passes)) = shader_passes.get(&_channel.reference) {
                 return passes.work(&_channel.shader_inputs);
             }
+            #[cfg(particle_gpu)]
+            if _channel.compute.is_some() && observations.gpu_procedures {
+                return (1, 2);
+            }
             let drawing_work = canvas_layers(_channel).map_or(0, |layers| {
                 layers
                     .iter()
@@ -633,6 +637,34 @@ pub(super) fn build(
                         };
                     } else {
                         resolution.availability = ChannelAvailability::Incompatible;
+                    }
+                }
+                Some(ChannelSource::ExtensionCompute { .. }) => {
+                    entry.source = None;
+                    resolution =
+                        resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
+                    resolution.availability = ChannelAvailability::Incompatible;
+                    #[cfg(particle_gpu)]
+                    if observations.gpu_procedures
+                        && !rejected.contains(&reference)
+                        && let Some(invocation) = &channel.compute
+                    {
+                        let scratch = match entry.scratch {
+                            Some(scratch) => scratch,
+                            None => allocate(next)?,
+                        };
+                        entry.scratch = Some(scratch);
+                        submission.plan.passes.push(RenderPass {
+                            id: PassId::new(scratch.get()).unwrap(),
+                            output: scratch,
+                            descriptor: invocation.output_descriptor(),
+                            operation: RenderOperation::Compute(invocation.as_ref().clone()),
+                        });
+                        operation = RenderOperation::Sample {
+                            source: scratch.into(),
+                            filter: SampleFilter::Linear,
+                        };
+                        resolution.availability = ChannelAvailability::Ready;
                     }
                 }
                 Some(ChannelSource::ParticleSystem) => {
