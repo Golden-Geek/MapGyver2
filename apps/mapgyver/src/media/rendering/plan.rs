@@ -259,7 +259,18 @@ pub(super) fn build(
             if let Some(Ok(passes)) = shader_passes.get(&_channel.reference) {
                 return passes.work(&_channel.shader_inputs);
             }
-            (0, 0)
+            let drawing_work = canvas_layers(_channel).map_or(0, |layers| {
+                layers
+                    .iter()
+                    .map(|layer| match &layer.source {
+                        golden_video::plan::LayerSource::Pattern(golden_video::plan::Pattern::Canvas(canvas)) => {
+                            canvas.primitives().len()
+                        }
+                        _ => 0,
+                    })
+                    .sum()
+            });
+            (0, drawing_work)
         },
     )?;
     let mut rejected = ordered.rejected;
@@ -609,6 +620,20 @@ pub(super) fn build(
                         LinearColor::from_straight(rgba[0], rgba[1], rgba[2], rgba[3])
                             .map_err(|error| error.to_string())?,
                     );
+                }
+                Some(ChannelSource::ExtensionCanvas) => {
+                    entry.source = None;
+                    resolution =
+                        resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
+                    if !rejected.contains(&reference)
+                        && let Some(layers) = canvas_layers(channel)
+                    {
+                        operation = RenderOperation::Composite {
+                            layers: layers.to_vec(),
+                        };
+                    } else {
+                        resolution.availability = ChannelAvailability::Incompatible;
+                    }
                 }
                 Some(ChannelSource::ParticleSystem) => {
                     entry.source = None;
@@ -1281,4 +1306,18 @@ pub(super) fn build(
         screens: screen_entries,
         preview_images,
     })
+}
+
+fn canvas_layers(
+    channel: &crate::media::capture::CapturedChannel,
+) -> Option<std::sync::Arc<[golden_video::plan::Layer]>> {
+    if !channel.enabled {
+        return None;
+    }
+    let scene = channel.canvas.as_ref()?;
+    let definition = channel.definition.as_ref()?;
+    let extent = resolution::resolve(definition, SourceObservation::Unavailable)
+        .ok()?
+        .extent?;
+    scene.layers(extent)
 }

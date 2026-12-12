@@ -351,7 +351,7 @@ fn contextual_cell_creation_is_backend_owned_for_all_media_kinds_and_public_call
         .unwrap();
     let column = scene.snapshot.columns[1].id;
     for caller in CALLERS {
-        for choice in crate::media::creation::media_choices() {
+        for choice in crate::media::creation::media_choices(&loaded(&scene.document)) {
             let mut engine = loaded(&scene.document);
             let reply = run(
                 &mut engine,

@@ -430,7 +430,8 @@ impl ChannelNode {
             ChannelSource::Composition { .. }
             | ChannelSource::Sequence { .. }
             | ChannelSource::ParticleSystem
-            | ChannelSource::Extension { .. } => {}
+            | ChannelSource::Extension { .. }
+            | ChannelSource::ExtensionCanvas => {}
             ChannelSource::Spout { sender } => {
                 let name = sender.unwrap_or_default();
                 seed!(sender, name.clone());
@@ -700,6 +701,7 @@ impl ChannelNode {
             | ChannelSource::Sequence { .. }
             | ChannelSource::ParticleSystem
             | ChannelSource::Extension { .. }
+            | ChannelSource::ExtensionCanvas
             | ChannelSource::Matrix { .. } => {
                 return Err("derived outputs have no authored channel settings".into());
             }

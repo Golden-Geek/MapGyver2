@@ -18,13 +18,16 @@ use super::{
     sequence::animation::Samples,
 };
 
+pub(super) mod drawing;
+pub(crate) use drawing::MAX_DRAWING_DABS;
+
 const POINT: &str = "mapgyver.media";
 pub(super) const CATALOG_PREFIX: &str = "mapgyver.media.extension:";
 const SETTINGS: &str = "extension_settings";
 
 pub(crate) fn capabilities() -> HostCapabilities {
     HostCapabilities {
-        apis: [(POINT.into(), 1)].into(),
+        apis: [(POINT.into(), 1), ("mapgyver.media.canvas-strokes".into(), 1)].into(),
         extension_points: [POINT.into()].into(),
     }
 }
@@ -43,6 +46,7 @@ struct Definition {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 enum Renderer {
     FlatColor { parameter: String },
+    CanvasStrokes { layout: drawing::Layout },
 }
 
 struct Registration {
@@ -139,15 +143,20 @@ fn registration(package: &ExtensionPackage, id: &str, definition: &serde_json::V
     } else {
         None
     };
-    let Renderer::FlatColor { parameter } = &definition.renderer;
-    if !matches!(
-        field(&node.fields, parameter),
-        Some(NodeField::Parameter {
-            default: ParamValue::Color(..),
-            ..
-        })
-    ) {
-        return Err("flatColor requires a Color parameter on the media settings node".into());
+    match &definition.renderer {
+        Renderer::FlatColor { parameter }
+            if !matches!(
+                field(&node.fields, parameter),
+                Some(NodeField::Parameter {
+                    default: ParamValue::Color(..),
+                    ..
+                })
+            ) =>
+        {
+            return Err("flatColor requires a Color parameter on the media settings node".into());
+        }
+        Renderer::CanvasStrokes { layout } => layout.validate(&node.fields)?,
+        Renderer::FlatColor { .. } => {}
     }
     Ok(Registration {
         label: definition.label,
@@ -175,9 +184,9 @@ fn field<'a>(fields: &'a [NodeField], path: &str) -> Option<&'a NodeField> {
         })?;
         return field(fields, rest);
     }
-    fields
-        .iter()
-        .find(|field| matches!(field, NodeField::Parameter { id, .. } if id == path))
+    fields.iter().find(|field| match field {
+        NodeField::Folder { id, .. } | NodeField::Parameter { id, .. } | NodeField::Collection { id, .. } => id == path,
+    })
 }
 
 /// A loaded project reconstructs its catalog from this startup's discovery.
@@ -228,11 +237,8 @@ pub(super) fn validate_settings(
     Ok(())
 }
 
-pub(super) fn color(engine: &AppEngine, media: &MediaNode, samples: &Samples) -> Option<[f32; 4]> {
-    let AppNode::MediaManager(manager) = engine.nodes.get(super::authoring::manager(engine).ok()?)? else {
-        return None;
-    };
-    let registry = &manager.extensions;
+fn binding<'a>(engine: &'a AppEngine, media: &MediaNode) -> Option<(&'a Renderer, NodeId)> {
+    let registry = super::creation::registry(engine)?;
     let item = registry.registrations.get(media.extension_type())?;
     let settings = child(engine, media, SETTINGS)?;
     let AppNode::ExtensionNode(node) = engine.nodes.get(settings)? else {
@@ -245,19 +251,52 @@ pub(super) fn color(engine: &AppEngine, media: &MediaNode, samples: &Samples) ->
         return None;
     }
 
-    let Renderer::FlatColor { parameter } = &item.renderer;
-    let mut parent = settings;
-    let mut end = 0;
-    for segment in parameter.split('/') {
-        end += segment.len();
-        parent = child(engine, engine.nodes.get(parent)?, &parameter[..end])?;
-        end += 1;
+    Some((&item.renderer, settings))
+}
+
+pub(super) fn source(
+    engine: &AppEngine,
+    media: &MediaNode,
+    samples: &Samples,
+) -> Option<super::protocol::ChannelSource> {
+    use super::protocol::ChannelSource;
+    let (renderer, settings) = binding(engine, media)?;
+    match renderer {
+        Renderer::FlatColor { parameter } => {
+            let ParamValue::Color(r, g, b, a) = value(engine, settings, parameter, samples)? else {
+                return None;
+            };
+            Some(ChannelSource::Extension {
+                rgba: Some([*r as f32, *g as f32, *b as f32, *a as f32]),
+            })
+        }
+        Renderer::CanvasStrokes { .. } => Some(ChannelSource::ExtensionCanvas),
     }
-    let field = engine.nodes.get(parent)?.as_any().downcast_ref::<Parameter>()?;
-    let ParamValue::Color(r, g, b, a) = samples.get(&parent).unwrap_or(&field.value) else {
+}
+
+pub(super) fn canvas(engine: &AppEngine, media: &MediaNode, samples: &Samples) -> Option<Arc<drawing::Scene>> {
+    let (Renderer::CanvasStrokes { layout }, settings) = binding(engine, media)? else {
         return None;
     };
-    Some([*r as f32, *g as f32, *b as f32, *a as f32])
+    media
+        .drawing
+        .capture(media.preview_revision(), engine, layout, settings, samples)
+}
+
+fn value<'a>(engine: &'a AppEngine, owner: NodeId, path: &str, samples: &'a Samples) -> Option<&'a ParamValue> {
+    let parameter = child_path(engine, owner, path)?;
+    let field = engine.nodes.get(parameter)?.as_any().downcast_ref::<Parameter>()?;
+    Some(samples.get(&parameter).unwrap_or(&field.value))
+}
+
+fn child_path(engine: &AppEngine, mut parent: NodeId, path: &str) -> Option<NodeId> {
+    let mut end = 0;
+    for segment in path.split('/') {
+        end += segment.len();
+        parent = child(engine, engine.nodes.get(parent)?, &path[..end])?;
+        end += 1;
+    }
+    Some(parent)
 }
 
 fn child(engine: &AppEngine, parent: &dyn Node, declaration: &str) -> Option<NodeId> {

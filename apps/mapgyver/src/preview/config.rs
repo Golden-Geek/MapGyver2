@@ -40,7 +40,9 @@ pub fn configuration(admission_limit: u64, notifier: Option<WorkerNotifier>) -> 
                 max_passes: 40,
                 max_external_textures: MAX_NATIVE_PRODUCERS,
                 max_outputs: crate::screens::rendering::MAX_SCREEN_OUTPUTS + 1,
-                max_dependencies: 128,
+                // Include two bounded drawings alongside ordinary graph work because
+                // Golden charges each canvas primitive against this limit.
+                max_dependencies: 128 + 2 * crate::media::extensions::MAX_DRAWING_DABS,
                 max_texture_dimension: 8192,
                 max_texture_bytes: admission_limit,
             },

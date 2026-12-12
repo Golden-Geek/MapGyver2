@@ -785,8 +785,10 @@ pub(super) fn effective_definition_with_samples(
                 .downcast_ref::<ChannelNode>()
                 .ok_or("invalid source channel")?;
             let mut definition = channel.definition_with_samples(media, engine, values);
-            if let ChannelSource::Extension { rgba } = &mut definition.source {
-                *rgba = super::extensions::color(engine, media, values);
+            if matches!(definition.source, ChannelSource::Extension { .. })
+                && let Some(source) = super::extensions::source(engine, media, values)
+            {
+                definition.source = source;
             }
             if let Some(camera) = super::particle::projection::camera(engine, media) {
                 use super::particle::projection::{Face, Projection};

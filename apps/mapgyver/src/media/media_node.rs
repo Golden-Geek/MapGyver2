@@ -105,6 +105,8 @@ pub struct MediaNode {
     pulses: crate::matrix::controls::Pulses,
     #[state(default = RevisionSource::default())]
     membership: RevisionSource,
+    #[state(default = super::extensions::drawing::Cache::default())]
+    pub(super) drawing: super::extensions::drawing::Cache,
     #[state(default = RevisionSource::default())]
     source_lifecycle: RevisionSource,
     #[state(default = OnceLock::new())]
@@ -457,6 +459,14 @@ impl Node for MediaNode {
     fn on_child_added(&mut self, ctx: &mut ProcessCtx, _: golden_core::node::NodeId, child: golden_core::node::NodeId) {
         if self.kind() == MediaKind::Sequence {
             super::sequence::outputs::group_added(ctx, self.id(), child);
+        }
+        if self.kind() == MediaKind::Extension {
+            self.invalidate();
+        }
+    }
+    fn on_child_removed(&mut self, _: &mut ProcessCtx, _: golden_core::node::NodeId, _: golden_core::node::NodeId) {
+        if self.kind() == MediaKind::Extension {
+            self.invalidate();
         }
     }
     fn init(&mut self, ctx: &mut ProcessCtx) {
