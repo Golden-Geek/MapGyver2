@@ -1,0 +1,251 @@
+//! MapGyver's contribution point for media backed by Golden extension packages.
+use crate::app::{AppEngine, AppNode};
+use golden_core::{
+    edit::NodeTree,
+    extensions::{
+        ExtensionDiscovery, ExtensionNode, ExtensionNodeAvailability, ExtensionPackage, HostCapabilities, NodeField,
+        qualified_id, split_qualified_id,
+    },
+    node::{DeclId, Node, NodeId, NodeUserPermissions, UserCreatableItem},
+    parameter::{ParamValue, Parameter},
+};
+use serde::Deserialize;
+use std::{collections::BTreeMap, sync::Arc};
+
+use super::{
+    MediaNode,
+    protocol::{ChannelDefinition, ChannelReference, MediaKind},
+    sequence::animation::Samples,
+};
+
+const POINT: &str = "mapgyver.media";
+pub(super) const CATALOG_PREFIX: &str = "mapgyver.media.extension:";
+const SETTINGS: &str = "extension_settings";
+
+pub(crate) fn capabilities() -> HostCapabilities {
+    HostCapabilities {
+        apis: [(POINT.into(), 1)].into(),
+        extension_points: [POINT.into()].into(),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Definition {
+    label: String,
+    node: String,
+    #[serde(default)]
+    editor: Option<String>,
+    renderer: Renderer,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+enum Renderer {
+    FlatColor { parameter: String },
+}
+
+struct Registration {
+    definition: Definition,
+    node_type: String,
+}
+
+#[derive(Default)]
+pub(super) struct Registry {
+    discovery: Option<Arc<ExtensionDiscovery>>,
+    registrations: BTreeMap<String, Registration>,
+}
+
+impl Registry {
+    pub(super) fn new(discovery: Option<Arc<ExtensionDiscovery>>) -> Self {
+        let mut registrations = BTreeMap::new();
+        if let Some(discovery) = &discovery {
+            for package in discovery.packages() {
+                let manifest = package.manifest();
+                for contribution in manifest.contributions.iter().filter(|item| item.point == POINT) {
+                    let id = qualified_id(&manifest.id, &contribution.id);
+                    match registration(package, &contribution.definition) {
+                        Ok(registration) => {
+                            registrations.insert(id, registration);
+                        }
+                        Err(error) => eprintln!("[mapgyver-media-extension] {id}: {error}"),
+                    }
+                }
+            }
+        }
+        Self {
+            discovery,
+            registrations,
+        }
+    }
+
+    pub(super) fn items(&self) -> impl Iterator<Item = UserCreatableItem> + '_ {
+        self.registrations.iter().map(|(id, item)| {
+            UserCreatableItem::new(
+                format!("{CATALOG_PREFIX}{id}"),
+                "mapgyver.media",
+                &item.definition.label,
+            )
+        })
+    }
+
+    pub(super) fn create(&self, id: &str) -> Option<(NodeTree, ChannelReference)> {
+        let item = self.registrations.get(id)?;
+        let mut settings =
+            ExtensionNode::create_catalog_item(self.discovery.as_deref()?, &format!("extension:{}", item.node_type))?;
+        let meta = &mut settings.node.node_data_mut().meta;
+        meta.decl_id = DeclId(SETTINGS.into());
+        meta.user_permissions = NodeUserPermissions::none();
+
+        let (mut tree, reference) = super::authoring::media_tree(
+            item.definition.label.clone(),
+            ChannelDefinition::for_media(MediaKind::Extension),
+        );
+        tree.node
+            .as_any_mut()
+            .downcast_mut::<MediaNode>()?
+            .set_extension_type(id.into());
+        tree.children.push(settings);
+        Some((tree, reference))
+    }
+}
+
+fn registration(package: &ExtensionPackage, definition: &serde_json::Value) -> Result<Registration, String> {
+    let manifest = package.manifest();
+    let definition: Definition = serde_json::from_value(definition.clone()).map_err(|error| error.to_string())?;
+    if definition.label.trim().is_empty() {
+        return Err("media contribution requires a label".into());
+    }
+    let node = manifest
+        .nodes
+        .iter()
+        .find(|node| node.id == definition.node)
+        .ok_or("media settings node is missing")?;
+    if let Some(editor) = &definition.editor
+        && !manifest
+            .panels
+            .iter()
+            .any(|panel| &panel.id == editor && panel.nodes.contains(&node.id))
+    {
+        return Err("editor panel must declare access to the media settings node".into());
+    }
+    let Renderer::FlatColor { parameter } = &definition.renderer;
+    if !matches!(
+        field(&node.fields, parameter),
+        Some(NodeField::Parameter {
+            default: ParamValue::Color(..),
+            ..
+        })
+    ) {
+        return Err("flatColor requires a Color parameter on the media settings node".into());
+    }
+    Ok(Registration {
+        node_type: qualified_id(&manifest.id, &node.id),
+        definition,
+    })
+}
+
+fn field<'a>(fields: &'a [NodeField], path: &str) -> Option<&'a NodeField> {
+    if let Some((folder, rest)) = path.split_once('/') {
+        let fields = fields.iter().find_map(|field| match field {
+            NodeField::Folder { id, fields, .. } if id == folder => Some(fields),
+            _ => None,
+        })?;
+        return field(fields, rest);
+    }
+    fields
+        .iter()
+        .find(|field| matches!(field, NodeField::Parameter { id, .. } if id == path))
+}
+
+/// A loaded project reconstructs its catalog from this startup's discovery.
+pub(crate) fn configure(engine: &mut AppEngine) -> Result<(), String> {
+    let id = super::authoring::manager(engine)?;
+    let discovery = engine.extension_discovery().cloned();
+    let Some(AppNode::MediaManager(manager)) = engine.nodes.get_mut(id) else {
+        return Err("Medias is missing".into());
+    };
+    if manager.extensions.discovery.is_none() {
+        manager.extensions = Registry::new(discovery);
+    }
+    Ok(())
+}
+
+pub(super) fn is_fixed_settings(engine: &AppEngine, id: NodeId) -> bool {
+    let mut current = Some(id);
+    while let Some(node) = current.and_then(|id| engine.nodes.get(id)) {
+        let parent = node.node_data().parent;
+        if matches!(node, AppNode::ExtensionNode(_)) && node.node_data().meta.decl_id.0 == SETTINGS {
+            return matches!(parent.and_then(|id| engine.nodes.get(id)),
+                Some(AppNode::Media(media)) if media.kind() == MediaKind::Extension);
+        }
+        if matches!(node, AppNode::Media(_)) {
+            break;
+        }
+        current = parent;
+    }
+    false
+}
+
+pub(super) fn validate_settings(
+    media: &MediaNode,
+    settings: &ExtensionNode,
+    already_present: bool,
+) -> Result<(), String> {
+    let identity = settings
+        .identity()
+        .and_then(|identity| split_qualified_id(&identity.id));
+    if media.kind() != MediaKind::Extension
+        || already_present
+        || settings.node_data().meta.decl_id.0 != SETTINGS
+        || !matches!((split_qualified_id(media.extension_type()), identity),
+            (Some((media_package, _)), Some((settings_package, _))) if media_package == settings_package)
+    {
+        return Err("invalid settings owner for extension media".into());
+    }
+    Ok(())
+}
+
+pub(super) fn color(engine: &AppEngine, media: &MediaNode, samples: &Samples) -> Option<[f32; 4]> {
+    let AppNode::MediaManager(manager) = engine.nodes.get(super::authoring::manager(engine).ok()?)? else {
+        return None;
+    };
+    let registry = &manager.extensions;
+    let item = registry.registrations.get(media.extension_type())?;
+    let settings = child(engine, media, SETTINGS)?;
+    let AppNode::ExtensionNode(node) = engine.nodes.get(settings)? else {
+        return None;
+    };
+    let identity = node.identity()?;
+    if identity.id != item.node_type
+        || identity.availability(registry.discovery.as_deref()?) != ExtensionNodeAvailability::Available
+    {
+        return None;
+    }
+
+    let Renderer::FlatColor { parameter } = &item.definition.renderer;
+    let mut parent = settings;
+    let mut end = 0;
+    for segment in parameter.split('/') {
+        end += segment.len();
+        parent = child(engine, engine.nodes.get(parent)?, &parameter[..end])?;
+        end += 1;
+    }
+    let field = engine.nodes.get(parent)?.as_any().downcast_ref::<Parameter>()?;
+    let ParamValue::Color(r, g, b, a) = samples.get(&parent).unwrap_or(&field.value) else {
+        return None;
+    };
+    Some([*r as f32, *g as f32, *b as f32, *a as f32])
+}
+
+fn child(engine: &AppEngine, parent: &dyn Node, declaration: &str) -> Option<NodeId> {
+    let mut next = parent.node_data().first_child;
+    while let Some(id) = next {
+        let node = engine.nodes.get(id)?;
+        if node.node_data().meta.decl_id.0 == declaration {
+            return Some(id);
+        }
+        next = node.node_data().next_sibling;
+    }
+    None
+}

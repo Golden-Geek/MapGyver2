@@ -601,7 +601,7 @@ pub(super) fn build(
                         }
                     }
                 }
-                Some(ChannelSource::SolidColor { rgba }) => {
+                Some(ChannelSource::SolidColor { rgba } | ChannelSource::Extension { rgba: Some(rgba) }) => {
                     entry.source = None;
                     resolution =
                         resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
@@ -905,7 +905,7 @@ pub(super) fn build(
                         )?;
                     }
                 }
-                Some(ChannelSource::Spout { sender: None, .. }) => {
+                Some(ChannelSource::Spout { sender: None, .. } | ChannelSource::Extension { rgba: None }) => {
                     entry.source = None;
                     resolution =
                         resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;

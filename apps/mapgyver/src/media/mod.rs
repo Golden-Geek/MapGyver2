@@ -9,6 +9,7 @@ pub mod commands;
 pub mod composition;
 pub(crate) mod creation;
 pub(crate) mod dependencies;
+pub(crate) mod extensions;
 pub(crate) mod folders;
 pub(crate) mod importing;
 mod kinect;

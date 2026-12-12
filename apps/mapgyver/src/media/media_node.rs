@@ -26,7 +26,9 @@ use std::sync::OnceLock;
     node channels: super::channels::ChannelsNode = (super::channels::ChannelsNode::new()) (label = "Channels");
     folder(parameters, label = "Media Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
         media_kind: Enum = "SolidColor" (label = "Kind", read_only = true, persist_read_only_value = true,
-            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence", "ParticleSystem"]));
+            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence", "ParticleSystem", "Extension"]));
+        extension_type: String = String::new() (label = "Media extension", read_only = true, persist_read_only_value = true,
+            dependency = |node: &Self| node.kind() == MediaKind::Extension);
         resolution: Vec2 = Vec2::new(1920.0, 1080.0) [(1.0, 1.0)..(16384.0, 16384.0)] (
             label = "Resolution", description = "Output width and height in pixels. Disable to use each source's native size.",
             enabled = false, can_be_disabled = true, step = 1.0, constraint_policy = "reject");
@@ -332,6 +334,14 @@ impl MediaNode {
         node.media_kind = ParameterHandle::new(Enum::new(kind_name(kind)));
         node
     }
+    pub(super) fn set_extension_type(&mut self, id: String) {
+        self.extension_type = ParameterHandle::new(id);
+    }
+
+    pub(super) fn extension_type(&self) -> &str {
+        self.extension_type.get_ref()
+    }
+
     pub(crate) fn kind(&self) -> MediaKind {
         parse_kind(self.media_kind.get_ref().as_str())
     }
@@ -450,7 +460,10 @@ impl Node for MediaNode {
         }
     }
     fn init(&mut self, ctx: &mut ProcessCtx) {
-        let depth = if matches!(self.kind(), MediaKind::Sequence | MediaKind::ParticleSystem) {
+        let depth = if matches!(
+            self.kind(),
+            MediaKind::Sequence | MediaKind::ParticleSystem | MediaKind::Extension
+        ) {
             u32::MAX
         } else {
             2
@@ -463,7 +476,11 @@ impl Node for MediaNode {
         node: golden_core::node::NodeId,
         patch: golden_core::node::NodeMetaPatch,
     ) {
-        if (node == self.resolution.id() || matches!(self.kind(), MediaKind::Sequence | MediaKind::ParticleSystem))
+        if (node == self.resolution.id()
+            || matches!(
+                self.kind(),
+                MediaKind::Sequence | MediaKind::ParticleSystem | MediaKind::Extension
+            ))
             && patch.enabled.is_some()
         {
             self.invalidate();
@@ -730,6 +747,7 @@ impl Node for MediaNode {
             "Matrix",
             "Sequence",
             "ParticleSystem",
+            "Extension",
         ]
         .contains(&self.media_kind.get_ref().as_str())
         {
@@ -819,6 +837,11 @@ impl Node for MediaNode {
         {
             return Err("Media kind is immutable; create another media node".into());
         }
+        if change.parameter == self.extension_type.id()
+            && !matches!(change.value, ParamValue::Str(id) if id == self.extension_type())
+        {
+            return Err("Media extension identity is immutable".into());
+        }
         Ok(())
     }
     fn parameter_companion_changes(
@@ -887,6 +910,7 @@ pub(super) fn kind_name(kind: MediaKind) -> &'static str {
         MediaKind::Matrix => "Matrix",
         MediaKind::Sequence => "Sequence",
         MediaKind::ParticleSystem => "ParticleSystem",
+        MediaKind::Extension => "Extension",
     }
 }
 pub(super) fn parse_kind(kind: &str) -> MediaKind {
@@ -904,6 +928,7 @@ pub(super) fn parse_kind(kind: &str) -> MediaKind {
         "Matrix" => MediaKind::Matrix,
         "Sequence" => MediaKind::Sequence,
         "ParticleSystem" => MediaKind::ParticleSystem,
+        "Extension" => MediaKind::Extension,
         _ => MediaKind::SolidColor,
     }
 }

@@ -35,7 +35,7 @@ pub(super) fn apply(
     let (media, position) = match child {
         Child::Media { kind, label } => {
             let label = labels::unique(engine, parent, label, kind.default_label(), &[])?;
-            (creation::owned_tree(engine, kind, label), [position.x, position.y])
+            (creation::owned_tree(engine, kind, label)?, [position.x, position.y])
         }
         Child::File(file) => (
             file.tree(engine, Some(parent))?.0,

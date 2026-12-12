@@ -22,11 +22,13 @@ notes preserve the feature and release history. [Qualification ledger](mapgyver-
 
 ### Media Extension SDK
 
-Golden Video and the shared 3D viewport helpers passed M20/3. The 3D fixture matched
-editor projection to D3D11 and wgpu pixels. The next gate is installing and authoring
-custom Media types in MapGyver. [3D viewport checks](https://github.com/Golden-Geek/GoldenCore/actions/runs/49002752495)
+Installed types now appear in Add Media and folders. The color fixture uses typed
+Golden settings and a standard Final channel. Windows checks passed archive installation,
+creation, undo and redo, and project reload with and without the package.
+M20/4 ownership and editor work is in progress.
 
-- [ ] Register installed types in Add Media, owned-media creation, and automation.
+- [ ] Add installed types to owned-media creation in Composition, Matrix, and Sequence.
+- [ ] Open package editors from their Media nodes.
 - [ ] Ship installable Drawing and Slime media with pressure-aware editors and typed authoring.
 
 ### Windows Screen rendering

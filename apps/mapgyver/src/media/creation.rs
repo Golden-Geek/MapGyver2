@@ -49,18 +49,25 @@ pub(crate) fn media_choices() -> Vec<super::protocol::MediaCreationChoice> {
         .collect()
 }
 
-pub(crate) fn owned_tree(engine: &AppEngine, kind: MediaKind, label: String) -> NodeTree {
+pub(crate) fn owned_tree(engine: &AppEngine, kind: MediaKind, label: String) -> Result<NodeTree, String> {
     if kind == MediaKind::Reference {
-        NodeTree::new(super::ReferenceNode::from_source(label, None))
+        Ok(NodeTree::new(super::ReferenceNode::from_source(label, None)))
     } else {
-        media(engine, kind, label).0
+        Ok(media(engine, kind, label)?.0)
     }
 }
 
-pub(crate) fn media(engine: &AppEngine, kind: MediaKind, label: String) -> (NodeTree, ChannelReference) {
+pub(crate) fn media(
+    engine: &AppEngine,
+    kind: MediaKind,
+    label: String,
+) -> Result<(NodeTree, ChannelReference), String> {
+    if kind == MediaKind::Extension {
+        return Err("Choose an installed media type from the catalog".into());
+    }
     let lookup = |id| engine.nodes.get(id).map(|node| node as &dyn Node);
     let context = UserItemCreationContext::new(engine.root, &lookup);
-    live_media(&context, kind, label)
+    Ok(live_media(&context, kind, label))
 }
 
 pub(super) fn channel(engine: &AppEngine, kind: MediaKind, label: String) -> ChannelNode {
@@ -86,6 +93,12 @@ pub(super) fn live_channel(context: &UserItemCreationContext<'_>, kind: MediaKin
 }
 
 pub(super) fn tree_with_context(node_type: &str, context: &UserItemCreationContext<'_>) -> Option<NodeTree> {
+    if let Some(extension_type) = node_type.strip_prefix(super::extensions::CATALOG_PREFIX) {
+        return manager(context)?
+            .extensions
+            .create(extension_type)
+            .map(|(tree, _)| tree);
+    }
     let Some((_, kind)) = SOURCES.into_iter().find(|(alias, _)| *alias == node_type) else {
         return tree(node_type);
     };
@@ -145,18 +158,22 @@ pub(super) fn assign_first_media(ctx: &mut ProcessCtx, media: &dyn Node) {
     }
 }
 
-fn sender_catalog(context: &UserItemCreationContext<'_>, kind: MediaKind) -> super::sender_catalog::Snapshot {
+fn manager<'a>(context: &UserItemCreationContext<'a>) -> Option<&'a super::MediaManagerNode> {
     let mut next = context
         .node(context.root())
         .and_then(|node| node.node_data().first_child);
     while let Some(id) = next {
-        let Some(node) = context.node(id) else { break };
+        let node = context.node(id)?;
         if let Some(manager) = node.as_any().downcast_ref::<super::MediaManagerNode>() {
-            return manager.sender_catalog(kind).snapshot();
+            return Some(manager);
         }
         next = node.node_data().next_sibling;
     }
-    super::sender_catalog::Snapshot::default()
+    None
+}
+
+fn sender_catalog(context: &UserItemCreationContext<'_>, kind: MediaKind) -> super::sender_catalog::Snapshot {
+    manager(context).map_or_else(Default::default, |manager| manager.sender_catalog(kind).snapshot())
 }
 
 fn live_media(context: &UserItemCreationContext<'_>, kind: MediaKind, label: String) -> (NodeTree, ChannelReference) {
