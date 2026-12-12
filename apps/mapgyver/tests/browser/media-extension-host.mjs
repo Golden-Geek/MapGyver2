@@ -120,7 +120,18 @@ export function mediaExtensionHost(host) {
 		return duplicate.uuid;
 	}
 
-	return { authenticate, post, intent, edit, graph, wait, pixels, createFromMenu, duplicateMedia };
+	return {
+		authenticate,
+		request,
+		post,
+		intent,
+		edit,
+		graph,
+		wait,
+		pixels,
+		createFromMenu,
+		duplicateMedia
+	};
 }
 
 export function child(nodes, parent, decl) {

@@ -249,6 +249,10 @@ pub fn run() -> std::io::Result<()> {
     let browser_previews = golden_core::transport::BrowserPreviews::default();
     #[cfg(portable_preview)]
     let headless_previews = browser_previews.clone();
+    #[cfg(portable_preview)]
+    let recording_demand = crate::preview::recording::RecordingDemand::default();
+    #[cfg(portable_preview)]
+    let headless_recording = recording_demand.clone();
     let config = DesktopHostConfig {
         ui_server: UiServerConfig {
             bind_addr: "127.0.0.1:7011".to_owned(),
@@ -271,7 +275,7 @@ pub fn run() -> std::io::Result<()> {
             #[cfg(feature = "video-files")]
             let videos = crate::media::video::metadata::Service::start(runtime.clone())?;
             #[cfg(portable_preview)]
-            let previews = crate::preview::browser::start(runtime.clone(), headless_previews)?;
+            let previews = crate::preview::browser::start(runtime.clone(), headless_previews, headless_recording)?;
             let applications = crate::applications::headless::HeadlessApplications::start(runtime)?;
             #[cfg(feature = "video-files")]
             let services = (applications, videos);
@@ -293,8 +297,15 @@ pub fn run() -> std::io::Result<()> {
 
         let runtime = Arc::new(OnceLock::new());
         let services = services.with_desktop_plugin(crate::recording::desktop::plugin(runtime.clone()));
+        #[cfg(portable_preview)]
+        let recorder_demand = recording_demand.clone();
         let start = move |app: ProductionRuntime<AppNode>, audio| {
-            let recorder = crate::recording::start(app.clone(), audio)?;
+            let recorder = crate::recording::start(
+                app.clone(),
+                audio,
+                #[cfg(portable_preview)]
+                recorder_demand.clone(),
+            )?;
             let _ = runtime.set(app);
             Ok::<_, std::io::Error>(recorder)
         };
@@ -338,8 +349,13 @@ pub fn run() -> std::io::Result<()> {
     #[cfg(native_d3d11)]
     let services = services.with_native_presentation(crate::preview::host::presentation);
     #[cfg(portable_preview)]
-    let services = services
-        .with_native_presentation(move |runtime| Ok(crate::preview::browser::presentation(runtime, browser_previews)));
+    let services = services.with_native_presentation(move |runtime| {
+        Ok(crate::preview::browser::presentation(
+            runtime,
+            browser_previews,
+            recording_demand,
+        ))
+    });
     golden_core::app::run_default_with_services::<AppNode, tauri::Wry>(tauri::generate_context!(), config, services)
 }
 

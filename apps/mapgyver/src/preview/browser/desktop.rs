@@ -32,6 +32,7 @@ const CHECK: Duration = Duration::from_millis(25);
 pub(crate) fn presentation(
     runtime: ProductionRuntime<AppNode>,
     previews: BrowserPreviews,
+    recording: super::RecordingDemand,
 ) -> NativePresentation<tauri::Wry> {
     let views = super::particle_views::Views::default();
     let camera_control = views.clone();
@@ -56,7 +57,7 @@ pub(crate) fn presentation(
                 }
             };
             let pool = RetirementPool::new(NonZeroUsize::MIN);
-            let worker = super::start_worker(runtime, previews, &pool, desktop, views)?;
+            let worker = super::start_worker(runtime, previews, &pool, desktop, views, recording)?;
             while !stop.wait_timeout(CHECK) && !pool.wait_for_idle(Duration::ZERO) {}
             drop(worker);
             while !pool.wait_for_idle(CHECK) {}
@@ -98,7 +99,7 @@ impl Desktop {
             guards: None,
             subscriptions: Vec::new(),
             bindings: HashMap::new(),
-            next: super::OUTPUT_SLOTS as u64,
+            next: super::shared_recording::OUTPUT_INDEX,
         }
     }
 

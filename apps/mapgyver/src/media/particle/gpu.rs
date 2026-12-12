@@ -575,7 +575,7 @@ impl Scene {
         }
     }
 
-    #[cfg(browser_preview)]
+    #[cfg(native_d3d11)]
     pub(in crate::media) fn held_operations(
         &self,
         linked: Option<&Linked>,
