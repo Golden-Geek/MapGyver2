@@ -22,14 +22,14 @@ notes preserve the feature and release history. [Qualification ledger](mapgyver-
 
 ### Media Extension SDK
 
-Installed types appear in Add Media, Composition, Matrix, and Sequence. Their
-editors can now append a stroke and its typed pressure samples in one undo step.
-MapGyver verified independent copies and reload with and without the package.
-[Golden Extension SDK checks](https://github.com/Golden-Geek/GoldenCore/actions/runs/49011265569)
+Drawing is installable and uses Golden's typed stroke records and shared canvas.
+Windows checks verified mouse and pen input, undo and redo, and Preview, Composition,
+and mapped Screen pixels with the editor open and closed. Saved drawings replay after reload.
+[Drawing package](../../apps/mapgyver/examples/extensions/drawing/README.md)
 
-- [ ] Ship Drawing with a pressure-sensitive brush and canvas rendering.
 - [ ] Ship Slime with seed strokes and GPU simulation.
-- [ ] Verify both packages in Preview, Composition, and mapped Screens with their editors open and closed.
+- [ ] Show host-rendered frames beneath the live gesture overlay in both editors.
+- [ ] Qualify both packages on a portable runtime and finish mapped Screen and device recovery checks.
 
 ### Windows Screen rendering
 

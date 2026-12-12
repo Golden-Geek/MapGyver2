@@ -10,7 +10,7 @@ import type { ShaderInput } from "./ShaderInput";
 import type { WebSource } from "./WebSource";
 import type { WebcamSettings } from "./WebcamSettings";
 
-export type ChannelSource = { "kind": "Extension",
+export type ChannelSource = { "kind": "ExtensionCanvas" } | { "kind": "Extension",
 /**
  * Runtime render projection of the installed package's typed fields.
  */

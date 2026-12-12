@@ -70,7 +70,7 @@ fn every_catalog_type_is_an_owned_child_with_atomic_history_and_project_identity
     let mut engine = fixture();
     let owner = create(&mut engine, MediaKind::Composition);
     let parent = engine.node_id_by_uuid(owner.media.0).unwrap();
-    for choice in crate::media::creation::media_choices() {
+    for choice in crate::media::creation::media_choices(&engine) {
         let before = engine.undo_len();
         let MediaEditResult::InstancesCreated { instances } = edit(
             &mut engine,

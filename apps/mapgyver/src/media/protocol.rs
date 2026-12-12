@@ -298,6 +298,8 @@ pub struct LibraryShader {
 #[serde(tag = "kind")]
 #[serde(deny_unknown_fields)]
 pub enum ChannelSource {
+    /// An installed extension whose typed strokes are lowered to the shared canvas.
+    ExtensionCanvas,
     Extension {
         /// Runtime render projection of the installed package's typed fields.
         rgba: Option<[f32; 4]>,

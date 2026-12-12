@@ -115,7 +115,7 @@ impl ChannelDefinition {
     pub fn media_kind(&self) -> MediaKind {
         match self.source {
             ChannelSource::ParticleSystem => MediaKind::ParticleSystem,
-            ChannelSource::Extension { .. } => MediaKind::Extension,
+            ChannelSource::Extension { .. } | ChannelSource::ExtensionCanvas => MediaKind::Extension,
             ChannelSource::Sequence { .. } => MediaKind::Sequence,
             ChannelSource::Reference { .. } => MediaKind::Reference,
             ChannelSource::Picture { .. } => MediaKind::Picture,
@@ -138,7 +138,9 @@ impl ChannelDefinition {
             validate_extent(extent)?;
         }
         match &self.source {
-            ChannelSource::ParticleSystem | ChannelSource::Extension { rgba: None } => {}
+            ChannelSource::ParticleSystem
+            | ChannelSource::Extension { rgba: None }
+            | ChannelSource::ExtensionCanvas => {}
             ChannelSource::Reference { .. } => {}
             ChannelSource::Matrix { output } => {
                 if let crate::matrix::protocol::MatrixOutput::Final { definition } = output {
@@ -257,9 +259,9 @@ pub fn resolve(definition: &ChannelDefinition, observed: SourceObservation) -> R
                 SourceObservation::Unavailable => ChannelAvailability::Unavailable,
             },
         ),
-        ChannelSource::SolidColor { .. } | ChannelSource::Extension { rgba: Some(_) } => {
-            (Some(default_canvas()), ChannelAvailability::Ready)
-        }
+        ChannelSource::SolidColor { .. }
+        | ChannelSource::Extension { rgba: Some(_) }
+        | ChannelSource::ExtensionCanvas => (Some(default_canvas()), ChannelAvailability::Ready),
         ChannelSource::Extension { rgba: None } => (None, ChannelAvailability::Unavailable),
         ChannelSource::ParticleSystem => (
             Some(default_canvas()),

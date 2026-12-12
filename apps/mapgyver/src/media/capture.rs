@@ -57,6 +57,7 @@ pub(super) struct CapturedChannel {
     pub shader_inputs: [Option<ChannelReference>; TEXTURE_INPUTS],
     pub effects: Vec<CapturedEffect>,
     pub fx_parent: Option<ChannelReference>,
+    pub canvas: Option<Arc<super::extensions::drawing::Scene>>,
     #[cfg(particle_gpu)]
     pub particle: Option<super::particle::gpu::Scene>,
     #[cfg(particle_gpu)]
@@ -100,6 +101,7 @@ impl CapturedChannel {
             shader_inputs: Default::default(),
             effects: Vec::new(),
             fx_parent: None,
+            canvas: None,
             #[cfg(particle_gpu)]
             particle: None,
             #[cfg(particle_gpu)]
@@ -444,6 +446,7 @@ pub(crate) fn capture_channels_with_time(
             })
             .unwrap_or_else(|| frozen.map_or(0, |channel| channel.picture_reload));
         let mut sender_external_only = frozen.is_some_and(|channel| channel.sender_external_only);
+        let mut canvas = frozen.and_then(|channel| channel.canvas.clone());
         #[cfg(particle_gpu)]
         let mut particle = frozen.and_then(|channel| channel.particle.clone());
         #[cfg(particle_gpu)]
@@ -530,14 +533,14 @@ pub(crate) fn capture_channels_with_time(
                             });
                         }
                         guards.push(channel.guard());
-                        Some((
-                            super::authoring::effective_definition_with_samples(
-                                engine,
-                                channel.as_ref(),
-                                playback.values(block_time),
-                            )?,
-                            signal_enabled && super::routing_enabled(engine, channel.as_ref()),
-                        ))
+                        let values = playback.values(block_time);
+                        let definition =
+                            super::authoring::effective_definition_with_samples(engine, channel.as_ref(), values)?;
+                        let enabled = signal_enabled && super::routing_enabled(engine, channel.as_ref());
+                        if enabled && matches!(definition.source, ChannelSource::ExtensionCanvas) {
+                            canvas = super::extensions::canvas(engine, media, values);
+                        }
+                        Some((definition, enabled))
                     }
                     _ => None,
                 }
@@ -986,6 +989,7 @@ pub(crate) fn capture_channels_with_time(
             shader_inputs,
             effects,
             fx_parent,
+            canvas,
             #[cfg(particle_gpu)]
             particle,
             #[cfg(particle_gpu)]
@@ -1021,6 +1025,7 @@ pub(crate) fn capture_channels_with_time(
             shader_inputs: Default::default(),
             effects: Vec::new(),
             fx_parent: None,
+            canvas: None,
             #[cfg(particle_gpu)]
             particle: None,
             #[cfg(particle_gpu)]
