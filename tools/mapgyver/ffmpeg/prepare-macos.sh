@@ -70,7 +70,7 @@ if ! ready; then
         export PKG_CONFIG_PATH="$work/encoders/install/lib/pkgconfig"
         mkdir "$work/build"
         cd "$work/build"
-        "$source/configure" \
+        if ! "$source/configure" \
             --prefix="$stage" \
             --install-name-dir=@rpath \
             --extra-version="mapgyver-$(pin commit | cut -c1-10)" \
@@ -81,7 +81,10 @@ if ! ready; then
             --enable-libx264 --enable-libx265 --enable-libsnappy --pkg-config-flags=--static \
             --disable-filters --enable-filter=scale,aresample \
             --extra-ldflags='-Wl,-rpath,@executable_path/../Frameworks' \
-            --disable-network
+            --disable-network; then
+            if [[ -f ffbuild/config.log ]]; then tail -100 ffbuild/config.log >&2; fi
+            exit 1
+        fi
         make -s -j "$jobs"
         make -s install DESTDIR="$work/stage"
         installed="$work/stage$stage"
