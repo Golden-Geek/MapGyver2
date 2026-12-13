@@ -4,12 +4,13 @@ Updated 13 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| [Golden Presets](../../Preset%20Plan.md) | `██████░░░░` **57%** | 4 / 7 phases |
+| [Golden Presets](../../Preset%20Plan.md) | `███████░░░` **71%** | 5 / 7 phases |
 | P1 Golden model, storage and provider API | `██████████` **100%** | 1 / 1 gate |
 | P2 capture, inheritance, conflict resolution and queries | `██████████` **100%** | 1 / 1 gate |
 | P3 recall and transition runtime | `██████████` **100%** | 1 / 1 gate |
 | P4 Manager, Inspector, context menus and automation | `██████████` **100%** | 1 / 1 gate |
-| P5 bidirectional preview and Preset Matrix | `░░░░░░░░░░` **0%** | 0 / 1 gate |
+| P5 bidirectional preview and Preset Matrix | `██████████` **100%** | 1 / 1 gate |
+| P6 MapGyver providers and Matrix Configuration removal | `░░░░░░░░░░` **0%** | 0 / 1 gate |
 
 ## Past
 
@@ -140,16 +141,47 @@ admission on both the P3 baseline and the P4 candidate.
 [Public authoring tests](https://github.com/Golden-Geek/GoldenCore/blob/6a55cb1e9b23967cdbfae752536d162960e8e76b/crates/golden_core/engine/tests/preset_authoring.rs) ·
 [History persistence regression](https://github.com/Golden-Geek/GoldenCore/blob/6a55cb1e9b23967cdbfae752536d162960e8e76b/crates/golden_core/engine/src/application/project_document/tests/mod.rs)
 
+### Golden Presets · P5 accepted
+
+The shared preview session shows resolved values and provider summaries for
+hovered sources and presets. Bounded numeric sliders show the stored
+destination alongside the current position. The Inspector, Dashboard and
+MapGyver shader editor use the same read-only projection.
+
+The Preset Matrix displays hierarchical preset columns, member rows and
+paged provider slot expansions. It shows local, inherited, pinned, excluded,
+missing and conflicting state. Typed cell edits, pinning and exclusion write
+only the stored preset. Capture and recall use the selected cell's scope.
+
+The bundled MapGyver browser check verified inherited hover previews in the
+Inspector and Dashboard, reverse preview, unchanged live values and history,
+typed cell edits, pinning, exclusion, inheritance, capture, recall and
+project replacement. With 54 member rows and 38 preset columns, the grid
+mounted 176 of 2,052 cells at each end and reached the last row and column
+with keyboard navigation. The bundled P4 authoring regression also passed.
+[Browser fixture](../../apps/mapgyver/tests/browser/preset-matrix.mjs) ·
+[Browser results](evidence/presets-p5-browser.json)
+
+The locked Golden engine suite passed 750 tests, with four ignored. All five
+public authoring tests and 441 Golden UI tests passed, including inherited
+aggregate destinations, competing memberships, scoped recall and stale hover
+replies. Golden Core's all-features check, the MapGyver UI check and both
+repositories' formatting checks passed. A second generation produced identical
+hashes for 256 generated TypeScript files.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/dd7a320b8d23451a0bfd806c3a57636292b79ab2) ·
+[Runtime evidence](https://github.com/Golden-Geek/GoldenCore/blob/dd7a320b8d23451a0bfd806c3a57636292b79ab2/crates/golden_core/engine/tests/preset_authoring.rs) ·
+[Session evidence](https://github.com/Golden-Geek/GoldenCore/blob/dd7a320b8d23451a0bfd806c3a57636292b79ab2/packages/golden-ui/store/session/tests/preset-preview.test.ts)
+
 ## Current
 
-### Golden Presets · P5 bidirectional preview and Preset Matrix
+### Golden Presets · P6 MapGyver providers and Matrix Configuration removal
 
-The published Golden pin provides the resolved-state queries and workbench selection
-needed by read-only preview and the Preset Matrix.
+The shared manager, preview and Matrix authoring surfaces are ready for
+MapGyver's native preset providers.
 
 ## Next
 
-- [ ] Implement session-scoped hover preview and a two-axis virtualized Preset
-  Matrix. Verify cross-widget preview, cell editing, virtualization and stale-response
-  isolation before accepting P5.
+- [ ] Implement the MapGyver Matrix, Composition and Video providers and retire
+  Matrix Configurations and their authored commands. Verify compatibility
+  errors, ordering, playback, custom curves and project reopening.
 - [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) tracks the extension work.
