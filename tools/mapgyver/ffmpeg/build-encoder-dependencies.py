@@ -73,7 +73,7 @@ def build(args):
             f"-DCMAKE_RC_COMPILER={cross}windres",
         ]
         x264_platform = ["--host=aarch64-w64-mingw32", f"--cross-prefix={cross}", "--disable-asm"]
-        cxx_runtime = "-Wl,-Bstatic -lc++ -Wl,-Bdynamic"
+        cxx_runtime = "-Wl,-Bstatic -lc++ -lunwind -Wl,-Bdynamic"
 
     env = dict(os.environ, GIT_CEILING_DIRECTORIES=str(args.work))
     run(shell, "./configure", *x264_platform, "--enable-static", "--enable-pic",
@@ -94,8 +94,16 @@ def build(args):
     (x265 / "x265Version.txt").write_text("releasetag: 4.1\nreleasetagdistance: 0\n"
                                          f"repositorychangeset: {pins['x265']['root'][5:]}\n")
     config = x265 / "source/CMakeLists.txt"
-    config.write_text(re.sub(r"^.*cmake_policy\(SET CMP(?:0025|0054) OLD\).*$\n", "",
-                             config.read_text(), flags=re.MULTILINE))
+    cmake = re.sub(r"^.*cmake_policy\(SET CMP(?:0025|0054) OLD\).*$\n", "",
+                   config.read_text(), flags=re.MULTILINE)
+    if args.platform == "macos":
+        # The pinned x265 only recognizes upstream Clang. AppleClang needs the
+        # same compiler setup, including the NEON declarations on Apple Silicon.
+        cmake = cmake.replace(
+            'if(${CMAKE_CXX_COMPILER_ID} STREQUAL "Clang")',
+            'if(CMAKE_CXX_COMPILER_ID MATCHES "^(Apple)?Clang$")',
+        )
+    config.write_text(cmake)
     x265_platform = ["-DENABLE_ASSEMBLY=OFF"] if args.platform == "windows-arm64" else []
     cmake_install("x265", x265 / "source", "-DENABLE_CLI=OFF", "-DENABLE_SHARED=OFF",
                   "-DENABLE_LIBNUMA=OFF", *x265_platform)

@@ -88,6 +88,13 @@ done
 for binary in "$sdk"/bin/avfilter-*.dll "$sdk/bin/ffmpeg.exe"; do
     llvm-readobj --file-headers "$binary" | grep -q 'Machine: IMAGE_FILE_MACHINE_ARM64 '
 done
+for binary in "$sdk"/bin/*.dll "$sdk/bin/ffmpeg.exe"; do
+    imports=$(llvm-readobj --coff-imports "$binary")
+    if grep -Eqi 'Name: (libunwind|libc\+\+)\.dll$' <<< "$imports"; then
+        printf 'Unexpected LLVM runtime DLL dependency in %s\n' "$binary" >&2
+        exit 1
+    fi
+done
 aarch64-w64-mingw32-clang -I"$sdk/include" "$scripts/tests/windows-arm64-imports.c" \
     "$sdk/lib/"*.lib -o "$work/import-test.exe"
 llvm-readobj --file-headers --coff-imports "$work/import-test.exe" > "$work/imports.txt"
