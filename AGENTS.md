@@ -10,3 +10,9 @@
 - Stay on `main` in Golden unless the work needs a separate branch. When branch work is done, merge it into `main` and delete the temporary branch locally and remotely. Keep MapGyver pins fetchable.
 - Run locked Cargo and npm checks with the pinned platform tools. Use `cargo fmt --all` for MapGyver and check Golden's formatting separately when changing the pin. Keep test code and fixtures under `tests/`.
 - When pushing a new beta or committing and pushing all changes, clean the checkout's disposable build targets after the final local checks and before pushing. Preview with `npm run clean:preview`, then run `npm run clean` to retain installed dependencies and prepared SDKs. Keep required release artifacts and test evidence outside the targets before cleanup. Leave active builds and other worktrees alone, and report any deferred cleanup.
+
+## Implementing plans in goal mode
+
+- Keep [MapGyver status](docs/progress/mapgyver-status.md) current at each turn boundary. Follow its dated progress table with bars, percentages, and accepted gate counts, then its Past, Current, and Next sections. Count only accepted gates toward delivery and link to the verification evidence.
+- At the end of each phase, run the applicable checks, update the status, and commit and push the phase changes and status update before starting the next phase.
+- Work in turns. Yield after each phase or at a meaningful, verified checkpoint within a longer phase. Summarize progress and the next step, and keep the goal active while work remains so the next goal turn can continue automatically without a user prompt.
