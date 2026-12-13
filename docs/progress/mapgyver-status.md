@@ -4,11 +4,12 @@ Updated 13 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| [Golden Presets](../../Preset%20Plan.md) | `████░░░░░░` **43%** | 3 / 7 phases |
+| [Golden Presets](../../Preset%20Plan.md) | `██████░░░░` **57%** | 4 / 7 phases |
 | P1 Golden model, storage and provider API | `██████████` **100%** | 1 / 1 gate |
 | P2 capture, inheritance, conflict resolution and queries | `██████████` **100%** | 1 / 1 gate |
 | P3 recall and transition runtime | `██████████` **100%** | 1 / 1 gate |
-| P4 Manager, Inspector, context menus and automation | `░░░░░░░░░░` **0%** | 0 / 1 gate |
+| P4 Manager, Inspector, context menus and automation | `██████████` **100%** | 1 / 1 gate |
+| P5 bidirectional preview and Preset Matrix | `░░░░░░░░░░` **0%** | 0 / 1 gate |
 
 ## Past
 
@@ -106,15 +107,49 @@ The project codec saved the million states in **929.56 ms** and restored them in
 [Recall tests](https://github.com/Golden-Geek/GoldenCore/blob/29bb457cbeded41adede0233aa1e1e80395f12d5/crates/golden_core/engine/src/presets/tests/project/recall.rs) ·
 [Scale fixture](https://github.com/Golden-Geek/GoldenCore/blob/29bb457cbeded41adede0233aa1e1e80395f12d5/crates/golden_core/engine/tests/preset_scale.rs)
 
+### Golden Presets · P4 accepted
+
+Golden's shared application operation route now accepts membership creation, capture,
+recall and sparse member option edits. Read operations expose paged resolved targets,
+conflict origins, manual capture slots, effective settings and engine-clock progress.
+MapGyver opts in to the project-owned Manager for fresh and existing documents.
+
+The shared Preset Manager panel uses the workbench's group selection, nested preset
+tree and member list. It supports the three capture modes, Update, immediate and timed
+recall, active progress and paged conflict details. The Inspector creates typed member
+overrides and can restore inheritance. The shared node menu adds, removes and locates
+memberships, and captures, updates or recalls one member in its group's presets.
+Preset Command nodes expose typed trigger-driven capture, update, inspect and recall.
+Scripts and commands use the same operation service as the workbench.
+
+A locked build of the isolated MapGyver candidate served its bundled workbench through
+ordinary headless startup. The browser test covered membership creation and removal,
+manual slot capture, scoped update and recall, Inspector overrides, timed progress,
+command execution and Undo. Save, New and Load preserved the preset cells restored by
+Undo, along with Manager, group, membership, preset and command identities. Golden's
+document projection now republishes authored node state on history replay.
+[Bundled browser test](../../apps/mapgyver/tests/browser/preset-authoring.mjs) ·
+[Browser result](evidence/presets-p4-browser.json)
+
+**750 Golden engine tests**, **3 authoring integration tests** and **439 Golden UI
+tests** passed. Golden Core's all-features check, the MapGyver and Golden browser type
+checks, and formatting checks passed. Generated TypeScript reproduced the staged
+bindings byte for byte. The synthetic Golden node-menu fixture stopped at transport
+admission on both the P3 baseline and the P4 candidate.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/6a55cb1e9b23967cdbfae752536d162960e8e76b) ·
+[Public authoring tests](https://github.com/Golden-Geek/GoldenCore/blob/6a55cb1e9b23967cdbfae752536d162960e8e76b/crates/golden_core/engine/tests/preset_authoring.rs) ·
+[History persistence regression](https://github.com/Golden-Geek/GoldenCore/blob/6a55cb1e9b23967cdbfae752536d162960e8e76b/crates/golden_core/engine/src/application/project_document/tests/mod.rs)
+
 ## Current
 
-### Golden Presets · P4 Manager, Inspector, context menus and automation
+### Golden Presets · P5 bidirectional preview and Preset Matrix
 
-The published Golden pin provides capture, resolution and recall for the ordinary
-authoring workflow.
+The published Golden pin provides the resolved-state queries and workbench selection
+needed by read-only preview and the Preset Matrix.
 
 ## Next
 
-- [ ] Connect the Preset Manager, Inspector, context menus and automation to the shared
-  Golden APIs. Verify group, member and preset authoring through the ordinary workbench.
+- [ ] Implement session-scoped hover preview and a two-axis virtualized Preset
+  Matrix. Verify cross-widget preview, cell editing, virtualization and stale-response
+  isolation before accepting P5.
 - [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) tracks the extension work.
