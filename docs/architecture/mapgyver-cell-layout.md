@@ -47,5 +47,5 @@ The shared keyboard input moves the selected Cell and resizes a focused handle t
 same typed geometry operations, including when Size is inherited or the source is unavailable. Held arrows
 share one history group; separate taps capture fresh geometry after closure. The standard
 Inspector edits the same Cell placement Parameters; see [shared geometry](mapgyver-spatial-geometry.md)
-for lifecycle and Layer/Composition controls. [M12/7 acceptance](../progress/evidence/mapgyver-m12-spatial-acceptance-2026-11-05.json)
+for lifecycle and Layer/Composition controls. [M12/7 acceptance](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m12-spatial-acceptance-2026-11-05.json)
 covers native spatial controls/pixels and large sparse documents; retained production qualification stays in the ledger.

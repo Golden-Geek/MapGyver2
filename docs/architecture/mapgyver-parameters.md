@@ -4,7 +4,7 @@ Golden Core Parameter nodes own every authored setting. MapGyver owns schemas, v
 specialized operations; Golden owns typed controls, references, Inspector, events, history and
 persistence. DTOs are operation inputs or projections, never a second authored document.
 This is the **revised target schema**, not a claim that its conversion is complete.
-See the [plan](../plan/MapGyver_Implementation_Plan.md) and
+See the [plan](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md) and
 [current acceptance](../progress/mapgyver-status.md).
 
 Use Params DSL labels, constraints, typed references/enums/files and conditional folders.
@@ -23,7 +23,7 @@ Nonnumeric domains and app owner invariants still reject invalid edits atomicall
 Nonfinite inputs reject before mutation; nonfinite computed oscillator samples retain the
 last valid value without interrupting sibling controls. Already admissible stepped values
 stay exact across repeated admission, Undo and reload. See the
-[M15 control checkpoint](../progress/mapgyver-m15-parameter-control.md) for verified scope.
+[M15 control checkpoint](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m15-parameter-control.md) for verified scope.
 Golden's bounded edit settlement evaluates dependent controls before consuming change
 notifications, so UI/app/script transactions propagate bindings as runtime edits do.
 Those dependent writes participate in the owning transaction and history.

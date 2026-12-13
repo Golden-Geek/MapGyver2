@@ -109,7 +109,7 @@ Select a Sequence, layer or clip and open the Composition panel to move, resize 
 layers and clips in 2D. Undo also restores the values shown in the Inspector.
 Curve layers publish their sampled value and trigger layers fire when playback crosses a flag,
 including through loops and cue jumps. Each layer's Seek Behavior controls how it responds
-to scrubbing. See the [implementation plan](../plan/MapGyver_Implementation_Plan.md#sequence-media)
+to scrubbing. See the [implementation plan](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#sequence-media)
 for planned capabilities.
 Each docked Sequence Editor remembers its last Sequence on UI reload and when reopening the saved
 project. Use the tab's content lock to keep it on that Sequence while selecting another one.

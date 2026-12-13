@@ -31,6 +31,6 @@ Layer logical-canvas placement remains Stretch, independently of its output Reso
 This supersedes the historical M07 no-Cell-size contract. It provides the backend/Inspector
 part of M12/7. [Shared spatial geometry](mapgyver-spatial-geometry.md) adds Layer/Cell canvas
 move/resize and grouped pointer/keyboard history. [Per-Layer Cell layout](mapgyver-cell-layout.md)
-adds bounded navigation and inactive preview. The [complete M12/7 audit](../progress/evidence/mapgyver-m12-spatial-acceptance-2026-11-05.json)
+adds bounded navigation and inactive preview. The [complete M12/7 audit](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m12-spatial-acceptance-2026-11-05.json)
 records native input, qualified both-GPU pixels and sparse/copy/project behavior;
 separate production qualification remains in the [current ledger](../progress/mapgyver-status.md).

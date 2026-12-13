@@ -2,7 +2,7 @@
 
 MapGyver owns Matrix document, playback and grid policy. Golden owns document/history/project
 transport, shared selection, generic Inspector and the native host. The
-[current M07/3 audit](../../../../docs/progress/mapgyver-m07-grid.md) owns acceptance evidence;
+[current M07/3 audit](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m07-grid.md) owns acceptance evidence;
 native pixels and large-grid render plans remain M07/4.
 
 Run from the repository root against the ordinary app. Build with

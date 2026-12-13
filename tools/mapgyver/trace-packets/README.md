@@ -30,7 +30,7 @@ Even complete records would need exact context, source-image, batch and output j
 qualifying MapGyver. Trace-local adapter IDs are not DXGI ordinals/LUIDs. This API does not
 establish native-buffer occupancy or detect every missing packet.
 
-The [2026-10-30 experiment](../../../docs/progress/mapgyver-m03-qualification-runner.md#dma-packet-decoder-boundary--2026-10-30)
+The [2026-10-30 experiment](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m03-qualification-runner.md#dma-packet-decoder-boundary--2026-10-30)
 returned 16,272 owned packets, all timings partial. Queue and GPU critical-path acceptance
 remain unavailable. Its complete built-in WPR GPU capture produced 1.10 GiB in about ten
 seconds, so that profile is not added to routine qualification. The system-wide ETL stays

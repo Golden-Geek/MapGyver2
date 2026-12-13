@@ -69,9 +69,9 @@ changes five million square footprints from 20 million to 1.28 billion pixel vis
 Extra lighting per fragment becomes expensive quickly. Apply the volumetric lighting
 once per region of space and sample it cheaply where possible.
 
-[Raw samples, shader hashes, method and validation](../progress/evidence/mapgyver-particle-renderer-study-2026-12-12.json)
+[Raw samples, shader hashes, method and validation](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-particle-renderer-study-2026-12-12.json)
 cover 90 cycles for the main run, 40 for the size and alpha tests and 50 for the
-conservative depth experiment. Existing [Windows app measurements](../progress/evidence/mapgyver-particle-phase7-windows-2026-12-10.json)
+conservative depth experiment. Existing [Windows app measurements](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-particle-phase7-windows-2026-12-10.json)
 tested up to 65,536 particles. The [2M scale fixture](../../apps/mapgyver/tests/headless/particle-scale.mjs)
 checks functionality. Sustained 5M output is open.
 

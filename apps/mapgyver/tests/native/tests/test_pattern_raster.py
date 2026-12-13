@@ -10,7 +10,6 @@ import zipfile
 import numpy as np
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import pattern_pixels
 import pattern_raster
@@ -30,7 +29,7 @@ def samples(archive):
 class DenseNativePatternCaptures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.cases = list(samples(ROOT / pattern_raster.ARCHIVE))
+        cls.cases = list(samples(pattern_raster.ARCHIVE))
 
     def test_all_tiles_alpha_strips_and_screen_background_pass(self):
         self.assertEqual(len(self.cases), 18)
@@ -91,8 +90,7 @@ class DenseNativePatternCaptures(unittest.TestCase):
                     pattern_raster.analyze(image, metadata, wrong)
 
     def test_historical_intel_precision_failures_remain_failures(self):
-        archive = ROOT / ('docs/progress/evidence/mapgyver-m05-preview-alpha-2026-11-06/'
-                          'pattern-captures.zip')
+        archive = pattern_raster.FIXTURES / "mapgyver-m05-preview-alpha-2026-11-06/pattern-captures.zip"
         failures = 0
         for name, metadata, capture, raw in samples(archive):
             if not name.startswith('fixed-intel-125/') or not metadata['selected']:

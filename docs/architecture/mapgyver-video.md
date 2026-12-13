@@ -223,7 +223,7 @@ maximum BC frames plus one16 MiB compressed packet allowance; ordinary native de
 the packet allowance. Those reservations share the existing768 MiB source cap with software
 playback. A failed HAP native path retries natively after withdrawal, preserving the media clock;
 it cannot fall through to software RGBA. Native GPU/worker retirement retains its normal actual
-completion requirements. [M10/2 acceptance](../progress/evidence/mapgyver-m10-hap-acceptance-2026-11-09.json)
+completion requirements. [M10/2 acceptance](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m10-hap-acceptance-2026-11-09.json)
 covers known chromatic/alpha/YCoCg-scale blocks, independently decoded external4K files,
 three concurrent4K producers with six shared consumers, and actual HAP copy/Composition/Matrix/
 Reference/reload pixels on both GPUs. The external test material stays in ignored `target`;
@@ -331,7 +331,7 @@ paused workers wait for an explicit control wake.
 Known duration survives consumer withdrawal; a returning Reference continues the media clock.
 Per-channel owner tokens reject frames from superseded workers.
 
-[Seek/retry/relink qualification](../progress/evidence/mapgyver-m10-seek-recovery-2026-11-09.json)
+[Seek/retry/relink qualification](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m10-seek-recovery-2026-11-09.json)
 holds real decoded images across superseding controls, replaced decoders and revoked File bindings.
 Both-GPU bundled-app fixtures verify latest-seek pixels, a delayed stale-image check and typed
 missing/corrupt-file retry followed by valid-file recovery and authored relink. These short

@@ -14,7 +14,7 @@ retain their input. Repeated destinations keep their deadline; editing, resize a
 cancel motion. Project/document identity replacement resets Home immediately, while ordinary
 receipts preserve the camera. Reduced-motion preference applies the same destination directly.
 Native preview layout, overlay geometry and hit testing consume that displayed camera; there
-is no independent CSS animation. [M14 navigation](../progress/mapgyver-m14-navigation.md)
+is no independent CSS animation. [M14 navigation](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m14-navigation.md)
 records the verified app scope and retained pixel/timing qualification.
 
 `Viewport2D.onselectionclear` dispatches an unconsumed primary background pointer-down or
@@ -23,7 +23,7 @@ ownership; selection no longer waits for a later click. The adapter chooses the 
 and updates the shared workbench selection. Screen Warping selects ordinary Surface hits on
 pointer-down without opening a geometry edit; Alt-drag and corner capture keep their existing
 gesture path. Its keyboard/accessibility click fallback cannot reselect a Surface on physical
-mouse-up. See the [M14 selection inventory](../progress/mapgyver-m14-selection.md) for remaining
+mouse-up. See the [M14 selection inventory](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m14-selection.md) for remaining
 editor adapters and native acceptance; this public input contract alone does not qualify them.
 
 The shared Screen/Source workbench admits input only while its document session is connected
@@ -31,7 +31,7 @@ and not loading. Both specialized previews receive that admission. Losing it dis
 Video's native input observer, which cancels logical control input and releases viewport capture.
 Surface and crop controls also cancel their DOM capture when admission is withdrawn. Restoring a connection cannot revive a
 held pointer; a new press starts the next gesture. This leaves preview rendering independent
-of authoring transport availability. The [Screen lifetime receipt](../progress/evidence/mapgyver-m14-screen-selection-2026-11-17.json)
+of authoring transport availability. The [Screen lifetime receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m14-screen-selection-2026-11-17.json)
 records both-GPU overlap, offscreen/bounded off-page Inspector, Escape, reconnect and project
 checks. The visible page stays128 definitions while one independently queried selection keeps
 its typed Inspector editable. Renderer admission stays128; physical native input/image
@@ -381,7 +381,7 @@ interaction targets, keyboard focus and browser or unavailable-preview fallback.
 paint follows the object's identity when Matrix Cell selection changes drawing order. In the
 native view, the focused SVG contour draws only its keyboard focus ring. Domain limits,
 rounding, validity, persisted settings and history remain backend-owned.
-The [functional receipt](../progress/evidence/mapgyver-m13-gesture-presentation-2026-11-07.json)
+The [functional receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-gesture-presentation-2026-11-07.json)
 verifies real held-request input and history. Presented-frame timing and native/DOM pixel
 alignment remain separate M13/4 qualification requirements.
 
@@ -413,9 +413,9 @@ Composition handles, keyboard/history, Surface Source input, bounded Matrix Fram
 two-editor selection in narrow panes pass. The Matrix toolbar reserves header clearance.
 Browser invalid-quad checks preserve the red cue without covering unrelated areas. Native
 input and DOM alignment do not establish scanout timing or close retained physical gates.
-See the [receipt](../progress/evidence/mapgyver-m11-canvas-controls-2026-11-04.json).
+See the [receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m11-canvas-controls-2026-11-04.json).
 
-M13's [pending-outline checks](../progress/evidence/mapgyver-m13-pending-outlines-2026-11-07.json)
+M13's [pending-outline checks](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-pending-outlines-2026-11-07.json)
 now cover Matrix Layer/Cell, Composition translation/rotated resize, Screen and Source on both
 GPUs at125%. Captured physical edges agree within one pixel while authored requests are held;
 final geometry/history and independent output continuity pass. Composition/Matrix outlines are

@@ -35,7 +35,7 @@ On Windows x64, `npm run run:mapgyver` launches MapGyver with the pinned FFmpeg 
 On Apple Silicon, use Xcode Command Line Tools, the pinned workspace Rust and Node toolchain,
 and `brew install ffmpeg pkgconf`. From the repository root, run `cargo run --locked -p MapGyver`.
 The macOS bring-up covers the workbench and project authoring. Follow the remaining native
-video and packaging gates in the [implementation plan](../../docs/plan/MapGyver_Implementation_Plan.md#m19--cross-platform-delivery).
+video and packaging gates in the [implementation plan](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#m19--cross-platform-delivery).
 
 The workbench uses Golden's filtered manager trees for Media, Screens and Applications.
 Media folders are persisted document nodes: select a folder before using the plus menu to create
@@ -102,7 +102,7 @@ The internal heading and creation/refresh controls are removed; create Compositi
 `--composition-ui --composition-project-ui` covers current shared-Inspector editing, simultaneous
 independent panels, persisted lock/page state, real reconnect, New during a drag, fresh history and
 actual File Open upload/history. Generate the [review scene](tests/headless/COMPOSITION_REVIEW.md)
-first with `--composition-review`. [M06's phase audit](../../docs/progress/mapgyver-m06-panels.md)
+first with `--composition-review`. [M06's phase audit](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m06-panels.md)
 links current browser, native pointer/panel and both-adapter raster evidence.
 
 `media::composition::inspect` reads committed Composition instance state without settling queued
@@ -135,7 +135,7 @@ The other App Control settings are preserved. A drop on a Cell that shares anoth
 App Control gives the target Cell its own assignment.
 Ordinary settings stay in the generic Inspector; the Matrix supplement only presents runtime
 observations. `--matrix-grid-ui`, `--matrix-parameters-ui` and `--matrix-defaults-ui` verify this
-slice. [Grid evidence](../../docs/progress/mapgyver-m07-grid.md) retains the remaining complete
+slice. [Grid evidence](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m07-grid.md) retains the remaining complete
 grid/project and native-feedback acceptance requirements.
 
 Drag row headers above/below another row to sort; drop in the middle of a Group header to
@@ -152,7 +152,7 @@ fit inside the header at mixed desktop scaling. Native observation delivery live
 path. Retiring the final renderer owner publishes an empty set; failed event delivery stays
 retryable. `node apps/mapgyver/tests/browser/native-navigation.mjs --matrix-feedback` exercises
 actual WebView2 Column/Cell input and Screen-consumer retirement. Native post-fix retirement
-clearing passes; the [grid evidence](../../docs/progress/mapgyver-m07-grid.md) records the full
+clearing passes; the [grid evidence](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m07-grid.md) records the full
 interaction/project audit and its scope. The current `--matrix-ui` command composes focused
 catalog/grid/drag/typed-Inspector/owned-media/viewport flows; `--matrix-project-ui` checks actual
 File New/browser upload and a held drag across a same-ID project reload. Generate its current
@@ -168,7 +168,7 @@ instance identities and lifecycle observations remain ephemeral.
 and the process Agent. Absolute path spelling and explicit environment-entry ordering normalize
 without filesystem access or authored edits. Equivalent settings preserve a running PID/launch;
 argument order, environment inheritance and all launch/control settings stay significant.
-[M08 configuration progress](../../docs/progress/mapgyver-m08-configuration.md) records the actual
+[M08 configuration progress](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m08-configuration.md) records the actual
 native proof and the remaining typed Column/Cell, shared-owner and standalone-workflow replacement.
 
 The ordinary headless integration check verifies owned launch/retention/unload, availability,
@@ -370,7 +370,7 @@ to named virtual outputs and adjust **Volume**. For inputs 3–256, use **+** on
 header to add an **Audio Route**, then choose its **NDI channel** and **Virtual output**.
 Disable an individual Audio Route to mute it or disable the Audio folder to mute all routes.
 Virtual routing works with physical playback disabled. When both streams are active, the receiver
-uses a 90 ms playout target for incoming audio and video. [NDI qualification and Screen publishing](../../docs/plan/MapGyver_Implementation_Plan.md#m17--deliver-ndi-media-and-screen-output)
+uses a 90 ms playout target for incoming audio and video. [NDI qualification and Screen publishing](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#m17--deliver-ndi-media-and-screen-output)
 
 The Windows packaging command `npm run package:mapgyver` stages the DLL and third-party notices
 from the current standard [NDI SDK](https://ndi.video/). For distribution builds, set
@@ -387,7 +387,7 @@ sender list marks this app's exact advertised names **(internal)**. In the Scree
 **NDI Audio** section, assign **Left source** and **Right source** to named virtual outputs.
 Use **Add NDI audio route** for stream channels 3–256 and select a **Virtual output** for each
 route. Unassigned stream channels are silent. Publishing audio works with physical playback disabled.
-[Screen output qualification](../../docs/plan/MapGyver_Implementation_Plan.md#m17--deliver-ndi-media-and-screen-output)
+[Screen output qualification](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#m17--deliver-ndi-media-and-screen-output)
 
 On Windows, drop a picture or video on the **Medias** background or a media folder to create a
 Media linked to that file. Drop a compatible file on a Picture or Video row to update its
@@ -650,7 +650,7 @@ disjoint codec/conversion/orientation phases. JPEG admission remains conservativ
 not verified. No M03 qualification budget changed or is claimed satisfied. Physical 4K output,
 color/alpha accuracy, timing and resource qualification retain their existing gates and failures.
 Remaining M04 source/recovery/UI parity checks are tracked in the
-[active acceptance ledger](../../docs/progress/mapgyver-ledger.md#m04-acceptance-items).
+[active acceptance ledger](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-ledger.md#m04-acceptance-items).
 The native feasibility probe under `tools/mapgyver/native-probe` remains a separate
 diagnostic executable; it is not the app's rendering implementation.
 
@@ -764,5 +764,5 @@ Default tests do not launch it. This checks UI/worker/window lifetime, without G
 The production renderer's owned Q01/Q02 runner lives under `tests/native_qualification` and
 uses Golden's shared host/runtime with independent GPU source and consumer processes. Build it
 with `--features native-qualification --bin native_qualification`; see the
-[runner contract](../../docs/progress/mapgyver-m03-qualification-runner.md) for commands,
+[runner contract](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m03-qualification-runner.md) for commands,
 observations and qualification limits. Short diagnostic controls do not close native quality gates.

@@ -64,7 +64,7 @@ source media remain schema v5; Reference uses its separate v1 schema. No migrati
 
 ## Functional acceptance
 
-**M04/7 accepted: 2026-11-03.** The [requirement-by-requirement evidence](../progress/evidence/mapgyver-reference-native-2026-11-03.json)
+**M04/7 accepted: 2026-11-03.** The [requirement-by-requirement evidence](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-reference-native-2026-11-03.json)
 links channel synchronization, missing/recovered targets, mixed cycle rejection, source/decoder
 ownership, resampling, default/Alt subtree semantics and Parameter/API/history/project parity
 to their owning tests. Reference core, paged presentation and
@@ -79,7 +79,7 @@ reload, authored target deletion/Undo, independent copying, playing-copy removal
 retirement. The fixture waits for copied-input readiness and services the production source
 notification path. Earlier fixture failures remain in the evidence; all owned processes exit.
 
-The [unchanged authored backend fixture](../progress/evidence/mapgyver-reference-scale-2026-11-03.json)
+The [unchanged authored backend fixture](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-reference-scale-2026-11-03.json)
 passes at 10k References/54,111 actual nodes and 512 producer variants: read/edit p95
 **0.102/22.6 ms**, 10,726-byte pages and 16 demanded capture records. Golden's immutable app
 queries and shared graph-event payloads preserve history/rollback and wire data. Library

@@ -12,7 +12,7 @@ npm run build
 
 For an existing checkout, run `git submodule update --init --recursive`. Use the pinned Rust and JavaScript versions in [toolchain setup](tools/bootstrap/README.md), and the platform SDK instructions in [the FFmpeg guide](tools/mapgyver/ffmpeg/README.md). On Windows, `npm run run:mapgyver` prepares the SDK before launching the app. The desktop and headless commands are listed in the product README.
 
-Continue product work from the [implementation plan](docs/plan/MapGyver_Implementation_Plan.md) and [status](docs/progress/mapgyver-status.md). Historical MapGyver 2 prereleases through `1.0.0b4` are linked from the [original Chataigne2 release page](https://github.com/Golden-Geek/Chataigne2/releases).
+Continue product work from the [current status](docs/progress/mapgyver-status.md), which links to the active plans and earlier implementation records. Historical MapGyver 2 prereleases through `1.0.0b4` are linked from the [original Chataigne2 release page](https://github.com/Golden-Geek/Chataigne2/releases).
 
 ## MCP authoring
 

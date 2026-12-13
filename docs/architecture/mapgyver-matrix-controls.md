@@ -14,7 +14,7 @@ readiness. Quitting includes managed retirement even when it cannot be verified.
 Connected Parameter remains available. A connection warning appears only after three seconds
 in Running without a connection, and is cleared by reconnecting or stopping. Process
 supervision, demand and callbacks do not depend on mounting an Inspector. See the
-[M13/10 acceptance](../progress/evidence/mapgyver-m13-app-control-inspector-2026-11-07.json).
+[M13/10 acceptance](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-app-control-inspector-2026-11-07.json).
 
 The **Window** setting defaults to Normal. Minimized requests a regular Windows window
 started minimized without activation, while Hidden requests a hidden launch. This controls
@@ -222,7 +222,7 @@ not alter project history. Undo/Redo reconstructs the Cell without replaying its
 control. Existing Cells resolve through the bounded address index without rebuilding the
 document on every pulse.
 
-M13/6 is [Accepted](../progress/evidence/mapgyver-m13-control-acceptance-2026-11-07.json).
+M13/6 is [Accepted](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-control-acceptance-2026-11-07.json).
 All six scopes pass real transport/script and generic Inspector controls, rapid/history/load
 checks, held-completion aggregate process retention and actual both-GPU output/preview pixels
 with balanced native retirement. Column Group's app-owned Inspector filter includes its real
@@ -235,7 +235,7 @@ handle determines this policy. Promoting those settings to `ItemRoot` during loa
 made Column reparenting validate the embedded control as a new user item in the destination
 Group. Correcting the app's classification restores nested grouping after reload without
 changing Golden admission or insertion order. The [ownership regression and bundled native
-fixture](../progress/evidence/mapgyver-m13-intrinsic-controls-2026-11-07.json) now pass; earlier
+fixture](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-intrinsic-controls-2026-11-07.json) now pass; earlier
 native failures remain preserved in the preceding scoped-stop evidence.
 
 ## OSCQuery App Control

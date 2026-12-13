@@ -6,9 +6,9 @@ import unittest
 import zipfile
 
 
-ROOT = Path(__file__).resolve().parents[5]
-ARCHIVE = ROOT / "docs/progress/evidence/mapgyver-m05-mixed-move-2026-11-06/mixed-move.zip"
-NEGATIVE_ARCHIVE = ROOT / "docs/progress/evidence/mapgyver-m05-negative-origin-2026-11-06/negative-origin.zip"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+ARCHIVE = FIXTURES / "mapgyver-m05-mixed-move-2026-11-06/mixed-move.zip"
+NEGATIVE_ARCHIVE = FIXTURES / "mapgyver-m05-negative-origin-2026-11-06/negative-origin.zip"
 
 
 class MixedMonitorAlignment(unittest.TestCase):

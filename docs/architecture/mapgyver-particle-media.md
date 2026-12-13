@@ -18,7 +18,7 @@ Large scenes interleave scene-wide GLSL indices across up to five GPU pools.
 Each camera draws all pools into one target in pool order. The independent editor
 camera reads the same state without ticking it again. Five million 64-byte slots
 and nine control entries per pool use about 305 MiB before render targets and
-other scene resources. See the [rendering plan](../plan/mapgyver-particle-renderer.md)
+other scene resources. See the [rendering plan](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/mapgyver-particle-renderer.md)
 for the performance targets and qualification workload.
 
 ## Authoring forces, patterns and size
@@ -459,8 +459,8 @@ frames, not tracking large jumps across edits or cuts.
 
 Phase 1 traces Shader Media at MapGyver `7e27c30c2` and Golden
 `f3dd1c36955022f45db20d6380a56c23c9781324`. The
-[rendering plan](../plan/mapgyver-particle-renderer.md) describes the current
-workloads. The [qualification ledger](../progress/mapgyver-ledger.md#m21m29-particle-rendering)
+[rendering plan](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/mapgyver-particle-renderer.md) describes the current
+workloads. The [qualification ledger](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-ledger.md#m21m29-particle-rendering)
 tracks acceptance.
 
 ## Trace from Add Media to output and disposal
@@ -1075,7 +1075,7 @@ across the cohorts. The tracked GPU pool payloads were 51,792, 1,051,216 and 4,1
 All three pools created in the repeated create/publish/delete check retired while the app was
 still running on each adapter. A separate run during concurrent builds observed 38–50 accepted
 paired frames per second on Intel at 4K. The steady run is not a guaranteed throughput floor.
-The [Windows qualification receipt](../progress/evidence/mapgyver-particle-phase7-windows-2026-12-10.json)
+The [Windows qualification receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-particle-phase7-windows-2026-12-10.json)
 records hardware and driver versions, hashes, and the timing and memory summaries for each cohort.
 
 Reproduce the Windows matrix on the pinned build with
@@ -1175,7 +1175,7 @@ The locked ARM64 target check and cross-build passed for both app and receiver f
 product source. Extraction from the unsigned debug NSIS installer recovered the exact example
 and five pinned FFmpeg libraries. Its ARM64 executable differed from the linked app only by
 Tauri's NSIS marker. This verifies the payload, not native installation, GPU execution, or
-performance. [ARM64 build receipt](../progress/evidence/mapgyver-particle-phase7-windows-arm64-build-2026-12-10.json)
+performance. [ARM64 build receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-particle-phase7-windows-arm64-build-2026-12-10.json)
 
 ### Linux desktop output checkpoint
 
@@ -1193,7 +1193,7 @@ The Phase 3 project also reopened and animated on both outputs, and the X11 wind
 disable before app shutdown. Headless and desktop preview-only runs continued to pass. The
 standalone Weston check still passed without a custom test command. The Wayland test observes a
 fixture-owned virtual display. These runs don’t qualify a physical Linux GPU, display, or frame
-time under hardware load. [Linux desktop receipt](../progress/evidence/mapgyver-particle-phase7-linux-desktop-2026-12-10.json)
+time under hardware load. [Linux desktop receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-particle-phase7-linux-desktop-2026-12-10.json)
 
 ### macOS WindowServer qualification handoff
 
@@ -1262,7 +1262,7 @@ All twelve cohorts passed on x64 WSL2 with Vulkan llvmpipe. X11 used a 640 × 36
 Wayland used a 640 × 480 Fullscreen drawable on nested Weston. Every measured advancing batch
 in the receipt encoded one particle step, preview readback and native window output. There
 were 272–301 measured batches per cohort, with no gaps or duplicate tokens.
-[Software Vulkan benchmark receipt](../progress/evidence/mapgyver-particle-phase7-portable-benchmark-2026-12-10.json)
+[Software Vulkan benchmark receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-particle-phase7-portable-benchmark-2026-12-10.json)
 
 The pinned-toolchain checks also passed the ordinary no-diagnostics portable particle fixture,
 both MapGyver npm type checks, the benchmark analyzer's negative cases, and the locked Golden
@@ -1284,7 +1284,7 @@ After each deletion, the same device and project continued delivering the previe
 to exactly one 8,448-byte pool. The typed capacity field admitted 1 for a request of 0 and
 65,536 for a request of 65,537. Reopening the bundled example then restored its own 768-slot pool
 and Screen route. The trace analyzer rejects a device or project restart as evidence of live
-retirement. [Portable lifecycle receipt](../progress/evidence/mapgyver-particle-phase7-portable-lifecycle-2026-12-10.json)
+retirement. [Portable lifecycle receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-particle-phase7-portable-lifecycle-2026-12-10.json)
 
 The local candidate `75eaa1e4f5d7051bf07d9e8062ab54320aa7b3fc` adds a manual
 `particle_qualification` input to the platform workflow. After the Golden changes are

@@ -2,9 +2,9 @@
 
 Research date: 2026-10-27; functional route decision updated 2026-10-28. The user approved
 ordinary Tauri/Wry + D3D11 + pinned `spout2-sys =0.1.1` for the thin M02 shell, based on
-[scoped native evidence](../progress/mapgyver-m01-native-feasibility.md#functional-route-decision--2026-10-28).
+[scoped native evidence](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m01-native-feasibility.md#functional-route-decision--2026-10-28).
 This is not a full performance/display qualification. See [ownership and product contracts](mapgyver.md)
-and the [implementation plan](../plan/MapGyver_Implementation_Plan.md).
+and the [implementation plan](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md).
 
 ## Physical GPU identity and recovery
 
@@ -150,7 +150,7 @@ Golden's copy-only input workers use explicit D3D11 fences (`ID3D11Device5` /
 `ID3D11DeviceContext4`) to certify source GPU completion before reuse or retirement.
 This path must sustain moving content with GPU diagnostics disabled; timestamp collection
 previously hid a production completion-query stall. Renderer/output queries and the ordinary
-native underlay are separate owners. See the [cadence repair evidence](../progress/mapgyver-shared-texture-cadence.md).
+native underlay are separate owners. See the [cadence repair evidence](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-shared-texture-cadence.md).
 
 Upstream Spout exposes `spoutDX` with D3D11 texture APIs, sender size/format updates, connection
 state, frame information and adapter selection/discovery. Use its supported SDK rather than
@@ -170,7 +170,7 @@ with D3D11 for this Windows-only scope, not claims that another backend cannot w
 | [Microsoft windows-rs](https://github.com/microsoft/windows-rs) | Official Rust Windows API bindings | Preferred D3D/DXGI/process API boundary; keep raw types private |
 
 Package availability is not a maintenance audit. The subsequent
-[published-source/SDK audit](../progress/mapgyver-m01-native-feasibility.md#published-binding-audit)
+[published-source/SDK audit](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m01-native-feasibility.md#published-binding-audit)
 and native ownership checks support the selected pinned sys binding; production supervision
 and recovery still belong to M03/M04. The upstream
 [Spout SDK license](https://github.com/leadedge/Spout2/blob/master/LICENSE) is BSD-2-Clause.
@@ -196,7 +196,7 @@ The user-approved 2026-10-28 scope correction separates the M01 functional route
 the continuing native qualification matrix. M01 requires scoped native underlay/input evidence,
 two-source D3D11/Spout composition without recurring CPU-frame transport, interruption/resize/
 cleanup smoke, and a recorded host/backend/binding decision with later owners. These are the
-[four fixed M01 acceptance items](../plan/MapGyver_Implementation_Plan.md#m01--decide-the-functional-native-rendering-route).
+[four fixed M01 acceptance items](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#m01--decide-the-functional-native-rendering-route).
 Their completion permits M02's shell and public host seam; it does not assert the original full
 gate passed. Ordinary Tauri/Wry, D3D11 and `spout2-sys =0.1.1` are the selected route.
 
@@ -212,7 +212,7 @@ Use an ordinary build/probe process and observed native interaction. The user au
 automation on 2026-10-27; use the computer-use skill for native input and screenshots, with manual
 interaction where necessary. Record unavailable
 native checks honestly; browser screenshots do not qualify native texture layering.
-NVIDIA qualification uses the approved [overlay-off precondition](../progress/mapgyver-qualification-contract.md#nvidia-overlay-prerequisite).
+NVIDIA qualification uses the approved [overlay-off precondition](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-qualification-contract.md#nvidia-overlay-prerequisite).
 Overlay-on resource failures remain recorded; this condition does not replace the native gate.
 
 - Run a packaged x64 probe with the locked host versions. Display two independently sized native

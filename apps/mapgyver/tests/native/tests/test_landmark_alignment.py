@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from visible_zoom import independent_landmark_alignment
 
 ROOT = Path(__file__).resolve().parents[5]
-RECEIPT = ROOT / "docs/progress/evidence/mapgyver-m05-display-alignment-2026-11-05.json"
+RECEIPT = Path(__file__).resolve().parents[1] / "fixtures" / "mapgyver-m05-display-alignment-2026-11-05.json"
 
 
 class NativeLandmarkAlignment(unittest.TestCase):

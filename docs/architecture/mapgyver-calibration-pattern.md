@@ -103,7 +103,7 @@ budgets. The original M11/10 captures use NVIDIA; reusable kernels and resource 
 both NVIDIA and Intel. Those older pixel-font images do not accept M12/10's changed typography
 or retained physical/device/timing gates.
 
-[M12/10 typography acceptance](../progress/evidence/mapgyver-m12-typography-2026-11-06.json)
+[M12/10 typography acceptance](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m12-typography-2026-11-06.json)
 covers forty complete actual-app images across both GPUs and Raw/Smooth modes. Clock,
 resolution and measured FPS decode through all named aspects, resize and perspective warp;
 274,634 sampled readout pixels, including fractional edges, match independent linear-coverage

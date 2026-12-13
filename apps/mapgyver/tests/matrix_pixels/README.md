@@ -1,6 +1,6 @@
 # Matrix native raster/runtime acceptance
 
-[Current revised M07/4 acceptance](../../../../docs/progress/mapgyver-m07-native.md) records
+[Current revised M07/4 acceptance](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m07-native.md) records
 the complete both-adapter run, original limits and bulk typed-authoring correction.
 
 Matrix owns document/playback and Layer/Group/Final production. The shared `../support` fixture
@@ -74,7 +74,7 @@ cargo test --locked -p MapGyver --features native-qualification,application-proc
 ```
 
 Cargo's integration-test binary prerequisites can try to replace a running development app.
-The [M13/6 receipt](../../../../docs/progress/evidence/mapgyver-m13-control-acceptance-2026-11-07.json)
+The [M13/6 receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-control-acceptance-2026-11-07.json)
 records the isolated Cargo-package workaround used while preserving that app: existing test
 and process-fixture sources, the public MapGyver library, original vendor patches, unchanged
 dependency versions and the optimized test profile. No alternate rendering or completion

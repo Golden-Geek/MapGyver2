@@ -10,7 +10,7 @@ The shared Golden desktop host starts the audio service once in desktop and head
 
 Golden Video decodes and seeks embedded audio as timestamped stereo PCM at the engine rate. A MapGyver audio worker projects source transports onto Golden Audio's output clock and applies per-channel gain and routing. Golden Audio accepts fixed-size blocks tagged with the render frame and routing generation. Its render cursor supplies the monotonic clock anchor and queued device-bridge frames. MapGyver keeps sample positions continuous across queued blocks and gradually follows timing changes from the device. Pause, seek and project replacement invalidate pending blocks. MapGyver projects each bus lane onto a virtual output before the physical patch.
 
-The [M16/1 gate](../plan/MapGyver_Implementation_Plan.md#earlier-sgf-feedback-m1616) tracks the remaining signal and device-recovery qualification.
+The [M16/1 gate](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#earlier-sgf-feedback-m1616) tracks the remaining signal and device-recovery qualification.
 
 ## Matrix Cells
 

@@ -87,6 +87,6 @@ large-grid/burst/fade checks and all 16 balanced GPU owner retirements on both a
 Public export observations opt in explicitly while default-hidden exposure retains its own
 native test. Original pixel, admission, resource and watchdog limits remain unchanged.
 
-**M11/8 Accepted.** The [acceptance receipt](../progress/evidence/mapgyver-m11-cell-tiles-2026-11-04.json)
+**M11/8 Accepted.** The [acceptance receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m11-cell-tiles-2026-11-04.json)
 maps each requirement to its proof. Global physical/timing/process and final product
 qualification retain their separate open gates; this feature acceptance does not close them.

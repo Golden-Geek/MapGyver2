@@ -10,7 +10,8 @@ from PIL import Image
 
 from pattern_pixels import expected_color, homography, project
 
-ARCHIVE = Path('docs/progress/evidence/mapgyver-m05-preview-precision-2026-11-06/precision-captures.zip')
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+ARCHIVE = FIXTURES / "mapgyver-m05-preview-precision-2026-11-06/precision-captures.zip"
 UNIT = [[0, 0], [1, 0], [1, 1], [0, 1]]
 
 

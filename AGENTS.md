@@ -1,6 +1,6 @@
 # MapGyver 2
 
-- Use the [MapGyver implementation plan](docs/plan/MapGyver_Implementation_Plan.md) and [status](docs/progress/mapgyver-status.md) to continue product work.
+- Use [MapGyver status](docs/progress/mapgyver-status.md) and the plans and implementation records it links to when continuing product work.
 - Keep media composition, Matrix, screen policy, and specialized editors in this product. Use Golden's public runtime, parameter, and UI APIs. Shared code and generated contracts belong in Golden Core.
 - Use standard Golden nodes and APIs for parameters, parameter groups, hierarchy, and item management. Parameter groups are real Golden Folder nodes, never Inspector-only sections or a parallel hierarchy.
 - Follow the [shared Golden application contracts](golden/docs/architecture/application-contracts.md) for container enablement. Leave folders and settings groups that only organize their contents non-disableable. Opt in with `can_be_disabled = true` only when turning the whole container and its contents off is meaningful, and use its built-in `enabled` state. Use a typed Boolean for a setting that switches a feature, surface, or output signal without disabling a container. Do not create an empty container just to hold an enable switch.

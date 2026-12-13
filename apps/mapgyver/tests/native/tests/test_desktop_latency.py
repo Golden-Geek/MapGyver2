@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 import zipfile
 
-ROOT = Path(__file__).resolve().parents[5]
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 SPEC = importlib.util.spec_from_file_location(
     "desktop_latency", Path(__file__).resolve().parents[1] / "desktop_latency.py")
 MODULE = importlib.util.module_from_spec(SPEC)
@@ -15,7 +15,7 @@ SPEC.loader.exec_module(MODULE)
 class DesktopLatencyReplay(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        archive = ROOT / "docs/progress/evidence/mapgyver-m05-latency-2026-11-06/native-latency.zip"
+        archive = FIXTURES / "mapgyver-m05-latency-2026-11-06/native-latency.zip"
         with zipfile.ZipFile(archive) as source:
             cls.result = json.loads(source.read("fixed-screen-100/latency.json"))
             cls.witnesses = source.read("fixed-screen-100/latency-witnesses.bgra")

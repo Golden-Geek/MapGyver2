@@ -9,8 +9,8 @@ import zipfile
 
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[5]
 NATIVE = Path(__file__).resolve().parents[1]
+FIXTURES = NATIVE / "fixtures"
 sys.path.insert(0, str(NATIVE))
 SPEC = importlib.util.spec_from_file_location("pattern_pixels", NATIVE / "pattern_pixels.py")
 MODULE = importlib.util.module_from_spec(SPEC)
@@ -21,7 +21,7 @@ class NativePatternCaptures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.samples = []
-        archive = ROOT / "docs/progress/evidence/mapgyver-m05-preview-alpha-2026-11-06/pattern-captures.zip"
+        archive = FIXTURES / "mapgyver-m05-preview-alpha-2026-11-06/pattern-captures.zip"
         with zipfile.ZipFile(archive) as source:
             for case in ("fixed-nvidia-100", "fixed-intel-125"):
                 receipt = "pattern-result.json" if "nvidia" in case else "pattern-failure.json"
@@ -84,7 +84,7 @@ class FloatingNativePatternCaptures(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.samples = []
-        archive = ROOT / "docs/progress/evidence/mapgyver-m05-preview-precision-2026-11-06/precision-captures.zip"
+        archive = FIXTURES / "mapgyver-m05-preview-precision-2026-11-06/precision-captures.zip"
         with zipfile.ZipFile(archive) as source:
             for case in ("nvidia-100", "intel-125"):
                 result = json.loads(source.read(case + "/pattern-result.json"))
