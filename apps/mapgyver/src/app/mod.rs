@@ -165,6 +165,10 @@ impl ProjectLifecycle for AppNode {
         Some(render_quality::tree())
     }
 
+    fn presets_enabled() -> bool {
+        true
+    }
+
     fn initialize_new_project(engine: &mut AppEngine) -> Result<(), String> {
         crate::media::initialize(engine);
         crate::screens::initialize(engine);
