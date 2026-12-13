@@ -114,9 +114,14 @@ def build(args):
     x265_pc = pkg_dir / "x265.pc"
     # x265's C++ dependency must use the selected toolchain's runtime.
     contents = x265_pc.read_text()
-    contents = re.sub(r"^Libs\.private: *(.*)$",
-                      lambda line: "Libs.private: " + line[1].replace("-lstdc++", "") + " " + cxx_runtime,
-                      contents, flags=re.MULTILINE)
+    if args.platform == "macos":
+        # Clang supplies the Darwin system and compiler libraries itself. Paths
+        # from CMake's compiler probe can make pkg-config's static link fail.
+        contents = re.sub(r"^Libs\.private:.*$", "Libs.private: -lc++", contents, flags=re.MULTILINE)
+    else:
+        contents = re.sub(r"^Libs\.private: *(.*)$",
+                          lambda line: "Libs.private: " + line[1].replace("-lstdc++", "") + " " + cxx_runtime,
+                          contents, flags=re.MULTILINE)
     x265_pc.write_text(contents)
     (pkg_dir / "snappy.pc").write_text(
         "prefix=${pcfiledir}/../..\nName: snappy\nDescription: Snappy compression library\n"
