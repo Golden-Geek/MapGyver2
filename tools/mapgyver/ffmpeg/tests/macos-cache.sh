@@ -18,6 +18,11 @@ cat > "$work/ffmpeg-fixture/configure" <<'SH'
 #!/usr/bin/env bash
 set -eu
 [[ "$(cat "$(dirname "$0")/VERSION")" == 9.0.2 ]]
+if [[ ${MOCK_FFMPEG_CONFIGURE_FAIL:-} == 1 ]]; then
+    mkdir -p ffbuild
+    echo 'Fixture linker failure' > ffbuild/config.log
+    exit 1
+fi
 printf '%s\n' "${1#--prefix=}" > prefix
 SH
 printf '%s\n' 'Fixture license' > "$work/ffmpeg-fixture/COPYING.GPLv3"
@@ -97,4 +102,9 @@ rm "$stage/bin/mapgyver-ffmpeg-aarch64-apple-darwin"
 
 export MOCK_MACOS_SDK_VERSION=15.1
 [[ "$(bash "$prepare" --cache-key)" != "$key" ]]
-echo 'macOS SDK cache cold build, warm reuse, incomplete-stage repair and SDK invalidation pass'
+if diagnostics=$(MOCK_FFMPEG_CONFIGURE_FAIL=1 bash "$prepare" 2>&1); then
+    echo 'Expected configure to fail' >&2
+    exit 1
+fi
+[[ "$diagnostics" == *'Fixture linker failure'* ]]
+echo 'macOS SDK cache cold build, warm reuse, incomplete-stage repair, SDK invalidation and configure diagnostics pass'
