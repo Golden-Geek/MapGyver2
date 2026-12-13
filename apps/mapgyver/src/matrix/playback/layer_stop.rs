@@ -57,15 +57,24 @@ impl PlaybackControl {
         videos: Arc<super::super::video::Prepared>,
         stop: super::super::stops::PreparedStop,
     ) {
-        self.stage_request(desired, receipt, None, Some(videos), Some(stop), None);
+        self.stage_request(
+            desired,
+            receipt,
+            None,
+            Some(videos),
+            PlaybackEffects {
+                layer_stops: vec![stop],
+                ..Default::default()
+            },
+        );
     }
 }
 
 impl State {
-    pub(super) fn commit_layer_stop(
+    pub(super) fn commit_layer_stops(
         &mut self,
         desired: &MatrixPlaybackSnapshot,
-        stop: Option<super::super::stops::PreparedStop>,
+        stops: Vec<super::super::stops::PreparedStop>,
         cut: Option<&super::super::stops::Scope>,
     ) {
         let targets = desired
@@ -85,7 +94,7 @@ impl State {
                 });
             }
         }
-        if let Some(stop) = stop {
+        for stop in stops {
             let &(id, transition) = targets.get(&stop.layer).expect("Layer Stop has an empty target");
             self.layer_stops.insert(
                 stop.layer,

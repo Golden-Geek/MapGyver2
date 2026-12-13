@@ -35,5 +35,6 @@ mod reader;
 #[cfg(feature = "video-files")]
 pub(crate) mod registry;
 
+pub(in crate::media) mod preset;
 #[cfg(test)]
 mod tests;

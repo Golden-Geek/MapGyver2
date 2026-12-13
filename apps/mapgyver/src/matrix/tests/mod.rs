@@ -52,7 +52,7 @@ mod placement;
 mod playback;
 mod playback_acceptance;
 mod presentation;
-mod presets;
+mod preset_provider;
 mod reference_assignment;
 mod retained_demand;
 mod row_geometry;

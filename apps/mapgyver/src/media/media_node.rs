@@ -90,9 +90,6 @@ use std::sync::OnceLock;
             dependency = |node: &Self| node.kind() == super::protocol::MediaKind::Video);
         video_loop_progress: f64 = 0.0 [0.0..1.0] (label = "Loop Progress", read_only = true,
             show_in_inspector_content = false, dependency = |node: &Self| node.kind() == MediaKind::Video);
-        node matrix_presets: crate::matrix::presets::PresetCollectionNode = (crate::matrix::presets::PresetCollectionNode::new()) (
-            label = "Configurations"
-        );
     }
     node fx: super::fx::FxManagerNode = (super::fx::FxManagerNode::new()) (label = "FX");
 )]
@@ -149,11 +146,20 @@ impl MediaNode {
     pub(super) fn fx_manager(&self) -> Option<golden_core::node::NodeId> {
         self.fx.current_id()
     }
-    pub(crate) fn preset_container(&self) -> Option<golden_core::node::NodeId> {
-        self.matrix_presets.current_id()
-    }
     pub(crate) fn video_control(&self) -> Option<std::sync::Arc<super::video::VideoControl>> {
         (self.kind() == MediaKind::Video).then(|| self.video_control.get_or_init(Default::default).clone())
+    }
+    pub(super) fn video_preset_observation(&self) -> Result<(f64, super::video::protocol::VideoPlaybackMode), String> {
+        let Some(control) = self.video_control.get() else {
+            return Ok((0.0, super::video::protocol::VideoPlaybackMode::Paused));
+        };
+        let observed = control.snapshot(super::protocol::MediaId(self.node_data().meta.uuid))?;
+        let position = if observed.ready {
+            observed.position_ms
+        } else {
+            observed.settings.position_ms
+        };
+        Ok((position, observed.settings.mode))
     }
     pub(crate) fn video_settings(&self) -> Result<super::video::protocol::VideoTransportSettings, String> {
         let mut settings = self.video_control().ok_or("media is not Video")?.settings()?;
@@ -442,11 +448,19 @@ impl MediaNode {
 }
 #[node("mapgyver.media", from_struct)]
 impl Node for MediaNode {
+    fn preset_provider(&self) -> Option<&dyn golden_core::presets::PresetProvider> {
+        match self.kind() {
+            MediaKind::Matrix => Some(&crate::matrix::preset::MATRIX_PROVIDER),
+            MediaKind::Video => Some(&super::video::preset::VIDEO_PROVIDER),
+            _ => None,
+        }
+    }
     fn project_migrate_children<'a>(
         &self,
         children: &'a [golden_core::engine::ProjectNodeRecord],
     ) -> Result<std::borrow::Cow<'a, [golden_core::engine::ProjectNodeRecord]>, String> {
         let mut children = super::sequence::audio_clip::migrate(children);
+        super::persistence::remove_retired_matrix_collection(&mut children)?;
         super::particle::project::migrate_media_axes(&mut children);
         Ok(children)
     }

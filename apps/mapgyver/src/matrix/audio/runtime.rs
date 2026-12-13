@@ -2,7 +2,6 @@ use super::CellBinding;
 use crate::matrix::{
     playback::{AudioReader, PlaybackControl},
     protocol::LayerId,
-    timeline::Interval,
     video::{Key, Prepared},
 };
 use crate::media::{
@@ -93,7 +92,7 @@ pub(crate) struct Mix {
     pub files: Vec<FileUse>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct Weight {
     fixed: f32,
     envelope: Option<OpacityEnvelope>,
@@ -102,8 +101,9 @@ pub(crate) struct Weight {
 }
 
 impl Weight {
-    pub fn at(self, instant: Instant) -> f32 {
+    pub fn at(&self, instant: Instant) -> f32 {
         self.envelope
+            .as_ref()
             .and_then(|envelope| {
                 let coordinate = self
                     .time
@@ -202,7 +202,7 @@ impl Takes {
             let Some(settings) = take.binding.snapshot().filter(|settings| settings.enabled) else {
                 return true;
             };
-            let interval: Option<Interval> = frame.interval;
+            let interval = frame.interval.as_ref();
             let weight = Weight {
                 fixed: entry.to,
                 envelope: interval.map(|interval| interval.envelope(entry.from, entry.to)),

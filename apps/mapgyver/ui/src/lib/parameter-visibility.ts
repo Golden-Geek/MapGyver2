@@ -107,7 +107,6 @@ function visible(child: UiNodeDto) {
 		return false;
 	}
 	if (owner.node_type === 'mapgyver.media') {
-		if (child.node_type === 'mapgyver.matrix.presets') return choice('media_kind') === 'Matrix';
 		if (field?.startsWith('video_')) {
 			if (choice('media_kind') !== 'Video') return false;
 			if (
@@ -483,14 +482,6 @@ export function registerParameterVisibility() {
 			node.decl_id === 'parameters' &&
 			parent(node)?.node_type === 'mapgyver.app_control.osc_action',
 		{ childFilter: visible, inlineChildren: true }
-	);
-	registerNodeInspectorMatcher(
-		'mapgyver.matrix-preset-entry-parameters',
-		(node) =>
-			node.node_type === 'folder' &&
-			node.decl_id === 'parameters' &&
-			parent(node)?.node_type === 'mapgyver.matrix.preset_entry',
-		{ inlineChildren: true }
 	);
 	registerNodeInspectorMatcher(
 		'mapgyver.parameter-visibility',

@@ -108,7 +108,7 @@ fn actual_three_layer_columns_apply_cell_column_layer_precedence_atomically_from
             } else {
                 incoming
             };
-            assert!((input.weight.unwrap().sample(at(now, millis)).get() - expected).abs() < 0.0001);
+            assert!((input.weight.as_ref().unwrap().sample(at(now, millis)).get() - expected).abs() < 0.0001);
         }
     }
     // Interrupt the shared Column fade after 200 ms. Every Layer must start its own
@@ -138,7 +138,7 @@ fn actual_three_layer_columns_apply_cell_column_layer_precedence_atomically_from
             } else {
                 (1.0 - old_weight) * 0.5
             };
-            assert!((input.weight.unwrap().sample(midpoint).get() - expected).abs() < 0.0001);
+            assert!((input.weight.as_ref().unwrap().sample(midpoint).get() - expected).abs() < 0.0001);
         }
     }
     assert_eq!(capture(&engine, reference.media, rows[0], at(now, 300)).inputs.len(), 1);

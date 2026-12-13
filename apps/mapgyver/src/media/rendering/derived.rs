@@ -308,7 +308,7 @@ pub(super) fn matrix_layers(
                 Ok(Layer {
                     source: target.into(),
                     opacity: Opacity::new(input.opacity).map_err(|error| error.to_string())?,
-                    opacity_envelope: input.weight,
+                    opacity_envelope: input.weight.clone(),
                     blend: input.blend,
                     filter: SampleFilter::Linear,
                     mapping,

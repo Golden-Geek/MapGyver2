@@ -69,13 +69,6 @@ pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Val
         MediaEdit::InspectWebcam { reference, refresh } => super::webcam::inspect(engine, reference, refresh),
         MediaEdit::InspectWebControls { reference } => super::web::inspect_controls(engine, reference),
         MediaEdit::InspectShaderUniforms { reference } => super::shader::uniforms::inspect(engine, reference),
-        MediaEdit::Matrix {
-            media,
-            edit:
-                crate::matrix::protocol::MatrixEdit::Preset {
-                    edit: crate::matrix::protocol::MatrixPresetEdit::InspectMembers { preset, after, count },
-                },
-        } => crate::matrix::presets::inspect(engine, media, preset, after, count),
         MediaEdit::InspectSequenceBlock { block } => super::sequence::inspect_block(engine, block),
         MediaEdit::InspectSequenceAnimations { block } => super::sequence::animation::inspect(engine, block)
             .map(|targets| MediaEditResult::SequenceAnimations { targets }),

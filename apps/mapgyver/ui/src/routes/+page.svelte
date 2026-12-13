@@ -34,7 +34,6 @@
 	import MatrixPanel from '../lib/matrix/MatrixPanel.svelte';
 	import SequenceEditorPanel from '../lib/timeline/SequenceEditorPanel.svelte';
 	import ParticleEditorPanel from '../lib/particle/ParticleEditorPanel.svelte';
-	import MatrixConfigurationInspector from '../lib/matrix/MatrixConfigurationInspector.svelte';
 	import DomainInspector from '../lib/DomainInspector.svelte';
 	import VideoRuntimeFooter from '../lib/runtime/VideoRuntimeFooter.svelte';
 	import { provideVideoStatus } from '../lib/runtime/context.svelte';
@@ -97,8 +96,6 @@
 	);
 	for (const type of ['mapgyver.sequence.media_layer', 'golden.timeline.group'])
 		registerNodeInspector(type, { childFilter: (child) => child.decl_id !== 'channel_output' });
-	for (const type of ['mapgyver.matrix.presets', 'mapgyver.matrix.preset'])
-		registerNodeInspector(type, { component: MatrixConfigurationInspector });
 	$effect(() => {
 		const session = appState.session;
 		if (session?.status === 'connected' && !session.loading.visible)

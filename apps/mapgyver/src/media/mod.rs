@@ -19,6 +19,7 @@ mod nodes;
 mod persistence;
 pub mod picture;
 mod picture_file;
+pub(crate) mod preset_provider;
 mod preview_capture;
 mod preview_selection;
 mod webcam;

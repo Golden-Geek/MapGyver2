@@ -72,7 +72,7 @@ impl Files {
                     changed |= take.lanes != lanes;
                     changed |= take.refresh();
                     take.lanes = lanes;
-                    take.weight = source.weight;
+                    take.weight = source.weight.clone();
                     take.pending_gain = source.routing.gain;
                     take.sweep = self.sweep;
                 }
@@ -84,7 +84,7 @@ impl Files {
                         root: root.into(),
                         path,
                         start: source.start,
-                        weight: source.weight,
+                        weight: source.weight.clone(),
                         lanes,
                         gain: GainSmoother::settled(0.0),
                         target_gain: GainDb::SILENCE,

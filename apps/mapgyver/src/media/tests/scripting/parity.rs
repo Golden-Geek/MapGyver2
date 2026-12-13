@@ -10,7 +10,6 @@ mod cell_transfers;
 mod composition;
 mod matrix;
 mod picture_file;
-mod presets;
 mod reference_selection;
 mod target_picker;
 mod video_policy;
@@ -47,30 +46,6 @@ fn named_invocation(operation: &MediaEdit) -> String {
             media,
             edit: crate::matrix::protocol::MatrixEdit::NavigateGroupChild { group, direction },
         } => ("navigateMatrixGroupChild", serde_json::json!([media, group, direction])),
-        MediaEdit::Matrix {
-            media,
-            edit: crate::matrix::protocol::MatrixEdit::Preset { edit },
-        } => {
-            use crate::matrix::protocol::MatrixPresetEdit;
-            match edit {
-                MatrixPresetEdit::Capture { label } => (
-                    "captureMatrixPreset",
-                    serde_json::json!([media, label.as_deref().unwrap_or("")]),
-                ),
-                MatrixPresetEdit::Update { preset } => ("updateMatrixPreset", serde_json::json!([media, preset])),
-                MatrixPresetEdit::Recall { preset } => ("recallMatrixPreset", serde_json::json!([media, preset])),
-                MatrixPresetEdit::Rename { preset, label } => {
-                    ("renameMatrixPreset", serde_json::json!([media, preset, label]))
-                }
-                MatrixPresetEdit::Delete { preset } => ("deleteMatrixPreset", serde_json::json!([media, preset])),
-                MatrixPresetEdit::InspectMembers { .. } => {
-                    return format!(
-                        "local.editMedia('parity', {:?});",
-                        serde_json::to_string(operation).unwrap()
-                    );
-                }
-            }
-        }
         MediaEdit::InspectVideoSource { reference } => (
             "inspectVideoSource",
             serde_json::json!([reference.media, reference.channel]),
@@ -336,7 +311,6 @@ struct AuthoredState {
     matrices: Vec<crate::matrix::protocol::MatrixSnapshot>,
     applications: Vec<ApplicationState>,
     policies: Vec<VideoPolicyState>,
-    presets: Vec<(golden_core::node::NodeUuid, serde_json::Value)>,
 }
 
 fn authored(engine: &AppEngine) -> AuthoredState {
@@ -383,14 +357,12 @@ fn authored(engine: &AppEngine) -> AuthoredState {
             (media.id, settings.on_activate, settings.on_deactivate)
         })
         .collect();
-    let presets = presets::authored(engine);
     AuthoredState {
         catalog,
         compositions,
         matrices,
         applications,
         policies,
-        presets,
     }
 }
 

@@ -14,6 +14,7 @@ mod boundaries;
 mod crop;
 mod fade_loop;
 mod policy;
+mod presets;
 mod sequence;
 mod subtitles;
 

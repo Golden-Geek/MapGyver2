@@ -65,7 +65,7 @@ fn owned_video_feedback_before_capture_does_not_invalidate_a_matrix_relaunch() {
     let mut relaunch = capture(&engine, matrix.media, row, at(origin, 100));
     assert_eq!(relaunch.inputs.len(), 1);
     assert_eq!(relaunch.inputs[0].source, source);
-    if let Some(weight) = relaunch.inputs[0].weight {
+    if let Some(weight) = &relaunch.inputs[0].weight {
         assert_eq!(weight.sample(at(origin, 100)).get(), 1.0);
         assert_eq!(weight.target().get(), 1.0);
     }

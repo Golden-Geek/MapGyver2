@@ -84,7 +84,7 @@ impl Scene {
             .map(|input| {
                 (
                     self.sources[&input.source],
-                    input.weight.map_or(1.0, |weight| weight.sample(now).get()),
+                    input.weight.as_ref().map_or(1.0, |weight| weight.sample(now).get()),
                 )
             })
             .collect::<Vec<_>>();

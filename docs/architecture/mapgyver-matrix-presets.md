@@ -1,61 +1,48 @@
-# Matrix configuration presets
+# Matrix presets
 
-MapGyver owns configuration capture/recall under `apps/mapgyver/src/matrix`; Golden owns
-typed child nodes, references, metadata, atomic edits/history and the generic Inspector.
-M15/4 is being delivered in slices. Column muting is functionally verified. Typed preset
-storage, capture/update/recall and bounded member queries live in `matrix/presets`.
-Command and named-script controls project into those same intents.
+Golden owns preset groups, member options, typed captured state, recall history
+and the Preset Matrix workbench. MapGyver owns Matrix coordinates, hierarchy,
+configuration and playback.
 
-- Presets store stable Layer/Column references, relative order and authored enabled metadata.
-  They store no Cell contents, playback position, transition state or duplicate enable flags.
-- Recall orders captured members within their current parent's captured-member slots.
-  Groups, new members and other children keep their slots. Reparented members stay in their
-  current parent; recall never reconstructs old hierarchy or moves Cells independently.
-- Missing/deleted members are skipped. Added members remain untouched. Empty recalls are no-ops.
-  Updating a preset replaces its captured membership with the current configuration.
-- Recall is one prevalidated history operation. Reject references to another Matrix and invalid
-  entries before mutation; Undo/Redo restores exact order and metadata without touching media.
-- Enabled state is ordinary node metadata. Disabling a Column suppresses its rendered Cell
-  contributions, including outgoing retained sources, without changing authored Cell identity,
-  playback requests, transport position or application-demand policy. Re-enable resumes the
-  current logical mix. A disabled Column cannot receive its own control pulses, as today.
-- Column Groups apply inherited enablement to their Columns. Runtime projection caches this
-  state on authoring changes; frame capture uses bounded constant-time lookups, not tree walks.
-  Each retained clip binding remembers its last observed Column visibility independently of
-  its pinned Cell source. Replacement/deletion cannot bypass muting or redirect outgoing pixels.
-- Preset capture/recall does not synthesize Play/Stop. Existing media activation, application
-  control and fade policies remain authoritative during configuration changes.
+## Opening earlier projects
 
-Preset entries are real reference/order/enabled Parameters. An intrinsic collection lives
-inside the Media Parameters folder, so it does not become a channel or Matrix axis child.
-The shared Media declaration creates one passive collection per Media; operations admit
-Matrix owners only. This keeps persistence/copy ownership in the ordinary declared subtree.
-Select the Matrix media and open **Inspector → Parameters → Configurations**. The collection
-captures the current Matrix, and each configuration exposes recall, update and delete actions.
-Golden's standard Inspector owns node names and the Member, Order and Enabled widgets.
-The Inspector pages its existing child nodes in groups of 32, so offscreen Matrix members can
-be edited without opening the grid or fetching a separate member list. The immutable
-`InspectMembers` API still accepts 1–128 entries and validates a stable sibling cursor.
+Matrix Configurations were retired when MapGyver adopted Golden Presets. The
+project loader accepts the old empty intrinsic Configurations collection and
+drops that record before restoring the declared tree. It rejects authored
+configurations, configuration members and retired configuration commands
+before the project can replace the active document. The same check applies
+when opening with recovery enabled.
 
-Backend intents resolve defaults and mutation semantics for UI, transport and the existing
-generic script request API. Capture builds one detached subtree; update inserts its replacement
-entry forest in one batch; recall plans the complete edit set before applying it. Explicit
-capture admits up to 128 presets, bounding the names returned with each Matrix viewport.
-Golden's Matrix structural admission prevents generic creation/duplication from bypassing
-that authority. Preset names and entry Parameters remain editable; structural management
-uses the owning preset intents, without advertising unsupported generic removal/duplication.
-Command kinds `CaptureMatrixPreset`, `UpdateMatrixPreset`, `RecallMatrixPreset`,
-`RenameMatrixPreset` and `DeleteMatrixPreset` have real Media/preset reference and Label
-Parameters as needed. The app-owned script template documents the corresponding named calls:
+Use the original MapGyver version to remove retired configurations and
+commands from a project before opening it with Golden Presets. New captures
+use the shared Preset Manager and its ordinary authoring operations.
 
-```js
-local.captureMatrixPreset("capture", matrixId, "Show"); // callback returns the preset UUID
-local.updateMatrixPreset("update", matrixId, presetId);
-local.recallMatrixPreset("recall", matrixId, presetId);
-local.renameMatrixPreset("rename", matrixId, presetId, "Blackout");
-local.deleteMatrixPreset("delete", matrixId, presetId);
-```
+## Capture and recall
 
-Each call returns the ordinary committed app-operation callback and shares validation and
-history with the Inspector and command execution. This note defines behavior; the status
-ledger owns qualification evidence and the separate deferred production checks.
+Matrix media can capture sibling order, authored enablement, transitions,
+appearance and additional parameters independently. Order recall sorts the
+captured rows and Columns within their current parents while retaining the
+slots of uncaptured siblings. The shared recall transaction records authored
+changes in Golden's history.
+
+Loaded state is opt-in. It captures the desired Column, individual Cell
+destinations and stopped Layers. A scoped recall keeps independent playback
+outside the selected scope. MapGyver applies these destinations through the
+Matrix playback transaction after Golden commits the authored recall.
+
+The Loaded state transition option uses Matrix settings, cuts immediately or
+uses the Golden preset's duration and curve. Audio and video evaluate the
+same prepared envelope. The Matrix workbench uses a sampled preview of the
+curve for its playback indicators. Opening a project still follows Play at
+Load, and history replay changes only the authored settings.
+
+## Matrix enablement
+
+Enabled state is ordinary node metadata. Disabling a Column suppresses its
+rendered Cell contributions, including outgoing retained sources, without
+changing authored Cell identity, playback requests, transport position or
+application-demand policy. Re-enabling resumes the current logical mix.
+
+Column Groups apply inherited enablement to their Columns. Runtime projection
+caches this state on authoring changes. Each retained clip binding remembers
+its last observed Column visibility independently of its pinned Cell source.

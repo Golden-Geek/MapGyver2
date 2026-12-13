@@ -900,13 +900,6 @@ pub enum MediaEditResult {
         #[ts(type = "string | null")]
         revision: Option<uuid::Uuid>,
     },
-    MatrixPresetMembers {
-        page: crate::matrix::protocol::MatrixPresetMembers,
-    },
-    MatrixPresetCreated {
-        #[ts(type = "string")]
-        preset: NodeUuid,
-    },
     Video {
         snapshot: super::video::protocol::VideoTransportSnapshot,
     },

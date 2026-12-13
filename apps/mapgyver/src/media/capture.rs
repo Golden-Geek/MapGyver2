@@ -340,7 +340,7 @@ impl CapturedChannels {
         self.channels
             .iter()
             .filter_map(|channel| channel.matrix.as_ref())
-            .any(|matrix| matrix.until.is_some_and(|until| until.finished(time)))
+            .any(|matrix| matrix.until.as_ref().is_some_and(|until| until.finished(time)))
     }
     pub(crate) fn settle_transitions(&mut self, time: golden_time::TimeSnapshot) -> Result<(), String> {
         for matrix in self.channels.iter_mut().filter_map(|channel| channel.matrix.as_mut()) {

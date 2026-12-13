@@ -3,7 +3,7 @@ use super::{bindings::Bindings, protocol::*};
 use golden_time::TimeSnapshot;
 use golden_video::{
     Opacity,
-    plan::{InterpolationCurve, OpacityEnvelope},
+    plan::{InterpolationCurve, OpacityEnvelope, PreparedOpacityCurve},
 };
 use std::{
     collections::{HashMap, HashSet},
@@ -12,24 +12,47 @@ use std::{
 };
 
 pub(super) const MAX_MIX_COLUMNS: usize = 32;
-#[derive(Clone, Copy)]
+#[derive(Clone)]
+pub(super) struct FadeCurve {
+    id: uuid::Uuid,
+    sample: PreparedOpacityCurve,
+    preview: Arc<[f32]>,
+}
+
+impl FadeCurve {
+    pub fn new(id: uuid::Uuid, sample: PreparedOpacityCurve) -> Self {
+        let preview = (0..=64)
+            .map(|point| sample.sample(f64::from(point) / 64.0) as f32)
+            .collect();
+        Self { id, sample, preview }
+    }
+}
+
+#[derive(Clone)]
 pub(crate) struct Interval {
     pub anchor: TimeSnapshot,
     pub duration: Duration,
-    pub curve: InterpolationCurve,
+    curve: TransitionCurve,
+    custom: Option<FadeCurve>,
 }
 impl Interval {
-    pub fn envelope(self, from: f32, to: f32) -> OpacityEnvelope {
+    pub fn envelope(&self, from: f32, to: f32) -> OpacityEnvelope {
         OpacityEnvelope::new(
             self.anchor,
             self.duration,
             Opacity::new(from.clamp(0.0, 1.0)).unwrap(),
             Opacity::new(to.clamp(0.0, 1.0)).unwrap(),
-            self.curve,
+            self.custom.as_ref().map_or_else(
+                || match self.curve {
+                    TransitionCurve::Linear => InterpolationCurve::Linear,
+                    TransitionCurve::Smooth => InterpolationCurve::SmoothStep,
+                },
+                |curve| InterpolationCurve::Custom(curve.sample.clone()),
+            ),
         )
         .expect("validated Matrix interval")
     }
-    fn end(self) -> u64 {
+    fn end(&self) -> u64 {
         self.anchor
             .monotonic()
             .checked_add(self.duration)
@@ -73,13 +96,11 @@ pub(crate) struct Frame {
 impl Frame {
     fn mix(&self) -> MatrixMix {
         MatrixMix {
-            interval: self.interval.map(|interval| MatrixMixInterval {
+            interval: self.interval.as_ref().map(|interval| MatrixMixInterval {
                 start_ms: interval.anchor.monotonic().as_nanos() / 1_000_000,
                 duration_ms: interval.duration.as_millis() as u32,
-                curve: match interval.curve {
-                    InterpolationCurve::Linear => TransitionCurve::Linear,
-                    InterpolationCurve::SmoothStep => TransitionCurve::Smooth,
-                },
+                curve: interval.curve,
+                custom_curve: interval.custom.as_ref().map(|curve| curve.id),
             }),
             weights: self
                 .clips
@@ -97,6 +118,14 @@ impl Frame {
     pub fn playback_mix(&self, index: &super::projection::RenderIndex) -> Arc<MatrixPlaybackMix> {
         let mut base_in_use = false;
         let mut layers = Vec::new();
+        let mut curves = std::collections::BTreeMap::new();
+        for frame in std::iter::once(self).chain(self.layers.values().map(Arc::as_ref)) {
+            if let Some(curve) = frame.interval.as_ref().and_then(|interval| interval.custom.as_ref()) {
+                curves
+                    .entry(curve.id.to_string())
+                    .or_insert_with(|| curve.preview.clone());
+            }
+        }
         for (&item, entry) in &index.items {
             let MatrixItemId::Layer { id: layer } = item else {
                 continue;
@@ -118,6 +147,7 @@ impl Frame {
             base: self.mix(),
             base_in_use,
             layers,
+            curves: (!curves.is_empty()).then_some(curves),
         })
     }
 
@@ -136,7 +166,7 @@ impl Frame {
     fn flat(&self) -> Self {
         Self {
             clips: self.clips.clone(),
-            interval: self.interval,
+            interval: self.interval.clone(),
             target: self.target,
             ..Default::default()
         }
@@ -147,7 +177,7 @@ impl Frame {
                 entry.clip.column == column && entry.clip.version == version && entry.clip.individual == individual
             })
     }
-    fn changed(&self, request: Launch, time: Option<TimeSnapshot>) -> Result<Self, String> {
+    fn changed(&self, request: Launch, time: Option<TimeSnapshot>, custom: Option<&FadeCurve>) -> Result<Self, String> {
         let Launch {
             column,
             id: launch,
@@ -172,7 +202,7 @@ impl Frame {
         if transition.duration_ms != 0 {
             let now = time.ok_or("timed Matrix capture requires shared time")?;
             for entry in &self.clips {
-                let weight = self.interval.map_or(entry.to, |interval| {
+                let weight = self.interval.as_ref().map_or(entry.to, |interval| {
                     interval.envelope(entry.from, entry.to).sample(now).get()
                 });
                 if weight > 0.0 {
@@ -188,10 +218,8 @@ impl Frame {
             frame.interval = Some(Interval {
                 anchor: now,
                 duration,
-                curve: match transition.curve {
-                    TransitionCurve::Linear => InterpolationCurve::Linear,
-                    TransitionCurve::Smooth => InterpolationCurve::SmoothStep,
-                },
+                curve: transition.curve,
+                custom: custom.cloned(),
             });
         }
         if let (Some(column), Some(launch)) = (column, launch) {
@@ -222,6 +250,7 @@ impl Frame {
     fn settle_mix(&mut self, time: TimeSnapshot) {
         if self
             .interval
+            .as_ref()
             .is_some_and(|interval| interval.envelope(0.0, 1.0).finished(time))
         {
             self.clips.retain(|entry| entry.to > 0.0);
@@ -256,9 +285,10 @@ impl Frame {
         self.generation = self.generation.checked_add(1).expect("Matrix frame revision exhausted");
         self.next = self
             .interval
-            .into_iter()
-            .chain(self.layers.values().filter_map(|frame| frame.interval))
-            .min_by_key(|interval| interval.end());
+            .iter()
+            .chain(self.layers.values().filter_map(|frame| frame.interval.as_ref()))
+            .min_by_key(|interval| interval.end())
+            .cloned();
         let mut stamps = self
             .layers
             .iter()
@@ -277,10 +307,18 @@ pub(crate) struct Timeline {
     request: Option<uuid::Uuid>,
     frame: Frame,
     explicit: HashSet<LayerId>,
+    curves: HashMap<uuid::Uuid, FadeCurve>,
     pub bindings: Bindings,
     pub applications: super::applications::Applications,
 }
 impl Timeline {
+    pub(super) fn retain_curves(&mut self, launches: &HashSet<uuid::Uuid>, newest: Option<FadeCurve>) {
+        self.curves.retain(|id, _| launches.contains(id));
+        if let Some(curve) = newest.filter(|curve| launches.contains(&curve.id)) {
+            self.curves.insert(curve.id, curve);
+        }
+    }
+
     pub(super) fn latest_clip(&self, layer: LayerId, cuts: &super::stops::Cuts) -> Option<Clip> {
         self.frame
             .layer(layer)
@@ -309,8 +347,8 @@ impl Timeline {
         let frame = self.frame.layer(layer);
         frame.target == Some(launch) && frame.clips.is_empty()
     }
-    pub(super) fn next_video_interval(&self) -> Option<Interval> {
-        self.frame.next
+    pub(super) fn next_video_interval(&self) -> Option<&Interval> {
+        self.frame.next.as_ref()
     }
     pub(super) fn contains_video_clip(&self, layer: LayerId, column: ColumnId, version: u64, individual: bool) -> bool {
         self.frame.layer(layer).clips.iter().any(|entry| {
@@ -336,6 +374,7 @@ impl Timeline {
         if self
             .frame
             .next
+            .as_ref()
             .is_none_or(|interval| !interval.envelope(0.0, 1.0).finished(time))
         {
             return;
@@ -367,10 +406,8 @@ impl Timeline {
         cuts: &super::stops::Cuts,
     ) -> bool {
         let frame = self.filtered(cuts);
-        let Some(column) = request.desired_column else {
-            return true;
-        };
-        if request.transition.duration_ms != 0 && !frame.accepts(column, version, false) {
+        let base_fade = request.desired_column.filter(|_| request.transition.duration_ms != 0);
+        if base_fade.is_some_and(|column| !frame.accepts(column, version, false)) {
             return false;
         }
         let layers = request
@@ -379,10 +416,7 @@ impl Timeline {
             .map(|request| (request.layer, request))
             .collect::<HashMap<_, _>>();
         for (layer, frame) in frame.layers.iter() {
-            if !layers.contains_key(layer)
-                && request.transition.duration_ms != 0
-                && !frame.accepts(column, version, false)
-            {
+            if !layers.contains_key(layer) && base_fade.is_some_and(|column| !frame.accepts(column, version, false)) {
                 return false;
             }
         }
@@ -430,6 +464,7 @@ impl Timeline {
         if self.request != desired.request_id {
             let old = self.frame.flat();
             let column_changed = self.frame.target != desired.launch_id;
+            let base_curve = desired.launch_id.and_then(|id| self.curves.get(&id));
             let mut frame = if column_changed {
                 old.changed(
                     Launch {
@@ -442,6 +477,7 @@ impl Timeline {
                         suppressed: cuts.suppresses(None, desired.launch_id),
                     },
                     time,
+                    base_curve,
                 )?
             } else {
                 old.clone()
@@ -467,6 +503,7 @@ impl Timeline {
                                 suppressed: cuts.suppresses(None, desired.launch_id),
                             },
                             time,
+                            base_curve,
                         )?);
                     }
                 }
@@ -491,6 +528,7 @@ impl Timeline {
                             suppressed: cuts.suppresses(Some(request.layer), request.launch_id),
                         },
                         time,
+                        request.launch_id.and_then(|id| self.curves.get(&id)),
                     )?),
                 );
             }

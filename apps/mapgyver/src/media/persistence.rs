@@ -1,9 +1,111 @@
 //! Product schema admission before Golden's recoverable node codec can skip records.
-use golden_core::engine::ProjectFile;
+use golden_core::engine::{ProjectFile, ProjectNodeRecord};
+use std::borrow::Cow;
+
+const RETIRED_COLLECTION: &str = "mapgyver.matrix.presets";
+const RETIRED_CONFIGURATION: &str = "This project contains retired Matrix Configurations. Use the original MapGyver version to remove them before opening the project with Golden Presets.";
+const RETIRED_COMMAND: &str = "This project contains a retired Matrix Configuration command. Use the original MapGyver version to remove it before opening the project with Golden Presets.";
+
+fn declaration(record: &ProjectNodeRecord, id: &str) -> bool {
+    record.meta.decl_id.as_ref().is_some_and(|decl| decl.0 == id)
+}
+
+fn is_parameter_folder(record: &ProjectNodeRecord) -> bool {
+    record.node_type == "folder" && declaration(record, "parameters")
+}
+
+fn retired_command(parameter: &ProjectNodeRecord) -> bool {
+    declaration(parameter, "parameters/command_kind")
+        && parameter.data.as_ref().is_some_and(|data| {
+            ["value", "default_value"].into_iter().any(|key| {
+                matches!(
+                    data.get(key)
+                        .and_then(|value| value.get("Enum"))
+                        .and_then(serde_json::Value::as_str),
+                    Some(
+                        "CaptureMatrixPreset"
+                            | "UpdateMatrixPreset"
+                            | "RecallMatrixPreset"
+                            | "RenameMatrixPreset"
+                            | "DeleteMatrixPreset"
+                    )
+                )
+            })
+        })
+}
+
+fn empty_intrinsic_collection(record: &ProjectNodeRecord) -> bool {
+    record.node_type == RETIRED_COLLECTION
+        && declaration(record, "parameters/matrix_presets")
+        && record.children.is_empty()
+        && record.data.as_ref().is_none_or(serde_json::Value::is_null)
+}
+
+pub(super) fn remove_retired_matrix_collection(children: &mut Cow<'_, [ProjectNodeRecord]>) -> Result<(), String> {
+    edit_parameter_folder(children, |parameter| {
+        if parameter.node_type != RETIRED_COLLECTION {
+            return Ok(false);
+        }
+        if !empty_intrinsic_collection(parameter) {
+            return Err(RETIRED_CONFIGURATION.into());
+        }
+        Ok(true)
+    })
+}
+
+pub(super) fn remove_retired_matrix_command_field(children: &mut Cow<'_, [ProjectNodeRecord]>) -> Result<(), String> {
+    edit_parameter_folder(children, |parameter| {
+        if retired_command(parameter) {
+            return Err(RETIRED_COMMAND.into());
+        }
+        Ok(declaration(parameter, "parameters/matrix_preset"))
+    })
+}
+
+fn edit_parameter_folder(
+    children: &mut Cow<'_, [ProjectNodeRecord]>,
+    remove: impl Fn(&ProjectNodeRecord) -> Result<bool, String>,
+) -> Result<(), String> {
+    for index in 0..children.len() {
+        let folder = &children[index];
+        if is_parameter_folder(folder) {
+            let mut removed = Vec::new();
+            for (position, parameter) in folder.children.iter().enumerate() {
+                if remove(parameter)? {
+                    removed.push(position);
+                }
+            }
+            if !removed.is_empty() {
+                let parameters = &mut children.to_mut()[index].children;
+                for position in removed.into_iter().rev() {
+                    parameters.remove(position);
+                }
+            }
+        }
+    }
+    Ok(())
+}
 
 pub(crate) fn validate_project_file(project: &ProjectFile) -> Result<(), String> {
-    let mut pending = vec![(&project.root, None)];
-    while let Some((record, parent_type)) = pending.pop() {
+    let mut pending = vec![(&project.root, None, false)];
+    while let Some((record, parent_type, in_media_parameters)) = pending.pop() {
+        if matches!(
+            record.node_type.as_str(),
+            "mapgyver.matrix.preset" | "mapgyver.matrix.preset_entry"
+        ) || (record.node_type == RETIRED_COLLECTION && !(in_media_parameters && empty_intrinsic_collection(record)))
+        {
+            return Err(RETIRED_CONFIGURATION.into());
+        }
+        if record.node_type == super::commands::NODE_TYPE
+            && record
+                .children
+                .iter()
+                .filter(|folder| is_parameter_folder(folder))
+                .flat_map(|folder| &folder.children)
+                .any(retired_command)
+        {
+            return Err(RETIRED_COMMAND.into());
+        }
         if record.node_type == "mapgyver.media"
             && record
                 .children
@@ -97,11 +199,12 @@ pub(crate) fn validate_project_file(project: &ProjectFile) -> Result<(), String>
         {
             return Err("Matrix Cell settings require Parameter children; opaque Cell data is unsupported".into());
         }
+        let media_parameters = parent_type == Some("mapgyver.media") && is_parameter_folder(record);
         pending.extend(
             record
                 .children
                 .iter()
-                .map(|child| (child, Some(record.node_type.as_str()))),
+                .map(|child| (child, Some(record.node_type.as_str()), media_parameters)),
         );
     }
     Ok(())

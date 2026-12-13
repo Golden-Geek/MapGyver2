@@ -257,7 +257,7 @@ fn direct_cell_blends_only_its_layer_preserves_anchor_and_next_column_is_atomic_
     assert!(
         fade.inputs
             .iter()
-            .all(|input| (input.weight.unwrap().sample(midpoint).get() - 0.5).abs() < 0.0001)
+            .all(|input| (input.weight.as_ref().unwrap().sample(midpoint).get() - 0.5).abs() < 0.0001)
     );
     assert_eq!(
         capture(&engine, matrix.media, rows[1], midpoint).inputs[0].source,
@@ -281,7 +281,7 @@ fn direct_cell_blends_only_its_layer_preserves_anchor_and_next_column_is_atomic_
         interrupted
             .inputs
             .iter()
-            .all(|input| (input.weight.unwrap().sample(midpoint).get() - 0.5).abs() < 0.0001)
+            .all(|input| (input.weight.as_ref().unwrap().sample(midpoint).get() - 0.5).abs() < 0.0001)
     );
     assert!(interrupted.inputs.iter().any(|input| input.source == old));
     assert!(capture(&engine, matrix.media, rows[0], at(time, 375)).inputs.is_empty());
