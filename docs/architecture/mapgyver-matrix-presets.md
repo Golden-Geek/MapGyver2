@@ -46,3 +46,8 @@ application-demand policy. Re-enabling resumes the current logical mix.
 Column Groups apply inherited enablement to their Columns. Runtime projection
 caches this state on authoring changes. Each retained clip binding remembers
 its last observed Column visibility independently of its pinned Cell source.
+
+The [desktop preset fixture](../../apps/mapgyver/tests/browser/native-matrix-presets.mjs)
+exercises the shared Preset Manager against normal MapGyver startup. It checks
+authored order, playback recall, history, stable Cell identities and reopening.
+Its results are recorded in the [qualification evidence](../progress/evidence/presets-p7-validation.json).

@@ -1,0 +1,106 @@
+{
+  "date": "2026-12-13",
+  "host": {
+    "os": "Windows 11 build 26300",
+    "cpu": "Intel Core Ultra 9 275HX",
+    "logicalProcessors": 24,
+    "visibleMemoryKiB": 32961912,
+    "powerPlan": "Perf",
+    "rust": "1.97.0 MSVC"
+  },
+  "publishedBaseline": {
+    "mapgyver": "dff12a10cf732941d477e3fe61f4c93143bc5dc6",
+    "golden": "a4953305345a7860a7492c77b451f0f5d883f922"
+  },
+  "productionWorkflow": {
+    "nativeStartupChecks": 8,
+    "nativeMatrixPresetChecks": [
+      "startup",
+      "provider options",
+      "desktop capture and recall",
+      "authored-only Undo and Redo",
+      "stable Cells",
+      "save and reopen",
+      "Play at Load",
+      "automation recall"
+    ],
+    "bundledSharedPresetAuthoring": "passed"
+  },
+  "baselineWorkload": {
+    "targets": 10000,
+    "storedStates": 1000000,
+    "frameBudgetMs": 16.666667,
+    "engineOnly": {
+      "ticks": 360,
+      "medianMs": 7.4684,
+      "p95Ms": 8.2847,
+      "p99Ms": 9.3683,
+      "deadlineMisses": 2
+    },
+    "productionActor": {
+      "ticks": 3600,
+      "wallSeconds": 59.9960721,
+      "medianMs": 14.9244,
+      "p95Ms": 19.1894,
+      "p99Ms": 21.1885,
+      "deadlineMisses": 1231,
+      "tickOverruns": 574,
+      "peakWorkingSetBytes": 862105600,
+      "peakSampledPrivateBytes": 992878592,
+      "passed": false
+    }
+  },
+  "optimizedWorkload": {
+    "targets": 10000,
+    "storedStates": 1000000,
+    "frameBudgetMs": 16.666667,
+    "ticks": 3600,
+    "wallSeconds": 59.9959592,
+    "tickMs": { "median": 12.2506, "p95": 14.0145, "p99": 15.553, "max": 18.0681 },
+    "missedFrames": [1818, 1819, 1820, 1831],
+    "overrunFrames": [1818, 1819, 1831],
+    "projectedValuesVerified": 10000,
+    "latencyMs": {
+      "samplesPerOperation": 30,
+      "coldRecall": { "median": 68.4827, "p95": 71.7362, "p99": 71.9446 },
+      "cachedRecall": { "median": 50.7984, "p95": 53.9825, "p99": 62.0184 },
+      "interrupt": { "median": 56.6299, "p95": 67.6018, "p99": 74.5497 },
+      "capture": { "median": 12.1048, "p95": 13.1099, "p99": 14.4533 },
+      "preview64CachedRows": { "median": 13.9013, "p95": 15.9304, "p99": 17.0411 }
+    },
+    "peakWorkingSetBytes": 861646848,
+    "peakSampledPrivateBytes": 996446208,
+    "passed": true
+  },
+  "codec": {
+    "statesVerified": 1000000,
+    "jsonBytes": 515114628,
+    "samplesPerOperation": 10,
+    "saveMs": { "median": 1051.6286, "p95": 1077.7791, "p99": 1077.7791 },
+    "loadMs": { "median": 1203.8358, "p95": 1241.6707, "p99": 1241.6707 },
+    "peakWorkingSetBytes": 1289101312,
+    "peakSampledPrivateBytes": 1416241152
+  },
+  "verifiedGolden": {
+    "commit": "5ad1524e8186f20d40bb4193b327fc34acaea0aa",
+    "engineTests": { "passed": 753, "failed": 0, "ignored": 4 },
+    "publicPresetTests": { "passed": 5, "failed": 0 },
+    "basicInterpolationKernel": { "samples": 10000, "allocations": 0 },
+    "nativeD3D11Fade": {
+      "passed": true,
+      "adapter": "Intel(R) Graphics",
+      "driver": "32.0.101.8860",
+      "curves": ["linear", "smoothstep", "custom nonmonotone"]
+    }
+  },
+  "finalBundle": {
+    "nativeStartupChecks": 8,
+    "nativeMatrixPresetChecks": 8,
+    "sharedPresetAuthoring": "passed",
+    "legacyProjectAdmission": "passed",
+    "mapgyverNativeRegressions": { "passed": 273, "failed": 0 },
+    "presetMatrix": { "rows": 54, "columns": 38, "originMounted": 176, "endMounted": 176 },
+    "mapgyverUi": { "errors": 0, "warnings": 0 },
+    "nativeProbeUi": { "errors": 0, "warnings": 0 }
+  }
+}

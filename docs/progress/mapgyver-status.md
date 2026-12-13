@@ -4,14 +4,14 @@ Updated 13 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| [Golden Presets](../../Preset%20Plan.md) | `█████████░` **86%** | 6 / 7 phases |
+| [Golden Presets](../../Preset%20Plan.md) | `██████████` **100%** | 7 / 7 phases |
 | P1 Golden model, storage and provider API | `██████████` **100%** | 1 / 1 gate |
 | P2 capture, inheritance, conflict resolution and queries | `██████████` **100%** | 1 / 1 gate |
 | P3 recall and transition runtime | `██████████` **100%** | 1 / 1 gate |
 | P4 Manager, Inspector, context menus and automation | `██████████` **100%** | 1 / 1 gate |
 | P5 bidirectional preview and Preset Matrix | `██████████` **100%** | 1 / 1 gate |
 | P6 MapGyver providers and Matrix Configuration removal | `██████████` **100%** | 1 / 1 gate |
-| P7 integration and qualification | `░░░░░░░░░░` **0%** | 0 / 1 gate |
+| P7 integration and qualification | `██████████` **100%** | 1 / 1 gate |
 
 ## Past
 
@@ -214,17 +214,38 @@ generation reproduced 206 and 34 files respectively.
 [Admission fixture](../../apps/mapgyver/tests/headless/matrix-configuration-compatibility.mjs) ·
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/a4953305345a7860a7492c77b451f0f5d883f922)
 
+### Golden Presets · P7 accepted
+
+The final bundle passed eight native startup checks and the desktop Matrix
+preset workflow, including capture, recall, authored-only Undo and Redo,
+save and reopen, Play at Load and automation recall. The bundled shared
+Preset Manager, node menus, commands and Save/New/Load regression also passed,
+along with the Preset Matrix browser test and the headless legacy admission check.
+[Native fixture](../../apps/mapgyver/tests/browser/native-matrix-presets.mjs) ·
+[Qualification evidence](evidence/presets-p7-validation.json)
+
+The one-minute production actor baseline used 10,000 live parameters and
+one million stored states. It measured 14.92 ms median, 19.19 ms p95 and
+21.19 ms p99, with 1,231 missed deadlines over 3,600 scheduled ticks.
+The engine-only baseline measured 9.37 ms p99. The optimized production
+run measured 12.25 ms median, 14.01 ms p95 and 15.55 ms p99 over the same
+3,600 scheduled ticks, with four missed deadlines. The UI projection
+matched all 10,000 destinations. The codec saved and loaded the million
+states at medians of 1.05 s and 1.20 s respectively. The evidence records
+cold and cached recall, interruption, capture, preview and peak memory.
+
+The locked checks passed 753 Golden engine tests, five Golden public preset
+tests and 273 targeted MapGyver tests. The basic interpolation kernel recorded
+zero allocations over 10,000 samples. D3D11 pixel readback passed for linear,
+smoothstep and custom fades on Intel Graphics. The MapGyver and Native Probe
+UI checks reported zero errors and warnings.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/5ad1524e8186f20d40bb4193b327fc34acaea0aa) ·
+[Production scale fixture](https://github.com/Golden-Geek/GoldenCore/blob/5ad1524e8186f20d40bb4193b327fc34acaea0aa/crates/golden_core/engine/tests/preset_scale/qualification.rs)
+
 ## Current
 
-### Golden Presets · P7 integration and qualification
-
-Production workflow and sustained-load qualification are pending.
+The Preset Plan's seven gates are accepted.
 
 ## Next
 
-- [ ] Qualify the integrated preset workflow through production startup and
-  browser automation.
-- [ ] Measure capture, recall, interruption, save/load, memory, preview latency
-  and sustained interpolation at 60 Hz with 10,000 parameters and one million
-  stored states. Record median, p95, p99 and deadline misses on documented hardware.
 - [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) tracks the extension work.

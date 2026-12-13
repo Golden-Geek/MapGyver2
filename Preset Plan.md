@@ -254,4 +254,12 @@ Document the shared architecture in Golden and update MapGyver's implementation 
 - Native Rust providers are included. Third-party extension and user-script provider authoring are deferred.
 - Particle-specific options remain an example of future provider capabilities.
 - The Preset Matrix supports individual cell editing in this release. Spreadsheet-style range operations are deferred.
-- The performance target is an acceptance requirement to verify, with no claim that the current engine already meets it.
+- The performance target is an acceptance requirement measured through the production control actor.
+
+## 9. Qualification evidence
+
+The [implementation ledger](docs/progress/mapgyver-status.md) records the
+accepted gates and links their verification. The
+[integration and performance evidence](docs/progress/evidence/presets-p7-validation.json)
+records the desktop workflow, the scheduled 60 Hz production workload,
+projection accuracy, deadline misses, memory and operation latency.
