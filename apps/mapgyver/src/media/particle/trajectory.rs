@@ -1,4 +1,4 @@
-//! Cyclic animation in turns for Output Camera pan/tilt and group pattern phase.
+//! Cyclic animation in turns for Output Camera pan, tilt and roll and group pattern phase.
 
 fn wrap(angle: f64) -> f64 {
     angle - angle.round()

@@ -78,7 +78,12 @@ export async function verifyNativeSenderSelection({ page, edit, post, nativePid 
 	page.on('pageerror', (error) => errors.push(String(error)));
 	const { rejected, observed } = await observeNativeRejectedRequests(
 		page,
-		() => 'native live sender selection'
+		() => 'native live sender selection',
+		// Background status reads can retire during project replacement.
+		(intent) =>
+			(Array.isArray(intent) ? intent : [intent]).some((item) =>
+				['setParam', 'undo', 'redo'].includes(item?.kind)
+			)
 	);
 	const firstOutput = await createPreviewOutputObserver(
 		post,
@@ -197,6 +202,9 @@ export async function verifyNativeSenderSelection({ page, edit, post, nativePid 
 		await delay(1500);
 		await firstOutput.observePixels('initial-red', [255, 0, 0, 255]);
 		await peerOutput.observePixels('initial-blue', [0, 0, 255, 255]);
+		const resolution = first.locator(':scope > .node-header').getByTitle('Source resolution');
+		await resolution.waitFor();
+		assert.equal(await resolution.textContent(), '64 × 64');
 		checks.push('Auto uses only real Enum widgets; channels render independent live senders');
 		await a.command('stop');
 		await wait(
@@ -205,13 +213,16 @@ export async function verifyNativeSenderSelection({ page, edit, post, nativePid 
 		);
 		assert.equal(await auto.inputValue(), a.name);
 		await peerOutput.observePixels('peer-survives-absence', [0, 0, 255, 255]);
-		await a.command('start 64 64 1 0 0');
+		await resolution.waitFor({ state: 'hidden' });
+		await a.command('start 80 48 1 0 0');
 		await wait(
 			() => auto.locator('option:checked').textContent(),
 			(label) => label === a.name
 		);
 		await delay(1500);
 		await firstOutput.observePixels('exact-restart-red', [255, 0, 0, 255]);
+		await resolution.waitFor();
+		assert.equal(await resolution.textContent(), '80 × 48');
 		checks.push(
 			'Disappearance retains exact selection, peer keeps rendering, exact-name restart recovers'
 		);

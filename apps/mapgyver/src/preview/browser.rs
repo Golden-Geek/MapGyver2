@@ -37,8 +37,12 @@ use std::{
 };
 
 const OUTPUT_SLOTS: usize = BrowserPreviews::SOURCE_LIMIT;
-const MAX_BUDGET: u64 = 768 * 1024 * 1024;
-const THUMBNAIL_PREFIX: &str = "matrix-thumbnail:";
+// Keep room for targets and readback while a live edit replaces the particle program.
+// Admission charges each generation until its last GPU submission completes.
+const MAX_BUDGET: u64 =
+    768 * 1024 * 1024 + (1 + config::MAX_RETIRING_PLANS as u64) * crate::media::particle::MAX_POOL_BYTES;
+const MATRIX_THUMBNAIL_PREFIX: &str = "matrix-thumbnail:";
+const MEDIA_THUMBNAIL_PREFIX: &str = "media-thumbnail:";
 const TIMED_THUMBNAIL_PREFIX: &str = "sequence-thumbnail:";
 const STILL_THUMBNAIL_PREFIX: &str = "sequence-still:";
 const THUMBNAIL_TIMEOUT: Duration = Duration::from_secs(4);
@@ -54,6 +58,7 @@ pub(crate) mod native_desktop;
 mod particle_views;
 use super::{live_recording::LiveRecording, recording::RecordingDemand};
 pub(crate) mod live_recorder;
+pub(crate) mod recorder;
 #[cfg(not(all(windows, feature = "native-video")))]
 use desktop::Desktop;
 #[cfg(not(all(windows, feature = "native-video")))]
@@ -94,7 +99,8 @@ fn routes(previews: &BrowserPreviews, generation: u64) -> Vec<Route> {
             let key = stream.source();
             let timed = key.strip_prefix(TIMED_THUMBNAIL_PREFIX);
             let thumbnail_key = key
-                .strip_prefix(THUMBNAIL_PREFIX)
+                .strip_prefix(MATRIX_THUMBNAIL_PREFIX)
+                .or_else(|| key.strip_prefix(MEDIA_THUMBNAIL_PREFIX))
                 .or_else(|| key.strip_prefix(STILL_THUMBNAIL_PREFIX));
             let (source_key, thumbnail_position) = if let Some(timed) = timed {
                 let (_, timed) = timed.split_once(':')?;

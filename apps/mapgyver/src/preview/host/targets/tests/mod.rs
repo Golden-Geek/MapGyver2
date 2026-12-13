@@ -55,7 +55,7 @@ fn configure(engine: &mut AppEngine, screen: ScreenId, sender: &str, enabled: bo
 }
 
 #[test]
-fn outputs_without_editors_keep_stable_ids_through_toggle_rename_and_reorder() {
+fn outputs_without_editors_keep_active_ids_through_reorder_and_rebind_on_reactivation() {
     let mut engine = empty_outputs();
     let ScreenEditResult::ScreenCreated { screen, surface } =
         edit(&mut engine, ScreenEdit::CreateScreen { label: None })
@@ -91,7 +91,7 @@ fn outputs_without_editors_keep_stable_ids_through_toggle_rename_and_reorder() {
     configure(&mut engine, screen, "MapGyver renamed", true);
     let mut renamed = capture_presentation(&engine, &[], 8, 128, &[]).unwrap();
     let renamed_targets = registry.assign(&mut renamed).unwrap();
-    assert_eq!(first[0].id, renamed_targets[0].id);
+    assert_ne!(first[0].id, renamed_targets[0].id);
     assert_ne!(first, renamed_targets);
     let ScreenEditResult::ScreenCreated { screen: second, .. } =
         edit(&mut engine, ScreenEdit::CreateScreen { label: None })
@@ -115,7 +115,7 @@ fn outputs_without_editors_keep_stable_ids_through_toggle_rename_and_reorder() {
     let targets = registry.assign(&mut removed).unwrap();
     assert_eq!(targets.len(), 1);
     assert_ne!(targets[0].id, first[0].id);
-    assert_eq!(registry.ids.len(), 1);
+    assert_eq!(registry.active.len(), 1);
 }
 
 #[test]
@@ -168,7 +168,23 @@ fn rectangle_and_spout_share_output_admission_without_windows_on_the_actor() {
         DisplayOutputs::FullscreenOnly("wanted".into()),
     ] {
         let mut isolated = capture_presentation(&engine, &[], 8, 128, &[]).unwrap();
-        assert_eq!(Targets::new(scope).assign(&mut isolated).unwrap(), [mixed[1].clone()]);
+        let isolated_targets = Targets::new(scope).assign(&mut isolated).unwrap();
+        let [spout] = isolated_targets.as_slice() else {
+            panic!("expected only the Spout output");
+        };
+        assert_eq!(
+            spout,
+            &Target {
+                id: spout.id,
+                ..mixed[1].clone()
+            }
+        );
+        let spout_route = isolated
+            .screens
+            .iter()
+            .find(|route| route.screen.id() == second)
+            .unwrap();
+        assert_eq!(spout_route.output, Some(spout.id));
         let rectangle_route = isolated
             .screens
             .iter()
@@ -280,7 +296,7 @@ fn fullscreen_resolves_exact_identity_and_recovers_without_primary_or_geometry_f
     };
     let mut recovered = capture_presentation(&engine, &[], 8, 128, std::slice::from_ref(&moved)).unwrap();
     let recovered = registry.assign(&mut recovered).unwrap();
-    assert_eq!(recovered[0].id, target[0].id);
+    assert_ne!(recovered[0].id, target[0].id);
     assert_eq!(recovered[0].descriptor.extent, moved.bounds.extent);
     assert_eq!(
         recovered[0].kind,

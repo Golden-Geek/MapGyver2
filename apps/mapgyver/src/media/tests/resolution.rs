@@ -18,7 +18,8 @@ fn automatic_and_fixed_extents_keep_availability_separate() {
         resolve(&solid, SourceObservation::Unavailable).unwrap(),
         ChannelResolution {
             extent: Some(default_canvas()),
-            availability: ChannelAvailability::Ready
+            availability: ChannelAvailability::Ready,
+            source_extent: None,
         }
     );
     let mut spout = ChannelDefinition::for_media(MediaKind::SharedTexture);
@@ -43,7 +44,8 @@ fn automatic_and_fixed_extents_keep_availability_separate() {
         resolve(&spout, SourceObservation::Unavailable).unwrap(),
         ChannelResolution {
             extent: Some(Extent2D::new(128, 256).unwrap()),
-            availability: ChannelAvailability::Unavailable
+            availability: ChannelAvailability::Unavailable,
+            source_extent: None,
         }
     );
     actual.alpha_mode = AlphaMode::Opaque;
@@ -86,6 +88,7 @@ fn shared_texture_sizing_accepts_native_color_contracts_and_keeps_dimension_boun
             source.size = size;
             let resolved = resolve(&source, SourceObservation::Available(actual)).unwrap();
             assert_eq!(resolved.availability, ChannelAvailability::Ready);
+            assert_eq!(resolved.source_extent, Some(actual.extent));
             assert_eq!(
                 resolved.extent,
                 Some(match size {

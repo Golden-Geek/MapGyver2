@@ -58,6 +58,7 @@ export async function verifyCompositionProjectUi({ base, edit, inspectMedia }) {
 		const before = await inspectMedia();
 		await tab('Medias').click();
 		await manager.getByRole('button', { name: 'Add child item', exact: true }).first().click();
+		await menu('Compositing').hover();
 		await menu('Composition').click();
 		const after = await wait(inspectMedia, (value) =>
 			value.media.some(

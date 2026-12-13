@@ -25,7 +25,7 @@ fn screen_editor_and_recorder_keep_one_installed_slime_compute_pass() {
     let example = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/extensions/slime");
     let package = store.path().join("slime");
     std::fs::create_dir(&package).unwrap();
-    for asset in ["extension.json", "index.html", "slime.wgsl"] {
+    for asset in ["extension.json", "index.html", "slime.wgsl", "icon.svg"] {
         std::fs::copy(example.join(asset), package.join(asset)).unwrap();
     }
     let mut capabilities = crate::media::extensions::capabilities();
@@ -33,6 +33,7 @@ fn screen_editor_and_recorder_keep_one_installed_slime_compute_pass() {
         [
             "golden.extensions",
             "golden.extensions.panels",
+            "golden.extensions.panel-controls",
             "golden.extensions.records",
         ]
         .into_iter()
@@ -89,6 +90,7 @@ fn screen_editor_and_recorder_keep_one_installed_slime_compute_pass() {
     let reader = view_revision.reader();
     let window = PreviewLayout {
         output: id(1),
+        particle_editor_rate: None,
         descriptor,
         layout: PreviewSnapshot::new(
             reader.current(),

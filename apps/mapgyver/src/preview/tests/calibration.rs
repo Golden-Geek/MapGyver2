@@ -24,6 +24,7 @@ fn layout(sources: &[PreviewSource]) -> PreviewLayout {
     let reader = revision.reader();
     let guard = reader.guard_at(reader.current());
     PreviewLayout {
+        particle_editor_rate: None,
         output: OutputId::new(1).unwrap(),
         descriptor: TextureDescriptor {
             extent: Extent2D::new(128, 64).unwrap(),

@@ -125,7 +125,7 @@ try {
 	const particles = child(scene, 'particles');
 	const camera = child(scene, 'camera');
 	assert.deepEqual(child(camera, 'background_color').data.param.value, { Color: [0, 0, 0, 1] });
-	const emitter = child(scene, 'emitter');
+	let emitter = child(scene, 'emitter');
 	const [x, y, z] = child(camera, 'position').data.param.value.Vec3;
 	const edge = child(particles, 'soft_edge');
 	const blurParam = child(camera, 'max_blur');
@@ -146,6 +146,14 @@ try {
 	assert(folder(camera, 'positioning').children.includes(child(camera, 'target_position').node_id));
 	const animation = folder(camera, 'animation');
 	assert(animation.children.includes(child(camera, 'pan_speed').node_id));
+	for (const [group, key] of [
+		[folder(camera, 'positioning'), 'roll'],
+		[animation, 'roll_speed']
+	]) {
+		const parameter = child(camera, key);
+		assert(group.children.includes(parameter.node_id));
+		assert.deepEqual(parameter.data.param.value, { Float: 0 });
+	}
 	assert.equal(animation.meta.can_be_disabled, true);
 	const lens = folder(camera, 'depth_of_field');
 	const setDepthOfField = (enabled) => toggle(lens, enabled);
@@ -159,6 +167,7 @@ try {
 	assertLens(camera, false);
 	for (const [key, value] of [
 		['blur_style', { Enum: 'Soft' }],
+		['focus_anchor', { Enum: 'Camera' }],
 		['focus_range', { Float: 0 }],
 		['blur_brightness', { Float: 1 }]
 	]) {
@@ -169,8 +178,9 @@ try {
 
 	const source = JSON.stringify({ kind: 'Channel', reference });
 	const transparency = JSON.stringify({ kind: 'ChannelTransparency', reference });
+	let hasRendered = false;
 	async function frame(label, accepts, previewSource = source) {
-		const deadline = Date.now() + 10000;
+		const deadline = Date.now() + (hasRendered ? 10000 : 60000);
 		let metrics;
 		while (Date.now() < deadline) {
 			const response = await request('browser-preview', {
@@ -179,6 +189,7 @@ try {
 				refresh: true
 			});
 			if (response.status === 200) {
+				hasRendered = true;
 				metrics = measure(Buffer.from(await response.arrayBuffer()));
 				if (accepts(metrics)) return metrics;
 			}
@@ -275,6 +286,29 @@ try {
 	await frame('narrowing the focus range blurs the near particle again', sharp(inFront));
 	await set(camera, 'position', { Vec3: [x, y, z] });
 	await frame('orthographic focus plane', sharp(ortho));
+	await set(camera, 'target_position', { Vec3: [x, y, 3] });
+	await set(camera, 'focus_anchor', { Enum: 'Target' });
+	await set(camera, 'focus_distance', { Float: 0 });
+	await frame('zero offset focuses behind the particle at the camera target', blurred(ortho));
+	await set(camera, 'focus_distance', { Float: -3 });
+	await frame('negative offset focuses in front of the camera target', sharp(ortho));
+	await set(camera, 'target_position', { Vec3: [x, y, 0] });
+	await set(camera, 'focus_element', { Reference: { uuid: emitter.uuid } });
+	await set(camera, 'focus_anchor', { Enum: 'Element' });
+	await set(camera, 'focus_distance', { Float: 0 });
+	await frame('zero offset focuses on the selected emitter', sharp(ortho));
+	await set(emitter, 'position', { Vec3: [x + 4, y, z / 2] });
+	await frame('focus follows emitter depth while the particle stays put', blurred(ortho));
+	await set(camera, 'focus_distance', { Float: focus / 2 });
+	await frame('element focus uses axial depth, independent of lateral offset', sharp(ortho));
+	await intent({ kind: 'removeNode', node: emitter.node_id });
+	await frame('a missing element falls back to camera-relative focus', blurred(ortho));
+	await intent({ kind: 'undo' });
+	await frame('undo restores the selected focus element', sharp(ortho));
+	emitter = (await snapshot()).find((node) => node.uuid === emitter.uuid);
+	await set(emitter, 'position', { Vec3: [x, y, 0] });
+	await set(camera, 'focus_anchor', { Enum: 'Camera' });
+	await set(camera, 'focus_distance', { Float: focus });
 	const perspectiveDefocused = (metrics) => metrics.height < ortho.height && blurred(far)(metrics);
 	await set(camera, 'position', { Vec3: [x, y, z * 2] });
 	await set(camera, 'lens_type', { Enum: 'Perspective' });
@@ -458,9 +492,42 @@ try {
 	await frame('negative pan moves the held scene', ({ x }) => Math.abs(x - tilted.x) > 15);
 	await toggle(animation, false);
 	await frame('disabling a moving camera settles at the authored pose', atAuthoredPose);
+	await set(camera, 'pan_speed', { Float: 0 });
+	await set(camera, 'roll', { Float: 90 });
+	const [centerX, centerY] = [319.5, 179.5];
+	const quarterTurn = ({ x, y }) =>
+		Math.hypot(x - (centerX - (tilted.y - centerY)), y - (centerY + (tilted.x - centerX))) < 2;
+	const rolled = await frame('roll rotates the image around the viewing axis', quarterTurn);
+	await intent({ kind: 'undo' });
+	await frame('undo restores the previous roll', atAuthoredPose);
+	await intent({ kind: 'redo' });
+	await frame('redo restores the quarter turn', quarterTurn);
+	const atAuthoredRoll = ({ x, y }) => Math.hypot(x - rolled.x, y - rolled.y) < 2;
+	await set(camera, 'roll_speed', { Float: -95 });
+	await toggle(animation, true);
+	await frame(
+		'negative roll speed rotates the held scene',
+		({ x, y }) => (rolled.x - centerX) * (y - centerY) - (rolled.y - centerY) * (x - centerX) < -100
+	);
+	await set(camera, 'roll_speed', { Float: 0 });
+	await delay(250);
+	const heldRoll = await frame(
+		'zero speed retains the accumulated roll',
+		(image) => !atAuthoredRoll(image)
+	);
+	await delay(250);
+	await frame(
+		'zero roll speed holds across frames',
+		({ x, y }) => Math.hypot(x - heldRoll.x, y - heldRoll.y) < 2
+	);
+	await toggle(animation, false);
+	await frame('disabling animation returns to the authored roll', atAuthoredRoll);
+	await set(camera, 'roll_speed', { Float: -95 });
 	await set(particles, 'soft_edge', { Float: 0.75 });
 	await set(particles, 'blend_mode', { Enum: 'Soft Additive' });
 	await setDepthOfField(true);
+	await set(camera, 'focus_anchor', { Enum: 'Element' });
+	await set(camera, 'focus_distance', { Float: -3 });
 	await set(camera, 'focus_range', { Float: 3 });
 	await set(camera, 'blur_style', { Enum: 'Gaussian' });
 	await set(camera, 'blur_brightness', { Float: 3.5 });
@@ -476,13 +543,17 @@ try {
 	const restoredCamera = graph.find((node) => node.uuid === camera.uuid);
 	assert.deepEqual(child(restoredCamera, 'background_color').data.param.value, savedBackground);
 	assertLens(restoredCamera, true);
-	assert.deepEqual(child(restoredCamera, 'focus_distance').data.param.value, { Float: focus * 2 });
+	assert.deepEqual(child(restoredCamera, 'focus_anchor').data.param.value, { Enum: 'Element' });
+	assert.equal(child(restoredCamera, 'focus_element').data.param.value.Reference.uuid, emitter.uuid);
+	assert.deepEqual(child(restoredCamera, 'focus_distance').data.param.value, { Float: -3 });
 	assert.deepEqual(child(restoredCamera, 'focus_range').data.param.value, { Float: 3 });
 	assert.deepEqual(child(restoredCamera, 'max_blur').data.param.value, { Float: 48 });
 	assert.deepEqual(child(restoredCamera, 'blur_style').data.param.value, { Enum: 'Gaussian' });
 	assert.deepEqual(child(restoredCamera, 'blur_brightness').data.param.value, { Float: 3.5 });
 	assert.deepEqual(child(restoredCamera, 'pan').data.param.value, { Float: 50 });
 	assert.deepEqual(child(restoredCamera, 'tilt').data.param.value, { Float: 40 });
+	assert.deepEqual(child(restoredCamera, 'roll').data.param.value, { Float: 90 });
+	assert.deepEqual(child(restoredCamera, 'roll_speed').data.param.value, { Float: -95 });
 	const restoredParticles = graph.find((node) => node.uuid === particles.uuid);
 	assert.deepEqual(child(restoredParticles, 'blend_mode').data.param.value, {
 		Enum: 'Soft Additive'
@@ -543,6 +614,12 @@ try {
 	assert.equal(legacyEdge.meta.enabled, false);
 	assert.deepEqual(legacyEdge.data.param.value, { Float: 0.5 });
 	assertLens(child(legacyScene, 'camera'), false);
+	assert.deepEqual(child(child(legacyScene, 'camera'), 'focus_anchor').data.param.value, {
+		Enum: 'Camera'
+	});
+	for (const key of ['roll', 'roll_speed']) {
+		assert.deepEqual(child(child(legacyScene, 'camera'), key).data.param.value, { Float: 0 });
+	}
 	assert.deepEqual(child(child(legacyScene, 'camera'), 'background_color').data.param.value, {
 		Color: [0, 0, 0, 1]
 	});
@@ -569,6 +646,7 @@ try {
 			boosted,
 			panned,
 			tilted,
+			rolled,
 			undoRedoAndReload: true,
 			legacyDefault: true
 		})

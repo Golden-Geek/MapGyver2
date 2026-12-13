@@ -51,7 +51,7 @@ if ($taskArm64) {
     }
     $taskCompilerNotice = Join-Path $taskRoot ('target/' + $taskSource.build_directory + '/tools/' + $taskSource.toolchain.root + '/COPYING.MinGW-w64-runtime.txt')
     if (!(Test-Path -LiteralPath $taskCompilerNotice -PathType Leaf)) { $taskReady = $false }
-    foreach ($taskDll in $taskPin.runtime) {
+    foreach ($taskDll in ($taskPin.runtime + $taskPin.recorder)) {
         $taskPath = Join-Path $taskInstall ('bin/' + $taskDll.name)
         if (!(Test-Path -LiteralPath $taskPath -PathType Leaf) -or
             (Get-Item -LiteralPath $taskPath).Length -ne $taskDll.bytes -or

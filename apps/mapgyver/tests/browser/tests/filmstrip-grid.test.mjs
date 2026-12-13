@@ -29,10 +29,11 @@ test('zooming out looks up a subset of the fine samples; missing fine tiles can 
 	assert.ok(!filmFrame(trimmed, previous, 900, false));
 });
 
-test('static media use one still and shaders are sampled on the Sequence clock', () => {
-	const view = { start: 0, end: 8000 };
+test('static media use one still and shader samples move with the block', () => {
+	const view = { start: 0, end: 10000 };
 	assert.deepEqual([...new Set(samples(filmTiles(clip, view, 1000, 'still')))], [0]);
 	const shader = filmTiles(clip, view, 1200, 'shader');
 	assert.ok(shader.length > 1 && shader.length <= 8);
-	assert.equal(shader[0].sample, clip.start);
+	assert.equal(shader[0].sample, 0);
+	assert.deepEqual(filmTiles({ ...clip, start: 3000 }, view, 1200, 'shader'), shader);
 });

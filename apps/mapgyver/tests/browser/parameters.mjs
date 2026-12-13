@@ -41,6 +41,7 @@ export async function verifyParameterUi({ base, edit, inspectMedia }) {
 		const manager = page.locator('section[data-panel-id="media-manager"]');
 		const beforeCreation = await inspectMedia();
 		await manager.getByRole('button', { name: 'Add child item', exact: true }).first().click();
+		await page.getByRole('menuitem', { name: 'Compositing', exact: true }).hover();
 		await page.getByRole('menuitem', { name: 'Composition', exact: true }).click();
 		await page
 			.getByRole('tab')

@@ -1,4 +1,12 @@
 //! Clip-local parameter tracks. Golden owns the editable nodes and their history.
+#[cfg(native_d3d11)]
+use super::super::fx;
+use super::super::{
+    MediaSource, channels, composition, extensions,
+    protocol::{ChannelReference, MediaId, MediaKind},
+    reference::Resolver,
+    source_parameters,
+};
 use crate::app::{AppEngine, AppNode};
 use golden_core::{
     edit::{Edit, NodeTree},
@@ -15,7 +23,11 @@ use golden_core::{
     process_ctx::{ProcessCtx, ProcessTreeSnapshot},
 };
 use serde::{Deserialize, Serialize};
-use std::{borrow::Cow, collections::HashMap, sync::Arc};
+use std::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 use ts_rs::TS;
 
 pub(super) const LANE: &str = "mapgyver.sequence.animation";
@@ -23,6 +35,7 @@ const KEY: &str = "mapgyver.sequence.animation_key";
 const MAX_LANES: usize = 256;
 const MAX_KEYS: usize = 4096;
 const MAX_TARGETS: usize = 2048;
+const MAX_PATH_DEPTH: usize = 24;
 const GAIN: &str = "Gain Envelope";
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -197,17 +210,8 @@ pub(in crate::media) fn read<T: ParameterValueType + PartialEq>(values: &Samples
         .unwrap_or_else(|| handle.get_ref().clone())
 }
 
-fn children(engine: &AppEngine, parent: NodeId) -> impl Iterator<Item = &AppNode> {
-    let mut next = engine.nodes.get(parent).and_then(|node| node.node_data().first_child);
-    std::iter::from_fn(move || {
-        let node = engine.nodes.get(next?)?;
-        next = node.node_data().next_sibling;
-        Some(node)
-    })
-}
-
 fn lanes(engine: &AppEngine, block: NodeId) -> impl Iterator<Item = &AnimationLane> {
-    children(engine, block)
+    source_parameters::children(engine, block)
         .filter_map(|child| match child {
             AppNode::SequenceAnimationLane(lane) => Some(lane.as_ref()),
             _ => None,
@@ -258,63 +262,197 @@ fn block(engine: &AppEngine, uuid: NodeUuid) -> Result<&AppNode, String> {
         .ok_or_else(|| "Select a Media or Audio Block".into())
 }
 
+fn push_parameter(rows: &mut Vec<AnimationTarget>, path: &[String], parameter: &Parameter) {
+    if rows.len() >= MAX_TARGETS
+        || parameter.read_only
+        || parameter.transient_value
+        || !matches!(
+            parameter.get(),
+            ParamValue::Float(_)
+                | ParamValue::Int(_)
+                | ParamValue::Vec2(..)
+                | ParamValue::Vec3(..)
+                | ParamValue::Color(..)
+                | ParamValue::Bool(_)
+                | ParamValue::Enum(_)
+        )
+    {
+        return;
+    }
+    let meta = &parameter.node_data().meta;
+    rows.push(AnimationTarget {
+        parameter: Some(meta.uuid),
+        path: path.to_vec(),
+        label: meta.label.clone(),
+        lane: None,
+    });
+}
+
 fn collect(
     engine: &AppEngine,
-    root: &AppNode,
+    root: NodeId,
     path: &mut Vec<String>,
     rows: &mut Vec<AnimationTarget>,
     pick: impl Fn(&Parameter) -> bool + Copy,
 ) {
-    if path.len() > 24 || rows.len() >= MAX_TARGETS {
+    if path.len() > MAX_PATH_DEPTH || rows.len() >= MAX_TARGETS {
         return;
     }
-    for child in children(engine, root.id()) {
+    for child in source_parameters::children(engine, root) {
         if rows.len() >= MAX_TARGETS {
             break;
         }
         if let AppNode::Parameter(parameter) = child {
-            if !parameter.read_only
-                && !parameter.transient_value
-                && pick(parameter)
-                && matches!(
-                    parameter.get(),
-                    ParamValue::Float(_)
-                        | ParamValue::Int(_)
-                        | ParamValue::Vec2(..)
-                        | ParamValue::Vec3(..)
-                        | ParamValue::Color(..)
-                        | ParamValue::Bool(_)
-                        | ParamValue::Enum(_)
-                )
-            {
-                rows.push(AnimationTarget {
-                    parameter: Some(child.node_data().meta.uuid),
-                    path: path.clone(),
-                    label: child.node_data().meta.label.clone(),
-                    lane: None,
-                });
+            if pick(parameter) {
+                push_parameter(rows, path, parameter);
             }
         } else if child.get_type() == "folder" {
             path.push(child.node_data().meta.label.clone());
-            collect(engine, child, path, rows, pick);
+            collect(engine, child.id(), path, rows, pick);
             path.pop();
         }
     }
 }
 
-pub(crate) fn inspect(engine: &AppEngine, uuid: NodeUuid) -> Result<Vec<AnimationTarget>, String> {
-    use super::super::{protocol::MediaKind, reference::Resolver};
-    let block = block(engine, uuid)?;
+#[cfg(all(windows, feature = "native-video"))]
+fn collect_shader(engine: &AppEngine, channel: &dyn Node, path: &[String], rows: &mut Vec<AnimationTarget>) {
+    for parameter in super::super::shader::uniforms::parameters(engine, channel.id()) {
+        push_parameter(rows, path, parameter);
+    }
+}
+
+fn collect_source(
+    engine: &AppEngine,
+    output: ChannelReference,
+    path: &mut Vec<String>,
+    rows: &mut Vec<AnimationTarget>,
+    seen: &mut HashSet<ChannelReference>,
+) -> Result<(), String> {
+    if path.len() > MAX_PATH_DEPTH || rows.len() >= MAX_TARGETS || seen.len() >= MAX_TARGETS || !seen.insert(output) {
+        return Ok(());
+    }
+    let Some(media) = engine
+        .node_id_by_uuid(output.media.0)
+        .and_then(|id| engine.nodes.get(id))
+    else {
+        return Ok(());
+    };
+    let label = &media.node_data().meta.label;
+    let mut parameters = path.clone();
+    parameters.push("Media Parameters".into());
+    let fit_mode = match media {
+        AppNode::Media(media) => media.fit_mode_parameter(),
+        AppNode::ReferenceMedia(reference) => {
+            parameters.push(label.clone());
+            Some(reference.fit_mode_parameter())
+        }
+        _ => None,
+    };
+    if let Some(AppNode::Parameter(parameter)) = fit_mode.and_then(|id| engine.nodes.get(id)) {
+        push_parameter(rows, &parameters, parameter);
+    }
+    match media {
+        AppNode::ReferenceMedia(_) => {
+            let target = Resolver::new(engine).canonical(output)?;
+            if target != output {
+                collect_source(engine, target, path, rows, seen)?;
+            }
+        }
+        AppNode::Media(node) => {
+            if let Some(AppNode::MediaChannel(channel)) = engine
+                .node_id_by_uuid(output.channel.0)
+                .and_then(|id| engine.nodes.get(id))
+                .filter(|channel| channels::owner(engine, *channel) == Some(node.id()))
+            {
+                match channel.kind() {
+                    MediaKind::SolidColor => {
+                        if let Some(folder) = source_parameters::parameters(engine, channel.id()) {
+                            collect(engine, folder, &mut parameters, rows, |parameter| {
+                                parameter.node_data().meta.decl_id.0 == "parameters/rgba"
+                            });
+                        }
+                    }
+                    #[cfg(all(windows, feature = "native-video"))]
+                    MediaKind::Shader => {
+                        let depth = path.len();
+                        // A block plays one selected output. Name it when the media offers variants.
+                        if Resolver::new(engine).channels(output.media)?.nth(1).is_some() {
+                            path.push(channels::label(engine, channel.as_ref()).into());
+                        }
+                        collect_shader(engine, channel.as_ref(), path, rows);
+                        path.truncate(depth);
+                    }
+                    _ => {}
+                }
+            }
+            if node.kind() == MediaKind::Extension
+                && let Some((settings, ids)) = extensions::animation_parameters(engine, node)
+            {
+                collect(engine, settings, &mut parameters, rows, |parameter| {
+                    ids.contains(&parameter.id())
+                });
+            }
+            if node.kind() == MediaKind::Composition {
+                let depth = path.len();
+                if depth == 0 {
+                    path.push(label.clone());
+                }
+                for child in source_parameters::children(engine, node.id())
+                    .filter(|child| matches!(child, AppNode::Media(_) | AppNode::ReferenceMedia(_)))
+                {
+                    let Ok(placement) = composition::children::placement(engine, child.id()) else {
+                        continue;
+                    };
+                    path.push(child.node_data().meta.label.clone());
+                    path.push(placement.node_data().meta.label.clone());
+                    collect(engine, placement.id(), path, rows, |_| true);
+                    path.pop();
+                    let selection = MediaSource {
+                        media: MediaId(child.node_data().meta.uuid),
+                        channel: placement.output(),
+                    };
+                    if let Some(output) = selection.output(engine)? {
+                        collect_source(engine, output, path, rows, seen)?;
+                    }
+                    path.pop();
+                }
+                path.truncate(depth);
+            }
+        }
+        _ => {}
+    }
+
+    #[cfg(native_d3d11)]
+    if let Some(fx) = fx::manager_id(media).and_then(|id| engine.nodes.get(id)) {
+        let depth = path.len();
+        if depth == 0 {
+            path.push(label.clone());
+        }
+        path.push(fx.node_data().meta.label.clone());
+        for effect in source_parameters::children(engine, fx.id()) {
+            path.push(effect.node_data().meta.label.clone());
+            if fx::is_builtin(effect) {
+                collect(engine, effect.id(), path, rows, |_| true);
+            } else if let Some(shader) = Resolver::new(engine)
+                .channels(MediaId(effect.node_data().meta.uuid))?
+                .next()
+            {
+                collect_shader(engine, shader, path, rows);
+            }
+            path.pop();
+        }
+        path.truncate(depth);
+    }
+    Ok(())
+}
+
+fn available_targets(engine: &AppEngine, block: &AppNode) -> Result<Vec<AnimationTarget>, String> {
     let mut rows = Vec::new();
     if let AppNode::SequenceMediaBlock(block) = block {
-        collect(
-            engine,
-            engine.nodes.get(block.id()).unwrap(),
-            &mut Vec::new(),
-            &mut rows,
-            |parameter| parameter.id() == block.opacity.id(),
-        );
-        if let Some(positioning) = block.positioning.current_id().and_then(|id| engine.nodes.get(id)) {
+        collect(engine, block.id(), &mut Vec::new(), &mut rows, |parameter| {
+            parameter.id() == block.opacity.id()
+        });
+        if let Some(positioning) = block.positioning.current_id() {
             collect(
                 engine,
                 positioning,
@@ -326,67 +464,7 @@ pub(crate) fn inspect(engine: &AppEngine, uuid: NodeUuid) -> Result<Vec<Animatio
         if let Some(selection) = block.selection(engine)?
             && let Some(output) = selection.output(engine)?
         {
-            let canonical = Resolver::new(engine).canonical(output)?;
-            for binding in [Some(output), (canonical != output).then_some(canonical)]
-                .into_iter()
-                .flatten()
-            {
-                let Some(media) = engine
-                    .node_id_by_uuid(binding.media.0)
-                    .and_then(|id| engine.nodes.get(id))
-                else {
-                    continue;
-                };
-                let mut path = vec![media.node_data().meta.label.clone()];
-                collect(engine, media, &mut path, &mut rows, |parameter| {
-                    let decl = parameter.node_data().meta.decl_id.0.as_str();
-                    decl == "parameters/fit_mode"
-                        && match media {
-                            AppNode::Media(media) => media.fit_mode_parameter().is_some(),
-                            AppNode::ReferenceMedia(_) => true,
-                            _ => false,
-                        }
-                });
-                if let Some(AppNode::MediaChannel(channel)) = engine
-                    .node_id_by_uuid(binding.channel.0)
-                    .and_then(|id| engine.nodes.get(id))
-                    && let Some(channel_node) = engine.nodes.get(channel.id())
-                {
-                    path.push("Channels".into());
-                    path.push(super::super::channels::label(engine, channel.as_ref()).into());
-                    collect(engine, channel_node, &mut path, &mut rows, |parameter| {
-                        let decl = &parameter.node_data().meta.decl_id.0;
-                        (channel.kind() == MediaKind::SolidColor && decl == "parameters/rgba")
-                            || (cfg!(all(windows, feature = "native-video"))
-                                && channel.kind() == MediaKind::Shader
-                                && super::super::shader::uniforms::is_uniform(decl))
-                    });
-                    path.truncate(1);
-                }
-                if matches!(media, AppNode::Media(node) if node.kind() == MediaKind::Composition) {
-                    for child in children(engine, media.id())
-                        .filter(|node| matches!(node, AppNode::Media(_) | AppNode::ReferenceMedia(_)))
-                    {
-                        if let Ok(placement) = super::super::composition::children::placement(engine, child.id())
-                            && let Some(placement) = engine.nodes.get(placement.id())
-                        {
-                            path.push(child.node_data().meta.label.clone());
-                            path.push(placement.node_data().meta.label.clone());
-                            collect(engine, placement, &mut path, &mut rows, |_| true);
-                            path.truncate(1);
-                        }
-                    }
-                }
-                #[cfg(native_d3d11)]
-                if let Some(fx) = children(engine, media.id()).find(|node| matches!(node, AppNode::MediaFx(_))) {
-                    path.push(fx.node_data().meta.label.clone());
-                    for effect in children(engine, fx.id()).filter(|node| super::super::fx::is_builtin(node)) {
-                        path.push(effect.node_data().meta.label.clone());
-                        collect(engine, effect, &mut path, &mut rows, |_| true);
-                        path.pop();
-                    }
-                }
-            }
+            collect_source(engine, output, &mut Vec::new(), &mut rows, &mut HashSet::new())?;
         }
     } else {
         rows.push(AnimationTarget {
@@ -396,7 +474,14 @@ pub(crate) fn inspect(engine: &AppEngine, uuid: NodeUuid) -> Result<Vec<Animatio
             lane: None,
         });
     }
+    let mut seen = HashSet::new();
+    rows.retain(|row| seen.insert(row.parameter));
+    Ok(rows)
+}
 
+pub(crate) fn inspect(engine: &AppEngine, uuid: NodeUuid) -> Result<Vec<AnimationTarget>, String> {
+    let block = block(engine, uuid)?;
+    let mut rows = available_targets(engine, block)?;
     for lane in lanes(engine, block.id()) {
         let uuid = lane.node_data().meta.uuid;
         if let Some(row) = rows
@@ -495,13 +580,14 @@ fn step_key(position: f64, value: ParamValue, parameter: &Parameter) -> NodeTree
 }
 
 pub(crate) fn add(engine: &mut AppEngine, uuid: NodeUuid, parameter: Option<NodeUuid>) -> Result<NodeUuid, String> {
-    let id = block(engine, uuid)?.id();
-    let target = inspect(engine, uuid)?
+    let block = block(engine, uuid)?;
+    let id = block.id();
+    let target = available_targets(engine, block)?
         .into_iter()
-        .find(|row| row.parameter == parameter && row.path.first().is_none_or(|p| p != "Unavailable"))
+        .find(|row| row.parameter == parameter)
         .ok_or("This parameter cannot be animated by the block")?;
-    if let Some(lane) = target.lane {
-        return Ok(lane);
+    if let Some(lane) = lanes(engine, id).find(|lane| lane.target() == parameter) {
+        return Ok(lane.node_data().meta.uuid);
     }
     if lanes(engine, id).count() >= MAX_LANES {
         return Err("The block has too many animations".into());

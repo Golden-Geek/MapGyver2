@@ -2,7 +2,11 @@
 use std::sync::{Arc, Mutex};
 
 use golden_io::WorkerNotifier;
-use golden_video::readback::ReadbackFrame;
+use golden_video::{
+    OutputId,
+    readback::ReadbackFrame,
+    runtime::{CompletionToken, PlanIdentity},
+};
 
 use super::layout::RecordingAtlas;
 
@@ -18,7 +22,7 @@ struct State {
 
 struct Take {
     request: RecordingRequest,
-    frame: Option<ReadbackFrame>,
+    frame: Option<RecordingReadback>,
     error: Option<String>,
 }
 
@@ -36,6 +40,18 @@ pub(super) struct RecordingRequest {
     pub reset_time: bool,
     #[cfg(native_d3d11)]
     pub rate: golden_time::RationalRate,
+}
+
+#[derive(Clone, Copy, serde::Serialize)]
+pub(crate) struct RecordedFrameSource {
+    pub output: OutputId,
+    pub submission: CompletionToken,
+    pub plan: PlanIdentity,
+}
+
+pub(crate) struct RecordingReadback {
+    pub source: RecordedFrameSource,
+    pub pixels: Vec<u8>,
 }
 
 pub(crate) struct RecordingLease {
@@ -89,12 +105,19 @@ impl RecordingDemand {
         (take.request.project == project && take.error.is_none()).then(|| take.request.clone())
     }
 
-    pub(super) fn publish(&self, key: RecordingKey, frame: ReadbackFrame) {
+    pub(super) fn publish(&self, key: RecordingKey, output: OutputId, frame: ReadbackFrame) {
         if let Some(take) = self.0.lock().unwrap().take.as_mut()
             && take.request.key == key
             && take.error.is_none()
         {
-            take.frame = Some(frame);
+            take.frame = Some(RecordingReadback {
+                source: RecordedFrameSource {
+                    output,
+                    submission: frame.submission,
+                    plan: frame.plan,
+                },
+                pixels: frame.pixels,
+            });
         }
     }
 
@@ -138,7 +161,7 @@ impl RecordingLease {
         Ok(())
     }
 
-    pub(crate) fn frame(&self) -> Result<Option<ReadbackFrame>, String> {
+    pub(crate) fn frame(&self) -> Result<Option<RecordingReadback>, String> {
         let mut state = self.demand.0.lock().unwrap();
         let take = state
             .take

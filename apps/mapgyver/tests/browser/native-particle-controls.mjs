@@ -28,18 +28,18 @@ const graph = async () => (await post('snapshot', { scope: 'wholeGraph' })).node
 const tab = (name) => page.getByRole('tab').filter({ hasText: new RegExp('^' + name + '$') });
 const inspector = (node) =>
 	page.locator('.parameter-inspector[data-node-id="' + node.node_id + '"]');
+const inspectorHeader = (node) =>
+	page.locator(`.inspector-header[data-node-id="${node.node_id}"]`);
+const section = (node) => page.locator(`.node-inspector[data-node-id="${node.node_id}"]`);
 
 try {
 	token = (await post('session', {})).token;
 	await tab('Medias').click();
 	const manager = page.getByRole('region', { name: 'Medias', exact: true });
 	await manager.getByRole('button', { name: 'Add child item', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Simulation', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Particle System', exact: true }).click();
 	await manager.getByRole('button', { name: 'Particle System', exact: true }).click();
-	await manager.getByRole('button', { name: 'Open Particle Editor', exact: true }).click();
-	const panel = page.locator('[data-panel-id="particle-editor"]');
-	const viewport = panel.getByRole('application', { name: 'Particle 3D viewport' });
-	await viewport.waitFor();
 	const nodes = await graph();
 	const ofType = (type) => nodes.find((node) => node.node_type === 'mapgyver.particle.' + type);
 	const scene = ofType('scene');
@@ -49,8 +49,40 @@ try {
 	const emitter = ofType('emitter');
 	const particles = ofType('particles');
 	const camera = ofType('camera');
-	const inspectorHeader = (node) =>
-		page.locator(`.inspector-header[data-node-id="${node.node_id}"]`);
+	await inspectorHeader(media).waitFor();
+	const sceneToggle = section(scene).locator(':scope > .node-header > .node-title');
+	await sceneToggle.and(page.locator('[aria-checked="false"]')).waitFor();
+	for (const label of ['Media Parameters', 'FX']) {
+		const child = directChildren(nodes, media).find((node) => node.meta.label === label);
+		assert(child, label);
+		await section(child).locator(':scope > .node-header').waitFor();
+	}
+	await sceneToggle.click();
+	await section(particles).locator(':scope > .node-header').waitFor();
+	await sceneToggle.click();
+	const folderColor = (owner, key) => {
+		const child = directChildren(nodes, owner).find((node) => node.decl_id === key);
+		const color = child?.meta.presentation?.default_color;
+		assert(color, `${key} has a default folder color`);
+		return color;
+	};
+	assert.notDeepEqual(folderColor(emitter, 'emission'), folderColor(emitter, 'positioning'));
+	assert.deepEqual(folderColor(camera, 'positioning'), folderColor(emitter, 'positioning'));
+
+	await manager.getByRole('button', { name: 'Open Particle Editor', exact: true }).click();
+	const panel = page.locator('[data-panel-id="particle-editor"]');
+	const viewport = panel.getByRole('application', { name: 'Particle 3D viewport' });
+	await viewport.waitFor();
+	await viewport.locator('[data-preview-installed="true"]').waitFor({ timeout: 45000 });
+	await panel.getByRole('button', { name: 'Add child item', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Emitters', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'Optical Emitter', exact: true }).waitFor();
+	await page.getByRole('menuitem', { name: 'Forces', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'Drag Force', exact: true }).click();
+	await panel.getByRole('button', { name: 'Drag Force', exact: true }).waitFor();
+	const withForce = await graph();
+	const force = withForce.find((node) => node.node_type === 'mapgyver.particle.field_force');
+	assert(force);
 	const select = async (node) => {
 		await panel.locator('[data-tree-node-id="' + node.node_id + '"] .outliner-item-label').click();
 		await inspectorHeader(node).waitFor();
@@ -85,6 +117,22 @@ try {
 		}
 		assert.notDeepEqual(current, previous, node.meta.label + ' slider changes authored value');
 	};
+	await select(force);
+	await folder(force, 'positioning', withForce);
+	const fadeCurve = particleChild(withForce, force, 'fade_curve');
+	await section(fadeCurve).waitFor({ state: 'hidden' });
+	await intent({
+		kind: 'setParam',
+		node: particleChild(withForce, force, 'local_force').node_id,
+		value: { Bool: true },
+		behaviour: 'Append'
+	});
+	const fadeToggle = section(fadeCurve)
+		.locator(':scope > .node-header')
+		.getByRole('switch', { name: 'Toggle node enabled', exact: true });
+	await fadeToggle.and(page.locator('[aria-checked="false"]')).waitFor();
+	await fadeToggle.click();
+	await fadeToggle.and(page.locator('[aria-checked="true"]')).waitFor();
 	await select(emitter);
 	const tree = panel.getByRole('tree', { name: 'Manager items', exact: true });
 	const treeBounds = await tree.boundingBox();
@@ -95,6 +143,30 @@ try {
 	await folder(emitter, 'emission');
 	await folder(emitter, 'positioning');
 	await useSlider(particleChild(nodes, emitter, 'rate'));
+	const shape = inspector(particleChild(nodes, emitter, 'shape')).locator('select');
+	const emitterParameter = async (name) => {
+		const snapshot = await graph();
+		const owner = snapshot.find(({ uuid }) => uuid === emitter.uuid);
+		return particleChild(snapshot, owner, name);
+	};
+	const maskLabel = page.getByText('Media Mask', { exact: true });
+	const meshTypeLabel = page.getByText('Mesh Type', { exact: true });
+	const meshFileLabel = page.getByText('Mesh File', { exact: true });
+	await shape.selectOption('Plane');
+	await maskLabel.waitFor();
+	assert.equal(await meshTypeLabel.count(), 0);
+	await shape.selectOption('Mesh');
+	await meshTypeLabel.waitFor();
+	await maskLabel.waitFor({ state: 'detached' });
+	await inspector(await emitterParameter('mesh_type'))
+		.locator('select')
+		.selectOption('Custom');
+	await meshFileLabel.waitFor();
+	await inspector(await emitterParameter('mesh_emission'))
+		.locator('select')
+		.selectOption('Volume');
+	await shape.selectOption('Point');
+	await meshFileLabel.waitFor({ state: 'detached' });
 	await select(particles);
 	await folder(particles, 'appearance');
 	await folder(particles, 'simulation');
@@ -160,6 +232,27 @@ try {
 	const toggleLens = lensHeader.getByRole('switch', { name: 'Toggle node enabled', exact: true });
 	await toggleLens.click();
 	await lensHeader.locator('.enable-button[aria-checked="true"]').waitFor();
+	const focusAnchor = inspector(particleChild(nodes, camera, 'focus_anchor')).locator('select');
+	const focusElement = particleChild(nodes, camera, 'focus_element');
+	const focusPicker = inspector(focusElement).locator('.picker-trigger');
+	assert.equal(await focusAnchor.inputValue(), 'Camera');
+	await focusPicker.waitFor({ state: 'hidden' });
+	await focusAnchor.selectOption('Target');
+	await focusPicker.waitFor({ state: 'hidden' });
+	await focusAnchor.selectOption('Element');
+	await focusPicker.click();
+	const picker = page.getByRole('dialog', { name: 'Select reference target' });
+	await picker.getByRole('searchbox').fill('Drag Force');
+	const forceParent = withForce.find((node) => node.children?.includes(force.node_id));
+	assert(forceParent);
+	for (const ancestor of forceParent.node_id === scene.node_id ? [scene] : [scene, forceParent]) {
+		const row = picker.getByRole('treeitem', { name: ancestor.meta.label, exact: true });
+		if ((await row.getAttribute('aria-expanded')) === 'false') await row.press('ArrowRight');
+	}
+	await picker.getByRole('treeitem', { name: 'Drag Force', exact: true }).press('Enter');
+	await picker.getByRole('button', { name: 'Select', exact: true }).click();
+	await focusPicker.getByText('Drag Force', { exact: true }).waitFor();
+	assert.equal((await get(focusElement)).Reference.uuid, force.uuid);
 	assert.equal(await chooseBlur.inputValue(), 'Soft');
 	await chooseBlur.selectOption('Bokeh');
 	await useSlider(focusRange);
@@ -169,12 +262,6 @@ try {
 	await lensHeader.locator('.enable-button[aria-checked="false"]').waitFor();
 	assert.equal((await graph()).find(({ uuid }) => uuid === lens.uuid).meta.enabled, false);
 
-	await panel.getByRole('button', { name: 'Add child item', exact: true }).click();
-	await page.getByRole('menuitem', { name: 'Drag Force', exact: true }).click();
-	await panel.getByRole('button', { name: 'Drag Force', exact: true }).waitFor();
-	const withForce = await graph();
-	const force = withForce.find((node) => node.node_type === 'mapgyver.particle.field_force');
-	assert(force);
 	await select(force);
 	await folder(force, 'physics', withForce);
 	await folder(force, 'positioning', withForce);
@@ -201,7 +288,16 @@ try {
 	});
 	assert.equal(zoom.immediate, zoom.before);
 	assert(zoom.next < zoom.before && zoom.next > zoom.after, JSON.stringify(zoom));
-	console.log(JSON.stringify({ folders: true, sliders: true, gridFade: true, mouseWheel: zoom }));
+	console.log(
+		JSON.stringify({
+			sceneCollapsedByDefault: true,
+			semanticFolderColors: true,
+			folders: true,
+			sliders: true,
+			gridFade: true,
+			mouseWheel: zoom
+		})
+	);
 } finally {
 	await app.close();
 }

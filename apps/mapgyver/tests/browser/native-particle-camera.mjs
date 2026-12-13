@@ -58,6 +58,7 @@ try {
 		.click();
 	const manager = page.getByRole('region', { name: 'Medias', exact: true });
 	await manager.getByRole('button', { name: 'Add child item', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Simulation', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Particle System', exact: true }).click();
 	await manager.getByRole('button', { name: 'Particle System', exact: true }).click();
 	await manager.getByRole('button', { name: 'Open Particle Editor', exact: true }).click();
@@ -104,6 +105,8 @@ try {
 	const fadeTime = child(nodes, animation, 'animation_fade_time');
 	const panSpeed = child(nodes, animation, 'pan_speed');
 	const tiltSpeed = child(nodes, animation, 'tilt_speed');
+	const rollSpeed = child(nodes, animation, 'roll_speed');
+	const roll = child(nodes, positioning, 'roll');
 	const eye = child(nodes, positioning, 'position');
 	const target = child(nodes, positioning, 'target_position');
 	const lens = child(nodes, camera, 'lens');
@@ -270,6 +273,27 @@ try {
 	await intent({ kind: 'undo' });
 	await animated.waitFor({ state: 'attached' });
 	await intent({ kind: 'redo' });
+	await animated.waitFor({ state: 'detached' });
+
+	const authoredCamera = viewport.locator(`[data-particle-pick="${camera.uuid}"] .wire`);
+	const unrolled = await authoredCamera.getAttribute('d');
+	await set(roll, { Float: 35 });
+	await until(
+		'authored roll updates the camera guide',
+		() => authoredCamera.getAttribute('d'),
+		(d) => d && d !== unrolled
+	);
+	await set(panSpeed, { Float: 0 });
+	await set(rollSpeed, { Float: 90 });
+	await enableAnimation(true);
+	const beforeRoll = await animated.getAttribute('d');
+	await until(
+		'roll speed turns the animated camera guide',
+		() => animated.getAttribute('d'),
+		(d) => d && d !== beforeRoll
+	);
+	assert.equal(await future.count(), 0, 'roll alone leaves the camera eye in place');
+	await enableAnimation(false);
 	await animated.waitFor({ state: 'detached' });
 
 	const saved = path.join(directory, 'rig.mapgyver');

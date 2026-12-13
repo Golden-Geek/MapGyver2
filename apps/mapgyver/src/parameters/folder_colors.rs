@@ -11,3 +11,15 @@ pub(crate) const SCREEN: Color = rgb(119, 175, 233);
 pub(crate) const AUTOMATION: Color = rgb(234, 174, 105);
 pub(crate) const AUDIO: Color = rgb(88, 199, 196);
 pub(crate) const ORGANIZATION: Color = rgb(147, 165, 187);
+
+pub(crate) mod particle {
+    use super::{AUDIO, AUTOMATION, MATRIX, MEDIA, SCREEN, rgb};
+    use golden_core::color::Color;
+
+    pub(crate) const APPEARANCE: Color = MEDIA;
+    pub(crate) const EMISSION: Color = AUDIO;
+    pub(crate) const POSITIONING: Color = SCREEN;
+    pub(crate) const PHYSICS: Color = AUTOMATION;
+    pub(crate) const SIMULATION: Color = MATRIX;
+    pub(crate) const MOTION: Color = rgb(215, 145, 192);
+}

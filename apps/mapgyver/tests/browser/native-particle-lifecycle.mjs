@@ -1,11 +1,11 @@
 // Native particle lifecycle witnesses using finished output images and metadata-only GPU traces.
 import assert from 'node:assert/strict';
 import { particleChild } from '../particle-graph.mjs';
+import { poolBytes } from './particle-qualification-analysis.mjs';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const poolBytes = (capacity) => (capacity + 9) * 64 + 129 * 16; // Global plus eight emitter counters and fixed float4 constants.
 const oneSlotBytes = poolBytes(1);
 const defaultPoolBytes = poolBytes(768);
 const within = async (label, observe, condition, timeout = 5000) => {
@@ -20,10 +20,12 @@ const within = async (label, observe, condition, timeout = 5000) => {
 
 export async function traceRows(traces, exactGpuTicks = false) {
 	const ticks = new Set(['begin', 'end', 'renderer_inputs_end', 'renderer_render_end']);
-	const exact = (key, value, context) =>
-		ticks.has(key) && typeof value === 'number' && !Number.isSafeInteger(value)
-			? BigInt(context.source)
-			: value;
+	const exact = (key, value, context) => {
+		if (!Number.isInteger(value) || Number.isSafeInteger(value)) return value;
+		// Native camera targets can differ by one above 2^62. Keep the integer
+		// spelling for IDs and preserve counter precision for interval arithmetic.
+		return ticks.has(key) ? BigInt(context.source) : context.source;
+	};
 	const files = (await readdir(traces)).filter((file) => file.endsWith('.jsonl'));
 	return Promise.all(
 		files.map(async (file) => {
@@ -146,7 +148,7 @@ export async function particleLifecycle({
 	await set(size, { Float: 10 });
 	await set(capacity, { Int: 768 });
 	const original = await within('original-restored', captureScreen, populated);
-	const parent = nodes.find((node) => node.children.includes(owner.node_id));
+	const parent = nodes.find((node) => node.children?.includes(owner.node_id));
 	await intent({
 		kind: 'duplicateNode',
 		source: owner.node_id,
@@ -161,18 +163,43 @@ export async function particleLifecycle({
 	const copiedGraph = await graph();
 	const copy = copiedGraph.find((node) => node.uuid === duplicated.id);
 	const copyScene = declared(copiedGraph, copy, 'particle_scene');
-	await set(declared(copiedGraph, copyScene, 'paused'), { Bool: false });
+	const copyParticles = declared(copiedGraph, copyScene, 'particles');
+	await set(declared(copiedGraph, copyParticles, 'paused'), { Bool: false });
 	await showPreview(duplicated);
 	const preview = capturePreview ? await capturePreview('duplicate-moving') : null;
 	if (preview) {
 		assert(preview.every(({ particles }) => particles > 20));
 		assert(new Set(preview.map(({ hash }) => hash)).size > 1, 'duplicated preview advances');
 	}
-	assert.equal((await stableScreen('original-while-duplicate-plays')).hash, original.hash);
+	assert.equal(
+		(await stableScreen('original-while-duplicate-plays')).rgbaHash,
+		original.rgbaHash,
+		'the paused original keeps every color and alpha value while the copy advances'
+	);
 
 	setStage('retire both pool owners while the app remains live');
+	// Both owners have the default capacity. The advancing one is the duplicate.
+	const duplicate = (await traceRows(traces))
+		.flat()
+		.findLast(({ event }) => event?.Procedure?.step_ns > 0)?.event.Procedure.storage;
+	assert(duplicate, 'duplicate advanced while the original was held');
 	await intent({ kind: 'removeNode', node: copy.node_id });
-	assert.equal((await stableScreen('original-after-duplicate-removed')).hash, original.hash);
+	await within(
+		'duplicate storage retired',
+		async () =>
+			(await traceRows(traces))
+				.flat()
+				.some(
+					({ event }) =>
+						event?.ProcedureStorage?.storage === duplicate && !event.ProcedureStorage.allocated
+				),
+		Boolean
+	);
+	assert.equal(
+		(await stableScreen('original-after-duplicate-removed')).rgbaHash,
+		original.rgbaHash,
+		'removing the copy preserves the original RGBA image'
+	);
 	await intent({ kind: 'removeNode', node: owner.node_id });
 	await within('screen-cleared-by-removal', captureScreen, transparent);
 	const retired = await within(
@@ -221,6 +248,13 @@ export async function verifyParticleTraces(traces) {
 		);
 		const advanced = new Set();
 		for (const [token, rows] of procedures) {
+			for (const row of rows) {
+				if (row.view_target === undefined) assert.equal(row.vertices_per_instance, 0);
+				else {
+					assert.equal(row.vertices_per_instance, 4);
+					assert(!row.reset && row.step_ns === 0, 'a camera must never advance its pool');
+				}
+			}
 			const active = rows.filter(({ reset, step_ns }) => reset || step_ns > 0);
 			for (const row of active) {
 				assert.equal(row.presentation_only, false);
@@ -240,7 +274,13 @@ export async function verifyParticleTraces(traces) {
 			const previewAndScreen =
 				consumers.some(({ window_present }) => window_present) &&
 				consumers.some(({ spout_image }) => spout_image);
-			if (rows.length === 1 && active[0]?.step_ns > 0 && previewAndScreen) fanoutTicks++;
+			const owners = rows.filter(({ view_target }) => view_target === undefined);
+			if (owners.length === 1 && active[0]?.step_ns > 0 && previewAndScreen) {
+				assert(
+					rows.some((row) => row.view_target !== undefined && row.storage === owners[0].storage)
+				);
+				fanoutTicks++;
+			}
 			if (
 				new Set(rows.map(({ storage }) => storage)).size >= 2 &&
 				active.length === 1 &&

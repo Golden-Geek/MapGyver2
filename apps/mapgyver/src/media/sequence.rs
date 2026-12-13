@@ -4,6 +4,7 @@ pub(crate) mod animation;
 pub(crate) mod audio;
 pub(crate) mod audio_clip;
 mod block_layers;
+pub(crate) mod preset_layers;
 #[cfg(feature = "video-files")]
 mod video_lengths;
 pub(super) mod waveforms;
@@ -602,6 +603,9 @@ pub(super) fn capture(
         }
     };
     let position = timeline.frame_position_ns(position);
+    let Some(preset_layers) = preset_layers::sample(engine, timeline.id(), position, budget)? else {
+        return Ok(None);
+    };
     let mut active = VisualInstances {
         #[cfg(feature = "video-files")]
         video_warmup: {
@@ -617,7 +621,7 @@ pub(super) fn capture(
             upcoming.sort_by_key(|(delay, _)| *delay);
             upcoming.into_iter().find_map(|(delay, block)| {
                 let (selection, ..) = selections[&block.id];
-                let time = instances::BlockTime::new(parent, block.id, block.source_offset, block.start);
+                let time = instances::BlockTime::new(parent, block.id, block.source_offset, 0);
                 instances.warm_video(selection, time, delay, guards)
             })
         },
@@ -637,9 +641,15 @@ pub(super) fn capture(
             let (selection, positioning, block, timing) = selections[&sample.id];
             if let Some(source) = selection.capture(engine, guards)? {
                 let mut instance = InstanceDefinition::for_canvas(canvas);
-                let time = instances::BlockTime::new(parent, sample.id, sample.source_time, position);
-                let phase = position.saturating_sub(timing.start) as f64 / timing.length.max(1) as f64;
+                let elapsed = position - timing.start;
+                let time = instances::BlockTime::new(parent, sample.id, sample.source_time, elapsed);
+                let phase = elapsed as f64 / timing.length.max(1) as f64;
                 let mut values = instances.values(parent).clone();
+                if !preset_layers.is_empty()
+                    && let Some(media) = instances.extension_media(source)?
+                {
+                    preset_layers::apply(engine, &preset_layers, media, &mut values);
+                }
                 animation::samples(engine, block, phase, &mut values, guards);
                 let Some(AppNode::SequenceMediaBlock(node)) = engine.nodes.get(block) else {
                     continue;

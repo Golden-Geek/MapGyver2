@@ -297,6 +297,7 @@ impl Fixture {
             self.revision
         );
         let preview = PreviewLayout {
+            particle_editor_rate: None,
             output: OutputId::new(self.names.len() as u64).unwrap(),
             descriptor: TextureDescriptor {
                 format: PixelFormat::Rgba8Unorm,

@@ -95,9 +95,10 @@ export async function verifySourcesUi({ base, inspect }) {
 		);
 		await page.getByRole('menuitem', { name: new RegExp(`^${action}(?:\\s|$)`) }).click();
 	}
-	async function create(kind, label) {
+	async function create(kind, category, label) {
 		const before = await inspect();
 		await manager.getByRole('button', { name: 'Add child item', exact: true }).first().click();
+		await page.getByRole('menuitem', { name: category, exact: true }).hover();
 		await page.getByRole('menuitem', { name: kind, exact: true }).click();
 		const created = await catalog((value) => value.media.length === before.media.length + 1);
 		const item = created.media.find((item) => !before.media.some((old) => old.id === item.id));
@@ -152,7 +153,7 @@ export async function verifySourcesUi({ base, inspect }) {
 		await catalog((value) => value.media.length === 0 && value.assets.length === 0);
 
 		stage = 'Solid source creation, independent color and shared media settings';
-		let solid = await create('Solid Color', 'Primary');
+		let solid = await create('Solid Color', 'Generators', 'Primary');
 		await selectMedia(solid.id);
 		await widgets.rename(solid.label, 'Solid sources');
 		solid = await state(solid.id, (value) => value.label === 'Solid sources');
@@ -207,7 +208,7 @@ export async function verifySourcesUi({ base, inspect }) {
 		await catalog((value) => isDeepStrictEqual(value, beforeDelete));
 
 		stage = 'Picture-owned File editing, relink, clear and history';
-		const picture = await create('Picture', 'Picture A');
+		const picture = await create('Picture', 'Files', 'Picture A');
 		let pictureRow = await selectChannel(picture.channels[0].reference);
 		const assetsBeforeFile = (await inspect()).assets;
 		const path = pictureRow.locator('.parameter-inspector input.path-input');
@@ -240,7 +241,7 @@ export async function verifySourcesUi({ base, inspect }) {
 		);
 
 		stage = 'Shared Texture exact typed sender selectors and independent peers';
-		const shared = await create('Shared Texture', 'Receiver A');
+		const shared = await create('Shared Texture', 'Inputs', 'Receiver A');
 		await selectMedia(shared.id);
 		await widgets
 			.parameter('Sender selection')

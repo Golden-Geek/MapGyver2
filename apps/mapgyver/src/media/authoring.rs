@@ -105,6 +105,10 @@ fn label(engine: &AppEngine, parent: NodeId, requested: Option<String>, fallback
 }
 
 pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) -> Result<Value, String> {
+    #[cfg(particle_gpu)]
+    if matches!(operation, "write-compute-input" | "remove-compute-row") {
+        return super::extensions::live_editor_operation(engine, operation, payload);
+    }
     if operation == "addKeyColor" {
         let effect = serde_json::from_value(payload).map_err(|error| error.to_string())?;
         super::fx::builtin::add_key_color(engine, effect)?;
@@ -158,6 +162,13 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         }
     );
     let result = match edit {
+        MediaEdit::InspectSequencePresetLayers => MediaEditResult::SequencePresetLayers {
+            layers: super::sequence::preset_layers::choices(engine),
+        },
+        MediaEdit::CreateSequencePresetLayer { parent, contribution } => {
+            super::sequence::preset_layers::create(engine, parent, &contribution)?;
+            MediaEditResult::Changed
+        }
         MediaEdit::InstantiateParticleBehavior { definition } => MediaEditResult::ParticleBehaviorInstantiated {
             instance: super::particle::behavior::instantiate(engine, definition)?,
         },
@@ -326,7 +337,12 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         }
         MediaEdit::InspectExtensionEditors => MediaEditResult::ExtensionEditors {
             editors: super::extensions::editors(engine),
+            menus: super::extensions::menus(engine),
         },
+        MediaEdit::RunExtensionMenuItem { media, item } => {
+            super::extensions::run_menu_item(engine, media, item)?;
+            MediaEditResult::Changed
+        }
         MediaEdit::InspectManager => MediaEditResult::Manager {
             snapshot: super::catalog::inspect(engine)?,
         },
@@ -621,9 +637,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             engine.edits.push(Edit::RemoveNode { node });
             MediaEditResult::Changed
         }
-        MediaEdit::InspectChannel { reference } => MediaEditResult::Channel {
-            snapshot: super::queries::inspect_channel(engine, reference)?,
-        },
+        MediaEdit::InspectChannel { reference } => super::queries::channel_result(engine, reference)?,
         MediaEdit::InspectShaderUniforms { reference } => super::shader::uniforms::inspect(engine, reference)?,
         MediaEdit::InspectWebcam { reference, refresh } => super::webcam::inspect(engine, reference, refresh)?,
         MediaEdit::InspectWebControls { reference } => super::web::inspect_controls(engine, reference)?,
@@ -867,6 +881,9 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
             super::composition::children::placement(engine, id)?;
         }
         match node {
+            AppNode::SequencePresetLayer(_) | AppNode::SequencePresetBlock(_) => {
+                super::sequence::preset_layers::validate_project_node(engine, node)?;
+            }
             AppNode::SequenceAudioBlock(block) => {
                 if !matches!(
                     block.node_data().parent.and_then(|id| engine.nodes.get(id)),
@@ -931,13 +948,8 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 }
                 let channels = super::channels::container(engine, id)?;
                 let mut has_timeline = false;
-                let mut has_extension = false;
+                let has_extension = super::extensions::validate_settings(engine, node)?;
                 for child in crate::parameters::domain_children(engine, id)? {
-                    if let Some(AppNode::ExtensionNode(settings)) = engine.nodes.get(child) {
-                        super::extensions::validate_settings(node, settings, has_extension)?;
-                        has_extension = true;
-                        continue;
-                    }
                     if let Some(AppNode::Sequence(sequence)) = engine.nodes.get(child) {
                         if node.kind() != MediaKind::Sequence
                             || has_timeline
@@ -997,7 +1009,7 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 }
             }
             AppNode::ParticleScene(scene) => scene.validate(engine)?,
-            AppNode::ParticleEmitterGroup(_) | AppNode::ParticleForceGroup(_) => {
+            AppNode::ParticleEmitterGroup(_) | AppNode::ParticleForceGroup(_) | AppNode::ParticleLightGroup(_) => {
                 if node
                     .node_data()
                     .parent
@@ -1012,6 +1024,7 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 return Err("A Particle Group Pattern belongs to its declared Group slot".into());
             }
             AppNode::ParticleEmitter(_)
+            | AppNode::ParticleLight(_)
             | AppNode::ParticleCamera(_)
             | AppNode::Particles(_)
             | AppNode::ParticleFolder(_)
@@ -1020,6 +1033,7 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
             | AppNode::ParticleOpticalForce(_)
             | AppNode::ParticleOpticalEmitter(_)
             | AppNode::ParticleFieldForce(_)
+            | AppNode::ParticleGroupPatternLayer(_)
             | AppNode::ParticleBehaviorDefinition(_)
             | AppNode::ParticleBehaviorInstance(_)
                 if !super::particle::groups::is_fixed_child(engine, node)
@@ -1027,7 +1041,9 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                         || node
                             .node_data()
                             .parent
-                            .and_then(|id| super::particle::scene_for_container(engine, id))
+                            .and_then(|id| {
+                                super::particle::groups::scene_for_object_parent(engine, id, node.get_type())
+                            })
                             .is_none()) =>
             {
                 return Err("Particle objects belong to a Particle Scene".into());

@@ -42,6 +42,7 @@ fn native_active_areas_are_black_even_without_sources_while_the_workbench_keeps_
         alpha_mode: AlphaMode::Premultiplied,
     };
     let preview = PreviewLayout {
+        particle_editor_rate: None,
         output: OutputId::new(1).unwrap(),
         descriptor,
         layout: PreviewSnapshot::new(
@@ -186,6 +187,7 @@ fn checkerboard_changes_only_the_opted_in_native_aperture() {
         PreviewSource::ChannelTransparency { reference },
     ];
     let layout = PreviewLayout {
+        particle_editor_rate: None,
         output: OutputId::new(1).unwrap(),
         descriptor,
         layout: PreviewSnapshot::new(

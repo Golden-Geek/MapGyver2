@@ -6,7 +6,7 @@ use golden_core::{
     parameter::{ParamValue, ParameterEventBehaviour},
     ui_sync::{NodeMetaPatch, UiAck, UiEditIntent},
 };
-const BUILTIN_COUNT: usize = 25;
+const BUILTIN_COUNT: usize = 26;
 
 fn intent(engine: &mut AppEngine, edit: UiEditIntent) -> UiAck {
     let ack = apply_project_intent(engine, edit);

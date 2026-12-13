@@ -9,7 +9,8 @@ import { promisify } from 'node:util';
 import {
 	child,
 	installExtensionArchive,
-	mediaExtensionHost
+	mediaExtensionHost,
+	mediaExtensionSettings
 } from '../browser/media-extension-host.mjs';
 import { openInitialScreenDesktop, openInitialScreenHeadless } from './initial-screen-host.mjs';
 
@@ -83,9 +84,10 @@ try {
 		definition: {
 			...screen.definition,
 			enabled: true,
-			target: desktop && !native
-				? { kind: 'Rectangle', bounds: { left: 16, top: 16, extent } }
-				: { kind: 'Spout', sender: 'Shared Slime Recorder fixture', extent }
+			target:
+				desktop && !native
+					? { kind: 'Rectangle', bounds: { left: 16, top: 16, extent } }
+					: { kind: 'Spout', sender: 'Shared Slime Recorder fixture', extent }
 		}
 	});
 	const [surface] = screen.surfaces;
@@ -113,7 +115,7 @@ try {
 	const { recorder } = await inspect();
 	const nodes = await graph();
 	const media = nodes.find((node) => node.uuid === reference.media);
-	const settings = child(nodes, media, 'extension_settings');
+	const settings = mediaExtensionSettings(nodes, media);
 	const simulation = child(nodes, settings, 'simulation');
 	const pause = child(nodes, simulation, 'simulation/paused');
 	const recorderNode = nodes.find((node) => node.uuid === recorder);
@@ -147,7 +149,10 @@ try {
 		await write(pause, { Bool: false });
 		await delay(700);
 		await write(pause, { Bool: true });
-		const advanced = await decode('pipe:0', await wait(preview, Boolean, 'First native Screen readback'));
+		const advanced = await decode(
+			'pipe:0',
+			await wait(preview, Boolean, 'First native Screen readback')
+		);
 		assert(difference(advanced, seeded) > 2, 'Joining Preview keeps the native Screen simulation');
 	}
 	await write(pause, { Bool: false });

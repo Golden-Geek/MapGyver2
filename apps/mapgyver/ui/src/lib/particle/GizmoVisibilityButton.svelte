@@ -4,6 +4,7 @@
 
 	const [getVisibility, setVisibility] = createContext<{
 		hasControl: (node: UiNodeDto) => boolean;
+		isInactive: (node: UiNodeDto) => boolean;
 		isShown: (uuid: string) => boolean;
 		isOverridden: (uuid: string) => boolean;
 		toggle: (uuid: string) => void;
@@ -17,7 +18,16 @@
 	const visibility = getVisibility();
 	const overridden = $derived(visibility.isOverridden(node.uuid));
 	const shown = $derived(!overridden && visibility.isShown(node.uuid));
+	const inactive = $derived(visibility.isInactive(node));
 </script>
+
+{#if inactive}
+	<span class="inactive" role="img" aria-label="Enabled but inactive" title="Enabled but inactive">
+		<svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
+			<path d="M4 3h3v10H4zm5 0h3v10H9z" />
+		</svg>
+	</span>
+{/if}
 
 {#if visibility.hasControl(node)}
 	<button
@@ -49,6 +59,14 @@
 {/if}
 
 <style>
+	.inactive {
+		display: grid;
+		place-items: center;
+		flex: none;
+		width: 1.25rem;
+		height: 1.4rem;
+		color: color-mix(in srgb, var(--gc-color-text) 68%, transparent);
+	}
 	.gizmo-visibility {
 		display: grid;
 		place-items: center;

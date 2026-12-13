@@ -1,10 +1,14 @@
 MapGyver Video dependencies for Windows ARM64
 
-FFmpeg is dynamically linked under the GNU Lesser General Public License,
-version 3 or later. See FFmpeg-LGPL-3.0.txt and GPL-3.0.txt. The five libraries
-can be replaced individually next to the application executable. The exact
+FFmpeg is dynamically linked under the GNU General Public License,
+version 3 or later. See FFmpeg-GPL-3.0.txt and GPL-3.0.txt. The shared libraries
+are next to the application and FFmpeg executables. The exact
 FFmpeg source archive, commit, toolchain and build options are recorded in
 ffmpeg-source-build.json. The repository recipe is tools/mapgyver/ffmpeg/build-windows-arm64.sh.
+
+The x264 and x265 software encoder libraries use GPL-2.0-or-later. The Snappy
+compression library used by the Hap encoder is BSD-3-Clause. Their original
+notices are in x264-COPYING.txt, x265-COPYING.txt and snappy-COPYING.txt.
 
 LLVM-MinGW runtime notices are included in LLVM-MinGW.txt. Release sources and
 component revisions are linked at https://github.com/mstorsjo/llvm-mingw/releases/tag/20261117.

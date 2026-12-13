@@ -21,6 +21,7 @@ try {
 	await tab('Medias').click();
 	const media = page.getByRole('region', { name: 'Medias', exact: true });
 	await media.getByRole('button', { name: 'Add child item', exact: true }).first().click();
+	await page.getByRole('menuitem', { name: 'Compositing', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Sequence', exact: true }).click();
 	await media.getByRole('button', { name: 'Sequence', exact: true }).click();
 	const inspector = page.locator('.inspector[data-panel-id="inspector"]');

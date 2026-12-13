@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::Instant,
+    time::{Instant, SystemTime},
 };
 use ts_rs::TS;
 use uuid::Uuid;
@@ -28,6 +28,8 @@ pub(crate) mod desktop;
 #[cfg(browser_preview)]
 mod encode;
 #[cfg(browser_preview)]
+mod output;
+#[cfg(browser_preview)]
 mod service;
 #[cfg(browser_preview)]
 pub(crate) use service::{AudioHub, start};
@@ -37,14 +39,17 @@ const MAX_TRACKS: usize = 8;
 
 #[golden_core::node("mapgyver.recorder", label = "Recorder")]
 #[children(
-    directory: String = "Recordings" (label = "Output folder", description = "Absolute or relative to the project folder. Each take gets its own folder.");
+    directory: String = "Recordings" (label = "Output folder", description = "Absolute or relative to the project folder.");
+    folder_layout: Enum = "Per recording" (label = "Folder organization", enum_options = crate::parameters::enum_options(&["Per recording", "By hour", "By day", "Directly in output folder"]), constraint_policy = "reject");
+    video_collision: Enum = "Add suffix" (label = "If video file exists", description = "Applies when recordings share an output folder.", enum_options = crate::parameters::enum_options(&["Add suffix", "Overwrite"]), constraint_policy = "reject");
     codec: Enum = "H.264" (label = "Video format", enum_options = crate::parameters::enum_options(&["H.264", "H.265", "ProRes", "HAP"]), constraint_policy = "reject");
     extent: golden_core::parameter::Vec2 = golden_core::parameter::Vec2::new(1920.0, 1080.0) [(16.0, 16.0)..(4096.0, 4096.0)] (label = "Resolution", step = 1.0, constraint_policy = "reject");
     fps: i32 = 30 [1..120] (label = "Frames per second", constraint_policy = "reject");
+    realtime: bool = true (label = "Realtime", description = "Follow wall-clock time and repeat frames when rendering falls behind. Turn off to render every frame at the selected rate for particles and other render-clock sources.");
     audio_left: i32 = 0 [0..64] (label = "Audio left / mono", constraint_policy = "reject", description = "Virtual output number in Audio Preferences. 0 is off. One assignment records mono.");
     audio_right: i32 = 0 [0..64] (label = "Audio right", constraint_policy = "reject", description = "Virtual output number in Audio Preferences. 0 is off. Two assignments record stereo.");
     embed_audio: bool = true (label = "Embed audio in video files", description = "Copy the same take mix into each video as well as writing the separate WAV.");
-    reset_time: bool = false (label = "Reset render time on start");
+    reset_time: bool = false (label = "Reset render time on start", description = "Reset the Realtime render clock when recording begins. Frame-perfect takes use a separate clock that starts at zero.");
     sequence: NodeReference = NodeReference::empty() (label = "Sequence on start", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["golden.timeline.sequence".into()]);
     sequence_action: Enum = "Restart" (label = "Sequence action", enum_options = crate::parameters::enum_options(&["Play", "Restart", "Stop"]), constraint_policy = "reject");
     matrix_column: NodeReference = NodeReference::empty() (label = "Launch Matrix column on start", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.column".into()]);
@@ -182,16 +187,34 @@ pub(super) struct Track {
 #[derive(Clone)]
 pub(super) struct Spec {
     id: Uuid,
+    requested_at: SystemTime,
     directory: PathBuf,
+    folder_layout: FolderLayout,
+    video_collision: VideoCollision,
     codec: Codec,
     extent: Extent2D,
     fps: u32,
+    realtime: bool,
     tracks: Vec<Track>,
     audio: Vec<usize>,
     embed_audio: bool,
     reset_time: bool,
     sequence: Option<(NodeUuid, SequenceAction)>,
     column: Option<NodeUuid>,
+}
+
+#[derive(Clone, Copy)]
+enum FolderLayout {
+    PerRecording,
+    Hour,
+    Day,
+    Direct,
+}
+
+#[derive(Clone, Copy)]
+enum VideoCollision {
+    AddSuffix,
+    Overwrite,
 }
 
 #[derive(Clone, Copy)]
@@ -562,10 +585,22 @@ fn capture(engine: &AppEngine, node: &RecorderNode) -> Result<Spec, String> {
     }
     let spec = Spec {
         id: Uuid::new_v4(),
+        requested_at: SystemTime::now(),
         directory: directory.into(),
+        folder_layout: match node.folder_layout.get_ref().as_str() {
+            "By hour" => FolderLayout::Hour,
+            "By day" => FolderLayout::Day,
+            "Directly in output folder" => FolderLayout::Direct,
+            _ => FolderLayout::PerRecording,
+        },
+        video_collision: match node.video_collision.get_ref().as_str() {
+            "Overwrite" => VideoCollision::Overwrite,
+            _ => VideoCollision::AddSuffix,
+        },
         codec,
         extent,
         fps: *node.fps.get_ref() as u32,
+        realtime: *node.realtime.get_ref(),
         tracks,
         audio,
         embed_audio: *node.embed_audio.get_ref(),
@@ -582,6 +617,9 @@ fn capture(engine: &AppEngine, node: &RecorderNode) -> Result<Spec, String> {
         }),
         column: reference(node.matrix_column.get_ref()),
     };
+    if !spec.realtime && (!spec.audio.is_empty() || spec.sequence.is_some() || spec.column.is_some()) {
+        return Err("Turn on Realtime to record virtual audio or run Sequence and Matrix start actions".into());
+    }
     actions(engine, &spec)?;
     Ok(spec)
 }

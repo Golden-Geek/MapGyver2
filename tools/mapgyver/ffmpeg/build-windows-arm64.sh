@@ -26,6 +26,7 @@ common = json.loads((scripts / "source-build.json").read_text())
 pin = json.loads((scripts / "windows-arm64.json").read_text())
 pin["ffmpeg"] = common["ffmpeg"]
 pin["source_date_epoch"] = common["source_date_epoch"]
+pin["encoder_dependencies"] = common["encoder_dependencies"]
 Path(sys.argv[2]).write_text(json.dumps(pin, indent=2) + "\n")
 PYTHON
 
@@ -65,7 +66,13 @@ cd "$work/${pin[2]}"
 test "$(cat RELEASE)" = "${pin[3]}"
 # Prevent FFmpeg's version detection from picking up the surrounding repository.
 printf '%s-%s\n' "${pin[3]}" "${pin[4]:0:12}" > VERSION
-./configure "${pin[@]:9}"
+python3 "$scripts/build-encoder-dependencies.py" windows-arm64 "$PWD" "$cache" "$work/encoders" \
+    "$(nproc)" --pin "$work/source-build.json"
+export PKG_CONFIG_PATH="$work/encoders/install/lib/pkgconfig"
+if ! ./configure "${pin[@]:9}"; then
+    tail -100 ffbuild/config.log >&2
+    exit 1
+fi
 make -j "$(nproc)"
 make install DESTDIR="$work/stage"
 
@@ -78,16 +85,21 @@ for library in avcodec avformat avutil swresample swscale; do
     llvm-dlltool -m arm64 -d "${definitions[0]}" -D "$base.dll" -l "$sdk/lib/$library.lib"
     llvm-readobj --file-headers "$sdk/bin/$base.dll" | grep -q 'Machine: IMAGE_FILE_MACHINE_ARM64 '
 done
+for binary in "$sdk"/bin/avfilter-*.dll "$sdk/bin/ffmpeg.exe"; do
+    llvm-readobj --file-headers "$binary" | grep -q 'Machine: IMAGE_FILE_MACHINE_ARM64 '
+done
 aarch64-w64-mingw32-clang -I"$sdk/include" "$scripts/tests/windows-arm64-imports.c" \
     "$sdk/lib/"*.lib -o "$work/import-test.exe"
 llvm-readobj --file-headers --coff-imports "$work/import-test.exe" > "$work/imports.txt"
 grep -q 'Machine: IMAGE_FILE_MACHINE_ARM64 ' "$work/imports.txt"
-for library in "$sdk/bin/"*.dll; do
-    grep -Fqi "Name: $(basename "$library")" "$work/imports.txt"
+for component in avcodec avformat avutil swresample swscale; do
+    library=("$sdk/bin/$component-"*.dll)
+    grep -Fqi "Name: $(basename "${library[0]}")" "$work/imports.txt"
 done
 
-cp COPYING.LGPLv3 "$sdk/LICENSE.txt"
+cp COPYING.GPLv3 "$sdk/LICENSE.txt"
 cp COPYING.GPLv3 "$sdk/GPL-3.0.txt"
+cp -r "$work/encoders/install/notices" "$sdk/"
 cp "$work/source-build.json" "$sdk/source-build.json"
 mkdir -p "$sdk/compiler-notices"
 for notice in "$compiler"/LICENSE* "$compiler"/COPYING*; do

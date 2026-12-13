@@ -182,6 +182,13 @@ export function handles(
 	};
 	dimensions('extent', object.extent);
 	dimensions('plane', object.planeSize);
+	if (roleEnabled(object, 'meshScale')) {
+		const radius = object.meshTorus ? object.torusInner + 2 * object.torusTube : 1;
+		linear('meshScale', 0, right, Math.max(12 * pixel, radius * object.meshScale), 'cube', {
+			label: 'Scale mesh uniformly',
+			gain: radius > 0 ? 1 / radius : 1
+		});
+	}
 	if (roleEnabled(object, 'radius')) {
 		// Put the radius handle on the apparent silhouette, including perspective foreshortening.
 		const eyeOffset = minus(view.eye, at);

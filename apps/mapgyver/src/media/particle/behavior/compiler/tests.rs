@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn built_in_particle_program_matches_the_renderer_abi() {
-    default_program().unwrap_or_else(|error| panic!("{error}"));
+    default_program().as_ref().unwrap_or_else(|error| panic!("{error}"));
 }
 
 #[test]

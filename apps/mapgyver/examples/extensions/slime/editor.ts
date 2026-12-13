@@ -1,164 +1,82 @@
-import { connectExtensionPanel, type ExtensionPanelTarget } from 'golden_ui/extensions/panel';
-import { attachExtensionViewport, pointerSamples, type Point } from 'golden_ui/extensions/viewport';
+import { connectExtensionPanel } from 'golden_ui/extensions/panel';
+import { pointerSamples, type Point } from 'golden_ui/extensions/viewport';
 
-const golden = connectExtensionPanel();
-attachExtensionViewport(golden, document.querySelector('img')!);
+const connection = connectExtensionPanel();
 const canvas = document.querySelector('canvas')!;
-const ctx = canvas.getContext('2d')!;
-const status = document.querySelector<HTMLElement>('#status')!;
-const hint = status.textContent;
-const radius = document.querySelector<HTMLInputElement>('#radius')!;
-const inputs = [...document.querySelectorAll('input')];
-const sampleLimit = 256;
+const error = document.querySelector<HTMLOutputElement>('#error')!;
+const capacity = 32;
+const headerBytes = 16;
+const segmentBytes = 32;
+type Segment = { sequence: number; from: Point; to: Point; radius: number };
+let recent: Segment[] = [];
+let target: string | undefined;
+let pointer: number | undefined;
+let previous: Point | undefined;
+let radius = 0.028;
+let sequence = 0;
+let sent = 0;
+let pending = false;
+let visible = false;
 
-type Stroke = { pointer: number; target: string; radius: number; points: Point[] };
-let target: ExtensionPanelTarget | null = null;
-let stroke: Stroke | null = null;
-let committing = false;
-let frame = 0;
-
-const pathFor = (input: HTMLInputElement) =>
-	(input === radius ? 'brush/' : 'simulation/') + input.id;
-
-function syncControls() {
-	for (const input of inputs) {
-		const value = target?.parameters.find((field) => field.path === pathFor(input))?.value;
-		input.disabled = !value;
-		if (value?.kind === 'float') input.valueAsNumber = value.value;
-		if (value?.kind === 'bool') input.checked = value.value;
+connection.observeTarget((active) => {
+	if (target !== active?.uuid) {
+		target = active?.uuid;
+		recent = [];
+		pointer = previous = undefined;
 	}
-}
-
-golden.observeTarget((active) => {
-	if (active?.uuid !== target?.uuid) cancelStroke();
-	target = active;
-	syncControls();
+	const size = active?.parameters.find((field) => field.path === 'brush/radius')?.value;
+	if (size?.kind === 'float') radius = size.value;
 });
-golden.observeVisibility((visible) => {
-	if (!visible) cancelStroke();
+connection.observeVisibility((next) => {
+	visible = next;
+	if (!next) pointer = previous = undefined;
 });
-
-for (const input of inputs) {
-	input.addEventListener('change', async () => {
-		if (!target) return;
-		const value =
-			input.type === 'checkbox'
-				? { kind: 'bool' as const, value: input.checked }
-				: { kind: 'float' as const, value: input.valueAsNumber };
-		try {
-			await golden.edit(target.uuid, [{ path: pathFor(input), value }], 'Change Slime settings');
-			status.textContent = hint;
-		} catch (error) {
-			syncControls();
-			status.textContent = String(error);
-		}
-	});
-}
-
-new ResizeObserver(() => {
-	const bounds = canvas.getBoundingClientRect();
-	canvas.width = Math.max(1, Math.round(bounds.width * devicePixelRatio));
-	canvas.height = Math.max(1, Math.round(bounds.height * devicePixelRatio));
-	if (stroke) schedulePaint();
-}).observe(canvas);
 
 canvas.addEventListener('pointerdown', (event) => {
-	if (!target || committing || stroke || event.button !== 0) return;
-	event.preventDefault();
-	stroke = {
-		pointer: event.pointerId,
-		target: target.uuid,
-		radius: radius.valueAsNumber,
-		points: []
-	};
-	canvas.setPointerCapture(event.pointerId);
-	status.textContent = hint;
+	if (!visible || !target || pointer !== undefined || event.button !== 0) return;
+	pointer = event.pointerId;
+	canvas.setPointerCapture(pointer);
 	collect(event);
 });
 canvas.addEventListener('pointermove', (event) => collect(event));
 canvas.addEventListener('pointerup', (event) => {
-	if (stroke?.pointer !== event.pointerId) return;
-	collect(event, stroke.points.at(-1)?.[2]);
-	void finishStroke();
+	collect(event, true);
+	pointer = previous = undefined;
 });
-canvas.addEventListener('pointercancel', (event) => {
-	if (stroke?.pointer === event.pointerId) cancelStroke();
-});
-canvas.addEventListener('pointerleave', (event) => {
-	if (stroke?.pointer === event.pointerId && !canvas.hasPointerCapture(event.pointerId)) {
-		cancelStroke();
+canvas.addEventListener('lostpointercapture', () => (pointer = previous = undefined));
+
+function collect(event: PointerEvent, released = false) {
+	if (event.pointerId !== pointer) return;
+	for (const point of pointerSamples(canvas, event, released ? previous?.[2] : undefined)) {
+		if (previous && point.every((value, index) => value === previous?.[index])) continue;
+		recent.push({ sequence: ++sequence, from: previous ?? point, to: point, radius });
+		previous = point;
 	}
-});
-window.addEventListener('blur', cancelStroke);
+	if (recent.length > capacity) recent = recent.slice(-capacity);
+	void send();
+}
 
-function collect(event: PointerEvent, releasePressure?: number) {
-	if (stroke?.pointer !== event.pointerId) return;
-	for (const point of pointerSamples(canvas, event, releasePressure)) {
-		const last = stroke.points.at(-1);
-		if (last && last.every((value, index) => value === point[index])) continue;
-		if (stroke.points.length >= sampleLimit)
-			stroke.points = stroke.points.filter((_, index) => index % 2 === 0);
-		stroke.points.push(point);
+async function send() {
+	if (pending || !visible || !target || sent === sequence || recent.length === 0) return;
+	const data = new DataView(new ArrayBuffer(headerBytes + capacity * segmentBytes));
+	data.setUint32(0, recent.length, true);
+	data.setUint32(4, sequence, true);
+	for (const [index, segment] of recent.entries()) {
+		const offset = headerBytes + index * segmentBytes;
+		const { from, to } = segment;
+		const words = [from[0], from[1], to[0], to[1], segment.radius, to[2]];
+		for (const [slot, word] of words.entries()) data.setFloat32(offset + slot * 4, word, true);
+		data.setUint32(offset + 24, segment.sequence, true);
 	}
-	schedulePaint();
-}
-
-function schedulePaint() {
-	if (frame === 0) frame = requestAnimationFrame(paint);
-}
-
-function paint() {
-	frame = 0;
-	if (!stroke) return;
-	const { width, height } = canvas;
-	ctx.clearRect(0, 0, width, height);
-	ctx.strokeStyle = ctx.fillStyle = '#9de779';
-	ctx.lineCap = 'round';
-	for (const [index, [x, y, pressure]] of stroke.points.entries()) {
-		const radius = Math.max(
-			0.5,
-			stroke.radius * Math.min(width, height) * (0.25 + 0.75 * pressure)
-		);
-		ctx.lineWidth = 2 * radius;
-		ctx.beginPath();
-		if (index === 0) {
-			ctx.arc(x * width, y * height, radius, 0, 2 * Math.PI);
-			ctx.fill();
-		} else {
-			const [fromX, fromY] = stroke.points[index - 1];
-			ctx.moveTo(fromX * width, fromY * height);
-			ctx.lineTo(x * width, y * height);
-			ctx.stroke();
-		}
-	}
-}
-
-function cancelStroke() {
-	stroke = null;
-	if (frame !== 0) cancelAnimationFrame(frame);
-	frame = 0;
-	ctx.clearRect(0, 0, canvas.width, canvas.height);
-}
-
-async function finishStroke() {
-	if (!stroke) return;
-	if (frame !== 0) cancelAnimationFrame(frame);
-	paint();
-	const { target, radius, points } = stroke;
-	stroke = null;
-	committing = true;
+	sent = sequence;
+	pending = true;
 	try {
-		await golden.appendRecord(target, 'seeds', {
-			values: { radius: { kind: 'float', value: radius } },
-			collections: {
-				samples: points.map((point) => ({ values: { point: { kind: 'vec3', value: point } } }))
-			}
-		});
-		status.textContent = hint;
-	} catch (error) {
-		status.textContent = String(error);
+		await connection.writeInput('brush', new Uint8Array(data.buffer));
+		error.value = '';
+	} catch (cause) {
+		error.value = String(cause);
 	} finally {
-		committing = false;
-		cancelStroke();
+		pending = false;
+		void send();
 	}
 }

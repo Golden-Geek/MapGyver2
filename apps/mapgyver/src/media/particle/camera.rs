@@ -68,9 +68,9 @@ pub struct ParticleCameraHistoryPoint {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub struct ParticleCameraPreview {
     pub active: bool,
-    pub phase: [f64; 2],
-    pub speed: [f64; 2],
-    pub initial_speed: [f64; 2],
+    pub phase: [f64; 3],
+    pub speed: [f64; 3],
+    pub initial_speed: [f64; 3],
     pub fade: f64,
     pub elapsed: f64,
     pub history: Vec<ParticleCameraHistoryPoint>,
@@ -80,12 +80,12 @@ pub struct ParticleCameraPreview {
 pub(super) struct Orbit {
     rig: Rig,
     enabled: bool,
-    motion: Trajectory<2>,
+    motion: Trajectory<3>,
     history: VecDeque<(f64, Point)>,
 }
 
 impl Orbit {
-    pub(super) fn configure(&mut self, now: f64, rig: Rig, enabled: bool, degrees: [f64; 2], fade: f64) {
+    pub(super) fn configure(&mut self, now: f64, rig: Rig, enabled: bool, degrees: [f64; 3], fade: f64) {
         let speed = degrees.map(|value| (value / 360.0).clamp(-1.0e6, 1.0e6));
         let changed = self.enabled != enabled || (enabled && self.motion.speed != speed);
         let was_moving = self.is_moving();
@@ -102,7 +102,7 @@ impl Orbit {
     }
 
     pub(super) fn is_moving(&self) -> bool {
-        self.motion.fade < 0.0 || self.motion.speed != [0.0; 2] || self.motion.initial_speed != [0.0; 2]
+        self.motion.fade < 0.0 || self.motion.speed != [0.0; 3] || self.motion.initial_speed != [0.0; 3]
     }
 
     pub(super) fn record(&mut self, now: f64) {
@@ -126,12 +126,13 @@ impl Orbit {
         {
             self.history.pop_front();
         }
-        let position = self.rig.pose(self.motion.phase_at(now)).0;
+        let [pan, tilt, _] = self.motion.phase_at(now);
+        let position = self.rig.pose([pan, tilt]).0;
         self.history.push_back((now, position));
     }
 
     #[cfg(particle_gpu)]
-    pub(super) fn motion(&self) -> Trajectory<2> {
+    pub(super) fn motion(&self) -> Trajectory<3> {
         self.motion
     }
 

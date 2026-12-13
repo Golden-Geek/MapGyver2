@@ -16,6 +16,38 @@ use crate::media::resolution::{self, ChannelAvailability, SourceObservation};
 use super::super::{Entry, PreparedChannel, ShaderPending, plan};
 use super::{Program, Shaders};
 
+pub(in crate::media) fn standalone_plan(
+    effect: &FragmentEffect,
+    extent: golden_video::Extent2D,
+    output: golden_video::OutputId,
+) -> Result<RenderPlan, String> {
+    let descriptor = crate::app::render_quality::Precision::default().target(extent);
+    let draws = Passes::with_uniforms(effect, descriptor, 640, |_| None)
+        .map_err(|_| "Shader passes exceed the thumbnail limits")?;
+    let mut plan = RenderPlan::default();
+    let target = TextureId::new(1).unwrap();
+    let mut next = 2;
+    let operation = draws.append(
+        &mut plan.passes,
+        target,
+        &mut Vec::new(),
+        [None; TEXTURE_INPUTS],
+        None,
+        &mut next,
+    )?;
+    plan.passes.push(RenderPass {
+        id: PassId::new(1).unwrap(),
+        output: target,
+        descriptor,
+        operation,
+    });
+    plan.outputs.push(golden_video::plan::PlanOutput {
+        id: output,
+        source: target,
+    });
+    Ok(plan)
+}
+
 #[cfg(test)]
 mod tests;
 

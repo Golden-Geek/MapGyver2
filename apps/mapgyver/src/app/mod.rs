@@ -15,14 +15,17 @@ golden_core::define_node_enum!(
         Particles(crate::media::particle::ParticlesNode),
         ParticleFolder(crate::media::particle::FolderNode),
         ParticleEmitter(crate::media::particle::EmitterNode),
+        ParticleLight(crate::media::particle::LightNode),
         ParticleDirectionalForce(crate::media::particle::DirectionalForceNode),
         ParticleVortex(crate::media::particle::VortexNode),
         ParticleOpticalForce(crate::media::particle::optical::ForceNode),
         ParticleOpticalEmitter(crate::media::particle::optical::EmitterNode),
         ParticleFieldForce(crate::media::particle::forces::FieldNode),
         ParticleEmitterGroup(crate::media::particle::groups::EmitterGroupNode),
+        ParticleLightGroup(crate::media::particle::groups::LightGroupNode),
         ParticleForceGroup(crate::media::particle::groups::ForceGroupNode),
         ParticleGroupPattern(crate::media::particle::groups::PatternNode),
+        ParticleGroupPatternLayer(crate::media::particle::groups::PatternLayerNode),
         ParticleCamera(crate::media::particle::CameraNode),
         ParticleBehaviorDefinition(crate::media::particle::behavior::DefinitionNode),
         ParticleBehaviorInstance(crate::media::particle::behavior::InstanceNode),
@@ -38,6 +41,8 @@ golden_core::define_node_enum!(
         SequenceBlock(golden_timeline::nodes::BlockNode),
         SequenceMediaLayer(crate::media::sequence::MediaLayerNode),
         SequenceMediaBlock(crate::media::sequence::MediaBlockNode),
+        SequencePresetLayer(crate::media::sequence::preset_layers::LayerNode),
+        SequencePresetBlock(crate::media::sequence::preset_layers::PresetBlockNode),
         SequenceFileAudioLayer(crate::media::sequence::audio_clip::AudioLayerNode),
         SequenceAudioBlock(crate::media::sequence::audio_clip::AudioBlockNode),
         SequenceAnimationLane(crate::media::sequence::animation::AnimationLane),
@@ -62,6 +67,7 @@ golden_core::define_node_enum!(
         FxLut(crate::media::fx::builtin::Lut),
         FxNoiseReduction(crate::media::fx::builtin::NoiseReduction),
         FxFilmGrain(crate::media::fx::builtin::FilmGrain),
+        FxLensFlare(crate::media::fx::builtin::LensFlare),
         FxExtract(crate::media::fx::builtin::Extract),
         FxColorKey(crate::media::fx::builtin::ColorKey),
         FxPixelate(crate::media::fx::builtin::Pixelate),
@@ -277,6 +283,7 @@ pub fn run() -> std::io::Result<()> {
     };
     let mut services = golden_core::app::HostServices::default()
         .with_desktop_plugin(crate::media::shader::library::plugin())
+        .with_desktop_plugin(crate::media::explorer::plugin())
         .with_headless(move |runtime| {
             #[cfg(native_d3d11)]
             let web = crate::media::start_headless_web(runtime.clone())?;

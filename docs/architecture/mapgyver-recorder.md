@@ -10,18 +10,22 @@ and mask rendering on supported renderers. It does not record the desktop or oth
 
 Click a track to inspect it. Click the outliner's background or its **Video tracks** heading to
 return to Recorder settings. Set the destination, resolution, frame rate and video format there.
+**Realtime** is on by default and follows the live show. Turn it off for frame-perfect capture
+of particles, shaders and static media. Each video frame advances the recorder's own clock by
+one frame at the chosen rate. The take can take longer to capture than it takes to play back.
+Keep Realtime on for audio, Video, Sequence, Matrix and live inputs. Changes to a recorded source
+during frame-perfect capture interrupt the take.
 All video tracks in a take share those settings. Up to eight tracks can be authored. The renderer
 also checks the combined pixel budget and GPU texture limits. H.264
 and H.265 use MP4. ProRes 422 and Hap use MOV. Video is opaque. The Recorder scales the entire
 source to the selected dimensions, so match the aspect ratio if you want to avoid stretching.
 
-Video encoding uses a separate **FFmpeg executable** available on the host's PATH. To select a
-specific build, set `MAPGYVER_RECORDER_FFMPEG` to its absolute executable path before starting
-MapGyver. That build must provide `libx264`, `libx265`, `prores_ks` or `hap` for the format in
-use. The Recorder checks the encoder before it starts a take or fires any show actions.
-MapGyver's bundled playback libraries do not provide this executable. On Windows, the
-[FFmpeg full build](https://www.gyan.dev/ffmpeg/builds/#release-builds) includes the dependency
-needed for Hap encoding. The Essentials build can omit it.
+The Windows installer and macOS app include `mapgyver-ffmpeg`, the Recorder's command-line
+encoder. It uses the same bundled FFmpeg libraries as media playback. The Debian package installs
+the distribution's FFmpeg command and libraries through the package manager. To select a specific
+build, set `MAPGYVER_RECORDER_FFMPEG` to its absolute executable path before starting MapGyver.
+That build must provide `libx264`, `libx265`, `prores_ks` or `hap` for the selected format.
+The Recorder checks the encoder before starting a take or firing any show actions.
 
 To record audio, enter the virtual output numbers from **Audio Preferences**. Zero disables a
 side. One assigned output writes a mono WAV, and two write stereo. These are MapGyver's mixed
@@ -37,13 +41,25 @@ on start** restarts the take renderer's show clock for standalone timed visuals.
 Sequence action to change a Sequence's own playhead. Start and Stop are also ordinary Golden
 triggers and available to automation.
 
-Use **Stop recording** to finalize. A take gets a fresh folder under the output directory.
+**Folder organization** uses the local date and time when you request a recording.
+
+- **Per recording** is the default and gives each take a unique folder, such as `2026-12-12_21-45-03.125`.
+- **By hour** groups takes in a folder such as `2026-12-12_21`.
+- **By day** groups takes in a folder such as `2026-12-12`.
+- **Directly in output folder** saves files at the selected path.
+
 Relative paths are resolved beside the saved project, or against MapGyver's working directory
-for an unsaved project. The folder contains one file per video track, any audio stem and a
-`take.json` manifest. The files start at the same take time and use an equal duration, rounded
-to the common video frame grid. The Recorder reports repeated video frames when the GPU
-cannot supply a new image by a deadline. An interrupted or failed write can leave a
-`.partial` folder for inspection. It is never presented as a successfully saved take.
+for an unsaved project. When takes share a folder, **If video file exists** controls what
+happens for each track. The default **Add suffix** keeps the existing file and adds the first
+available number, starting with `-2` before the extension. **Overwrite** replaces a matching
+video when the new video is ready to save. Each take's WAV and manifest get unique names in
+shared folders. The manifest lists the saved filenames. If a later take overwrites a video,
+the original manifest's filename points to the replacement.
+
+Use **Stop recording** to finalize. The files start at the same take time and use an equal
+duration, rounded to the common video frame grid. The Recorder reports repeated video frames
+when the GPU cannot supply a new image by a deadline. An interrupted or failed write can leave
+a `.partial` folder for inspection.
 
 After saving a video take, use the Recorder panel's folder button to select the file in your
 file manager, or use the play button to open it in your default player. Both buttons use the
@@ -57,8 +73,9 @@ records when takes prepare, start, stop, save, cancel, or fail.
 - Record-only source demand does not depend on a visible editor or a physical output window.
   The recorder uses the existing media and Screen renderer and gathers the requested tracks
   in one GPU frame. A bounded BGRA readback is split into the output tracks on the host worker.
-- The take uses one monotonic origin. A missed video readback repeats the entire prior visual
-  frame set. The Golden Audio tap supplies timestamped samples from the same clock domain.
+- Realtime uses one monotonic origin. A missed video readback repeats the entire prior visual
+  frame set. Frame-perfect capture waits until the current frame set is accepted by the encoders
+  before requesting the next sample. The Golden Audio tap supplies timestamped samples for Realtime.
   Samples are aligned to the take origin and trimmed or padded to the take duration.
 - A take snapshots its source identities and format on Record. Subsequent project settings
   changes apply to the next take. Live changes to the chosen sources can still appear in the

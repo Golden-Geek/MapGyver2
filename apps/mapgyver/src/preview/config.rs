@@ -13,6 +13,7 @@ use std::{num::NonZeroUsize, time::Duration};
 pub const MAX_CAPTURE_CHANNELS: usize = 128;
 /// Existing physical input/texture-binding ceiling shared by the plan and native receiver.
 pub const MAX_NATIVE_PRODUCERS: usize = 8;
+pub(super) const MAX_RETIRING_PLANS: usize = 2;
 
 /// Product bounds shared by the desktop host and explicit native qualification callers.
 pub struct Config {
@@ -35,21 +36,21 @@ pub fn configuration(admission_limit: u64, notifier: Option<WorkerNotifier>) -> 
     Config {
         video: RuntimeConfig {
             plan_limits: PlanLimits {
-                // Eight particle pools, a second camera draw, the window compositor, and a
+                // Five particle pools, a second camera draw, the window compositor, and a
                 // multi-pass Media FX stack can all be active in the same graph.
                 max_passes: 40,
                 max_external_textures: MAX_NATIVE_PRODUCERS,
                 max_outputs: crate::screens::rendering::MAX_SCREEN_OUTPUTS + 1,
                 // Include two bounded drawings alongside ordinary graph work because
                 // Golden charges each canvas primitive against this limit.
-                max_dependencies: 128 + 2 * crate::media::extensions::MAX_DRAWING_DABS,
+                max_dependencies: 128 + 2 * crate::media::extensions::MAX_CANVAS_COMMANDS,
                 max_texture_dimension: 8192,
                 max_texture_bytes: admission_limit,
             },
             resource_limits: ResourceLimits {
                 max_bytes: admission_limit,
                 max_in_flight: NonZeroUsize::new(2).unwrap(),
-                max_retiring: 2,
+                max_retiring: MAX_RETIRING_PLANS,
             },
             additional_frame_rates: Vec::new(),
             frame_rate: golden_time::RationalRate::new(60, 1).unwrap(),

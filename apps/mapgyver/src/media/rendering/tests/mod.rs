@@ -49,6 +49,24 @@ use golden_video::{Extent2D, OutputId};
 use std::num::NonZeroUsize;
 use std::time::{Duration, Instant};
 
+#[cfg(particle_gpu)]
+fn prepare_particles(
+    capture: &crate::media::capture::CapturedChannels,
+    references: &[ChannelReference],
+) -> particles::Preparation {
+    let mut preparation = particles::Preparation::new(golden_io::WorkerNotifier::new(|| {}));
+    preparation.sync(capture, references).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    for &reference in references {
+        while preparation.program(reference).is_none() {
+            assert!(Instant::now() < deadline, "{:?}", preparation.status(reference));
+            std::thread::sleep(Duration::from_millis(5));
+            preparation.service();
+        }
+    }
+    preparation
+}
+
 pub(super) fn config() -> RuntimeConfig {
     RuntimeConfig {
         plan_limits: PlanLimits {

@@ -89,6 +89,7 @@ try {
 		.locator('.manager-list-header')
 		.getByRole('button', { name: 'Add child item' })
 		.click();
+	await page.getByRole('menuitem', { name: 'Generators', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Shader', exact: true }).click();
 	await manager.getByRole('button', { name: 'Shader', exact: true }).click();
 	const nodes = await graph();

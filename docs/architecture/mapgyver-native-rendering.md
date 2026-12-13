@@ -64,13 +64,11 @@ Physical output-window ownership is separate from GPU-session ownership. Golden 
 `NativeOutputWindow::set_physical_bounds` sends a bounded value-only command to the owning
 per-monitor-v2 thread, preserves the visible HWND and verifies the actual physical client bounds.
 MapGyver's preparation host retains window leases by project/Screen identity. Position and
-same-size display-policy changes preserve the GPU binding/session; Escape uses the current
-authored target. A changed backing extent requires a new admitted immutable GPU configuration:
-the old session completes actual GPU and Picture retirement before replacement, while the
-same window lease remains visible. Removed/disabled outputs and project replacements release
-the window only after all renderer leases retire. This conservative resize path rebuilds the
-renderer session, including other native bindings; it does not claim uninterrupted Spout
-identity or timing qualification across backing-size changes.
+same-size display-policy changes preserve the GPU binding. Escape uses the current authored
+target. On Windows D3D11, enabling, disabling or rebinding a Screen updates its consumer on
+the current render device. The device's clock and ongoing media simulation stay active.
+Each new consumer receives a fresh render output ID. Old backing resources and window leases
+retire after their last GPU use. A resize can retain the same visible window.
 Display allocation has an explicit pending handoff: a stale authored cohort or changed native
 catalog retains the previous window until current metadata commits. A revision wakes preparation
 even when the resulting allocation is identical. A committed missing target still withdraws the
@@ -86,6 +84,8 @@ a shader specialized for that layout and transfer. It reads at the exact texel i
 retains the generic shader's alpha and transfer arithmetic. Spout receives the original
 typed texture format. Resizes and other layouts or transfers use general sampling.
 Window back buffers and live editor placements follow their own presentation paths.
+When a window is busy at its deadline, Golden can present the completed Screen texture as
+soon as its swap chain admits a frame. The retry leaves simulation time on the content cadence.
 Golden Video latches output pacing and known Windows visibility before selecting the render
 passes for a batch. It renders the union of the due, drawable outputs' dependencies. A
 hidden window reports its delivery state and gets current pixels at its next due draw. Shared

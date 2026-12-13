@@ -211,6 +211,36 @@ export async function verifyPictureFiles({ page, edit, post, nativePid = null, d
 		await row.locator('.parameter-inspector input.path-input').inputValue(),
 		'images/copy.png'
 	);
+	await edit({
+		kind: 'ConfigureMediaResolution',
+		media: copied.media,
+		size: { kind: 'Fixed', extent: { width: 640, height: 360 } }
+	});
+	const file = path.join(directory, 'source-resolution.png');
+	const image = await page.evaluate(() => {
+		const canvas = document.createElement('canvas');
+		canvas.width = 48;
+		canvas.height = 32;
+		return canvas.toDataURL('image/png').split(',')[1];
+	});
+	await writeFile(file, Buffer.from(image, 'base64'));
+	const input = row.locator('.parameter-inspector input.path-input');
+	const header = row.locator(':scope > .node-header');
+	const chip = header.getByTitle('Source resolution', { exact: true });
+	await input.fill(file);
+	await input.press('Enter');
+	await chip.waitFor();
+	assert.equal(await chip.textContent(), '48 × 32');
+	await header.getByRole('switch', { checked: true }).first().press('Enter');
+	assert.equal(await chip.textContent(), '48 × 32');
+	await header.getByRole('switch', { checked: false }).first().press('Enter');
+	await input.fill('');
+	await input.press('Enter');
+	await wait(
+		() => source(copied),
+		(source) => source.file === null
+	);
+	await chip.waitFor({ state: 'hidden' });
 	assert.deepEqual(errors, []);
 	assert.deepEqual(rejected, []);
 	assert(observed.requests > 0 && observed.receipts > 0);

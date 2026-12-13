@@ -2,4 +2,8 @@
 import type { ChannelAvailability } from "./ChannelAvailability";
 import type { Extent2D } from "./Extent2D";
 
-export type ChannelResolution = { extent: Extent2D | null, availability: ChannelAvailability, };
+export type ChannelResolution = { extent: Extent2D | null, availability: ChannelAvailability,
+/**
+ * Dimensions observed on the external source before fitting it into the channel canvas.
+ */
+source_extent: Extent2D | null, };

@@ -39,11 +39,12 @@ export async function verifyWorkbenchUi({ base, post, edit, inspectMedia }) {
 		await field.fill(value);
 		await field.press('Enter');
 	}
-	async function createMenu(name) {
+	async function createMenu(name, category) {
 		await region('Medias')
 			.getByRole('button', { name: 'Add child item', exact: true })
 			.first()
 			.click();
+		if (category) await page.getByRole('menuitem', { name: category, exact: true }).hover();
 		await page.getByRole('menuitem', { name, exact: true }).click();
 	}
 	async function assertCanvas(name) {
@@ -72,7 +73,7 @@ export async function verifyWorkbenchUi({ base, post, edit, inspectMedia }) {
 			.getByRole('button', { name: 'Folder', exact: true })
 			.click();
 		const before = await inspectMedia();
-		await createMenu('Solid Color');
+		await createMenu('Solid Color', 'Generators');
 		const nested = await wait(
 			inspectMedia,
 			(value) => value.media.length === before.media.length + 1

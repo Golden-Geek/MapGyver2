@@ -54,6 +54,7 @@ fn compare_extension_screen_1080p60() {
         [
             "golden.extensions",
             "golden.extensions.panels",
+            "golden.extensions.panel-controls",
             "golden.extensions.records",
         ]
         .into_iter()

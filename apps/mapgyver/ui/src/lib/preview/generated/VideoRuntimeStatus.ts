@@ -11,7 +11,11 @@ submitted_fps: number | null,
 /**
  * Latest successful CPU submit call, excluding asynchronous GPU work.
  */
-cpu_submit_ms: number | null, gpu: string | null,
+cpu_submit_ms: number | null,
+/**
+ * Target updates per second of the active native particle editor image.
+ */
+particle_editor_target_fps: number | null, gpu: string | null,
 /**
  * Exact active DXGI identity; a display label or enumeration index is not identity.
  */

@@ -182,6 +182,7 @@ export async function verifyMediaParameters({
 	stage('generic media-owned Matrix Resolution; transitions remain Layer-owned clocks');
 	const beforeMatrix = await inspectMedia();
 	await page.getByRole('button', { name: 'Add child item', exact: true }).first().click();
+	await page.getByRole('menuitem', { name: 'Compositing', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Matrix', exact: true }).click();
 	const withMatrix = await wait(
 		inspectMedia,

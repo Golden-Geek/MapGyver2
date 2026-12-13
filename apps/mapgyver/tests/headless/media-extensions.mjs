@@ -6,6 +6,7 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openInitialScreenHeadless } from './initial-screen-host.mjs';
 import { observeRejectedRequests } from '../browser/intent-observer.mjs';
+import { mediaExtensionSettings } from '../browser/media-extension-host.mjs';
 
 const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-media-extensions-'));
 const profile = path.join(directory, 'installed');
@@ -200,7 +201,7 @@ async function inspectOwned(post, owner, mediaId, label, rgba = fixtureColor) {
 	const media = nodes.find((node) => node.uuid === mediaId);
 	assert(parent.children.includes(media.node_id), 'expected an owned Media node');
 	assert.equal(media.meta.label, label);
-	const settings = child(nodes, media, 'extension_settings');
+	const settings = mediaExtensionSettings(nodes, media);
 	assert.equal(settings.extension.type_id, packageId + ':settings');
 	const channels = child(nodes, media, 'channels');
 	const final = nodes.find(
@@ -312,7 +313,7 @@ async function verifyPackageEditors(post, page) {
 		const { reference } = await mediaEdit(post, { kind: 'CreateMediaByType', media_type, label });
 		const nodes = await graph(post);
 		const media = nodes.find((node) => node.uuid === reference.media);
-		return { label, reference, settings: child(nodes, media, 'extension_settings').uuid };
+		return { label, reference, settings: mediaExtensionSettings(nodes, media).uuid };
 	}
 	const a = await make('Editor A');
 	const b = await make('Editor B');
@@ -484,7 +485,8 @@ await testHost(
 				extension_type: packageId + ':color',
 				panel_id: panel.id,
 				node_type: panel.node_types[0],
-				label: panel.label
+				label: panel.label,
+				viewport: null
 			}
 		]);
 		let nodes = await graph(post);
@@ -509,7 +511,7 @@ await testHost(
 			(node) => channels.children.includes(node.node_id) && node.meta.label === 'Final'
 		);
 		reference = { media: media.uuid, channel: final.uuid };
-		const settings = child(nodes, media, 'extension_settings');
+		const settings = mediaExtensionSettings(nodes, media);
 		assert.deepEqual(settings.extension, {
 			type_id: `${packageId}:settings`,
 			schema_version: 1,
@@ -568,7 +570,7 @@ await testHost(
 		const copy = duplicated.find(
 			(node) => node.node_type === 'mapgyver.media' && !existing.has(node.uuid)
 		);
-		const copySettings = child(duplicated, copy, 'extension_settings');
+		const copySettings = mediaExtensionSettings(duplicated, copy);
 		const copyStrokes = child(duplicated, copySettings, 'strokes');
 		const copyStroke = duplicated.find((node) => copyStrokes.children.includes(node.node_id));
 		assert.notEqual(copySettings.uuid, settingsUuid);
@@ -602,7 +604,7 @@ await testHost(path.join(directory, 'missing'), async (post) => {
 	assert(!offers(manager(nodes)));
 	assert.deepEqual((await mediaEdit(post, { kind: 'InspectExtensionEditors' })).editors, []);
 	const media = nodes.find((node) => node.uuid === reference.media);
-	const settings = child(nodes, media, 'extension_settings');
+	const settings = mediaExtensionSettings(nodes, media);
 	assert.equal(settings.extension.available, false);
 	await inspectStroke(post, settingsUuid, strokeUuid);
 	assert.deepEqual(child(nodes, child(nodes, settings, 'look'), 'look/rgba').data.param.value, {

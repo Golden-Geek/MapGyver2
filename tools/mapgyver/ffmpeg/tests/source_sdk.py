@@ -8,6 +8,7 @@ from pathlib import Path
 import os
 import re
 import shlex
+import subprocess
 
 
 def inspect(sdk, pin):
@@ -37,7 +38,7 @@ def inspect(sdk, pin):
             assert shlex.split(config().decode()) == pin["configure"]
             license_text = getattr(library, name + "_license")
             license_text.restype = ctypes.c_char_p
-            assert license_text() == b"LGPL version 3 or later"
+            assert license_text() == b"GPL version 3 or later"
             if name == "avutil":
                 identity = library.av_version_info
                 identity.restype = ctypes.c_char_p
@@ -52,9 +53,21 @@ def inspect(sdk, pin):
                     assert decoder(codec), codec
             loaded.append({"name": path.name, "bytes": path.stat().st_size,
                            "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
-    assert sorted(p.name for p in (sdk / "bin").glob("*.dll")) == sorted(p["name"] for p in loaded)
+    filter_path, = (sdk / "bin").glob("avfilter-*.dll")
+    ffmpeg = sdk / "bin/ffmpeg.exe"
+    assert sorted(p.name for p in (sdk / "bin").glob("*.dll")) == sorted(
+        [filter_path.name, *(p["name"] for p in loaded)]
+    )
+    encoders = subprocess.check_output(
+        [str(ffmpeg), "-hide_banner", "-encoders"], text=True,
+        env=dict(os.environ, PATH=str(Path(os.environ["SystemRoot"]) / "System32")),
+    )
+    for encoder in ["libx264", "libx265", "prores_ks", "hap", "aac", "pcm_s16le"]:
+        assert re.search(rf"^\s*[VA]\S*\s+{encoder}\s", encoders, flags=re.MULTILINE), encoder
+    recorder = [{"name": path.name, "bytes": path.stat().st_size,
+                 "sha256": hashlib.sha256(path.read_bytes()).hexdigest()} for path in [filter_path, ffmpeg]]
     return {"revision": pin["revision"], "ffmpeg_commit": pin["ffmpeg"]["commit"],
-            "configure": pin["configure"], "runtime": loaded,
+            "configure": pin["configure"], "runtime": loaded, "recorder": recorder,
             "license_sha256": hashlib.sha256((sdk / "LICENSE.txt").read_bytes()).hexdigest()}
 
 

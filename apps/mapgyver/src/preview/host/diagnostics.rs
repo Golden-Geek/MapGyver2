@@ -46,9 +46,16 @@ impl Pending {
         native: D3d11Control,
         source_budget: Option<golden_video::native::GpuFrameBudget>,
     ) -> Option<Capture> {
+        let sustained =
+            std::env::var_os("MAPGYVER_NATIVE_DIAGNOSTICS_SUSTAINED").as_deref() == Some(std::ffi::OsStr::new("1"));
+        let (bytes, seconds) = if sustained {
+            (2 * 1024 * 1024 * 1024, 750)
+        } else {
+            (256 * 1024 * 1024, 600)
+        };
         let limits = DiagnosticCaptureLimits {
-            max_bytes: NonZeroU64::new(256 * 1024 * 1024).unwrap(),
-            max_duration: Duration::from_secs(600),
+            max_bytes: NonZeroU64::new(bytes).unwrap(),
+            max_duration: Duration::from_secs(seconds),
         };
         match DiagnosticCapture::spawn(native, BufWriter::new(self.file), limits, source_budget) {
             Ok(task) => {

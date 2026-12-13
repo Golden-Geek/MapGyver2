@@ -314,7 +314,7 @@ effects. Expand that media to select its effects directly.
 | Menu | Effects |
 |---|---|
 | Color | Brightness and Contrast, Color Adjustment (Curves), HSL Adjustments, Levels, LUT |
-| Image | Bloom, Blur (Standard, Directional, Radial), Chromatic Aberration, Edge Detection, Film Grain, Noise Reduction, Pixel Sorting, Pixelate, Vignette |
+| Image | Bloom, Blur (Standard, Directional, Radial), Chromatic Aberration, Edge Detection, Film Grain, Lens Flare, Noise Reduction, Pixel Sorting, Pixelate, Vignette |
 | Keying | Chroma Key, Color Key, Extract, Threshold |
 | Temporal | Delay (frame feedback with optional separate RGB), Feedback Loop, Optical Flow (Motion Map or Warp with Threshold, Blur and Motion Force), Strobe |
 | Transform | Displacement, Kaleidoscope, Mirror (horizontal and vertical flips around an adjustable anchor) |
@@ -322,6 +322,10 @@ effects. Expand that media to select its effects directly.
 **Edge Detection** prefilters fine noise before drawing tinted or source-colored edges.
 **Noise Reduction** smooths similar neighboring pixels while preserving larger edges.
 **Film Grain** adds animated monochromatic or colored texture.
+**Lens Flare** follows bright areas in the input and filters isolated hot pixels. New effects start
+in **Anamorphic** with long blue horizontal streaks. **Cinematic** adds colored reflections and
+**Starburst** adds six rays. Use **Threshold** to choose which highlights trigger the flare,
+**Intensity** for its brightness, and **Size** for the streak length or flare spread.
 **Chromatic Aberration** uses Radial Intensity to keep the center clearer while retaining color separation at the edges.
 **Vignette** darkens the edges with adjustable Intensity, Radius, Softness, and Center.
 
@@ -427,7 +431,8 @@ The media definition has a `label`, a package-local settings `node`, an optional
 panel, and a `renderer`. The Media row and context menu open the declared panel.
 Each editor binds to one Media instance, and the panel must declare access to that
 instance's settings node type. The `flatColor` renderer reads a Color parameter.
-The Drawing package uses `canvasStrokes` to paint typed stroke records through Golden Video.
+The Drawing package generates canvas commands in its own WebAssembly module and
+renders them through Golden Video.
 [Drawing package](examples/extensions/drawing/README.md)
 
 The Slime package uses `compute` to run custom WGSL passes and sample the result

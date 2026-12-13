@@ -131,188 +131,285 @@
                       "decl_id": "parameters/resolution",
                       "enabled": true
                     }
-                  }
-                ]
-              },
-              {
-                "uuid": "f5036b2e-1994-4af7-835f-4f8de9b1bd4f",
-                "type": "golden.extension.node",
-                "meta": {
-                  "decl_id": "extension_settings",
-                  "short_name": "slimeSettings",
-                  "label": "Slime Settings"
-                },
-                "data": {
-                  "id": "mapgyver.examples.slime:slime",
-                  "schemaVersion": 1
-                },
-                "children": [
-                  {
-                    "uuid": "565124bd-6f48-4532-bf6f-6566d00f46eb",
-                    "type": "folder",
-                    "meta": {
-                      "decl_id": "simulation",
-                      "short_name": "simulation",
-                      "label": "Simulation"
-                    },
-                    "data": {
-                      "schema_owned": true
-                    },
-                    "children": [
-                      {
-                        "uuid": "52f5d8e2-00cf-4680-ad6c-949fe9261b4e",
-                        "type": "float",
-                        "meta": {
-                          "decl_id": "simulation/speed",
-                          "short_name": "speed",
-                          "label": "Speed"
-                        },
-                        "data": {
-                          "constraints": {
-                            "policy": "Reject",
-                            "range": {
-                              "kind": "uniform",
-                              "max": 4.0,
-                              "min": 0.1
-                            }
-                          },
-                          "default_value": {
-                            "Float": 1.3
-                          },
-                          "value": {
-                            "Float": 2.0
-                          }
-                        }
-                      },
-                      {
-                        "uuid": "30a4cdbb-2f18-4f47-a8a9-b0cc541b71cd",
-                        "type": "float",
-                        "meta": {
-                          "decl_id": "simulation/sense",
-                          "short_name": "sensingDistance",
-                          "label": "Sensing distance"
-                        },
-                        "data": {
-                          "constraints": {
-                            "policy": "Reject",
-                            "range": {
-                              "kind": "uniform",
-                              "max": 24.0,
-                              "min": 1.0
-                            }
-                          },
-                          "default_value": {
-                            "Float": 7.0
-                          },
-                          "value": {
-                            "Float": 7.0
-                          }
-                        }
-                      },
-                      {
-                        "uuid": "e4b616fa-bb51-40ce-b54a-1b76ce86b05a",
-                        "type": "float",
-                        "meta": {
-                          "decl_id": "simulation/decay",
-                          "short_name": "decay",
-                          "label": "Decay"
-                        },
-                        "data": {
-                          "constraints": {
-                            "policy": "Reject",
-                            "range": {
-                              "kind": "uniform",
-                              "max": 0.35,
-                              "min": 0.005
-                            }
-                          },
-                          "default_value": {
-                            "Float": 0.04
-                          },
-                          "value": {
-                            "Float": 0.04
-                          }
-                        }
-                      },
-                      {
-                        "uuid": "378abe4b-1fb5-495a-a394-e5e6aca7ef5f",
-                        "type": "bool",
-                        "meta": {
-                          "decl_id": "simulation/paused",
-                          "short_name": "paused",
-                          "label": "Paused"
-                        }
-                      }
-                    ]
                   },
                   {
-                    "uuid": "81f03cf3-0839-4d4f-a320-b19a173e5d12",
-                    "type": "folder",
+                    "uuid": "f5036b2e-1994-4af7-835f-4f8de9b1bd4f",
+                    "type": "golden.extension.node",
                     "meta": {
-                      "decl_id": "brush",
-                      "short_name": "seedBrush",
-                      "label": "Seed Brush"
+                      "decl_id": "parameters/extension_settings",
+                      "short_name": "slimeSettings",
+                      "label": "Slime Settings"
                     },
                     "data": {
-                      "schema_owned": true
+                      "id": "mapgyver.examples.slime:slime",
+                      "schemaVersion": 2
                     },
                     "children": [
                       {
-                        "uuid": "49c6f49c-300f-4738-9b5e-05d0a41037b3",
-                        "type": "float",
-                        "meta": {
-                          "decl_id": "brush/radius",
-                          "short_name": "seedBrushRadius",
-                          "label": "Seed brush radius"
-                        },
-                        "data": {
-                          "constraints": {
-                            "policy": "Reject",
-                            "range": {
-                              "kind": "uniform",
-                              "max": 0.2,
-                              "min": 0.001
-                            }
-                          },
-                          "default_value": {
-                            "Float": 0.028
-                          },
-                          "value": {
-                            "Float": 0.028
-                          }
-                        }
-                      }
-                    ]
-                  },
-                  {
-                    "uuid": "fac3e926-ac18-4c0d-a014-72244a74c6f7",
-                    "type": "folder",
-                    "meta": {
-                      "decl_id": "seeds",
-                      "short_name": "seedStrokes",
-                      "label": "Seed Strokes"
-                    },
-                    "data": {
-                      "schema_owned": true
-                    },
-                    "children": [
-                      {
-                        "uuid": "b3ec4a35-e8ce-469f-8a5b-23eae1f53537",
+                        "uuid": "565124bd-6f48-4532-bf6f-6566d00f46eb",
                         "type": "folder",
                         "meta": {
-                          "decl_id": "record:b3ec4a35-e8ce-469f-8a5b-23eae1f53537",
-                          "short_name": "seedStroke",
-                          "label": "Seed Stroke"
+                          "decl_id": "simulation",
+                          "short_name": "simulation",
+                          "label": "Simulation"
                         },
                         "data": {
                           "schema_owned": true
                         },
                         "children": [
                           {
-                            "uuid": "0685b4d7-6dab-4215-aac0-bc2db8c0aecd",
+                            "uuid": "52f5d8e2-00cf-4680-ad6c-949fe9261b4e",
                             "type": "float",
                             "meta": {
-                              "decl_id": "radius",
+                              "decl_id": "simulation/speed",
+                              "short_name": "speed",
+                              "label": "Speed"
+                            },
+                            "data": {
+                              "constraints": {
+                                "policy": "Reject",
+                                "range": {
+                                  "kind": "uniform",
+                                  "max": 4.0,
+                                  "min": 0.1
+                                }
+                              },
+                              "default_value": {
+                                "Float": 1.3
+                              },
+                              "value": {
+                                "Float": 2.0
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "30a4cdbb-2f18-4f47-a8a9-b0cc541b71cd",
+                            "type": "float",
+                            "meta": {
+                              "decl_id": "simulation/sense",
+                              "short_name": "sensingDistance",
+                              "label": "Sensing distance"
+                            },
+                            "data": {
+                              "constraints": {
+                                "policy": "Reject",
+                                "range": {
+                                  "kind": "uniform",
+                                  "max": 24.0,
+                                  "min": 1.0
+                                }
+                              },
+                              "default_value": {
+                                "Float": 7.0
+                              },
+                              "value": {
+                                "Float": 7.0
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "e4b616fa-bb51-40ce-b54a-1b76ce86b05a",
+                            "type": "float",
+                            "meta": {
+                              "decl_id": "simulation/decay",
+                              "short_name": "decay",
+                              "label": "Decay"
+                            },
+                            "data": {
+                              "constraints": {
+                                "policy": "Reject",
+                                "range": {
+                                  "kind": "uniform",
+                                  "max": 0.35,
+                                  "min": 0.005
+                                }
+                              },
+                              "default_value": {
+                                "Float": 0.04
+                              },
+                              "value": {
+                                "Float": 0.04
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "378abe4b-1fb5-495a-a394-e5e6aca7ef5f",
+                            "type": "bool",
+                            "meta": {
+                              "decl_id": "simulation/paused",
+                              "short_name": "paused",
+                              "label": "Paused"
+                            }
+                          },
+                          {
+                            "uuid": "2a7fa901-748f-4b68-b0b5-5ccedab9ff5e",
+                            "type": "int",
+                            "meta": {
+                              "decl_id": "simulation/agent_count",
+                              "short_name": "agent_count",
+                              "label": "Agent count"
+                            },
+                            "data": {
+                              "constraints": {
+                                "range": {
+                                  "kind": "uniform",
+                                  "min": 1,
+                                  "max": 65536
+                                },
+                                "policy": "Reject"
+                              },
+                              "default_value": {
+                                "Int": 16384
+                              },
+                              "value": {
+                                "Int": 16384
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "8d6bdcc4-583d-439d-ad2a-1488ac0ea6ac",
+                            "type": "float",
+                            "meta": {
+                              "decl_id": "simulation/agent_size",
+                              "short_name": "agent_size",
+                              "label": "Agent size"
+                            },
+                            "data": {
+                              "constraints": {
+                                "range": {
+                                  "kind": "uniform",
+                                  "min": 0.25,
+                                  "max": 8.0
+                                },
+                                "policy": "Reject"
+                              },
+                              "default_value": {
+                                "Float": 1.0
+                              },
+                              "value": {
+                                "Float": 1.0
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "4f0c199e-c1d4-49d0-8e80-b18bb128ce77",
+                            "type": "float",
+                            "meta": {
+                              "decl_id": "simulation/agent_opacity",
+                              "short_name": "agent_opacity",
+                              "label": "Agent opacity"
+                            },
+                            "data": {
+                              "constraints": {
+                                "range": {
+                                  "kind": "uniform",
+                                  "min": 0,
+                                  "max": 1
+                                },
+                                "policy": "Reject"
+                              },
+                              "default_value": {
+                                "Float": 1.0
+                              },
+                              "value": {
+                                "Float": 1.0
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "c5db9747-d575-4286-b770-f2da6f20347a",
+                            "type": "float",
+                            "meta": {
+                              "decl_id": "simulation/sensing_angle",
+                              "short_name": "sensing_angle",
+                              "label": "Sensing angle"
+                            },
+                            "data": {
+                              "constraints": {
+                                "range": {
+                                  "kind": "uniform",
+                                  "min": 0,
+                                  "max": 180
+                                },
+                                "policy": "Reject"
+                              },
+                              "default_value": {
+                                "Float": 36.0
+                              },
+                              "value": {
+                                "Float": 36.0
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "1df47b1c-c16e-4ba9-b418-5073b4dd5a76",
+                            "type": "float",
+                            "meta": {
+                              "decl_id": "simulation/rotate_angle",
+                              "short_name": "rotate_angle",
+                              "label": "Rotate angle"
+                            },
+                            "data": {
+                              "constraints": {
+                                "range": {
+                                  "kind": "uniform",
+                                  "min": 0,
+                                  "max": 180
+                                },
+                                "policy": "Reject"
+                              },
+                              "default_value": {
+                                "Float": 26.0
+                              },
+                              "value": {
+                                "Float": 26.0
+                              }
+                            }
+                          },
+                          {
+                            "uuid": "14f45a1e-3ec2-4c6f-9a00-6ab905a6abbe",
+                            "type": "float",
+                            "meta": {
+                              "decl_id": "simulation/blur",
+                              "short_name": "blur",
+                              "label": "Blur"
+                            },
+                            "data": {
+                              "constraints": {
+                                "range": {
+                                  "kind": "uniform",
+                                  "min": 0,
+                                  "max": 1
+                                },
+                                "policy": "Reject"
+                              },
+                              "default_value": {
+                                "Float": 0.5
+                              },
+                              "value": {
+                                "Float": 0.5
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "uuid": "81f03cf3-0839-4d4f-a320-b19a173e5d12",
+                        "type": "folder",
+                        "meta": {
+                          "decl_id": "brush",
+                          "short_name": "seedBrush",
+                          "label": "Seed Brush"
+                        },
+                        "data": {
+                          "schema_owned": true
+                        },
+                        "children": [
+                          {
+                            "uuid": "49c6f49c-300f-4738-9b5e-05d0a41037b3",
+                            "type": "float",
+                            "meta": {
+                              "decl_id": "brush/radius",
                               "short_name": "seedBrushRadius",
                               "label": "Seed brush radius"
                             },
@@ -332,451 +429,20 @@
                                 "Float": 0.028
                               }
                             }
-                          },
-                          {
-                            "uuid": "4bfa9a7a-ae48-4250-bf0b-e8856b570739",
-                            "type": "folder",
-                            "meta": {
-                              "decl_id": "samples",
-                              "short_name": "samples",
-                              "label": "Samples"
-                            },
-                            "data": {
-                              "schema_owned": true
-                            },
-                            "children": [
-                              {
-                                "uuid": "d31f6883-b95a-4f17-bf12-188f5517c175",
-                                "type": "folder",
-                                "meta": {
-                                  "decl_id": "record:d31f6883-b95a-4f17-bf12-188f5517c175",
-                                  "short_name": "sample",
-                                  "label": "Sample"
-                                },
-                                "data": {
-                                  "schema_owned": true
-                                },
-                                "children": [
-                                  {
-                                    "uuid": "3a089a26-8f46-4127-ad50-1c1c50cfe8db",
-                                    "type": "vec3",
-                                    "meta": {
-                                      "decl_id": "point",
-                                      "short_name": "positionAndPressure",
-                                      "label": "Position and pressure"
-                                    },
-                                    "data": {
-                                      "constraints": {
-                                        "policy": "Reject",
-                                        "range": {
-                                          "kind": "uniform",
-                                          "max": 1.0,
-                                          "min": 0.0
-                                        }
-                                      },
-                                      "default_value": {
-                                        "Vec3": [
-                                          0.0,
-                                          0.0,
-                                          1.0
-                                        ]
-                                      },
-                                      "value": {
-                                        "Vec3": [
-                                          0.18000001639528007,
-                                          0.3200000318574147,
-                                          1.0
-                                        ]
-                                      }
-                                    }
-                                  }
-                                ]
-                              },
-                              {
-                                "uuid": "109dc6e1-f310-4d70-9dd5-58d7227f4685",
-                                "type": "folder",
-                                "meta": {
-                                  "decl_id": "record:109dc6e1-f310-4d70-9dd5-58d7227f4685",
-                                  "short_name": "sample",
-                                  "label": "Sample"
-                                },
-                                "data": {
-                                  "schema_owned": true
-                                },
-                                "children": [
-                                  {
-                                    "uuid": "d4a4a6d9-288e-4a5b-abb8-9c6938fec817",
-                                    "type": "vec3",
-                                    "meta": {
-                                      "decl_id": "point",
-                                      "short_name": "positionAndPressure",
-                                      "label": "Position and pressure"
-                                    },
-                                    "data": {
-                                      "constraints": {
-                                        "policy": "Reject",
-                                        "range": {
-                                          "kind": "uniform",
-                                          "max": 1.0,
-                                          "min": 0.0
-                                        }
-                                      },
-                                      "default_value": {
-                                        "Vec3": [
-                                          0.0,
-                                          0.0,
-                                          1.0
-                                        ]
-                                      },
-                                      "value": {
-                                        "Vec3": [
-                                          0.3933333512190934,
-                                          0.3200000318574147,
-                                          1.0
-                                        ]
-                                      }
-                                    }
-                                  }
-                                ]
-                              },
-                              {
-                                "uuid": "48c5cbe2-b8cf-4e67-aafb-dd20381408e1",
-                                "type": "folder",
-                                "meta": {
-                                  "decl_id": "record:48c5cbe2-b8cf-4e67-aafb-dd20381408e1",
-                                  "short_name": "sample",
-                                  "label": "Sample"
-                                },
-                                "data": {
-                                  "schema_owned": true
-                                },
-                                "children": [
-                                  {
-                                    "uuid": "2034422a-ba34-448a-abbb-1791da309c65",
-                                    "type": "vec3",
-                                    "meta": {
-                                      "decl_id": "point",
-                                      "short_name": "positionAndPressure",
-                                      "label": "Position and pressure"
-                                    },
-                                    "data": {
-                                      "constraints": {
-                                        "policy": "Reject",
-                                        "range": {
-                                          "kind": "uniform",
-                                          "max": 1.0,
-                                          "min": 0.0
-                                        }
-                                      },
-                                      "default_value": {
-                                        "Vec3": [
-                                          0.0,
-                                          0.0,
-                                          1.0
-                                        ]
-                                      },
-                                      "value": {
-                                        "Vec3": [
-                                          0.6066666487809066,
-                                          0.3200000318574147,
-                                          1.0
-                                        ]
-                                      }
-                                    }
-                                  }
-                                ]
-                              },
-                              {
-                                "uuid": "fd4503bc-2804-4c58-990f-7b3706a313f9",
-                                "type": "folder",
-                                "meta": {
-                                  "decl_id": "record:fd4503bc-2804-4c58-990f-7b3706a313f9",
-                                  "short_name": "sample",
-                                  "label": "Sample"
-                                },
-                                "data": {
-                                  "schema_owned": true
-                                },
-                                "children": [
-                                  {
-                                    "uuid": "1ee85e64-4794-4797-a1a2-87009df31fcf",
-                                    "type": "vec3",
-                                    "meta": {
-                                      "decl_id": "point",
-                                      "short_name": "positionAndPressure",
-                                      "label": "Position and pressure"
-                                    },
-                                    "data": {
-                                      "constraints": {
-                                        "policy": "Reject",
-                                        "range": {
-                                          "kind": "uniform",
-                                          "max": 1.0,
-                                          "min": 0.0
-                                        }
-                                      },
-                                      "default_value": {
-                                        "Vec3": [
-                                          0.0,
-                                          0.0,
-                                          1.0
-                                        ]
-                                      },
-                                      "value": {
-                                        "Vec3": [
-                                          0.8200000208667201,
-                                          0.3200000318574147,
-                                          1.0
-                                        ]
-                                      }
-                                    }
-                                  }
-                                ]
-                              }
-                            ]
                           }
                         ]
                       },
                       {
-                        "uuid": "6a6560b8-09e4-4d75-aeff-662668226da5",
+                        "uuid": "fac3e926-ac18-4c0d-a014-72244a74c6f7",
                         "type": "folder",
                         "meta": {
-                          "decl_id": "record:6a6560b8-09e4-4d75-aeff-662668226da5",
-                          "short_name": "seedStroke",
-                          "label": "Seed Stroke"
+                          "decl_id": "influences",
+                          "short_name": "influenceTextures",
+                          "label": "Influence Textures"
                         },
                         "data": {
                           "schema_owned": true
-                        },
-                        "children": [
-                          {
-                            "uuid": "e0954752-fc82-4ea7-b910-4a0d19ad7129",
-                            "type": "float",
-                            "meta": {
-                              "decl_id": "radius",
-                              "short_name": "seedBrushRadius",
-                              "label": "Seed brush radius"
-                            },
-                            "data": {
-                              "constraints": {
-                                "policy": "Reject",
-                                "range": {
-                                  "kind": "uniform",
-                                  "max": 0.2,
-                                  "min": 0.001
-                                }
-                              },
-                              "default_value": {
-                                "Float": 0.028
-                              },
-                              "value": {
-                                "Float": 0.028
-                              }
-                            }
-                          },
-                          {
-                            "uuid": "48ff0b11-1a3e-4a54-9615-7d6ff37f37c5",
-                            "type": "folder",
-                            "meta": {
-                              "decl_id": "samples",
-                              "short_name": "samples",
-                              "label": "Samples"
-                            },
-                            "data": {
-                              "schema_owned": true
-                            },
-                            "children": [
-                              {
-                                "uuid": "aac96693-f101-4da6-a80a-7d295295c5e3",
-                                "type": "folder",
-                                "meta": {
-                                  "decl_id": "record:aac96693-f101-4da6-a80a-7d295295c5e3",
-                                  "short_name": "sample",
-                                  "label": "Sample"
-                                },
-                                "data": {
-                                  "schema_owned": true
-                                },
-                                "children": [
-                                  {
-                                    "uuid": "e36407e8-3718-470a-9a1c-4f8e80422daf",
-                                    "type": "vec3",
-                                    "meta": {
-                                      "decl_id": "point",
-                                      "short_name": "positionAndPressure",
-                                      "label": "Position and pressure"
-                                    },
-                                    "data": {
-                                      "constraints": {
-                                        "policy": "Reject",
-                                        "range": {
-                                          "kind": "uniform",
-                                          "max": 1.0,
-                                          "min": 0.0
-                                        }
-                                      },
-                                      "default_value": {
-                                        "Vec3": [
-                                          0.0,
-                                          0.0,
-                                          1.0
-                                        ]
-                                      },
-                                      "value": {
-                                        "Vec3": [
-                                          0.18000001639528007,
-                                          0.6799999681425853,
-                                          0.20000000298023224
-                                        ]
-                                      }
-                                    }
-                                  }
-                                ]
-                              },
-                              {
-                                "uuid": "802db94b-2fbf-4972-9f08-25a286c70e58",
-                                "type": "folder",
-                                "meta": {
-                                  "decl_id": "record:802db94b-2fbf-4972-9f08-25a286c70e58",
-                                  "short_name": "sample",
-                                  "label": "Sample"
-                                },
-                                "data": {
-                                  "schema_owned": true
-                                },
-                                "children": [
-                                  {
-                                    "uuid": "9e40533c-847f-4932-aa88-679b95bbe5f0",
-                                    "type": "vec3",
-                                    "meta": {
-                                      "decl_id": "point",
-                                      "short_name": "positionAndPressure",
-                                      "label": "Position and pressure"
-                                    },
-                                    "data": {
-                                      "constraints": {
-                                        "policy": "Reject",
-                                        "range": {
-                                          "kind": "uniform",
-                                          "max": 1.0,
-                                          "min": 0.0
-                                        }
-                                      },
-                                      "default_value": {
-                                        "Vec3": [
-                                          0.0,
-                                          0.0,
-                                          1.0
-                                        ]
-                                      },
-                                      "value": {
-                                        "Vec3": [
-                                          0.3933333512190934,
-                                          0.6799999681425853,
-                                          0.3499999940395355
-                                        ]
-                                      }
-                                    }
-                                  }
-                                ]
-                              },
-                              {
-                                "uuid": "c5aadca7-0e51-4a70-a8c0-224da548ed20",
-                                "type": "folder",
-                                "meta": {
-                                  "decl_id": "record:c5aadca7-0e51-4a70-a8c0-224da548ed20",
-                                  "short_name": "sample",
-                                  "label": "Sample"
-                                },
-                                "data": {
-                                  "schema_owned": true
-                                },
-                                "children": [
-                                  {
-                                    "uuid": "c399329d-2355-4a7d-a4f7-d1f082de14f4",
-                                    "type": "vec3",
-                                    "meta": {
-                                      "decl_id": "point",
-                                      "short_name": "positionAndPressure",
-                                      "label": "Position and pressure"
-                                    },
-                                    "data": {
-                                      "constraints": {
-                                        "policy": "Reject",
-                                        "range": {
-                                          "kind": "uniform",
-                                          "max": 1.0,
-                                          "min": 0.0
-                                        }
-                                      },
-                                      "default_value": {
-                                        "Vec3": [
-                                          0.0,
-                                          0.0,
-                                          1.0
-                                        ]
-                                      },
-                                      "value": {
-                                        "Vec3": [
-                                          0.6066666487809066,
-                                          0.6799999681425853,
-                                          0.6499999761581421
-                                        ]
-                                      }
-                                    }
-                                  }
-                                ]
-                              },
-                              {
-                                "uuid": "a8bd96fe-2a9f-435e-bd13-f4007a865d93",
-                                "type": "folder",
-                                "meta": {
-                                  "decl_id": "record:a8bd96fe-2a9f-435e-bd13-f4007a865d93",
-                                  "short_name": "sample",
-                                  "label": "Sample"
-                                },
-                                "data": {
-                                  "schema_owned": true
-                                },
-                                "children": [
-                                  {
-                                    "uuid": "c464dde1-0a15-4f4b-8f8f-9bcd3532bf47",
-                                    "type": "vec3",
-                                    "meta": {
-                                      "decl_id": "point",
-                                      "short_name": "positionAndPressure",
-                                      "label": "Position and pressure"
-                                    },
-                                    "data": {
-                                      "constraints": {
-                                        "policy": "Reject",
-                                        "range": {
-                                          "kind": "uniform",
-                                          "max": 1.0,
-                                          "min": 0.0
-                                        }
-                                      },
-                                      "default_value": {
-                                        "Vec3": [
-                                          0.0,
-                                          0.0,
-                                          1.0
-                                        ]
-                                      },
-                                      "value": {
-                                        "Vec3": [
-                                          0.8200000208667201,
-                                          0.6799999681425853,
-                                          1.0
-                                        ]
-                                      }
-                                    }
-                                  }
-                                ]
-                              }
-                            ]
-                          }
-                        ]
+                        }
                       }
                     ]
                   }

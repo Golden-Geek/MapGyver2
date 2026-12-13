@@ -1,4 +1,4 @@
-use super::{DEFAULT_COLOR, EMITTER, PARTICLES, SCALE_OVER_LIFE_RANGE, groups};
+use super::{DEFAULT_COLOR, EMITTER, NORMALIZED_CURVE_RANGE, PARTICLES, groups};
 use golden_core::{
     engine::{ProjectNodeMeta, ProjectNodeRecord},
     node::{DeclId, NodeUuid, PARAMETER_ANIMATION_CURVE_NODE_TYPE, PARAMETER_ANIMATION_KEY_NODE_TYPE, UserNodeRole},
@@ -153,8 +153,11 @@ pub(super) const FORCE_GROUPS: Groups = &[
 ];
 
 pub(super) const CAMERA_GROUPS: Groups = &[
-    ("positioning", &["position", "target_position", "pan", "tilt"]),
-    ("animation", &["pan_speed", "tilt_speed", "animation_fade_time"]),
+    ("positioning", &["position", "target_position", "pan", "tilt", "roll"]),
+    (
+        "animation",
+        &["pan_speed", "tilt_speed", "roll_speed", "animation_fade_time"],
+    ),
     ("lens", &["lens_type", "field_of_view", "view_height"]),
     ("depth_of_field", &["focus_distance", "max_blur"]),
 ];
@@ -445,7 +448,7 @@ fn migrate_scale_curve(curve: &mut ProjectNodeRecord) {
     if curve.meta.declared_description.as_ref().and_then(Option::as_deref) == Some(OLD_DESCRIPTION) {
         curve.meta.declared_description = None;
     }
-    let range = SCALE_OVER_LIFE_RANGE;
+    let range = NORMALIZED_CURVE_RANGE;
     for curve_key in curve
         .children
         .iter_mut()

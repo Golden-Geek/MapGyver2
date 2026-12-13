@@ -66,19 +66,31 @@ export async function verifyParticlePatterns({
 	const setting = (node) => page.locator(`.node-inspector[data-node-id="${node.node_id}"]`);
 	const selectParticles = () =>
 		treeRow(particles).getByRole('button', { name: 'Particles', exact: true }).click();
-	async function add(label, type) {
+	async function add(label, type, owner = scene) {
 		if (panel) {
+			if (owner !== scene)
+				await treeRow(owner).getByRole('button', { name: owner.meta.label, exact: true }).click();
+			else if (particles) await selectParticles();
 			await panel.getByRole('button', { name: 'Add child item', exact: true }).click();
-			await page.getByRole('menuitem', { name: label, exact: true }).click();
+			if (owner === scene) {
+				await page
+					.getByRole('menuitem', {
+						name: type.startsWith('emitter') ? 'Emitters' : 'Forces',
+						exact: true
+					})
+					.hover();
+			}
+			if (owner.creatable_user_items.length > 1)
+				await page.getByRole('menuitem', { name: label, exact: true }).click();
 		} else {
 			await graph();
-			const item = current(scene).creatable_user_items.find((item) => item.label === label);
+			const item = current(owner).creatable_user_items.find((item) => item.label === label);
 			assert(item, label);
 			assert(
 				(
 					await post('intent', {
 						kind: 'createUserItem',
-						parent: current(scene).node_id,
+						parent: current(owner).node_id,
 						node_type: item.node_type,
 						label,
 						initial_params: item.initial_params ?? []
@@ -93,7 +105,7 @@ export async function verifyParticlePatterns({
 				({ node_type, node_id, meta }) =>
 					node_type === scope + type &&
 					meta.label === label &&
-					current(scene).children.includes(node_id)
+					current(owner).children.includes(node_id)
 			);
 			if (!node) await delay(50);
 		}
@@ -388,6 +400,19 @@ export async function verifyParticlePatterns({
 	await set(pattern, 'shape', { Enum: 'Circle' });
 	await reset();
 	const circle = await pixel('circle', ({ red }) => red.count > 400 && red.height > 120);
+	setStage('subtract a weighted pattern layer from the rendered Emitter Group');
+	const emitterLayer = await add('Pattern Layer', 'group_pattern_layer', group);
+	await set(emitterLayer, 'size', { Float: 1.5 });
+	await set(emitterLayer, 'weight', { Float: 0.5 });
+	await set(emitterLayer, 'blend_mode', { Enum: 'Subtract' });
+	await reset();
+	await pixel(
+		'combined-emitter-patterns',
+		({ red }) => red.count > 400 && red.height < circle.red.height * 0.8
+	);
+	await enableNode(emitterLayer, false);
+	await reset();
+	await pixel('emitter-pattern-layer-disabled', ({ rgbaHash }) => rgbaHash === circle.rgbaHash);
 	await animatePattern(true);
 	await pause(false);
 	await delay(420);
@@ -459,7 +484,7 @@ export async function verifyParticlePatterns({
 	setStage('verify independent inside and outside weights and the smooth outer ramp');
 	await set(field, 'local_force', { Bool: true });
 	await inspectorParam(field, 'position')?.waitFor();
-	await set(field, 'field', { Enum: 'Axial' });
+	await set(field, 'field', { Enum: 'Directional' });
 	await set(field, 'rotation', { Vec3: [90, 0, 0] });
 	await set(field, 'position', { Vec3: [0, 0.5, 0] });
 	await set(field, 'radius', { Float: 1 });
@@ -519,22 +544,34 @@ export async function verifyParticlePatterns({
 	await set(primary, 'speed', { Float: 0 });
 	await set(primary, 'birth_color', { Color: [1, 0, 0, 1] });
 	await set(field, 'position', { Vec3: [0, 0.5, 0] });
-	await set(field, 'strength', { Float: 35 });
 	const motions = {};
 	for (const variant of [
 		'Radial',
 		'Orthoradial',
+		'Vortex',
+		'Vortex reverse',
 		'Perlin',
 		'Curl',
-		'Axial',
+		'Directional',
 		'Orthoaxial',
 		'Perlin layered',
 		'Curl layered'
 	]) {
-		const [kind, layered] = variant.split(' ');
+		const [kind, variation] = variant.split(' ');
+		const layered = variation === 'layered';
+		const reversed = variation === 'reverse';
 		await pause(true);
 		await set(field, 'field', { Enum: kind });
-		if (kind === 'Axial' || kind === 'Orthoaxial') {
+		await set(field, 'strength', { Float: reversed ? -35 : 35 });
+		await inspectorParam(field, 'inward_pull')?.waitFor({
+			state: kind === 'Vortex' ? 'visible' : 'hidden'
+		});
+		if (kind === 'Orthoradial' || kind === 'Vortex') {
+			await set(field, 'position', { Vec3: [0, 0.95, 0] });
+			await set(field, 'rotation', { Vec3: [0, 0, 0] });
+			if (kind === 'Vortex') await set(field, 'inward_pull', { Float: 100 });
+		} else if (kind === 'Directional' || kind === 'Orthoaxial') {
+			await set(field, 'position', { Vec3: [0, 0.5, 0] });
 			await set(field, 'rotation', { Vec3: [90, 0, 0] });
 		} else if (kind === 'Perlin' || kind === 'Curl') {
 			await set(field, 'evolution', { Float: 0 });
@@ -571,13 +608,17 @@ export async function verifyParticlePatterns({
 		const dy = moved.red.y - baseline.red.y;
 		if (kind === 'Radial' || kind === 'Orthoaxial') assert(dx > 4, `expected outward ${kind}`);
 		if (kind === 'Orthoradial') assert(dy > 4, 'expected tangent around local +Z');
-		if (kind === 'Axial') assert(dy < -4, 'expected motion along rotated local +Z');
+		if (kind === 'Vortex') {
+			assert(reversed ? dy < -4 : dy > 4, 'expected Vortex spin to follow the sign of Strength');
+			assert(dx < motions.Orthoradial[0] - 4, 'expected Vortex to pull inward beyond Orthoradial');
+		}
+		if (kind === 'Directional') assert(dy < -4, 'expected motion along rotated local +Z');
 		motions[variant] = [dx, dy];
 		motions.previous = moved.rgbaHash;
 	}
 	delete motions.previous;
 
-	setStage('apply one shared axial force at both Force Group members');
+	setStage('apply one shared directional force at both Force Group members');
 	await set(field, 'strength', { Float: 0 });
 	const forceGroup = await add('Force Group', 'force_group');
 	const forcePattern = child(forceGroup, 'pattern');
@@ -588,7 +629,12 @@ export async function verifyParticlePatterns({
 		await set(layout, 'count', { Int: 2 });
 		await set(layout, 'size', { Float: 2 });
 	}
-	await set(force, 'field', { Enum: 'Axial' });
+	const forceLayer = await add('Pattern Layer', 'group_pattern_layer', forceGroup);
+	await set(forcePattern, 'size', { Float: 1 });
+	await set(forceLayer, 'shape', { Enum: 'Line' });
+	await set(forceLayer, 'size', { Float: 2 });
+	await set(forceLayer, 'weight', { Float: 0.5 });
+	await set(force, 'field', { Enum: 'Directional' });
 	await set(force, 'position', { Vec3: [0, 0.5, 0] });
 	await set(force, 'rotation', { Vec3: [90, 0, 0] });
 	await set(force, 'radius', { Float: 0.4 });
@@ -608,7 +654,26 @@ export async function verifyParticlePatterns({
 		'force-group-after',
 		({ red }) => red.count > 500 && Math.abs(red.x - 320) < 10 && red.y < before.red.y - 20
 	);
+	setStage('combine two shared directional forces at both Force Group members');
+	const sideForce = await add('Directional Force', 'field_force', forceGroup);
+	await set(sideForce, 'position', { Vec3: [0, 0.5, 0] });
+	await set(sideForce, 'rotation', { Vec3: [0, -90, 0] });
+	await set(sideForce, 'radius', { Float: 0.4 });
+	await set(sideForce, 'strength', { Float: 20 });
+	await set(template, 'active', { Bool: true });
+	await reset();
+	await pixel('combined-forces-before', ({ red }) => red.count > 500 && Math.abs(red.x - 320) < 10);
+	await set(template, 'active', { Bool: false });
+	await pause(false);
+	await delay(315);
+	await pause(true);
+	await pixel(
+		'combined-forces-after',
+		({ red }) => red.count > 500 && red.x > before.red.x + 12 && red.y < before.red.y - 12
+	);
+	await enableNode(sideForce, false);
 	setStage('verify Drag slows targeted particles and can be disabled from the outliner');
+	if (panel) await selectParticles();
 	const drag = await add('Drag Force', 'field_force');
 	await set(drag, 'local_force', { Bool: true });
 	await inspectorParam(drag, 'damping')?.waitFor();

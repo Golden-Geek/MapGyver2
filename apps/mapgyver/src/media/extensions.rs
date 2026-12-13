@@ -1,46 +1,54 @@
 //! MapGyver's contribution point for media backed by Golden extension packages.
 use crate::app::{AppEngine, AppNode};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use golden_core::{
-    edit::NodeTree,
+    edit::{Edit, NodeTree},
     extensions::{
         ExtensionDiscovery, ExtensionNode, ExtensionNodeAvailability, ExtensionPackage, HostCapabilities, NodeField,
         qualified_id, split_qualified_id,
     },
-    node::{DeclId, Node, NodeId, NodeUserPermissions, UserCreatableItem},
+    node::{DeclId, Folder, Node, NodeId, NodeUserPermissions, UserCreatableItem},
     parameter::{ParamValue, Parameter},
 };
 use serde::Deserialize;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     sync::{Arc, Mutex},
 };
 
 use super::{
     MediaNode,
-    protocol::{ChannelDefinition, ChannelReference, MediaExtensionEditor, MediaKind},
-    sequence::animation::Samples,
+    creation::MediaCategory,
+    protocol::{
+        ChannelDefinition, ChannelReference, MediaExtensionEditor, MediaExtensionMenu, MediaExtensionMenuAction,
+        MediaExtensionMenuContribution, MediaId, MediaKind,
+    },
+    sequence::{animation::Samples, preset_layers},
 };
 
+pub(super) mod canvas;
 #[cfg(particle_gpu)]
-mod compute;
-pub(super) mod drawing;
-pub(crate) use drawing::MAX_DRAWING_DABS;
+pub(super) mod compute;
+pub(crate) use canvas::MAX_CANVAS_COMMANDS;
 
 const POINT: &str = "mapgyver.media";
 pub(super) const CATALOG_PREFIX: &str = "mapgyver.media.extension:";
-const SETTINGS: &str = "extension_settings";
+const PARAMETERS: &str = "parameters";
+const SETTINGS: &str = "parameters/extension_settings";
 
 pub(crate) fn capabilities() -> HostCapabilities {
     HostCapabilities {
         apis: [
             (POINT.into(), 1),
             ("mapgyver.media.editor-frame".into(), 1),
-            ("mapgyver.media.canvas-strokes".into(), 1),
+            ("mapgyver.media.canvas".into(), 1),
+            ("mapgyver.media.menu".into(), 1),
+            (preset_layers::POINT.into(), 1),
             #[cfg(particle_gpu)]
-            ("mapgyver.media.compute".into(), 1),
+            ("mapgyver.media.compute".into(), 2),
         ]
         .into(),
-        extension_points: [POINT.into()].into(),
+        extension_points: [POINT.into(), preset_layers::POINT.into()].into(),
     }
 }
 
@@ -50,8 +58,24 @@ struct Definition {
     label: String,
     node: String,
     #[serde(default)]
+    category: MediaCategory,
+    #[serde(default)]
+    icon: Option<String>,
+    #[serde(default)]
+    menu: Option<MediaExtensionMenu>,
+    #[serde(default)]
     editor: Option<String>,
+    #[serde(default)]
+    viewport: Option<Viewport>,
     renderer: Renderer,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Viewport {
+    inspector: Vec<String>,
+    #[serde(default)]
+    embed_panel: Option<super::protocol::ViewportPanelPlacement>,
 }
 
 #[derive(Deserialize)]
@@ -60,8 +84,10 @@ enum Renderer {
     FlatColor {
         parameter: String,
     },
-    CanvasStrokes {
-        layout: drawing::Layout,
+    Canvas {
+        layout: canvas::Layout,
+        #[serde(skip)]
+        prepared: Option<golden_extension_runtime::CompiledOperation>,
     },
     #[cfg(particle_gpu)]
     Compute {
@@ -74,6 +100,9 @@ enum Renderer {
 struct Registration {
     label: String,
     node_type: String,
+    category: MediaCategory,
+    icon: Option<String>,
+    menu: Option<MediaExtensionMenu>,
     renderer: Renderer,
     editor: Option<MediaExtensionEditor>,
 }
@@ -82,6 +111,7 @@ struct Registration {
 pub(super) struct Registry {
     discovery: Option<Arc<ExtensionDiscovery>>,
     registrations: BTreeMap<String, Registration>,
+    pub(super) preset_layers: preset_layers::Catalog,
 }
 
 impl Registry {
@@ -101,20 +131,34 @@ impl Registry {
                 }
             }
         }
+        let preset_layers = preset_layers::Catalog::new(discovery.as_deref(), |id| {
+            registrations
+                .get(id)
+                .map(|registration| registration.node_type.as_str())
+        });
         Self {
             discovery,
             registrations,
+            preset_layers,
         }
     }
 
     pub(super) fn items(&self) -> impl Iterator<Item = UserCreatableItem> + '_ {
-        self.registrations
-            .iter()
-            .map(|(id, item)| UserCreatableItem::new(format!("{CATALOG_PREFIX}{id}"), "mapgyver.media", &item.label))
+        self.registrations.iter().map(|(id, registration)| {
+            let mut item =
+                UserCreatableItem::new(format!("{CATALOG_PREFIX}{id}"), "mapgyver.media", &registration.label)
+                    .with_menu_path([registration.category.label()]);
+            item.icon.clone_from(&registration.icon);
+            item
+        })
     }
 
     pub(super) fn label(&self, id: &str) -> Option<&str> {
         self.registrations.get(id).map(|item| item.label.as_str())
+    }
+
+    pub(super) fn discovery(&self) -> Option<&ExtensionDiscovery> {
+        self.discovery.as_deref()
     }
 
     pub(super) fn create(&self, id: &str, label: Option<String>) -> Option<(NodeTree, ChannelReference)> {
@@ -133,7 +177,13 @@ impl Registry {
             .as_any_mut()
             .downcast_mut::<MediaNode>()?
             .set_extension_type(id.into());
-        tree.children.push(settings);
+        // The media declaration fills the built-in fields in this folder when inserted.
+        let mut parameters = Folder::new_schema_owned("Media Parameters");
+        let meta = &mut parameters.node_data_mut().meta;
+        meta.decl_id = DeclId(PARAMETERS.into());
+        meta.short_name = PARAMETERS.into();
+        meta.presentation.default_color = Some(crate::parameters::folder_colors::MEDIA);
+        tree.push_child(NodeTree::new(parameters).with_child(settings));
         Some((tree, reference))
     }
 }
@@ -150,7 +200,25 @@ fn registration(package: &ExtensionPackage, id: &str, definition: &serde_json::V
         .find(|node| node.id == definition.node)
         .ok_or("media settings node is missing")?;
     let node_type = qualified_id(&manifest.id, &node.id);
-    let editor = if let Some(editor) = &definition.editor {
+    if let Some(menu) = &definition.menu {
+        if menu.label.trim().is_empty() || menu.items.is_empty() || menu.items.len() > 16 {
+            return Err("media menu requires a label and between 1 and 16 items".into());
+        }
+        for item in &menu.items {
+            if item.label.trim().is_empty() {
+                return Err("media menu item requires a label".into());
+            }
+            match &item.action {
+                MediaExtensionMenuAction::ClearRecords { collection }
+                    if !matches!(field(&node.fields, collection), Some(NodeField::Collection { .. })) =>
+                {
+                    return Err("clearRecords requires a record collection on the media settings node".into());
+                }
+                MediaExtensionMenuAction::ClearRecords { .. } => {}
+            }
+        }
+    }
+    let mut editor = if let Some(editor) = &definition.editor {
         let panel = manifest
             .panels
             .iter()
@@ -161,6 +229,7 @@ fn registration(package: &ExtensionPackage, id: &str, definition: &serde_json::V
             node_type: node_type.clone(),
             panel_id: qualified_id(&manifest.id, &panel.id),
             label: panel.label.clone(),
+            viewport: None,
         })
     } else {
         None
@@ -177,17 +246,52 @@ fn registration(package: &ExtensionPackage, id: &str, definition: &serde_json::V
         {
             return Err("flatColor requires a Color parameter on the media settings node".into());
         }
-        Renderer::CanvasStrokes { layout } => layout.validate(&node.fields)?,
+        Renderer::Canvas { layout, prepared } => *prepared = Some(layout.prepare(package, &node.fields)?),
         #[cfg(particle_gpu)]
-        Renderer::Compute { layout, prepared } => *prepared = Some(layout.prepare(package, &node.fields)?),
+        Renderer::Compute { layout, prepared } => {
+            let program = layout.prepare(package, &node.fields)?;
+            if let Some(viewport) = &definition.viewport {
+                let editor = editor.as_mut().ok_or("native viewport requires an editor panel")?;
+                let mut config = layout.viewport(&program, &node.fields, &viewport.inspector)?;
+                config.embed_panel = viewport.embed_panel;
+                editor.viewport = Some(config);
+            }
+            *prepared = Some(program);
+        }
         Renderer::FlatColor { .. } => {}
+    }
+    if definition.viewport.is_some() && editor.as_ref().is_none_or(|editor| editor.viewport.is_none()) {
+        return Err("native viewport requires a compute renderer".into());
     }
     Ok(Registration {
         label: definition.label,
         node_type,
+        category: definition.category,
+        icon: definition
+            .icon
+            .as_deref()
+            .map(|path| media_icon(package, path))
+            .transpose()?,
+        menu: definition.menu,
         renderer: definition.renderer,
         editor,
     })
+}
+
+fn media_icon(package: &ExtensionPackage, path: &str) -> Result<String, String> {
+    let mime = if path.ends_with(".svg") {
+        "image/svg+xml"
+    } else if path.ends_with(".png") {
+        "image/png"
+    } else {
+        return Err("media icon must be an SVG or PNG package asset".into());
+    };
+    let bytes = package.asset(path).ok_or("media icon asset is missing")?;
+    if bytes.is_empty() || bytes.len() > 8 * 1024 {
+        return Err("media icon must contain between 1 and 8192 bytes".into());
+    }
+    // Workbench icons from packages are displayed as images in the browser's image context.
+    Ok(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
 }
 
 pub(super) fn editors(engine: &AppEngine) -> Vec<MediaExtensionEditor> {
@@ -200,7 +304,47 @@ pub(super) fn editors(engine: &AppEngine) -> Vec<MediaExtensionEditor> {
     })
 }
 
-fn field<'a>(fields: &'a [NodeField], path: &str) -> Option<&'a NodeField> {
+pub(super) fn menus(engine: &AppEngine) -> Vec<MediaExtensionMenuContribution> {
+    super::creation::registry(engine).map_or_else(Vec::new, |registry| {
+        registry
+            .registrations
+            .iter()
+            .filter_map(|(id, item)| {
+                Some(MediaExtensionMenuContribution {
+                    extension_type: id.clone(),
+                    menu: item.menu.clone()?,
+                })
+            })
+            .collect()
+    })
+}
+
+pub(super) fn run_menu_item(engine: &mut AppEngine, media: MediaId, item: u32) -> Result<(), String> {
+    let (id, _) = super::authoring::media(engine, media)?;
+    let Some(AppNode::Media(media)) = engine.nodes.get(id) else {
+        return Err("select extension media first".into());
+    };
+    let settings = active_settings(engine, media).ok_or("media extension settings are unavailable")?;
+    let action = super::creation::registry(engine)
+        .and_then(|registry| registry.registrations.get(media.extension_type()))
+        .and_then(|registration| registration.menu.as_ref())
+        .and_then(|menu| menu.items.get(item as usize))
+        .ok_or("media menu item is unavailable")?;
+    match &action.action {
+        MediaExtensionMenuAction::ClearRecords { collection } => {
+            let folder = child_path(engine, settings, collection)
+                .filter(|id| engine.nodes.get(*id).is_some_and(|node| node.as_any().is::<Folder>()))
+                .ok_or("media record collection is missing")?;
+            let records: Vec<_> = children(engine, folder).collect();
+            for node in records {
+                engine.edits.push(Edit::RemoveNode { node });
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn field<'a>(fields: &'a [NodeField], path: &str) -> Option<&'a NodeField> {
     if let Some((folder, rest)) = path.split_once('/') {
         let fields = fields.iter().find_map(|field| match field {
             NodeField::Folder { id, fields, .. } if id == folder => Some(fields),
@@ -231,7 +375,13 @@ pub(super) fn is_fixed_settings(engine: &AppEngine, id: NodeId) -> bool {
     while let Some(node) = current.and_then(|id| engine.nodes.get(id)) {
         let parent = node.node_data().parent;
         if matches!(node, AppNode::ExtensionNode(_)) && node.node_data().meta.decl_id.0 == SETTINGS {
-            return matches!(parent.and_then(|id| engine.nodes.get(id)),
+            let Some(folder) = parent
+                .and_then(|id| engine.nodes.get(id))
+                .filter(|node| crate::parameters::is_parameter_folder(*node))
+            else {
+                return false;
+            };
+            return matches!(folder.node_data().parent.and_then(|id| engine.nodes.get(id)),
                 Some(AppNode::Media(media)) if media.kind() == MediaKind::Extension);
         }
         if matches!(node, AppNode::Media(_)) {
@@ -242,29 +392,44 @@ pub(super) fn is_fixed_settings(engine: &AppEngine, id: NodeId) -> bool {
     false
 }
 
-pub(super) fn validate_settings(
-    media: &MediaNode,
-    settings: &ExtensionNode,
-    already_present: bool,
-) -> Result<(), String> {
-    let identity = settings
-        .identity()
-        .and_then(|identity| split_qualified_id(&identity.id));
-    if media.kind() != MediaKind::Extension
-        || already_present
-        || settings.node_data().meta.decl_id.0 != SETTINGS
-        || !matches!((split_qualified_id(media.extension_type()), identity),
-            (Some((media_package, _)), Some((settings_package, _))) if media_package == settings_package)
+fn parameters(engine: &AppEngine, media: &MediaNode) -> Option<NodeId> {
+    let id = child(engine, media, PARAMETERS)?;
+    crate::parameters::is_parameter_folder(engine.nodes.get(id)?).then_some(id)
+}
+
+pub(super) fn validate_settings(engine: &AppEngine, media: &MediaNode) -> Result<bool, String> {
+    let mut found = false;
+    for id in parameters(engine, media)
+        .into_iter()
+        .flat_map(|id| children(engine, id))
     {
-        return Err("invalid settings owner for extension media".into());
+        let Some(node) = engine.nodes.get(id) else { continue };
+        if !matches!(node, AppNode::ExtensionNode(_)) && node.node_data().meta.decl_id.0 != SETTINGS {
+            continue;
+        }
+        let AppNode::ExtensionNode(settings) = node else {
+            return Err("invalid settings node for extension media".into());
+        };
+        let identity = settings
+            .identity()
+            .and_then(|identity| split_qualified_id(&identity.id));
+        if media.kind() != MediaKind::Extension
+            || found
+            || settings.node_data().meta.decl_id.0 != SETTINGS
+            || !matches!((split_qualified_id(media.extension_type()), identity),
+                (Some((media_package, _)), Some((settings_package, _))) if media_package == settings_package)
+        {
+            return Err("invalid settings owner for extension media".into());
+        }
+        found = true;
     }
-    Ok(())
+    Ok(found)
 }
 
 fn binding<'a>(engine: &'a AppEngine, media: &MediaNode) -> Option<(&'a Renderer, NodeId)> {
     let registry = super::creation::registry(engine)?;
     let item = registry.registrations.get(media.extension_type())?;
-    let settings = child(engine, media, SETTINGS)?;
+    let settings = child(engine, engine.nodes.get(parameters(engine, media)?)?, SETTINGS)?;
     let AppNode::ExtensionNode(node) = engine.nodes.get(settings)? else {
         return None;
     };
@@ -276,6 +441,22 @@ fn binding<'a>(engine: &'a AppEngine, media: &MediaNode) -> Option<(&'a Renderer
     }
 
     Some((&item.renderer, settings))
+}
+
+pub(super) fn active_settings(engine: &AppEngine, media: &MediaNode) -> Option<NodeId> {
+    binding(engine, media).map(|(_, settings)| settings)
+}
+
+pub(super) fn animation_parameters(engine: &AppEngine, media: &MediaNode) -> Option<(NodeId, HashSet<NodeId>)> {
+    let (renderer, settings) = binding(engine, media)?;
+    let resolve = |path: &str| child_path(engine, settings, path);
+    let parameters = match renderer {
+        Renderer::FlatColor { parameter } => resolve(parameter).into_iter().collect(),
+        Renderer::Canvas { .. } => return None,
+        #[cfg(particle_gpu)]
+        Renderer::Compute { layout, .. } => layout.parameter_paths().filter_map(resolve).collect(),
+    };
+    Some((settings, parameters))
 }
 
 pub(super) fn source(
@@ -294,7 +475,7 @@ pub(super) fn source(
                 rgba: Some([*r as f32, *g as f32, *b as f32, *a as f32]),
             })
         }
-        Renderer::CanvasStrokes { .. } => Some(ChannelSource::ExtensionCanvas),
+        Renderer::Canvas { .. } => Some(ChannelSource::ExtensionCanvas),
         #[cfg(particle_gpu)]
         Renderer::Compute { prepared, .. } => Some(ChannelSource::ExtensionCompute {
             canvas: prepared.as_ref()?.output_descriptor().extent,
@@ -302,35 +483,92 @@ pub(super) fn source(
     }
 }
 
-pub(super) fn canvas(engine: &AppEngine, media: &MediaNode, samples: &Samples) -> Option<Arc<drawing::Scene>> {
-    let (Renderer::CanvasStrokes { layout }, settings) = binding(engine, media)? else {
+pub(super) fn canvas(engine: &AppEngine, media: &MediaNode, samples: &Samples) -> Option<Arc<canvas::Scene>> {
+    let (Renderer::Canvas { layout, prepared }, settings) = binding(engine, media)? else {
         return None;
     };
-    media.extensions.drawing.get(media.preview_revision(), samples, || {
-        drawing::Scene::capture(engine, layout, settings, samples)
+    media.extensions.canvas.get(media.preview_revision(), samples, || {
+        canvas::Scene::capture(engine, layout, prepared.as_ref()?, settings, samples)
     })
 }
 
 #[cfg(particle_gpu)]
-pub(super) fn compute(
-    engine: &AppEngine,
-    media: &MediaNode,
-    samples: &Samples,
-) -> Option<Arc<golden_video::compute::ComputeInvocation>> {
+pub(super) fn compute(engine: &AppEngine, media: &MediaNode, samples: &Samples) -> Option<Arc<compute::Capture>> {
     let (Renderer::Compute { layout, prepared }, settings) = binding(engine, media)? else {
         return None;
     };
     let prepared = prepared.as_ref()?;
     media.extensions.compute.get(media.preview_revision(), samples, || {
-        layout.capture(prepared, engine, settings, samples)
+        let mut live = media.extensions.live_uniform.lock().ok()?;
+        layout.capture(prepared, engine, settings, samples, &mut live)
     })
 }
 
 #[derive(Default)]
 pub(super) struct RuntimeCapture {
-    drawing: CaptureCache<drawing::Scene>,
+    canvas: CaptureCache<canvas::Scene>,
     #[cfg(particle_gpu)]
-    compute: CaptureCache<golden_video::compute::ComputeInvocation>,
+    compute: CaptureCache<compute::Capture>,
+    #[cfg(particle_gpu)]
+    live_uniform: Mutex<Option<golden_video::compute::LiveUniform>>,
+}
+
+#[cfg(particle_gpu)]
+pub(super) fn live_editor_operation(
+    engine: &mut AppEngine,
+    operation: &str,
+    payload: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    use golden_core::node::NodeUuid;
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Write {
+        media: MediaId,
+        name: String,
+        bytes: Vec<u8>,
+    }
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Remove {
+        media: MediaId,
+        row: NodeUuid,
+    }
+    enum Input {
+        Write(String, Vec<u8>),
+        Remove(NodeUuid),
+    }
+    let (media_id, input) = if operation == "write-compute-input" {
+        let Write { media, name, bytes } = serde_json::from_value(payload).map_err(|error| error.to_string())?;
+        (media, Input::Write(name, bytes))
+    } else {
+        let Remove { media, row } = serde_json::from_value(payload).map_err(|error| error.to_string())?;
+        (media, Input::Remove(row))
+    };
+    let (id, _) = super::authoring::media(engine, media_id)?;
+    let Some(AppNode::Media(media)) = engine.nodes.get(id) else {
+        return Err("select compute media first".into());
+    };
+    let Some((Renderer::Compute { layout, .. }, settings)) = binding(engine, media) else {
+        return Err("compute media is unavailable".into());
+    };
+    if let Input::Write(name, bytes) = input {
+        let mut live = media
+            .extensions
+            .live_uniform
+            .lock()
+            .map_err(|_| "transient input is unavailable")?;
+        layout.write_input(&mut live, &name, bytes)?;
+    } else if let Input::Remove(row) = input {
+        let folder = layout
+            .texture_rows_folder(engine, settings)
+            .ok_or("texture collection is unavailable")?;
+        let node = engine
+            .node_id_by_uuid(row)
+            .filter(|id| children(engine, folder).any(|child| child == *id))
+            .ok_or("texture row is outside the collection")?;
+        engine.edits.push(Edit::RemoveNode { node });
+    }
+    Ok(serde_json::Value::Null)
 }
 
 struct CaptureCache<T>(Mutex<Option<(u64, Option<Arc<T>>)>>);
@@ -365,17 +603,13 @@ fn children(engine: &AppEngine, parent: NodeId) -> impl Iterator<Item = NodeId> 
     })
 }
 
-fn unit(value: f64) -> Option<f32> {
-    value.is_finite().then(|| value.clamp(0.0, 1.0) as f32)
-}
-
 fn value<'a>(engine: &'a AppEngine, owner: NodeId, path: &str, samples: &'a Samples) -> Option<&'a ParamValue> {
     let parameter = child_path(engine, owner, path)?;
     let field = engine.nodes.get(parameter)?.as_any().downcast_ref::<Parameter>()?;
     Some(samples.get(&parameter).unwrap_or(&field.value))
 }
 
-fn child_path(engine: &AppEngine, mut parent: NodeId, path: &str) -> Option<NodeId> {
+pub(super) fn child_path(engine: &AppEngine, mut parent: NodeId, path: &str) -> Option<NodeId> {
     let mut end = 0;
     for segment in path.split('/') {
         end += segment.len();

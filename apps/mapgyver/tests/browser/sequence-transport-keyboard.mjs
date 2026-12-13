@@ -16,6 +16,7 @@ try {
 	await tab('Medias').click();
 	const medias = page.getByRole('region', { name: 'Medias', exact: true });
 	await medias.getByRole('button', { name: 'Add child item', exact: true }).first().click();
+	await page.getByRole('menuitem', { name: 'Compositing', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Sequence', exact: true }).click();
 	await medias.getByRole('button', { name: 'Sequence', exact: true }).click();
 	await tab('Sequence Editor').click();

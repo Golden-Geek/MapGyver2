@@ -1,11 +1,14 @@
 import type { ParamValue, UiNodeDto, WorkbenchSession } from 'golden_ui';
 import { mediaChannels } from '../media/hierarchy';
 import type { ChannelReference } from '../media/generated/ChannelReference';
+import { noiseOffset, type PatternNoise } from './pattern-noise';
 import {
 	axes,
 	basis,
 	circle,
+	cross,
 	length,
+	minus,
 	outputCamera,
 	origin,
 	plus,
@@ -20,11 +23,16 @@ export const sceneType = 'mapgyver.particle.scene';
 export const particleFolderType = 'mapgyver.particle.folder';
 export const particleSettingsType = 'mapgyver.particle.particles';
 export const fieldForceType = 'mapgyver.particle.field_force';
+export const emitterGroupType = 'mapgyver.particle.emitter_group';
+export const forceGroupType = 'mapgyver.particle.force_group';
+export const lightGroupType = 'mapgyver.particle.light_group';
 export const opticalForceType = 'mapgyver.particle.optical_force';
 export const opticalEmitterType = 'mapgyver.particle.optical_emitter';
 export const behaviorDefinitionType = 'mapgyver.particle.behavior_definition';
 export const behaviorInstanceType = 'mapgyver.particle.behavior_instance';
 export const patternType = 'mapgyver.particle.group_pattern';
+export const patternLayerType = 'mapgyver.particle.group_pattern_layer';
+export const particleLightType = 'mapgyver.particle.light';
 const kinds = {
 	'mapgyver.particle.emitter': 'emitter',
 	[opticalEmitterType]: 'emitter',
@@ -32,8 +40,10 @@ const kinds = {
 	'mapgyver.particle.directional_force': 'directional',
 	'mapgyver.particle.vortex': 'vortex',
 	[fieldForceType]: 'field',
-	'mapgyver.particle.emitter_group': 'group',
-	'mapgyver.particle.force_group': 'group',
+	[emitterGroupType]: 'group',
+	[forceGroupType]: 'group',
+	[lightGroupType]: 'group',
+	[particleLightType]: 'light',
 	'mapgyver.particle.camera': 'camera'
 } as const;
 export type Kind = (typeof kinds)[keyof typeof kinds] | 'spatial';
@@ -46,6 +56,7 @@ const roleKinds = {
 	plane: 'vec2',
 	torusInner: 'float',
 	torusTube: 'float',
+	meshScale: 'float',
 	patternSize: 'float'
 } as const;
 export type Role = keyof typeof roleKinds;
@@ -102,10 +113,53 @@ export function finalChannel(session: WorkbenchSession, media: UiNodeDto): Chann
 }
 
 type ParameterNode = UiNodeDto & { data: Extract<UiNodeDto['data'], { kind: 'parameter' }> };
+interface PatternLayout {
+	id: string;
+	shape: 'Circle' | 'Line';
+	size: number;
+	rotation: V3;
+	phase: number;
+	weight: number;
+	blend: 'Add' | 'Mix' | 'Subtract';
+	orient: boolean;
+	noise?: PatternNoise;
+}
+
+function patternNoise(fields: ReadonlyMap<string, ParamValue>): PatternNoise | undefined {
+	const shape = fields.get('shape');
+	if (shape?.kind !== 'enum' || shape.value !== 'Perlin Noise') return;
+	const volume = fields.get('noise_volume');
+	const radius = fields.get('noise_radius');
+	const extent = fields.get('noise_extent');
+	const seed = fields.get('noise_seed');
+	const sphere = volume?.kind === 'enum' && volume.value === 'Sphere';
+	const r = radius?.kind === 'float' ? radius.value : 2;
+	return {
+		sphere,
+		halfExtent: sphere ? [r, r, r] : extent?.kind === 'vec3' ? scale(extent.value, 0.5) : [2, 2, 2],
+		seed: seed?.kind === 'int' ? seed.value : 0
+	};
+}
+
+function patternOrientation(layers: PatternLayout[]): PatternLayout | undefined {
+	let remaining = 1;
+	for (const layer of layers.toReversed()) {
+		if (
+			!layer.noise &&
+			layer.shape === 'Circle' &&
+			layer.orient &&
+			layer.size * (remaining * layer.weight) !== 0
+		)
+			return layer;
+		if (layer.blend === 'Mix') remaining *= 1 - layer.weight;
+		if (remaining === 0) break;
+	}
+}
+
 export interface SpatialObject {
 	node: UiNodeDto;
 	kind: Kind;
-	shape: 'Point' | 'Directional' | 'Box' | 'Omni' | 'Plane' | 'Torus';
+	shape: 'Point' | 'Directional' | 'Box' | 'Omni' | 'Spot' | 'Plane' | 'Torus' | 'Mesh';
 	params: Partial<Record<Role, ParameterNode>>;
 	position: V3;
 	rotation: V3;
@@ -113,6 +167,8 @@ export interface SpatialObject {
 	planeSize: V2;
 	torusInner: number;
 	torusTube: number;
+	meshScale: number;
+	meshTorus: boolean;
 	radius: number;
 	globalForce: boolean;
 	outerFade: boolean;
@@ -121,16 +177,16 @@ export interface SpatialObject {
 	ortho: number;
 	cameraPose?: ReturnType<typeof outputCamera>;
 	cameraTarget?: V3;
-	cameraAngles?: V2;
+	cameraAngles?: V3;
 	projectionGuide?: { wires: Wire[]; radius: number };
 	fieldKind?: string;
 	pattern?: {
-		id: string;
 		shape: 'Circle' | 'Line';
 		count: number;
 		size: number;
-		phase: number;
-		template: SpatialObject;
+		noise?: PatternNoise;
+		layers: PatternLayout[];
+		templates: SpatialObject[];
 	};
 }
 
@@ -150,17 +206,70 @@ export function objectFor(
 		declaredKind === 'camera' && (mode === 'Room' || mode === 'Cylinder' || mode === 'Dome')
 			? mode
 			: null;
-	const template = items.find((child) => child.decl_id === 'template');
 	const pattern = items.find((child) => child.node_type === patternType);
-	const shared =
-		declaredKind === 'group' && template ? objectFor(session, template, directionIndex) : null;
+	const patternNodes = items.filter(
+		(child) => child.node_type === patternType || child.node_type === patternLayerType
+	);
+	let selectedPattern = pattern;
+	for (let id = session.selectedNodeId; pattern && id != null && id !== node.node_id;) {
+		const selected = patternNodes.find((pattern) => pattern.node_id === id);
+		if (selected) {
+			selectedPattern = selected;
+			break;
+		}
+		id = session.graph.state.parentById.get(id) ?? null;
+	}
+	const isForceGroup = node.node_type === forceGroupType;
+	const layouts = patternNodes
+		.filter(({ meta }) => meta.enabled)
+		.map((layer): PatternLayout => {
+			const fields = new Map(
+				children(session, layer).flatMap((child) =>
+					child.data.kind === 'parameter' ? [[child.decl_id, child.data.param.value] as const] : []
+				)
+			);
+			const shape = fields.get('shape');
+			const blend = fields.get('blend_mode');
+			const rotation = fields.get('rotation');
+			const orient = fields.get('orient_along_path');
+			const number = (key: string, fallback: number) => {
+				const value = fields.get(key);
+				return value?.kind === 'float' ? value.value : fallback;
+			};
+			return {
+				id: layer.uuid,
+				shape: shape?.kind === 'enum' && shape.value === 'Line' ? 'Line' : 'Circle',
+				size: number('size', 2),
+				rotation: rotation?.kind === 'vec3' ? rotation.value : origin,
+				phase: number('phase', 0),
+				weight: number('weight', 1),
+				blend:
+					blend?.kind === 'enum' && (blend.value === 'Mix' || blend.value === 'Subtract')
+						? blend.value
+						: 'Add',
+				orient: orient?.kind === 'bool' && orient.value,
+				noise: patternNoise(fields)
+			};
+		});
+	const oriented = !!patternOrientation(layouts);
+	const templates = pattern
+		? items
+				.filter((child) =>
+					isForceGroup ? child.node_type === fieldForceType : child.decl_id === 'template'
+				)
+				.map((child) => objectFor(session, child, directionIndex))
+				.filter(
+					(object): object is SpatialObject =>
+						!!object && (!object.globalForce || (oriented && fieldHasAxis(object.fieldKind)))
+				)
+		: [];
+	const center =
+		templates.find(({ node }) => session.isNodeEnabledInHierarchy(node.node_id)) ?? templates[0];
 	const groupParams =
-		declaredKind === 'group' && pattern && template
+		declaredKind === 'group' && selectedPattern
 			? [
-					...children(session, pattern),
-					...particleParameterChildren(session, template).filter((p) =>
-						['position', 'local_force'].includes(p.decl_id.split('/').at(-1) ?? '')
-					)
+					...children(session, selectedPattern),
+					...(center?.params.translation ? [center.params.translation] : [])
 				]
 			: null;
 	const params: SpatialObject['params'] = {};
@@ -192,15 +301,17 @@ export function objectFor(
 	const num = (value: ParamValue | undefined, fallback: number) =>
 		value?.kind === 'float' ? value.value : fallback;
 	const shape = values.get('shape');
+	const meshType = values.get('mesh_type');
 	const planeSize = values.get('plane_size');
 	const lens = values.get('lens_type') ?? values.get('projection');
 	const immersive = immersiveMode
 		? immersiveGuide(immersiveMode, values, vec('translation'), vec('rotation'))
 		: null;
 	const fieldKind = values.get('field');
-	const count = values.get('count');
 	const local = values.get('local_force');
-	const globalForce = declaredKind !== 'opticalForce' && local?.kind === 'bool' && !local.value;
+	const globalForce =
+		(isForceGroup && !templates.length) ||
+		(declaredKind !== 'opticalForce' && local?.kind === 'bool' && !local.value);
 	const target = values.get('target_position');
 	const cameraTarget: V3 | undefined =
 		kind === 'camera' && !immersive
@@ -208,7 +319,13 @@ export function objectFor(
 				? target.value
 				: [0, 0.5, 0]
 			: undefined;
-	const cameraAngles: V2 = [num(values.get('pan'), 0), num(values.get('tilt'), 0)];
+	const cameraAngles: V3 = [
+		num(values.get('pan'), 0),
+		num(values.get('tilt'), 0),
+		num(values.get('roll'), 0)
+	];
+	const count = pattern && children(session, pattern).find((child) => child.decl_id === 'count');
+	const members = count?.data.kind === 'parameter' ? count.data.param.value : null;
 	return {
 		node,
 		kind,
@@ -219,8 +336,10 @@ export function objectFor(
 					  (shape.value === 'Directional' ||
 							shape.value === 'Box' ||
 							shape.value === 'Omni' ||
+							shape.value === 'Spot' ||
 							shape.value === 'Plane' ||
-							shape.value === 'Torus')
+							shape.value === 'Torus' ||
+							shape.value === 'Mesh')
 					? shape.value
 					: 'Point',
 		params,
@@ -243,21 +362,23 @@ export function objectFor(
 		planeSize: planeSize?.kind === 'vec2' ? planeSize.value : [2, 2],
 		torusInner: num(values.get('torus_inner_radius'), 0.75),
 		torusTube: num(values.get('torus_tube_radius'), 0.25),
+		meshScale: num(values.get('mesh_scale'), 1),
+		meshTorus: meshType?.kind === 'enum' && meshType.value === 'Torus',
 		radius: num(params.radius?.data.param.value, 1),
 		globalForce,
 		outerFade: num(values.get('weight_fade'), 0) > 0 && num(values.get('outside_factor'), 0) > 0,
-		spread: num(values.get('spread'), 0),
+		spread: num(values.get(kind === 'light' ? 'cone_angle' : 'spread'), 0),
 		field: num(values.get('field_of_view'), 48),
 		fieldKind: fieldKind?.kind === 'enum' ? fieldKind.value : undefined,
 		pattern:
-			groupParams && pattern && shared && !globalForce
+			groupParams && templates.length
 				? {
-						id: pattern.uuid,
 						shape: shape?.kind === 'enum' && shape.value === 'Line' ? 'Line' : 'Circle',
-						count: count?.kind === 'int' ? clampCount(count.value) : 2,
+						count: members?.kind === 'int' ? clampCount(members.value) : 2,
 						size: num(values.get('size'), 2),
-						phase: num(values.get('phase'), 0),
-						template: shared
+						noise: patternNoise(values),
+						layers: layouts,
+						templates
 					}
 				: undefined,
 		ortho:
@@ -385,9 +506,16 @@ export const roleEnabled = (object: SpatialObject, role: Role) => {
 		if (role === 'extent' && object.shape !== 'Box') return false;
 		if (role === 'plane' && object.shape !== 'Plane') return false;
 		if ((role === 'torusInner' || role === 'torusTube') && object.shape !== 'Torus') return false;
+		if (role === 'meshScale' && object.shape !== 'Mesh') return false;
 	}
 	if (object.kind === 'field' && role === 'rotation' && !fieldHasAxis(object.fieldKind))
 		return false;
+	if (object.kind === 'light' && object.shape === 'Omni' && role === 'rotation') return false;
+	if (object.pattern) {
+		if (role === 'extent') return object.pattern.noise?.sphere === false;
+		if (role === 'radius') return object.pattern.noise?.sphere === true;
+		if (role === 'patternSize') return !object.pattern.noise;
+	}
 	return true;
 };
 
@@ -400,6 +528,7 @@ export const colorFor: Record<Kind, string> = {
 	opticalForce: '#c3a6ff',
 	group: '#ffcb85',
 	camera: '#9abaff',
+	light: '#ffe5a7',
 	spatial: '#f4c27e'
 };
 const path = (points: V3[]): Wire[] => points.slice(1).map((point, i) => [points[i], point]);
@@ -413,7 +542,11 @@ function corners(at: V3, right: V3, up: V3) {
 }
 const loop = (points: V3[]) => path([...points, points[0]]);
 const orientedEmitter = (shape: SpatialObject['shape']) =>
-	shape === 'Directional' || shape === 'Box' || shape === 'Plane' || shape === 'Torus';
+	shape === 'Directional' ||
+	shape === 'Box' ||
+	shape === 'Plane' ||
+	shape === 'Torus' ||
+	shape === 'Mesh';
 const omniRadius = 0.5;
 
 function sphereWires(at: V3, [right, up, forward]: Basis, radius: number): Wire[] {
@@ -424,19 +557,32 @@ function sphereWires(at: V3, [right, up, forward]: Basis, radius: number): Wire[
 	];
 }
 
-export function outerFadeWires(object: SpatialObject): Wire[] {
+function boxWires(at: V3, [right, up, forward]: Basis, half: V3): Wire[] {
+	const face = (sign: number) =>
+		corners(plus(at, scale(forward, sign * half[2])), scale(right, half[0]), scale(up, half[1]));
+	const front = face(1),
+		back = face(-1);
+	return [...loop(front), ...loop(back), ...front.map((p, i): Wire => [p, back[i]])];
+}
+
+export function outerFadeWires(object: SpatialObject, frame = basis(object.rotation)): Wire[] {
 	return object.outerFade && object.params.radius && !object.globalForce
-		? sphereWires(object.position, basis(object.rotation), 2 * object.radius)
+		? sphereWires(object.position, frame, 2 * object.radius)
 		: [];
 }
 
-export function shapeWires(object: SpatialObject, aspect: number): Wire[] {
+export function shapeWires(object: SpatialObject, aspect: number, memberFrame?: Basis): Wire[] {
 	const { position: at, rotation, extent, kind, shape, radius, spread, field, ortho } = object;
-	const orientation = basis(rotation);
+	const orientation = memberFrame ?? basis(rotation);
 	const [right, up, forward] = orientation;
 	const result: Wire[] = [];
 	if (object.pattern) {
-		const { shape, size } = object.pattern;
+		const { shape, size, noise } = object.pattern;
+		if (noise) {
+			return noise.sphere
+				? sphereWires(at, orientation, noise.halfExtent[0])
+				: boxWires(at, orientation, noise.halfExtent);
+		}
 		if (shape === 'Circle') return loop(circle(at, right, up, size));
 		return [[plus(at, scale(right, -size / 2)), plus(at, scale(right, size / 2))]];
 	}
@@ -471,11 +617,22 @@ export function shapeWires(object: SpatialObject, aspect: number): Wire[] {
 	}
 	if (object.params.radius && !object.globalForce)
 		result.push(...sphereWires(at, orientation, radius));
+	if (kind === 'light') {
+		if (shape === 'Omni') return sphereWires(at, orientation, 0.36);
+		if (shape === 'Spot') {
+			const radiusAtOne = Math.tan((spread * radians) / 2);
+			const depth = 1 / Math.max(1, radiusAtOne);
+			const tip = plus(at, scale(forward, depth));
+			const rim = circle(tip, right, up, depth * radiusAtOne, 32);
+			return [...loop(rim), ...rim.filter((_, i) => i % 8 === 0).map((p): Wire => [at, p])];
+		}
+	}
 	if (
 		kind === 'directional' ||
+		kind === 'light' ||
 		kind === 'vortex' ||
 		fieldHasAxis(object.fieldKind) ||
-		(kind === 'emitter' && orientedEmitter(shape))
+		(kind === 'emitter' && (orientedEmitter(shape) || (shape === 'Point' && memberFrame)))
 	) {
 		const tip = plus(at, scale(forward, 0.95));
 		result.push(
@@ -488,22 +645,16 @@ export function shapeWires(object: SpatialObject, aspect: number): Wire[] {
 		);
 	}
 	if ((kind === 'emitter' && shape === 'Box') || (kind === 'spatial' && object.params.extent)) {
-		const box = (sign: number) =>
-			corners(
-				plus(at, scale(forward, (sign * extent[2]) / 2)),
-				scale(right, extent[0] / 2),
-				scale(up, extent[1] / 2)
-			);
-		const front = box(1),
-			back = box(-1);
-		result.push(...loop(front), ...loop(back), ...front.map((p, i): Wire => [p, back[i]]));
+		result.push(...boxWires(at, orientation, scale(extent, 0.5)));
 	}
 	if ((kind === 'emitter' && shape === 'Plane') || kind === 'opticalForce') {
 		const [width, height] = object.planeSize;
 		result.push(...loop(corners(at, scale(right, width / 2), scale(up, height / 2))));
 	}
-	if (kind === 'emitter' && shape === 'Torus') {
-		const { torusInner: inner, torusTube: tube } = object;
+	if (kind === 'emitter' && (shape === 'Torus' || (shape === 'Mesh' && object.meshTorus))) {
+		const meshScale = shape === 'Mesh' ? object.meshScale : 1;
+		const inner = object.torusInner * meshScale;
+		const tube = object.torusTube * meshScale;
 		const major = inner + tube;
 		result.push(...loop(circle(at, right, up, inner + 2 * tube)));
 		if (inner > 0 && tube > 0) result.push(...loop(circle(at, right, up, inner)));
@@ -530,7 +681,7 @@ export function shapeWires(object: SpatialObject, aspect: number): Wire[] {
 		);
 	}
 	if (kind === 'emitter' && (shape === 'Point' || shape === 'Directional') && spread > 0) {
-		const [r, u, f] = shape === 'Point' ? basis([90, 0, 0]) : [right, up, forward];
+		const [r, u, f] = shape === 'Point' && !memberFrame ? basis([90, 0, 0]) : [right, up, forward];
 		const cone = circle(
 			plus(at, scale(f, 0.85 * Math.cos(spread * radians))),
 			r,
@@ -544,32 +695,67 @@ export function shapeWires(object: SpatialObject, aspect: number): Wire[] {
 }
 
 /** Generated guides never enter the editor's object/selection/transform list. */
-export function memberGuides(object: SpatialObject, phaseOffset: number, aspect: number) {
+export function memberGuides(
+	object: SpatialObject,
+	template: SpatialObject,
+	phaseOffsets: ReadonlyMap<string, number> | null,
+	aspect: number
+) {
 	const pattern = object.pattern;
 	if (!pattern) return [];
-	const { shape, size, count, phase, template } = pattern;
-	const [right, up] = basis(object.rotation);
+	const { count } = pattern;
 	const wrap = (cycle: number) => cycle - Math.floor(cycle);
-	// Match the pattern offset in both particle shaders. Template orientation is independent.
-	const time = wrap(phase) + phaseOffset;
-	if (!Number.isFinite(time)) return [];
+	const layers = pattern.layers.map((layout) => ({
+		...layout,
+		axes: basis(layout.rotation),
+		time: wrap(layout.phase) + (phaseOffsets?.get(layout.id) ?? 0)
+	}));
+	const sourceId = patternOrientation(pattern.layers)?.id;
+	const source = layers.find((layer) => layer.id === sourceId);
 	return Array.from({ length: count }, (_, index) => {
-		const offset = shape === 'Circle' ? index / count : (0.5 * index) / (count - 1);
-		const cycle = wrap(time + offset);
-		const angle = 2 * Math.PI * cycle;
-		const line = 0.5 - Math.abs(2 * cycle - 1);
-		const position = plus(
-			object.position,
-			shape === 'Circle'
-				? plus(scale(right, Math.cos(angle) * size), scale(up, Math.sin(angle) * size))
-				: scale(right, line * size)
+		const offset = layers.reduce(
+			(combined, { shape, size, time, axes: [right, up, forward], weight, blend, noise }) => {
+				let delta: V3;
+				if (noise) {
+					const [x, y, z] = noiseOffset(noise, time, index);
+					delta = plus(plus(scale(right, x), scale(up, y)), scale(forward, z));
+				} else {
+					const cycle = wrap(
+						time + (shape === 'Circle' ? index / count : (0.5 * index) / (count - 1))
+					);
+					const angle = 2 * Math.PI * cycle;
+					delta =
+						shape === 'Circle'
+							? plus(scale(right, Math.cos(angle) * size), scale(up, Math.sin(angle) * size))
+							: scale(right, (0.5 - Math.abs(2 * cycle - 1)) * size);
+				}
+				return plus(
+					blend === 'Mix' ? scale(combined, 1 - weight) : combined,
+					scale(delta, blend === 'Subtract' ? -weight : weight)
+				);
+			},
+			origin
 		);
+		const position = plus(template.position, offset);
 		const member = { ...template, position };
+		let frame: Basis | undefined;
+		if (source) {
+			const angle = 2 * Math.PI * wrap(source.time + index / count);
+			const [right, up] = source.axes;
+			const sign = source.blend === 'Subtract' ? -1 : 1;
+			const forward = scale(plus(scale(right, -Math.sin(angle)), scale(up, Math.cos(angle))), sign);
+			const normal = cross(right, up);
+			const side = cross(normal, forward);
+			const rotate = ([x, y, z]: V3) =>
+				plus(plus(scale(side, x), scale(normal, y)), scale(forward, z));
+			const [x, y, z] = basis(template.rotation);
+			frame = [rotate(x), rotate(y), rotate(z)];
+		}
 		return {
 			index,
 			position,
-			wires: shapeWires(member, aspect),
-			outerWires: outerFadeWires(member)
+			wires: shapeWires(member, aspect, frame),
+			outerWires: outerFadeWires(member, frame)
 		};
 	});
 }
@@ -577,8 +763,24 @@ export function memberGuides(object: SpatialObject, phaseOffset: number, aspect:
 export function framingRadius(object: SpatialObject): number {
 	if (object.pattern)
 		return (
-			(object.pattern.shape === 'Circle' ? object.pattern.size : object.pattern.size / 2) +
-			framingRadius(object.pattern.template)
+			object.pattern.layers.reduce(
+				(radius, { shape, size, weight, blend, noise }) =>
+					radius * (blend === 'Mix' ? 1 - weight : 1) +
+					weight *
+						(noise
+							? noise.sphere
+								? noise.halfExtent[0]
+								: length(noise.halfExtent)
+							: shape === 'Circle'
+								? size
+								: size / 2),
+				0
+			) +
+			Math.max(
+				...object.pattern.templates.map(
+					(template) => length(minus(template.position, object.position)) + framingRadius(template)
+				)
+			)
 		);
 	if (object.params.radius && !object.globalForce)
 		return object.radius * (object.outerFade ? 2 : 1);
@@ -591,5 +793,7 @@ export function framingRadius(object: SpatialObject): number {
 		return Math.hypot(...object.planeSize) / 2;
 	if (object.kind === 'emitter' && object.shape === 'Torus')
 		return object.torusInner + 2 * object.torusTube;
+	if (object.kind === 'emitter' && object.shape === 'Mesh')
+		return object.meshScale * (object.meshTorus ? object.torusInner + 2 * object.torusTube : 1.5);
 	return object.kind === 'emitter' && object.shape === 'Point' ? 0.5 : 1;
 }

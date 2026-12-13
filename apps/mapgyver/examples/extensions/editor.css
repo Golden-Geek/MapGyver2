@@ -1,3 +1,5 @@
+@import 'golden_ui/style/colors.css';
+
 * {
 	box-sizing: border-box;
 }
@@ -5,39 +7,32 @@ html {
 	color-scheme: dark;
 }
 body {
+	display: flex;
+	flex-direction: column;
 	margin: 0;
-	padding: 0.75rem;
-	background: #1c2028;
-	color: #eef1f7;
+	block-size: 100dvh;
+	background: var(--gc-color-panel);
+	color: var(--gc-color-text);
 	font:
-		0.875rem system-ui,
+		0.85rem 'DM Sans',
+		'Segoe UI',
 		sans-serif;
 }
-.brush {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 0.75rem 1rem;
-}
-label {
-	display: inline-flex;
-	gap: 0.4rem;
-	align-items: center;
-}
-input {
-	accent-color: #5fcfc8;
-}
-input[type='range'] {
-	inline-size: min(7rem, 27vw);
+main {
+	display: grid;
+	place-items: center;
+	flex: 1;
+	min-block-size: 0;
+	padding: 0.4rem;
+	container-type: size;
 }
 .viewport {
 	--frame-aspect: 1.7777778;
 	position: relative;
-	inline-size: min(100%, calc(65vh * var(--frame-aspect)));
+	inline-size: min(100%, calc(100cqb * var(--frame-aspect)));
 	aspect-ratio: var(--frame-aspect);
-	margin-block-start: 0.75rem;
-	border: 1px solid #444d5c;
-	background: #12151b;
+	outline: 1px solid var(--gc-color-panel-outline);
+	background: var(--gc-color-background);
 }
 .viewport > img,
 .viewport > canvas {
@@ -55,10 +50,13 @@ input[type='range'] {
 }
 canvas {
 	touch-action: none;
+}
+canvas.ready {
 	cursor: crosshair;
 }
-
 p {
-	margin-block: 0.55rem 0;
-	color: #b7c1d3;
+	margin: 0;
+	padding: 0.3rem 0.5rem;
+	border-block-start: 1px solid var(--gc-color-outliner-border);
+	background: var(--gc-color-footer);
 }

@@ -21,7 +21,7 @@ macro_rules! optical_node {
     ($name:ident, $kind:literal, $label:literal, { $($positioning:tt)* }, { $($extra:tt)* }) => {
         #[node($kind, label = $label, user_permissions = editable_object(), can_be_disabled = true)]
         #[children(
-            folder(flow, label = "Optical Flow", can_be_disabled = false) {
+            folder(flow, label = "Optical Flow", color = super::colors::MOTION, can_be_disabled = false) {
                 texture: NodeReference = NodeReference::empty() (label = "Motion Texture",
                     description = "Media or Channel whose changing image drives the particles.",
                     reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets());
@@ -34,7 +34,7 @@ macro_rules! optical_node {
                     description = "Higher sensitivity responds to smaller motion.", constraint_policy = "reject");
                 motion_strength: f64 = 1.0 (label = "Motion Strength", description = "Scales the detected motion. Negative values reverse its direction.");
             }
-            folder(positioning, label = "Positioning", can_be_disabled = false) {
+            folder(positioning, label = "Positioning", color = super::colors::POSITIONING, can_be_disabled = false) {
                 position: Vec3 = Vec3::new(0.0, 0.0, 0.0) (label = "Position", tags = vec!["mapgyver.spatial.translation".into()]);
                 rotation: Vec3 = Vec3::new(0.0, 0.0, 0.0) (label = "Rotation", unit = "deg", tags = vec!["mapgyver.spatial.rotation".into()]);
                 plane_size: Vec2 = Vec2::new(4.0, 2.25) (label = "Plane Size", description = "Full width and height in local XY.",
@@ -68,22 +68,23 @@ optical_node!(ForceNode, "mapgyver.particle.optical_force", "Optical Flow Force"
     falloff: f64 = 1.0 (label = "Falloff Distance", description = "Distance from the projection surface where a local force fades to zero.",
         constraint_policy = "reject", min = 0.000001);
 }, {
-    folder(physics, label = "Physics", can_be_disabled = false) {
+    force_active: bool = false (label = "Force Active", read_only = true, transient_value = true, show_in_inspector_content = false, show_in_nested_inspector = false);
+    folder(physics, label = "Physics", color = super::colors::PHYSICS, can_be_disabled = false) {
         target: Enum = "All" (label = "Target", enum_options = crate::parameters::enum_options(TARGETS), constraint_policy = "reject");
     }
 });
 
 optical_node!(EmitterNode, "mapgyver.particle.optical_emitter", "Optical Emitter", {}, {
-    folder(emission, label = "Emission", can_be_disabled = false) {
+    folder(emission, label = "Emission", color = super::colors::EMISSION, can_be_disabled = false) {
         active: bool = true (label = "Emitting", description = "Stop new births without removing live particles.");
         rate: f64 = 240.0 (label = "Rate", unit = "particles/s", description = "Maximum birth attempts per second. Only moving locations produce particles.",
             constraint_policy = "reject", min = 0.0, widget = "slider");
         group: Enum = "Group 1" (label = "Group", enum_options = crate::parameters::enum_options(&TARGETS[1..]), constraint_policy = "reject");
     }
-    folder(physics, label = "Physics", can_be_disabled = false) {
+    folder(physics, label = "Physics", color = super::colors::PHYSICS, can_be_disabled = false) {
         lifetime: f64 = 2.4 (label = "Lifetime", unit = "s", constraint_policy = "reject", min = 0.001);
     }
-    folder(appearance, label = "Appearance", can_be_disabled = false) {
+    folder(appearance, label = "Appearance", color = super::colors::APPEARANCE, can_be_disabled = false) {
         birth_color: Color = DEFAULT_COLOR [0.0..1.0] (label = "Birth Color", description = "Straight linear RGBA captured at birth.", constraint_policy = "reject");
     }
 });

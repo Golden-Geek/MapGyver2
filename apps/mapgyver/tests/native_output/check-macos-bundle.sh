@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-bundle=$1
+bundle=$(cd "$1" && pwd)
 architecture=$2
 contents="$bundle/Contents"
 frameworks="$contents/Frameworks"
 name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$contents/Info.plist")
 binary="$contents/MacOS/$name"
-[[ -x "$binary" ]]
+encoder="$contents/MacOS/mapgyver-ffmpeg"
+[[ -x "$binary" && -x "$encoder" ]]
 libraries=("$frameworks/"*.dylib)
-[[ ${#libraries[@]} -eq 5 ]]
-for item in "$binary" "${libraries[@]}"; do
+[[ ${#libraries[@]} -eq 6 ]]
+for item in "$binary" "$encoder" "${libraries[@]}"; do
     [[ $(lipo -archs "$item") = "$architecture" ]]
     links=$(otool -L "$item" | awk 'NR > 1 {print $1}')
     while IFS= read -r link; do
@@ -28,6 +29,8 @@ for item in "$binary" "${libraries[@]}"; do
     done < <(otool -l "$item" | awk '$1 == "cmd" && $2 == "LC_RPATH" { getline; getline; print $2 }')
 done
 [[ $(otool -L "$binary") = *'@rpath/libavcodec.'* ]]
-[[ -f "$contents/Resources/licenses/video/FFmpeg-LGPL-3.0.txt" ]]
+[[ $(otool -L "$encoder") = *'@rpath/libavcodec.'* ]]
+[[ -f "$contents/Resources/licenses/video/FFmpeg-GPL-3.0.txt" ]]
 codesign --verify --deep --strict "$bundle"
+node "$(dirname "${BASH_SOURCE[0]}")/../package/recorder-encoders.mjs" "$encoder" >&2
 printf '%s\n' "$binary"

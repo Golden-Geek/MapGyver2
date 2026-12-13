@@ -17,7 +17,7 @@ function FetchPinned($Definition, [string]$Name) {
 $taskSourceArchive = FetchPinned $taskPin.ffmpeg 'ffmpeg-source.tar.gz'
 $taskToolArchive = FetchPinned $taskPin.toolchain 'w64devkit.7z.exe'
 $taskAsmArchive = FetchPinned $taskPin.assembler 'nasm.zip'
-$taskSourceParent = Join-Path $taskBase 'source'
+$taskSourceParent = Join-Path $taskBase ('source/' + $taskPin.revision)
 $taskTools = Join-Path $taskBase 'tools'
 New-Item -ItemType Directory -Path $taskSourceParent, $taskTools -Force | Out-Null
 $taskSource = Join-Path $taskSourceParent $taskPin.ffmpeg.root
@@ -39,10 +39,16 @@ $taskStage = Join-Path $taskBase 'stage'
 New-Item -ItemType Directory -Path $taskStage -Force | Out-Null
 $taskOldPath = $env:PATH
 $taskOldEpoch = $env:SOURCE_DATE_EPOCH
+$taskOldPkgConfigPath = $env:PKG_CONFIG_PATH
 $taskOldDirectory = Get-Location
 try {
     $env:PATH = $taskCompiler + ';' + $taskAssembler + ';' + $taskOldPath
     $env:SOURCE_DATE_EPOCH = [string]$taskPin.source_date_epoch
+    $taskEncoders = Join-Path $taskSourceParent 'encoders'
+    & python (Join-Path $PSScriptRoot 'build-encoder-dependencies.py') windows-x64 `
+        $taskSource $taskCache $taskEncoders $Jobs
+    if ($LASTEXITCODE -ne 0) { throw 'Source FFmpeg encoder dependencies failed' }
+    $env:PKG_CONFIG_PATH = (Join-Path $taskEncoders 'install/lib/pkgconfig')
     Set-Location -LiteralPath $taskSource
     # FFmpeg's supported release override must not inherit the parent workspace's Git tags.
     $taskRelease = (Get-Content -LiteralPath 'RELEASE' -Raw).Trim()
@@ -63,19 +69,22 @@ try {
     # dlltool derives temporary names from its output argument; keep long workspace paths out.
     Set-Location -LiteralPath (Join-Path $taskSdk 'lib')
     foreach ($taskDll in Get-ChildItem -LiteralPath (Join-Path $taskSdk 'bin') -Filter '*.dll') {
-        if ($taskDll.Name -notmatch '^(avcodec|avformat|avutil|swresample|swscale)-[0-9]+\.dll$') {
+        if ($taskDll.Name -notmatch '^(avcodec|avfilter|avformat|avutil|swresample|swscale)-[0-9]+\.dll$') {
             throw "Unexpected source SDK library: $($taskDll.Name)"
         }
         $taskLibrary = ($taskDll.Name -split '-')[0]
+        if ($taskLibrary -eq 'avfilter') { continue } # Used by the bundled command, not Rust bindings.
         $taskDefinition = $taskDll.BaseName + '.def'
         & (Join-Path $taskCompiler 'dlltool.exe') '-m' 'i386:x86-64' '-d' $taskDefinition '-D' $taskDll.Name '-l' ($taskLibrary + '.lib')
         if ($LASTEXITCODE -ne 0) { throw "MSVC import library generation failed: $taskLibrary" }
     }
-    Copy-Item -LiteralPath (Join-Path $taskSource 'COPYING.LGPLv3') -Destination (Join-Path $taskSdk 'LICENSE.txt')
+    Copy-Item -LiteralPath (Join-Path $taskSource 'COPYING.GPLv3') -Destination (Join-Path $taskSdk 'LICENSE.txt')
     Copy-Item -LiteralPath (Join-Path $taskSource 'COPYING.GPLv3') -Destination (Join-Path $taskSdk 'GPL-3.0.txt')
+    Copy-Item -LiteralPath (Join-Path $taskEncoders 'install/notices') -Destination $taskSdk -Recurse -Force
     Write-Output "Source SDK: $taskSdk"
 } finally {
     Set-Location -LiteralPath $taskOldDirectory
     $env:PATH = $taskOldPath
     $env:SOURCE_DATE_EPOCH = $taskOldEpoch
+    $env:PKG_CONFIG_PATH = $taskOldPkgConfigPath
 }

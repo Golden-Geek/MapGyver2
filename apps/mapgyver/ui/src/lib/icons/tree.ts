@@ -27,6 +27,7 @@ import particle from './nodes/particle.svg';
 import web from './nodes/web.svg';
 import { particleNodeIcons, resolveParticleIcon } from './particle';
 import { fxNodeIcons } from './fx';
+import { extensionMediaIcon } from '../media/extension-editors.svelte';
 
 export const mediaIcons = {
 	Reference: reference,
@@ -50,11 +51,21 @@ export const mediaIcons = {
 export const panelIcons = { media, screen, surface, recorder };
 export const treeIcons: NodeIconSet = {
 	resolve: (node) => {
-		const lookup = (id: number) => appState.session?.getNodeData(id);
+		const session = appState.session;
+		const lookup = (id: number) => session?.getNodeData(id);
 		const particle = resolveParticleIcon(node, lookup);
 		if (particle) return particle;
 		const kind = mediaIconKind(node, lookup);
+		if (kind === 'Extension' && session) return extensionMediaIcon(session, node) ?? media;
 		return kind ? mediaIcons[kind] : null;
+	},
+	categories: {
+		Files: folder,
+		Generators: solidColor,
+		Inputs: webcam,
+		Compositing: composition,
+		Simulation: particle,
+		Extensions: media
 	},
 	nodeTypes: {
 		...particleNodeIcons,

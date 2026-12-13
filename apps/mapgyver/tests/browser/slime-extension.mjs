@@ -1,295 +1,203 @@
-// Exercise the packaged editor and sampled pixels through the ordinary MapGyver host.
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { chromium } from 'playwright-core';
 import {
 	child,
-	editorPixels,
 	installExtensionArchive,
-	mediaExtensionHost
+	mediaExtensionHost,
+	mediaExtensionSettings,
+	panelParameterControl
 } from './media-extension-host.mjs';
-import {
-	openInitialScreenDesktop,
-	openInitialScreenHeadless
-} from '../headless/initial-screen-host.mjs';
+import { openNativeEditor } from './native-editor.mjs';
 
-assert(process.env.MAPGYVER_TEST_BINARY, 'Select a MapGyver build with browser preview enabled');
-const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-slime-'));
 const archive = process.env.MAPGYVER_TEST_SLIME_PACKAGE;
-const desktop = process.argv.includes('--desktop');
-const nativeWindows = desktop && process.platform === 'win32';
-const environment = { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' };
-let host;
-if (nativeWindows) {
-	assert(archive, 'Select an installed extension archive for the native desktop');
-	const { openNativeEditor } = await import('./native-editor.mjs');
-	host = await openNativeEditor({
-		prepareProfile: (data) => installExtensionArchive(path.dirname(data), archive),
-		environment
-	});
-} else {
-	assert(archive, 'Select a packed Slime extension archive');
-	await installExtensionArchive(directory, archive);
-	host = desktop
-		? await openInitialScreenDesktop(directory, { environment })
-		: await openInitialScreenHeadless(directory, { frontend: true, environment });
-}
-let browser;
-const {
-	authenticate,
-	post,
-	intent,
-	edit,
-	graph,
-	wait,
-	createFromMenu,
-	duplicateMedia,
-	pixels: samplePixels
-} = mediaExtensionHost(host);
+assert(process.env.MAPGYVER_TEST_BINARY, 'Select a bundled MapGyver build with native preview');
+assert(archive, 'Select a packed Slime extension archive');
+const host = await openNativeEditor({
+	prepareProfile: (data) => installExtensionArchive(path.dirname(data), archive)
+});
 
 try {
-	await authenticate();
-	const extent = { width: 320, height: 180 };
-	if (!nativeWindows) browser = await chromium.launch({ headless: true });
-	const page = nativeWindows
-		? host.page
-		: await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+	const { page } = host;
 	page.setDefaultTimeout(10000);
-	const pixels = (source, positions) => samplePixels(page, source, positions);
-	const errors = [];
-	page.on('pageerror', (error) => errors.push(String(error)));
-	if (!nativeWindows) await page.goto(host.base);
+	const {
+		authenticate,
+		post,
+		intent,
+		edit,
+		graph,
+		wait,
+		createFromMenu,
+		verifyInspectorParameter,
+		pixels
+	} = mediaExtensionHost(host);
+	await authenticate();
 	await page
 		.getByRole('tab')
 		.filter({ hasText: /^Medias$/ })
 		.click();
-	const reference = await createFromMenu(page, 'Slime');
+	const reference = await createFromMenu(page, 'Slime', 'Simulation');
+	await verifyInspectorParameter(page, reference.media, 'Slime', 'simulation', 'speed', 1.8);
 	await edit({
 		kind: 'ConfigureMediaResolution',
 		media: reference.media,
-		size: { kind: 'Fixed', extent }
+		size: { kind: 'Fixed', extent: { width: 320, height: 180 } }
 	});
 	assert.equal(
 		(await edit({ kind: 'InspectChannel', reference })).snapshot.definition.source.kind,
 		'ExtensionCompute'
 	);
+
+	const browserRequests = [];
+	page.on('request', (request) => {
+		if (request.url().includes('browser-preview') && request.postData()?.includes(reference.media))
+			browserRequests.push(request.url());
+	});
+	const errors = [];
+	page.on('pageerror', (error) => errors.push(String(error)));
+
 	await page
 		.locator('[data-panel-id="media-manager"]')
 		.getByRole('button', { name: 'Open Slime Editor' })
 		.click();
-	const panel = page.frameLocator('iframe[title="Slime Editor"]');
-	const canvas = panel.locator('canvas');
-	const capture = await page.context().newCDPSession(page);
+	const iframe = page.locator('iframe[title="Slime Editor"]');
+	const canvas = page
+		.frameLocator('iframe[title="Slime Editor"]')
+		.getByLabel('Paint into simulation');
+	const controls = page.getByRole('complementary', { name: 'Editor controls' });
+	await page
+		.locator('.native-preview[data-preview-installed="true"]')
+		.filter({ has: iframe })
+		.waitFor();
+	assert.equal(await page.frameLocator('iframe[title="Slime Editor"]').locator('img').count(), 0);
 
-	async function setting(folder, field) {
+	const settings = async () => {
 		const nodes = await graph();
 		const owner = nodes.find((node) => node.uuid === reference.media);
-		const settings = child(nodes, owner, 'extension_settings');
-		return child(nodes, child(nodes, settings, folder), folder + '/' + field).data.param.value;
-	}
-	async function setPaused(paused) {
-		await panel.getByLabel('Pause').setChecked(paused);
+		return { nodes, owner: mediaExtensionSettings(nodes, owner) };
+	};
+	const parameter = async (group, field) => {
+		const { nodes, owner } = await settings();
+		return child(nodes, child(nodes, owner, group), group + '/' + field);
+	};
+	await panelParameterControl(controls, 'Paused', 'input[type="checkbox"]').setChecked(true);
+	await wait(
+		() => parameter('simulation', 'paused'),
+		(node) => node.data.param.value.Bool,
+		'Paused'
+	);
+	const numericControls = [
+		['Agent count', 'agent_count', 8192, 'Int'],
+		['Agent size', 'agent_size', 2, 'Float'],
+		['Agent opacity', 'agent_opacity', 0.6, 'Float'],
+		['Sensing distance', 'sense', 12, 'Float'],
+		['Sensing angle', 'sensing_angle', 50, 'Float'],
+		['Rotate angle', 'rotate_angle', 60, 'Float'],
+		['Blur', 'blur', 0.25, 'Float'],
+		['Decay', 'decay', 0.1, 'Float']
+	];
+	for (const [label, field, value, kind] of numericControls) {
+		const input = panelParameterControl(controls, label, 'input.number-field');
+		await input.fill(String(value));
+		await input.press('Enter');
 		await wait(
-			() => setting('simulation', 'paused'),
-			(value) => value.Bool === paused,
-			'Pause setting'
+			() => parameter('simulation', field),
+			(node) => node.data.param.value[kind] === value,
+			label
 		);
 	}
-	async function draw(y, pointerType, forces) {
-		const bounds = await canvas.boundingBox();
-		assert(bounds);
-		const submit = (type, x, force, buttons) =>
-			capture.send('Input.dispatchMouseEvent', {
-				type,
-				x: bounds.x + bounds.width * x,
-				y: bounds.y + bounds.height * y,
-				pointerType,
-				force,
-				button: type === 'mouseMoved' ? 'none' : 'left',
-				buttons,
-				clickCount: 1
-			});
-		await submit('mousePressed', 0.18, forces[0], 1);
-		for (let i = 1; i < forces.length; i++)
-			await submit('mouseMoved', 0.18 + (i / (forces.length - 1)) * 0.64, forces[i], 1);
-		await wait(
-			() =>
-				canvas.evaluate((surface, y) => {
-					const ctx = surface.getContext('2d');
-					return ctx.getImageData(surface.width / 2, surface.height * y, 1, 1).data[3];
-				}, y),
-			(alpha) => alpha > 0,
-			'Live brush overlay'
-		);
-		await submit('mouseReleased', 0.82, 0, 0);
+
+	const bounds = await canvas.boundingBox();
+	assert(bounds);
+	const point = (x, y) => [bounds.x + x * bounds.width, bounds.y + y * bounds.height];
+	assert(
+		await canvas.evaluate((element) => {
+			const bounds = element.getBoundingClientRect();
+			return (
+				document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2) ===
+				element
+			);
+		}),
+		'Paint surface receives native WebView pointer input'
+	);
+	const source = { kind: 'Channel', reference };
+	const positions = [
+		[0.52, 0.25],
+		[0.52, 0.74]
+	];
+	const read = () => pixels(page, source, positions);
+	const dark = (rgb) => rgb.every((component) => component < 35);
+	await wait(read, (rgb) => rgb?.every(dark), 'Untouched field outside the initial ring');
+	const before = await settings();
+	await page.mouse.move(...point(0.13, 0.25));
+	await page.mouse.down();
+	await page.mouse.move(...point(0.85, 0.25), { steps: 8 });
+	const problem = await page.getByRole('status').allTextContents();
+	assert(!problem.some((message) => message.includes('Error')), problem.join('\n'));
+	await wait(
+		read,
+		(rgb) => rgb && rgb[0][1] > 90 && dark(rgb[1]),
+		'Paint reaches the simulation before release'
+	);
+	await page.mouse.up();
+	assert.equal(
+		(await settings()).nodes.length,
+		before.nodes.length,
+		'Painting creates no project nodes'
+	);
+	assert.equal(child(before.nodes, before.owner, 'seeds'), undefined);
+
+	async function solid(label, rgba) {
+		const { reference } = await edit({ kind: 'CreateMedia', media_kind: 'SolidColor', label });
+		await edit({ kind: 'ConfigureChannel', reference, source: { kind: 'SolidColor', rgba } });
+		return reference.media;
 	}
-	async function strokes(media = reference.media) {
-		const nodes = await graph();
-		const owner = nodes.find((node) => node.uuid === media);
-		const settings = child(nodes, owner, 'extension_settings');
-		const folder = child(nodes, settings, 'seeds');
-		const read = (id) => nodes.find((node) => node.node_id === id);
-		return (folder.children ?? []).map((id) => {
-			const row = read(id);
-			const samples = child(nodes, row, 'samples');
-			return {
-				id: row.uuid,
-				radius: child(nodes, row, 'radius').data.param.value.Float,
-				points: samples.children.map(
-					(point) => child(nodes, read(point), 'point').data.param.value.Vec3
-				)
-			};
+	const mask = await solid('Mask', [1, 1, 1, 1]);
+	const pigment = await solid('Pigment', [1, 0, 0, 1]);
+	await page.getByRole('button', { name: 'Add Influence Texture', exact: true }).click();
+	async function rows() {
+		const { nodes, owner } = await settings();
+		const collection = child(nodes, owner, 'influences');
+		return (collection.children ?? []).map((id) => nodes.find((node) => node.node_id === id));
+	}
+	const [row] = await wait(rows, (rows) => rows.length === 1, 'Native collection Add');
+	const { nodes } = await settings();
+	for (const [decl, uuid] of [
+		['texture', mask],
+		['color', pigment]
+	]) {
+		await intent({
+			kind: 'setParam',
+			node: child(nodes, row, decl).node_id,
+			value: { Reference: { uuid } },
+			behaviour: 'Append'
 		});
 	}
-	const slime = { kind: 'Channel', reference };
-	const positions = [
-		[0.5, 0.32],
-		[0.5, 0.68],
-		[0.04, 0.95]
-	];
-	const painted = ([r, g]) => g > 65 && g > r + 10;
-	const blank = (rgb) => rgb.every((value) => value < 22);
-	const accepts = (rgb) => rgb && painted(rgb[0]) && painted(rgb[1]) && blank(rgb[2]);
-
+	await page.mouse.move(...point(0.15, 0.74));
+	await page.mouse.down();
+	await page.mouse.move(...point(0.84, 0.74), { steps: 8 });
+	await page.mouse.up();
 	await wait(
-		() => editorPixels(panel, positions),
-		(rgb) => !!rgb,
-		'First editor frame'
+		read,
+		(rgb) => rgb && rgb[1][0] > 100 && rgb[1][1] < 60,
+		'GPU media texture maps the trail color'
 	);
-	await setPaused(true);
-	await panel.getByLabel('Speed', { exact: true }).evaluate((input) => {
-		input.valueAsNumber = 2;
-		input.dispatchEvent(new Event('change', { bubbles: true }));
-	});
-	await wait(
-		() => setting('simulation', 'speed'),
-		(value) => value.Float === 2,
-		'Speed setting'
-	);
-	await draw(0.32, 'mouse', [0.5, 0.5, 0.5, 0.5]);
-	const [mouse] = await wait(strokes, (rows) => rows.length === 1, 'Committed mouse stroke');
-	assert.equal(mouse.radius, 0.028);
-	assert(mouse.points.length >= 3 && mouse.points.every((point) => point[2] === 1));
-	await wait(
-		() => pixels(slime, positions),
-		(rgb) => rgb && painted(rgb[0]) && blank(rgb[1]),
-		'GPU seed in Preview'
-	);
-	await intent({ kind: 'undo' });
-	assert.deepEqual(await strokes(), []);
-	await wait(
-		() => pixels(slime, positions),
-		(rgb) => rgb?.every(blank),
-		'Undo clears GPU seed'
-	);
-	await intent({ kind: 'redo' });
-	assert.deepEqual(await strokes(), [mouse]);
-
-	await draw(0.68, 'pen', [0.2, 0.35, 0.65, 1]);
-	const savedStrokes = await wait(strokes, (rows) => rows.length === 2, 'Committed pen stroke');
-	assert(savedStrokes[1].points.some((point) => point[2] < 0.3));
-	assert(savedStrokes[1].points.some((point) => point[2] > 0.8));
-	const seeded = await wait(() => pixels(slime, positions), accepts, 'Both GPU seeds in Preview');
-
-	await wait(() => editorPixels(panel, positions), accepts, 'Host-rendered editor viewport');
-
-	const { reference: composition } = await edit({
-		kind: 'CreateMedia',
-		media_kind: 'Composition',
-		label: 'Slime Composition'
-	});
-	await edit({
-		kind: 'ConfigureMediaResolution',
-		media: composition.media,
-		size: { kind: 'Fixed', extent }
-	});
-	await edit({
-		kind: 'Composition',
-		reference: composition,
-		edit: { kind: 'AddInstances', sources: [reference] }
-	});
-	const composite = { kind: 'Channel', reference: composition };
-	await wait(() => pixels(composite, positions), accepts, 'Slime in Composition');
-
-	const screenEdit = (payload) => edit(payload, 'mapgyver.screens');
-	const {
-		snapshot: {
-			screens: [screen]
-		}
-	} = await screenEdit({ kind: 'InspectManager' });
-	await screenEdit({
-		kind: 'ConfigureScreen',
-		screen: screen.id,
-		definition: {
-			...screen.definition,
-			enabled: true,
-			target: { kind: 'Spout', sender: 'Slime Fixture Screen', extent }
-		}
-	});
-	const [surface] = screen.surfaces;
-	const corners = [
-		{ x: 0.16, y: 0.1 },
-		{ x: 0.84, y: 0.1 },
-		{ x: 0.84, y: 0.9 },
-		{ x: 0.16, y: 0.9 }
-	];
-	await screenEdit({
-		kind: 'ConfigureSurface',
-		reference: surface.reference,
-		definition: { ...surface.definition, source: reference, quad: { corners }, calibration: 'Off' }
-	});
-	const output = { kind: 'Screen', screen: screen.id };
-	const mapped = positions.map(([x, y]) => [0.16 + x * 0.68, 0.1 + y * 0.8]);
-	await wait(() => pixels(output, mapped), accepts, 'Slime on mapped Screen');
-
-	await page
-		.getByRole('tab')
-		.filter({ hasText: /^Slime Editor/ })
-		.getByRole('button', { name: 'Close panel' })
-		.click();
-	await page.locator('iframe[title="Slime Editor"]').waitFor({ state: 'detached' });
-	for (const [source, points] of [
-		[slime, positions],
-		[composite, positions],
-		[output, mapped]
-	])
-		await wait(() => pixels(source, points), accepts, 'Pixels with the editor closed');
-	const duplicate = await duplicateMedia(reference.media);
-	const copiedStrokes = await strokes(duplicate);
 	assert.deepEqual(
-		copiedStrokes.map(({ id, ...stroke }) => stroke),
-		savedStrokes.map(({ id, ...stroke }) => stroke)
+		browserRequests,
+		[],
+		'Native compute editor never requests browser image previews'
 	);
-	assert(copiedStrokes.every((stroke, index) => stroke.id !== savedStrokes[index].id));
-	await edit({ kind: 'RemoveMedia', media: duplicate });
-	assert.deepEqual(await strokes(), savedStrokes);
 
-	const project = path.join(directory, 'slime.mapgyver');
+	const project = path.join(host.directory, 'slime-native.mapgyver');
 	assert.equal((await post('project-save', { path: project })).ok, true);
-	assert.equal((await post('project-new', {})).ok, true);
 	await post('project-load', { path: project });
-	assert.deepEqual(await strokes(), savedStrokes);
-	await wait(() => pixels(slime, positions), accepts, 'Slime seed restored after project reopen');
-	assert.equal((await setting('simulation', 'speed')).Float, 2);
-	assert.equal((await setting('simulation', 'paused')).Bool, true);
-	await page
-		.locator('[data-panel-id="media-manager"]')
-		.getByRole('button', { name: 'Open Slime Editor' })
-		.click();
-	await setPaused(false);
-	const changed = (rgb) =>
-		rgb &&
-		rgb.some((pixel, index) =>
-			pixel.some((value, component) => Math.abs(value - seeded[index][component]) > 25)
-		);
-	await wait(() => pixels(slime, positions), changed, 'GPU simulation advances');
+	await wait(rows, (rows) => rows.length === 1, 'Authored texture row survives reload');
+	await wait(read, (rgb) => rgb?.every(dark), 'Transient paint is absent after reload');
 	assert.deepEqual(errors, []);
 	console.log(
-		'Slime archive passed installation, pressure authoring, undo and redo, duplication, simulation, editor viewport, Preview, Composition, mapped Screen, and reload'
+		'Native Slime passed live paint, authored controls, GPU texture influences and clean reload.'
 	);
+} catch (error) {
+	throw new Error(host.log(), { cause: error });
 } finally {
-	await browser?.close();
 	await host.close();
 }

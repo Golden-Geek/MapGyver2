@@ -6,16 +6,20 @@ const FORCES = 57u;
 const HOOKS = 81u;
 const ROUTES = 121u;
 const GRADIENTS = 122u;
-const OPTICAL_EMITTERS = 130u;
-const OPTICAL_FORCES = 138u;
+const EMITTER_INPUTS = 130u;
+const FORCE_EXTRAS = 138u;
+const CAMERA_ROLL = FORCE_EXTRAS + 16u;
+const FOCUS_ANCHOR = CAMERA_ROLL + 1u;
 const GLOBAL_FORCE = 1u << 14u;
+const FORCE_FADE_CURVE = 1u << 15u;
 const SOFT_ADDITIVE = 1u << 15u;
-const LOOK = 8u; // packed counts/pool, capacity, focus half-range, flags
+const LOOK = 8u; // packed counts, capacity, focus half-range, flags
 
 fn emitter_count() -> u32 { return u32(registers[LOOK].x) & 15u; }
-fn force_count() -> u32 { return (u32(registers[LOOK].x) >> 4u) & 15u; }
-fn pool_count() -> u32 { return u32(registers[LOOK].x) >> 11u; }
-fn pool_index() -> u32 { return (u32(registers[LOOK].x) >> 8u) & 7u; }
+fn inline_force_count() -> u32 { return (u32(registers[LOOK].x) >> 4u) & 15u; }
+fn extended_force_count() -> u32 { return u32(registers[LOOK].x) >> 8u; }
+fn pool_count() -> u32 { return u32(registers[SOLID + 4u].w); }
+fn pool_index() -> u32 { return u32(registers[SOLID + 5u].w); }
 fn scene_index(slot: u32) -> u32 { return (slot - POOL_HEADER) * pool_count() + pool_index(); }
 fn hook_count() -> u32 { return (u32(registers[LOOK].w) >> 16u) & 15u; }
 
@@ -35,7 +39,7 @@ struct Particle { motion: Motion, ids: vec3u }
 struct ComputeSlot { motion: Motion, ids: vec3u, claims: atomic<u32> }
 struct RasterSlot { motion: Motion, ids: vec4u }
 
-@group(0) @binding(0) var<uniform> registers: array<vec4f, 154>;
+@group(0) @binding(0) var<uniform> registers: array<vec4f, 258>;
 @group(0) @binding(1) var<storage, read_write> pool: array<ComputeSlot>;
 @group(0) @binding(2) var<storage, read> particles: array<RasterSlot>;
 @group(0) @binding(3) var optical_image_0: texture_2d<f32>;
@@ -93,14 +97,102 @@ fn optical_weight(velocity: vec3f, sensitivity: f32) -> f32 {
     return smoothstep(floor, 1.8 * floor, length(velocity));
 }
 
+fn mask_weight(color: vec4f, channel: u32) -> f32 {
+    if channel == 1u { return clamp(color.a, 0.0, 1.0); }
+    if color.a <= 0.0 { return 0.0; }
+    let rgb = max(color.rgb / color.a, vec3f(0.0));
+    var weight = dot(rgb, vec3f(0.2126, 0.7152, 0.0722));
+    switch channel {
+        case 2u: {
+            let high = max(rgb.r, max(rgb.g, rgb.b));
+            let low = min(rgb.r, min(rgb.g, rgb.b));
+            weight = select(0.0, (high - low) / max(high, 1e-20), high > 0.0);
+        }
+        case 3u: { weight = rgb.r; }
+        case 4u: { weight = rgb.g; }
+        case 5u: { weight = rgb.b; }
+        default: {}
+    }
+    return clamp(weight, 0.0, 1.0);
+}
+
+fn mesh_bytes(source: u32, offset: u32) -> vec3u {
+    let at = vec2i(i32(offset & 1023u), i32(offset >> 10u));
+    var value = vec3f(0.0);
+    switch source {
+        case 1u: { value = textureLoad(optical_image_0, at, 0).rgb; }
+        case 2u: { value = textureLoad(optical_image_1, at, 0).rgb; }
+        case 3u: { value = textureLoad(optical_image_2, at, 0).rgb; }
+        case 4u: { value = textureLoad(optical_image_3, at, 0).rgb; }
+        case 5u: { value = textureLoad(optical_image_4, at, 0).rgb; }
+        case 6u: { value = textureLoad(optical_image_5, at, 0).rgb; }
+        case 7u: { value = textureLoad(optical_image_6, at, 0).rgb; }
+        case 8u: { value = textureLoad(optical_image_7, at, 0).rgb; }
+        case 9u: { value = textureLoad(optical_image_8, at, 0).rgb; }
+        case 10u: { value = textureLoad(optical_image_9, at, 0).rgb; }
+        case 11u: { value = textureLoad(optical_image_10, at, 0).rgb; }
+        case 12u: { value = textureLoad(optical_image_11, at, 0).rgb; }
+        case 13u: { value = textureLoad(optical_image_12, at, 0).rgb; }
+        case 14u: { value = textureLoad(optical_image_13, at, 0).rgb; }
+        case 15u: { value = textureLoad(optical_image_14, at, 0).rgb; }
+        case 16u: { value = textureLoad(optical_image_15, at, 0).rgb; }
+        default: {}
+    }
+    // The opaque table was uploaded through Golden's sRGB image stream.
+    let encoded = select(12.92 * value, 1.055 * pow(max(value, vec3f(0.0)), vec3f(1.0 / 2.4)) - 0.055,
+        value > vec3f(0.0031308));
+    return vec3u(round(clamp(encoded, vec3f(0.0), vec3f(1.0)) * 255.0));
+}
+
+fn mesh_word(source: u32, offset: u32) -> u32 {
+    let bytes = mesh_bytes(source, offset);
+    return bytes.x | (bytes.y << 8u) | (bytes.z << 16u);
+}
+
+fn mesh_position(source: u32, offset: u32) -> vec3f {
+    let low = mesh_bytes(source, offset);
+    let high = mesh_bytes(source, offset + 1u);
+    return (vec3f(low | (high << vec3u(8u))) - 32768.0) / 32767.0;
+}
+
+fn mesh_point(settings: vec4f, seed: u32) -> vec3f {
+    let source = u32(settings.x);
+    let mode = u32(settings.y);
+    let count = u32(settings.z);
+    let slot = min(u32(random(seed + 87u) * settings.z), count - 1u);
+    if mode == 0u { return mesh_position(source, 2u * slot); }
+    let stride = select(6u, 8u, mode == 2u);
+    var offset = stride * slot;
+    let probability = f32(mesh_word(source, offset + 1u)) / 16777215.0;
+    if random(seed + 911u) >= probability {
+        offset = stride * mesh_word(source, offset);
+    }
+    let a = mesh_position(source, offset + 2u);
+    let b = mesh_position(source, offset + 4u);
+    let u = random(seed + 5011u);
+    if mode != 2u { return mix(a, b, u); }
+    let c = mesh_position(source, offset + 6u);
+    let v = random(seed + 6947u);
+    let r = sqrt(u);
+    return (1.0 - r) * a + r * mix(b, c, v);
+}
+
 fn optical_depth(field: vec4f) -> f32 { return clamp(2.0 * field.w - 1.0, 0.0, 1.0); }
 
-fn optical_acceleration(force: Force, index: u32, offset: vec3f, sensitivity: f32) -> vec3f {
+fn optical_acceleration(force: Force, index: u32, extended: bool, offset: vec3f, sensitivity: f32) -> vec3f {
     let source = u32(force.target_kind.z);
     if source == 0u { return vec3f(0.0); }
     let right = force.axis_strength.xyz;
-    let up = registers[OPTICAL_FORCES + index * 2u];
-    let forward = registers[OPTICAL_FORCES + index * 2u + 1u];
+    var up: vec4f;
+    var forward: vec4f;
+    if extended {
+        let texel = force_texel(index);
+        up = particle_data_texel(texel + 3u);
+        forward = particle_data_texel(texel + 4u);
+    } else {
+        up = registers[FORCE_EXTRAS + index * 2u];
+        forward = registers[FORCE_EXTRAS + index * 2u + 1u];
+    }
     let xy = vec2f(dot(offset, right) / up.w, -dot(offset, up.xyz) / forward.w);
     let uv = xy + 0.5;
     if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) { return vec3f(0.0); }
@@ -138,14 +230,34 @@ fn trajectory_weights(elapsed: f32, fade: f32, fastest: f32) -> vec2f {
     }
     return vec2f(elapsed, 0.0);
 }
-fn pattern_offset(b: u32, member: u32) -> vec3f {
-    let right_size = registers[b];
-    let up_fade = registers[b + 1u];
-    let settings = registers[b + 2u];
-    let packed = abs(settings.x);
-    let count = floor(packed);
-    let weights = trajectory_weights(max(0.0, registers[1].y - settings.w), up_fade.w, abs(settings.z));
-    let time = 2.0 * fract(packed) + dot(settings.yz, weights);
+fn pattern_noise_axis(time: f32, salt: u32) -> f32 {
+    let cycle = fract(fract(time) + random(salt)) * 8.0;
+    let cell = u32(cycle);
+    let t = fract(cycle);
+    let ga = select(-1.0, 1.0, random(salt + 1u + (cell % 8u) * 137u) >= 0.5);
+    let gb = select(-1.0, 1.0, random(salt + 1u + ((cell + 1u) % 8u) * 137u) >= 0.5);
+    let fade = t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+    return clamp(2.0 * mix(t * ga, (t - 1.0) * gb, fade), -1.0, 1.0);
+}
+fn pattern_noise(time: f32, member: u32, volume: vec4f, angles: vec3f, sphere: bool) -> vec3f {
+    let salt = u32(volume.w) + member * 31337u;
+    var point = vec3f(pattern_noise_axis(time, salt), pattern_noise_axis(time, salt + 2719u), pattern_noise_axis(time, salt + 5438u));
+    if sphere { point /= max(length(point), 1.0); }
+    point *= volume.xyz;
+    let s = sin(angles);
+    let c = cos(angles);
+    let right = vec3f(c.y * c.z, c.y * s.z, -s.y);
+    let up = vec3f(s.x * s.y * c.z - c.x * s.z, s.x * s.y * s.z + c.x * c.z, s.x * c.y);
+    return right * point.x + up * point.y + cross(right, up) * point.z;
+}
+fn pattern_time(fade: f32, settings: vec4f) -> f32 {
+    let weights = trajectory_weights(max(0.0, registers[1].y - settings.w), fade, abs(settings.z));
+    return 2.0 * fract(abs(settings.x)) + dot(settings.yz, weights);
+}
+fn pattern_offset(right_size: vec4f, up_fade: vec4f, settings: vec4f, member: u32) -> vec3f {
+    let count = floor(abs(settings.x));
+    let time = pattern_time(up_fade.w, settings);
+    if count >= 64.0 { return pattern_noise(time, member, right_size, up_fade.xyz, count == 65.0); }
     if settings.x < 0.0 {
         let phase = fract(time + 0.5 * f32(member) / (count - 1.0));
         let line = 0.5 - abs(2.0 * phase - 1.0);
@@ -154,25 +266,42 @@ fn pattern_offset(b: u32, member: u32) -> vec3f {
     let angle = 6.2831853 * fract(time + f32(member) / count);
     return right_size.w * (cos(angle) * right_size.xyz + sin(angle) * up_fade.xyz);
 }
-fn emitter_at(index: u32) -> Emitter {
+fn particle_data_texel(texel: u32) -> vec4f {
+    return textureLoad(optical_image_15, vec2i(i32(texel % 256u), i32(texel / 256u)), 0);
+}
+fn force_texel(index: u32) -> u32 { return u32(registers[CAMERA_ROLL].w) + 5u * index; }
+fn pattern_stack_offset(b: u32, member: u32) -> vec3f {
+    let settings = registers[b + 2u];
+    if settings.x != 0.0 { return pattern_offset(registers[b], registers[b + 1u], settings, member); }
+    return pattern_layers_offset(u32(settings.y), u32(settings.z), member);
+}
+fn pattern_layers_offset(first: u32, count: u32, member: u32) -> vec3f {
+    var offset = vec3f(0.0);
+    for (var layer = 0u; layer < count; layer++) {
+        let texel = first + layer * 3u;
+        offset += pattern_offset(particle_data_texel(texel), particle_data_texel(texel + 1u), particle_data_texel(texel + 2u), member);
+    }
+    return offset;
+}
+fn emitter_at(index: u32, positioned: bool) -> Emitter {
     let route = route_at(index, 0u);
     let base = route & 7u;
     let b = EMITTERS + base * 6u;
     var emitter = Emitter(registers[b], registers[b+1u], registers[b+2u], registers[b+3u], registers[b+4u], registers[b+5u]);
     if route >= 8u {
         let member = index - base;
-        emitter.position_rate += vec4f(pattern_offset(b + 6u, member), 0.0);
+        if positioned { emitter.position_rate += vec4f(pool[1u + index].motion.position, 0.0); }
         emitter.identity.x += f32(member * 104729u);
     }
     return emitter;
 }
-fn force_at(index: u32) -> Force {
+fn inline_force_at(index: u32) -> Force {
     let route = route_at(index, 1u);
     let base = route & 7u;
     let b = FORCES + base * 3u;
     var force = Force(registers[b], registers[b+1u], registers[b+2u]);
     if route >= 8u && (u32(force.target_kind.x) & GLOBAL_FORCE) == 0u {
-        force.center_radius += vec4f(pattern_offset(b + 3u, index - base), 0.0);
+        force.center_radius += vec4f(pool[1u + index].motion.velocity, 0.0);
     }
     return force;
 }
@@ -236,8 +365,9 @@ fn spawn(emitter: Emitter, index: u32, slot: u32, generation: u32, age: f32) -> 
     let shape_group = u32(emitter.extent_group.w);
     var jitter: vec3f;
     var velocity = direction * (emitter.forward_speed.w * mix(0.65, 1.15, random(seed + 3559u)));
-    if (shape_group >> 4u) == 2u {
-        let settings = registers[OPTICAL_EMITTERS + index];
+    let shape = shape_group >> 4u;
+    if shape == 2u {
+        let settings = registers[EMITTER_INPUTS + index];
         var empty = Particle();
         empty.ids.x = generation;
         if settings.x == 0.0 { return empty; }
@@ -257,7 +387,22 @@ fn spawn(emitter: Emitter, index: u32, slot: u32, generation: u32, age: f32) -> 
         }
         if !accepted { return empty; }
     }
-    else if (shape_group >> 4u) == 1u { jitter = torus_point(emitter.extent_group.xy, seed); }
+    else if shape == 1u { jitter = torus_point(emitter.extent_group.xy, seed); }
+    else if shape == 3u || shape == 4u {
+        let settings = registers[EMITTER_INPUTS + (route_at(index, 0u) & 7u)];
+        var empty = Particle();
+        empty.ids.x = generation;
+        if settings.x == 0.0 { return empty; }
+        if shape == 3u {
+            let uv = vec2f(random(seed + 87u), random(seed + 911u));
+            if mask_weight(optical_at(u32(settings.x), uv), u32(settings.y)) <= random(seed + 2459u) {
+                return empty;
+            }
+            jitter = vec3f(2.0 * uv.x - 1.0, 1.0 - 2.0 * uv.y, 0.0) * emitter.extent_group.xyz;
+        } else {
+            jitter = mesh_point(settings, seed) * emitter.extent_group.xyz;
+        }
+    }
     else {
         jitter = (vec3f(random(seed + 87u), random(seed + 911u), random(seed + 2459u)) * 2.0 - 1.0)
             * emitter.extent_group.xyz;
@@ -291,8 +436,13 @@ fn setup() {
     if frame.w == 0.0 && count > 0u { first = pool[0].ids.x % count; }
     for (var rank = 0u; rank < count; rank++) {
         let index = (first + rank) % count;
-        let emitter = emitter_at(index);
+        let emitter = emitter_at(index, false);
         var counters = Particle();
+        let route = route_at(index, 0u);
+        if route >= 8u {
+            let base = route & 7u;
+            counters.motion.position = pattern_stack_offset(EMITTERS + (base + 1u) * 6u, index - base);
+        }
         counters.ids.x = u32(emitter.identity.x);
         counters.ids.y = total.ids.y;
         counters.motion.age = f32(pool_index()) / f32(pool_count());
@@ -309,6 +459,15 @@ fn setup() {
         store_particle(1u + index, counters);
     }
     for (var unused = count; unused < MAX_EMITTERS; unused++) { store_particle(1u + unused, Particle()); }
+    // Each emitter counter has room for the corresponding force slot's offset.
+    for (var index = 0u; index < inline_force_count(); index++) {
+        let route = route_at(index, 1u);
+        let base = route & 7u;
+        let b = FORCES + base * 3u;
+        if route >= 8u && (u32(registers[b + 2u].x) & GLOBAL_FORCE) == 0u {
+            pool[1u + index].motion.velocity = pattern_stack_offset(b + 3u, index - base);
+        }
+    }
     total.ids.x = first + 1u;
     store_particle(0u, total);
     atomicStore(&pool[0].claims, 0u);
@@ -318,13 +477,13 @@ fn prewarm(slot: u32) -> Particle {
     var population = 0.0;
     let emitters = emitter_count();
     for (var i = 0u; i < emitters; i++) {
-        let emitter = emitter_at(i);
+        let emitter = emitter_at(i, true);
         if (u32(emitter.extent_group.w) >> 4u) == 2u { continue; }
         population += emitter.position_rate.w * emitter.up_lifetime.w;
     }
     var ticket = (f32(scene_index(slot)) + 0.5) * max(1.0, population / registers[LOOK].y);
     for (var i = 0u; i < emitters; i++) {
-        let emitter = emitter_at(i);
+        let emitter = emitter_at(i, true);
         if (u32(emitter.extent_group.w) >> 4u) == 2u { continue; }
         let count = emitter.position_rate.w * emitter.up_lifetime.w;
         if ticket < count { return spawn(emitter, i, slot, 0u, ticket / emitter.position_rate.w); }
@@ -396,8 +555,15 @@ fn layered_noise(at: vec4f, settings: vec3f, curl: bool) -> vec3f {
 
 fn field_vector(force: Force, kind: u32, offset: vec3f) -> vec3f {
     let axis = force.axis_strength.xyz;
-    if kind == 0u || kind == 4u || kind == 8u { return axis; }
-    if kind == 1u || kind == 3u { return unit_or_zero(cross(offset, axis)); }
+    if kind == 0u { return axis; }
+    if kind == 1u || kind == 3u {
+        let tangent = unit_or_zero(cross(offset, axis));
+        if kind == 1u {
+            let inward = cross(tangent, axis);
+            return tangent + inward * (force.target_kind.z * sign(force.axis_strength.w));
+        }
+        return tangent;
+    }
     if kind == 2u { return unit_or_zero(offset); }
     if kind == 5u { return unit_or_zero(offset - axis * dot(axis, offset)); }
     let reflect_z = vec3f(1.0, 1.0, -1.0);
@@ -405,39 +571,78 @@ fn field_vector(force: Force, kind: u32, offset: vec3f) -> vec3f {
     return reflect_z * layered_noise(at, axis, kind == 7u);
 }
 
-fn force_weight(target_fade: u32, kind_factors: u32, offset: vec3f, radius: f32) -> f32 {
+fn force_fade_sample(index: u32, extended: bool, sample_index: u32) -> f32 {
+    let word = sample_index / 3u;
+    var samples: vec4f;
+    if extended {
+        samples = particle_data_texel(force_texel(index) + 3u + word / 4u);
+    } else {
+        let base = route_at(index, 1u) & 7u;
+        samples = registers[FORCE_EXTRAS + 2u * base + word / 4u];
+    }
+    return f32((u32(samples[word % 4u]) >> (8u * (sample_index % 3u))) & 255u) / 255.0;
+}
+
+fn force_weight(index: u32, extended: bool, target_fade: u32, kind_factors: u32, offset: vec3f, radius: f32) -> f32 {
     if (target_fade & GLOBAL_FORCE) != 0u { return 1.0; }
-    let fade = target_fade >> 4u;
+    let fade = (target_fade >> 4u) & 1023u;
     let inside = (kind_factors >> 4u) & 1023u;
     let outside = kind_factors >> 14u;
+    if radius == 0.0 { return f32(outside) / 1023.0; }
     if fade == 0u && inside == outside { return f32(inside) / 1023.0; }
     let distance = length(offset) / radius;
     let in_sphere = distance <= 1.0;
     let factor = f32(select(outside, inside, in_sphere)) / 1023.0;
     if factor == 0.0 || fade == 0u { return factor; }
     let progress = select(2.0 - distance, distance, in_sphere);
-    return factor * (1.0 - (f32(fade) / 1023.0) * smoothstep(0.0, 1.0, progress));
+    var amount: f32;
+    if (target_fade & FORCE_FADE_CURVE) != 0u {
+        let sample_position = clamp(progress, 0.0, 1.0) * 23.0;
+        let lower = u32(sample_position);
+        amount = mix(force_fade_sample(index, extended, lower),
+            force_fade_sample(index, extended, min(lower + 1u, 23u)), fract(sample_position));
+    } else {
+        amount = smoothstep(0.0, 1.0, progress);
+    }
+    return factor * (1.0 - (f32(fade) / 1023.0) * amount);
 }
 
 // XYZ is acceleration and W is the sum of local linear drag rates.
 fn forces_at(p: Particle, slot: u32) -> vec4f {
     var sum = vec3f(0.0);
     var damping = 0.0;
-    for (var i = 0u; i < force_count(); i++) {
-        let force = force_at(i);
+    let extended_count = extended_force_count();
+    let count = extended_count | inline_force_count();
+    for (var i = 0u; i < count; i++) {
+        var force: Force;
+        if extended_count != 0u {
+            let texel = force_texel(i);
+            let target_kind = particle_data_texel(texel + 2u);
+            let target_group = u32(target_kind.x) & 15u;
+            if target_group != 0u && target_group != p.ids.y { continue; }
+            force = Force(particle_data_texel(texel), particle_data_texel(texel + 1u), target_kind);
+        } else {
+            force = inline_force_at(i);
+            let target_group = u32(force.target_kind.x) & 15u;
+            if target_group != 0u && target_group != p.ids.y { continue; }
+        }
         let target_fade = u32(force.target_kind.x);
-        let group = target_fade & 15u;
-        if group != 0u && group != p.ids.y { continue; }
         let strength = force.axis_strength.w;
         if strength == 0.0 { continue; }
+        if extended_count != 0u && force.target_kind.y < 0.0 {
+            let pose = SOLID + 6u + i * 2u;
+            force.center_radius = registers[pose];
+            force.axis_strength = registers[pose + 1u];
+            force.target_kind.y = -force.target_kind.y - 1.0;
+        }
         let offset = p.motion.position - force.center_radius.xyz;
         let kind_factors = u32(force.target_kind.y);
         let kind = kind_factors & 15u;
         if kind == 10u {
-            sum += optical_acceleration(force, i, offset, f32(target_fade >> 4u) / 1023.0);
+            sum += optical_acceleration(force, i, extended_count != 0u, offset, f32(target_fade >> 4u) / 1023.0);
             continue;
         }
-        let weighted = strength * force_weight(target_fade, kind_factors, offset, force.center_radius.w);
+        let weighted = strength * force_weight(i, extended_count != 0u, target_fade, kind_factors, offset, force.center_radius.w);
         if weighted == 0.0 { continue; }
         if kind == 9u {
             damping += weighted;
@@ -458,13 +663,38 @@ fn forces_at(p: Particle, slot: u32) -> vec4f {
     return vec4f(sum, damping);
 }
 
+// WGSL initializes these masks to zero for every workgroup. Count the bits
+// preceding this lane to assign a unique ticket within a single reservation.
+var<workgroup> free_masks: array<atomic<u32>, 2>;
+var<workgroup> first_ticket: u32;
+
+fn birth_ticket(lane: u32, available: bool) -> u32 {
+    let half_index = lane >> 5u;
+    let bit = 1u << (lane & 31u);
+    if available { atomicOr(&free_masks[half_index], bit); }
+    workgroupBarrier();
+    let low = atomicLoad(&free_masks[0]);
+    let high = atomicLoad(&free_masks[1]);
+    if lane == 0u {
+        let count = countOneBits(low) + countOneBits(high);
+        if count != 0u { first_ticket = atomicAdd(&pool[0].claims, count); }
+    }
+    workgroupBarrier();
+    let prefix = countOneBits(select(low, high, half_index != 0u) & (bit - 1u));
+    return first_ticket + prefix + select(0u, countOneBits(low), half_index != 0u);
+}
+
 @compute @workgroup_size(64)
-fn advance(@builtin(global_invocation_id) invocation: vec3u) {
+fn advance(@builtin(global_invocation_id) invocation: vec3u, @builtin(local_invocation_index) lane: u32) {
     let slot = invocation.x;
     let frame = registers[0];
-    if slot < POOL_HEADER || slot >= u32(registers[1].x) { return; }
-    if frame.w != 0.0 { store_particle(slot, prewarm(slot)); return; }
-    var p = load_particle(slot);
+    let valid = slot >= POOL_HEADER && slot < u32(registers[1].x);
+    if frame.w != 0.0 {
+        if valid { store_particle(slot, prewarm(slot)); }
+        return;
+    }
+    var p: Particle;
+    if valid { p = load_particle(slot); }
     if p.motion.lifetime > 0.0 {
         p.motion.age += frame.z;
         if p.motion.age >= p.motion.lifetime { p.motion.lifetime = 0.0; }
@@ -485,15 +715,19 @@ fn advance(@builtin(global_invocation_id) invocation: vec3u) {
         }
     }
     let births = pool[0].ids.y;
-    if p.motion.lifetime == 0.0 && births != 0u {
-        let ticket = atomicAdd(&pool[0].claims, 1u);
-        if ticket < births {
-            for (var i = 0u; i < emitter_count(); i++) {
-                let counters = pool[1u + i].ids;
-                if ticket >= counters.y && ticket < counters.z {
-                    p = spawn(emitter_at(i), i, slot, p.ids.x + 1u, frame.z * (f32(ticket) + 0.5) / f32(births));
-                    break;
-                }
+    let available = valid && p.motion.lifetime == 0.0 && births != 0u;
+    let ticket = birth_ticket(lane, available);
+    if !valid { return; }
+    if available && ticket < births {
+        for (var i = 0u; i < emitter_count(); i++) {
+            let counters = pool[1u + i].ids;
+            if ticket >= counters.y && ticket < counters.z {
+                let generation = p.ids.x + 1u;
+                // Successful births can be an early prefix of the ticket range.
+                // Spread their ages over the full step, independent of ticket order.
+                let age = frame.z * random(scene_index(slot) ^ (generation * 0x9e3779b9u));
+                p = spawn(emitter_at(i, true), i, slot, generation, age);
+                break;
             }
         }
     }
@@ -503,8 +737,11 @@ fn advance(@builtin(global_invocation_id) invocation: vec3u) {
 struct Raster {
     @builtin(position) position: vec4f,
     @location(0) local: vec2f,
-    @location(1) tint: vec4f,
+    @location(1) @interpolate(flat) tint: vec4f,
     @location(2) @interpolate(flat) defocus: vec3f, // sharp half size XY and blur radius, in pixels
+    @location(3) normal: vec3f,
+    @location(4) world: vec3f,
+    @location(5) @interpolate(flat) view_eye: vec3f,
 }
 
 fn size_sample(i: u32) -> f32 {
@@ -554,13 +791,16 @@ fn orbit_yaw(v: vec3f, s: f32, c: f32) -> vec3f {
     return vec3f(c * v.x + s * v.z, v.y, c * v.z - s * v.x);
 }
 
-// Four raster-prefix registers are enough for a face or panorama. The simulation
-// keeps its original register layout and never reads these raster-only lanes.
-fn immersive_clip(mode: i32, world_view: vec3f) -> vec3f {
+fn projection_view(world_view: vec3f) -> vec3f {
     let q = -registers[4].xyz;
     let qw = sqrt(clamp(1.0 - dot(q, q), 0.0, 1.0));
     let t = 2.0 * cross(q, world_view);
-    let view = world_view + qw * t + cross(q, t);
+    return world_view + qw * t + cross(q, t);
+}
+
+// Four raster-prefix registers are enough for a face or panorama.
+fn immersive_clip(mode: i32, world_view: vec3f) -> vec3f {
+    let view = projection_view(world_view);
     let geometry = registers[3];
     if mode == 1 {
         if view.z <= 0.0001 || registers[4].w <= 0.0001 { return vec3f(0.0); }
@@ -603,17 +843,8 @@ fn immersive_clip(mode: i32, world_view: vec3f) -> vec3f {
     return vec3f(vec2f(view.x, -view.z) * ((theta / half_fov) / max(horizontal, 0.000001)), distance * half_fov);
 }
 
-@vertex
-fn vertex(@builtin(vertex_index) id: u32, @builtin(instance_index) slot: u32) -> Raster {
-    let quad = array<vec2f, 6>(vec2f(-1, -1), vec2f(-1, 1), vec2f(1, -1), vec2f(1, -1), vec2f(-1, 1), vec2f(1, 1));
-    let p = particles[slot].motion;
-    let appearance = registers[7];
-    let local = quad[id % 6u];
-    let hidden = Raster(vec4f(2.0, 2.0, 0.5, 1.0), local, vec4f(0.0), vec3f(0.0));
-    if slot < POOL_HEADER || p.lifetime <= 0.0 { return hidden; }
-    let mode = i32(max(-registers[2].w, 0.0));
-    let wrapping = mode == 5 || (mode == 2 && registers[3].w >= 3.1415925);
-    if mode == 6 || (id >= 6u && !wrapping) { return hidden; }
+struct CameraBasis { eye: vec3f, right: vec3f, up: vec3f, forward: vec3f }
+fn camera_basis(mode: i32) -> CameraBasis {
     var eye = registers[2].xyz;
     var right = registers[3].xyz;
     var up = registers[4].xyz;
@@ -623,14 +854,18 @@ fn vertex(@builtin(vertex_index) id: u32, @builtin(instance_index) slot: u32) ->
         right.y = 0.0;
         up = cross(forward, right);
     }
-    let speed = vec2f(registers[HOOKS + 25u].w, registers[HOOKS + 30u].w);
+    let roll_settings = registers[CAMERA_ROLL];
+    let speed = vec3f(registers[HOOKS + 25u].w, registers[HOOKS + 30u].w, roll_settings.y);
     // Standard output encodes the initial pan sign in look so a negative width still marks the editor.
     let pan = registers[4].w;
-    let initial_speed = vec2f(select(pan, -pan, (u32(registers[LOOK].w) & (1u << 20u)) != 0u), registers[5].w);
-    if mode == 0 && !editor_view && (any(speed != vec2f(0.0)) || any(initial_speed != vec2f(0.0))) {
+    let initial_speed = vec3f(select(pan, -pan, (u32(registers[LOOK].w) & (1u << 20u)) != 0u), registers[5].w, roll_settings.z);
+    var roll = roll_settings.x;
+    if mode == 0 && !editor_view && (any(speed != vec3f(0.0)) || any(initial_speed != vec3f(0.0))) {
         let elapsed = max(0.0, registers[1].y - registers[ROUTES].z);
-        let weights = trajectory_weights(elapsed, registers[ROUTES].w, max(abs(initial_speed.x), abs(initial_speed.y)));
-        let angle = fract(speed * weights.x + initial_speed * weights.y) * 6.28318530718;
+        let limits = abs(initial_speed);
+        let weights = trajectory_weights(elapsed, registers[ROUTES].w, max(max(limits.x, limits.y), limits.z));
+        let phase = speed * weights.x + initial_speed * weights.y;
+        let angle = fract(phase.xy) * 6.28318530718;
         let s = sin(angle);
         let c = cos(angle);
         right = orbit_yaw(right, s.x, c.x);
@@ -640,14 +875,50 @@ fn vertex(@builtin(vertex_index) id: u32, @builtin(instance_index) slot: u32) ->
         up = c.y * up - s.y * forward;
         eye += (registers[5].xyz - pitched) * registers[HOOKS + 35u].w;
         forward = pitched;
+        roll += phase.z;
     }
+    if mode == 0 && !editor_view && roll != 0.0 {
+        let angle = fract(roll) * 6.28318530718;
+        let s = sin(angle);
+        let c = cos(angle);
+        let rolled_right = c * right + s * up;
+        up = c * up - s * right;
+        right = rolled_right;
+    }
+    return CameraBasis(eye, right, up, forward);
+}
+
+@vertex
+fn vertex(@builtin(vertex_index) id: u32, @builtin(instance_index) slot: u32) -> Raster {
+    if registers[1].w <= -2.0 {
+        var triangle: Raster;
+        triangle.position = vec4f(select(-1.0, 3.0, id == 1u), select(-1.0, 3.0, id == 2u), 0.0, 1.0);
+        return triangle;
+    }
+    let p = particles[slot].motion;
+    let appearance = registers[7];
+    // Repeat the two endpoints between panorama strips, matching the native shader.
+    let corner = select(max(id, 6u) - 6u, min(id, 3u), id < 5u);
+    let local = vec2f(select(-1.0, 1.0, corner >= 2u), select(-1.0, 1.0, (corner & 1u) != 0u));
+    let hidden = Raster(vec4f(2.0, 2.0, 0.5, 1.0), local, vec4f(0.0), vec3f(0.0), vec3f(0.0), vec3f(0.0), vec3f(0.0));
+    if slot < POOL_HEADER || p.lifetime <= 0.0 { return hidden; }
+    let mode = i32(max(-registers[2].w, 0.0));
+    let wrapping = mode == 5 || (mode == 2 && registers[3].w >= 3.1415925);
+    let solid = registers[SOLID].x > 0.0;
+    if mode == 6 { return hidden; }
+    let editor_view = mode == 0 && registers[4].w < 0.0;
+    let basis = camera_basis(mode);
+    let eye = basis.eye;
+    let right = basis.right;
+    let up = basis.up;
+    let forward = basis.forward;
     let view = p.position - eye;
     let depth = select(dot(view, forward), length(view), mode > 0);
-    if mode == 0 && depth <= 0.05 { return hidden; }
+    if mode == 0 && depth <= 0.05 && !solid { return hidden; }
     var distance_alpha = 1.0;
-    if !editor_view {
+    if !editor_view && mode < 7 {
         let limits = select(vec4f(registers[4].xyz, registers[3].y), registers[5], mode > 0);
-        if depth < limits.x || (limits.z >= 0.0 && depth > limits.z) { return hidden; }
+        if ((!ANALYTIC || limits.x > 0.0) && depth < limits.x) || (limits.z >= 0.0 && depth > limits.z) { return hidden; }
         if limits.y > 0.0 { distance_alpha *= smoothstep(0.0, limits.y, depth - limits.x); }
         if limits.w > 0.0 { distance_alpha *= smoothstep(0.0, limits.w, limits.z - depth); }
     }
@@ -663,6 +934,17 @@ fn vertex(@builtin(vertex_index) id: u32, @builtin(instance_index) slot: u32) ->
     }
     if appearance.y > 0.0 { tint.a *= clamp((1.0 - age) / appearance.y, 0.0, 1.0); }
     tint.a *= distance_alpha;
+    if registers[1].w == 2.0 {
+        return density_quad(hidden, id, mode, editor_view, view, right, up, depth, size_at(age, flags), tint.a);
+    }
+    if solid {
+        tint.a = saturate(tint.a * registers[SOLID + 3u].w);
+        if tint.a <= 0.0 || (mode < 7 && (tint.a < 1.0) != (registers[1].w > 0.0)) { return hidden; }
+        if ANALYTIC {
+            return sphere_quad(hidden, id, mode, wrapping, editor_view, p.position, tint, eye, right, up, forward, size_at(age, flags));
+        }
+        return solid_vertex(hidden, id, mode, wrapping, editor_view, p.position, tint, eye, right, up, forward, size_at(age, flags));
+    }
     let ortho = registers[3].w;
     // Positive W is the fixed output ortho half-height. Negative W blends the editor projection.
     var denominator = select(depth * registers[2].w - ortho, ortho, ortho > 0.0);
@@ -705,13 +987,19 @@ fn vertex(@builtin(vertex_index) id: u32, @builtin(instance_index) slot: u32) ->
     // At the default framing the visible half-height is about 2.67 world units.
     // Use the center's projection for the quad too, including the editor's blended lens.
     let diameter = appearance.x * size_at(age, flags) * (2.67 / denominator);
-    if id >= 6u { clip.x += select(2.0, -2.0, clip.x >= 0.0); }
+    if id >= 5u { clip.x += select(2.0, -2.0, clip.x >= 0.0); }
     clip += offset * diameter / viewport;
     let max_blur = registers[HOOKS + 15u].w;
     var defocus = vec3f(0.0);
     // The negative viewport-width marker selects the unblurred editor camera.
     if !editor_view && max_blur > 0.0 && diameter > 0.0 {
-        let focus = registers[HOOKS + 10u].w;
+        var focus = registers[HOOKS + 10u].w;
+        let anchor = registers[FOCUS_ANCHOR];
+        if anchor.w > 0.0 {
+            let anchor_view = anchor.xyz - eye;
+            focus += select(dot(anchor_view, forward), length(anchor_view), mode > 0);
+        }
+        focus = max(focus, select(0.05, 0.0, mode > 0));
         let outside_focus = max(abs(depth - focus) - registers[LOOK].z, 0.0);
         let blur = max_blur * clamp(outside_focus / select(max(depth, 0.0001), focus, mode == 0 && ortho > 0.0), 0.0, 1.0);
         if blur > 0.0 {
@@ -725,7 +1013,7 @@ fn vertex(@builtin(vertex_index) id: u32, @builtin(instance_index) slot: u32) ->
             defocus = vec3f(half_size, blur);
         }
     }
-    return Raster(vec4f(clip, 0.5, 1.0), local, tint, defocus);
+    return Raster(vec4f(clip, 0.5, 1.0), local, tint, defocus, vec3f(0.0), vec3f(0.0), vec3f(0.0));
 }
 
 fn defocus_shape(uv: vec2f, half_size: vec2f, blur: f32, edge: f32, square: bool, style: u32) -> f32 {
@@ -757,12 +1045,21 @@ fn defocus_shape(uv: vec2f, half_size: vec2f, blur: f32, edge: f32, square: bool
     return select(mix(soft, aperture, transition), soft, style == 0u);
 }
 
-@fragment
-fn pixel(input: Raster) -> @location(0) vec4f {
+fn shade_particle(input: Raster) -> ParticlePixel {
     let mode = i32(max(-registers[2].w, 0.0));
+    let front = dot(cross(dpdx(input.world), dpdy(input.world)), input.normal) > 0.0;
+    if registers[1].w == 2.0 { return ParticlePixel(density_pixel(input), vec4f(0.0)); }
+    if registers[1].w == -3.0 {
+        return ParticlePixel(volume_pixel(input.position.xy, mode), vec4f(0.0));
+    }
     if mode == 3 || mode == 4 {
         let circle = input.position.xy * 2.0 / registers[0].xy - vec2f(1.0);
         if dot(circle, circle) > 1.0 { discard; }
+    }
+    if registers[SOLID].x > 0.0 {
+        if registers[1].w == -1.0 { return store_surface(input, 0.0); }
+        if registers[1].w > 0.0 && !front { discard; }
+        return weighted_surface(solid_pixel(input, mode, 0.0), input.tint.a, input.defocus.z);
     }
     let uv = abs(input.local);
     let flags = u32(registers[LOOK].w);
@@ -779,5 +1076,5 @@ fn pixel(input: Raster) -> @location(0) vec4f {
     let alpha = input.tint.a * shape;
     var light = input.tint.rgb * (alpha * registers[HOOKS + 20u].w);
     if (flags & SOFT_ADDITIVE) != 0u { light = clamp(light, vec3f(0.0), vec3f(1.0)); }
-    return vec4f(light, alpha);
+    return ParticlePixel(vec4f(light, alpha), vec4f(0.0));
 }

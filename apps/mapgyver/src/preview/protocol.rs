@@ -41,6 +41,8 @@ pub struct VideoRuntimeStatus {
     pub submitted_fps: Option<f64>,
     /// Latest successful CPU submit call, excluding asynchronous GPU work.
     pub cpu_submit_ms: Option<f64>,
+    /// Target updates per second of the active native particle editor image.
+    pub particle_editor_target_fps: Option<u32>,
     pub gpu: Option<String>,
     /// Exact active DXGI identity; a display label or enumeration index is not identity.
     pub gpu_adapter: Option<String>,

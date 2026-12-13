@@ -12,6 +12,7 @@
 	import { VideoPreview } from 'golden_video_ui';
 	import { invokeMediaEdit } from '../media/operations';
 	import { usePreview } from '../preview/context.svelte';
+	import { useVideoStatus } from '../runtime/context.svelte';
 	import { useViewSource } from '../preview/view-source.svelte';
 	import { createParticleCamera, viewIdentity } from './portable-camera';
 	import PreviewMessage from '../preview/PreviewMessage.svelte';
@@ -101,6 +102,8 @@
 	const viewId = viewIdentity();
 	const portable = createParticleCamera(viewId);
 	const owner = usePreview();
+	const runtime = useVideoStatus();
+	const editorFps = $derived(native ? runtime?.status?.particle_editor_target_fps : null);
 	const channel = $derived(finalChannel(session, media));
 	const video = useViewSource(() =>
 		channel
@@ -795,18 +798,20 @@
 						class="guides">
 						{#each visibleObjects.filter(({ pattern }) => pattern) as object (object.node.uuid)}
 							{@const active = session.isNodeEnabledInHierarchy(object.node.node_id)}
-							<g
-								class="member-guides"
-								class:inactive={!active}
-								data-particle-members={object.node.uuid}
-								style:--wire={colorFor[object.pattern!.template.kind]}>
-								{#each memberGuides(object, active ? (groupPhases?.get(object.pattern!.id) ?? 0) : 0, outputAspect) as { index, position, wires, outerWires } (index)}
-									{@const at = project(view, position)}
-									{@const outerPath = wirePath(outerWires)}
-									<g data-particle-member={index}>
-										{#if outerPath}<path class="wire outer-fade" d={outerPath} />{/if}
-										<path class="wire" d={wirePath(wires)} />
-										{#if at}<circle class="marker" cx={at[0]} cy={at[1]} r="2.5" />{/if}
+							<g class="member-guides" data-particle-members={object.node.uuid}>
+								{#each object.pattern!.templates as template (template.node.uuid)}
+									{@const enabled =
+										active && session.isNodeEnabledInHierarchy(template.node.node_id)}
+									<g class:inactive={!enabled} style:--wire={colorFor[template.kind]}>
+										{#each memberGuides(object, template, enabled ? groupPhases : null, outputAspect) as { index, position, wires, outerWires } (index)}
+											{@const at = project(view, position)}
+											{@const outerPath = wirePath(outerWires)}
+											<g data-particle-member={index}>
+												{#if outerPath}<path class="wire outer-fade" d={outerPath} />{/if}
+												<path class="wire" d={wirePath(wires)} />
+												{#if at}<circle class="marker" cx={at[0]} cy={at[1]} r="2.5" />{/if}
+											</g>
+										{/each}
 									</g>
 								{/each}
 							</g>
@@ -877,6 +882,11 @@
 				{/if}
 			</div>
 			{@render navigation()}
+			{#if editorFps}
+				<output class="editor-rate" aria-label="Particle editor target frame rate">
+					{editorFps} fps
+				</output>
+			{/if}
 			<ViewCube
 				{view}
 				active={activeFace}
@@ -910,6 +920,18 @@
 		display: flex;
 		flex: 1;
 		min-height: 0;
+	}
+	.editor-rate {
+		position: absolute;
+		bottom: 0.5rem;
+		right: 0.5rem;
+		background: #222630f2;
+		color: #d7deeb;
+		border-radius: 0.25rem;
+		padding: 0.15rem 0.35rem;
+		font-size: 0.72rem;
+		font-variant-numeric: tabular-nums;
+		pointer-events: none;
 	}
 	.viewport-toolbar {
 		position: absolute;

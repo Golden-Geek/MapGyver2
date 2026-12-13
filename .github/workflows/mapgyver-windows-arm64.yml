@@ -43,7 +43,7 @@ jobs:
         id: ffmpeg
         with:
           path: ${{ runner.temp }}/mapgyver-ffmpeg-arm64
-          key: mapgyver-ffmpeg-windows-arm64-${{ hashFiles('tools/mapgyver/ffmpeg/source-build.json', 'tools/mapgyver/ffmpeg/windows-arm64.json', 'tools/mapgyver/ffmpeg/build-windows-arm64.sh', 'tools/mapgyver/ffmpeg/tests/windows-arm64-imports.c') }}
+          key: mapgyver-ffmpeg-windows-arm64-${{ hashFiles('tools/mapgyver/ffmpeg/source-build.json', 'tools/mapgyver/ffmpeg/windows-arm64.json', 'tools/mapgyver/ffmpeg/build-windows-arm64.sh', 'tools/mapgyver/ffmpeg/build-encoder-dependencies.py', 'tools/mapgyver/ffmpeg/tests/windows-arm64-imports.c') }}
 
       - name: Build FFmpeg DLLs and MSVC import libraries
         if: steps.ffmpeg.outputs.cache-hit != 'true'
@@ -98,7 +98,7 @@ jobs:
     name: Build and install the Windows ARM64 app
     needs: verify-ffmpeg
     runs-on: windows-11-arm
-    timeout-minutes: 60
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v6
         with:

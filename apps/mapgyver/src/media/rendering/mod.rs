@@ -9,6 +9,8 @@ pub(crate) mod ndi;
 #[cfg(particle_gpu)]
 mod particles;
 mod plan;
+#[cfg(browser_preview)]
+mod recording;
 #[cfg(all(windows, feature = "native-video"))]
 mod screen_masks;
 mod screen_raster;
@@ -60,6 +62,8 @@ pub struct PreparedChannel {
     /// An otherwise valid composite whose configured inputs cannot paint yet.
     pub(crate) preview_waiting: bool,
     pub(crate) picture_failure: Option<golden_assets::PreparationFailure>,
+    #[cfg(particle_gpu)]
+    pub(crate) particle_program_pending: bool,
     #[cfg(all(windows, feature = "native-video"))]
     pub(crate) shader_pending: Option<ShaderPending>,
     #[cfg(feature = "video-files")]
@@ -143,11 +147,21 @@ struct Entry {
     subtitles: Option<(TextureId, uuid::Uuid)>,
     sender_external_only: bool,
     scratch: Option<TextureId>,
+    #[cfg(particle_gpu)]
+    compute_atlas: Option<TextureId>,
     shader_buffers: Vec<TextureId>,
     #[cfg(particle_gpu)]
     particle_pools: Vec<TextureId>,
     #[cfg(particle_gpu)]
+    particle_shadows: Vec<TextureId>,
+    #[cfg(particle_gpu)]
+    particle_volume: Option<[TextureId; 3]>,
+    #[cfg(particle_gpu)]
+    particle_patterns: Option<TextureId>,
+    #[cfg(particle_gpu)]
     optical_flows: Vec<(super::particle::optical::analysis::Key, TextureId)>,
+    #[cfg(particle_gpu)]
+    mesh_textures: Vec<(uuid::Uuid, TextureId)>,
     #[cfg(all(windows, feature = "native-video"))]
     effects: HashMap<golden_core::node::NodeUuid, shaders::passes::EffectTargets>,
 }
@@ -496,12 +510,21 @@ impl ChannelRenderer {
         )
     }
 
-    #[cfg(native_d3d11)]
-    pub(crate) fn replace_native_outputs(
-        &self,
-        attachments: Vec<golden_video::native::OutputAttachment>,
-    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
-        self.runtime.replace_d3d11_outputs(attachments)
+    #[cfg(browser_preview)]
+    pub(crate) fn publish_recording(
+        &mut self,
+        capture: crate::preview::capture::CapturedPreview,
+        atlas: crate::preview::layout::RecordingAtlas,
+        output: golden_video::OutputId,
+        descriptor: golden_video::TextureDescriptor,
+    ) -> Result<RequestId, String> {
+        let (channels, screens) = capture.into_preview_scene();
+        self.publish_scene(
+            channels,
+            Vec::new(),
+            screens,
+            Some(PreviewOutputs::default().with_recording(atlas, output, descriptor)),
+        )
     }
 
     #[cfg(browser_preview)]
@@ -555,21 +578,22 @@ impl ChannelRenderer {
         #[cfg(portable_preview)]
         let capture = {
             let mut capture = capture;
-            // Optical inputs are optional dependencies. A format unsupported by this backend
-            // should leave the scene alive, not pull an unrenderable pass into its plan.
+            use super::particle::gpu::TextureInput;
+            // Unavailable inputs suppress their own emitters while the scene keeps running.
             let supported = portable_channels(&capture);
             for scene in capture
                 .channels
                 .iter_mut()
                 .filter_map(|channel| channel.particle.as_mut())
             {
-                for flow in &mut scene.flows {
-                    if let Some(inputs) = flow {
-                        if !supported.contains(&inputs.motion) {
-                            *flow = None;
-                        } else {
-                            inputs.depth = inputs.depth.filter(|depth| supported.contains(depth));
+                for input in &mut scene.inputs {
+                    match input {
+                        Some(TextureInput::Flow(flow)) if supported.contains(&flow.motion) => {
+                            flow.depth = flow.depth.filter(|depth| supported.contains(depth));
                         }
+                        Some(TextureInput::Flow(_)) => *input = None,
+                        Some(TextureInput::Mask(source)) if !supported.contains(source) => *input = None,
+                        _ => {}
                     }
                 }
             }
@@ -942,6 +966,14 @@ impl ChannelRenderer {
     }
     pub fn snapshot(&self) -> RuntimeSnapshot {
         self.runtime.snapshot()
+    }
+
+    #[cfg(native_d3d11)]
+    pub(crate) fn replace_native_outputs(
+        &self,
+        outputs: Vec<golden_video::native::OutputAttachment>,
+    ) -> Result<std::sync::mpsc::Receiver<Result<(), String>>, String> {
+        self.runtime.replace_d3d11_outputs(outputs)
     }
     pub fn drain_outcomes(&self, outcomes: &mut Vec<RuntimeOutcome>, budget: std::num::NonZeroUsize) -> usize {
         let start = outcomes.len();

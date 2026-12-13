@@ -5,14 +5,14 @@ feature. MapGyver enables Video by default and owns transport, File Parameters a
 Engine/UI threads do not call FFmpeg or own its contexts.
 
 `source-build.json` pins the full FFmpeg commit, portable GCC/MinGW toolchain, NASM, source
-archives and configure arguments. `windows-x64.json` pins the five qualified runtime DLL
-hashes/sizes and the Rust binding contract. Cargo.lock pins the FFI dependencies. A clean
-reconstruction in a second directory reproduces all five DLL bytes. Cross-machine byte
-identity and final product qualification have separate acceptance requirements.
+archives and configure arguments. `windows-x64.json` pins the playback and Recorder
+binaries by size and SHA-256 and records the Rust binding contract. Cargo.lock pins the FFI
+dependencies.
 
 The shared SDK keeps built-in playback decoders, SIMD, software scaling and D3D11/DXVA2.
-Optional external codec/filter libraries, encoders, devices, CLI programs and network are
-excluded. Registered DXV/WebP decoders still require their planned per-variant qualification.
+The Recorder's FFmpeg command uses the same libraries, with the x264, x265, ProRes, Hap,
+AAC and PCM encoders enabled. The Snappy library supplies Hap compression. Video devices
+and network support are disabled. The resulting build is GPL-3.0-or-later.
 
 From the repository root on Windows, with MSVC, LLVM/libclang and Python available:
 
@@ -44,8 +44,8 @@ cargo run --locked
 ```
 
 For IDE builds, pass the same `FFMPEG_DIR` to the IDE's Cargo process. MapGyver's Windows Tauri
-resource configuration copies the five prepared DLLs and license materials beside the Cargo
-executable. Workspace Cargo configuration supplies the Windows x64 MSVC stack reserve.
+resource configuration copies the prepared DLLs, `mapgyver-ffmpeg.exe` and notices beside
+the Cargo executable. Workspace Cargo configuration supplies the Windows x64 MSVC stack reserve.
 Both launch paths use libclang's normal discovery. For a nonstandard LLVM install, set the
 same `LIBCLANG_PATH` for the terminal, wrapper, and IDE before building. For focused software
 tests on an existing dev build, use `cargo test-fast --locked -p MapGyver --lib <filter>` to
@@ -53,9 +53,10 @@ reuse the dev dependency profile.
 
 To create the Windows ARM64 SDK, run
 `bash tools/mapgyver/ffmpeg/build-windows-arm64.sh <new-sdk-directory>` on x86_64 Linux
-with Python, curl, tar and Make. The builder reuses MapGyver's pinned FFmpeg source and
-verifies the pinned LLVM-MinGW archive before compiling. The SDK contains the five ARM64
-DLLs, MSVC import libraries, public headers, build provenance and license notices. The
+with Python, curl, tar, Make, CMake and pkg-config. The builder reuses MapGyver's pinned FFmpeg
+source and verifies the pinned LLVM-MinGW archive before compiling. The SDK contains native
+ARM64 FFmpeg libraries, the Recorder command, MSVC import libraries, public headers, build provenance
+and license notices. The
 [Windows ARM64 workflow](../../../.github/workflows/mapgyver-windows-arm64.yml) links
 the import libraries and checks the DLL exports on native Windows ARM64. Set
 `MAPGYVER_FFMPEG_ARM64_SDK` to the extracted SDK and use the native ARM64 Rust, Node
@@ -82,11 +83,12 @@ On macOS, `brew install ffmpeg pkgconf` provides the headers and libraries for o
 development builds. FFmpeg discovery uses `pkg-config` when `FFMPEG_DIR` is unset.
 
 Build the self-contained macOS app on the intended architecture with Xcode command-line tools,
-the pinned Rust and Node toolchains, and `nasm` on Intel. From the workspace root run `npm ci`
+the pinned Rust and Node toolchains, Python, CMake, pkg-config, and `nasm` on Intel. From the workspace root run `npm ci`
 and `npm run package:mapgyver:macos`. Add `-- --debug` for the CI configuration. The app is
 under `target/<profile>/bundle/macos`. The helper checks the FFmpeg source hash, builds the
-five playback libraries and packages them in `Contents/Frameworks`, with the source pin,
-recipe and notice in the bundle. The bundle declares macOS 13 as its minimum and uses ad hoc
+shared libraries and packages them in `Contents/Frameworks`, with the command in
+`Contents/MacOS` and the source pin, recipe and notices in the bundle. The bundle declares
+macOS 13 as its minimum and uses ad hoc
 signing by default for local verification. CI relocates and tests the app on macOS 15.
 The installed SDK is reused from `target/mapgyver-ffmpeg-macos` (or
 `MAPGYVER_MACOS_FFMPEG_CACHE`) until the source pin, build recipe, architecture, Apple SDK,
@@ -106,8 +108,8 @@ from the workspace root. With the pinned Rust and Node toolchains, run `npm ci`,
 `npm run package:mapgyver:linux`. The command writes a `.deb` under
 `target/release/bundle/deb`. Add `-- --debug` for a debug package under
 `target/debug/bundle/deb`. Debian's package tooling derives the FFmpeg and desktop runtime
-dependencies from the executable. Build on the target distribution and architecture so the
-package uses the libraries available there.
+dependencies from the executable and declares the distro FFmpeg command for the Recorder.
+Build on the target distribution and architecture so the package uses the libraries available there.
 
 The [Linux ARM package workflow](../../../.github/workflows/mapgyver-linux-arm.yml) builds
 an `arm64` `.deb` in native Debian 13 userland for the Raspberry Pi OS Trixie baseline.
@@ -137,10 +139,10 @@ Prepared locations:
 - [Corresponding-source kit](SOURCE-KIT.md): `target/ffmpeg-source/source-kit`.
 - Verified runtime staging: `target/mapgyver-ffmpeg-runtime`.
 
-The kit includes exact FFmpeg/compiler sources, reconstruction recipes, runtime identity and
-FFmpeg/GCC/MinGW notices. The Windows Tauri map puts DLLs beside ordinary app builds and
-notices/provenance under `licenses/video`. App startup uses executable-local libraries without
-a system FFmpeg installation or FFmpeg PATH entry. Source-archive distribution/publication
+The kit includes exact FFmpeg, encoder and compiler sources, reconstruction recipes, runtime
+identity and notices. The Windows Tauri map puts the shared DLLs and Recorder command beside
+ordinary app builds and notices/provenance under `licenses/video`. App startup and the Recorder
+use those binaries on a fresh install. Source-archive distribution/publication
 accompanies the final Windows artifact; these helpers perform no release or deployment.
 
 `tests/source-inputs.ps1` checks retry/cache recovery. `tests/runtime.ps1` checks stage

@@ -4,12 +4,15 @@ import { appState, registerNodeInspectorMatcher, type UiNodeDto } from 'golden_u
 import { COMMAND_PARAMETER_FIELDS } from './media/generated/command-fields';
 import { ASSET_NODE_TYPE } from './media/generated/constants';
 import {
+	children,
 	fieldForceType,
 	fieldHasAxis,
+	forceGroupType,
 	opticalEmitterType,
 	opticalForceType,
 	particleParameterChildren,
 	particleSettingsType,
+	patternLayerType,
 	patternType
 } from './particle/scene';
 
@@ -268,6 +271,32 @@ export function registerParameterVisibility() {
 		);
 		return parameter?.data.kind === 'parameter' ? parameter.data.param.value : null;
 	};
+	registerNodeInspectorMatcher(
+		'mapgyver.particle-camera-depth-of-field',
+		(node) =>
+			node.decl_id === 'depth_of_field' && parent(node)?.node_type === 'mapgyver.particle.camera',
+		{
+			childFilter: (child) => {
+				if (child.decl_id !== 'depth_of_field/focus_element') return true;
+				const folder = parent(child);
+				const camera = folder && parent(folder);
+				const anchor = camera && readParameter(camera, 'focus_anchor');
+				return anchor?.kind === 'enum' && anchor.value === 'Element';
+			}
+		}
+	);
+	registerNodeInspectorMatcher(
+		'mapgyver.particle-solid-mesh',
+		(node) => node.node_type === particleSettingsType,
+		{
+			childFilter: (child) => {
+				if (!['solid_mesh', 'material', 'volumetric_light'].includes(child.decl_id)) return true;
+				const settings = parent(child);
+				const mode = settings && readParameter(settings, 'render_mode');
+				return mode?.kind === 'enum' && mode.value === 'Solid Mesh';
+			}
+		}
+	);
 	const isLocal = (owner: UiNodeDto) => {
 		const toggle = readParameter(owner, 'local_force');
 		return toggle?.kind === 'bool' && toggle.value;
@@ -300,21 +329,60 @@ export function registerParameterVisibility() {
 					const parameter = value(name);
 					return parameter?.kind === 'enum' ? parameter.value : null;
 				};
-				if (owner.node_type === particleSettingsType)
-					return field !== 'particle_stretch' || choice('orient_particle') === 'Along Velocity';
+				if (owner.node_type === particleSettingsType) {
+					const solid = choice('render_mode') === 'Solid Mesh';
+					if (field === 'sphere_lod') return choice('mesh_shape') === 'Faceted Sphere';
+					if (field === 'cube_roundness')
+						return choice('mesh_shape') === 'Cube' || choice('mesh_shape') === 'Faceted Cube';
+					if (['shadow_limit', 'shadow_resolution', 'shadow_softness'].includes(field)) {
+						const shadows = value('cast_shadows');
+						return shadows?.kind === 'bool' && shadows.value;
+					}
+					if (['appearance', 'blend_mode', 'orient_particle', 'soft_edge'].includes(field))
+						return !solid;
+					return (
+						field !== 'particle_stretch' ||
+						(!solid && choice('orient_particle') === 'Along Velocity')
+					);
+				}
 				if (owner.node_type === opticalEmitterType || owner.node_type === opticalForceType) {
 					if (field === 'depth_texture' || field === 'depth_factor') return choice('mode') === '3D';
 					if (field === 'falloff') return isLocal(owner);
 					return true;
 				}
 				if (owner.node_type === emitter) {
-					if (field === 'plane_size') return choice('shape') === 'Plane';
+					const shape = choice('shape');
+					const mesh = shape === 'Mesh';
+					const meshType = choice('mesh_type');
+					if (field === 'plane_size' || field === 'media_mask') return shape === 'Plane';
+					if (field === 'mask_source') {
+						const mask = value('media_mask');
+						return (
+							shape === 'Plane' &&
+							mask?.kind === 'reference' &&
+							!!mask.uuid &&
+							mask.uuid !== '00000000-0000-0000-0000-000000000000'
+						);
+					}
+					if (field === 'mesh_file') return mesh && meshType === 'Custom';
+					if (field === 'mesh_segments')
+						return mesh && ['Torus', 'Cone', 'Egg', 'Teapot'].includes(meshType ?? '');
+					if (field === 'mesh_height')
+						return mesh && ['Pyramid', 'Cone', 'Egg', 'Teapot'].includes(meshType ?? '');
+					if (field.startsWith('mesh_')) return mesh;
 					if (field === 'torus_inner_radius' || field === 'torus_tube_radius')
-						return choice('shape') === 'Torus';
+						return shape === 'Torus' || (mesh && meshType === 'Torus');
 					return true;
 				}
 				if (
-					['position', 'radius', 'weight_fade', 'inside_factor', 'outside_factor'].includes(field)
+					[
+						'position',
+						'radius',
+						'weight_fade',
+						'fade_curve',
+						'inside_factor',
+						'outside_factor'
+					].includes(field)
 				)
 					return isLocal(owner);
 				if (owner.node_type !== fieldForceType) return true;
@@ -325,6 +393,8 @@ export function registerParameterVisibility() {
 						return fieldHasAxis(kind);
 					case 'strength':
 						return kind !== 'Drag';
+					case 'inward_pull':
+						return kind === 'Vortex';
 					case 'damping':
 						return kind === 'Drag';
 					case 'frequency':
@@ -344,16 +414,19 @@ export function registerParameterVisibility() {
 	);
 	registerNodeInspectorMatcher(
 		'mapgyver.particle-force-pattern-local',
-		(node) => node.node_type === patternType,
+		(node) => node.node_type === patternType || node.node_type === patternLayerType,
 		{
 			childFilter: (child) => {
 				const pattern = parent(child);
 				const group = pattern && parent(pattern);
-				if (group?.node_type !== 'mapgyver.particle.force_group') return true;
-				const template = group.children
-					.map((id) => appState.session?.getNodeData(id))
-					.find((node) => node?.decl_id === 'template');
-				return !template || child.decl_id === 'count' || isLocal(template);
+				const session = appState.session;
+				if (group?.node_type !== forceGroupType || !session || child.decl_id === 'count')
+					return true;
+				return children(session, group).some((node) => {
+					if (node.node_type !== fieldForceType) return false;
+					const field = readParameter(node, 'field');
+					return isLocal(node) || (field?.kind === 'enum' && fieldHasAxis(field.value));
+				});
 			}
 		}
 	);

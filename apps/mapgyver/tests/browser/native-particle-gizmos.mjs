@@ -13,6 +13,7 @@ export async function verifyParticleGizmoVisibility({ page, base, directory }) {
 		.filter({ hasText: /^Medias$/ })
 		.click();
 	await media.getByRole('button', { name: 'Add child item', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Simulation', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Particle System', exact: true }).click();
 	await media.getByRole('button', { name: 'Particle System', exact: true }).click();
 	await media.getByRole('button', { name: 'Open Particle Editor', exact: true }).click();

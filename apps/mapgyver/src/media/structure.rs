@@ -12,7 +12,7 @@ pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> R
             Err("Create Sequence from the Add Media menu".into())
         }
         UiEditIntent::CreateUserItem { node_type, parent, .. } if super::particle::is_object(node_type) => {
-            particle_admission(engine, *parent)?.add(node_type)
+            particle_admission(engine, *parent, node_type)?.add(node_type)
         }
         UiEditIntent::MoveNode { node, new_parent, .. } => validate_move(engine, *node, *new_parent),
         UiEditIntent::RemoveNode { node } => validate_removals(engine, &[*node]),
@@ -29,7 +29,7 @@ pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> R
                 if let Some(source) = engine.nodes.get(node.source)
                     && super::particle::is_object(source.get_type())
                 {
-                    let counts = particle_batch(engine, &mut particle_counts, node.new_parent)?;
+                    let counts = particle_batch(engine, &mut particle_counts, node.new_parent, source.get_type())?;
                     counts.add_node(source, |child| engine.nodes.get(child).map(|node| node as &dyn Node))?;
                 }
             }
@@ -43,7 +43,7 @@ pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> R
                 )
             {
                 if super::particle::is_object(kind) {
-                    particle_batch(engine, &mut particle_counts, parent)?.add(kind)?;
+                    particle_batch(engine, &mut particle_counts, parent, kind)?.add(kind)?;
                 }
             }
             Ok(())
@@ -56,8 +56,9 @@ fn particle_batch<'a>(
     engine: &AppEngine,
     counts: &'a mut HashMap<NodeId, super::particle::ObjectCounts>,
     parent: NodeId,
+    kind: &str,
 ) -> Result<&'a mut super::particle::ObjectCounts, String> {
-    let scene = particle_scene_for(engine, parent)?;
+    let scene = particle_scene_for(engine, parent, kind)?;
     Ok(match counts.entry(scene) {
         std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
         std::collections::hash_map::Entry::Vacant(entry) => {
@@ -66,16 +67,17 @@ fn particle_batch<'a>(
     })
 }
 
-fn particle_admission(engine: &AppEngine, parent: NodeId) -> Result<super::particle::ObjectCounts, String> {
-    super::particle::ObjectCounts::from_scene(engine, particle_scene_for(engine, parent)?)
+fn particle_admission(engine: &AppEngine, parent: NodeId, kind: &str) -> Result<super::particle::ObjectCounts, String> {
+    super::particle::ObjectCounts::from_scene(engine, particle_scene_for(engine, parent, kind)?)
 }
 
-fn particle_scene_for(engine: &AppEngine, parent: NodeId) -> Result<NodeId, String> {
-    super::particle::scene_for_container(engine, parent)
-        .ok_or_else(|| "Particle objects belong to a Particle Scene or one of its folders".into())
+fn particle_scene_for(engine: &AppEngine, parent: NodeId, kind: &str) -> Result<NodeId, String> {
+    super::particle::groups::scene_for_object_parent(engine, parent, kind)
+        .ok_or_else(|| "Unsupported destination for this particle object".into())
 }
 
 fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> Result<(), String> {
+    super::sequence::preset_layers::validate_block_destination(engine, source, parent)?;
     if super::extensions::is_fixed_settings(engine, source) || super::extensions::is_fixed_settings(engine, parent) {
         return Err("Copy the Media to copy its extension settings".into());
     }
@@ -113,7 +115,7 @@ fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> R
         {
             return Err("Copy the Particle System to copy its folders or linked behaviors to another scene".into());
         }
-        return particle_admission(engine, parent)?
+        return particle_admission(engine, parent, node.get_type())?
             .add_node(node, |child| engine.nodes.get(child).map(|node| node as &dyn Node));
     }
     if matches!(engine.nodes.get(parent), Some(AppNode::MediaFx(_)))
@@ -148,6 +150,7 @@ fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> R
 }
 
 pub(super) fn validate_move(engine: &AppEngine, id: NodeId, parent: NodeId) -> Result<(), String> {
+    super::sequence::preset_layers::validate_block_destination(engine, id, parent)?;
     if super::extensions::is_fixed_settings(engine, id) || super::extensions::is_fixed_settings(engine, parent) {
         return Err("Extension settings are fixed to their Media".into());
     }
@@ -168,8 +171,9 @@ pub(super) fn validate_move(engine: &AppEngine, id: NodeId, parent: NodeId) -> R
             return Err("This is a fixed part of its media".into());
         }
         node if super::particle::is_object(node.get_type()) => {
-            let scene = particle_scene_for(engine, parent)?;
-            old_parent.and_then(|id| super::particle::scene_for_container(engine, id)) == Some(scene)
+            let kind = node.get_type();
+            let scene = particle_scene_for(engine, parent, kind)?;
+            old_parent.and_then(|id| super::particle::groups::scene_for_object_parent(engine, id, kind)) == Some(scene)
         }
         node if super::fx::is_builtin(node) => super::fx::accepts_effect(engine, id, parent),
         AppNode::Media(_) | AppNode::ReferenceMedia(_) | AppNode::MediaFolder(_) => {

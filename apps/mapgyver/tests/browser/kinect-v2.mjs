@@ -24,6 +24,7 @@ try {
 		.click();
 	const manager = page.locator('section[aria-label="Medias"]');
 	await manager.getByRole('button', { name: 'Add child item', exact: true }).first().click();
+	await page.getByRole('menuitem', { name: 'Inputs', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Kinect v2', exact: true }).click();
 	await manager.getByRole('button', { name: 'Kinect v2', exact: true }).click();
 	const channels = page.locator(CHANNELS);

@@ -102,6 +102,7 @@ export async function verifyMatrixProjectUi({ base, post, edit, inspectMedia }) 
 				.click();
 			const manager = page.getByRole('region', { name: 'Medias', exact: true });
 			await manager.getByRole('button', { name: 'Add child item', exact: true }).first().click();
+			await page.getByRole('menuitem', { name: 'Compositing', exact: true }).hover();
 			await page.getByRole('menuitem', { name: 'Matrix', exact: true }).click();
 			const catalog = await wait(inspectMedia, (state) =>
 				state.media.some(

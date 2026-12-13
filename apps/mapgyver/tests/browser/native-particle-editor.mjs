@@ -5,6 +5,7 @@ import { particleChild } from '../particle-graph.mjs';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { traceRows } from './native-particle-lifecycle.mjs';
+import { isEditorDraw } from './particle-qualification-analysis.mjs';
 import { camera as editorCamera, home, project } from '../../ui/src/lib/particle/geometry.ts';
 
 const scope = 'mapgyver.particle.';
@@ -299,6 +300,7 @@ export async function verifyParticleEditor({
 
 	const add = async (label, kind) => {
 		await button('Add child item').click();
+		await page.getByRole('menuitem', { name: 'Forces', exact: true }).hover();
 		await page.getByRole('menuitem', { name: label, exact: true }).click();
 		await panel.getByRole('button', { name: label, exact: true }).waitFor();
 		return typed(kind);
@@ -527,7 +529,7 @@ export async function verifyParticleEditorTraces(traces) {
 			({ token }) => key(token)
 		);
 		for (const [token, rows] of Map.groupBy(pool, ({ token }) => key(token))) {
-			for (const view of rows.filter(({ view_target }) => view_target)) {
+			for (const view of rows.filter(isEditorDraw)) {
 				assert(!view.reset && view.step_ns === 0, 'editor view never advances compute');
 				const writers = rows.filter((row) => row.storage === view.storage && !row.view_target);
 				assert.equal(

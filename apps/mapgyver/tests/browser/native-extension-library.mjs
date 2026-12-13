@@ -6,8 +6,11 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { openNativeEditor } from './native-editor.mjs';
 
-const archive = process.env.MAPGYVER_TEST_DRAWING_PACKAGE;
-assert(archive, 'Select the packed Drawing extension');
+const samples = [
+	{ label: 'Drawing', category: 'Extensions', archive: process.env.MAPGYVER_TEST_DRAWING_PACKAGE },
+	{ label: 'Slime', category: 'Simulation', archive: process.env.MAPGYVER_TEST_SLIME_PACKAGE }
+];
+for (const { label, archive } of samples) assert(archive, `Select the packed ${label} extension`);
 const execute = promisify(execFile);
 const profile = await mkdtemp(path.join(tmpdir(), 'mapgyver-extension-library-'));
 const appDataDirectory = path.join(profile, 'data');
@@ -127,25 +130,36 @@ try {
 		assert(
 			(await library.getByText(path.join(appDataDirectory, 'MapGyver', 'extensions')).count()) > 0
 		);
-		await library.getByRole('button', { name: 'Install from File…' }).click();
-		await acceptDialog(host, 'Install Extension', path.resolve(archive));
-		await library.getByText('Drawing', { exact: true }).waitFor();
+		for (const { label, archive } of samples) {
+			await library.getByRole('button', { name: 'Install from File…' }).click();
+			await acceptDialog(host, 'Install Extension', path.resolve(archive));
+			await library.getByText(label, { exact: true }).waitFor();
+		}
 		await library.getByText(/reopen the app/).waitFor();
 	});
 	await withEditor(async (host) => {
-		await host.page.getByRole('tab').filter({ hasText: /^Medias$/ }).click();
+		await host.page
+			.getByRole('tab')
+			.filter({ hasText: /^Medias$/ })
+			.click();
 		const media = host.page.locator('[data-panel-id="media-manager"]');
-		await media.getByTitle('Create media or folder').getByRole('button').click();
-		await host.page.getByRole('menuitem', { name: 'Drawing', exact: true }).waitFor();
-		await host.page.keyboard.press('Escape');
+		for (const { label, category } of samples) {
+			await media.getByTitle('Create media or folder').getByRole('button').click();
+			await host.page.getByRole('menuitem', { name: category, exact: true }).hover();
+			await host.page.getByRole('menuitem', { name: label, exact: true }).waitFor();
+			await host.page.keyboard.press('Escape');
+		}
 		const library = await manager(host.page);
-		await library.getByRole('button', { name: 'Remove Drawing' }).click();
-		await acceptDialog(host, 'Remove Extension');
+		for (const { label } of samples) {
+			await library.getByRole('button', { name: `Remove ${label}` }).click();
+			await acceptDialog(host, 'Remove Extension');
+			await library.getByText(label, { exact: true }).waitFor({ state: 'detached' });
+		}
 		await library.getByText('No extensions installed.').waitFor();
 		await library.getByText(/reopen the app/).waitFor();
 	});
 	console.log(
-		'Native extension manager installed Drawing, exposed it in Add Media after reopening, and removed it.'
+		'Native extension manager installed Drawing and Slime, exposed both in Add Media after reopening, and removed them.'
 	);
 } finally {
 	assert.equal(path.dirname(path.resolve(profile)), path.resolve(tmpdir()));

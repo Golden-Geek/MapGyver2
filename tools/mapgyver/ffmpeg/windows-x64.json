@@ -2,41 +2,56 @@
 	"binding": {
 		"crate": "ffmpeg-next",
 		"version": "9.0.0",
-		"features": ["format", "software-scaling"]
+		"features": [
+			"format",
+			"software-scaling"
+		]
 	},
 	"version": "9.0.2-d4070a14cecc-mapgyver-d4070a14ce",
 	"source_build": "source-build.json",
 	"linkage": "Source-built shared DLLs with generated MSVC import libraries; no static FFmpeg linkage",
-	"license": "LGPL-3.0-or-later; FFmpeg/GCC/MinGW notices and the matching source kit accompany redistribution",
-	"license_sha256": "da7eabb7bafdf7d3ae5e9f223aa5bdc1eece45ac569dc21b3b037520b4464768",
+	"license": "GPL-3.0-or-later; FFmpeg, encoder and toolchain notices and corresponding source accompany redistribution",
+	"license_sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903",
 	"runtime": [
 		{
 			"name": "avcodec-63.dll",
-			"bytes": 16493056,
-			"sha256": "8a4064e5c1f148490d5b7fb1faaf75b91a8c5ace5cb67cef4c9056b085f62b24"
+			"bytes": 25490432,
+			"sha256": "69bc35a125d284a9d4b0e43045822998af891d2a3951a32f9ca8b08ea93ff5ce"
 		},
 		{
 			"name": "avformat-63.dll",
-			"bytes": 2511360,
-			"sha256": "2749fafbe6a890cf870a1a74e2697b3978b92549763ac30d0c2f16e461d9df4a"
+			"bytes": 2511872,
+			"sha256": "4d0edda24faf44270a1b098086390a3b41443d148d0b7b3cc7c2619da2e8a104"
 		},
 		{
 			"name": "avutil-61.dll",
 			"bytes": 1115648,
-			"sha256": "72701ec9b3e2bae8997e85ff9713aac53942c2774620bbf4fa28df47129abdac"
+			"sha256": "27697372194fda0f0209973bf042e767cbe91b839bb2cf5e7af47f2e6d4f2633"
 		},
 		{
 			"name": "swresample-7.dll",
 			"bytes": 180224,
-			"sha256": "f2acf457ce329eb47c9978ef2cbb6be81567c2a92bd90c5f4d00b3006b340800"
+			"sha256": "afd3fa0a3fbe657747b081e4f0b0a7d9a34eea5f31f2fcabb6d312fef78ae229"
 		},
 		{
 			"name": "swscale-10.dll",
 			"bytes": 2122240,
-			"sha256": "0b543620503c6099039f822bd75efe5f3359d90eaeb60dfc40d96b7500e2aa01"
+			"sha256": "72cc06cf48207cc5304c73af482655b0a6b0c8efa30b0cf12ca6daafbe3cef32"
 		}
 	],
 	"source": "https://github.com/FFmpeg/FFmpeg/commit/d4070a14cecc7e29eb278f9b6036c2284255f70d",
 	"source_kit": "target/ffmpeg-source/source-kit",
-	"release_scope": "Qualified source-built default dependency. Exact/coalesced seeks, relink/device recovery and sustained/resource qualification remain M10/4; final Windows/source publication remains M09."
+	"release_scope": "Shared playback and Recorder SDK with built-in decoders, D3D11 acceleration and the Recorder's software encoders.",
+	"recorder": [
+		{
+			"name": "avfilter-12.dll",
+			"bytes": 242176,
+			"sha256": "204f9ac22cfbaaa84e5a4e8bef7ca5232cc44331996c68f4762b2e105fb69d1b"
+		},
+		{
+			"name": "ffmpeg.exe",
+			"bytes": 470016,
+			"sha256": "b2e692481dc2f9513e7fd7cd1e078a7088fc80ef75138d2ecf74e5e8a8b0a1c3"
+		}
+	]
 }

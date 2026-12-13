@@ -7,6 +7,7 @@ $taskSdk = Join-Path (Join-Path $taskBase 'stage') $taskPin.install_name
 $taskKit = Join-Path $taskBase 'source-kit'
 $taskSource = Join-Path $taskCache 'ffmpeg-source.tar.gz'
 $taskCompilerSource = Join-Path $taskCache 'w64devkit-source.tar'
+$taskNotices = @('x264-COPYING.txt', 'x265-COPYING.txt', 'snappy-COPYING.txt')
 . (Join-Path $PSScriptRoot 'source-inputs.ps1')
 Get-PinnedVideoInput @{
     url = $taskPin.toolchain.source_url; bytes = $taskPin.toolchain.source_bytes; sha256 = $taskPin.toolchain.source_sha256
@@ -25,17 +26,29 @@ New-Item -ItemType Directory -Path $taskKit -Force | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Candidate library identity/configuration check failed' }
 Copy-Item -LiteralPath $taskSource -Destination (Join-Path $taskKit 'ffmpeg-source.tar.gz') -Force
 Copy-Item -LiteralPath $taskCompilerSource -Destination (Join-Path $taskKit 'w64devkit-source.tar') -Force
+foreach ($taskDependency in $taskPin.encoder_dependencies.PSObject.Properties) {
+    $taskName = $taskDependency.Name + '-source.tar.gz'
+    $taskArchive = Get-PinnedVideoInput $taskDependency.Value (Join-Path $taskCache $taskName)
+    Copy-Item -LiteralPath $taskArchive -Destination (Join-Path $taskKit $taskName) -Force
+}
 $taskRecipe = Join-Path $taskKit 'recipe/tools/mapgyver/ffmpeg'
 New-Item -ItemType Directory -Path $taskRecipe -Force | Out-Null
-foreach ($taskName in @('source-build.json', 'build-source.ps1', 'source-inputs.ps1', 'prepare-source-kit.ps1', 'extract-notices.py', 'SOURCE-KIT.md')) {
+foreach ($taskName in @('source-build.json', 'build-source.ps1', 'source-inputs.ps1', 'prepare-source-kit.ps1', 'extract-notices.py', 'SOURCE-KIT.md',
+    'build-encoder-dependencies.py', 'build-windows-arm64.sh', 'windows-arm64.json')) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $taskName) -Destination $taskRecipe -Force
 }
 New-Item -ItemType Directory -Path (Join-Path $taskRecipe 'tests') -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tests/source_sdk.py') -Destination (Join-Path $taskRecipe 'tests') -Force
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tests/windows-arm64-imports.c') -Destination (Join-Path $taskRecipe 'tests') -Force
 $taskCompiler = Join-Path $taskBase 'tools/w64devkit'
 $taskLicense = Join-Path $taskKit 'licenses'
 New-Item -ItemType Directory -Path $taskLicense -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $taskSdk 'LICENSE.txt') -Destination (Join-Path $taskLicense 'FFmpeg-LGPL-3.0.txt') -Force
+Copy-Item -LiteralPath (Join-Path $taskSdk 'LICENSE.txt') -Destination (Join-Path $taskLicense 'FFmpeg-GPL-3.0.txt') -Force
+foreach ($taskName in $taskNotices) {
+    Copy-Item -LiteralPath (Join-Path $taskSdk "notices/$taskName") -Destination $taskLicense -Force
+}
+$taskOldLicense = Join-Path $taskLicense 'FFmpeg-LGPL-3.0.txt'
+if (Test-Path -LiteralPath $taskOldLicense -PathType Leaf) { Remove-Item -LiteralPath $taskOldLicense }
 Copy-Item -LiteralPath (Join-Path $taskSdk 'GPL-3.0.txt') -Destination $taskLicense -Force
 Copy-Item -LiteralPath (Join-Path $taskCompiler 'COPYING.MinGW-w64-runtime.txt') -Destination $taskLicense -Force
 $taskToolRecipe = Join-Path $taskKit 'toolchain-recipe'

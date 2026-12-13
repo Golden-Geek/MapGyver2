@@ -22,6 +22,8 @@ export async function verifyRecorderOutliner({ page, tracks, inspect }) {
 	const mediaDock = await medias.boundingBox();
 	await settingsButton.click();
 	await settings.waitFor();
+	await page.getByText('Folder organization', { exact: true }).waitFor();
+	await page.getByText('If video file exists', { exact: true }).waitFor();
 	await list.waitFor();
 	const panelDock = await panel.boundingBox();
 	assert.equal(panelDock.x, mediaDock.x);

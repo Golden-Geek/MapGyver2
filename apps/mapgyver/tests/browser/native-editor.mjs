@@ -28,7 +28,8 @@ export async function openNativeEditor({
 	onLogData,
 	allowPhysicalOutputs = false,
 	development = false,
-	prepareFrontend
+	prepareFrontend,
+	watchdogMs = 10 * 60 * 1000
 } = {}) {
 	assert(
 		!windowState || !appDataDirectory,
@@ -93,7 +94,7 @@ export async function openNativeEditor({
 		app.once('close', resolve);
 	});
 	let browser;
-	const watchdog = setTimeout(() => app.kill(), 10 * 60 * 1000);
+	const watchdog = setTimeout(() => app.kill(), watchdogMs);
 	async function close() {
 		try {
 			if (app.exitCode === null) await writeFile(shutdown, 'stop');

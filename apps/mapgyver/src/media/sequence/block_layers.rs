@@ -29,6 +29,7 @@ pub(super) fn timing_id(engine: &AppEngine, block: NodeId) -> Option<NodeId> {
     match engine.nodes.get(block)? {
         AppNode::SequenceMediaBlock(node) => node.timing.current_id(),
         AppNode::SequenceAudioBlock(node) => node.timing_id(),
+        AppNode::SequencePresetBlock(node) => node.timing_id(),
         _ => None,
     }
 }

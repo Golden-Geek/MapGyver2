@@ -2,14 +2,16 @@
   "manifestVersion": 1,
   "id": "mapgyver.examples.drawing",
   "name": "Drawing",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "requires": {
     "golden.extensions": 1,
     "golden.extensions.panels": 1,
+    "golden.extensions.panel-controls": 1,
     "golden.extensions.records": 1,
     "mapgyver.media": 1,
     "mapgyver.media.editor-frame": 1,
-    "mapgyver.media.canvas-strokes": 1
+    "mapgyver.media.menu": 1,
+    "mapgyver.media.canvas": 1
   },
   "nodes": [
     {
@@ -171,20 +173,59 @@
       "point": "mapgyver.media",
       "definition": {
         "label": "Drawing",
+        "icon": "icon.svg",
         "node": "drawing",
         "editor": "editor",
+        "menu": {
+          "label": "Drawing",
+          "items": [
+            {
+              "label": "Clear drawing",
+              "action": {
+                "kind": "clearRecords",
+                "collection": "strokes"
+              }
+            }
+          ]
+        },
         "renderer": {
-          "kind": "canvasStrokes",
+          "kind": "canvas",
           "layout": {
-            "collection": "strokes",
-            "radius": "radius",
-            "color": "color",
-            "wetness": "wetness",
-            "samples": "samples",
-            "point": "point"
+            "operation": "render",
+            "input": {
+              "collections": [
+                {
+                  "path": "strokes",
+                  "projection": {
+                    "fields": [
+                      "radius",
+                      "color",
+                      "wetness"
+                    ],
+                    "collections": [
+                      {
+                        "path": "samples",
+                        "projection": {
+                          "fields": [
+                            "point"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
           }
         }
       }
+    }
+  ],
+  "operations": [
+    {
+      "id": "render",
+      "module": "canvas.wasm",
+      "entry": "render"
     }
   ]
 }

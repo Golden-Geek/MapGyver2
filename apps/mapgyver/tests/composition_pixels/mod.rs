@@ -220,7 +220,7 @@ fn native_fixture_authors_owned_children_without_rebinding_projected_sources() {
         let source = actual.definition.source.unwrap();
         assert_eq!(source.media, MediaId(actual.reference.instance.0));
         assert_ne!(source.channel, expected.source.unwrap().channel);
-        let MediaEditResult::Channel { snapshot: channel } =
+        let MediaEditResult::Channel { snapshot: channel, .. } =
             edit(&mut engine, MediaEdit::InspectChannel { reference: source })
         else {
             panic!()

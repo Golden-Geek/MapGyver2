@@ -81,6 +81,7 @@ try {
 		.click();
 	const manager = page.getByRole('region', { name: 'Medias', exact: true });
 	await manager.getByRole('button', { name: 'Add child item', exact: true }).first().click();
+	await page.getByRole('menuitem', { name: 'Inputs', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Webcam', exact: true }).click();
 	await manager.getByRole('button', { name: 'Webcam', exact: true }).click();
 	const { snapshot } = await media({ kind: 'InspectManager' });

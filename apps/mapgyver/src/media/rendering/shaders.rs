@@ -18,6 +18,7 @@ use super::ShaderPending;
 
 mod files;
 pub(super) mod passes;
+pub(in crate::media) use passes::standalone_plan;
 #[cfg(test)]
 #[path = "../../../tests/shaders/preparation.rs"]
 mod tests;

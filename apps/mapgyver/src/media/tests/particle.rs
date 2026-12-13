@@ -155,8 +155,8 @@ fn particle_transport_parameters_enforce_capacity_and_keep_an_independent_pause(
     assert_eq!(read(&engine, capacity), ParamValue::Int(768));
     // The standard UI write adapts to range metadata. Even if that metadata is relaxed,
     // the owner must still enforce the physical pool limit.
-    assert!(write(&mut engine, capacity, ParamValue::Int(2_000_001)).success);
-    assert_eq!(read(&engine, capacity), ParamValue::Int(2_000_000));
+    assert!(write(&mut engine, capacity, ParamValue::Int(5_000_001)).success);
+    assert_eq!(read(&engine, capacity), ParamValue::Int(5_000_000));
     assert!(
         apply_project_intent(
             &mut engine,
@@ -167,10 +167,10 @@ fn particle_transport_parameters_enforce_capacity_and_keep_an_independent_pause(
         )
         .success
     );
-    assert!(!write(&mut engine, capacity, ParamValue::Int(2_000_001)).success);
-    assert_eq!(read(&engine, capacity), ParamValue::Int(2_000_000));
+    assert!(!write(&mut engine, capacity, ParamValue::Int(5_000_001)).success);
+    assert_eq!(read(&engine, capacity), ParamValue::Int(5_000_000));
     assert!(write(&mut engine, capacity, ParamValue::Int(1)).success);
-    assert!(write(&mut engine, capacity, ParamValue::Int(2_000_000)).success);
+    assert!(write(&mut engine, capacity, ParamValue::Int(5_000_000)).success);
     assert!(write(&mut engine, pause, ParamValue::Bool(true)).success);
     assert!(write(&mut engine, reset, ParamValue::Trigger()).success);
     assert_eq!(read(&engine, pause), ParamValue::Bool(true));
@@ -231,8 +231,9 @@ fn particle_scene_admits_named_emitters_and_forces_with_bounded_group_membership
         assert!(add(&mut engine, scene, DIRECTIONAL, None).success);
         assert!(add(&mut engine, scene, VORTEX, None).success);
     }
-    assert!(!add(&mut engine, scene, DIRECTIONAL, None).success);
-    assert!(!add(&mut engine, scene, VORTEX, None).success);
+    // The ninth force crosses the inline parameter block into the extended GPU data.
+    assert!(add(&mut engine, scene, DIRECTIONAL, None).success);
+    assert!(add(&mut engine, scene, VORTEX, None).success);
     let saved = to_sparse_project_json_pretty(&engine).unwrap();
     let mut loaded = from_sparse_project_json::<AppNode>(&saved).unwrap();
     loaded.apply_edits().unwrap();

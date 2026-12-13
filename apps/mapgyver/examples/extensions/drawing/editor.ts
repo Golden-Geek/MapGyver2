@@ -1,9 +1,4 @@
-import {
-	connectExtensionPanel,
-	type ExtensionPanelParameter,
-	type ExtensionPanelTarget
-} from 'golden_ui/extensions/panel';
-
+import { connectExtensionPanel, type ExtensionPanelTarget } from 'golden_ui/extensions/panel';
 import {
 	attachExtensionViewport,
 	pointerSamples,
@@ -15,24 +10,16 @@ type Brush = { radius: number; color: Color; wetness: number };
 type Stroke = { pointer: number; target: string; brush: Brush; points: Point[] };
 
 const golden = connectExtensionPanel();
-attachExtensionViewport(golden, document.querySelector('img')!);
 const canvas = document.querySelector('canvas')!;
 const ctx = canvas.getContext('2d')!;
-const radius = document.querySelector<HTMLInputElement>('#radius')!;
-const color = document.querySelector<HTMLInputElement>('#color')!;
-const wetness = document.querySelector<HTMLInputElement>('#wetness')!;
 const status = document.querySelector<HTMLElement>('#status')!;
-const hint = status.textContent;
+const hint = 'Paint with a mouse or pen.';
 const sampleLimit = 1024;
 let target: ExtensionPanelTarget | null = null;
 let stroke: Stroke | null = null;
 let committing = false;
 let painted = 0;
 let frame = 0;
-const pendingBrush = new Map<string, ExtensionPanelParameter['value']>();
-
-const linear = (value: number) =>
-	value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 const srgb = (value: number) =>
 	value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
 const toHex = ([r, g, b]: Color) =>
@@ -45,71 +32,31 @@ const toHex = ([r, g, b]: Color) =>
 		)
 		.join('');
 
-function readBrush(): Brush {
-	const rgb = color.value
-		.slice(1)
-		.match(/../g)!
-		.map((byte) => linear(parseInt(byte, 16) / 255));
-	const stored = target?.parameters.find((field) => field.path === 'brush/color')?.value;
-	return {
-		radius: radius.valueAsNumber,
-		color:
-			stored?.kind === 'color' && color.value === toHex(stored.value)
-				? stored.value
-				: [rgb[0], rgb[1], rgb[2], stored?.kind === 'color' ? stored.value[3] : 1],
-		wetness: wetness.valueAsNumber
-	};
-}
-
-function syncBrush() {
-	for (const input of [radius, color, wetness]) {
-		const value = target?.parameters.find((field) => field.path === 'brush/' + input.id)?.value;
-		input.disabled = !value;
-		const pending = pendingBrush.get(input.id);
-		if (pending) {
-			if (JSON.stringify(value) !== JSON.stringify(pending)) continue;
-			pendingBrush.delete(input.id);
-		}
-		if (value?.kind === 'float') input.valueAsNumber = value.value;
-		if (value?.kind === 'color') input.value = toHex(value.value);
-	}
+function readBrush(active: ExtensionPanelTarget): Brush | undefined {
+	const field = (path: string) =>
+		active.parameters.find((parameter) => parameter.path === path)?.value;
+	const radius = field('brush/radius');
+	const color = field('brush/color');
+	const wetness = field('brush/wetness');
+	if (radius?.kind !== 'float' || color?.kind !== 'color' || wetness?.kind !== 'float') return;
+	return { radius: radius.value, color: color.value, wetness: wetness.value };
 }
 
 golden.observeTarget((active) => {
-	if (active?.uuid !== target?.uuid) {
-		cancelStroke();
-		pendingBrush.clear();
-	}
+	if (active?.uuid !== target?.uuid) cancelStroke();
 	target = active;
-	syncBrush();
+	status.textContent = active ? hint : 'Select Drawing media to paint.';
+	canvas.classList.toggle('ready', Boolean(active));
 });
 golden.observeVisibility((visible) => {
 	if (!visible && stroke) cancelStroke();
 });
-
-radius.addEventListener('change', () => void storeBrush('radius'));
-color.addEventListener('change', () => void storeBrush('color'));
-wetness.addEventListener('change', () => void storeBrush('wetness'));
-
-async function storeBrush(field: keyof Brush) {
-	if (!target) return;
-	const brush = readBrush();
-	const value: ExtensionPanelParameter['value'] =
-		field === 'color'
-			? { kind: 'color', value: brush.color }
-			: { kind: 'float', value: brush[field] };
-	pendingBrush.set(field, value);
-	try {
-		await golden.edit(target.uuid, [{ path: 'brush/' + field, value }], 'Change brush');
-		status.textContent = hint;
-	} catch (error) {
-		if (pendingBrush.get(field) === value) {
-			pendingBrush.delete(field);
-			syncBrush();
-		}
+void golden
+	.showControls({ inspector: ['brush'], outliner: ['strokes'] })
+	.catch((error: unknown) => {
 		status.textContent = String(error);
-	}
-}
+	});
+attachExtensionViewport(golden, document.querySelector('img')!);
 
 function resize() {
 	const bounds = canvas.getBoundingClientRect();
@@ -125,8 +72,10 @@ new ResizeObserver(resize).observe(canvas);
 
 canvas.addEventListener('pointerdown', (event) => {
 	if (!target || committing || stroke || event.button !== 0) return;
+	const brush = readBrush(target);
+	if (!brush) return;
 	event.preventDefault();
-	stroke = { pointer: event.pointerId, target: target.uuid, brush: readBrush(), points: [] };
+	stroke = { pointer: event.pointerId, target: target.uuid, brush, points: [] };
 	canvas.setPointerCapture(event.pointerId);
 	status.textContent = hint;
 	ctx.clearRect(0, 0, canvas.width, canvas.height);

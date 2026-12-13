@@ -5,7 +5,8 @@ use golden_core::{
     edit::NodeTree,
     node,
     node::{
-        DeclId, Folder, Node, NodeUserPermissions, NodeUuid, ParameterValidationContext, UserCreatableItem,
+        DeclId, Folder, Node, NodeUserPermissions, NodeUuid, ParameterHandle, ParameterValidationContext,
+        UserCreatableItem,
         curve::{CurveNode, CurveRangeConstraint},
     },
     parameter::{
@@ -36,6 +37,7 @@ const STROBE_TYPES: &[&str] = &["Blackout", "Transparent", "Color"];
 const EDGE_COLORS: &[&str] = &["One Color", "Source Color"];
 const EXTRACT_TYPES: &[&str] = &["Hue", "Saturation", "Brightness"];
 const GRAIN_TYPES: &[&str] = &["Monochromatic", "Colored"];
+const FLARE_STYLES: &[&str] = &["Cinematic", "Anamorphic", "Starburst"];
 const SORT_TYPES: &[&str] = &["Mosh", "Sort"];
 const LUT_LAYOUTS: &[&str] = &["Tiled or Strip", "Hald"];
 const LUT_PRESETS: &[&str] = &[
@@ -144,6 +146,12 @@ effect!(Bloom, "mapgyver.media.fx.bloom", "Bloom", {
     intensity: f64 = 0.75 [0.0..4.0] (label = "Intensity", description = "Amount of additive glow mixed over the input.", widget = "slider", constraint_policy = "reject");
     radius: f64 = 12.0 [0.0..80.0] (label = "Radius", description = "Size of the highlight halo in pixels.", unit = "px", widget = "slider", constraint_policy = "reject");
     quality: Enum = "Medium" (label = "Quality", description = "Higher quality uses larger glow buffers and more blur samples to retain small highlights and smooth the halo at a higher GPU cost.", enum_options = crate::parameters::enum_options(BLOOM_QUALITIES), constraint_policy = "reject");
+});
+effect!(LensFlare, "mapgyver.media.fx.lens_flare", "Lens Flare", {
+    style: Enum = "Cinematic" (label = "Style", description = "Choose a long blue Anamorphic streak, colored Cinematic reflections, or a six-point Starburst.", enum_options = crate::parameters::enum_options(FLARE_STYLES), constraint_policy = "reject");
+    threshold: f64 = 0.72 [0.0..4.0] (label = "Threshold", description = "Minimum linear RGB highlight level that generates a flare.", widget = "slider", constraint_policy = "reject");
+    intensity: f64 = 0.8 [0.0..4.0] (label = "Intensity", description = "Amount of light added by the flares.", widget = "slider", constraint_policy = "reject");
+    size: f64 = 1.0 [0.25..2.0] (label = "Size", description = "Adjust the Anamorphic streak length or the spread of the other styles.", widget = "slider", constraint_policy = "reject");
 });
 effect!(Blur, "mapgyver.media.fx.blur", "Blur", {
     blur_type: Enum = "Standard" (label = "Type", description = "Choose an even, directional, or radial blur.", enum_options = crate::parameters::enum_options(BLUR_TYPES), constraint_policy = "reject");
@@ -392,6 +400,12 @@ macro_rules! catalog {
             )*]
         }
         pub(super) fn tree(kind: &str) -> Option<NodeTree> {
+            if kind == "mapgyver.media.fx.lens_flare" {
+                let mut flare = LensFlare::new();
+                // Older sparse projects may omit a style value and still expect Cinematic.
+                flare.style = ParameterHandle::new(Enum::new("Anamorphic"));
+                return Some(NodeTree::new(flare).as_user_item());
+            }
             $(if kind == concat!("mapgyver.media.fx.", $key) {
                 let mut tree = NodeTree::new($node::new()).as_user_item();
                 if kind == "mapgyver.media.fx.color_key" {
@@ -443,6 +457,7 @@ catalog! {
     Chromatic, FxChromatic, "chromatic", "Chromatic Aberration", "Image", Glsl;
     Edge, FxEdge, "edge", "Edge Detection", "Image", Isf;
     FilmGrain, FxFilmGrain, "film_grain", "Film Grain", "Image", Glsl;
+    LensFlare, FxLensFlare, "lens_flare", "Lens Flare", "Image", Isf;
     NoiseReduction, FxNoiseReduction, "noise_reduction", "Noise Reduction", "Image", Glsl;
     PixelSorting, FxPixelSorting, "pixel_sorting", "Pixel Sorting", "Image", Isf;
     Pixelate, FxPixelate, "pixelate", "Pixelate", "Image", Glsl;

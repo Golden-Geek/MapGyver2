@@ -82,20 +82,25 @@ pub(crate) fn inspect(engine: &AppEngine, reference: ChannelReference) -> Result
 }
 
 #[cfg(all(windows, feature = "native-video"))]
+pub(in crate::media) fn parameters(engine: &AppEngine, channel: NodeId) -> impl Iterator<Item = &Parameter> {
+    source_parameters::parameters(engine, channel)
+        .into_iter()
+        .flat_map(|parent| existing(engine, parent))
+        .filter_map(|node| match node {
+            AppNode::Parameter(parameter) => Some(parameter.as_ref()),
+            _ => None,
+        })
+}
+
+#[cfg(all(windows, feature = "native-video"))]
 pub(in crate::media) fn capture_with_samples(
     engine: &AppEngine,
     channel: NodeId,
     values: &crate::media::sequence::animation::Samples,
 ) -> Values {
-    let Some(parent) = source_parameters::parameters(engine, channel) else {
-        return Default::default();
-    };
     Arc::new(
-        existing(engine, parent)
-            .filter_map(|node| {
-                let AppNode::Parameter(parameter) = node else {
-                    return None;
-                };
+        parameters(engine, channel)
+            .filter_map(|parameter| {
                 if !parameter.node_data().effective_enabled {
                     return None;
                 }

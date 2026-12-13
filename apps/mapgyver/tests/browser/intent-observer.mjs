@@ -34,7 +34,7 @@ export function observeRejectedRequests(page, stage) {
 
 // Native WebViews can connect before Playwright attaches. CDP also observes frames on
 // those existing sockets; a browser reload would change the session being qualified.
-export async function observeNativeRejectedRequests(page, stage) {
+export async function observeNativeRejectedRequests(page, stage, countRequest) {
 	const rejected = [];
 	const observed = { requests: 0, receipts: 0 };
 	const sockets = new Map();
@@ -43,10 +43,11 @@ export async function observeNativeRejectedRequests(page, stage) {
 		try {
 			const frame = JSON.parse(response.payloadData);
 			if (frame.kind !== 'intent' && frame.kind !== 'intentBatch') return;
-			observed.requests++;
+			const intent = frame.intent ?? frame.intents;
+			if (!countRequest || countRequest(intent)) observed.requests++;
 			let pending = sockets.get(requestId);
 			if (!pending) sockets.set(requestId, (pending = new Map()));
-			pending.set(frame.request_id, { stage: stage(), intent: frame.intent ?? frame.intents });
+			pending.set(frame.request_id, { stage: stage(), intent });
 		} catch {}
 	});
 	client.on('Network.webSocketFrameReceived', ({ requestId, response }) => {
@@ -55,9 +56,9 @@ export async function observeNativeRejectedRequests(page, stage) {
 			if (frame.kind !== 'control') return;
 			const update = frame.update;
 			if (update.phase !== 'applied' && update.phase !== 'rejected') return;
-			observed.receipts++;
 			const pending = sockets.get(requestId);
 			const request = pending?.get(update.request_id);
+			if (!countRequest || (request && countRequest(request.intent))) observed.receipts++;
 			pending?.delete(update.request_id);
 			if (update.phase === 'rejected')
 				rejected.push({

@@ -24,13 +24,34 @@ pub(super) fn ffmpeg() -> Result<PathBuf, String> {
         return Ok(path);
     }
     let executable = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+    if let Some(bundled) = std::env::current_exe()
+        .ok()
+        .and_then(|path| {
+            path.parent()
+                .map(|directory| directory.join(format!("mapgyver-{executable}")))
+        })
+        .filter(|path| path.is_file())
+    {
+        return Ok(bundled);
+    }
     std::env::var_os("PATH")
         .into_iter()
         .flat_map(|path| std::env::split_paths(&path).collect::<Vec<_>>())
         .filter(|path| path.is_absolute())
         .map(|path| path.join(executable))
         .find(|path| path.is_file())
-        .ok_or("FFmpeg was not found. Put it on PATH or set MAPGYVER_RECORDER_FFMPEG.".into())
+        .or_else(|| {
+            #[cfg(target_os = "linux")]
+            {
+                let packaged = PathBuf::from("/usr/bin/ffmpeg");
+                packaged.is_file().then_some(packaged)
+            }
+            #[cfg(not(target_os = "linux"))]
+            None
+        })
+        .ok_or(
+            "The Recorder's FFmpeg executable is missing. Reinstall MapGyver or set MAPGYVER_RECORDER_FFMPEG.".into(),
+        )
 }
 
 fn process(ffmpeg: &Path) -> Command {
@@ -292,19 +313,36 @@ pub(super) fn launch(ffmpeg: &Path, spec: &Spec, path: &Path) -> Result<Encoder,
 
 impl Encoder {
     pub fn frame(&mut self, pixels: Arc<Vec<u8>>, copies: u32) -> Result<(), String> {
-        self.sender
-            .as_ref()
-            .ok_or("Encoder input is closed")?
-            .try_send((pixels, copies))
-            .map_err(|error| match error {
-                TrySendError::Full(_) => {
-                    format!("{} could not keep up with the selected recording settings", self.file)
-                }
-                TrySendError::Disconnected(_) => match self.result.try_recv() {
-                    Ok(Err(message)) => format!("{}: {message}", self.file),
-                    _ => format!("{} encoder stopped", self.file),
-                },
-            })
+        if self.try_frame(pixels, copies)? {
+            return Ok(());
+        }
+        Err(format!(
+            "{} could not keep up with the selected recording settings",
+            self.file
+        ))
+    }
+
+    pub fn frame_perfect(&mut self, pixels: Arc<Vec<u8>>, interrupted: impl Fn() -> bool) -> Result<(), String> {
+        let deadline = Instant::now() + Duration::from_secs(25);
+        while !self.try_frame(pixels.clone(), 1)? {
+            if interrupted() || Instant::now() >= deadline {
+                return Err(format!("{} stopped accepting frames", self.file));
+            }
+            thread::sleep(Duration::from_millis(2));
+        }
+        Ok(())
+    }
+
+    fn try_frame(&self, pixels: Arc<Vec<u8>>, copies: u32) -> Result<bool, String> {
+        let sender = self.sender.as_ref().ok_or("Encoder input is closed")?;
+        match sender.try_send((pixels, copies)) {
+            Ok(()) => Ok(true),
+            Err(TrySendError::Full(_)) => Ok(false),
+            Err(TrySendError::Disconnected(_)) => Err(match self.result.try_recv() {
+                Ok(Err(message)) => format!("{}: {message}", self.file),
+                _ => format!("{} encoder stopped", self.file),
+            }),
+        }
     }
 
     pub fn end(&mut self) {

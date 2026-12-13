@@ -32,6 +32,7 @@ try {
 		.click();
 	const manager = page.getByRole('region', { name: 'Medias', exact: true });
 	await manager.getByRole('button', { name: 'Add child item', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Simulation', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Particle System', exact: true }).click();
 	await manager.getByRole('button', { name: 'Particle System', exact: true }).click();
 	await manager.getByRole('button', { name: 'Open Particle Editor', exact: true }).click();
