@@ -112,31 +112,32 @@ impl Animation {
                 if !super::is_group(&group.node_type) {
                     continue;
                 }
-                let Some(pattern) = tree
-                    .find_child_by_decl_id(*group_id, "pattern")
-                    .and_then(|id| tree.node(id))
-                else {
-                    continue;
-                };
-                let read = |key| tree.find_child_by_decl_id(pattern.id, key).and_then(|id| tree.node(id));
-                let Some(speed) = read("speed") else { continue };
-                let fade = read("animation_fade_time");
-                self.watched.insert(speed.id);
-                self.watched.extend(fade.map(|node| node.id));
-                let number = |value: &Option<ParamValue>| match value {
-                    Some(ParamValue::Float(value)) => *value,
-                    _ => 0.0,
-                };
-                let (was_enabled, motion) = old.remove(&pattern.uuid).unwrap_or_default();
-                let rate = [number(&speed.param_value).clamp(-1.0e6, 1.0e6)];
-                let fade = fade.map_or(0.0, |node| number(&node.param_value));
-                self.patterns.insert(
-                    pattern.uuid,
-                    (
-                        speed.enabled,
-                        motion.retarget(at, was_enabled, speed.enabled, rate, fade),
-                    ),
-                );
+                for pattern in tree
+                    .child_ids_slice(*group_id)
+                    .iter()
+                    .filter_map(|&id| tree.node(id))
+                    .filter(|node| matches!(node.node_type.as_str(), super::PATTERN | super::PATTERN_LAYER))
+                {
+                    let read = |key| tree.find_child_by_decl_id(pattern.id, key).and_then(|id| tree.node(id));
+                    let Some(speed) = read("speed") else { continue };
+                    let fade = read("animation_fade_time");
+                    self.watched.insert(speed.id);
+                    self.watched.extend(fade.map(|node| node.id));
+                    let number = |value: &Option<ParamValue>| match value {
+                        Some(ParamValue::Float(value)) => *value,
+                        _ => 0.0,
+                    };
+                    let (was_enabled, motion) = old.remove(&pattern.uuid).unwrap_or_default();
+                    let rate = [number(&speed.param_value).clamp(-1.0e6, 1.0e6)];
+                    let fade = fade.map_or(0.0, |node| number(&node.param_value));
+                    // Hiding a group stops its contribution to the scene. The
+                    // speed toggle alone controls the authored motion phase.
+                    let enabled = speed.locally_enabled;
+                    self.patterns.insert(
+                        pattern.uuid,
+                        (enabled, motion.retarget(at, was_enabled, enabled, rate, fade)),
+                    );
+                }
             }
         }
     }

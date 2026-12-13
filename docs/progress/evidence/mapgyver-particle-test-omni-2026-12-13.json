@@ -1,0 +1,572 @@
+{
+  "date": "2026-12-13",
+  "scope": "Short A/B on a temporary copy of the desktop Particle Test project, retaining the 300,000-slot sphere scene, existing haze and lighting, and adding or removing only the tested light shadow. The 1080p Screen was routed to Spout. Other authored lights remained active.",
+  "applicationSha256": "18aa0df4842703906e910fc9a75e86fff5a66f80827165894395ae286236fba3",
+  "adapter": {
+    "high": 0,
+    "low": 86864
+  },
+  "trace": "target/particle-test-omni-baseline-desktop/traces/native-44960-b8cad7f4-f1bd-44d4-a32c-ebaa4f591769.jsonl",
+  "traceSha256": "b38d9af08ce07c46185c1b58c821d2452aeb8b8861936c4f47cddc14a6843795",
+  "arms": [
+    {
+      "label": "Omni unshadowed",
+      "begin": 142,
+      "end": 251,
+      "images": 81,
+      "advancingFrames": 109,
+      "slotsBetweenFirstAndLast": 108,
+      "gpu": {
+        "samples": 109,
+        "medianMs": 1.269376,
+        "p95Ms": 3.292096,
+        "maximumMs": 3.689632
+      },
+      "shadowPass": {
+        "samples": 109,
+        "medianMs": 0.144576,
+        "p95Ms": 0.186656,
+        "maximumMs": 0.200896
+      },
+      "shadowAtlasExtents": [
+        [
+          1024,
+          1024
+        ]
+      ]
+    },
+    {
+      "label": "Omni shadowed",
+      "begin": 283,
+      "end": 332,
+      "images": 80,
+      "advancingFrames": 34,
+      "slotsBetweenFirstAndLast": 106,
+      "gpu": {
+        "samples": 34,
+        "medianMs": 46.77456,
+        "p95Ms": 63.803136,
+        "maximumMs": 78.717088
+      },
+      "shadowPass": {
+        "samples": 34,
+        "medianMs": 44.556976,
+        "p95Ms": 61.607264,
+        "maximumMs": 76.21248
+      },
+      "shadowAtlasExtents": [
+        [
+          3072,
+          3072
+        ]
+      ]
+    },
+    {
+      "label": "Spot shadowed",
+      "begin": 391,
+      "end": 500,
+      "images": 82,
+      "advancingFrames": 109,
+      "slotsBetweenFirstAndLast": 108,
+      "gpu": {
+        "samples": 109,
+        "medianMs": 6.467584,
+        "p95Ms": 9.660768,
+        "maximumMs": 10.320928
+      },
+      "shadowPass": {
+        "samples": 109,
+        "medianMs": 2.948032,
+        "p95Ms": 4.934016,
+        "maximumMs": 5.224416
+      },
+      "shadowAtlasExtents": [
+        [
+          2048,
+          1024
+        ]
+      ]
+    },
+    {
+      "label": "Directional shadowed",
+      "begin": 562,
+      "end": 670,
+      "images": 81,
+      "advancingFrames": 108,
+      "slotsBetweenFirstAndLast": 107,
+      "gpu": {
+        "samples": 108,
+        "medianMs": 2.656608,
+        "p95Ms": 2.756928,
+        "maximumMs": 2.813568
+      },
+      "shadowPass": {
+        "samples": 108,
+        "medianMs": 0.510736,
+        "p95Ms": 0.511392,
+        "maximumMs": 0.513248
+      },
+      "shadowAtlasExtents": [
+        [
+          2048,
+          1024
+        ]
+      ]
+    },
+    {
+      "label": "Omni shadowed repeat",
+      "begin": 696,
+      "end": 740,
+      "images": 82,
+      "advancingFrames": 32,
+      "slotsBetweenFirstAndLast": 102,
+      "gpu": {
+        "samples": 32,
+        "medianMs": 50.764496,
+        "p95Ms": 60.797856,
+        "maximumMs": 60.849056
+      },
+      "shadowPass": {
+        "samples": 32,
+        "medianMs": 48.59424,
+        "p95Ms": 58.4144,
+        "maximumMs": 58.438144
+      },
+      "shadowAtlasExtents": [
+        [
+          3072,
+          3072
+        ]
+      ]
+    },
+    {
+      "label": "Omni unshadowed repeat",
+      "begin": 799,
+      "end": 907,
+      "images": 81,
+      "advancingFrames": 108,
+      "slotsBetweenFirstAndLast": 107,
+      "gpu": {
+        "samples": 108,
+        "medianMs": 3.832672,
+        "p95Ms": 4.30384,
+        "maximumMs": 4.38368
+      },
+      "shadowPass": {
+        "samples": 108,
+        "medianMs": 0.301728,
+        "p95Ms": 0.30768,
+        "maximumMs": 0.311168
+      },
+      "shadowAtlasExtents": [
+        [
+          1024,
+          1024
+        ]
+      ]
+    }
+  ],
+  "singleFacePairedProbe": {
+    "scope": "D3D11 renderer probe, one 512 px Omni face, 300,000 analytic sphere instances intersecting the light plane, alternating the same shader with and without conservative culling for 20 measured pairs.",
+    "log": "target/particle-omni-cull/single-face-timing.log",
+    "logSha256": "639869ac944d0533d5d44175656bd8680630d18663208796adb8e85628ecbc3e",
+    "source": "target/particle-omni-cull/single-face-timing.cpp",
+    "results": {
+      "before": {
+        "ms": 16.513984,
+        "vs_invocations": 1200036.0,
+        "ps_invocations": 1425199927.0
+      },
+      "after": {
+        "ms": 0.16727999999999998,
+        "vs_invocations": 1200036.0,
+        "ps_invocations": 394783.0
+      }
+    }
+  },
+  "geometry": {
+    "adapter": "NVIDIA GeForce RTX 5080 Laptop GPU",
+    "seamPixels": {
+      "+Z": 3912,
+      "+X": 7460
+    },
+    "nearCrossingPixels": 262144,
+    "offFaceNearCrossingPixels": 0,
+    "mismatches": 0,
+    "wgslValidation": [
+      "faceted geometry",
+      "analytic geometry"
+    ]
+  },
+  "shaders": {
+    "apps/mapgyver/src/media/particle/sphere.hlsl": "f686f16fcae0a2a2487da9e0b00623c890c77dd13e3f7a2096f24c22ea9420df",
+    "apps/mapgyver/src/media/particle/sphere.wgsl": "595cb887dfdb424dd11271a7cd917223742d3809d25f80364463c53fb0a4c78a"
+  },
+  "matchedStartupComparison": {
+    "scope": "Matched locked native builds from the same working tree, before and after the analytic shadow cull. Reauthored the Particle Test scene in fresh projects through ordinary automation using its saved camera, particles, emitter, forces and light parameters. Forward Scattering was set to 0.8 in both fixtures, which use the current range. Sent the 1920 ? 1080 Screen to Spout. Other authored lights remained active.",
+    "before": {
+      "trace": "target/particle-test-omni-authored-before/traces/native-10324-8c0281d7-f95d-4b4a-8fc4-12716e1b6f78.jsonl",
+      "traceSha256": "f0c8460edaf10932aaab2df178f14368db2e4362b4356399fa29ec16a9b2c7cc",
+      "application": "target/particle-next-app/debug/MapGyver-pre-omni-cull.exe",
+      "applicationSha256": "5c00441ec37399fc768b0c7cfece2fac1573572244bf7fa72ce1e1d4690d9d82",
+      "arms": [
+        {
+          "label": "Omni unshadowed",
+          "begin": 129,
+          "end": 237,
+          "images": 81,
+          "advancingFrames": 108,
+          "slotsBetweenFirstAndLast": 107,
+          "submittedStorageElements": [
+            300009
+          ],
+          "gpu": {
+            "samples": 108,
+            "medianMs": 2.179888,
+            "p95Ms": 2.615456,
+            "maximumMs": 5.156096
+          },
+          "shadowPass": {
+            "samples": 108,
+            "medianMs": 0.19368,
+            "p95Ms": 0.19936,
+            "maximumMs": 0.261536
+          },
+          "shadowAtlasExtents": [
+            [
+              1024,
+              1024
+            ]
+          ]
+        },
+        {
+          "label": "Omni shadowed",
+          "begin": 275,
+          "end": 325,
+          "images": 82,
+          "advancingFrames": 37,
+          "slotsBetweenFirstAndLast": 107,
+          "submittedStorageElements": [
+            300009
+          ],
+          "gpu": {
+            "samples": 37,
+            "medianMs": 37.138464,
+            "p95Ms": 128.612832,
+            "maximumMs": 132.030848
+          },
+          "shadowPass": {
+            "samples": 37,
+            "medianMs": 34.903232,
+            "p95Ms": 126.349472,
+            "maximumMs": 129.869312
+          },
+          "shadowAtlasExtents": [
+            [
+              3072,
+              3072
+            ]
+          ]
+        },
+        {
+          "label": "Spot shadowed",
+          "begin": 385,
+          "end": 493,
+          "images": 82,
+          "advancingFrames": 108,
+          "slotsBetweenFirstAndLast": 107,
+          "submittedStorageElements": [
+            300009
+          ],
+          "gpu": {
+            "samples": 108,
+            "medianMs": 4.511792,
+            "p95Ms": 7.473504,
+            "maximumMs": 8.471584
+          },
+          "shadowPass": {
+            "samples": 108,
+            "medianMs": 0.955728,
+            "p95Ms": 2.672448,
+            "maximumMs": 3.193632
+          },
+          "shadowAtlasExtents": [
+            [
+              2048,
+              1024
+            ]
+          ]
+        },
+        {
+          "label": "Directional shadowed",
+          "begin": 554,
+          "end": 664,
+          "images": 83,
+          "advancingFrames": 110,
+          "slotsBetweenFirstAndLast": 109,
+          "submittedStorageElements": [
+            300009
+          ],
+          "gpu": {
+            "samples": 110,
+            "medianMs": 4.663568,
+            "p95Ms": 5.658048,
+            "maximumMs": 6.136064
+          },
+          "shadowPass": {
+            "samples": 110,
+            "medianMs": 0.375744,
+            "p95Ms": 0.383744,
+            "maximumMs": 0.387968
+          },
+          "shadowAtlasExtents": [
+            [
+              2048,
+              1024
+            ]
+          ]
+        },
+        {
+          "label": "Omni shadowed repeat",
+          "begin": 706,
+          "end": 773,
+          "images": 82,
+          "advancingFrames": 45,
+          "slotsBetweenFirstAndLast": 107,
+          "submittedStorageElements": [
+            300009
+          ],
+          "gpu": {
+            "samples": 45,
+            "medianMs": 31.751296,
+            "p95Ms": 56.275456,
+            "maximumMs": 63.194592
+          },
+          "shadowPass": {
+            "samples": 45,
+            "medianMs": 30.322496,
+            "p95Ms": 54.701888,
+            "maximumMs": 61.715296
+          },
+          "shadowAtlasExtents": [
+            [
+              3072,
+              3072
+            ]
+          ]
+        },
+        {
+          "label": "Omni unshadowed repeat",
+          "begin": 832,
+          "end": 941,
+          "images": 82,
+          "advancingFrames": 109,
+          "slotsBetweenFirstAndLast": 108,
+          "submittedStorageElements": [
+            300009
+          ],
+          "gpu": {
+            "samples": 109,
+            "medianMs": 2.835008,
+            "p95Ms": 5.314464,
+            "maximumMs": 6.198336
+          },
+          "shadowPass": {
+            "samples": 109,
+            "medianMs": 0.207104,
+            "p95Ms": 0.27552,
+            "maximumMs": 0.2816
+          },
+          "shadowAtlasExtents": [
+            [
+              1024,
+              1024
+            ]
+          ]
+        }
+      ]
+    },
+    "after": {
+      "trace": "target/particle-test-omni-authored-after/traces/native-33636-e59c1399-3dd7-472b-9318-686297536002.jsonl",
+      "traceSha256": "d3f603aed92cafa6846fe73966e01bb582a09e9d4e3ae868c884f86ee98b722b",
+      "application": "target/particle-next-app/debug/MapGyver.exe",
+      "applicationSha256": "2e00f1a494f854378db93587b93fa0225cb147030ffffc764aff65a3ce02f125",
+      "arms": [
+        {
+          "label": "Omni unshadowed",
+          "begin": 176,
+          "end": 284,
+          "images": 82,
+          "advancingFrames": 108,
+          "slotsBetweenFirstAndLast": 107,
+          "submittedStorageElements": [
+            300009
+          ],
+          "gpu": {
+            "samples": 108,
+            "medianMs": 3.130256,
+            "p95Ms": 8.481504,
+            "maximumMs": 9.567552
+          },
+          "shadowPass": {
+            "samples": 108,
+            "medianMs": 0.266288,
+            "p95Ms": 0.419136,
+            "maximumMs": 1.511168
+          },
+          "shadowAtlasExtents": [
+            [
+              1024,
+              1024
+            ]
+          ]
+        },
+        {
+          "label": "Omni shadowed",
+          "begin": 346,
+          "end": 455,
+          "images": 81,
+          "advancingFrames": 109,
+          "slotsBetweenFirstAndLast": 108,
+          "submittedStorageElements": [
+            300009
+          ],
+          "gpu": {
+            "samples": 109,
+            "medianMs": 2.342432,
+            "p95Ms": 2.48624,
+            "maximumMs": 2.895776
+          },
+          "shadowPass": {
+            "samples": 109,
+            "medianMs": 1.048992,
+            "p95Ms": 1.096416,
+            "maximumMs": 1.484704
+          },
+          "shadowAtlasExtents": [
+            [
+              3072,
+              3072
+            ]
+          ]
+        },
+        {
+          "label": "Spot shadowed",
+          "begin": 516,
+          "end": 624,
+          "images": 82,
+          "advancingFrames": 108,
+          "slotsBetweenFirstAndLast": 107,
+          "submittedStorageElements": [
+            300009
+          ],
+          "gpu": {
+            "samples": 108,
+            "medianMs": 3.353792,
+            "p95Ms": 4.546176,
+            "maximumMs": 5.182304
+          },
+          "shadowPass": {
+            "samples": 108,
+            "medianMs": 0.45728,
+            "p95Ms": 0.473376,
+            "maximumMs": 1.67488
+          },
+          "shadowAtlasExtents": [
+            [
+              2048,
+              1024
+            ]
+          ]
+        },
+        {
+          "label": "Directional shadowed",
+          "begin": 684,
+          "end": 794,
+          "images": 82,
+          "advancingFrames": 110,
+          "slotsBetweenFirstAndLast": 109,
+          "submittedStorageElements": [
+            300009
+          ],
+          "gpu": {
+            "samples": 110,
+            "medianMs": 1.561296,
+            "p95Ms": 3.238848,
+            "maximumMs": 4.095008
+          },
+          "shadowPass": {
+            "samples": 110,
+            "medianMs": 0.32808,
+            "p95Ms": 0.470272,
+            "maximumMs": 0.473984
+          },
+          "shadowAtlasExtents": [
+            [
+              2048,
+              1024
+            ]
+          ]
+        },
+        {
+          "label": "Omni shadowed repeat",
+          "begin": 855,
+          "end": 975,
+          "images": 80,
+          "advancingFrames": 110,
+          "slotsBetweenFirstAndLast": 109,
+          "submittedStorageElements": [
+            300009
+          ],
+          "gpu": {
+            "samples": 110,
+            "medianMs": 4.75008,
+            "p95Ms": 7.343936,
+            "maximumMs": 7.641312
+          },
+          "shadowPass": {
+            "samples": 110,
+            "medianMs": 1.89336,
+            "p95Ms": 2.24272,
+            "maximumMs": 3.14128
+          },
+          "shadowAtlasExtents": [
+            [
+              3072,
+              3072
+            ]
+          ]
+        },
+        {
+          "label": "Omni unshadowed repeat",
+          "begin": 1035,
+          "end": 1146,
+          "images": 82,
+          "advancingFrames": 110,
+          "slotsBetweenFirstAndLast": 109,
+          "submittedStorageElements": [
+            300009
+          ],
+          "gpu": {
+            "samples": 110,
+            "medianMs": 3.260224,
+            "p95Ms": 8.413728,
+            "maximumMs": 10.415232
+          },
+          "shadowPass": {
+            "samples": 110,
+            "medianMs": 0.227744,
+            "p95Ms": 0.414944,
+            "maximumMs": 0.61488
+          },
+          "shadowAtlasExtents": [
+            [
+              1024,
+              1024
+            ]
+          ]
+        }
+      ]
+    }
+  }
+}

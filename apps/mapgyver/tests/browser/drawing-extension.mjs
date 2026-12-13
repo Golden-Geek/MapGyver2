@@ -9,7 +9,9 @@ import {
 	child,
 	editorPixels,
 	installExtensionArchive,
-	mediaExtensionHost
+	mediaExtensionHost,
+	mediaExtensionSettings,
+	panelParameterControl
 } from './media-extension-host.mjs';
 import {
 	openInitialScreenDesktop,
@@ -62,6 +64,7 @@ const {
 	graph,
 	wait,
 	createFromMenu,
+	verifyInspectorParameter,
 	duplicateMedia,
 	pixels: samplePixels
 } = mediaExtensionHost(host);
@@ -77,12 +80,27 @@ try {
 	const pixels = (source, positions) => samplePixels(page, source, positions);
 	const errors = [];
 	page.on('pageerror', (error) => errors.push(String(error)));
+	await page.addInitScript(() => {
+		if (!new URLSearchParams(location.hash.slice(1)).has('goldenPanel')) return;
+		const PanelChannel = window.MessageChannel;
+		window.MessageChannel = class extends PanelChannel {
+			constructor() {
+				super();
+				this.port1.addEventListener('message', ({ data }) => {
+					if (data.kind === 'target') {
+						window.drawingTestParameters = data.target?.parameters ?? [];
+					}
+				});
+			}
+		};
+	});
 	if (!nativeWindows) await page.goto(host.base);
 	await page
 		.getByRole('tab')
 		.filter({ hasText: /^Medias$/ })
 		.click();
-	const reference = await createFromMenu(page, 'Drawing');
+	const reference = await createFromMenu(page, 'Drawing', 'Extensions');
+	await verifyInspectorParameter(page, reference.media, 'Drawing', 'brush', 'radius', 0.04);
 	await edit({
 		kind: 'ConfigureMediaResolution',
 		media: reference.media,
@@ -97,25 +115,35 @@ try {
 		.getByRole('button', { name: 'Open Drawing Editor' })
 		.click();
 	const panel = page.frameLocator('iframe[title="Drawing Editor"]');
+	const controls = page.getByRole('complementary', { name: 'Editor controls' });
 	const canvas = panel.locator('canvas');
 	const capture = await page.context().newCDPSession(page);
 
-	async function brush(path, value) {
-		const input = panel.locator('#' + path);
-		await input.evaluate((element, value) => {
-			element.valueAsNumber = value;
-			element.dispatchEvent(new Event('change', { bubbles: true }));
-		}, value);
+	async function brush(path, label, value) {
+		const input = panelParameterControl(controls, label, 'input.number-field');
+		await input.fill(String(value));
+		await input.press('Enter');
 		await wait(
 			async () => {
 				const nodes = await graph();
 				const owner = nodes.find((node) => node.uuid === reference.media);
-				const settings = child(nodes, owner, 'extension_settings');
+				const settings = mediaExtensionSettings(nodes, owner);
 				return child(nodes, child(nodes, settings, 'brush'), 'brush/' + path).data.param.value
 					.Float;
 			},
 			(actual) => actual === value,
 			'Brush parameter'
+		);
+		await wait(
+			() =>
+				canvas.evaluate(
+					(_, path) =>
+						window.drawingTestParameters?.find((parameter) => parameter.path === path)?.value
+							?.value,
+					'brush/' + path
+				),
+			(actual) => actual === value,
+			'Brush parameter delivered to the package editor'
 		);
 	}
 	async function draw(y, pointerType, forces) {
@@ -149,7 +177,7 @@ try {
 	async function strokes(media = reference.media) {
 		const nodes = await graph();
 		const owner = nodes.find((node) => node.uuid === media);
-		const settings = child(nodes, owner, 'extension_settings');
+		const settings = mediaExtensionSettings(nodes, owner);
 		const folder = child(nodes, settings, 'strokes');
 		const read = (id) => nodes.find((node) => node.node_id === id);
 		return (folder.children ?? []).map((id) => {
@@ -179,9 +207,8 @@ try {
 		(rgb) => !!rgb,
 		'First editor frame'
 	);
-	await panel.getByLabel('Size').waitFor();
-	await brush('radius', 0.07);
-	await brush('wetness', 1);
+	await brush('radius', 'Brush radius', 0.07);
+	await brush('wetness', 'Wetness', 1);
 	await draw(0.32, 'mouse', [0.5, 0.5, 0.5, 0.5]);
 	const [wet] = await wait(strokes, (rows) => rows.length === 1, 'Committed mouse stroke');
 	assert.equal(wet.radius, 0.07);
@@ -202,7 +229,7 @@ try {
 	await intent({ kind: 'redo' });
 	assert.deepEqual(await strokes(), [wet]);
 
-	await brush('wetness', 0);
+	await brush('wetness', 'Wetness', 0);
 	await draw(0.68, 'pen', [0.2, 0.35, 0.65, 1]);
 	const savedStrokes = await wait(
 		strokes,
@@ -218,6 +245,22 @@ try {
 	await wait(() => pixels(drawing, positions), accepts, 'Wet and dry Preview pixels');
 
 	await wait(() => editorPixels(panel, positions), accepts, 'Host-rendered editor viewport');
+	const strokeRow = controls.getByRole('button', { name: 'Stroke 2', exact: true });
+	await strokeRow.click();
+	await controls
+		.locator('.outliner-item-content.selected')
+		.getByRole('button', { name: 'Stroke 2', exact: true })
+		.waitFor();
+	await page.getByRole('button', { name: 'Open Drawing menu' }).click();
+	await page.getByRole('menuitem', { name: 'Clear drawing', exact: true }).click();
+	await wait(strokes, (rows) => rows.length === 0, 'Drawing menu clears all strokes');
+	await intent({ kind: 'undo' });
+	await wait(
+		strokes,
+		(rows) => rows.length === 2,
+		'One Undo restores both strokes cleared from the Drawing menu'
+	);
+	assert.deepEqual(await strokes(), savedStrokes);
 
 	const { reference: composition } = await edit({
 		kind: 'CreateMedia',

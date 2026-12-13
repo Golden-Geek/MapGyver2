@@ -1,0 +1,335 @@
+{
+  "date": "2026-12-13",
+  "scope": "One-minute Windows 1080p60 Dust run on a connected fullscreen Screen with Preview, a separate 720p30 particle editor and real-time H.264 recording",
+  "acceptance": "One-minute Windows display and recording check passed. The ten-minute acceptance gate remains open.",
+  "settings": {
+    "sha256": "18aa0df4842703906e910fc9a75e86fff5a66f80827165894395ae286236fba3",
+    "onAC": 1,
+    "operatingSystemRelease": "10.0.26300",
+    "releaseDesktop": true,
+    "powerSchemeAtStart": "Power Scheme GUID: 3ce3a61f-21d2-4d5c-8d8a-edd03b1f14e7  (Perf)",
+    "powerSchemeAtFinish": "Power Scheme GUID: 3ce3a61f-21d2-4d5c-8d8a-edd03b1f14e7  (Perf)",
+    "warmupMs": 30000,
+    "sampleMs": 60000,
+    "extent": {
+      "width": 1920,
+      "height": 1080
+    },
+    "failures": []
+  },
+  "fixture": {
+    "name": "dust",
+    "pools": 5,
+    "blend": "Alpha",
+    "size": 2,
+    "begin": {
+      "device": {
+        "runtime": "796574f7-af8b-435c-ba69-6c347d202fa2",
+        "generation": 1
+      },
+      "serial": 3636
+    },
+    "end": {
+      "device": {
+        "runtime": "796574f7-af8b-435c-ba69-6c347d202fa2",
+        "generation": 1
+      },
+      "serial": 9883
+    },
+    "adapter": {
+      "key": "dxgi:00000000:00015350",
+      "index": 1,
+      "description": "NVIDIA GeForce RTX 5080 Laptop GPU"
+    },
+    "physicalDisplay": {
+      "bounds": {
+        "extent": {
+          "height": 1080,
+          "width": 1920
+        },
+        "left": 2560,
+        "top": 0
+      },
+      "edid": "00ffffffffffff004a8b3a3b0101010111200104b50000783fee91a3544c99260f5054210800d1c081c0010101010101010101010101023a801871382d40582c450058c31000001e000000fc0052544b20464844204844520a20000000ff0064656d6f7365742d310a203020000000fd00323d545411010a202020202020011f",
+      "id": "\\\\?\\display#rtk3b3a#5&31070012&0&uid8450#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}",
+      "index": 5,
+      "internal": false,
+      "name": "RTK FHD HDR",
+      "primary": false,
+      "refresh_rate": {
+        "denominator": 1,
+        "numerator": 60
+      }
+    },
+    "physicalWindow": {
+      "hwnd": 2427810,
+      "output": 2
+    }
+  },
+  "commands": {
+    "environment": {
+      "MAPGYVER_TEST_BINARY": "target/particle-sustained-release/release/MapGyver.exe",
+      "MAPGYVER_PARTICLE_WARMUP_MS": 30000,
+      "MAPGYVER_PARTICLE_SAMPLE_MS": 60000
+    },
+    "node": "node apps/mapgyver/tests/browser/native-particle-pass-timing.mjs dust --release-desktop --physical-screen --adapter-telemetry --record-screen"
+  },
+  "method": [
+    "Screen authoring used the existing editor and automation entry points. The owned Screen window filled the active external 1920 × 1080 display on the rendering adapter. Desktop snapshots bracketed the measurement.",
+    "Each Windows display event joined by process ID, exact swap-chain interface pointer and native Present call QPC bracket. A GPU conversion identifies the source texture. Its last validated composition write identifies the advancing batch, including when a separate retry presented the same texture.",
+    "The Recorder take manifest associated exact Preview, Screen and Recorder submissions. Independent FFprobe and FFmpeg checks verified every recorded presentation timestamp and decoded image. The source mapping comes from the take manifest.",
+    "Renderer GPU time was recomputed from the retained trace, adding each associated Screen retry's GPU time to its content batch."
+  ],
+  "measurements": {
+    "advancing": 3601,
+    "observedMs": 59999.838,
+    "advancingHz": 60,
+    "gapsBetweenAdvancingSlots": 0,
+    "fanout": 3601,
+    "editor": 1801,
+    "editorGaps": {
+      "2": 1800
+    },
+    "population": {
+      "submitted": {
+        "samples": 3601,
+        "min": 5000000,
+        "max": 5000000
+      },
+      "live": {
+        "samples": 3601,
+        "min": 5000000,
+        "max": 5000000
+      },
+      "inView": {
+        "samples": 3601,
+        "min": 5000000,
+        "max": 5000000
+      },
+      "editorInView": {
+        "samples": 1801,
+        "min": 3463251,
+        "max": 3468948
+      },
+      "births": {
+        "samples": 3601,
+        "min": 36342,
+        "max": 46388,
+        "total": 150041677
+      },
+      "expired": {
+        "samples": 3601,
+        "min": 36342,
+        "max": 46388,
+        "total": 150041677
+      }
+    },
+    "physicalScreen": {
+      "output": 2,
+      "advancing": 3601,
+      "accepted": 3601,
+      "unmatchedAccepted": 0,
+      "dropped": 0,
+      "displayTimeUnavailable": 0,
+      "duplicateDisplays": 0,
+      "unidentifiedAccepted": 0,
+      "displayedAfterRetry": 2647,
+      "displayed": 3601,
+      "presentApi": {
+        "samples": 3601,
+        "mean_ms": 0.042891502360455434,
+        "median_ms": 0.0381,
+        "p95_ms": 0.0668,
+        "p99_ms": 0.0746,
+        "maximum_ms": 0.207
+      },
+      "rendererGpuWithScreenPresent": {
+        "samples": 3601,
+        "mean_ms": 6.557424333240767,
+        "median_ms": 7.640416,
+        "p95_ms": 8.30272,
+        "p99_ms": 8.49616,
+        "maximum_ms": 8.99152
+      },
+      "reorderedOrSimultaneous": 0,
+      "displayGapsOverOneRefresh": 0,
+      "displayInterval": {
+        "samples": 3600,
+        "mean_ms": 16.666544305555554,
+        "median_ms": 16.6665,
+        "p95_ms": 16.6932,
+        "p99_ms": 16.7251,
+        "maximum_ms": 17.1658
+      },
+      "presentMonRows": 10992,
+      "unmatchedRowsOnMeasuredAliases": 0,
+      "presentMonLoss": {
+        "no_loss_reported": true,
+        "zero_loss_independently_verified": false,
+        "scope": "collector warning observations only; absence does not prove zero ETW or analysis loss",
+        "loss_warnings": [],
+        "reported_event_loss_counts": [],
+        "reported_buffer_loss_counts": []
+      }
+    },
+    "screens": {
+      "cyanPixels": [
+        1626189,
+        1626459
+      ],
+      "motionPixels": 1315637,
+      "rgbSha256": [
+        "833dbb2603d64c414bfc2b154ee08998c2113a65cd2be0d73665e6d216ced908",
+        "2d68e89ca3026ea2c4dfafb994b564a6147ee77a4ab35722a5c3581b51e5b100"
+      ]
+    },
+    "rendererGpuPrimaryMs": {
+      "samples": 3601,
+      "median": 7.5785,
+      "p95": 8.242,
+      "p99": 8.4396,
+      "max": 8.9083
+    },
+    "screenPresentModes": {
+      "Hardware: Independent Flip": 3601
+    },
+    "recording": {
+      "codec": "h264",
+      "frameCount": 5466,
+      "decodedFrames": 5466,
+      "repeatedVideoFrames": 0,
+      "receivedVideoFrames": 5466,
+      "discardedQueuedVideoFrames": 0,
+      "identicalNeighbors": 0,
+      "delivery": {
+        "distinctReadbacks": 5466,
+        "output": "3",
+        "advancing": 3601,
+        "encoded": 3601,
+        "shared": 3601,
+        "acceptedWithoutEncodedFrame": 0,
+        "readbackAttempts": {
+          "Accepted": 3601
+        }
+      },
+      "framesWithCyan": 5466
+    }
+  },
+  "collector": {
+    "presentmon": {
+      "path": "target/qualification-tools/presentmon-2.6.0/PresentMon-2.6.0-x64.exe",
+      "sha256": "b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af"
+    },
+    "nativeTrace": {
+      "kind": "capture_end",
+      "qpc": 1414672207509,
+      "summary": {
+        "diagnostics": {
+          "capacity": 16384,
+          "clock_failures": 0,
+          "drained": 254431,
+          "dropped_full": 0,
+          "enabled": true,
+          "qpc_frequency": 10000000,
+          "queued": 0,
+          "written": 254431
+        },
+        "duration_limit": false,
+        "events": 254431,
+        "snapshots": 94
+      }
+    },
+    "officialCsvContract": "https://github.com/GameTechDev/PresentMon/blob/v2.6.0/README-ConsoleApplication.md"
+  },
+  "shortControl": {
+    "scope": "Independent six-second display trace replay",
+    "windowsDisplayed": 362,
+    "displayedAfterRetry": 362,
+    "trace": {
+      "path": "target/particle-pass-particle-physical-release-dust-sample/dust-gmN8se/traces/native-14448-e0608d42-d7f0-49b0-91dd-20a217edb7d0.jsonl",
+      "sha256": "9b53707bd8625d4fbb2b2a9020882dcda1e871dcd3c3524a967608f313408023"
+    },
+    "inputs": [
+      {
+        "path": "target/particle-pass-particle-physical-release-dust-sample/dust-gmN8se/case.json",
+        "sha256": "9a6c6da67b91753f397d46898295ff1f4fac0d0de156b98780660b4e991fcf7a"
+      },
+      {
+        "path": "target/particle-pass-particle-physical-release-dust-sample/dust-gmN8se/screen-present.csv",
+        "sha256": "490ef5773770623e4af58bc2c554ac1e14a5fa09fab1a6164e0afcf3b6a0251c"
+      },
+      {
+        "path": "target/particle-pass-particle-physical-release-dust-sample/dust-gmN8se/screen-present-collector.json",
+        "sha256": "94d96d3a513c78b1ca9e79fde6af4ba97d5713956ff8fc276f4efca24f6d9eb7"
+      },
+      {
+        "path": "target/particle-pass-particle-physical-release-dust-sample/dust-gmN8se/screen-present-joined.jsonl",
+        "sha256": "df26e85089404e2a42c26085d87f078cbe42df65c89022acf2f95d4b6bf643c1"
+      }
+    ]
+  },
+  "artifacts": [
+    {
+      "path": "target/particle-pass-particle-physical-release-dust-minute/dust-h9X4XZ/case.json",
+      "sha256": "bc99aafb669f0774fb32ea783121ce9d32c794c6744b1e67a7cf96b6ffe89175"
+    },
+    {
+      "path": "target/particle-pass-particle-physical-release-dust-minute/dust-h9X4XZ/screen-present.csv",
+      "sha256": "c2740dba8c823e183d44351e5acbb7802119c83c39853d2348f91c3c912c9323"
+    },
+    {
+      "path": "target/particle-pass-particle-physical-release-dust-minute/dust-h9X4XZ/screen-present-collector.json",
+      "sha256": "a027aa8c8fa6b3e6bd90849359732ea20a2e789715d5bbc6b35fa7cc7f494c4f"
+    },
+    {
+      "path": "target/particle-pass-particle-physical-release-dust-minute/dust-h9X4XZ/screen-present-joined.jsonl",
+      "sha256": "905760acc080e7d852cf7c6bb7df44bb03e3b7a05c031db086fda56cf94d32f3"
+    },
+    {
+      "path": "target/particle-pass-particle-physical-release-dust-minute/dust-h9X4XZ/adapter-nvidia.csv",
+      "sha256": "f66b0f5f013d76da70a71aaeab494b2568e0031fe1c56ac61f414e441d29d97c"
+    },
+    {
+      "path": "target/particle-pass-particle-physical-release-dust-minute/dust-h9X4XZ/adapter-engines.jsonl",
+      "sha256": "a089e866f8771a72cb98a473a1b7c8532b3ea01e737a76a5c168a185ef91a913"
+    },
+    {
+      "path": "target/particle-pass-particle-physical-release-dust-minute/dust-h9X4XZ/traces/native-14152-3fc2b9eb-33b8-44a0-b12a-e3b09ac35bb5.jsonl",
+      "sha256": "cd45281d2e58efd4bbfafe6a435a96ab2f3cfe8c71cb41c26da0be7fea403f2c"
+    },
+    {
+      "path": "target/particle-pass-particle-physical-release-dust-minute/dust-h9X4XZ/takes/2026-12-13_01-48-20.123/01-Screen.mp4",
+      "sha256": "98061035784bdde69331144f8879f1562f820549f9e3880dce6452d4183dd01c"
+    },
+    {
+      "path": "target/particle-pass-particle-physical-release-dust-minute/dust-h9X4XZ/takes/2026-12-13_01-48-20.123/take.json",
+      "sha256": "6845a240e3babb8a43a10451e57f743ddc7f36079e315d6044cc7d19e8a8518e"
+    },
+    {
+      "path": "target/particle-pass-particle-physical-release-dust-minute/summary.json",
+      "sha256": "72532df4afc6fc04880249c052621a00666c8ada46a8c8ee4a19a273dd112c9f"
+    },
+    {
+      "path": "target/particle-sustained-release/release/MapGyver.exe",
+      "sha256": "18aa0df4842703906e910fc9a75e86fff5a66f80827165894395ae286236fba3"
+    }
+  ],
+  "verification": {
+    "nodeTimingTestsPassed": 5,
+    "pythonDisplayJoinTestsPassed": 3,
+    "sourceSha256": {
+      "apps/mapgyver/tests/browser/native-particle-pass-timing.mjs": "e392e5d734c7e9c4fd815290f3ce449e38934932d2939ebf9f022da2dc9bb05c",
+      "apps/mapgyver/tests/browser/particle-physical-screen.mjs": "1c97babb14090cd2a577c685ac53161dd58da392fdd6b3822705929b4af8bef5",
+      "apps/mapgyver/tests/browser/particle-pass-analysis.mjs": "3456c749a92ff8d235fe3b2297d6a85e3e356f6a03c0f61ad711b344f5fad0d6",
+      "apps/mapgyver/tests/browser/particle-screen-recording.mjs": "2028a7e7e3d8f654d997993b1f89afeb7daaae5857feadfefc4e9a9e4742e0c8",
+      "apps/mapgyver/tests/native/open-particle-views.ps1": "9282f96e57020cc69dc4ca57cbba2d4f6f12ff4780603350a79561359034b8e3",
+      "apps/mapgyver/tests/native/particle_physical_screen.py": "69336fa9002df8f827b4fb506eac617db791b9ed1d96def8bd6724a569152e9c",
+      "apps/mapgyver/tests/native/tests/test_particle_physical_screen.py": "aa898afd282bc506d563dca807970c709465a8d71e2f3b65a7c9781c9a29e622",
+      "tools/mapgyver/presentmon_data.py": "1a871926cc86f950dd95482a128b150cb3c002cb00e301594709be80dc2a1848"
+    }
+  },
+  "remaining": [
+    "External capture of individual frames at the display output remains unverified.",
+    "Starfield, Dust and Concert still require complete ten-minute qualification."
+  ]
+}

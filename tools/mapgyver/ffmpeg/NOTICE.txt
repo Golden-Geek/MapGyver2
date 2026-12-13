@@ -3,17 +3,22 @@ MapGyver Video dependencies
 FFmpeg
 Copyright (c) the FFmpeg developers.
 This application uses shared libraries from the FFmpeg project under the
-GNU Lesser General Public License, version 3 or later. See FFmpeg-LGPL-3.0.txt
+GNU General Public License, version 3 or later. See FFmpeg-GPL-3.0.txt
 and GPL-3.0.txt. DLL names and replacement remain unobfuscated.
 Exact binary/source/build provenance: ffmpeg-pin.json.
 Project: https://ffmpeg.org/
 Source: https://github.com/FFmpeg/FFmpeg/commit/d4070a14cecc7e29eb278f9b6036c2284255f70d
 Build recipe: ffmpeg-source-build.json; reconstruction/source kit: VIDEO-SOURCES.md.
 
-The pinned build is shared LGPL with version3 enabled and GPL/nonfree disabled.
-It uses built-in decoders and Windows hardware acceleration without optional external
-codec/filter libraries. The matching source kit includes complete FFmpeg/compiler
-sources and reconstruction recipes, with identity hashes in ffmpeg-pin.json.
+The pinned build includes built-in decoders, Windows hardware acceleration and
+the Recorder's command-line encoder. The command shares libavcodec and the other
+media libraries with the application. The matching source kit includes complete
+FFmpeg, encoder and compiler sources and reconstruction recipes.
+
+Recorder codecs
+The x264 and x265 software encoder libraries are GPL-2.0-or-later. The Snappy
+compression library used by the Hap encoder is BSD-3-Clause. Their original
+notices are in x264-COPYING.txt, x265-COPYING.txt and snappy-COPYING.txt.
 
 Compiler/runtime components
 Built with the pinned GCC/MinGW-w64 toolchain. MinGW-runtime.txt preserves the complete

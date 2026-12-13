@@ -1,0 +1,2116 @@
+{
+  "date": "2026-12-12",
+  "milestones": [
+    "M24",
+    "M25",
+    "M26"
+  ],
+  "scope": "Paused image stability and the one-texel shadow filter. GPU timings in milliseconds.",
+  "environment": {
+    "os": "win32 x64 10.0.26300",
+    "toolchain": "rustc 1.97.0 (2d8144b78 2026-07-07)",
+    "node": "v26.5.0",
+    "build": "MapGyver dev profile, MapGyver opt-level 0, native-video only, prebuilt UI. Working trees include unpublished changes. Golden pin unchanged.",
+    "applicationSha256": "d11941c80a15948ab8e603f4b5b472ef63e8e8ccba76a335da617f70920df7d9",
+    "acLineStatus": 1,
+    "gpu": "NVIDIA GeForce RTX 5080 Laptop GPU"
+  },
+  "isolation": {
+    "method": "An instrumented qualification build read the raw procedure buffer and render targets after each pass on two paused frames, before and after restoring shadows. It compared each pixel and particle record byte for byte. The registers and ordered runs also compared the pixel shader bytecode and the lighting constants, reported as zero-based register and component indices. Temporary synchronous readbacks were removed. All timing runs below exclude those readbacks.",
+    "inputs": "The only changed parameters in the lighting draw were the show clock and trajectory origin. Camera and lights were stationary. The pool includes nine control records. Texture IDs can change on edits. Comparisons match pass purpose, view, pixel format and size.",
+    "finding": "With the earlier shader the first differing target was the lit image. Projecting each opaque changed pixel in the registers run onto its light plane in double precision placed a shadow comparison within 4.3e-8 of its threshold. Preserving evaluation order at the depth test kept the intermediate images identical in the ordered run. These observations do not identify a particular driver optimization.",
+    "opaqueDepthGaps": [
+      {
+        "x": 1167,
+        "y": 119,
+        "nearest": 2.5033e-8
+      },
+      {
+        "x": 593,
+        "y": 123,
+        "nearest": 3.864e-8
+      },
+      {
+        "x": 1442,
+        "y": 174,
+        "nearest": 4.206e-8
+      },
+      {
+        "x": 427,
+        "y": 338,
+        "nearest": 7.932e-9
+      }
+    ],
+    "checks": [
+      {
+        "trial": "inspect",
+        "scene": "cloud",
+        "serials": [
+          706,
+          828
+        ],
+        "observations": {
+          "pool": {
+            "samples": 1000009,
+            "different": 0
+          },
+          "atlas": {
+            "samples": 2097152,
+            "different": 0
+          },
+          "atlasDepth": {
+            "samples": 2097152,
+            "different": 0
+          },
+          "density": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "scattering": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "integration": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "surface": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "attributes": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "lit": {
+            "samples": 2073600,
+            "different": 5
+          },
+          "composition": {
+            "samples": 2073600,
+            "different": 5
+          },
+          "screen": {
+            "different": 1,
+            "maxError": 2
+          }
+        }
+      },
+      {
+        "trial": "inspect",
+        "scene": "spheres",
+        "serials": [
+          697,
+          819
+        ],
+        "observations": {
+          "pool": {
+            "samples": 1000009,
+            "different": 0
+          },
+          "atlas": {
+            "samples": 2097152,
+            "different": 0
+          },
+          "atlasDepth": {
+            "samples": 2097152,
+            "different": 0
+          },
+          "scattering": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "integration": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "surface": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "attributes": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "lit": {
+            "samples": 2073600,
+            "different": 4
+          },
+          "composition": {
+            "samples": 2073600,
+            "different": 4
+          },
+          "screen": {
+            "different": 2,
+            "maxError": 2
+          }
+        }
+      },
+      {
+        "trial": "registers",
+        "scene": "cloud",
+        "serials": [
+          704,
+          823
+        ],
+        "observations": {
+          "pool": {
+            "samples": 1000009,
+            "different": 0
+          },
+          "atlas": {
+            "samples": 2097152,
+            "different": 0
+          },
+          "atlasDepth": {
+            "samples": 2097152,
+            "different": 0
+          },
+          "density": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "scattering": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "integration": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "surface": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "attributes": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "lit": {
+            "samples": 2073600,
+            "different": 3
+          },
+          "composition": {
+            "samples": 2073600,
+            "different": 3
+          },
+          "screen": {
+            "different": 2,
+            "maxError": 1
+          },
+          "lightingBytecodeSha256": "4422f102b9730bd9bdcc7d64122f3b186376ac4a8c7366eea3c3937659c94ada",
+          "differentRegisters": [
+            [
+              1,
+              1
+            ],
+            [
+              121,
+              2
+            ]
+          ]
+        }
+      },
+      {
+        "trial": "registers",
+        "scene": "spheres",
+        "serials": [
+          700,
+          822
+        ],
+        "observations": {
+          "pool": {
+            "samples": 1000009,
+            "different": 0
+          },
+          "atlas": {
+            "samples": 2097152,
+            "different": 0
+          },
+          "atlasDepth": {
+            "samples": 2097152,
+            "different": 0
+          },
+          "scattering": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "integration": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "surface": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "attributes": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "lit": {
+            "samples": 2073600,
+            "different": 4
+          },
+          "composition": {
+            "samples": 2073600,
+            "different": 4
+          },
+          "screen": {
+            "different": 1,
+            "maxError": 3
+          },
+          "lightingBytecodeSha256": "4422f102b9730bd9bdcc7d64122f3b186376ac4a8c7366eea3c3937659c94ada",
+          "differentRegisters": [
+            [
+              1,
+              1
+            ],
+            [
+              121,
+              2
+            ]
+          ]
+        }
+      },
+      {
+        "trial": "ordered",
+        "scene": "cloud",
+        "serials": [
+          703,
+          830
+        ],
+        "observations": {
+          "pool": {
+            "samples": 1000009,
+            "different": 0
+          },
+          "atlas": {
+            "samples": 2097152,
+            "different": 0
+          },
+          "atlasDepth": {
+            "samples": 2097152,
+            "different": 0
+          },
+          "density": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "scattering": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "integration": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "surface": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "attributes": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "lit": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "composition": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "screen": {
+            "different": 0,
+            "maxError": 0
+          },
+          "lightingBytecodeSha256": "ae39ec9d25f151a971b8ebdeca5f8b271ae0eb994857d5c5364f7ea1eb17304d",
+          "differentRegisters": [
+            [
+              1,
+              1
+            ],
+            [
+              121,
+              2
+            ]
+          ]
+        }
+      },
+      {
+        "trial": "ordered",
+        "scene": "spheres",
+        "serials": [
+          700,
+          822
+        ],
+        "observations": {
+          "pool": {
+            "samples": 1000009,
+            "different": 0
+          },
+          "atlas": {
+            "samples": 2097152,
+            "different": 0
+          },
+          "atlasDepth": {
+            "samples": 2097152,
+            "different": 0
+          },
+          "scattering": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "integration": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "surface": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "attributes": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "lit": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "composition": {
+            "samples": 2073600,
+            "different": 0
+          },
+          "screen": {
+            "different": 0,
+            "maxError": 0
+          },
+          "lightingBytecodeSha256": "ae39ec9d25f151a971b8ebdeca5f8b271ae0eb994857d5c5364f7ea1eb17304d",
+          "differentRegisters": [
+            [
+              1,
+              1
+            ],
+            [
+              121,
+              2
+            ]
+          ]
+        }
+      }
+    ]
+  },
+  "methods": {
+    "entry": "node apps/mapgyver/tests/browser/native-particle-pass-timing.mjs spheres cloud",
+    "reference": "mapgyver-particle-shadow-depth-2026-12-12.json",
+    "scenes": "One million submitted sphere slots, fixed spotlights, height haze, Preview, 720p30 editor, 1080p60 Spout Screen. Cloud adds weighted transparency and particle density. First pair also used --repeat-shadows. Three fresh launches per scene. All 12 traces were replayed after capture. The ordered and filter runs precede the separate change to the Golden color conversion shader.",
+    "timing": "3 s warmup, about 5 s per launch. Workstation used concurrently, including builds during the second filter pair. Compare GPU time with the paired isolated experiment. Launch medians can vary with GPU clock, seed and background work.",
+    "test": "Initial and restored 1920 x 1080 Screen pixels must match exactly in RGB. Continued holds and extra repeats must match their controls. Between the final step and shutdown the same simulation buffer must retain its elapsed time, the camera must keep drawing and the atlas must switch off and on for each edit.",
+    "benchmark": "Build particle_sphere.cpp and run 90 1 shadow-filter on the NVIDIA adapter. The test uses the same fixed million spheres and the same two moving Spot transforms per pair. Compare eight raw 1080p images before six warmup pairs and 90 timed pairs alternating order. Nine shared texels versus four bilinear comparisons. Filter weights agree algebraically. Floating-point comparisons at the boundary can change individual pixels. Require equal alpha, mean relative RGB error at most 0.0002 and at most one pixel per 10,000 above 0.005. No simulation, editor, delivery or recording.",
+    "limitations": "Exact paused restores cover the specific static-light scenes on Windows D3D11. Sustained live and visible populations, physical output, recording, additional platforms and moving-image review remain open."
+  },
+  "orderedOnly": {
+    "applicationSha256": "38ffaa1efa9db52d809a58ffd118fa10d3392d09a5a24db17e515b80c88df7e0",
+    "totals": {
+      "launches": 6,
+      "advancing": 1810,
+      "pairedSubmissions": 1810,
+      "pausedFrames": 2700,
+      "unchangedWhileHeld": 6,
+      "unchangedAfterRestore": 6,
+      "additionalCycles": 8,
+      "additionalChangesFromOriginal": 0
+    },
+    "trials": [
+      {
+        "key": "fixed",
+        "name": "cloud",
+        "advancing": 302,
+        "editor": 151,
+        "fanout": 302,
+        "passCount": 5738,
+        "frameGpuMs": {
+          "samples": 302,
+          "median": 7.5123,
+          "p95": 10.7694,
+          "p99": 10.8235,
+          "max": 10.8474
+        },
+        "meanFrameGpuMs": 8.6358,
+        "mainLighting": {
+          "samples": 302,
+          "median": 0.2737,
+          "p95": 0.2804,
+          "p99": 0.2827,
+          "max": 0.4435
+        },
+        "mainTransparency": {
+          "samples": 302,
+          "median": 2.4778,
+          "p95": 2.5441,
+          "p99": 2.5695,
+          "max": 2.5755
+        },
+        "mainScattering": {
+          "samples": 302,
+          "median": 0.2604,
+          "p95": 0.2671,
+          "p99": 0.2696,
+          "max": 0.3408
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 628,
+          "elapsed_ns": 9350324700,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 107
+            },
+            {
+              "enabled": false,
+              "frames": 58
+            },
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 60
+            },
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 60
+            },
+            {
+              "enabled": true,
+              "frames": 107
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 61
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1627408,
+            1627833
+          ],
+          "motionPixels": 1555736,
+          "rgbSha256": [
+            "2cd532f27855ffd1a2f9dece198a5ce907f22b513e48eaaa36ca045b0643c1eb",
+            "08c863a1d64bc553191a80964d589c65d37a731815b922276a8d170c85804a4e"
+          ],
+          "brighterWithoutShadows": 833593,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0,
+          "cycles": [
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            }
+          ]
+        }
+      },
+      {
+        "key": "fixed",
+        "name": "spheres",
+        "advancing": 301,
+        "editor": 151,
+        "fanout": 301,
+        "passCount": 4818,
+        "frameGpuMs": {
+          "samples": 301,
+          "median": 4.2502,
+          "p95": 4.722,
+          "p99": 5.1935,
+          "max": 5.3604
+        },
+        "meanFrameGpuMs": 4.0478,
+        "mainLighting": {
+          "samples": 301,
+          "median": 0.2276,
+          "p95": 0.2434,
+          "p99": 0.2661,
+          "max": 0.4264
+        },
+        "mainScattering": {
+          "samples": 301,
+          "median": 0.2084,
+          "p95": 0.2269,
+          "p99": 0.2485,
+          "max": 0.2568
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 624,
+          "elapsed_ns": 9300246100,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 109
+            },
+            {
+              "enabled": false,
+              "frames": 61
+            },
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 60
+            },
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 67
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1632106,
+            1631431
+          ],
+          "motionPixels": 1554509,
+          "rgbSha256": [
+            "1fb123b2b29f5dc56a1b011f5734936479195def481ddd41d620e38bccb3ebcf",
+            "16ba4ae2847b0eacd6af823e3cd70c9e199c74b76f5ad81e08df34c89da3b3c7"
+          ],
+          "brighterWithoutShadows": 785694,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0,
+          "cycles": [
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            }
+          ]
+        }
+      },
+      {
+        "key": "fixed2",
+        "name": "cloud",
+        "advancing": 301,
+        "editor": 151,
+        "fanout": 301,
+        "passCount": 5722,
+        "frameGpuMs": {
+          "samples": 301,
+          "median": 9.2744,
+          "p95": 10.8245,
+          "p99": 10.9062,
+          "max": 11.0095
+        },
+        "meanFrameGpuMs": 8.5687,
+        "mainLighting": {
+          "samples": 301,
+          "median": 0.265,
+          "p95": 0.2742,
+          "p99": 0.2835,
+          "max": 0.4553
+        },
+        "mainTransparency": {
+          "samples": 301,
+          "median": 2.4524,
+          "p95": 2.5569,
+          "p99": 2.595,
+          "max": 2.6063
+        },
+        "mainScattering": {
+          "samples": 301,
+          "median": 0.2515,
+          "p95": 0.2605,
+          "p99": 0.2661,
+          "max": 0.348
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 629,
+          "elapsed_ns": 9299846700,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 61
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1627765,
+            1626616
+          ],
+          "motionPixels": 1555128,
+          "rgbSha256": [
+            "9a744ac6b1f2da8e1513381bb9dd67b2a75d0258d1a507175e96def99af11685",
+            "7171ed7433195aabd63a5d15fe6d378388c0d3da27546e8fa0a01826fc1f9228"
+          ],
+          "brighterWithoutShadows": 833986,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0
+        }
+      },
+      {
+        "key": "fixed2",
+        "name": "spheres",
+        "advancing": 303,
+        "editor": 151,
+        "fanout": 303,
+        "passCount": 4846,
+        "frameGpuMs": {
+          "samples": 303,
+          "median": 3.9102,
+          "p95": 4.7347,
+          "p99": 4.8262,
+          "max": 5.014
+        },
+        "meanFrameGpuMs": 4.0217,
+        "mainLighting": {
+          "samples": 303,
+          "median": 0.223,
+          "p95": 0.2342,
+          "p99": 0.2504,
+          "max": 0.3951
+        },
+        "mainScattering": {
+          "samples": 303,
+          "median": 0.2109,
+          "p95": 0.2233,
+          "p99": 0.2386,
+          "max": 0.2775
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 629,
+          "elapsed_ns": 9333441300,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 108
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 61
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1631949,
+            1631235
+          ],
+          "motionPixels": 1554446,
+          "rgbSha256": [
+            "a31f9df86c9c3bb582d1fc55282be990e506b710191b50f5be57e32cb6254ab7",
+            "0b91c93344e0cc1d138116ae78bb690d823bdfa0df4cc8658a56b8b67b321ca4"
+          ],
+          "brighterWithoutShadows": 787215,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0
+        }
+      },
+      {
+        "key": "fixed3",
+        "name": "cloud",
+        "advancing": 301,
+        "editor": 151,
+        "fanout": 301,
+        "passCount": 5722,
+        "frameGpuMs": {
+          "samples": 301,
+          "median": 9.2647,
+          "p95": 10.8422,
+          "p99": 10.9175,
+          "max": 10.9924
+        },
+        "meanFrameGpuMs": 8.6325,
+        "mainLighting": {
+          "samples": 301,
+          "median": 0.2772,
+          "p95": 0.2888,
+          "p99": 0.2917,
+          "max": 0.4645
+        },
+        "mainTransparency": {
+          "samples": 301,
+          "median": 2.4643,
+          "p95": 2.5592,
+          "p99": 2.5848,
+          "max": 2.5924
+        },
+        "mainScattering": {
+          "samples": 301,
+          "median": 0.2896,
+          "p95": 0.2984,
+          "p99": 0.3006,
+          "max": 0.342
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 619,
+          "elapsed_ns": 9283371900,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 107
+            },
+            {
+              "enabled": false,
+              "frames": 60
+            },
+            {
+              "enabled": true,
+              "frames": 67
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1626831,
+            1626644
+          ],
+          "motionPixels": 1556279,
+          "rgbSha256": [
+            "78f7953a935cb6c2454a1ed4a17629a338ac498b81a83cc28d9790024e9ad7b3",
+            "be1e2d5f7165cb50b39eeb47e53c6cb97b7f6e6b783ece23a148f13f3ae08661"
+          ],
+          "brighterWithoutShadows": 832838,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0
+        }
+      },
+      {
+        "key": "fixed3",
+        "name": "spheres",
+        "advancing": 302,
+        "editor": 151,
+        "fanout": 302,
+        "passCount": 4832,
+        "frameGpuMs": {
+          "samples": 302,
+          "median": 3.9373,
+          "p95": 4.6786,
+          "p99": 4.75,
+          "max": 4.899
+        },
+        "meanFrameGpuMs": 4.0067,
+        "mainLighting": {
+          "samples": 302,
+          "median": 0.2202,
+          "p95": 0.2327,
+          "p99": 0.2376,
+          "max": 0.3855
+        },
+        "mainScattering": {
+          "samples": 302,
+          "median": 0.2055,
+          "p95": 0.219,
+          "p99": 0.2241,
+          "max": 0.2728
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 627,
+          "elapsed_ns": 9316594200,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 109
+            },
+            {
+              "enabled": false,
+              "frames": 60
+            },
+            {
+              "enabled": true,
+              "frames": 61
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1631124,
+            1631592
+          ],
+          "motionPixels": 1553600,
+          "rgbSha256": [
+            "bdda5a50ab415fc9564a56ae68d01acbd12cdfacb0b5b9c8566ce4123ba105b5",
+            "2397e9e8f7f81ab7c391274315857a73164df52be9e0231b0cb3cf8a133ef4cc"
+          ],
+          "brighterWithoutShadows": 785439,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0
+        }
+      }
+    ]
+  },
+  "orderedWithNineSamples": {
+    "totals": {
+      "launches": 6,
+      "advancing": 1813,
+      "pairedSubmissions": 1813,
+      "pausedFrames": 2715,
+      "unchangedWhileHeld": 6,
+      "unchangedAfterRestore": 6,
+      "additionalCycles": 8,
+      "additionalChangesFromOriginal": 0
+    },
+    "trials": [
+      {
+        "key": "filter",
+        "name": "cloud",
+        "advancing": 303,
+        "editor": 151,
+        "fanout": 303,
+        "passCount": 5754,
+        "frameGpuMs": {
+          "samples": 303,
+          "median": 7.0814,
+          "p95": 10.2869,
+          "p99": 10.4509,
+          "max": 10.7105
+        },
+        "meanFrameGpuMs": 8.1371,
+        "mainLighting": {
+          "samples": 303,
+          "median": 0.239,
+          "p95": 0.2455,
+          "p99": 0.2483,
+          "max": 0.4151
+        },
+        "mainTransparency": {
+          "samples": 303,
+          "median": 2.2523,
+          "p95": 2.3336,
+          "p99": 2.3456,
+          "max": 2.3557
+        },
+        "mainScattering": {
+          "samples": 303,
+          "median": 0.2062,
+          "p95": 0.2117,
+          "p99": 0.2174,
+          "max": 0.3075
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 616,
+          "elapsed_ns": 9266670400,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 58
+            },
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 107
+            },
+            {
+              "enabled": false,
+              "frames": 60
+            },
+            {
+              "enabled": true,
+              "frames": 107
+            },
+            {
+              "enabled": false,
+              "frames": 61
+            },
+            {
+              "enabled": true,
+              "frames": 107
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 67
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1627422,
+            1627393
+          ],
+          "motionPixels": 1556356,
+          "rgbSha256": [
+            "4deb8b3663ae536da5972d3ecdf4ebc154f499fc29841e6b5f5a8720b2a43352",
+            "44f22077bfb244595e05a29528ae6f6502b258edb523182d72dae43ba2da728b"
+          ],
+          "brighterWithoutShadows": 831746,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0,
+          "cycles": [
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            }
+          ]
+        }
+      },
+      {
+        "key": "filter",
+        "name": "spheres",
+        "advancing": 303,
+        "editor": 152,
+        "fanout": 303,
+        "passCount": 4850,
+        "frameGpuMs": {
+          "samples": 303,
+          "median": 4.2636,
+          "p95": 5.8624,
+          "p99": 6.0422,
+          "max": 6.5748
+        },
+        "meanFrameGpuMs": 4.3528,
+        "mainLighting": {
+          "samples": 303,
+          "median": 0.2036,
+          "p95": 0.2374,
+          "p99": 0.2402,
+          "max": 0.3495
+        },
+        "mainScattering": {
+          "samples": 303,
+          "median": 0.2319,
+          "p95": 0.2879,
+          "p99": 0.2912,
+          "max": 0.9654
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 151
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 615,
+          "elapsed_ns": 9383318300,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 110
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 107
+            },
+            {
+              "enabled": false,
+              "frames": 61
+            },
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 58
+            },
+            {
+              "enabled": true,
+              "frames": 67
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1631607,
+            1631783
+          ],
+          "motionPixels": 1554644,
+          "rgbSha256": [
+            "ca100708a6028f9561e7443d0c894dcdf4fd5bf4ace59ea26e0462b89ee46631",
+            "b4ff3bf5953c94074371e2103d01be1e1de67704eb96b528eca8bf9d7bd1b571"
+          ],
+          "brighterWithoutShadows": 786042,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0,
+          "cycles": [
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            }
+          ]
+        }
+      },
+      {
+        "key": "filter2",
+        "name": "cloud",
+        "advancing": 303,
+        "editor": 152,
+        "fanout": 303,
+        "passCount": 5760,
+        "frameGpuMs": {
+          "samples": 303,
+          "median": 10.3951,
+          "p95": 12.8631,
+          "p99": 13.4578,
+          "max": 13.5319
+        },
+        "meanFrameGpuMs": 10.184,
+        "mainLighting": {
+          "samples": 303,
+          "median": 0.2831,
+          "p95": 0.307,
+          "p99": 0.3177,
+          "max": 0.5055
+        },
+        "mainTransparency": {
+          "samples": 303,
+          "median": 2.7324,
+          "p95": 2.9445,
+          "p99": 3.082,
+          "max": 3.1005
+        },
+        "mainScattering": {
+          "samples": 303,
+          "median": 0.2469,
+          "p95": 0.2696,
+          "p99": 0.2806,
+          "max": 0.3749
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 151
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 630,
+          "elapsed_ns": 9366370900,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 107
+            },
+            {
+              "enabled": false,
+              "frames": 57
+            },
+            {
+              "enabled": true,
+              "frames": 65
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1627484,
+            1627523
+          ],
+          "motionPixels": 1555845,
+          "rgbSha256": [
+            "c94a1846795c6ebf55a779a9cf2b741a1ffbbf61dff10afafc1b4000cc80f2d0",
+            "68ffa2cd3533bd8a063a82ffdfff38fcaee96bfdebfa6916152dcad2fc8654e3"
+          ],
+          "brighterWithoutShadows": 831771,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0
+        }
+      },
+      {
+        "key": "filter2",
+        "name": "spheres",
+        "advancing": 302,
+        "editor": 151,
+        "fanout": 302,
+        "passCount": 4832,
+        "frameGpuMs": {
+          "samples": 302,
+          "median": 4.4032,
+          "p95": 5.3281,
+          "p99": 5.5882,
+          "max": 5.8916
+        },
+        "meanFrameGpuMs": 4.4637,
+        "mainLighting": {
+          "samples": 302,
+          "median": 0.2324,
+          "p95": 0.2456,
+          "p99": 0.2537,
+          "max": 0.428
+        },
+        "mainScattering": {
+          "samples": 302,
+          "median": 0.1989,
+          "p95": 0.2126,
+          "p99": 0.2212,
+          "max": 0.2925
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 630,
+          "elapsed_ns": 9466541600,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 62
+            },
+            {
+              "enabled": true,
+              "frames": 67
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1631229,
+            1631483
+          ],
+          "motionPixels": 1553849,
+          "rgbSha256": [
+            "b6d707eb1f81fbfd8bcb7f44992bd2e69e20a884abbb4e6d3d7692ba0d0b30e4",
+            "f3d8bb065db6f19fa13c4a4dcaf93ef62ccac05c040eb2cf154a1770053fc567"
+          ],
+          "brighterWithoutShadows": 785980,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0
+        }
+      },
+      {
+        "key": "filter3",
+        "name": "cloud",
+        "advancing": 301,
+        "editor": 151,
+        "fanout": 301,
+        "passCount": 5722,
+        "frameGpuMs": {
+          "samples": 301,
+          "median": 8.5418,
+          "p95": 10.5908,
+          "p99": 10.7942,
+          "max": 11.567
+        },
+        "meanFrameGpuMs": 8.2561,
+        "mainLighting": {
+          "samples": 301,
+          "median": 0.242,
+          "p95": 0.2528,
+          "p99": 0.2581,
+          "max": 0.4188
+        },
+        "mainTransparency": {
+          "samples": 301,
+          "median": 2.2623,
+          "p95": 2.4281,
+          "p99": 2.4629,
+          "max": 2.6427
+        },
+        "mainScattering": {
+          "samples": 301,
+          "median": 0.2085,
+          "p95": 0.2208,
+          "p99": 0.2258,
+          "max": 0.3095
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 624,
+          "elapsed_ns": 9316848300,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 60
+            },
+            {
+              "enabled": true,
+              "frames": 67
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1628083,
+            1627095
+          ],
+          "motionPixels": 1556519,
+          "rgbSha256": [
+            "9e36c6a7e16822a5cac3609cfef3342142f09acf79b8a6a294d337b3f9b0eed5",
+            "b843a228384a12195812b67ce441671ea746f49271ff2f0d47820af89a82a519"
+          ],
+          "brighterWithoutShadows": 834677,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0
+        }
+      },
+      {
+        "key": "filter3",
+        "name": "spheres",
+        "advancing": 301,
+        "editor": 151,
+        "fanout": 301,
+        "passCount": 4818,
+        "frameGpuMs": {
+          "samples": 301,
+          "median": 4.2087,
+          "p95": 4.7418,
+          "p99": 5.0852,
+          "max": 5.3918
+        },
+        "meanFrameGpuMs": 3.9984,
+        "mainLighting": {
+          "samples": 301,
+          "median": 0.2058,
+          "p95": 0.2228,
+          "p99": 0.2441,
+          "max": 0.3709
+        },
+        "mainScattering": {
+          "samples": 301,
+          "median": 0.1839,
+          "p95": 0.2052,
+          "p99": 0.2257,
+          "max": 0.2501
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 656,
+          "elapsed_ns": 9450159800,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 61
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1631653,
+            1631495
+          ],
+          "motionPixels": 1553779,
+          "rgbSha256": [
+            "f0df100b4cbda9d501afd898df1dc23bcc8622602c0135a84bab87c00c437684",
+            "7e26555e7ebca61c44a9484cc102f15fb610fde4cbbfd9bb3479759d1893e61a"
+          ],
+          "brighterWithoutShadows": 786068,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0
+        }
+      }
+    ]
+  },
+  "pairedFilter": {
+    "summary": {
+      "nine": {
+        "pairs": 90,
+        "shadowsP50": 1.439616,
+        "cameraP50": 2.007328,
+        "totalP50": 3.449408,
+        "totalP95": 4.67024,
+        "totalMax": 5.172384
+      },
+      "sixteen": {
+        "pairs": 90,
+        "shadowsP50": 1.437952,
+        "cameraP50": 2.045536,
+        "totalP50": 3.484256,
+        "totalP95": 4.730592,
+        "totalMax": 5.224032
+      }
+    },
+    "images": [
+      {
+        "pose": 0,
+        "covered": 1850202,
+        "changed": 25,
+        "overThreshold": 1,
+        "mean": 2.14429549e-8,
+        "peak": 0.0118408203
+      },
+      {
+        "pose": 1,
+        "covered": 1850202,
+        "changed": 18,
+        "overThreshold": 1,
+        "mean": 6.28424279e-9,
+        "peak": 0.005859375
+      },
+      {
+        "pose": 2,
+        "covered": 1850202,
+        "changed": 23,
+        "overThreshold": 7,
+        "mean": 4.8669768e-8,
+        "peak": 0.0212402344
+      },
+      {
+        "pose": 3,
+        "covered": 1850202,
+        "changed": 25,
+        "overThreshold": 3,
+        "mean": 2.40478987e-8,
+        "peak": 0.00927734375
+      },
+      {
+        "pose": 4,
+        "covered": 1850202,
+        "changed": 18,
+        "overThreshold": 5,
+        "mean": 5.18928339e-8,
+        "peak": 0.0358886719
+      },
+      {
+        "pose": 5,
+        "covered": 1850202,
+        "changed": 23,
+        "overThreshold": 4,
+        "mean": 2.6549822e-8,
+        "peak": 0.0180664062
+      },
+      {
+        "pose": 6,
+        "covered": 1850202,
+        "changed": 23,
+        "overThreshold": 7,
+        "mean": 4.34745977e-8,
+        "peak": 0.0263671875
+      },
+      {
+        "pose": 7,
+        "covered": 1850202,
+        "changed": 16,
+        "overThreshold": 4,
+        "mean": 2.81098448e-8,
+        "peak": 0.0229492188
+      }
+    ],
+    "columns": [
+      "variant",
+      "round",
+      "shadowMs",
+      "cameraMs",
+      "totalMs"
+    ],
+    "samples": [
+      ["nine", 0, 1.243552, 1.818016, 3.061568],
+      ["sixteen", 0, 1.240896, 1.906176, 3.147072],
+      ["sixteen", 1, 1.281152, 1.906656, 3.187808],
+      ["nine", 1, 1.2824, 1.877568, 3.159968],
+      ["nine", 2, 1.272704, 1.841376, 3.11408],
+      ["sixteen", 2, 1.266464, 1.874944, 3.141408],
+      ["sixteen", 3, 1.276416, 1.87424, 3.150656],
+      ["nine", 3, 1.269856, 1.860768, 3.130624],
+      ["nine", 4, 1.270944, 1.839296, 3.11024],
+      ["sixteen", 4, 1.271136, 1.889824, 3.16096],
+      ["sixteen", 5, 1.293376, 1.918336, 3.211712],
+      ["nine", 5, 1.293824, 1.871584, 3.165408],
+      ["nine", 6, 1.294656, 1.872288, 3.166944],
+      ["sixteen", 6, 1.295264, 1.9016, 3.196864],
+      ["sixteen", 7, 1.339296, 2.005504, 3.3448],
+      ["nine", 7, 1.338944, 1.972416, 3.31136],
+      ["nine", 8, 1.340512, 1.968928, 3.30944],
+      ["sixteen", 8, 1.340416, 2.001728, 3.342144],
+      ["sixteen", 9, 1.296704, 1.909376, 3.20608],
+      ["nine", 9, 1.2984, 1.877952, 3.176352],
+      ["nine", 10, 1.297376, 1.875328, 3.172704],
+      ["sixteen", 10, 1.297632, 1.908032, 3.205664],
+      ["sixteen", 11, 1.298688, 1.92544, 3.224128],
+      ["nine", 11, 1.302944, 1.875712, 3.178656],
+      ["nine", 12, 1.298624, 1.876448, 3.175072],
+      ["sixteen", 12, 1.3368, 1.999744, 3.336544],
+      ["sixteen", 13, 1.334688, 2.00128, 3.335968],
+      ["nine", 13, 1.337792, 1.9688, 3.306592],
+      ["nine", 14, 1.33488, 1.961568, 3.296448],
+      ["sixteen", 14, 1.336352, 2.00864, 3.344992],
+      ["sixteen", 15, 1.371936, 2.011456, 3.383392],
+      ["nine", 15, 1.368896, 1.975328, 3.344224],
+      ["nine", 16, 1.374112, 1.976128, 3.35024],
+      ["sixteen", 16, 1.36432, 2.002048, 3.366368],
+      ["sixteen", 17, 1.346912, 2.0024, 3.349312],
+      ["nine", 17, 1.345664, 1.96384, 3.309504],
+      ["nine", 18, 1.346176, 1.96352, 3.309696],
+      ["sixteen", 18, 1.793472, 1.990304, 3.783776],
+      ["sixteen", 19, 1.403904, 1.989216, 3.39312],
+      ["nine", 19, 1.400544, 1.955104, 3.355648],
+      ["nine", 20, 1.40592, 1.953792, 3.359712],
+      ["sixteen", 20, 1.420544, 2.023168, 3.443712],
+      ["sixteen", 21, 1.437952, 2.045536, 3.483488],
+      ["nine", 21, 1.435648, 2.010624, 3.446272],
+      ["nine", 22, 1.439776, 2.01472, 3.454496],
+      ["sixteen", 22, 1.43712, 2.049088, 3.486208],
+      ["sixteen", 23, 1.437024, 2.047232, 3.484256],
+      ["nine", 23, 1.43504, 2.014368, 3.449408],
+      ["nine", 24, 1.462368, 2.002304, 3.464672],
+      ["sixteen", 24, 1.452768, 2.032032, 3.4848],
+      ["sixteen", 25, 1.42912, 2.03152, 3.46064],
+      ["nine", 25, 1.429312, 1.992672, 3.421984],
+      ["nine", 26, 1.426496, 1.99056, 3.417056],
+      ["sixteen", 26, 1.428096, 2.027008, 3.455104],
+      ["sixteen", 27, 1.428832, 2.028608, 3.45744],
+      ["nine", 27, 1.425344, 1.99424, 3.419584],
+      ["nine", 28, 1.428256, 2.003104, 3.43136],
+      ["sixteen", 28, 1.451328, 2.064384, 3.515712],
+      ["sixteen", 29, 1.472896, 2.06416, 3.537056],
+      ["nine", 29, 1.46704, 2.030784, 3.497824],
+      ["nine", 30, 1.465664, 2.015424, 3.481088],
+      ["sixteen", 30, 1.44592, 2.045824, 3.491744],
+      ["sixteen", 31, 1.444704, 2.047072, 3.491776],
+      ["nine", 31, 1.442368, 2.007328, 3.449696],
+      ["nine", 32, 1.46224, 2.009088, 3.471328],
+      ["sixteen", 32, 1.44704, 2.048768, 3.495808],
+      ["sixteen", 33, 1.444768, 2.04896, 3.493728],
+      ["nine", 33, 1.444096, 2.010784, 3.45488],
+      ["nine", 34, 1.44384, 2.011808, 3.455648],
+      ["sixteen", 34, 1.471328, 2.054464, 3.525792],
+      ["sixteen", 35, 1.450688, 2.062816, 3.513504],
+      ["nine", 35, 1.463872, 2.030656, 3.494528],
+      ["nine", 36, 1.470144, 2.028256, 3.4984],
+      ["sixteen", 36, 1.449216, 2.064544, 3.51376],
+      ["sixteen", 37, 1.4152, 2.007136, 3.422336],
+      ["nine", 37, 1.414432, 1.971328, 3.38576],
+      ["nine", 38, 1.429152, 1.972192, 3.401344],
+      ["sixteen", 38, 1.41488, 2.007072, 3.421952],
+      ["sixteen", 39, 1.43376, 2.005024, 3.438784],
+      ["nine", 39, 1.41616, 1.988736, 3.404896],
+      ["nine", 40, 1.42592, 1.990208, 3.416128],
+      ["sixteen", 40, 1.426624, 2.030752, 3.457376],
+      ["sixteen", 41, 1.424896, 2.029024, 3.45392],
+      ["nine", 41, 1.449568, 2.0296, 3.479168],
+      ["nine", 42, 1.446752, 2.030912, 3.477664],
+      ["sixteen", 42, 1.461888, 2.064384, 3.526272],
+      ["sixteen", 43, 1.459744, 2.066784, 3.526528],
+      ["nine", 43, 1.454976, 2.000224, 3.4552],
+      ["nine", 44, 1.426144, 2.00944, 3.435584],
+      ["sixteen", 44, 1.429248, 2.035488, 3.464736],
+      ["sixteen", 45, 1.451872, 2.037824, 3.489696],
+      ["nine", 45, 1.42704, 1.990656, 3.417696],
+      ["nine", 46, 1.412512, 1.98064, 3.393152],
+      ["sixteen", 46, 1.412544, 2.011744, 3.424288],
+      ["sixteen", 47, 1.410624, 2.0104, 3.421024],
+      ["nine", 47, 1.43072, 1.977536, 3.408256],
+      ["nine", 48, 1.439616, 1.969696, 3.409312],
+      ["sixteen", 48, 1.408704, 2.0048, 3.413504],
+      ["sixteen", 49, 1.408352, 2.009184, 3.417536],
+      ["nine", 49, 1.408064, 1.972256, 3.38032],
+      ["nine", 50, 1.405856, 1.970688, 3.376544],
+      ["sixteen", 50, 1.407552, 2.0064, 3.413952],
+      ["sixteen", 51, 1.405472, 2.011104, 3.416576],
+      ["nine", 51, 1.437152, 1.99536, 3.432512],
+      ["nine", 52, 1.488448, 2.036608, 3.525056],
+      ["sixteen", 52, 1.47488, 2.055232, 3.530112],
+      ["sixteen", 53, 1.433696, 2.046784, 3.48048],
+      ["nine", 53, 1.459744, 2.011808, 3.471552],
+      ["nine", 54, 1.459584, 2.011968, 3.471552],
+      ["sixteen", 54, 1.448448, 2.000864, 3.449312],
+      ["sixteen", 55, 1.418528, 1.999232, 3.41776],
+      ["nine", 55, 1.40256, 1.96672, 3.36928],
+      ["nine", 56, 1.399424, 1.968352, 3.367776],
+      ["sixteen", 56, 1.399744, 2.003904, 3.403648],
+      ["sixteen", 57, 1.399744, 2.001664, 3.401408],
+      ["nine", 57, 1.398688, 1.966912, 3.3656],
+      ["nine", 58, 1.398368, 1.966848, 3.365216],
+      ["sixteen", 58, 1.39808, 1.99888, 3.39696],
+      ["sixteen", 59, 1.400032, 2.003008, 3.40304],
+      ["nine", 59, 1.397472, 1.965984, 3.363456],
+      ["nine", 60, 1.4, 1.967104, 3.367104],
+      ["sixteen", 60, 1.398912, 2.069984, 3.468896],
+      ["sixteen", 61, 1.481504, 2.073248, 3.554752],
+      ["nine", 61, 1.454304, 2.040864, 3.495168],
+      ["nine", 62, 1.452192, 2.035584, 3.487776],
+      ["sixteen", 62, 1.452, 2.072896, 3.524896],
+      ["sixteen", 63, 1.45488, 2.072768, 3.527648],
+      ["nine", 63, 1.45072, 2.03664, 3.48736],
+      ["nine", 64, 1.45232, 2.03792, 3.49024],
+      ["sixteen", 64, 1.481344, 2.073216, 3.55456],
+      ["sixteen", 65, 1.4768, 2.072064, 3.548864],
+      ["nine", 65, 1.462816, 2.148416, 3.611232],
+      ["nine", 66, 1.597824, 2.242624, 3.840448],
+      ["sixteen", 66, 1.597248, 2.608768, 4.206016],
+      ["sixteen", 67, 1.845856, 2.644832, 4.490688],
+      ["nine", 67, 1.848288, 2.598688, 4.446976],
+      ["nine", 68, 1.849376, 2.572448, 4.421824],
+      ["sixteen", 68, 1.83488, 2.600288, 4.435168],
+      ["sixteen", 69, 1.817824, 2.598432, 4.416256],
+      ["nine", 69, 1.830464, 2.55184, 4.382304],
+      ["nine", 70, 1.824224, 2.55232, 4.376544],
+      ["sixteen", 70, 1.836608, 2.598656, 4.435264],
+      ["sixteen", 71, 1.83776, 2.595936, 4.433696],
+      ["nine", 71, 1.835072, 2.552448, 4.38752],
+      ["nine", 72, 1.827296, 2.553728, 4.381024],
+      ["sixteen", 72, 1.825856, 2.601792, 4.427648],
+      ["sixteen", 73, 1.773408, 2.527104, 4.300512],
+      ["nine", 73, 1.786112, 2.537376, 4.323488],
+      ["nine", 74, 1.8688, 2.657408, 4.526208],
+      ["sixteen", 74, 1.874336, 2.70864, 4.582976],
+      ["sixteen", 75, 1.888672, 2.706272, 4.594944],
+      ["nine", 75, 1.878912, 2.656608, 4.53552],
+      ["nine", 76, 1.849216, 2.564096, 4.413312],
+      ["sixteen", 76, 1.826112, 2.61392, 4.440032],
+      ["sixteen", 77, 1.882176, 2.788512, 4.670688],
+      ["nine", 77, 1.8912, 2.740096, 4.631296],
+      ["nine", 78, 1.886336, 2.737312, 4.623648],
+      ["sixteen", 78, 1.894688, 2.831968, 4.726656],
+      ["sixteen", 79, 1.903136, 2.827456, 4.730592],
+      ["nine", 79, 1.89808, 2.778592, 4.676672],
+      ["nine", 80, 1.892576, 2.777664, 4.67024],
+      ["sixteen", 80, 1.892256, 2.72768, 4.619936],
+      ["sixteen", 81, 1.88688, 2.703744, 4.590624],
+      ["nine", 81, 1.901664, 2.660224, 4.561888],
+      ["nine", 82, 1.896672, 2.65632, 4.552992],
+      ["sixteen", 82, 1.901536, 2.705184, 4.60672],
+      ["sixteen", 83, 1.899136, 2.703328, 4.602464],
+      ["nine", 83, 1.90176, 2.655904, 4.557664],
+      ["nine", 84, 1.892704, 2.655296, 4.548],
+      ["sixteen", 84, 1.902048, 3.086816, 4.988864],
+      ["sixteen", 85, 1.835744, 2.608608, 4.444352],
+      ["nine", 85, 1.86272, 2.598784, 4.461504],
+      ["nine", 86, 1.861568, 2.600352, 4.46192],
+      ["sixteen", 86, 1.885472, 2.646112, 4.531584],
+      ["sixteen", 87, 2.001056, 3.222976, 5.224032],
+      ["nine", 87, 2.004352, 3.168032, 5.172384],
+      ["nine", 88, 1.987328, 3.167232, 5.15456],
+      ["sixteen", 88, 1.994368, 2.986656, 4.981024],
+      ["sixteen", 89, 1.899584, 2.844896, 4.74448],
+      ["nine", 89, 1.898336, 2.7952, 4.693536]
+    ]
+  },
+  "pairedOrderBeforeFilter": {
+    "summary": {
+      "ordered": {
+        "pairs": 90,
+        "shadowsP50": 1.448032,
+        "cameraP50": 2.051264,
+        "totalP50": 3.504704,
+        "totalP95": 5.5344,
+        "totalMax": 5.663648
+      },
+      "control": {
+        "pairs": 90,
+        "shadowsP50": 1.705824,
+        "cameraP50": 2.018976,
+        "totalP50": 3.722336,
+        "totalP95": 5.598048,
+        "totalMax": 5.6768
+      }
+    },
+    "images": [
+      {
+        "pose": 0,
+        "covered": 1850202,
+        "changed": 219,
+        "overThreshold": 1,
+        "mean": 2.97140192e-8,
+        "peak": 0.0396118164
+      },
+      {
+        "pose": 1,
+        "covered": 1850202,
+        "changed": 219,
+        "overThreshold": 1,
+        "mean": 3.39084201e-8,
+        "peak": 0.047668457
+      },
+      {
+        "pose": 2,
+        "covered": 1850202,
+        "changed": 232,
+        "overThreshold": 1,
+        "mean": 2.99494944e-8,
+        "peak": 0.0374755859
+      },
+      {
+        "pose": 3,
+        "covered": 1850202,
+        "changed": 237,
+        "overThreshold": 1,
+        "mean": 3.03174243e-8,
+        "peak": 0.0382080078
+      },
+      {
+        "pose": 4,
+        "covered": 1850202,
+        "changed": 244,
+        "overThreshold": 1,
+        "mean": 2.8271734e-8,
+        "peak": 0.0307617188
+      },
+      {
+        "pose": 5,
+        "covered": 1850202,
+        "changed": 2358,
+        "overThreshold": 2,
+        "mean": 1.08171392e-7,
+        "peak": 0.0258789062
+      },
+      {
+        "pose": 6,
+        "covered": 1850202,
+        "changed": 2338,
+        "overThreshold": 3,
+        "mean": 1.74071473e-7,
+        "peak": 0.0340576172
+      },
+      {
+        "pose": 7,
+        "covered": 1850202,
+        "changed": 753,
+        "overThreshold": 1,
+        "mean": 6.01441418e-8,
+        "peak": 0.0325927734
+      }
+    ],
+    "columns": [
+      "variant",
+      "round",
+      "shadowMs",
+      "cameraMs",
+      "totalMs"
+    ],
+    "samples": [
+      ["ordered", 0, 1.265344, 1.868896, 3.13424],
+      ["control", 0, 1.455392, 1.844128, 3.29952],
+      ["control", 1, 1.4832, 1.891552, 3.374752],
+      ["ordered", 1, 1.288256, 1.911392, 3.199648],
+      ["ordered", 2, 1.285504, 1.907136, 3.19264],
+      ["control", 2, 1.48576, 1.891136, 3.376896],
+      ["control", 3, 1.48592, 1.880864, 3.366784],
+      ["ordered", 3, 1.28528, 1.91072, 3.196],
+      ["ordered", 4, 1.28608, 1.91616, 3.20224],
+      ["control", 4, 1.5096, 1.968032, 3.477632],
+      ["control", 5, 1.51552, 1.969984, 3.485504],
+      ["ordered", 5, 1.304672, 2.003296, 3.307968],
+      ["ordered", 6, 1.303392, 2.00544, 3.308832],
+      ["control", 6, 1.546816, 1.96496, 3.511776],
+      ["control", 7, 1.519136, 1.967072, 3.486208],
+      ["ordered", 7, 1.306176, 1.996864, 3.30304],
+      ["ordered", 8, 1.305024, 2.00032, 3.305344],
+      ["control", 8, 1.520352, 1.966784, 3.487136],
+      ["control", 9, 1.524672, 1.965952, 3.490624],
+      ["ordered", 9, 1.306688, 1.99888, 3.305568],
+      ["ordered", 10, 1.308224, 1.999616, 3.30784],
+      ["control", 10, 1.527424, 1.974368, 3.501792],
+      ["control", 11, 1.532448, 1.964384, 3.496832],
+      ["ordered", 11, 1.308672, 2.000288, 3.30896],
+      ["ordered", 12, 1.308832, 1.999584, 3.308416],
+      ["control", 12, 1.5312, 1.969184, 3.500384],
+      ["control", 13, 1.535744, 1.957536, 3.49328],
+      ["ordered", 13, 1.309472, 2.008704, 3.318176],
+      ["ordered", 14, 1.31024, 2.0304, 3.34064],
+      ["control", 14, 1.644352, 1.996128, 3.64048],
+      ["control", 15, 1.648032, 2.000928, 3.64896],
+      ["ordered", 15, 1.401344, 2.036192, 3.437536],
+      ["ordered", 16, 1.405184, 2.034336, 3.43952],
+      ["control", 16, 1.65184, 2.385632, 4.037472],
+      ["control", 17, 1.669952, 1.951936, 3.621888],
+      ["ordered", 17, 1.407456, 1.989312, 3.396768],
+      ["ordered", 18, 1.436416, 1.98832, 3.424736],
+      ["control", 18, 1.649952, 1.958528, 3.60848],
+      ["control", 19, 1.687872, 1.951136, 3.639008],
+      ["ordered", 19, 1.423616, 1.985472, 3.409088],
+      ["ordered", 20, 1.40688, 1.986464, 3.393344],
+      ["control", 20, 1.643328, 1.948896, 3.592224],
+      ["control", 21, 1.645984, 1.946272, 3.592256],
+      ["ordered", 21, 1.396992, 1.989376, 3.386368],
+      ["ordered", 22, 1.394688, 1.984896, 3.379584],
+      ["control", 22, 1.647328, 1.998112, 3.64544],
+      ["control", 23, 1.714528, 2.006304, 3.720832],
+      ["ordered", 23, 1.467392, 2.044928, 3.51232],
+      ["ordered", 24, 1.438688, 2.047936, 3.486624],
+      ["control", 24, 1.726176, 2.008224, 3.7344],
+      ["control", 25, 1.693056, 1.992768, 3.685824],
+      ["ordered", 25, 1.425152, 2.031872, 3.457024],
+      ["ordered", 26, 1.448032, 2.029824, 3.477856],
+      ["control", 26, 1.686112, 1.996192, 3.682304],
+      ["control", 27, 1.707648, 1.994848, 3.702496],
+      ["ordered", 27, 1.425024, 2.025056, 3.45008],
+      ["ordered", 28, 1.421568, 2.025088, 3.446656],
+      ["control", 28, 1.682496, 1.987904, 3.6704],
+      ["control", 29, 1.683392, 2.007872, 3.691264],
+      ["ordered", 29, 1.468704, 2.064544, 3.533248],
+      ["ordered", 30, 1.442496, 2.062848, 3.505344],
+      ["control", 30, 1.713152, 2.023456, 3.736608],
+      ["control", 31, 1.734976, 2.02416, 3.759136],
+      ["ordered", 31, 1.438432, 2.04608, 3.484512],
+      ["ordered", 32, 1.438912, 2.045216, 3.484128],
+      ["control", 32, 1.701696, 2.008384, 3.71008],
+      ["control", 33, 1.721696, 2.005856, 3.727552],
+      ["ordered", 33, 1.43984, 2.044416, 3.484256],
+      ["ordered", 34, 1.440256, 2.043584, 3.48384],
+      ["control", 34, 1.700992, 2.010496, 3.711488],
+      ["control", 35, 1.703648, 2.012832, 3.71648],
+      ["ordered", 35, 1.43744, 2.04432, 3.48176],
+      ["ordered", 36, 1.439584, 2.048864, 3.488448],
+      ["control", 36, 1.700288, 2.013472, 3.71376],
+      ["control", 37, 1.722816, 2.01072, 3.733536],
+      ["ordered", 37, 1.440992, 2.045024, 3.486016],
+      ["ordered", 38, 1.494912, 2.11568, 3.610592],
+      ["control", 38, 1.769344, 2.047232, 3.816576],
+      ["control", 39, 1.731808, 2.043392, 3.7752],
+      ["ordered", 39, 1.497824, 2.085344, 3.583168],
+      ["ordered", 40, 1.480608, 2.08256, 3.563168],
+      ["control", 40, 1.73232, 2.033248, 3.765568],
+      ["control", 41, 1.721408, 2.03328, 3.754688],
+      ["ordered", 41, 1.461152, 2.067232, 3.528384],
+      ["ordered", 42, 1.483264, 2.064896, 3.54816],
+      ["control", 42, 1.74064, 2.027296, 3.767936],
+      ["control", 43, 1.698336, 2.02736, 3.725696],
+      ["ordered", 43, 1.441632, 2.063072, 3.504704],
+      ["ordered", 44, 1.452224, 2.060416, 3.51264],
+      ["control", 44, 1.6944, 2.024512, 3.718912],
+      ["control", 45, 1.716704, 2.007552, 3.724256],
+      ["ordered", 45, 1.456672, 2.051264, 3.507936],
+      ["ordered", 46, 1.434592, 2.049664, 3.484256],
+      ["control", 46, 1.714848, 2.007488, 3.722336],
+      ["control", 47, 1.705824, 1.969824, 3.675648],
+      ["ordered", 47, 1.405024, 2.00624, 3.411264],
+      ["ordered", 48, 1.404512, 2.006528, 3.41104],
+      ["control", 48, 1.639456, 1.968608, 3.608064],
+      ["control", 49, 1.668928, 2.018976, 3.687904],
+      ["ordered", 49, 1.472, 2.063552, 3.535552],
+      ["ordered", 50, 1.436736, 2.061088, 3.497824],
+      ["control", 50, 1.673664, 2.024032, 3.697696],
+      ["control", 51, 1.696448, 2.015584, 3.712032],
+      ["ordered", 51, 1.429472, 2.046784, 3.476256],
+      ["ordered", 52, 1.451712, 2.043744, 3.495456],
+      ["control", 52, 1.658016, 2.007552, 3.665568],
+      ["control", 53, 1.656864, 2.00544, 3.662304],
+      ["ordered", 53, 1.421152, 2.029312, 3.450464],
+      ["ordered", 54, 1.41264, 2.03104, 3.44368],
+      ["control", 54, 1.640992, 1.990944, 3.631936],
+      ["control", 55, 1.638912, 1.988736, 3.627648],
+      ["ordered", 55, 1.41184, 2.033152, 3.444992],
+      ["ordered", 56, 1.47072, 2.076192, 3.546912],
+      ["control", 56, 1.682016, 2.033888, 3.715904],
+      ["control", 57, 1.680672, 2.036768, 3.71744],
+      ["ordered", 57, 1.449312, 2.074176, 3.523488],
+      ["ordered", 58, 1.46208, 2.074016, 3.536096],
+      ["control", 58, 1.701728, 2.057472, 3.7592],
+      ["control", 59, 1.74928, 2.126112, 3.875392],
+      ["ordered", 59, 1.533024, 2.174304, 3.707328],
+      ["ordered", 60, 1.502336, 2.171488, 3.673824],
+      ["control", 60, 1.738976, 2.110368, 3.849344],
+      ["control", 61, 1.737216, 2.111328, 3.848544],
+      ["ordered", 61, 1.508448, 2.153728, 3.662176],
+      ["ordered", 62, 1.498432, 2.15616, 3.654592],
+      ["control", 62, 1.8016, 2.224736, 4.026336],
+      ["control", 63, 1.8544, 2.223552, 4.077952],
+      ["ordered", 63, 1.583488, 2.269728, 3.853216],
+      ["ordered", 64, 1.573536, 2.274304, 3.84784],
+      ["control", 64, 1.829152, 2.260704, 4.089856],
+      ["control", 65, 1.891456, 2.26704, 4.158496],
+      ["ordered", 65, 1.637952, 2.313056, 3.951008],
+      ["ordered", 66, 1.62864, 2.31504, 3.94368],
+      ["control", 66, 1.931776, 2.356608, 4.288384],
+      ["control", 67, 1.961312, 2.356096, 4.317408],
+      ["ordered", 67, 1.687072, 2.404736, 4.091808],
+      ["ordered", 68, 1.674784, 2.409056, 4.08384],
+      ["control", 68, 1.941952, 2.35856, 4.300512],
+      ["control", 69, 1.96976, 2.356256, 4.326016],
+      ["ordered", 69, 1.693376, 2.437728, 4.131104],
+      ["ordered", 70, 1.732064, 2.460704, 4.192768],
+      ["control", 70, 2.082464, 2.517952, 4.600416],
+      ["control", 71, 2.101344, 2.517952, 4.619296],
+      ["ordered", 71, 1.791232, 2.57616, 4.367392],
+      ["ordered", 72, 1.793664, 2.577472, 4.371136],
+      ["control", 72, 2.086688, 2.52192, 4.608608],
+      ["control", 73, 2.085056, 2.516992, 4.602048],
+      ["ordered", 73, 1.790784, 2.566496, 4.35728],
+      ["ordered", 74, 1.84384, 2.963744, 4.807584],
+      ["control", 74, 2.146688, 2.906752, 5.05344],
+      ["control", 75, 2.148256, 2.91232, 5.060576],
+      ["ordered", 75, 1.870912, 2.978208, 4.84912],
+      ["ordered", 76, 1.889664, 3.036576, 4.92624],
+      ["control", 76, 2.170624, 2.961408, 5.132032],
+      ["control", 77, 2.158752, 2.973536, 5.132288],
+      ["ordered", 77, 1.898432, 3.030528, 4.92896],
+      ["ordered", 78, 1.892032, 3.041088, 4.93312],
+      ["control", 78, 2.169664, 2.970656, 5.14032],
+      ["control", 79, 2.160384, 2.97552, 5.135904],
+      ["ordered", 79, 1.907136, 3.035616, 4.942752],
+      ["ordered", 80, 1.895168, 3.035904, 4.931072],
+      ["control", 80, 2.178304, 2.97392, 5.152224],
+      ["control", 81, 2.176128, 2.972352, 5.14848],
+      ["ordered", 81, 1.893984, 3.039392, 4.933376],
+      ["ordered", 82, 2.385568, 3.098304, 5.483872],
+      ["control", 82, 2.167552, 2.925824, 5.093376],
+      ["control", 83, 2.169952, 2.925536, 5.095488],
+      ["ordered", 83, 1.8912, 2.983008, 4.874208],
+      ["ordered", 84, 1.915712, 3.453216, 5.368928],
+      ["control", 84, 2.235456, 3.37248, 5.607936],
+      ["control", 85, 2.233152, 3.364896, 5.598048],
+      ["ordered", 85, 2.124672, 3.43664, 5.561312],
+      ["ordered", 86, 2.104544, 3.429856, 5.5344],
+      ["control", 86, 2.223744, 3.349888, 5.573632],
+      ["control", 87, 2.232032, 3.422496, 5.654528],
+      ["ordered", 87, 2.14912, 3.514528, 5.663648],
+      ["ordered", 88, 2.146688, 3.513408, 5.660096],
+      ["control", 88, 2.257952, 3.418848, 5.6768],
+      ["control", 89, 2.24192, 3.369344, 5.611264],
+      ["ordered", 89, 2.13232, 3.439744, 5.572064]
+    ]
+  },
+  "sha256": {
+    "apps/mapgyver/tests/browser/particle-pass-analysis.mjs": "2b7af9491cf60d2f8f99130a24aad8487cdcabd75c9c838886fd42108cded8fa",
+    "apps/mapgyver/tests/browser/native-particle-pass-timing.mjs": "87aecb2a4ccb240c2d883c37d361888be4be9a0d684a3aecaef2a67b3f74cb14",
+    "apps/mapgyver/tests/native/particle_pass_pixels.py": "40ee1571388896a85ae9469338d06bc8d31fbb681fb2ec7c35453fbce59dbb62",
+    "apps/mapgyver/tests/native/particle_sphere.cpp": "6d8663de4b1449491602861373d9bd75dcc3dc54e0164f41b8d2e0964e769dfa",
+    "apps/mapgyver/tests/native/particle_lights.hpp": "820e5a89b87318e89a14bd1bc0882021073de22891ab37215b778e43b1f99738",
+    "apps/mapgyver/src/media/particle/sphere.hlsl": "3bc065e45214fcebd85158431362c987ad22956283559a704a4bffbde6007702",
+    "apps/mapgyver/src/media/particle/sphere.wgsl": "6e7eb79ef82a0d35541d2360300e8e7cd0c549aa7740d35ef872bfcccda47674",
+    "apps/mapgyver/src/media/particle/solid.hlsl": "e9f807ba9bc7ef4127b7af62a14381b234dc69684e1bc38b634a98f017dc130e",
+    "apps/mapgyver/src/media/particle/solid.wgsl": "98ae611e3fb6ea603bcc32631f5467e8b0e477f2f84b9536844f5a79feb303a0"
+  }
+}

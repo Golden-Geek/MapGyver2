@@ -13,49 +13,51 @@ export async function verifyCreationCatalogsUi({ base }) {
 	const rejected = observeRejectedRequests(page, () => 'creation catalogs');
 	const tab = (name) => page.getByRole('tab').filter({ hasText: new RegExp(`^${name}$`) });
 	const panel = (name) => page.locator(`section[aria-label="${name}"]`);
-	const expected = [
-		'Folder',
-		'Reference',
-		'Solid Color',
-		'Picture',
-		'Video',
-		'Shader',
-		'Web',
-		'Webcam',
-		'Kinect v2',
-		'Shared Texture',
-		'NDI',
-		'OMT',
-		'Composition',
-		'Matrix',
-		'Sequence'
-	];
+	const expected = {
+		Files: ['Picture', 'Video'],
+		Generators: ['Solid Color', 'Shader', 'Web'],
+		Inputs: ['Webcam', 'Kinect v2', 'Shared Texture', 'NDI', 'OMT'],
+		Compositing: ['Composition', 'Matrix', 'Sequence', 'Reference'],
+		Simulation: ['Particle System']
+	};
+	const item = (name) => page.getByRole('menuitem', { name, exact: true });
+	const labels = async (menu) =>
+		(await menu.locator('.gc-context-item-label').allTextContents())
+			.map((label) => label.trim())
+			.sort();
 	async function mediaMenu() {
 		await panel('Medias')
 			.getByRole('button', { name: 'Add child item', exact: true })
 			.first()
 			.click();
-		await page.getByRole('menuitem', { name: 'Folder', exact: true }).waitFor();
+		await item('Folder').waitFor();
 		assert.deepEqual(
-			(await page.getByRole('menuitem').allTextContents()).map((label) => label.trim()),
-			expected
+			await labels(page.locator('.gc-context-menu:not(.gc-context-submenu)')),
+			['Folder', ...Object.keys(expected)].sort()
 		);
 	}
 	try {
 		await page.goto(base);
 		await tab('Medias').click();
 		await mediaMenu();
-		await page.getByRole('menuitem', { name: 'Folder', exact: true }).click();
+		for (const [category, entries] of Object.entries(expected)) {
+			await item(category).hover();
+			await item(entries[0]).waitFor();
+			assert.deepEqual(await labels(page.locator('.gc-context-submenu')), [...entries].sort());
+		}
+		await item('Folder').click();
 		await panel('Medias').getByRole('button', { name: 'Folder', exact: true }).click();
 		await panel('Medias')
 			.getByRole('button', { name: 'Folder', exact: true })
 			.click({ button: 'right' });
 		await page.getByRole('menuitem', { name: /^Add(?:\s|$)/ }).hover();
-		await page.getByRole('menuitem', { name: 'Solid Color', exact: true }).waitFor();
+		await item('Generators').hover();
+		await item('Solid Color').waitFor();
 		assert.equal(await page.getByRole('menuitem', { name: 'Channel', exact: true }).count(), 0);
 		await page.keyboard.press('Escape');
 		await mediaMenu();
-		await page.getByRole('menuitem', { name: 'Solid Color', exact: true }).click();
+		await item('Generators').hover();
+		await item('Solid Color').click();
 		const mediaPanel = panel('Medias');
 		await mediaPanel.getByRole('button', { name: 'Solid Color', exact: true }).waitFor();
 		const managerId = await mediaPanel.getByRole('tree').getAttribute('data-node-id');
@@ -79,7 +81,8 @@ export async function verifyCreationCatalogsUi({ base }) {
 			});
 		for (const name of ['Shared Texture', 'NDI', 'OMT']) {
 			await mediaMenu();
-			const option = page.getByRole('menuitem', { name, exact: true });
+			await item('Inputs').hover();
+			const option = item(name);
 			const menuIcon = await loadedIcon(option.locator('img'));
 			await option.click();
 			const row = mediaPanel.locator('.outliner-item-content').filter({

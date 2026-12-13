@@ -110,6 +110,7 @@ try {
 		.locator('.manager-list-header')
 		.getByRole('button', { name: 'Add child item' })
 		.click();
+	await page.getByRole('menuitem', { name: 'Inputs', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'OMT', exact: true }).click();
 	const media = await wait(
 		async () =>
@@ -148,6 +149,9 @@ try {
 			frame_rate: { kind: 'Explicit', fps: 24 }
 		}
 	});
+	const resolution = page.locator(CHANNELS + ' .node-header').getByTitle('Source resolution');
+	await resolution.waitFor();
+	assert.equal(await resolution.textContent(), '96 × 64');
 
 	await tab('Screens').click();
 	await page

@@ -119,8 +119,9 @@ try {
 	const colorTarget = (
 		await edit({ kind: 'InspectSequenceAnimations', block: block.uuid })
 	).targets.find((row) => row.label === 'Color');
-	assert.deepEqual(colorTarget.path.slice(0, 2), ['Color Library', 'Channels']);
-	await menu(...colorTarget.path);
+	assert.deepEqual(colorTarget.path, ['Media Parameters']);
+	await menu('Media Parameters');
+	assert.equal(await item('Resolution').count(), 0);
 	await item('Color').click();
 	const gradient = editor.getByRole('group', { name: 'Color animation editor' });
 	await gradient.getByRole('button', { name: 'Gradient stop at 100 percent' }).waitFor();

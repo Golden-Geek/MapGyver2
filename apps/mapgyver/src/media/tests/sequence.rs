@@ -35,6 +35,213 @@ fn add(engine: &mut AppEngine, parent: NodeId, kind: &str) -> NodeId {
     ack.created_node.unwrap().node_id
 }
 
+#[cfg(particle_gpu)]
+#[test]
+fn installed_slime_presets_crossfade_without_changing_the_media() {
+    use crate::media::{
+        extensions,
+        sequence::{capture, instances::PlaybackChannels},
+    };
+    use golden_core::{extensions::ExtensionStore, node::DeclId, ui_sync::UiCreateUserItemInitialParam};
+    use std::{path::Path, sync::Arc};
+
+    let scratch = tempfile::tempdir().unwrap();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/extensions/slime");
+    let package = scratch.path().join("slime");
+    std::fs::create_dir(&package).unwrap();
+    for asset in ["extension.json", "index.html", "slime.wgsl", "icon.svg"] {
+        std::fs::copy(example.join(asset), package.join(asset)).unwrap();
+    }
+    let mut capabilities = extensions::capabilities();
+    capabilities.apis.extend(
+        [
+            "golden.extensions",
+            "golden.extensions.panels",
+            "golden.extensions.panel-controls",
+            "golden.extensions.records",
+        ]
+        .into_iter()
+        .map(|api| (api.into(), 1)),
+    );
+    let discovery = Arc::new(
+        ExtensionStore::new(scratch.path().join("installed"))
+            .discover(&capabilities, &[package])
+            .unwrap(),
+    );
+    assert!(discovery.issues.is_empty(), "{:?}", discovery.issues);
+    let configure = |engine: &mut AppEngine| {
+        engine.set_extension_discovery(Some(discovery.clone()));
+        extensions::configure(engine).unwrap();
+    };
+    let mut engine = fixture();
+    assert!(
+        matches!(apply(&mut engine, MediaEdit::InspectSequencePresetLayers), MediaEditResult::SequencePresetLayers { layers } if layers.is_empty())
+    );
+    configure(&mut engine);
+    let MediaEditResult::SequencePresetLayers { layers } = apply(&mut engine, MediaEdit::InspectSequencePresetLayers)
+    else {
+        panic!("expected extension layers")
+    };
+    assert_eq!(layers.len(), 1);
+    assert_eq!(layers[0].label, "Slime Presets");
+    let MediaEditResult::Created { reference: slime } = apply(
+        &mut engine,
+        MediaEdit::CreateMediaByType {
+            media_type: "mapgyver.media.extension:mapgyver.examples.slime:slime".into(),
+            folder: None,
+            label: None,
+        },
+    ) else {
+        panic!("expected Slime media")
+    };
+
+    let sequence = create(&mut engine, MediaKind::Sequence);
+    let owner = engine.node_id_by_uuid(sequence.media.0).unwrap();
+    let timeline = child(&engine, owner, "timeline");
+    let group = add(&mut engine, timeline, "golden.timeline.group");
+    let media_layer = add(&mut engine, group, MEDIA_LAYER);
+    let layer = engine.nodes.get(media_layer).unwrap().node_data().meta.uuid;
+    apply(
+        &mut engine,
+        MediaEdit::DropSequenceSource {
+            layer,
+            source: slime.channel.0,
+            start_ms: 0.0,
+            copy: false,
+        },
+    );
+    let media_block = engine.nodes.get(media_layer).unwrap().node_data().last_child.unwrap();
+    let block = engine.nodes.get(media_block).unwrap().node_data().meta.uuid;
+    let MediaEditResult::SequenceAnimations { targets } =
+        apply(&mut engine, MediaEdit::InspectSequenceAnimations { block })
+    else {
+        panic!("expected animation targets");
+    };
+    assert_eq!(
+        targets
+            .iter()
+            .filter(|target| target.path == ["Media Parameters", "Simulation"])
+            .map(|target| target.label.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "Speed",
+            "Sensing distance",
+            "Decay",
+            "Paused",
+            "Agent count",
+            "Agent size",
+            "Agent opacity",
+            "Sensing angle",
+            "Rotate angle",
+            "Blur",
+        ]
+    );
+    assert!(targets.iter().all(|target| target.label != "Resolution"));
+    apply(
+        &mut engine,
+        MediaEdit::SetSequenceBlockTiming {
+            block,
+            start_ms: None,
+            length_ms: Some(5_000.0),
+            offset_ms: None,
+            fade_in_ms: None,
+            fade_out_ms: None,
+        },
+    );
+
+    let parent = engine.nodes.get(group).unwrap().node_data().meta.uuid;
+    apply(
+        &mut engine,
+        MediaEdit::CreateSequencePresetLayer {
+            parent,
+            contribution: layers[0].id.clone(),
+        },
+    );
+    let preset_layer = engine.nodes.get(group).unwrap().node_data().last_child.unwrap();
+    let mut preset_blocks = Vec::new();
+    for (start, speed) in [(0.0, 1.0), (1_000.0, 3.0)] {
+        let ack = apply_project_intent(
+            &mut engine,
+            UiEditIntent::CreateUserItem {
+                parent: preset_layer,
+                node_type: "mapgyver.sequence.preset_block".into(),
+                label: None,
+                initial_params: [
+                    ("timing/start_ms", start),
+                    ("timing/length_ms", 2_000.0),
+                    ("preset_settings/speed", speed),
+                ]
+                .into_iter()
+                .map(|(decl_id, value)| UiCreateUserItemInitialParam {
+                    decl_id: DeclId(decl_id.into()),
+                    value: ParamValue::Float(value),
+                })
+                .collect(),
+            },
+        );
+        assert!(ack.success, "{ack:?}");
+        preset_blocks.push(ack.created_node.unwrap().uuid);
+    }
+    let frame = |engine: &mut AppEngine, time, speed: Option<ParamValue>| {
+        let owner = engine.node_id_by_uuid(sequence.media.0).unwrap();
+        let timeline = child(engine, owner, "timeline");
+        let node = child(engine, timeline, "position_ms");
+        let ack = apply_project_intent(
+            engine,
+            UiEditIntent::SetParam {
+                node,
+                value: ParamValue::Float(time),
+                behaviour: ParameterEventBehaviour::Append,
+            },
+        );
+        assert!(ack.success, "{ack:?}");
+        let mut playback = PlaybackChannels::new(engine);
+        let capture = capture(
+            engine,
+            owner,
+            None,
+            golden_video::Extent2D::new(64, 36).unwrap(),
+            None,
+            &mut playback,
+            &mut 32,
+            &mut Vec::new(),
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(capture.instances.len(), 1);
+        let alias = capture.instances[0].source.unwrap();
+        let (_, block_time) = playback.resolve(alias);
+        let owner = engine.node_id_by_uuid(slime.media.0).unwrap();
+        let parameters = child(engine, owner, "parameters");
+        let settings = child(engine, parameters, "parameters/extension_settings");
+        let parameter = extensions::child_path(engine, settings, "simulation/speed").unwrap();
+        let base = engine
+            .nodes
+            .get(parameter)
+            .unwrap()
+            .engine_param_snapshot()
+            .unwrap()
+            .value;
+        assert_eq!(base, ParamValue::Float(1.3));
+        assert_eq!(playback.values(block_time).get(&parameter), speed.as_ref());
+        alias
+    };
+    let alias = frame(&mut engine, 500.0, Some(ParamValue::Float(1.0)));
+    assert_eq!(frame(&mut engine, 1_500.0, Some(ParamValue::Float(2.0))), alias);
+    assert_eq!(frame(&mut engine, 2_500.0, Some(ParamValue::Float(3.0))), alias);
+    assert_eq!(frame(&mut engine, 3_200.0, None), alias);
+
+    let document = to_sparse_project_json_pretty(&engine).unwrap();
+    let mut reopened = from_sparse_project_json::<AppNode>(&document).unwrap();
+    golden_core::app::prepare_engine_for_runtime(&mut reopened).unwrap();
+    crate::media::validate_project(&reopened).unwrap();
+    for uuid in preset_blocks {
+        assert!(reopened.node_id_by_uuid(uuid).is_some());
+    }
+    configure(&mut reopened);
+    assert_eq!(frame(&mut reopened, 1_500.0, Some(ParamValue::Float(2.0))), alias);
+}
+
 #[test]
 fn media_blocks_capture_references_and_independent_copies_in_authored_time() {
     let mut engine = fixture();
@@ -166,7 +373,7 @@ fn clip_animation_projects_typed_values_without_editing_the_source() {
             .unwrap()
             .parameter
     };
-    let color = uuid("Color", "Channels");
+    let color = uuid("Color", "Media Parameters");
     let rotation = uuid("Rotation", "Positioning");
     let fit = uuid("Fit Mode", "Positioning");
     assert!(!invoke(&mut engine, MediaEdit::AddSequenceAnimation { block, parameter: None }).success);
@@ -289,6 +496,105 @@ fn clip_animation_projects_typed_values_without_editing_the_source() {
     );
     set(&mut restored, playhead, ParamValue::Float(500.0));
     check(&restored);
+}
+
+#[cfg(all(windows, feature = "native-video"))]
+#[test]
+fn shader_clip_animation_paths_follow_the_selected_channel_through_a_reference() {
+    let mut engine = fixture();
+    let shader = create(&mut engine, MediaKind::Shader);
+    let configure = |engine: &mut AppEngine, reference, uniform| {
+        apply(
+            engine,
+            MediaEdit::ConfigureChannel {
+                reference,
+                source: ChannelSource::Shader {
+                    format: golden_video::shader::FragmentFormat::Glsl,
+                    input: ShaderInput::Embedded {
+                        code: format!(
+                            "uniform float {uniform}; //0.5 [0, 1]\nvoid main() {{ fragColor = vec4({uniform}); }}"
+                        )
+                        .into(),
+                    },
+                    textures: Default::default(),
+                },
+            },
+        );
+    };
+    configure(&mut engine, shader, "scale");
+    let MediaEditResult::ReferenceCreated { media: linked } = apply(
+        &mut engine,
+        MediaEdit::CreateReference {
+            target: Some(shader.media),
+            label: Some("Shader Link".into()),
+        },
+    ) else {
+        panic!("expected Reference output");
+    };
+    let sequence = create(&mut engine, MediaKind::Sequence);
+    let owner = engine.node_id_by_uuid(sequence.media.0).unwrap();
+    let timeline = child(&engine, owner, "timeline");
+    let layer = add(&mut engine, timeline, MEDIA_LAYER);
+    let layer_uuid = engine.nodes.get(layer).unwrap().node_data().meta.uuid;
+    apply(
+        &mut engine,
+        MediaEdit::DropSequenceSource {
+            layer: layer_uuid,
+            source: linked.0,
+            start_ms: 0.0,
+            copy: false,
+        },
+    );
+    let block = engine.nodes.get(layer).unwrap().node_data().last_child.unwrap();
+    let block = engine.nodes.get(block).unwrap().node_data().meta.uuid;
+    let inspect = |engine: &mut AppEngine| {
+        let MediaEditResult::SequenceAnimations { targets } =
+            apply(engine, MediaEdit::InspectSequenceAnimations { block })
+        else {
+            panic!("expected animation targets");
+        };
+        assert!(targets.iter().all(|row| row.label != "Resolution"));
+        targets
+    };
+    let targets = inspect(&mut engine);
+    let scale = targets.iter().find(|row| row.label == "scale").unwrap();
+    assert!(scale.path.is_empty());
+    let parameter = scale.parameter;
+    let MediaEditResult::SequenceAnimationAdded { lane } =
+        apply(&mut engine, MediaEdit::AddSequenceAnimation { block, parameter })
+    else {
+        panic!("expected animation lane");
+    };
+    let MediaEditResult::Created { reference: alternate } = apply(
+        &mut engine,
+        MediaEdit::AddChannel {
+            media: shader.media,
+            label: Some("Alternate".into()),
+        },
+    ) else {
+        panic!("expected second shader channel");
+    };
+    configure(&mut engine, alternate, "brightness");
+    let targets = inspect(&mut engine);
+    let scale = targets.iter().find(|row| row.label == "scale").unwrap();
+    assert_eq!(scale.path, ["Channel 1"]);
+    assert_eq!(scale.parameter, parameter);
+    assert_eq!(scale.lane, Some(lane));
+    assert!(targets.iter().all(|row| row.label != "brightness"));
+
+    apply(
+        &mut engine,
+        MediaEdit::SelectReferenceChannel {
+            media: linked,
+            channel: Some(alternate.channel),
+        },
+    );
+    let targets = inspect(&mut engine);
+    let brightness = targets.iter().find(|row| row.label == "brightness").unwrap();
+    assert_eq!(brightness.path, ["Alternate"]);
+    let scale = targets.iter().find(|row| row.label == "scale").unwrap();
+    assert_eq!(scale.path, ["Unavailable"]);
+    assert_eq!(scale.lane, Some(lane));
 }
 
 fn timeline_uuid(engine: &AppEngine, timeline: NodeId) -> golden_core::node::NodeUuid {

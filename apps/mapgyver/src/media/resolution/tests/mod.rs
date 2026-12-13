@@ -23,6 +23,7 @@ fn runtime_metadata_is_bounded_replaced_and_fenced_by_revision_and_owner() {
                 ChannelResolution {
                     extent: Some(Extent2D::new(10, 20).unwrap()),
                     availability: ChannelAvailability::Ready,
+                    source_extent: Some(Extent2D::new(40, 30).unwrap()),
                 },
             )),
             Arc::from([revision.reader().guard_at(revision.reader().current())]),
@@ -32,8 +33,13 @@ fn runtime_metadata_is_bounded_replaced_and_fenced_by_revision_and_owner() {
     };
     view.publish(snapshot());
     assert_eq!(view.extent(reference), Some(Extent2D::new(10, 20).unwrap()));
+    assert_eq!(view.source_extent(reference), Some(Extent2D::new(40, 30).unwrap()));
+    let other_owner = Arc::new(());
+    view.publish(ResolutionSnapshot::new(std::iter::empty(), Arc::from([]), Arc::downgrade(&other_owner)).unwrap());
+    assert_eq!(view.source_extent(reference), Some(Extent2D::new(40, 30).unwrap()));
     revision.advance();
     assert_eq!(view.extent(reference), None);
+    assert_eq!(view.source_extent(reference), None);
     view.publish(snapshot());
     assert!(view.extent(reference).is_some());
     drop(owner);
@@ -42,6 +48,7 @@ fn runtime_metadata_is_bounded_replaced_and_fenced_by_revision_and_owner() {
     let resolution = ChannelResolution {
         extent: None,
         availability: ChannelAvailability::Unavailable,
+        source_extent: None,
     };
     assert!(
         ResolutionSnapshot::new(

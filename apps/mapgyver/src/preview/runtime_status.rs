@@ -13,6 +13,7 @@ impl Default for VideoRuntimeStatus {
             state: VideoRuntimeState::Starting,
             submitted_fps: None,
             cpu_submit_ms: None,
+            particle_editor_target_fps: None,
             gpu: None,
             gpu_adapter: None,
             gpu_preference: None,

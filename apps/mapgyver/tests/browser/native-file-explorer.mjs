@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -6,7 +7,10 @@ import { openNativeEditor } from './native-editor.mjs';
 import { createPreviewOutputObserver } from './preview-output-observer.mjs';
 import { SHADERTOY_FIXTURE, startShaderToyFixture } from './shadertoy-catalog-fixture.mjs';
 
-const output = path.resolve(process.argv[2] ?? 'target/mapgyver-file-explorer');
+const output = path.resolve(
+	process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'target/mapgyver-file-explorer'
+);
+const thumbnailsOnly = process.argv.includes('--thumbnails-only');
 const onlineIsf = process.argv.includes('--online-isf');
 const onlineFragCoord = process.argv.includes('--online-fragcoord');
 const fixtureShaderToy = process.argv.includes('--fixture-shadertoy');
@@ -18,6 +22,9 @@ const settingsFolder = path.join(directory, 'Settings override');
 const pickedFolder = path.join(directory, 'Chosen folder');
 const project = path.join(projectFolder, 'Explorer project.mapgyver');
 const treeImage = path.join(treeFolder, 'Project still.png');
+const scrubVideo = path.join(treeFolder, 'Scrub colors.mp4');
+const animatedShader = path.join(treeFolder, 'Time preview.glsl');
+const shellImage = path.join(treeFolder, 'Windows thumbnail.bmp');
 const importedImage = path.join(pickedFolder, 'Projector café.png');
 const shaderFolder = path.join(pickedFolder, 'Local shaders');
 const shaders = [
@@ -63,6 +70,48 @@ await Promise.all([
 	writeFile(path.join(shaderFolder, 'Project notes.txt'), 'notes'),
 	writeFile(path.join(shaderFolder, 'Configuration.json'), '{}')
 ]);
+await writeFile(animatedShader, 'void main() { fragColor = vec4(fract(iTime), 0.1, 0.2, 1.0); }');
+// A format outside Golden's PNG/JPEG/WebP decoders verifies the Windows Shell result.
+const bmp = Buffer.alloc(54 + 64 * 64 * 3, 0x80);
+bmp.fill(0, 0, 54);
+bmp.write('BM');
+bmp.writeUInt32LE(bmp.length, 2);
+bmp.writeUInt32LE(54, 10);
+bmp.writeUInt32LE(40, 14);
+bmp.writeUInt32LE(64, 18);
+bmp.writeUInt32LE(64, 22);
+bmp.writeUInt16LE(1, 26);
+bmp.writeUInt16LE(24, 28);
+await writeFile(shellImage, bmp);
+const pixels = Buffer.alloc(20 * 64 * 36 * 3);
+for (let frame = 0; frame < 20; frame++)
+	for (let pixel = 0; pixel < 64 * 36; pixel++)
+		pixels[(frame * 64 * 36 + pixel) * 3 + (frame < 10 ? 0 : 2)] = 255;
+execFileSync(
+	process.env.MAPGYVER_TEST_FFMPEG ?? path.resolve('target/mapgyver-ffmpeg-runtime/bin/ffmpeg.exe'),
+	[
+		'-loglevel',
+		'error',
+		'-f',
+		'rawvideo',
+		'-pix_fmt',
+		'rgb24',
+		'-video_size',
+		'64x36',
+		'-framerate',
+		'10',
+		'-i',
+		'pipe:0',
+		'-c:v',
+		'libx264',
+		'-g',
+		'10',
+		'-pix_fmt',
+		'yuv420p',
+		scrubVideo
+	],
+	{ input: pixels, windowsHide: true }
+);
 
 let appLog = '';
 const toyServer = fixtureShaderToy ? await startShaderToyFixture() : null;
@@ -133,6 +182,15 @@ async function expectFolder(folder) {
 	);
 }
 
+function sample(image) {
+	if (!image.complete || !image.naturalWidth) return null;
+	const canvas = document.createElement('canvas');
+	canvas.width = canvas.height = 1;
+	const context = canvas.getContext('2d');
+	context.drawImage(image, 0, 0, 1, 1);
+	return [...context.getImageData(0, 0, 1, 1).data];
+}
+
 async function loadProject() {
 	assert.equal((await post('/api/ui/project-load', { path: project })).path, project);
 	await wait(
@@ -141,7 +199,7 @@ async function loadProject() {
 	);
 }
 
-try {
+async function exercise() {
 	token = (await post('/api/ui/session', {})).token;
 	stage = 'open File Explorer in a fresh Windows workbench';
 	await explorer.getByText('Save the project or choose a folder.', { exact: true }).waitFor();
@@ -205,7 +263,108 @@ try {
 	);
 	await wait(
 		() => preview.evaluate((image) => image.naturalWidth),
-		(width) => width > 0 && width <= 144
+		(width) => width > 0 && width <= 320
+	);
+	const osThumbnail = file('Windows thumbnail.bmp');
+	await osThumbnail.scrollIntoViewIfNeeded();
+	await osThumbnail.locator('[data-image-thumbnail] img').waitFor();
+	stage = 'scrub video from start to end and release the preview on pointer exit';
+	const video = file('Scrub colors.mp4').locator('[data-file-hover-kind="video"]');
+	const videoImage = video.locator('img');
+	await video.hover({ position: { x: 3, y: 10 } });
+	await videoImage.waitFor();
+	await wait(
+		() => videoImage.evaluate(sample),
+		(rgba) => rgba?.[0] > 200 && rgba?.[2] < 30
+	);
+	const held = await videoImage.getAttribute('src');
+	await delay(250);
+	assert.equal(await videoImage.getAttribute('src'), held, 'Hover seeks without playing');
+	const videoBounds = await video.boundingBox();
+	await video.hover({ position: { x: videoBounds.width - 3, y: 10 } });
+	await wait(
+		() => videoImage.evaluate(sample),
+		(rgba) => rgba?.[2] > 200 && rgba?.[0] < 30
+	);
+	await folderLabel.hover();
+	await videoImage.waitFor({ state: 'detached' });
+
+	stage = 'play the time-varying shader while the file remains hovered';
+	const shaderPreview = file('Time preview.glsl').locator('[data-file-hover-kind="shader"]');
+	const shaderImage = shaderPreview.locator('img');
+	await shaderPreview.hover();
+	await shaderImage.waitFor();
+	const firstShaderColor = await wait(() => shaderImage.evaluate(sample), Boolean);
+	await wait(
+		() => shaderImage.evaluate(sample),
+		(rgba) => rgba && Math.abs(rgba[0] - firstShaderColor[0]) > 12
+	);
+	await folderLabel.hover();
+	await shaderImage.waitFor({ state: 'detached' });
+
+	stage = 'share the thumbnail size, filter the Media grid and use the persisted hover delay';
+	await page
+		.getByRole('tab')
+		.filter({ hasText: /^Medias$/ })
+		.click();
+	const { reference } = await edit({
+		kind: 'CreateMedia',
+		media_kind: 'SolidColor',
+		label: 'Thumbnail fixture'
+	});
+	await edit({
+		kind: 'ConfigureChannel',
+		reference,
+		source: { kind: 'SolidColor', rgba: [0, 1, 0, 1] }
+	});
+	const grid = medias.getByRole('button', { name: 'Grid view', exact: true });
+	await grid.click();
+	const mediaSlider = medias.getByRole('slider', { name: 'Thumbnail size', exact: true });
+	const explorerSlider = explorer.getByRole('slider', { name: 'Thumbnail size', exact: true });
+	await mediaSlider.focus();
+	await mediaSlider.press('Home');
+	assert.equal(await explorerSlider.inputValue(), '96');
+	await explorerSlider.focus();
+	await explorerSlider.press('ArrowRight');
+	assert.equal(await mediaSlider.inputValue(), '104');
+	await medias.getByRole('searchbox').fill('Thumbnail fixture');
+	const tile = medias.locator('.media-grid-card').filter({ hasText: 'Thumbnail fixture' });
+	await tile.locator('.media-thumbnail').waitFor();
+	assert(Math.abs((await tile.boundingBox()).width - 104) < 1);
+	assert(Math.abs((await file('Project still.png').boundingBox()).width - 104) < 1);
+	await wait(
+		() => tile.locator('.media-thumbnail').evaluate(sample),
+		(rgba) => rgba?.[1] > 210
+	);
+	await grid.click();
+	await page.getByRole('button', { name: 'Preferences', exact: true }).click();
+	const delayField = page
+		.locator('.parameter-inspector')
+		.filter({ has: page.getByText('Media Hover Preview Delay (ms)', { exact: true }) })
+		.locator('.number-field');
+	assert.equal(await delayField.inputValue(), '500');
+	await delayField.fill('1000');
+	await delayField.press('Enter');
+	await wait(
+		async () => {
+			const { nodes } = await post('/api/ui/snapshot', { scope: 'wholeGraph' });
+			return nodes.find((node) => node.decl_id === 'mapgyver_media_hover_delay_ms')?.data?.param
+				?.value;
+		},
+		(value) => value?.Int === 1000
+	);
+	const row = medias.getByRole('button', { name: 'Thumbnail fixture', exact: true });
+	await row.hover();
+	const tooltip = medias.getByRole('tooltip');
+	await delay(600);
+	assert.equal(await tooltip.count(), 0);
+	await tooltip.locator('img').waitFor();
+	await page.keyboard.press('Escape');
+	await tooltip.waitFor({ state: 'detached' });
+	await medias.getByRole('searchbox').fill('');
+	await edit({ kind: 'RemoveMedia', media: reference.media });
+	observations.push(
+		'OS thumbnails, paused video scrubbing, animated shaders, shared sizing, and configurable media hover all passed'
 	);
 	await explorer.screenshot({ path: path.join(directory, 'thumbnail-view.png') });
 	await explorer.getByRole('navigation', { name: 'Folder path' }).getByRole('button').click();
@@ -279,6 +438,7 @@ try {
 		'Dragging an Explorer file created owned Picture Media with the exact native path and one Undo'
 	);
 
+	if (thumbnailsOnly) return;
 	stage = 'browse only shader formats in the local Shader Library';
 	await page
 		.getByRole('tab')
@@ -574,6 +734,10 @@ try {
 			requests: toyServer.requests.length
 		};
 	}
+}
+
+try {
+	await exercise();
 	assert.deepEqual(errors, []);
 } catch (error) {
 	failure = String(error.stack ?? error);

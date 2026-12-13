@@ -114,8 +114,12 @@ elapsed work. New or changed behavior does not inherit acceptance from an older 
 | M09 | Actual-app qualification and Windows artifact                     | All retained feature/qualification gates, including M10–M18                | 1     |
 | M19 | Shared desktop product and native platform packages | Native SDK, workbench, renderer and display stack on each platform | 6 |
 | M20 | Golden Extensions and the MapGyver Media SDK | Golden project, workbench, and render-plan contracts | 5 |
+| M21–M29 | [Particle rendering](mapgyver-particle-renderer.md) | Golden Video, Media, editor, Screen and Recorder | 9 |
 
 ### M20 — Deliver the Media Extension SDK
+
+The [extension host and system integration plan](mapgyver-extension-host.md) covers
+the capability and process boundary for extensions that use OS APIs or vendor SDKs.
 
 1. **Packages.** Golden validates local archives and developer folders against a versioned
    manifest and the host's supported APIs. Installation and discovery run on Windows,
@@ -1687,14 +1691,15 @@ remaining work and evidence.
 4. **Timeline playback feedback.** Keep authored clip layout stable across playhead updates,
    defer filmstrip fetches during playback, and preserve accepted desktop preview geometry across
    content-only plans. Verify transport input with two Video clips and a Shader on one Media Layer.
-   The shader time uniform uses the containing Sequence playhead, including while paused, after
-   seeking, and at loop boundaries. Standalone shaders keep their own clock. Show draggable fade
-   corners with a shaded ramp and mark the exact overlap between clips without intercepting input.
+   The shader time uniform uses elapsed time from the block start, including while paused, after
+   moving or seeking within the block, and at loop boundaries. Standalone shaders keep their own
+   clock. Show draggable fade corners with a shaded ramp and mark the exact overlap between clips
+   without intercepting input.
 5. **Reusable filmstrips.** Address thumbnails by source revision and time. Keep cached frames
    visible across unrelated edits, zoom and pan. Reuse coarser frames until missing detail arrives,
    with one bounded background seek at a time and no thumbnail work during playback. Preserve the
-   whole picture, show movie perforations and readable media-type labels, and use timed Shader
-   previews or a reusable still for other renderable media.
+   whole picture, show movie perforations and readable media-type labels, and sample Shader
+   previews from the block start. Use a reusable still for other renderable media.
 6. **File-backed clip lengths.** A new Video clip uses the available source duration once metadata
    arrives, aligned to the Sequence frame grid. When a new Video or Audio clip is fitted to
    its file, extend the Sequence to the clip's end if it would otherwise run past Total Time.
@@ -1731,24 +1736,38 @@ remaining work and evidence.
 Keep the built-in fields, including bounded Drag and multi-octave Perlin and Curl,
 the normalized Scale Over Life curve, emitter birth color, optional live scene color,
 Color Over Life and Color Over Speed gradients, and
-Emitter and Force Groups as typed Golden authoring. Groups use one template for
-evenly spaced Circle and Line members, with optional motion driven by the particle
+Emitter, Force, and Light Groups as typed Golden authoring. Groups combine ordered Circle,
+Line, and bounded Perlin Noise patterns with per-layer Weight and Blend Mode and a shared
+member count. Apply the shared emitter, forces, or light at each member, with motion driven by the particle
 simulation clock. Ease back to the authored phase with continuous phase velocity when
-animation is disabled. Preserve existing particle targeting, object budgets and old projects.
+animation is disabled. Preserve existing particle targeting and old projects. Allow more
+authored forces than the 32 live built-in force slots. Fill the slots in Outliner order,
+skip forces with no effect from their current parameter values, and keep Force Groups together.
+Allow Circle layers to orient members along the tangent, with shared rotations composed as offsets.
+Show an inactivity icon for enabled forces in the Outliner and attach Golden warnings to bypassed forces.
 Expose emitter and force enable states and group children through the shared Golden Outliner tree.
 Keep viewport gizmo visibility separate from simulation enable states. Support per-object
 and folder visibility, drag painting, and force, emitter, and selection filters below search.
 Keep the fixed Particles and Output Camera nodes separate from disableable folders.
 Allow the starter emitter to be replaced or removed, and keep budgets scene-wide.
 Keep numeric authoring open-ended where the domain permits it.
-Support up to 2,000,000 live particles per scene and a full-sphere Omni shape for both
+Support up to 5,000,000 live particles per scene and a full-sphere Omni shape for both
 standalone and grouped emitters. Support oriented Plane and Torus emission surfaces.
+Add a live Media mask to Plane emitters with brightness, alpha, saturation and RGB sources.
+Add procedural and imported Mesh emission from vertices, edges, surface and volume.
+Group the Outliner creation menu under Emitters and Forces.
 Built-in forces apply globally by default. Local Force exposes position, radius and
 independent inside/outside weights with smoothstep fade.
 Keep scene-wide GLSL indices and share the same simulation
 state between the output and editor cameras, including when a scene uses multiple GPU pools.
 Keep camera-facing particles as the default. In Along Velocity mode, align each particle
 to its projected motion and expose its length multiplier under Particles.
+Provide a Solid Mesh render mode with adjustable sphere tessellation, optional cube
+bevels, and typed material and light controls. Solid views share the simulated pools
+and use depth across them. Offer bounded, optional particle-to-particle shadow casting
+for directional, spot, and omni lighting.
+Fill up to 32 active light slots in Outliner order, skip zero intensity, and keep each
+Light Group together. Sample animated light poses consistently for color and shadows.
 Use standard Golden folders to group particle parameters in the Inspector and retain
 Golden's drag controls for numeric authoring. Particle Blend Mode defaults to Additive,
 with Alpha available for ordinary compositing. Color Boost scales final linear RGB
@@ -1756,8 +1775,9 @@ without changing coverage. Keep the particle render targets floating-point throu
 pool composition. This does not change downstream SDR output formats.
 Expose an RGBA Background Color on the Output Camera, with opaque black as the default
 in every projection mode.
-The Output Camera orbits an authored Target Position with Pan and Tilt. Both axes can
-be animated independently. The editor camera remains independent and uses a feathered
+The Standard Output Camera orbits an authored Target Position with Pan and Tilt. Roll
+rotates around the viewing axis. All three axes can be animated independently.
+The editor camera remains independent and uses a feathered
 grid with eased mouse-wheel zoom and immediate precision scrolling.
 Keep depth of field optional on the Output Camera. Expose typed focus distance, blur radius,
 blur style, and blur brightness in its Golden folder. Retain the original Soft style and offer
@@ -1777,15 +1797,17 @@ on the D3D11 and portable particle routes. See the [Particle System guide](../ar
 ## Recorder
 
 Record one or more Media, Channel or composed Screen outputs and optional virtual-output audio
-from a single start. Author sources, format, destination, frame rate, resolution and startup
-actions as typed Golden parameters. Play, restart or stop a Sequence, launch a Matrix column,
-and optionally reset render time at the beginning of a take.
+from a single start. Author sources, format, destination, folder organization, video collision
+handling, frame rate, resolution and startup actions as typed Golden parameters. Play, restart
+or stop a Sequence, launch a Matrix column, and optionally reset render time at the beginning
+of a take.
 
 Capture the video tracks from one GPU frame and save H.264 or H.265 MP4, ProRes or Hap MOV, and
 optional mono/stereo WAV. Files in a take share an origin and duration. Verify the four
 formats by decoding recorder files, check Screen and direct Media pixels, and verify audio
 routing, recording with editors closed, automation, Undo and project round-trip. Keep sustained
 throughput and installed platform qualification separate from feature smoke checks.
+Qualify packaged recording without a separately installed FFmpeg command or Recorder override.
 [Recorder guide](../architecture/mapgyver-recorder.md)
 
 ## Documentation maintenance

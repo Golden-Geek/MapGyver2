@@ -1,5 +1,5 @@
 // Ordinary native workbench, public project intents and actual rendered preview pixels.
-// Run with --dev for a development binary or --feedback-loop to exercise that effect alone.
+// Run with --dev for a development binary. Use --feedback-loop or --lens-flare for a focused check.
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -126,6 +126,173 @@ const sample = (x) => [x / 64, 0.5];
 const black = (rgb) => rgb.every((component) => component < 10);
 const red = ([r, g, b]) => r > 240 && g < 15 && b < 15;
 const manager = page.getByRole('region', { name: 'Medias', exact: true });
+
+async function checkLensFlare() {
+	const source = await create('Lens Flare test lights');
+	const resolution = (width, height) =>
+		edit({
+			kind: 'ConfigureMediaResolution',
+			media: source.media,
+			size: { kind: 'Fixed', extent: { width, height } }
+		});
+	await resolution(256, 160);
+	const light = (x, y) =>
+		shader(
+			source,
+			`void main() {
+		vec2 center = vec2(${x}, ${y}) * iResolution.xy;
+		float bright = 1.0 - smoothstep(4.0, 5.0, length(gl_FragCoord.xy - center));
+		fragColor = vec4(vec3(bright), 1.0);
+	}`
+		);
+	await light(0.24, 0.32);
+	const row = manager.getByRole('treeitem', { name: 'Lens Flare test lights', exact: true });
+	await row.getByRole('button', { name: 'Lens Flare test lights', exact: true }).click();
+	let nodes = await graph();
+	const media = nodes.find((node) => node.uuid === source.media);
+	const fx = child(nodes, media, 'fx');
+	const inspector = page.locator(`.node-inspector[data-node-id="${fx.node_id}"]`);
+	await inspector.getByRole('button', { name: 'Add child item', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Image', exact: true }).hover();
+	const menuItem = page.getByRole('menuitem', { name: 'Lens Flare', exact: true });
+	await menuItem.locator('img').waitFor();
+	await menuItem.click();
+	nodes = await graph();
+	const children = nodes.find((node) => node.node_id === fx.node_id).children;
+	const flare = nodes.find(
+		(node) => children.includes(node.node_id) && node.node_type === 'mapgyver.media.fx.lens_flare'
+	);
+	const style = child(nodes, flare, 'style');
+	const threshold = child(nodes, flare, 'threshold');
+	const intensity = child(nodes, flare, 'intensity');
+	const size = child(nodes, flare, 'size');
+	assert.equal(style.data.param.value.Enum, 'Anamorphic');
+	const ghost = [0.76, 0.68];
+	const movedGhost = [0.68, 0.77];
+	const blueGhost = ([r, g, b]) => b > 45 && b > r + 12 && g > r + 8;
+	const warmRay = ([r, g, b]) => r > 20 && r >= g && g >= b;
+	const observations = [];
+	const profile = (y) => Array.from({ length: 25 }, (_, i) => [0.31 + i * 0.015, y]);
+	const noiseSamples = [
+		[0.38, 0.74],
+		[0.62, 0.74]
+	];
+	const streakIsContinuous = (samples) =>
+		samples.every(
+			([r, , b], i) => b > 24 && b > r + 12 && (i === 0 || Math.abs(b - samples[i - 1][2]) < 20)
+		);
+	const hdLight = (shift, marker) =>
+		shader(
+			source,
+			`void main() {
+		vec2 uv = gl_FragCoord.xy / iResolution.xy;
+		vec2 center = vec2(0.24, 0.32) * iResolution.xy + vec2(${shift});
+		float bright = 1.0 - smoothstep(7.0, 9.0, length(gl_FragCoord.xy - center));
+		if (all(equal(ivec2(gl_FragCoord.xy), ivec2(vec2(0.16, 0.74) * iResolution.xy)))) bright = 1.0;
+		if (all(equal(ivec2(gl_FragCoord.xy), ivec2(vec2(0.81, 0.74) * iResolution.xy)))) bright = 4.0;
+		if (uv.x > 0.9 && uv.y > 0.9) bright = ${marker.toFixed(2)};
+		fragColor = vec4(vec3(bright), 1.0);
+	}`
+		);
+	const markerSample = [0.95, 0.95];
+	await resolution(1280, 720);
+	await hdLight(0.0, 0.1);
+	const steady = await preview(
+		source,
+		'Anamorphic draws a continuous blue streak over a third of the frame',
+		(rgb) =>
+			rgb.at(-1)[0] > 70 &&
+			rgb.at(-1)[0] < 105 &&
+			streakIsContinuous(rgb.slice(0, -3)) &&
+			rgb.slice(-3, -1).every(black),
+		[...profile(0.32), ...noiseSamples, markerSample]
+	);
+	observations.push(steady);
+	await hdLight(1.75, 0.2);
+	observations.push(
+		await preview(
+			source,
+			'A subpixel move preserves the streak without relighting the isolated hot pixel',
+			(rgb) =>
+				rgb.at(-1)[0] > 115 &&
+				rgb.slice(-3, -1).every(black) &&
+				streakIsContinuous(rgb.slice(0, -3)) &&
+				rgb.slice(0, -3).every((p, i) => Math.abs(p[2] - steady.rgb[i][2]) < 18),
+			[...profile(0.32 + 1.75 / 720), ...noiseSamples, markerSample]
+		)
+	);
+	await set(size, { Float: 0.25 });
+	observations.push(
+		await preview(source, 'Size shortens the streak tail', black, [[0.6, 0.32 + 1.75 / 720]])
+	);
+	await set(size, { Float: 1 });
+	await resolution(256, 160);
+	await light(0.24, 0.32);
+	await set(style, { Enum: 'Cinematic' });
+	observations.push(
+		await preview(source, 'Cinematic reflects a bright light across the center', blueGhost, [ghost])
+	);
+	await light(0.32, 0.23);
+	observations.push(
+		await preview(
+			source,
+			'Automatic reflections follow the light',
+			([old, moved]) => black(old) && blueGhost(moved),
+			[ghost, movedGhost]
+		)
+	);
+	await light(0.24, 0.32);
+	await set(threshold, { Float: 1.1 });
+	observations.push(await preview(source, 'Threshold suppresses the reflection', black, [ghost]));
+	await set(threshold, { Float: 0.72 });
+	await set(style, { Enum: 'Anamorphic' });
+	observations.push(
+		await preview(
+			source,
+			'Anamorphic produces a blue horizontal streak',
+			([on, off]) => blueGhost(on) && black(off),
+			[
+				[0.35, 0.32],
+				[0.35, 0.55]
+			]
+		)
+	);
+	await set(style, { Enum: 'Starburst' });
+	observations.push(
+		await preview(
+			source,
+			'Starburst adds warm horizontal and diagonal rays',
+			([horizontal, diagonal]) => warmRay(horizontal) && warmRay(diagonal),
+			[
+				[0.3, 0.32],
+				[0.275, 0.417]
+			]
+		)
+	);
+	await set(intensity, { Float: 0 });
+	observations.push(
+		await preview(source, 'Zero intensity leaves the source untouched', black, [[0.3, 0.32]])
+	);
+	await intent({ kind: 'undo' });
+	observations.push(await preview(source, 'Undo restores the starburst', warmRay, [[0.3, 0.32]]));
+	const project = path.join(native.directory, 'Lens Flare.mapgyver');
+	await set(style, { Enum: 'Anamorphic' });
+	assert((await post('project-save', { path: project })).ok);
+	await set(style, { Enum: 'Cinematic' });
+	observations.push(
+		await preview(source, 'Changing the style restores the reflected ghost', blueGhost, [ghost])
+	);
+	await post('project-load', { path: project });
+	observations.push(
+		await preview(
+			source,
+			'Project reload restores the saved anamorphic streak',
+			([line, reflected]) => blueGhost(line) && black(reflected),
+			[[0.55, 0.32], ghost]
+		)
+	);
+	return observations;
+}
 
 async function checkFeedbackLoop() {
 	const observations = [];
@@ -268,7 +435,7 @@ async function checkOtherEffects() {
 	let nodes = await graph();
 	const source = nodes.find((node) => node.uuid === reference.media);
 	const fx = child(nodes, source, 'fx');
-	assert.equal(fx.creatable_user_items.length, 26);
+	assert.equal(fx.creatable_user_items.length, 27);
 	const section = page.locator(`.node-inspector[data-node-id="${fx.node_id}"]`);
 	await section.getByRole('button', { name: 'Add child item', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Custom Shader', exact: true }).waitFor();
@@ -876,8 +1043,11 @@ try {
 		.filter({ hasText: /^Medias$/ })
 		.click();
 	const observations = [];
-	if (!process.argv.includes('--feedback-loop')) observations.push(...(await checkOtherEffects()));
-	observations.push(...(await checkFeedbackLoop()));
+	const feedbackOnly = process.argv.includes('--feedback-loop');
+	const flareOnly = process.argv.includes('--lens-flare');
+	if (!feedbackOnly && !flareOnly) observations.push(...(await checkOtherEffects()));
+	if (!feedbackOnly) observations.push(...(await checkLensFlare()));
+	if (!flareOnly) observations.push(...(await checkFeedbackLoop()));
 	assert.deepEqual(errors, []);
 	console.log(JSON.stringify({ observations }));
 } finally {

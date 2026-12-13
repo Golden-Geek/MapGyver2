@@ -65,6 +65,7 @@ try {
 		.click();
 	const manager = page.getByRole('region', { name: 'Medias', exact: true });
 	await manager.getByRole('button', { name: 'Add child item', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Generators', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Solid Color', exact: true }).click();
 	await manager.getByRole('button', { name: 'Solid Color', exact: true }).waitFor();
 

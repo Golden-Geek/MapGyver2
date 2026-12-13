@@ -1,6 +1,7 @@
-// Startup automation and rendered witnesses for the million-slot scene and full-sphere births.
+// Startup automation and rendered witnesses for five million slots and full-sphere births.
 import assert from 'node:assert/strict';
 import { particleChild } from '../particle-graph.mjs';
+import { isEditorDraw } from '../browser/particle-qualification-analysis.mjs';
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp } from 'node:fs/promises';
@@ -9,7 +10,8 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openInitialScreenHeadless } from './initial-screen-host.mjs';
 
-const maximum = 2_000_000;
+const maximum = 5_000_000;
+const poolCount = 5;
 const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-particle-scale-'));
 const saved = path.join(directory, 'omni-scale.mapgyver');
 const traces = path.join(directory, 'traces');
@@ -162,6 +164,23 @@ function markers(rgb) {
 	return columns;
 }
 
+function gridRows(rgb) {
+	return markers(rgb).map(({ start, end }) => {
+		let last = -4;
+		let rows = 0;
+		for (let y = 0; y < height; y++) {
+			for (let x = start; x <= end; x++) {
+				const i = 3 * (y * width + x);
+				if (rgb[i] <= 140 || rgb[i + 1] <= 140 || rgb[i + 2] <= 140) continue;
+				if (y - last > 3) rows++;
+				last = y;
+				break;
+			}
+		}
+		return rows;
+	});
+}
+
 try {
 	token = (await json('session', {})).token;
 	const { reference } = await edit({
@@ -238,7 +257,7 @@ try {
 		await set(loadedParticles, 'point_size', { Float: 1 });
 		await set(loadedParticles, 'capacity', { Int: maximum });
 		result.fullPoolHemispherePixels = await witness(
-			'2 million particles drawn',
+			'5 million particles drawn',
 			source,
 			hemispheres,
 			(rows) =>
@@ -246,34 +265,39 @@ try {
 			reset
 		);
 
-		// All particles remain live. Only the last eight scene-wide indices draw in frame,
-		// so eight separated marks prove that all pools receive their own correct index.
+		// The last row has one live particle from each pool. Only those indices
+		// should be visible in the output and the independent editor view.
 		await set(definition, 'source', {
 			Str: `void spawn(inout Particle p, Context ctx, Parameters inputs) {
-    if (ctx.index >= 1999992u) {
-        float x = float(ctx.index - 1999992u) - 3.5;
+    if (ctx.index >= ${maximum - poolCount}u) {
+        float x = float(ctx.index - ${maximum - poolCount}u) - 2.0;
         p.position = vec3(x * 0.46, 0, 0);
     } else {
         p.position = vec3(40, 0, 0);
     }
+    p.tint = vec4(1);
     p.velocity = vec3(0);
 }`
 		});
-		await set(loadedParticles, 'point_size', { Float: 12 });
+		// Keep the full cloud small until the asynchronous program hides all but five slots.
+		await set(loadedParticles, 'point_size', { Float: 9 });
+		await set(loadedParticles, 'appearance', { Enum: 'Square' });
 		result.channelPoolMarkers = await witness(
-			'2 million slot indices',
+			'5 million slot indices',
 			source,
 			markers,
-			(m) => m.length === 8,
+			(m) => m.length === poolCount,
 			reset
 		);
+		// Give each isolated marker a fully covered center after editor downsampling and JPEG.
+		await set(loadedParticles, 'point_size', { Float: 18 });
 		if (portableView) {
 			const view = { kind: 'BrowserParticleView', reference, view: randomUUID() };
 			result.editorPoolMarkers = await witness(
-				'2 million slot editor view',
+				'5 million slot editor view',
 				view,
 				markers,
-				(m) => m.length === 8
+				(m) => m.length === poolCount
 			);
 		}
 		if (nativeView) {
@@ -292,8 +316,7 @@ try {
 			await panel.locator('[data-particle-handle="translation-X"]').waitFor({ timeout: 8000 });
 			assert.equal(await panel.locator('[data-particle-handle^="rotation-"]').count(), 0);
 
-			// The native compositor must issue a raster-only pass for each of the eight
-			// pools in one token, sharing storage with its normal procedure.
+			// All five pools must feed the same editor attachment in one token.
 			const { traceRows } = await import('../browser/native-particle-lifecycle.mjs');
 			const expire = Date.now() + 12000;
 			do {
@@ -307,27 +330,36 @@ try {
 								({ token }) => JSON.stringify(token)
 							).values()
 						].map((passes) => {
-							const owners = new Set(
-								passes.filter((p) => p.view_target === undefined).map((p) => p.storage)
+							const simulation = passes.filter((p) => p.view_target === undefined);
+							if (
+								simulation.length !== poolCount ||
+								simulation.some((p) => p.vertices_per_instance !== 0)
+							)
+								return 0;
+							const owners = new Set(simulation.map((p) => p.storage));
+							const views = Map.groupBy(
+								passes.filter(
+									(p) =>
+										isEditorDraw(p) &&
+										p.vertices_per_instance === 4 &&
+										p.elements === maximum / poolCount + 9 &&
+										!p.reset &&
+										p.step_ns === 0 &&
+										owners.has(p.storage)
+								),
+								(p) => p.view_target
 							);
-							return new Set(
-								passes
-									.filter(
-										(p) =>
-											p.view_target !== undefined &&
-											!p.reset &&
-											p.step_ns === 0 &&
-											owners.has(p.storage)
-									)
-									.map((p) => p.storage)
-							).size;
+							return Math.max(
+								0,
+								...[...views.values()].map((view) => new Set(view.map((p) => p.storage)).size)
+							);
 						})
 					)
 				);
-				if (result.nativeEditorPools === 8) break;
+				if (result.nativeEditorPools === poolCount) break;
 				await delay(80);
 			} while (Date.now() < expire);
-			assert.equal(result.nativeEditorPools, 8);
+			assert.equal(result.nativeEditorPools, poolCount);
 		}
 		// Start empty and fill by advancing the simulation, independent of Reset prewarming.
 		await set(primary, 'rate', { Float: 0 });
@@ -337,10 +369,40 @@ try {
 		await set(primary, 'rate', { Float: maximum });
 		await set(loadedParticles, 'paused', { Bool: false });
 		result.runtimeBirthMarkers = await witness(
-			'live births reach the end of all eight pools',
+			'live births reach the end of all five pools',
 			source,
 			markers,
-			(m) => m.length === 8
+			(m) => m.length === poolCount
+		);
+
+		// 9 control entries + 120 particles span a partial group, a full group and
+		// one lane in a third group. Make every slot independently visible.
+		await set(loadedParticles, 'paused', { Bool: true });
+		await set(primary, 'rate', { Float: 0 });
+		await set(loadedParticles, 'capacity', { Int: 120 });
+		await set(loadedParticles, 'point_size', { Float: 24 });
+		await set(definition, 'source', {
+			Str: `void spawn(inout Particle p, Context ctx, Parameters inputs) {
+    p.position = vec3(float(ctx.index % 15u) - 7.0, float(ctx.index / 15u) - 3.5, 0) * 0.32;
+    p.velocity = vec3(0);
+    p.tint = vec4(1);
+}`
+		});
+		// The prior spawn shader hides every index below 4,999,995. An empty
+		// preview alone cannot show whether the asynchronous edit has landed.
+		const fullGrid = (columns) => columns.length === 15 && columns.every((rows) => rows === 8);
+		await set(primary, 'rate', { Float: 300 });
+		await witness('grid shader installed while paused', source, gridRows, fullGrid, reset);
+		await set(primary, 'rate', { Float: 0 });
+		await reset();
+		await witness('empty birth grid', source, markers, (m) => m.length === 0);
+		await set(primary, 'rate', { Float: 300 });
+		await set(loadedParticles, 'paused', { Bool: false });
+		result.birthGrid = await witness(
+			'all 120 live slots across workgroup boundaries',
+			source,
+			gridRows,
+			fullGrid
 		);
 	}
 	console.log(JSON.stringify(result));

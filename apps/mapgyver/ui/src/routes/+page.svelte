@@ -5,7 +5,6 @@
 	import {
 		appState,
 		MainWindow,
-		FileExplorerPanel,
 		useApplicationHost,
 		registerNodeInspector,
 		registerNodeInspectorMatcher,
@@ -19,6 +18,8 @@
 	import explorerIcon from 'golden_ui/style/icons/node/folder.svg';
 	import { usePreview } from '../lib/preview/context.svelte';
 	import MediaManagerPanel from '../lib/media/MediaManagerPanel.svelte';
+	import MapGyverFileExplorer from '../lib/media/MapGyverFileExplorer.svelte';
+	import { provideThumbnailSize } from '../lib/media/thumbnail-size.svelte';
 	import { isBuiltinFx } from '../lib/media/tree';
 	import ChannelsInspector from '../lib/media/ChannelsInspector.svelte';
 	import MediaPreviewPanel from '../lib/media/MediaPreviewPanel.svelte';
@@ -44,10 +45,8 @@
 	import { registerMatrixContextMenu } from '../lib/matrix/context-menu';
 	import { registerMediaContextMenus } from '../lib/media/context-menu';
 	import { mediaEditors } from '../lib/media/editors';
-	import {
-		loadExtensionEditors,
-		provideMediaExtensionFrames
-	} from '../lib/media/extension-editors.svelte';
+	import { loadExtensionEditors, provideMediaExtensionFrames } from '../lib/media/extension-editors.svelte';
+	import ExtensionMediaMenus from '../lib/media/ExtensionMediaMenus.svelte';
 	import { registerCompositionContextMenu } from '../lib/composition/context-menu';
 	import removeIcon from 'golden_ui/style/icons/panels/close.svg';
 	import '../lib/workbench.css';
@@ -60,6 +59,7 @@
 		preview = usePreview();
 	provideDocumentSelection();
 	provideMediaExtensionFrames();
+	provideThumbnailSize();
 	provideRecorder();
 	provideVideoStatus();
 	registerParameterVisibility();
@@ -185,7 +185,7 @@
 					fileExplorer: {
 						title: 'File Explorer',
 						icon: explorerIcon,
-						component: FileExplorerPanel
+						component: MapGyverFileExplorer
 					},
 					shaderLibrary: {
 						title: 'Shader Library',
@@ -297,6 +297,7 @@
 		nodeIcons={treeIcons}
 		httpBaseUrl={host.endpoints.httpBaseUrl}
 		wsUrl={host.endpoints.wsUrl}>
+		{#snippet headerMenus()}<ExtensionMediaMenus />{/snippet}
 		{#snippet header()}
 			<RecorderToolbar />
 			{#if !hasDesktopHost()}<BrowserPreviewQuality />{/if}

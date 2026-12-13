@@ -34,17 +34,22 @@ desktop=$(dpkg-query -L "$package" | awk '/^\/usr\/share\/applications\/.*\.desk
 grep -Fx 'Exec=mapgyver2' "$desktop"
 
 test_binary=$binary
+ffmpeg=(/usr/bin/ffmpeg)
 if [[ ${#emulator[@]} -ne 0 ]]; then
     # Ask the armhf linker to trace dependencies and resolve relocations under QEMU.
     linkage=$(qemu-arm -E LD_TRACE_LOADED_OBJECTS=1 -E LD_WARN=1 -E LD_BIND_NOW=1 "$binary" 2>&1)
     test_binary=/tmp/mapgyver2-armhf
     printf '#!/bin/sh\nexec qemu-arm /usr/bin/mapgyver2 "$@"\n' > "$test_binary"
     chmod +x "$test_binary"
+    if [[ $(dpkg-query -W -f '${Architecture}' ffmpeg) == armhf ]]; then
+        ffmpeg=("$(command -v qemu-arm)" /usr/bin/ffmpeg)
+    fi
 else
     linkage=$(ldd -r "$binary" 2>&1)
 fi
 if grep -E 'not found|undefined symbol' <<< "$linkage"; then
     exit 1
 fi
+node /tests/package/recorder-encoders.mjs "${ffmpeg[@]}"
 MAPGYVER_TEST_BINARY="$test_binary" node /tests/headless/media.mjs
 CONTAINER

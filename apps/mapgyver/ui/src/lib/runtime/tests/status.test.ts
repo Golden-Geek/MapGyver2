@@ -17,6 +17,7 @@ const snapshot = (sequence: number): VideoRuntimeStatus => ({
 	state: 'Running',
 	submitted_fps: 60,
 	cpu_submit_ms: 0.4,
+	particle_editor_target_fps: null,
 	gpu: 'Test GPU',
 	gpu_adapter: 'dxgi:00000000:00000001',
 	gpu_preference: 'Automatic',

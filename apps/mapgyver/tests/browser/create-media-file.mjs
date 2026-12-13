@@ -92,6 +92,7 @@ export async function verifyCreateMediaFileUi({ base, edit, post, directory }) {
 		for (const [index, kind] of ['Video', 'Picture'].entries()) {
 			const prior = new Set((await inspectManager()).snapshot.media.map((entry) => entry.id));
 			await manager.getByRole('button', { name: 'Add child item', exact: true }).first().click();
+			await menu('Files').hover();
 			await press(kind, files[index]);
 			const { snapshot } = await until(inspectManager, (reply) =>
 				reply.snapshot.media.some((entry) => !prior.has(entry.id))

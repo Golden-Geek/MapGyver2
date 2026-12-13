@@ -57,6 +57,7 @@ fn nine_procedural_preview_sources_keep_every_clear_and_texture_binding() {
     let revision = golden_io::RevisionSource::default();
     let reader = revision.reader();
     let preview = PreviewLayout {
+        particle_editor_rate: None,
         output: OutputId::new(1).unwrap(),
         descriptor: TextureDescriptor {
             extent: Extent2D::new(128, 128).unwrap(),
@@ -219,6 +220,7 @@ fn source_swap_rejects_pending_preview_install_without_revoking_retained_view_pi
         host,
     );
     let preview = PreviewLayout {
+        particle_editor_rate: None,
         output: OutputId::new(9).unwrap(),
         descriptor: TextureDescriptor {
             extent: Extent2D::new(128, 64).unwrap(),

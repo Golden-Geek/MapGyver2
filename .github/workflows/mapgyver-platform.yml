@@ -51,7 +51,7 @@ jobs:
             architecture: arm64
           - runner: macos-15-intel
             architecture: x86_64
-    timeout-minutes: 60
+    timeout-minutes: 105
     steps:
       - uses: actions/checkout@v6
         with:
@@ -68,9 +68,16 @@ jobs:
       - name: Install workbench dependencies
         run: npm ci
 
-      - name: Install the Intel FFmpeg assembler
-        if: matrix.architecture == 'x86_64'
-        run: brew install nasm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.14'
+
+      - name: Install FFmpeg build tools
+        shell: bash
+        run: |
+          tools=(cmake pkgconf)
+          if [[ "${{ matrix.architecture }}" == x86_64 ]]; then tools+=(nasm); fi
+          brew install "${tools[@]}"
 
       - name: Prepare the pinned Intel FFmpeg test command
         if: matrix.architecture == 'x86_64'
@@ -297,13 +304,13 @@ jobs:
         with:
           path: |
             target/ffmpeg-source/stage/mapgyver-video-sdk
-            target/ffmpeg-source/downloads/ffmpeg-source.tar.gz
+            target/ffmpeg-source/downloads/*-source.tar.gz
             target/ffmpeg-source/tools/w64devkit/COPYING.MinGW-w64-runtime.txt
             target/ffmpeg-source/tools/w64devkit/Dockerfile
             target/ffmpeg-source/tools/w64devkit/README.md
             target/ffmpeg-source/tools/w64devkit/VERSION.txt
             target/ffmpeg-source/tools/w64devkit/src
-          key: mapgyver-ffmpeg-windows-x64-${{ hashFiles('tools/mapgyver/ffmpeg/source-build.json', 'tools/mapgyver/ffmpeg/windows-x64.json', 'tools/mapgyver/ffmpeg/build-source.ps1') }}
+          key: mapgyver-ffmpeg-windows-x64-${{ hashFiles('tools/mapgyver/ffmpeg/source-build.json', 'tools/mapgyver/ffmpeg/windows-x64.json', 'tools/mapgyver/ffmpeg/build-source.ps1', 'tools/mapgyver/ffmpeg/build-encoder-dependencies.py') }}
 
       - name: Build the Windows NSIS package
         shell: pwsh

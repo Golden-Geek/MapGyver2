@@ -5,6 +5,8 @@ pub(crate) mod browser;
 pub mod capture;
 pub mod config;
 #[cfg(all(windows, feature = "native-video"))]
+mod editor_cadence;
+#[cfg(all(windows, feature = "native-video"))]
 pub(crate) mod host;
 pub mod layout;
 pub mod protocol;

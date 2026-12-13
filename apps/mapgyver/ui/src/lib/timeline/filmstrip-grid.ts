@@ -4,13 +4,13 @@ type FilmTile = { from: number; to: number; sample: number; left: number; width:
 export type FilmFrame = { time: number; to: number; url: string };
 export type FilmMode = 'video' | 'shader' | 'still';
 
-/** One power-of-two grid in source time (Sequence time for shaders). Zooming out
- * selects a subset of the finer grid, and moving a video doesn't move its samples. */
+/** Use a power-of-two grid in video source time or elapsed time from the shader block start.
+ * Zooming out selects a subset of the finer grid. */
 export function filmTiles(timing: BlockTiming, view: TimeView, width: number, mode: FilmMode) {
 	const from = Math.max(0, view.start - timing.start);
 	const to = Math.min(timing.length, view.end - timing.start);
 	if (width <= 0 || to <= from) return [];
-	const start = mode === 'video' ? timing.offset : timing.start;
+	const start = mode === 'video' ? timing.offset : 0;
 	const capacity = mode === 'shader' ? 8 : 18;
 	const target = ((view.end - view.start) * 92) / width;
 	const step = Math.max(

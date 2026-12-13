@@ -63,6 +63,7 @@
 	import { useDocumentSelection } from '../selection.svelte';
 	import type { MediaEdit } from '../media/generated/MediaEdit';
 	import type { AnimationTarget } from '../media/generated/AnimationTarget';
+	import type { SequencePresetLayerChoice } from '../media/generated/SequencePresetLayerChoice';
 	import magnetIcon from '../screens/icons/magnet.svg';
 	import envelopeIcon from '../icons/nodes/curve-layer.svg';
 	import animationRemoveIcon from '../icons/animation-remove.svg';
@@ -77,7 +78,9 @@
 		genericBlock,
 		isFileBlock,
 		isFileLayer,
-		mediaLayer
+		mediaLayer,
+		presetBlock,
+		presetLayer
 	} from './block-layers';
 	type ParameterEdit = Extract<UiEditIntent, { kind: 'setParam' }>;
 	type EditPhase = 'drag' | 'commit' | 'cancel';
@@ -93,7 +96,8 @@
 		const parameters = param(block, 'parameters');
 		return parameters && param(parameters, 'parameters/' + key);
 	};
-	const timingNode = (block: UiNodeDto) => blockParameter(block, 'timing') ?? block;
+	const timingNode = (block: UiNodeDto) =>
+		blockParameter(block, 'timing') ?? param(block, 'timing') ?? block;
 	function read(node: UiNodeDto, key: string) {
 		const child = param(node, key);
 		return child?.data.kind === 'parameter'
@@ -288,7 +292,12 @@
 				const group = node.node_type === 'golden.timeline.group';
 				if (!group && node.user_item_kind !== 'golden.timeline.layer') continue;
 				const blocks = children(node)
-					.filter((n) => n.node_type === genericBlock || isFileBlock(n.node_type))
+					.filter(
+						(n) =>
+							n.node_type === genericBlock ||
+							n.node_type === presetBlock ||
+							isFileBlock(n.node_type)
+					)
 					.map((block) => {
 						const n = timingNode(block);
 						return {
@@ -442,12 +451,55 @@
 	const layerParent = $derived(
 		rows.find((row) => row.group && row.node.node_id === selectedId)?.node ?? sequence
 	);
-	const choices = $derived(
-		(layerParent.creatable_user_items ?? []).filter(
+	let extensionLayers = $state<SequencePresetLayerChoice[]>([]);
+	$effect(() => {
+		const generation = session.snapshotGeneration;
+		let active = true;
+		void invokeMediaEdit(session, { kind: 'InspectSequencePresetLayers' }).then(
+			(result) => {
+				if (
+					active &&
+					generation === session.snapshotGeneration &&
+					result.kind === 'SequencePresetLayers'
+				)
+					extensionLayers = result.layers;
+			},
+			() => {}
+		);
+		return () => {
+			active = false;
+		};
+	});
+	const choices = $derived([
+		...(layerParent.creatable_user_items ?? []).filter(
 			(item) =>
 				item.item_kind === 'golden.timeline.layer' || item.item_kind === 'golden.timeline.group'
-		)
-	);
+		),
+		...extensionLayers.map(({ id, label }) => ({
+			node_type: id,
+			item_kind: 'golden.timeline.layer',
+			label,
+			menu_path: [],
+			initial_params: [],
+			select_when_created: false
+		}))
+	]);
+	function addLayer(type: string) {
+		const parent = layerParent;
+		if (isTimelineLocked(parent.node_id)) return;
+		if (extensionLayers.some((layer) => layer.id === type)) {
+			void authorMedia({
+				kind: 'CreateSequencePresetLayer',
+				parent: parent.uuid,
+				contribution: type
+			});
+		} else create(parent, type);
+	}
+	function addPresetAt(layer: UiNodeDto, event: MouseEvent) {
+		if ((event.target as Element).closest('.block')) return;
+		const start = positionAt(event);
+		if (start != null) create(layer, presetBlock, 'timing/start_ms', start);
+	}
 	function set(node: UiNodeDto, key: string, value: ParamValue): ParameterEdit {
 		const parameter = param(node, key);
 		if (!parameter) throw Error('Missing timeline parameter ' + key);
@@ -1355,7 +1407,7 @@
 						node={layerParent}
 						items={choices}
 						disabled={isTimelineLocked(layerParent.node_id)}
-						onCreateItem={(i) => create(layerParent, i.node_type)} />
+						onCreateItem={(i) => addLayer(i.node_type)} />
 				</div>
 			</div>
 		</div>
@@ -1557,7 +1609,16 @@
 					} else folded = toggle(folded, row.node.uuid);
 				}}
 				onselect={() => select(row.node)}
-				onadd={(type) => create(row.node, type, type === genericBlock ? 'start_ms' : undefined)}>
+				onadd={(type) =>
+					create(
+						row.node,
+						type,
+						type === presetBlock
+							? 'timing/start_ms'
+							: type === genericBlock
+								? 'start_ms'
+								: undefined
+					)}>
 				{#if isFileLayer(row.node.node_type)}
 					<SourceDropZone
 						addLabel={row.node.node_type === audioLayer ? 'Add audio block' : 'Add media block'}
@@ -1571,6 +1632,13 @@
 							: undefined}>
 						{@render contents()}
 					</SourceDropZone>
+				{:else if row.node.node_type === presetLayer}
+					<div
+						class="preset-track"
+						role="presentation"
+						ondblclick={(event) => addPresetAt(row.node, event)}>
+						{@render contents()}
+					</div>
 				{:else if row.node.node_type === 'golden.timeline.curve'}
 					{@const curve = param(row.node, 'curve')}
 					{#if curve}
@@ -1669,6 +1737,10 @@
 {/snippet}
 
 <style>
+	.preset-track {
+		position: absolute;
+		inset: 0;
+	}
 	.trim-edge {
 		position: absolute;
 		inset-block: 0;

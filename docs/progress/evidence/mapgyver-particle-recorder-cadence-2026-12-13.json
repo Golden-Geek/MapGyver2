@@ -1,0 +1,691 @@
+{
+  "date": "2026-12-13",
+  "milestones": [
+    "M21",
+    "M29"
+  ],
+  "scope": "Short Windows D3D11 development-app qualification on an RTX 5080 Laptop GPU on AC power. Mapped 1920 × 1080 Spout Screen, Preview and an independent 1280 × 720 particle camera. A normal Recorder take captured the Screen at 1080p60 H.264.",
+  "commands": [
+    "cargo test --locked -p MapGyver --lib --no-default-features --features native-video -- recording::service::cadence_tests particle preview::editor_cadence preview::runtime_status",
+    "node apps/mapgyver/tests/browser/native-particle-pass-timing.mjs concert starfield dust cloud --record-screen",
+    "node apps/mapgyver/tests/browser/native-particle-pass-timing.mjs concert starfield --record-screen",
+    "node apps/mapgyver/tests/headless/recorder.mjs"
+  ],
+  "method": "Use the normal desktop and authored Golden settings. Warm up for 3 seconds, trace 5 seconds and finish the take through the Recorder. Replay each trace and verify the encoded dimensions, frame rate and frame count with ffprobe. Decode each take independently for Screen and blackout pixel checks. Compare each manifest's frame count against source frames received, queue overflow and repeats.",
+  "limits": "GPU times cover the Preview and Screen renderer with pass and population diagnostics active. The D3D11 Recorder still has its own render runtime. These are unpaired short runs. They establish the Recorder queue counts and output pixels. Physical display identity and sustained delivery remain open.",
+  "binarySha256": "7d3ca827cb431d42cac3c15afcb0297a8522f1d1a942420bcf9f5571c141d283",
+  "mapgyverHead": "77bc7b97f",
+  "goldenHead": "9061817d",
+  "sourceSha256": {
+    "apps/mapgyver/src/recording/service.rs": "34157ce79c007a246c7ce950920bd063630ab60c971b004fa657ffd40e1c042e",
+    "apps/mapgyver/src/recording/encode.rs": "514822c23567f81344da4a7e2c60d5417f12e52e586d7a516ec0562395d1a48e",
+    "apps/mapgyver/src/preview/browser/recorder.rs": "c027c6cf9b5fec5e335a358e47b31c31c3d5565af8ec458b2360484967efc59f",
+    "apps/mapgyver/tests/recording/cadence.rs": "519c2c88f1561cf3929081a5562dc74112081621f925c24caa65f8c1d1a3b63b",
+    "apps/mapgyver/tests/browser/native-particle-pass-timing.mjs": "66dd24a69e6b1238e5786ee6647b70f41ec236faa08247242d31ee68b501452a",
+    "apps/mapgyver/tests/browser/particle-screen-recording.mjs": "3f8c125aaafed4aec773ee1d55d32368e02def0e0e2f4b93a28a6a7eba3085a7",
+    "golden/crates/golden_video/src/native/outputs/readback.rs": "453ea03b870853c676fe86961c1470bbc789711db68abb1e46d2cad5ff81045c"
+  },
+  "software": {
+    "nativeFocusedRustTests": 43,
+    "nativeIgnoredTests": 1,
+    "portableFocusedRustTests": 14,
+    "svelteErrors": 0,
+    "svelteWarnings": 0,
+    "recorderStartupWithVirtualAudio": {
+      "passed": true,
+      "binarySha256": "925d56a038f682b965fe55336f10e8f434b6031cc4ebf56f987c3c5ea33fab47",
+      "takes": [
+        {
+          "codec": "h264",
+          "frames": 35,
+          "repeats": 2,
+          "changes": [],
+          "audio": {
+            "capturedSamplesPerChannel": 69100,
+            "embeddedInVideos": true,
+            "file": "Audio.wav",
+            "virtualOutputs": [
+              1
+            ]
+          }
+        },
+        {
+          "codec": "hevc",
+          "frames": 13,
+          "repeats": 2,
+          "changes": [],
+          "audio": null
+        },
+        {
+          "codec": "prores",
+          "frames": 13,
+          "repeats": 2,
+          "changes": [],
+          "audio": null
+        },
+        {
+          "codec": "hap",
+          "frames": 25,
+          "repeats": 2,
+          "changes": [
+            12,
+            12
+          ],
+          "audio": {
+            "capturedSamplesPerChannel": 49280,
+            "embeddedInVideos": true,
+            "file": "Audio.wav",
+            "virtualOutputs": [
+              1
+            ]
+          }
+        },
+        {
+          "codec": "h264-file-source",
+          "frames": 13
+        },
+        {
+          "codec": "wav-stereo",
+          "frames": 13
+        },
+        {
+          "codec": "h264-frame-perfect",
+          "frames": 11,
+          "repeats": 0
+        },
+        {
+          "folderLayouts": [
+            "Per recording",
+            "By hour",
+            "By day",
+            "Directly in output folder"
+          ],
+          "videoCollisions": [
+            "Add suffix",
+            "Overwrite"
+          ]
+        }
+      ]
+    }
+  },
+  "totals": {
+    "decodedFrames": 3488,
+    "deliveredReadbacks": 3252,
+    "recorderDiscarded": 0,
+    "repeats": 236,
+    "takesWithinCombinedTargets": 1,
+    "takes": 6
+  },
+  "trialFailures": {
+    "primary": [
+      "starfield editor samples half the advancing frames",
+      "starfield repeated 4 recorded frames",
+      "dust shared Preview and Spout ticks\n\n300 !== 302\n",
+      "dust repeated 2 recorded frames",
+      "cloud shared Preview and Spout ticks\n\n142 !== 209\n",
+      "cloud repeated 224 recorded frames",
+      "cloud GPU budget exceeded at p95 34.5544 ms and p99 36.1106 ms"
+    ],
+    "repeat": [
+      "concert repeated 1 recorded frames",
+      "starfield editor samples half the advancing frames",
+      "starfield repeated 5 recorded frames"
+    ]
+  },
+  "trials": [
+    {
+      "run": "recorder-cadence",
+      "scene": "cloud",
+      "recording": {
+        "audio": null,
+        "codec": "h264",
+        "discardedQueuedVideoFrames": 0,
+        "durationNs": 9100000000,
+        "frameCount": 546,
+        "frameRate": 60,
+        "id": "acdd101b-3bb8-4984-bc48-c728d04401d0",
+        "realtime": true,
+        "receivedVideoFrames": 322,
+        "repeatedVideoFrames": 224,
+        "resolution": [
+          1920,
+          1080
+        ],
+        "tracks": [
+          {
+            "file": "01-Screen.mp4",
+            "label": "Screen",
+            "source": {
+              "kind": "Screen",
+              "screen": "68c08890-f406-4c96-b116-74f54ed6aada"
+            }
+          }
+        ],
+        "version": 1,
+        "decodedFrames": 546,
+        "identicalNeighbors": 1,
+        "framesWithCyan": 546
+      },
+      "traceSha256": [
+        "2e9777082628c518ff23d566b045654937c83832288c71545cbfbe032f2e8273"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 168936797,
+          "sha256": "f3e2a86a5a9283dab39b14085e3c2b6dc78154868599887ac74268a7aef519e5"
+        }
+      ],
+      "advancing": 209,
+      "editor": 75,
+      "previewAndSpout": 142,
+      "skippedRenderSlots": 91,
+      "senderDiscontinuities": 0,
+      "totalGpuMilliseconds": {
+        "samples": 209,
+        "median": 17.6637,
+        "p95": 34.5544,
+        "p99": 36.1106,
+        "max": 36.8211
+      },
+      "population": {
+        "submitted": {
+          "samples": 209,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "live": {
+          "samples": 209,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "inView": {
+          "samples": 209,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "editorInView": {
+          "samples": 75,
+          "min": 692430,
+          "max": 693604
+        },
+        "births": {
+          "samples": 209,
+          "min": 7948,
+          "max": 25263,
+          "total": 2516896
+        },
+        "expired": {
+          "samples": 209,
+          "min": 7948,
+          "max": 25263,
+          "total": 2516896
+        }
+      }
+    },
+    {
+      "run": "recorder-cadence",
+      "scene": "concert",
+      "recording": {
+        "audio": null,
+        "codec": "h264",
+        "discardedQueuedVideoFrames": 0,
+        "durationNs": 11050000000,
+        "frameCount": 663,
+        "frameRate": 60,
+        "id": "5904c1b9-5e9e-4190-b176-b0246bee7677",
+        "realtime": true,
+        "receivedVideoFrames": 663,
+        "repeatedVideoFrames": 0,
+        "resolution": [
+          1920,
+          1080
+        ],
+        "tracks": [
+          {
+            "file": "01-Screen.mp4",
+            "label": "Screen",
+            "source": {
+              "kind": "Screen",
+              "screen": "55babe05-4f7f-4904-8698-392df609d7d0"
+            }
+          }
+        ],
+        "version": 1,
+        "decodedFrames": 663,
+        "identicalNeighbors": 47,
+        "framesWithLights": 615,
+        "blackoutFrames": 48,
+        "blackoutRuns": [
+          {
+            "first": 558,
+            "length": 48
+          }
+        ]
+      },
+      "traceSha256": [
+        "b97245bb456aa4f86eb8d387f421c96ce491fb2eca28660f801a41dfa588f6d3"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 220452707,
+          "sha256": "e195bf5704bf08d3420975cbb28a998ea4358acb3e5c8dc7a6d31919bf414a9f"
+        }
+      ],
+      "advancing": 302,
+      "editor": 151,
+      "previewAndSpout": 302,
+      "skippedRenderSlots": 0,
+      "senderDiscontinuities": 0,
+      "totalGpuMilliseconds": {
+        "samples": 302,
+        "median": 4.4566,
+        "p95": 6.1413,
+        "p99": 6.863,
+        "max": 8.732
+      },
+      "population": {
+        "submitted": {
+          "samples": 302,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "live": {
+          "samples": 302,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "inView": {
+          "samples": 302,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "editorInView": {
+          "samples": 151,
+          "min": 692300,
+          "max": 694135
+        },
+        "births": {
+          "samples": 302,
+          "min": 8045,
+          "max": 8676,
+          "total": 2516689
+        },
+        "expired": {
+          "samples": 302,
+          "min": 8045,
+          "max": 8676,
+          "total": 2516689
+        }
+      }
+    },
+    {
+      "run": "recorder-cadence",
+      "scene": "dust",
+      "recording": {
+        "audio": null,
+        "codec": "h264",
+        "discardedQueuedVideoFrames": 0,
+        "durationNs": 8883333333,
+        "frameCount": 533,
+        "frameRate": 60,
+        "id": "7a28eee2-c8ce-4346-b49d-a5acfc70dc1c",
+        "realtime": true,
+        "receivedVideoFrames": 531,
+        "repeatedVideoFrames": 2,
+        "resolution": [
+          1920,
+          1080
+        ],
+        "tracks": [
+          {
+            "file": "01-Screen.mp4",
+            "label": "Screen",
+            "source": {
+              "kind": "Screen",
+              "screen": "6244746a-834d-44f8-8ac8-75f34608684c"
+            }
+          }
+        ],
+        "version": 1,
+        "decodedFrames": 533,
+        "identicalNeighbors": 0,
+        "framesWithCyan": 533
+      },
+      "traceSha256": [
+        "9f12e303ffac5f1cb41cf95fbb391f50d345814f1485f1202ddf7228e71a99ae"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 133477492,
+          "sha256": "7703ceb77e859e93d24121b6c4d30da7cb98651213d370c7e1235ab8530b1c93"
+        }
+      ],
+      "advancing": 302,
+      "editor": 151,
+      "previewAndSpout": 300,
+      "skippedRenderSlots": 0,
+      "senderDiscontinuities": 0,
+      "totalGpuMilliseconds": {
+        "samples": 302,
+        "median": 8.029,
+        "p95": 12.0021,
+        "p99": 13.0622,
+        "max": 13.788
+      },
+      "population": {
+        "submitted": {
+          "samples": 302,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "live": {
+          "samples": 302,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "inView": {
+          "samples": 302,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "editorInView": {
+          "samples": 151,
+          "min": 3466065,
+          "max": 3468639
+        },
+        "births": {
+          "samples": 302,
+          "min": 40412,
+          "max": 43071,
+          "total": 12583991
+        },
+        "expired": {
+          "samples": 302,
+          "min": 40412,
+          "max": 43071,
+          "total": 12583991
+        }
+      }
+    },
+    {
+      "run": "recorder-cadence",
+      "scene": "starfield",
+      "recording": {
+        "audio": null,
+        "codec": "h264",
+        "discardedQueuedVideoFrames": 0,
+        "durationNs": 8900000000,
+        "frameCount": 534,
+        "frameRate": 60,
+        "id": "f554c112-c181-4a5d-8694-d105559a56f8",
+        "realtime": true,
+        "receivedVideoFrames": 530,
+        "repeatedVideoFrames": 4,
+        "resolution": [
+          1920,
+          1080
+        ],
+        "tracks": [
+          {
+            "file": "01-Screen.mp4",
+            "label": "Screen",
+            "source": {
+              "kind": "Screen",
+              "screen": "b5b5f4ed-6f42-44bc-b45f-a36b7eacce0f"
+            }
+          }
+        ],
+        "version": 1,
+        "decodedFrames": 534,
+        "identicalNeighbors": 0,
+        "framesWithCyan": 534
+      },
+      "traceSha256": [
+        "63833da6140c9d6f40f62fd937174e3636c537ab96faf6ddeda22668c94ac563"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 175630149,
+          "sha256": "9ba3918ad8ceb4f6fc878ec76f07d5431838ffbba0582af921c16c23d589ff69"
+        }
+      ],
+      "advancing": 302,
+      "editor": 114,
+      "previewAndSpout": 302,
+      "skippedRenderSlots": 0,
+      "senderDiscontinuities": 0,
+      "totalGpuMilliseconds": {
+        "samples": 302,
+        "median": 9.4806,
+        "p95": 14.0456,
+        "p99": 14.4603,
+        "max": 15.2818
+      },
+      "population": {
+        "submitted": {
+          "samples": 302,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "live": {
+          "samples": 302,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "inView": {
+          "samples": 302,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "editorInView": {
+          "samples": 114,
+          "min": 3464300,
+          "max": 3466529
+        },
+        "births": {
+          "samples": 302,
+          "min": 40100,
+          "max": 42892,
+          "total": 12583870
+        },
+        "expired": {
+          "samples": 302,
+          "min": 40100,
+          "max": 42892,
+          "total": 12583870
+        }
+      }
+    },
+    {
+      "run": "recorder-cadence-repeat",
+      "scene": "concert",
+      "recording": {
+        "audio": null,
+        "codec": "h264",
+        "discardedQueuedVideoFrames": 0,
+        "durationNs": 11316666666,
+        "frameCount": 679,
+        "frameRate": 60,
+        "id": "c5888aeb-c33e-46d4-aa25-404ef2177ee8",
+        "realtime": true,
+        "receivedVideoFrames": 678,
+        "repeatedVideoFrames": 1,
+        "resolution": [
+          1920,
+          1080
+        ],
+        "tracks": [
+          {
+            "file": "01-Screen.mp4",
+            "label": "Screen",
+            "source": {
+              "kind": "Screen",
+              "screen": "74d3e554-6fcb-4ac8-ad2f-9d11fabaea1f"
+            }
+          }
+        ],
+        "version": 1,
+        "decodedFrames": 679,
+        "identicalNeighbors": 50,
+        "framesWithLights": 628,
+        "blackoutFrames": 51,
+        "blackoutRuns": [
+          {
+            "first": 571,
+            "length": 51
+          }
+        ]
+      },
+      "traceSha256": [
+        "fdedc7fbaebee7cab7cab8d7f9dc6947e1e29863ff71fa928e60ba40794b817c"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 225037412,
+          "sha256": "a7aea771fa9b5a7ab71218ceb0b795fed66e09e326a19863836686dcd0594c1f"
+        }
+      ],
+      "advancing": 302,
+      "editor": 151,
+      "previewAndSpout": 302,
+      "skippedRenderSlots": 0,
+      "senderDiscontinuities": 0,
+      "totalGpuMilliseconds": {
+        "samples": 302,
+        "median": 5.6353,
+        "p95": 10.4754,
+        "p99": 11.3236,
+        "max": 11.4724
+      },
+      "population": {
+        "submitted": {
+          "samples": 302,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "live": {
+          "samples": 302,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "inView": {
+          "samples": 302,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "editorInView": {
+          "samples": 151,
+          "min": 692441,
+          "max": 693648
+        },
+        "births": {
+          "samples": 302,
+          "min": 8058,
+          "max": 8600,
+          "total": 2516935
+        },
+        "expired": {
+          "samples": 302,
+          "min": 8058,
+          "max": 8600,
+          "total": 2516935
+        }
+      }
+    },
+    {
+      "run": "recorder-cadence-repeat",
+      "scene": "starfield",
+      "recording": {
+        "audio": null,
+        "codec": "h264",
+        "discardedQueuedVideoFrames": 0,
+        "durationNs": 8883333333,
+        "frameCount": 533,
+        "frameRate": 60,
+        "id": "4a063601-0043-4984-8b15-05e1d76fed79",
+        "realtime": true,
+        "receivedVideoFrames": 528,
+        "repeatedVideoFrames": 5,
+        "resolution": [
+          1920,
+          1080
+        ],
+        "tracks": [
+          {
+            "file": "01-Screen.mp4",
+            "label": "Screen",
+            "source": {
+              "kind": "Screen",
+              "screen": "09fa9a62-0779-4d6c-a047-13353570f35d"
+            }
+          }
+        ],
+        "version": 1,
+        "decodedFrames": 533,
+        "identicalNeighbors": 0,
+        "framesWithCyan": 533
+      },
+      "traceSha256": [
+        "aa40d195e5318c88d6c910097313a0166292e54606300665961a05ccfb41e991"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 175324562,
+          "sha256": "85a048fc9e8688d738a31fe3dfae403b0194fbf35ca4b3581afdf574757b87b3"
+        }
+      ],
+      "advancing": 300,
+      "editor": 112,
+      "previewAndSpout": 300,
+      "skippedRenderSlots": 0,
+      "senderDiscontinuities": 0,
+      "totalGpuMilliseconds": {
+        "samples": 300,
+        "median": 7.2217,
+        "p95": 11.1036,
+        "p99": 12.0667,
+        "max": 14.1575
+      },
+      "population": {
+        "submitted": {
+          "samples": 300,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "live": {
+          "samples": 300,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "inView": {
+          "samples": 300,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "editorInView": {
+          "samples": 112,
+          "min": 3463999,
+          "max": 3467645
+        },
+        "births": {
+          "samples": 300,
+          "min": 40484,
+          "max": 42960,
+          "total": 12499584
+        },
+        "expired": {
+          "samples": 300,
+          "min": 40484,
+          "max": 42960,
+          "total": 12499584
+        }
+      }
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 # MapGyver qualification ledger
 
-**135/156 accepted (87%) · 10/21 phases complete.** Only complete gates are counted.
+**135/165 accepted (82%) · 10/30 phases complete.** Only complete gates are counted.
 See the [plan](../plan/MapGyver_Implementation_Plan.md) and [current status](mapgyver-status.md).
 
 ## Phase acceptance
@@ -146,6 +146,195 @@ Golden passed the compute workflow on Windows, Ubuntu and macOS. The packaged
 editors and Recorder were replayed with the final pin on Windows and Ubuntu.
 [Mixed-cadence tests](https://github.com/Golden-Geek/GoldenCore/actions/runs/49042285371) ·
 [Benchmark fixtures](../../apps/mapgyver/tests/fixtures/media-extensions)
+
+### M21–M29 Particle rendering
+
+Crowded-cell smoothing and an overlap response brought median opacity
+from 96.6% to 62.6% at 0.30 contribution in the 300,000-particle native
+reference. D3D11 and wgpu confirmed graduated strength and height falloff
+in the held Omni scene. The sparse cloud checks passed.
+[Dense haze evidence](evidence/mapgyver-particle-dense-haze-2026-12-13.json)
+
+Camera-native streaks and ghosts passed all 25 authored states on D3D11
+and wgpu. An opaque blocker hid the source flare. The ghost placement,
+show-time glitch, independent lights and save and reload checks passed.
+Eight flares added 0.22 ms at the median in the isolated 1080p camera
+test with one million spheres.
+[3D lens flare evidence](evidence/mapgyver-particle-lens-flares-2026-12-13.json)
+
+At 300,000 sphere slots, the matched Particle Test Omni shadow pass
+fell from 30.32–34.90 ms to 1.05–1.89 ms at the median. Both short
+1080p repeats held 60 simulation ticks per second. Conservative range
+and face culling preserved the two-face seam reference.
+[Particle Test Omni evidence](evidence/mapgyver-particle-test-omni-2026-12-13.json)
+
+The moving Omni reference paired 40 shadowed and unshadowed poses
+at each of three atlas resolutions with one million spheres. With
+1024 texels per face, the atlas took 3.55 ms at the median and the
+1080p camera plus atlas measured 5.72 ms at p95. Four poses per
+resolution restored the unshadowed image exactly.
+[Moving Omni evidence](evidence/mapgyver-particle-moving-omni-2026-12-13.json)
+
+A short Concert rehearsal paired Preview, a connected fullscreen
+Screen and the 720p30 particle editor with one million visible
+spheres. Windows reported all 361 advancing frames displayed and
+the app verified blackout and recovery on the identified Screen.
+The 12-second release smoke take then shared all 721 advancing
+frames across Preview, Screen and Recorder. Independent H.264
+decoding found the recorded blackout and recovered lighting.
+The bundled encoder shared all 1,202 advancing frames in a
+20-second check with zero repeats during measurement.
+[Concert fullscreen rehearsal](evidence/mapgyver-particle-concert-fullscreen-preflight-2026-12-13.json)
+
+The sustained Concert retry measured 600.07 seconds with renderer
+GPU time of 6.13 ms at p95 and 6.65 ms at p99. The H.264 queue filled
+during the take. Windows reported 38 dropped Presents and 28 other
+advancing frames had no Screen acceptance. The gate remains open.
+[Sustained Concert evidence](evidence/mapgyver-particle-concert-fullscreen-sustained-2026-12-13.json)
+
+The authored volume checks verified Omni cloud width, unlit clouds
+under Directional lights, Spot height controls and forward scattering
+on D3D11 and wgpu. One wgpu reload returned no preview image and
+the repeat passed.
+[Volumetric control evidence](evidence/mapgyver-particle-volume-controls-2026-12-13.json)
+
+Automatic haze covered a Spot 42 units from the camera on D3D11 and
+wgpu. The 3-unit manual limit extinguished the same beam and the fade
+softened the cutoff. The authored distance and fade survived automatic
+mode and project reload.
+[Volumetric distance evidence](evidence/mapgyver-particle-volume-distance-2026-12-13.json)
+
+Contact Hardening now includes every covered texel. Intel and NVIDIA
+passed all four subpixel sweeps for a one-texel translucent caster.
+The earlier authored filter check passed 30 lighting states, exact undo
+and redo images, and project reload on D3D11 and wgpu.
+[Thin-caster evidence](evidence/mapgyver-particle-thin-shadows-2026-12-13.json) ·
+[Authored filter evidence](evidence/mapgyver-particle-contact-shadows-2026-12-13.json)
+
+Starfield held five million visible quads through all 36,001 simulation
+frames in a recovered ten-minute interval. GPU p95 was 9.53 ms and
+p99 was 10.01 ms. Windows reported 28,607 display frames and 7,377
+drops in composed flip. The final desktop pixel check failed and the
+sustained Starfield gate remains open.
+[Ten-minute Starfield evidence](evidence/mapgyver-particle-fullscreen-starfield-2026-12-13.json)
+
+With the desktop reference before warmup, the ten-minute Dust
+release run passed all Windows fixture checks. Preview, Screen
+and Recorder shared all 36,007 advancing frames. The editor drew
+every second live tick at 720p. Independent display-output capture
+remains open.
+[Corrected ten-minute evidence](evidence/mapgyver-particle-fullscreen-dust-qualified-windows-2026-12-13.json)
+
+Sphere specular antialiasing passed all eight moving subpixel
+positions on NVIDIA and Intel. The portable particle suite
+validated the WGSL shader.
+[Specular antialiasing evidence](evidence/mapgyver-particle-specular-aa-2026-12-13.json)
+
+Over 600.08 seconds, fullscreen Dust shared all 36,006 advancing frames
+with Preview and Recorder. Windows reported each frame displayed and
+the H.264 take decoded all 37,873 frames with zero repeats. Including
+Screen retries, the renderer used 8.93 ms p95 and 9.23 ms p99 of GPU
+time. The 720p editor drew 60 fewer frames than its 30 fps target.
+Independent display-output capture remains open.
+[Ten-minute fullscreen evidence](evidence/mapgyver-particle-fullscreen-dust-sustained-2026-12-13.json)
+
+The fullscreen Dust run matched all 3,601 advancing renderer frames
+to Windows hardware independent flip events, Preview and Recorder.
+The take decoded all 5,466 frames with zero repeats. Renderer GPU
+time including Screen retries reached 8.30 ms p95 and 8.50 ms p99.
+Individual display-output frames and the ten-minute workloads remain
+open. [Fullscreen Dust evidence](evidence/mapgyver-particle-fullscreen-dust-2026-12-13.json)
+
+The [ten-minute Dust release run](evidence/mapgyver-particle-sustained-dust-2026-12-13.json)
+kept five million live centers in view throughout the advancing frames.
+GPU time reached 14.71 ms at p95 and 15.66 ms at p99. The largest interval
+lasted 574.96 ms. The run missed 1,652 scheduled slots and the take
+repeated 1,788 frames. Sustained delivery remains open.
+
+A partial Dust repeat found an over-budget frame in all 143 Windows
+samples with at least 50% 3D engine usage from other processes. Below
+50%, five of 20 samples contained one. The quiet control exited during
+warmup. [GPU contention evidence](evidence/mapgyver-particle-gpu-contention-2026-12-13.json)
+
+The [shared Windows delivery check](evidence/mapgyver-particle-shared-delivery-2026-12-13.json)
+joined all 2,421 advancing submissions to Preview, Spout and Recorder
+across eight short 1080p60 captures. Seven takes met cadence and GPU
+targets. Concert repeated its final frame in one take. Both five-million
+scenes passed twice. After a 30-second warmup, Dust shared 3,611 of
+3,611 advancing frames over one minute at 1080p60 and decoded all 5,476
+take frames without a repeat. Physical scanout and ten-minute delivery
+remain open.
+
+The [studio material check](evidence/mapgyver-particle-studio-2026-12-13.json)
+verified roughness-filtered reflections and diffuse fill in the existing
+Material controls. D3D11 and wgpu passed forward and deferred authoring
+checks. The D3D11 filter bands were within 0.0011 of numerical
+integration on Intel and NVIDIA. The isolated deferred camera took
+2.36 ms at the median with one million spheres. Moving specular edges
+and the other M25 delivery checks remain open.
+
+The [Recorder queue check](evidence/mapgyver-particle-recorder-cadence-2026-12-13.json)
+verified bounded frame ordering and decoded six 1080p60 takes. One Concert
+take recorded all 663 frames without repeats. The second reported one repeat.
+Every repeat across the six takes corresponded to a shortfall in readbacks
+received by the Recorder. Those captures used a separate Recorder render path.
+
+The [Concert check](evidence/mapgyver-particle-concert-2026-12-12.json)
+measured 904 advancing ticks with one million spheres and two moving
+Spot shadows. Preview and Spout accepted every tick. Each held image
+matched after the rig returned. The H.264 take decoded 48 consecutive
+black frames and reported ten repeats. Sustained delivery remains open.
+
+The [editor pressure check](evidence/mapgyver-particle-editor-pressure-2026-12-12.json)
+passed the four rate transitions in two runs on D3D11 while retaining
+the same five simulation buffers. A seeded birth age spread removed the
+empty birth ticks seen after load. The two final recovery windows kept
+all five million live centers in view and submitted all 612 ticks to
+Preview and Spout. The recorded cloud take used a 15 fps editor and
+repeated 158 of 530 decoded frames.
+
+The [short recording trials](evidence/mapgyver-particle-recording-2026-12-12.json)
+decoded all 3,228 frames at 1080p60. Five of six takes repeated frames.
+The first Starfield take reported zero repeats and 13.98 ms GPU frame
+time at p99. Its repeat reached 18.69 ms and reported 70 source repeats.
+Sustained delivery and shared Recorder frame identity remain open.
+
+The [population capture](evidence/mapgyver-particle-population-2026-12-12.json)
+counted all five million live sprite centers in the main view and one
+million in each sphere scene. Every measured tick had births and expirations.
+Five paused reset controls matched the Screen captures. Across 1,208 ticks,
+Preview and Spout accepted every submission. The sustained recording and
+physical delivery gates remain open.
+
+The [paused color check](evidence/mapgyver-particle-paused-color-2026-12-12.json)
+passed 12 exact RGBA comparisons across three launches while a duplicate
+played and after removal. Golden Video now preserves linear premultiplied
+samples on D3D11. The change is local and the project pin is unchanged.
+The combined app build passed ten shadow restores and accepted all 604
+advancing ticks at both the Window and Spout Screen.
+
+The [shadow depth check](evidence/mapgyver-particle-shadow-depth-2026-12-12.json)
+passed all nine D3D11 light views. The additional Omni face brings the
+reference totals to 16 sphere views and 48 cube views. One of six first
+restores matched in the initial run. After preserving the depth comparison
+order, [six fresh launches](evidence/mapgyver-particle-shadow-stability-2026-12-12.json)
+matched every held and restored image. Eight further restores also matched.
+
+The [720p30 editor run](evidence/mapgyver-particle-editor-2026-12-12.json)
+matched 605 editor draws to 1,210 advancing ticks and 19,357 GPU intervals.
+All Window and Spout submissions were accepted. Average GPU frame time fell
+for sprites and cloud density and rose for opaque spheres. Verification of
+visible counts, editor recovery, physical output and recording remains open.
+
+The [Windows timing capture](evidence/mapgyver-particle-gpu-passes-2026-12-12.json)
+matched 21,111 GPU intervals to 1,206 advancing ticks across four short
+application runs. Both paused scenes repeated exactly before an edit.
+Restoring shadows changed one pixel in each scene in that early capture.
+The repeat runs above passed. The sustained delivery gate remains open.
+
+| Phase | State | Gates | Evidence |
+| --- | --- | ---: | --- |
+| [M21–M29 Particle rendering](../plan/mapgyver-particle-renderer.md) | In progress | 0/9 | Windows D3D11 and wgpu passed five-pool draws, live births, intersecting sphere depth, weighted transparency and 24 lighting states with a shared shadow atlas. D3D11 matched 16 sphere views, 48 cube views, 17 opacity checks and three clustered lighting frames. For one million rounded cubes, the median isolated camera and shadow draw fell from 36.04 to 2.46 ms. [Cube results](evidence/mapgyver-particle-boxes-2026-12-12.json) Deferred lighting passed 11 image comparisons. The isolated 1080p camera draw for one million spheres under 32 overlapping Omnis fell from 21.54 to 3.36 ms at the median. Windows D3D11 and wgpu passed 23 beam checks and 17 cloud checks. D3D11 passed seven haze reference frames and seven density checks. The camera, shadows, haze and particle density took 4.91 ms at the median in an isolated 1080p run. Application throughput and moving image quality remain open. [Cloud results](evidence/mapgyver-particle-density-2026-12-12.json) · [Volume results](evidence/mapgyver-particle-volume-2026-12-12.json) · [Renderer progress](mapgyver-particle-renderer.md) · [Sphere results](evidence/mapgyver-particle-spheres-2026-12-12.json) · [Fade results](evidence/mapgyver-particle-transparency-2026-12-12.json) · [Shadow results](evidence/mapgyver-particle-shadows-2026-12-12.json) · [Lighting results](evidence/mapgyver-particle-clusters-2026-12-12.json) · [Deferred lighting](evidence/mapgyver-particle-deferred-2026-12-12.json) |
 
 ## Recorder software check
 

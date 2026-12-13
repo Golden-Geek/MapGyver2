@@ -68,7 +68,7 @@ try {
 	const code = shaderFields.find((node) => node.decl_id.split('/').at(-1) === 'shader_code');
 	assert.ok(code, JSON.stringify(shaderFields.map((node) => node.decl_id)));
 	await set(code, {
-		Str: 'void main() { float red = step(2.6, iTime); fragColor = vec4(red, 0.0, 1.0 - red, 1.0); }'
+		Str: 'void main() { float red = step(2.5, iTime); fragColor = vec4(red, 0.0, 1.0 - red, 1.0); }'
 	});
 
 	const { reference: sequence } = await edit({
@@ -103,6 +103,7 @@ try {
 		nodes.find((n) => n.uuid === timeline.uuid)
 	).find((n) => n.node_type === 'mapgyver.sequence.media_layer');
 	const blocks = [];
+	let shaderStart;
 	for (const [i, source] of [...videos, shader].entries()) {
 		const before = new Set(nodes.map((n) => n.uuid));
 		await edit({
@@ -118,6 +119,7 @@ try {
 		);
 		const timing = field(nodes, field(nodes, owner, 'parameters'), 'parameters/timing');
 		await set(field(nodes, timing, 'length_ms'), { Float: [2100, 1700, 3150][i] });
+		if (source === shader) shaderStart = field(nodes, timing, 'start_ms');
 		blocks.push(owner);
 	}
 
@@ -183,11 +185,11 @@ try {
 		);
 		assert.ok(Math.abs(stripe.x - second.x) < 2);
 		assert.ok(Math.abs(stripe.x + stripe.width - first.x - first.width) < 2);
+		const grip = handle.locator('.fade-grip');
+		const fill = await grip.evaluate((n) => getComputedStyle(n).fill);
 		await handle.hover();
-		assert.deepEqual(
-			await handle.evaluate((n) => [getComputedStyle(n).cursor, getComputedStyle(n).outlineStyle]),
-			['ew-resize', 'solid']
-		);
+		assert.equal(await handle.evaluate((n) => getComputedStyle(n).cursor), 'ew-resize');
+		assert.notEqual(await grip.evaluate((n) => getComputedStyle(n).fill), fill);
 		const rect = await handle.boundingBox();
 		await page.mouse.down();
 		await page.mouse.move(rect.x + 28, rect.y + rect.height / 2);
@@ -262,6 +264,7 @@ try {
 			'Playback must not repeatedly reinstall the same preview geometry'
 		);
 		await set(field(nodes, timeline, 'pause'), { Trigger: [] });
+		await page.getByRole('tab').filter({ hasText: /^Sequence Editor/ }).click();
 	}
 	if (!process.argv.includes('--baseline')) {
 		async function expectPixel(red) {
@@ -274,21 +277,42 @@ try {
 						.getImageData(image.width >> 1, image.height >> 1, 1, 1).data;
 					return pixel[red ? 0 : 2] > 245 && pixel[red ? 2 : 0] < 10 && pixel[1] < 10;
 				},
-				{ canvas, red }
+				{ canvas, red },
+				{ polling: 50 }
 			);
 		}
-		// The shader starts at 850 ms. Its uniform should cross 2.6 s on the Sequence,
-		// not 2.6 s after the start of the clip or 2.6 s after the app started.
+		// With the block at 850 ms, iTime reaches 2.5 s at Sequence time 3350 ms.
 		for (const [ms, red] of [
-			[2300, false],
-			[2800, true],
-			[2300, false]
+			[3200, false],
+			[3600, true],
+			[3200, false]
 		]) {
 			await set(position, { Float: ms });
 			await expectPixel(red);
 			await delay(200);
 			await expectPixel(red);
 		}
+		// The shader advances during a drag even while the playhead is paused.
+		const clip = await block(2).boundingBox();
+		const body = await block(2).locator('button.body').boundingBox();
+		assert(clip && body);
+		const x = body.x + body.width * 0.6;
+		const y = body.y + body.height / 2;
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		try {
+			await page.mouse.move(x - (350 / 3150) * clip.width, y);
+			await expectPixel(true);
+		} finally {
+			await page.mouse.up();
+		}
+		assert.equal(
+			(await graph()).find((n) => n.uuid === position.uuid).data.param.value.Float,
+			3200
+		);
+		await set(shaderStart, { Float: 850 });
+		await expectPixel(false);
+		await witness.bringToFront();
 		await set(field(nodes, timeline, 'play'), { Trigger: [] });
 		await expectPixel(true);
 		await expectPixel(false); // The loop returned to the lower shader time.

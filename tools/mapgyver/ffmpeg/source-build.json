@@ -1,5 +1,5 @@
 {
-	"revision": "mapgyver-video-sdk-1",
+	"revision": "mapgyver-video-sdk-2",
 	"build_directory": "ffmpeg-source",
 	"install_name": "mapgyver-video-sdk",
 	"source_date_epoch": 1793971242,
@@ -28,12 +28,32 @@
 		"bytes": 513543,
 		"root": "nasm-2.16.03"
 	},
+	"encoder_dependencies": {
+		"x264": {
+			"url": "https://codeload.github.com/mirror/x264/tar.gz/31e19f92f00c7003fa115047ce50978bc98c3a0d",
+			"sha256": "d053c9d86988d6bc78237ca5205865c5ddf99c98ef4cd9927eec8f6d388f6dd9",
+			"bytes": 943381,
+			"root": "x264-31e19f92f00c7003fa115047ce50978bc98c3a0d"
+		},
+		"x265": {
+			"url": "https://codeload.github.com/Multicorewareinc/x265/tar.gz/1d117bed4747758b51bd2c124d738527e30392cb",
+			"sha256": "ddb45be97924ab3d5da78e9c436418a12f812ae856cf3547e29e2bd69edcdf82",
+			"bytes": 1727318,
+			"root": "x265-1d117bed4747758b51bd2c124d738527e30392cb"
+		},
+		"snappy": {
+			"url": "https://codeload.github.com/google/snappy/tar.gz/6af9287fbdb913f0794d0148c6aa43b58e63c8e3",
+			"sha256": "31c566ed653abfa68963232e52a97b9b89841d5255dad3c88bd9d74db3039d28",
+			"bytes": 1109089,
+			"root": "snappy-6af9287fbdb913f0794d0148c6aa43b58e63c8e3"
+		}
+	},
 	"configure": [
 		"--prefix=/mapgyver-video-sdk",
 		"--target-os=mingw32",
 		"--arch=x86_64",
 		"--disable-autodetect",
-		"--disable-gpl",
+		"--enable-gpl",
 		"--disable-nonfree",
 		"--enable-version3",
 		"--enable-shared",
@@ -41,9 +61,16 @@
 		"--disable-debug",
 		"--disable-doc",
 		"--disable-programs",
+		"--enable-ffmpeg",
 		"--disable-encoders",
+		"--enable-encoder=libx264,libx265,prores_ks,hap,aac,pcm_s16le",
+		"--enable-libx264",
+		"--enable-libx265",
+		"--enable-libsnappy",
+		"--pkg-config-flags=--static",
 		"--disable-avdevice",
-		"--disable-avfilter",
+		"--disable-filters",
+		"--enable-filter=scale,aresample",
 		"--disable-network",
 		"--enable-x86asm",
 		"--enable-d3d11va",

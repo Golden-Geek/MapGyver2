@@ -19,6 +19,10 @@ fn main() -> std::io::Result<()> {
         println!("cargo:rustc-link-arg-bin=MapGyver=-Wl,-rpath,@executable_path/../Frameworks");
     }
     let out_dir = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR is not set"));
+    #[cfg(all(windows, feature = "native-video"))]
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        compile_particle_shaders(&out_dir)?;
+    }
     println!(
         "cargo:rustc-env=MAPGYVER_TARGET={}",
         std::env::var("TARGET").expect("TARGET is not set")
@@ -69,11 +73,70 @@ fn main() -> std::io::Result<()> {
         "load_shadertoy",
     ]);
     let recorder = tauri_build::InlinedPlugin::new().commands(&["open_recording"]);
+    let file_preview = tauri_build::InlinedPlugin::new().commands(&["video_frame", "shader_frame", "stop_shader"]);
     tauri_build::try_build(
         tauri_build::Attributes::new()
             .plugin("mapgyver-shader-library", shader_library)
-            .plugin("mapgyver-recorder", recorder),
+            .plugin("mapgyver-recorder", recorder)
+            .plugin("mapgyver-file-preview", file_preview),
     )
     .map_err(std::io::Error::other)?;
+    Ok(())
+}
+
+#[cfg(all(windows, feature = "native-video"))]
+fn compile_particle_shaders(out_dir: &Path) -> std::io::Result<()> {
+    use golden_codegen_support::d3d11::compile_shader;
+    use std::{ffi::CStr, fs};
+
+    const STAGES: [(&str, &CStr, &CStr); 11] = [
+        ("advance", c"advance", c"cs_5_0"),
+        ("vertex", c"vertex", c"vs_5_0"),
+        ("pixel", c"pixel", c"ps_5_0"),
+        ("setup", c"setup", c"cs_5_0"),
+        ("sphere-vertex", c"sphereRaster", c"vs_5_0"),
+        ("sphere-pixel", c"spherePixel", c"ps_5_0"),
+        ("cube-vertex", c"cubeRaster", c"vs_5_0"),
+        ("cube-pixel", c"cubePixel", c"ps_5_0"),
+        ("population", c"countPopulation", c"cs_5_0"),
+        ("sprite-vertex", c"spriteVertex", c"vs_5_0"),
+        ("sprite-pixel", c"spritePixel", c"ps_5_0"),
+    ];
+    for (name, count, sources) in [
+        (
+            "particles",
+            STAGES.len(),
+            &[
+                "src/media/particle/particles.hlsl",
+                "src/media/particle/solid.hlsl",
+                "src/media/particle/box.hlsl",
+                "src/media/particle/sphere.hlsl",
+                "src/media/particle/volume.hlsl",
+                "src/media/particle/population.hlsl",
+            ][..],
+        ),
+        ("particle-optical", 3, &["src/media/particle/optical/analysis.hlsl"][..]),
+    ] {
+        let mut source = String::new();
+        for path in sources {
+            println!("cargo:rerun-if-changed={path}");
+            source.push_str(&fs::read_to_string(path)?);
+            source.push('\n');
+        }
+        let stamp = out_dir.join(format!("{name}-sm5-v1.hlsl"));
+        let stages = &STAGES[..count];
+        let binary = |stage| out_dir.join(format!("{name}-{stage}.dxbc"));
+        if fs::read(&stamp).is_ok_and(|previous| previous == source.as_bytes())
+            && stages.iter().all(|(stage, ..)| binary(stage).is_file())
+        {
+            continue;
+        }
+        for (stage, entry, profile) in stages {
+            let code = compile_shader(&source, entry, profile)
+                .map_err(|error| std::io::Error::other(format!("{name} {stage}: {error}")))?;
+            fs::write(binary(stage), code)?;
+        }
+        fs::write(stamp, source)?;
+    }
     Ok(())
 }

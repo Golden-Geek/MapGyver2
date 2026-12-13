@@ -9,6 +9,9 @@
 	"permissions": [
 		"desktop-host",
 		"mapgyver-recorder:allow-open-recording",
+		"mapgyver-file-preview:allow-video-frame",
+		"mapgyver-file-preview:allow-shader-frame",
+		"mapgyver-file-preview:allow-stop-shader",
 		"mapgyver-shader-library:allow-browse-isf",
 		"mapgyver-shader-library:allow-load-isf",
 		"mapgyver-shader-library:allow-browse-fragcoord",

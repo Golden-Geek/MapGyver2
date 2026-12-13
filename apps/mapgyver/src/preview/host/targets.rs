@@ -9,7 +9,6 @@ use crate::{
 };
 use golden_core::app::NativeOutputBounds;
 use golden_video::{AlphaMode, ColorEncoding, OutputId, PixelFormat, TextureDescriptor};
-use std::collections::HashMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Target {
@@ -113,8 +112,7 @@ impl DisplayOutputs {
 
 #[derive(Default)]
 pub(super) struct Targets {
-    project: Option<uuid::Uuid>,
-    ids: HashMap<ScreenId, OutputId>,
+    active: Vec<Target>,
     next: u64,
     display_outputs: DisplayOutputs,
 }
@@ -128,35 +126,22 @@ impl Targets {
     }
 
     pub fn assign(&mut self, capture: &mut CapturedPreview) -> Result<Vec<Target>, String> {
-        if self.project != Some(capture.channels.project) {
-            self.ids.clear();
-            self.next = 1; // Output 1 is reserved for the host window.
-            self.project = Some(capture.channels.project);
-        }
-        self.ids.retain(|id, _| capture.catalog.contains(id));
-        for &screen in &capture.catalog {
-            if let std::collections::hash_map::Entry::Vacant(slot) = self.ids.entry(screen) {
-                self.next = self.next.checked_add(1).ok_or("native output identity exhausted")?;
-                slot.insert(OutputId::new(self.next).unwrap());
-            }
-        }
+        self.next = self.next.max(1); // Output 1 is reserved for the host window.
         let mut targets = Vec::new();
         for output in &capture.outputs {
             if !self.display_outputs.admits(&output.target) {
                 continue;
             }
-            let id = *self.ids.get(&output.screen).ok_or("output Screen was not captured")?;
             let route = capture
                 .screens
                 .iter_mut()
                 .find(|route| route.screen.id() == output.screen)
                 .ok_or("output Screen route was not captured")?;
-            route.output = Some(id);
-            targets.push(Target {
+            let mut target = Target {
                 project: capture.channels.project,
                 screen: output.screen,
                 authored: output.authored.clone(),
-                id,
+                id: OutputId::new(1).unwrap(),
                 kind: output.target.clone(),
                 frame_rate: output.frame_rate,
                 #[cfg(all(target_arch = "x86_64", feature = "video-files"))]
@@ -171,11 +156,27 @@ impl Targets {
                         AlphaMode::Opaque
                     },
                 },
-            });
+            };
+            if let Some(previous) = self.active.iter().find(|previous| previous.screen == target.screen) {
+                target.id = previous.id;
+                if !previous.same_binding(&target) {
+                    target.id = self.next_id()?;
+                }
+            } else {
+                target.id = self.next_id()?;
+            }
+            route.output = Some(target.id);
+            targets.push(target);
         }
         // Authored Screen order changes painter order only within a Screen, not native topology.
         targets.sort_by_key(|target| target.id);
+        self.active.clone_from(&targets);
         Ok(targets)
+    }
+
+    pub(super) fn next_id(&mut self) -> Result<OutputId, String> {
+        self.next = self.next.checked_add(1).ok_or("native output identity exhausted")?;
+        Ok(OutputId::new(self.next).unwrap())
     }
 }
 

@@ -1,0 +1,118 @@
+{
+  "date": "2026-12-13",
+  "milestone": "M25",
+  "scope": "Analytic sphere specular antialiasing in HLSL and WGSL.",
+  "method": {
+    "rendering": "Estimate the variation of the analytic normal within a pixel quad before clipping its silhouette. Add that variance to the GGX slope variance used by direct lights and the filtered studio environment. The deferred path carries the variance with the existing surface attributes and requires no additional buffer.",
+    "probe": "Render a polished 8 px analytic sphere under a directional light while stepping horizontally through one pixel. Compare the rendered footprint and integrated red-channel radiance at eight phases with filtering enabled and disabled. At each phase compare the production forward and deferred responses.",
+    "normalizedBrightnessSwing": "(maximum radiance - minimum radiance) / mean radiance",
+    "designReference": "https://www.jcgt.org/published/0010/02/02/"
+  },
+  "testResults": {
+    "nativeAdapters": [
+      "NVIDIA GeForce RTX 5080 Laptop GPU",
+      "Intel(R) Graphics"
+    ],
+    "identicalCoverageAtAllPhases": true,
+    "brightnessSamplesAdapter": "NVIDIA GeForce RTX 5080 Laptop GPU",
+    "brightnessSamples": [
+      {
+        "phase": 0,
+        "unfiltered": 0.00028312,
+        "forward": 0.06532228,
+        "deferred": 0.06542969
+      },
+      {
+        "phase": 1,
+        "unfiltered": 0.00047868,
+        "forward": 0.06852543,
+        "deferred": 0.0685482
+      },
+      {
+        "phase": 2,
+        "unfiltered": 0.00204039,
+        "forward": 0.07702321,
+        "deferred": 0.07692933
+      },
+      {
+        "phase": 3,
+        "unfiltered": 0.03058189,
+        "forward": 0.08688951,
+        "deferred": 0.08651173
+      },
+      {
+        "phase": 4,
+        "unfiltered": 30.56254649,
+        "forward": 0.09138769,
+        "deferred": 0.0907042
+      },
+      {
+        "phase": 5,
+        "unfiltered": 0.03058189,
+        "forward": 0.08699769,
+        "deferred": 0.08755755
+      },
+      {
+        "phase": 6,
+        "unfiltered": 0.00204039,
+        "forward": 0.07718879,
+        "deferred": 0.07745057
+      },
+      {
+        "phase": 7,
+        "unfiltered": 0.00047868,
+        "forward": 0.06848383,
+        "deferred": 0.06855202
+      }
+    ],
+    "normalizedBrightnessSwing": {
+      "unfiltered": 7.982560817194731,
+      "filtered": 0.33534432229678357
+    },
+    "maxForwardDeferredRelativeRadianceDifference": 0.0074790160469095455,
+    "oneMillionSpheres1080p": {
+      "forward": {
+        "frames": 30,
+        "medianCameraMs": 6.931888,
+        "medianTotalMs": 8.55104
+      },
+      "deferred": {
+        "frames": 30,
+        "medianCameraMs": 2.280832,
+        "medianTotalMs": 3.905472
+      }
+    },
+    "nativeSphereDepthAndOpacityReferencePassed": true,
+    "portableParticleTestsPassed": 36,
+    "portableParticleTestsIgnored": 1,
+    "desktopTimingTestsPassed": 5,
+    "physicalScreenTestsPassed": 3
+  },
+  "sourceSha256": {
+    "apps/mapgyver/src/media/particle/particles.hlsl": "1624dcdd2db7c7fa9247b45e31bd55685b95c2abf5d973c3e36d94e79b4a08d2",
+    "apps/mapgyver/src/media/particle/particles.wgsl": "741867bc1b46fc296d769f3b29d95d4267c9486cbbfe7ce96dc800ae01533956",
+    "apps/mapgyver/src/media/particle/solid.hlsl": "fad0653469b6dd347c7cc11847e675bac7fc7be352fc0f1357cce927b0221396",
+    "apps/mapgyver/src/media/particle/solid.wgsl": "9933f55bff24d963d505541f1be75385034f6611bf15dffc937a216931c17dce",
+    "apps/mapgyver/src/media/particle/sphere.hlsl": "baf1356df5b00e29e566fe5cce88328fd7f174838243ef9e04ca2ca201123577",
+    "apps/mapgyver/src/media/particle/sphere.wgsl": "170b72825aab4e923ab7df8c475e7e5dbd650f827cf13ea4d4ba2a2fb11d1cd3",
+    "apps/mapgyver/tests/native/particle_sphere.cpp": "5f450bd4397c30d59b0958a1fa008af18a16c928628ce3ba1013ca990468e505"
+  },
+  "artifacts": [
+    {
+      "path": "target/particle-specular-aa/probe.exe",
+      "sha256": "4a16c04b6477e69ba2bc51837c20389d999ae8d3e9f02a594ced524846f8cda7"
+    },
+    {
+      "path": "target/particle-specular-aa/one-million-spots.txt",
+      "sha256": "bdad5d9de01b29067c5d613307c3faac0b9b8e29136f05028416714e51f8d611"
+    },
+    {
+      "path": "target/particle-specular-aa-wgpu-tests.log",
+      "sha256": "883dc0577b421a1361a08a613f6d91e730a0830b23d78c274ab56b7659845a94"
+    }
+  ],
+  "limits": [
+    "The subpixel brightness probe ran through the production shader on D3D11. The WGSL program passed the portable application tests. A matching portable subpixel image capture remains open.",
+    "The million-sphere timing measures isolated camera and shadow work. The corrected ten-minute Dust run used the retained release executable."
+  ]
+}

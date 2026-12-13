@@ -1,7 +1,4 @@
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    hash::{DefaultHasher, Hash, Hasher},
-};
+use std::collections::{BTreeMap, BTreeSet};
 
 use golden_core::{
     extensions::{ExtensionPackage, NodeField},
@@ -9,18 +6,19 @@ use golden_core::{
     parameter::ParamValue,
 };
 use golden_video::compute::{
-    ComputeDefinition, ComputeFormat, ComputeInvocation, ComputePass, ComputeProgram, ComputeResource,
+    ComputeDefinition, ComputeFormat, ComputeInvocation, ComputePass, ComputeProgram, ComputeResource, LiveUniform,
 };
 use serde::Deserialize;
 
 use crate::{app::AppEngine, media::sequence::animation::Samples};
 
-use super::{child_path, children, field, unit, value};
+use super::super::protocol::ChannelReference;
+use super::{child_path, children, field, value};
+use golden_core::node::NodeUuid;
 
 const MAX_COMPUTE_BYTES: u64 = 32 * 1024 * 1024;
-const MAX_STROKE_POINTS: usize = 256;
-const SEED_HEADER: usize = 16;
-const SEED_SEGMENT: usize = 32;
+const MAX_TEXTURE_ROWS: usize = 8;
+const MAX_TEXTURE_COLUMNS: usize = 4;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -33,7 +31,8 @@ pub(super) struct Layout {
     #[serde(default)]
     uniforms: Vec<Uniform>,
     paused: Option<String>,
-    seed_strokes: Option<SeedLayout>,
+    live_input: Option<LiveInput>,
+    texture_rows: Option<TextureRows>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -108,15 +107,70 @@ struct Uniform {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SeedLayout {
+struct LiveInput {
     resource: usize,
+    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct TextureRows {
+    texture_resource: usize,
+    uniform_resource: usize,
     collection: String,
-    radius: String,
-    samples: String,
-    point: String,
+    textures: Vec<String>,
+    fields: Vec<RowField>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+enum RowField {
+    Float { parameter: String },
+    EnumIndex { parameter: String, values: Vec<String> },
+    TexturePresent { column: usize },
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::media) struct Atlas {
+    pub slot: usize,
+    pub extent: golden_video::Extent2D,
+    pub rows: usize,
+    pub columns: usize,
+}
+
+#[derive(Clone)]
+pub(in crate::media) struct Capture {
+    pub invocation: ComputeInvocation,
+    pub atlas: Option<Atlas>,
+    pub textures: Vec<Option<ChannelReference>>,
+    targets: Vec<Option<NodeUuid>>,
+}
+
+impl Capture {
+    pub fn resolve(
+        &mut self,
+        mut resolve: impl FnMut(NodeUuid) -> Result<Option<ChannelReference>, String>,
+    ) -> Result<(), String> {
+        self.textures.clear();
+        for source in &self.targets {
+            self.textures.push(source.map(&mut resolve).transpose()?.flatten());
+        }
+        Ok(())
+    }
+
+    pub fn dependencies(&self) -> impl Iterator<Item = ChannelReference> + '_ {
+        self.textures.iter().flatten().copied()
+    }
 }
 
 impl Layout {
+    pub(super) fn parameter_paths(&self) -> impl Iterator<Item = &str> {
+        self.uniforms
+            .iter()
+            .flat_map(|uniform| uniform.fields.iter().map(String::as_str))
+            .chain(self.paused.as_deref())
+    }
+
     pub(super) fn prepare(
         &self,
         package: &ExtensionPackage,
@@ -146,14 +200,24 @@ impl Layout {
         {
             return Err("compute paused requires a Bool parameter".into());
         }
-        if let Some(seeds) = &self.seed_strokes {
-            let bytes = self
-                .uniform_bytes(seeds.resource)
-                .ok_or("compute seeds require a uniform buffer")?;
-            if !bound.insert(seeds.resource) {
-                return Err("compute seed buffer is already bound".into());
+        if let Some(input) = &self.live_input {
+            if !bound.insert(input.resource)
+                || self.uniform_bytes(input.resource).is_none()
+                || input.name.is_empty()
+                || input.name.len() > 64
+                || !input
+                    .name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+            {
+                return Err("invalid transient input declaration".into());
             }
-            seeds.validate(fields, seed_capacity(bytes))?;
+        }
+        if let Some(rows) = &self.texture_rows {
+            if !bound.insert(rows.uniform_resource) || rows.texture_resource == self.output {
+                return Err("invalid texture row resources".into());
+            }
+            rows.validate(self, fields)?;
         }
 
         let source = package.asset(&self.source).ok_or("compute WGSL asset is missing")?;
@@ -176,7 +240,8 @@ impl Layout {
         engine: &AppEngine,
         settings: NodeId,
         samples: &Samples,
-    ) -> Option<ComputeInvocation> {
+        live: &mut Option<LiveUniform>,
+    ) -> Option<Capture> {
         let read = |path| value(engine, settings, path, samples);
         let mut invocation = prepared.clone();
         if let Some(path) = &self.paused {
@@ -198,14 +263,79 @@ impl Layout {
             }
             invocation.set_uniform(uniform.resource, &data).ok()?;
         }
-        if let Some(seeds) = &self.seed_strokes {
-            let data = seeds.capture(engine, settings, samples, self.uniform_bytes(seeds.resource)?)?;
-            let mut revision = DefaultHasher::new();
-            data.hash(&mut revision);
-            invocation.reset_revision = revision.finish();
-            invocation.set_uniform(seeds.resource, &data).ok()?;
+        if let Some(input) = &self.live_input {
+            let uniform = self.live_output(live, input)?;
+            invocation.set_live_uniform(input.resource, uniform).ok()?;
         }
-        Some(invocation)
+        let mut capture = Capture {
+            invocation,
+            atlas: None,
+            targets: Default::default(),
+            textures: Default::default(),
+        };
+        if let Some(rows) = &self.texture_rows {
+            rows.capture(self, engine, settings, samples, &mut capture)?;
+        }
+        Some(capture)
+    }
+
+    fn live_output(&self, live: &mut Option<LiveUniform>, input: &LiveInput) -> Option<LiveUniform> {
+        if let Some(output) = live {
+            return Some(output.clone());
+        }
+        let output = LiveUniform::new(self.uniform_bytes(input.resource)?).ok()?;
+        *live = Some(output.clone());
+        Some(output)
+    }
+
+    pub(super) fn write_input(&self, live: &mut Option<LiveUniform>, name: &str, bytes: Vec<u8>) -> Result<(), String> {
+        let input = self
+            .live_input
+            .as_ref()
+            .filter(|input| input.name == name)
+            .ok_or("unknown transient input")?;
+        self.live_output(live, input)
+            .ok_or("transient input is unavailable")?
+            .publish(bytes)
+            .map_err(|error| error.to_string())
+    }
+
+    pub(super) fn texture_rows_folder(&self, engine: &AppEngine, settings: NodeId) -> Option<NodeId> {
+        child_path(engine, settings, &self.texture_rows.as_ref()?.collection)
+    }
+
+    pub(super) fn viewport(
+        &self,
+        invocation: &ComputeInvocation,
+        fields: &[NodeField],
+        paths: &[String],
+    ) -> Result<super::super::protocol::MediaComputeViewport, String> {
+        if paths.len() > 32 || paths.iter().any(|path| field(fields, path).is_none()) {
+            return Err("native viewport controls must name declared fields".into());
+        }
+        let extent = invocation.output_descriptor().extent;
+        let mut inspector = paths.to_vec();
+        let collection = self.texture_rows.as_ref().map(|layout| layout.collection.clone());
+        let rows = collection.as_ref().and_then(|path| match field(fields, path) {
+            Some(NodeField::Collection {
+                max_rows, row_label, ..
+            }) => Some((*max_rows, row_label.clone())),
+            _ => None,
+        });
+        if let Some(path) = &collection
+            && !inspector.contains(path)
+        {
+            inspector.push(path.clone());
+        }
+        Ok(super::super::protocol::MediaComputeViewport {
+            width: extent.width(),
+            height: extent.height(),
+            inspector,
+            collection,
+            row_limit: rows.as_ref().map(|(limit, _)| *limit),
+            row_label: rows.map(|(_, label)| label),
+            embed_panel: None,
+        })
     }
 
     fn uniform_bytes(&self, resource: usize) -> Option<usize> {
@@ -223,85 +353,112 @@ fn default<'a>(fields: &'a [NodeField], path: &str) -> Option<&'a ParamValue> {
     }
 }
 
-fn seed_capacity(bytes: usize) -> usize {
-    bytes.saturating_sub(SEED_HEADER) / SEED_SEGMENT
-}
-
-impl SeedLayout {
-    fn validate(&self, fields: &[NodeField], capacity: usize) -> Result<(), String> {
-        let Some(NodeField::Collection { fields, max_rows, .. }) = field(fields, &self.collection) else {
-            return Err("compute seeds require a stroke collection".into());
+impl TextureRows {
+    fn atlas(&self, layout: &Layout, rows: usize) -> Option<Atlas> {
+        let Resource::Texture {
+            width,
+            height,
+            format: Format::Rgba8Unorm,
+        } = *layout.resources.get(self.texture_resource)?
+        else {
+            return None;
         };
-        if usize::from(*max_rows) > capacity || !matches!(default(fields, &self.radius), Some(ParamValue::Float(_))) {
-            return Err("compute seeds require Float radii and capacity for every stroke".into());
-        }
-        let Some(NodeField::Collection { fields, max_rows, .. }) = field(fields, &self.samples) else {
-            return Err("compute seeds require a sample collection on each stroke".into());
-        };
-        if usize::from(*max_rows) > MAX_STROKE_POINTS
-            || !matches!(default(fields, &self.point), Some(ParamValue::Vec3(..)))
+        let columns = self.textures.len();
+        if !(1..=MAX_TEXTURE_COLUMNS).contains(&columns)
+            || !(1..=MAX_TEXTURE_ROWS).contains(&rows)
+            || !(width as usize).is_multiple_of(columns)
+            || !(height as usize).is_multiple_of(rows)
         {
-            return Err(format!(
-                "compute seeds require at most {MAX_STROKE_POINTS} Vec3 pressure samples per stroke"
-            ));
+            return None;
+        }
+        Some(Atlas {
+            slot: self.texture_resource,
+            extent: golden_video::Extent2D::new(width, height).ok()?,
+            rows,
+            columns,
+        })
+    }
+
+    fn max_rows(&self, layout: &Layout) -> Option<usize> {
+        let bytes = layout.uniform_bytes(self.uniform_resource)?;
+        let stride = (self.fields.len() * 4).next_multiple_of(16);
+        (stride > 0 && bytes.is_multiple_of(stride)).then(|| bytes / stride)
+    }
+
+    fn validate(&self, layout: &Layout, fields: &[NodeField]) -> Result<(), String> {
+        let Some(NodeField::Collection { fields, max_rows, .. }) = field(fields, &self.collection) else {
+            return Err("texture rows require a collection".into());
+        };
+        let rows = usize::from(*max_rows);
+        if self.atlas(layout, rows).is_none()
+            || self.max_rows(layout) != Some(rows)
+            || !self
+                .textures
+                .iter()
+                .all(|path| matches!(default(fields, path), Some(ParamValue::Reference(_))))
+            || !self.fields.iter().all(|binding| match binding {
+                RowField::Float { parameter } => matches!(default(fields, parameter), Some(ParamValue::Float(_))),
+                RowField::EnumIndex { parameter, values } => {
+                    matches!(default(fields, parameter), Some(ParamValue::Enum(value)) if values.contains(value))
+                        && (1..=32).contains(&values.len())
+                }
+                RowField::TexturePresent { column } => *column < self.textures.len(),
+            })
+        {
+            return Err("invalid texture row bindings or buffer dimensions".into());
         }
         Ok(())
     }
 
-    fn capture(&self, engine: &AppEngine, owner: NodeId, sampled: &Samples, bytes: usize) -> Option<Vec<u8>> {
-        let collection = child_path(engine, owner, &self.collection)?;
-        let capacity = seed_capacity(bytes);
-        let mut strokes = Vec::new();
-        for (index, row) in children(engine, collection).enumerate() {
-            if index >= capacity {
-                return None;
-            }
-            let ParamValue::Float(radius) = value(engine, row, &self.radius, sampled)? else {
-                return None;
-            };
-            let radius = unit(*radius)?.clamp(0.001, 0.2);
-            let mut points = Vec::new();
-            for point in children(engine, child_path(engine, row, &self.samples)?) {
-                if points.len() >= MAX_STROKE_POINTS {
-                    return None;
-                }
-                let ParamValue::Vec3(x, y, pressure) = value(engine, point, &self.point, sampled)? else {
-                    return None;
+    fn capture(
+        &self,
+        layout: &Layout,
+        engine: &AppEngine,
+        settings: NodeId,
+        samples: &Samples,
+        capture: &mut Capture,
+    ) -> Option<()> {
+        let folder = child_path(engine, settings, &self.collection)?;
+        let rows = self.max_rows(layout)?;
+        let atlas = self.atlas(layout, rows)?;
+        let mut uniform = vec![0; layout.uniform_bytes(self.uniform_resource)?];
+        let stride = uniform.len() / rows;
+        for (index, row) in children(engine, folder).take(rows).enumerate() {
+            let get = |path| value(engine, row, path, samples);
+            let targets = self
+                .textures
+                .iter()
+                .map(|path| match get(path) {
+                    Some(ParamValue::Reference(reference)) if !reference.is_empty() => Some(reference.uuid),
+                    _ => None,
+                })
+                .collect::<Vec<_>>();
+            for (slot, binding) in self.fields.iter().enumerate() {
+                let value = match binding {
+                    RowField::Float { parameter } => match get(parameter)? {
+                        ParamValue::Float(value) => *value as f32,
+                        _ => return None,
+                    },
+                    RowField::EnumIndex { parameter, values } => match get(parameter)? {
+                        ParamValue::Enum(value) => values.iter().position(|choice| choice == value)? as f32,
+                        _ => return None,
+                    },
+                    RowField::TexturePresent { column } => {
+                        if targets[*column].is_some() {
+                            1.0
+                        } else {
+                            0.0
+                        }
+                    }
                 };
-                let strength = 0.25 + 0.75 * unit(*pressure)?;
-                points.push([unit(*x)?, unit(*y)?, radius * strength, strength]);
+                let offset = index * stride + slot * 4;
+                uniform[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
             }
-            if !points.is_empty() {
-                strokes.push(points);
-            }
+            capture.targets.extend(targets);
         }
-
-        // Reserve a segment for each stroke, then share remaining capacity
-        // in proportion to the detail still needed to represent each stroke.
-        let mut extra_space = capacity - strokes.len();
-        let mut extra_needed: usize = strokes.iter().map(|points| points.len().saturating_sub(2)).sum();
-        let mut data = vec![0; SEED_HEADER];
-        for points in strokes {
-            let detail = points.len().saturating_sub(2);
-            let extra = if extra_needed == 0 {
-                0
-            } else {
-                detail * extra_space.min(extra_needed) / extra_needed
-            };
-            extra_needed -= detail;
-            extra_space -= extra;
-            let segments = 1 + extra;
-            for index in 0..segments {
-                let start = points[index * (points.len() - 1) / segments];
-                let end = points[(index + 1) * (points.len() - 1) / segments];
-                for component in start.into_iter().chain(end) {
-                    data.extend_from_slice(&component.to_le_bytes());
-                }
-            }
+        if capture.targets.iter().any(Option::is_some) {
+            capture.atlas = Some(atlas);
         }
-        let count = seed_capacity(data.len()) as f32;
-        data[..4].copy_from_slice(&count.to_le_bytes());
-        data.resize(bytes, 0);
-        Some(data)
+        capture.invocation.set_uniform(self.uniform_resource, &uniform).ok()
     }
 }

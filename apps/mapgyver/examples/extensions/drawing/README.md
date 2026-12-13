@@ -7,23 +7,27 @@ MapGyver replays the saved data through Golden Video's canvas at the Final chann
 resolution. Preview, Composition and Screens can consume that channel with the
 editor closed.
 
-From the workspace root with the pinned Node and Cargo tools installed:
+Install `drawing.golden-extension` from **File → Manage Extensions** and
+restart MapGyver. Then choose **Add Media → Extensions → Drawing** and use
+the Open Editor icon on the Drawing row. Brush settings appear in the editor
+and in the main Inspector. The editor shows the rendered drawing beneath your
+current gesture. With Drawing selected, **Drawing → Clear drawing** removes all
+strokes in one undoable edit.
+
+To build the archive from the workspace root with the pinned Node and Cargo tools:
 
 ```sh
 npm ci
 node apps/mapgyver/examples/extensions/drawing/build.mjs target/drawing-extension
 cargo run --locked --manifest-path golden/Cargo.toml -p golden_extensions --bin golden_extension -- pack target/drawing-extension target/drawing.golden-extension
-MapGyver --install-extension target/drawing.golden-extension
 ```
 
-Launch MapGyver, choose **Drawing** from **Add Media**, and open **Drawing Editor**
-from the Drawing row. The editor shows the rendered drawing beneath your current
-gesture. The same Final channel is available in **Media Preview**.
+The package uses the public Golden panel and record APIs. Its WebAssembly
+operation reads X, Y, and pressure from each sample and computes the palette,
+opacity and geometry of the canvas commands. X and Y are normalized to the
+whole image. Brush radius is a fraction of the shorter image edge. Wetness
+changes feathering and coverage. The SDK includes the built WASM module and
+its Rust source for authors who want to change the brush model.
 
-The package uses the public Golden panel and record APIs and declares the MapGyver
-`canvasStrokes` renderer. The renderer reads X, Y, and pressure from a Vec3 parameter
-on each sample. X and Y are normalized to the whole image. Brush radius is a fraction
-of the shorter image edge. Wetness changes feathering and coverage.
-
-A rendered Drawing admits up to 32,768 samples and 8,192 brush dabs. The project
-preserves the authored strokes if the canvas exceeds rendered work limits.
+A Drawing can produce up to 8,192 canvas commands. The project preserves the
+authored strokes if the canvas exceeds the renderer's work budget.

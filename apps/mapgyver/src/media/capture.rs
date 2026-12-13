@@ -32,6 +32,33 @@ pub struct CapturedChannels {
     source_guard: RevisionGuard,
 }
 
+#[cfg(browser_preview)]
+impl CapturedChannels {
+    pub(crate) fn validate_frame_perfect(&self) -> Result<(), String> {
+        for channel in self.channels.iter().filter(|channel| channel.enabled) {
+            let supported = channel.sequence_placements.is_none()
+                && channel.definition.as_ref().is_none_or(|definition| {
+                    matches!(
+                        definition.source,
+                        ChannelSource::ParticleSystem
+                            | ChannelSource::Reference { .. }
+                            | ChannelSource::Composition { .. }
+                            | ChannelSource::Picture { .. }
+                            | ChannelSource::Shader { .. }
+                            | ChannelSource::SolidColor { .. }
+                    )
+                });
+            if !supported {
+                return Err(
+                    "This take uses a source that needs Realtime recording (Video, Sequence, Matrix or live input)"
+                        .into(),
+                );
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct CapturedAsset {
     pub record: AssetRecord,
@@ -57,9 +84,9 @@ pub(super) struct CapturedChannel {
     pub shader_inputs: [Option<ChannelReference>; TEXTURE_INPUTS],
     pub effects: Vec<CapturedEffect>,
     pub fx_parent: Option<ChannelReference>,
-    pub canvas: Option<Arc<super::extensions::drawing::Scene>>,
+    pub canvas: Option<Arc<super::extensions::canvas::Scene>>,
     #[cfg(particle_gpu)]
-    pub compute: Option<Arc<golden_video::compute::ComputeInvocation>>,
+    pub compute: Option<Arc<super::extensions::compute::Capture>>,
     #[cfg(particle_gpu)]
     pub particle: Option<super::particle::gpu::Scene>,
     #[cfg(particle_gpu)]
@@ -144,17 +171,30 @@ impl CapturedChannel {
                     .iter()
                     .flat_map(|effect| effect.inputs.iter().flatten().copied()),
             )
+            .chain(self.compute_dependencies())
             .chain(self.particle_owner())
-            .chain(self.particle_flows())
+            .chain(self.particle_inputs())
     }
-    fn particle_flows(&self) -> impl Iterator<Item = ChannelReference> + '_ {
+    fn compute_dependencies(&self) -> impl Iterator<Item = ChannelReference> + '_ {
+        #[cfg(particle_gpu)]
+        return self.compute.iter().flat_map(|compute| compute.dependencies());
+        #[cfg(not(particle_gpu))]
+        std::iter::empty()
+    }
+
+    fn particle_inputs(&self) -> impl Iterator<Item = ChannelReference> + '_ {
         #[cfg(particle_gpu)]
         return self.particle.iter().flat_map(|scene| {
-            scene
-                .flows
-                .iter()
+            scene.inputs.iter().flatten().flat_map(|input| {
+                use super::particle::gpu::TextureInput;
+                match input {
+                    TextureInput::Flow(flow) => [Some(flow.motion), flow.depth],
+                    TextureInput::Mask(source) => [Some(*source), None],
+                    TextureInput::Mesh(_) => [None, None],
+                }
+                .into_iter()
                 .flatten()
-                .flat_map(|input| [Some(input.motion), input.depth].into_iter().flatten())
+            })
         });
         #[cfg(not(particle_gpu))]
         std::iter::empty()
@@ -167,7 +207,7 @@ impl CapturedChannel {
     }
     pub fn derived(&self) -> bool {
         self.particle_owner().is_some()
-            || self.particle_flows().next().is_some()
+            || self.particle_inputs().next().is_some()
             || !self.effects.is_empty()
             || self.definition.as_ref().is_some_and(|definition| {
                 matches!(
@@ -570,9 +610,27 @@ pub(crate) fn capture_channels_with_time(
             None => (None, false),
         };
         #[cfg(particle_gpu)]
+        if enabled && let Some(compute) = &mut compute {
+            Arc::make_mut(compute).resolve(|source| {
+                guards.push(manager.membership_guard());
+                let Some(selection) = super::source_selection(engine, source).ok() else {
+                    return Ok(None);
+                };
+                Ok(selection.capture(engine, &mut guards)?.filter(|input| {
+                    if input.media == reference.media || (!seen.contains(input) && seen.len() >= limit) {
+                        return false;
+                    }
+                    if seen.insert(*input) {
+                        pending.push_back(*input);
+                    }
+                    true
+                }))
+            })?;
+        }
+        #[cfg(particle_gpu)]
         if enabled && let Some(scene) = &mut particle {
             let mut resolved = std::collections::HashMap::new();
-            scene.resolve_flows(|source| {
+            scene.resolve_inputs(|source| {
                 if let Some(&known) = resolved.get(&source) {
                     return Ok(known);
                 }
@@ -1013,7 +1071,7 @@ pub(crate) fn capture_channels_with_time(
             shader_file_revision,
             #[cfg(all(windows, feature = "native-video"))]
             shader_position: block_time
-                .map(|time| golden_time::ShowPosition::from_nanos(time.sequence_position.min(i64::MAX as u64) as i64)),
+                .map(|time| golden_time::ShowPosition::from_nanos(time.elapsed.min(i64::MAX as u64) as i64)),
             #[cfg(web_runtime)]
             web_control,
             #[cfg(kinect_runtime)]

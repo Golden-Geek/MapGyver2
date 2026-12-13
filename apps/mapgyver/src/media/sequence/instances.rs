@@ -25,11 +25,11 @@ pub(in crate::media) struct BlockTime {
     path: Uuid,
     pub position: u64,
     #[cfg(all(windows, feature = "native-video"))]
-    pub sequence_position: u64,
+    pub elapsed: u64,
 }
 
 impl BlockTime {
-    pub(super) fn new(parent: Option<Self>, block: Uuid, position: u64, _sequence_position: u64) -> Self {
+    pub(super) fn new(parent: Option<Self>, block: Uuid, position: u64, _elapsed: u64) -> Self {
         let path = parent.map_or(block, |parent| {
             let hash = Sha256::new()
                 .chain_update(parent.path.as_bytes())
@@ -41,7 +41,7 @@ impl BlockTime {
             path,
             position,
             #[cfg(all(windows, feature = "native-video"))]
-            sequence_position: _sequence_position,
+            elapsed: _elapsed,
         }
     }
 }
@@ -77,6 +77,21 @@ impl<'a> PlaybackChannels<'a> {
         if !values.is_empty() {
             self.values.insert(time.path, values);
         }
+    }
+
+    pub(super) fn extension_media(
+        &mut self,
+        source: ChannelReference,
+    ) -> Result<Option<&'a super::super::MediaNode>, String> {
+        let media = self
+            .resolver
+            .leaf(source.media)?
+            .and_then(|leaf| self.engine.node_id_by_uuid(leaf.0))
+            .and_then(|id| self.engine.nodes.get(id));
+        Ok(match media {
+            Some(AppNode::Media(media)) if media.kind() == MediaKind::Extension => Some(media.as_ref()),
+            _ => None,
+        })
     }
 
     pub fn resolve(&self, output: ChannelReference) -> (ChannelReference, Option<BlockTime>) {
@@ -116,7 +131,11 @@ impl<'a> PlaybackChannels<'a> {
         if self.values(Some(time)).is_empty()
             && !matches!(
                 media.kind(),
-                MediaKind::Sequence | MediaKind::Video | MediaKind::Composition | MediaKind::Shader
+                MediaKind::Sequence
+                    | MediaKind::Video
+                    | MediaKind::Composition
+                    | MediaKind::Shader
+                    | MediaKind::Extension
             )
         {
             return Ok(source);

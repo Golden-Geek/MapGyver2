@@ -22,7 +22,12 @@ pub(in crate::media) fn pass(key: Key, output: TextureId) -> Result<RenderPass, 
     let program = PROGRAM
         .get_or_init(|| {
             #[cfg(native_d3d11)]
-            return ProcedureProgram::compile_hlsl(include_str!("analysis.hlsl"));
+            return ProcedureProgram::from_d3d11_bytecode(
+                include_bytes!(concat!(env!("OUT_DIR"), "/particle-optical-advance.dxbc")),
+                include_bytes!(concat!(env!("OUT_DIR"), "/particle-optical-vertex.dxbc")),
+                include_bytes!(concat!(env!("OUT_DIR"), "/particle-optical-pixel.dxbc")),
+                None,
+            );
             #[cfg(not(native_d3d11))]
             return ProcedureProgram::compile_wgsl(include_str!("analysis.wgsl"));
         })

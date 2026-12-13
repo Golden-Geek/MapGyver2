@@ -88,8 +88,8 @@ if [[ -z $depends ]]; then
     echo 'No Debian runtime dependencies listed.' >&2
     exit 1
 fi
-# wgpu loads the Vulkan loader at runtime.
-depends+=', libvulkan1'
+# wgpu loads the Vulkan loader at runtime. The Recorder runs the distro command.
+depends+=', libvulkan1, ffmpeg'
 
 npm exec -- tauri bundle --bundles deb "${mode[@]}" "${target_args[@]}"
 archive_name=$(node -p 'const { productName, version } = require("./tauri.conf.json");

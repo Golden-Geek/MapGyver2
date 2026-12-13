@@ -2,10 +2,10 @@
 
 ## Million-particle scenes and Omni emitters
 
-Set the Particle Scene's **Capacity** to as many as **2,000,000** live slots and
+Set the Particle Scene's **Capacity** to as many as **5,000,000** live slots and
 enter the emitter's **Rate** directly in particles per second. A steady population
 is approximately Rate × Lifetime, capped by the scene capacity. For example,
-500,000 particles/s and a 4-second lifetime fill the 2-million-slot scene on
+1,250,000 particles/s and a 4-second lifetime fill the 5-million-slot scene on
 Reset. Start with **Particle Size** at 1–2 px to limit overlapping transparency.
 Frame rate depends on GPU, output resolution, overdraw and active forces or GLSL.
 
@@ -14,11 +14,12 @@ direction from its Position. Omni has no Rotation or Spread controls. It also
 works as the Shared Emitter in Circle and Line groups. Point, Directional and
 Box keep their original behavior.
 
-Large scenes distribute simulation across up to eight backend-bounded pools with
-unique scene-wide GLSL indices. The channel combines their premultiplied images in
-pool order, and the independent editor view draws the same state through its own
-camera without ticking it again. The pool buffers take about 122 MiB total at
-maximum capacity, before render targets or other scene resources.
+Large scenes interleave scene-wide GLSL indices across up to five GPU pools.
+Each camera draws all pools into one target in pool order. The independent editor
+camera reads the same state without ticking it again. Five million 64-byte slots
+and nine control entries per pool use about 305 MiB before render targets and
+other scene resources. See the [rendering plan](../plan/mapgyver-particle-renderer.md)
+for the performance targets and qualification workload.
 
 ## Authoring forces, patterns and size
 
@@ -33,12 +34,13 @@ SDR stage clips them. Soft Additive caps each particle's RGB contribution at 1.0
 **Output Camera** has a **Background Color** that defaults to opaque black in every projection
 mode. Set its alpha to zero to composite particles over other media.
 
-**Output Camera ? Positioning** has a starting Position and a Target Position. Pan and
-Tilt orbit that target from the starting pose. The **Animation** folder can be turned
-on or off. Pan Speed and Tilt Speed accumulate angles in degrees per second. Changing
-either speed keeps the current angle, zero holds it, and negative values reverse it.
+In Standard mode, **Output Camera → Positioning** has a starting Position and a Target
+Position. Pan and Tilt orbit that target from the starting pose, and Roll rotates the camera
+around its viewing axis. The **Animation** folder can be turned on or off. Pan Speed,
+Tilt Speed and Roll Speed accumulate angles in degrees per second. Changing a speed keeps
+the current angle, zero holds it, and negative values reverse it.
 **Animation Fade Time** eases into the selected speeds when enabled. When disabled, the
-camera carries its current pan and tilt velocities into the return and settles at the
+camera carries its current angular velocities into the return and settles at the
 authored pose. Zero switches instantly.
 
 The **Particles** node contains capacity, transport, appearance, and the lifetime
@@ -48,7 +50,9 @@ Use **+** in the Particle Editor's **Scene Outliner** to add folders, emitters,
 forces, or behaviors. Select a folder to add items inside it, or drag existing items
 into it. Disabling a folder stops its emitters from spawning and bypasses its forces
 and behaviors without resetting the simulation or changing their own enable switches.
-Expand Emitter and Force Groups to select their Pattern and Shared Template nodes.
+Expand an Emitter Group or Force Group to select its patterns and shared objects.
+Select either group and use the Outliner **+** to add a **Pattern Layer**. The Force Group menu
+also offers additional shared forces.
 The starter emitter can be removed like any other emitter, and a scene can be empty.
 
 Use the Inspector's relative drags or type exact numbers for positions, rotations,
@@ -58,7 +62,7 @@ normalized fractions, and camera and emission angles retain their domain limits.
 
 A force's Target chooses All particles or one of the eight existing emitter tags.
 Positive strength pushes in the direction described below. Negative strength reverses it
-for acceleration fields.
+for acceleration fields. For Vortex, the sign controls the spin while the pull stays inward.
 **Local Force**, the first setting, is off by default. In that mode the force affects
 its target group everywhere and has no move or scale controls. Radial, vortex, and
 other position-based directions use world coordinates in this mode. When Local Force
@@ -68,17 +72,25 @@ At **Weight Fade** 0%, each factor applies uniformly in its region. At 100%, smo
 fades the inside weight from full at the center to zero at the surface. The outside
 weight rises from zero at the surface to full at twice the radius and stays full beyond
 that. Intermediate settings blend the flat and eased weights.
-Axial, Orthoaxial and Orthoradial use their local +Z axis for direction, not for weighting.
+Enable **Force Fade Curve** in **Positioning** to replace smoothstep with a custom
+0–1 curve. X runs from 0 at the center or twice the radius to 1 at the sphere surface.
+Y is the fraction of weight removed at 100% Weight Fade. Both regions use the same
+curve, which starts linear and can be disabled to return to smoothstep.
+Directional, Orthoradial, Orthoaxial and Vortex use their local +Z axis to orient the force.
 
 | Force | Positive strength |
 | --- | --- |
 | Radial | Away from the center in 3D |
 | Orthoradial | Tangentially around the axis |
-| Axial | Parallel to the axis |
+| Vortex | Tangentially around the axis with an adjustable pull toward it |
+| Directional | Parallel to the axis |
 | Orthoaxial | Away from the axis, perpendicular to it |
 | Perlin | Through a smooth, three-channel gradient-noise field |
 | Curl | Along swirls derived from the curl of a Perlin vector field |
 | Drag | Slows existing velocity wherever the field applies, with a nonnegative damping rate |
+
+Vortex's **Inward Pull** defaults to 50% of its spin acceleration. At 0% it matches
+Orthoradial.
 
 For Perlin and Curl, Noise Frequency sets the base feature size and Noise Evolution
 morphs the field without translating it: simulation time advances a fourth noise axis,
@@ -93,13 +105,23 @@ Drag has Damping in inverse seconds instead of signed Strength. Overlapping Drag
 forces add their weighted rates. A Directional Force with Local Force off has uniform
 strength, while the other force types still determine their direction as usual.
 
-An **Emitter Group** or **Force Group** has one **Pattern** and one **Shared Emitter** or
-**Shared Force**. The template's position is the pattern center. New Force Groups start
-with **Local Force** on. A global Force Group does not offset its members by the pattern
-and has no individual influence volumes. Circle uses the
+An **Emitter Group** has one **Shared Emitter**. A **Force Group** starts with a **Shared Force**
+and can contain additional forces. The group applies each enabled local force at every member of its
+pattern stack. Each local force uses its own Center as the origin of the pattern. New shared
+forces start with **Local Force** on. Each global force contributes one scene-wide field
+with strength accumulated across the group's members.
+Circle uses the
 pattern's local XY plane, and Line uses its local X axis. Size is the circle radius or
-full line length. Shared force or emitter rotation remains independent of the pattern's
-rotation. Enable **Animation Speed** for a looping orbit or a line that travels back and
+full line length. The first Pattern holds **Members**, which sets the count for the whole
+group. Every pattern can have its own shape, size, rotation, phase, and animation.
+Patterns combine in Outliner order. **Add** adds the weighted offset, **Subtract**
+subtracts it, and **Mix** moves the accumulated offset toward that layer's offset.
+**Weight** runs from 0 to 1. A Mix weight of 1 replaces the offsets accumulated so far.
+The same members move through the combined layout, with one simulation slot per member
+and effective shared local object.
+
+Shared force or emitter rotation remains independent of each pattern's rotation.
+Enable **Animation Speed** for a looping orbit or a line that travels back and
 forth. Changing speed or direction preserves the current phase. **Animation Fade Time**
 eases motion in when enabled. When disabled, the pattern carries its current phase
 velocity into a smooth return and comes to rest at the authored phase. Re-enabling
@@ -109,9 +131,27 @@ pattern, showing each emitter's shape and each local force's influence sphere an
 where applicable. The gizmos use the same relative motion as the renderer and inherit the group's
 visibility. Edit the Pattern or shared template to change them. Simulation pause holds
 the motion, and reset returns it to its starting phase. An emitter's Rate applies
-to each member. Member counts share the existing eight emitter and eight force slots
-per scene, including standalone objects and the primary emitter. These layout groups
-are separate from the emitter tags used for force targeting.
+to each member. For Circle layers, **Orient Along Path** points each member's local +Z along
+the tangent in increasing phase, with local +Y normal to the circle. The shared Rotation adds
+an offset in that frame. If several contributing layers request orientation, the last one
+in Outliner order sets the orientation. Local forces retain their member positions. Global
+fields with a rotation axis use a slot per member when they follow the path.
+The eight-member emitter budget includes standalone emitters and the
+primary emitter. You can keep additional forces and Force Groups in the scene and
+switch between them using the Outliner enable controls or automation. The simulation
+fills up to 32 built-in force slots in Outliner order, including nested folders. Disabled
+forces and forces inside disabled folders use no slots. Animating Strength, Drag Damping,
+or Optical Motion Strength to zero also releases slots. A local force with no outside weight
+releases its slot when Radius or Inside Factor reaches zero. A zero-radius local force with
+outside weight uses that weight everywhere. Each effective local force uses one slot per
+pattern member. Global members with identical fields share one scene-wide slot. A Force Group
+runs when all of its slots fit. The Outliner shows
+a pause icon for enabled forces that are inactive and marks bypassed forces and groups with a warning.
+Scenes with up to eight active force slots use inline GPU parameters. Scenes with more than
+eight upload a force table shared across particle pools, and evaluate animated member
+positions once per frame. The table shares the pattern-data binding and leaves 15 distinct
+texture inputs for emitters and optical forces in those scenes.
+These layout groups are separate from the emitter tags used for force targeting.
 
 **Plane** places births uniformly across a rectangle in local XY, using **Plane Size**
 for its full width and height. **Torus** distributes births across the ring surface,
@@ -150,8 +190,9 @@ Older projects import their saved scene color and emitter tint into emitter birt
 colors, and their previous size-effect toggle into the curve's enable state. Saved scale
 values above 1 are clamped to 1.
 
-The authored state consists of typed Golden nodes and parameters. The renderer packs
-one template per group and samples the same relative motion used by the viewport.
+The authored state consists of typed Golden nodes and parameters. The renderer
+evaluates the combined offsets for each member in the simulation's setup pass and
+shares the per-layer animation phases with the viewport.
 Scene Pause and Reset also apply to this motion. Projects saved with the former Animation
 menu import Along Shape as enabled Animation Speed and Still as disabled.
 It samples the shared Golden curve into a 30-point lookup. The vertex stage interpolates
@@ -164,6 +205,230 @@ Run the [D3D11 editor and mapped Screen fixture](../../apps/mapgyver/tests/brows
 with `--patterns` or the [startup automation fixture](../../apps/mapgyver/tests/headless/particle-patterns.mjs)
 with `--portable-pixels` against a portable build. Use `--motion-pixels` for the focused
 pattern trajectory and fade-back pixel check.
+
+## Solid mesh rendering
+
+Select **Particles → Appearance → Render Mode → Solid Mesh** to draw the live particles
+as spheres or cubes. The default **Sphere** draws a smooth surface by intersecting
+each viewing ray with the sphere. The same calculation gives shadow depth.
+Choose **Faceted Sphere** to use a triangle mesh and set the number of segments
+per octahedron edge with **Sphere LOD**.
+
+**Cube** traces the six faces of a rotated cube. Enable **Cube Roundness**
+to give it smooth edges and corners. A value of 0 keeps the edges sharp.
+At 1 the cube becomes a sphere. **Faceted Cube** gives the bevel a polygonal
+profile. Both use the same half-width and **Rotation**.
+
+The analytic shapes use one quad per particle in the camera and shadow
+passes. A second quad closes the seam on wrapping projections. The camera
+uses the first surface at or beyond the near plane, including the exit
+surface when the camera is inside a particle.
+On D3D11, each shape has dedicated vertex and pixel shaders. The portable
+path shares one analytic shader. Both paths reuse the simulation program.
+
+The shape follows the particle's size and color curves. Its world size uses a fixed
+450-pixel reference height, so editor, camera, and shadow views agree.
+
+The **Material** folder controls base color, roughness, metallic, ambient fill, and
+emission. Add an Omni, Spot, or Directional **Light**, or add a **Light Group** from
+the Particle Outliner's Lights menu. Set the center and lighting properties on the
+group's **Shared Light**, then set its member count and layers under **Pattern**.
+Ambient Light scales a fixed HDR studio environment. The diffuse fill uses
+cosine-filtered linear and quadratic lighting. Roughness changes the bandwidth
+of the reflection. The shader uses a fitted GGX response with Smith visibility
+and Schlick Fresnel. Metallic surfaces take their reflection tint from the base
+color. D3D11 and wgpu evaluate the same coefficients in the existing material
+passes. [Diffuse irradiance](https://lightfield.stanford.edu/papers/envmap/) ·
+[GGX environment filtering](https://de45xmedrsdbp.cloudfront.net/Resources/files/2013SiggraphPresentationsNotes-26915738.pdf)
+
+The renderer shades with up to 32 active lights in Outliner order. Zero intensity
+releases a slot. Groups use their slots together. Studio lighting is available before
+any lights are authored. Enable **Cast Shadows** under **Solid Mesh** to let particles
+shadow one another. Directional Position and Range define that light's shadow volume.
+
+**Shadowed Lights** selects one to four active lights with casting enabled in
+Outliner order. The default is two. Each Light Group member uses one slot.
+**Shadow Resolution** sets the edge of each tile to 512, 1024 or 2048 pixels.
+The default is 1024. **Shadow Softness** adjusts the filter footprint from
+a single comparison at zero to the widest filter at four. At the default
+of one texel, four overlapping bilinear footprints share nine comparisons.
+On each axis, the weights are `(1 − f, 1, f) / 2` for the fractional texel
+position `f`. Each tap uses its own receiver slope correction. Other positive
+widths use four bilinear footprints with independently placed samples.
+
+The editor and output cameras share one shadow atlas per scene. A Spot or
+Directional light uses one tile. An Omni uses six together. The atlas can
+span up to 8192 pixels per axis and use up to 384 MiB for color and depth
+including padding. At 2048 pixels per tile,
+one Omni and two Spots fit. A second Omni still illuminates the scene and
+the scene shows a warning. A later Spot can use any remaining space.
+Reduce the resolution or disable casting on another light to free space.
+
+Choose **Perlin Noise** on an Emitter, Force, or Light Group pattern or layer to move
+its members inside a box or sphere centered at the group's shared position. **Box
+Extent** sets the full dimensions along the pattern's local axes. **Sphere Radius**
+sets the spherical bound. **Noise Seed** selects repeatable member paths. Enable
+**Animation Speed** to follow the paths, and use **Phase** to set their starting pose.
+Pattern layers mix the noise offsets with the other layers using the existing blend
+and weight controls.
+
+Golden reuses the simulation buffers for all views. Each camera or light shares
+one depth attachment across all particle pools. Solid particles use weighted
+transparency. The camera draws opaque particles first. Fading surfaces test
+against that depth and contribute to two shared half-precision targets. One
+stores weighted color and weight. The other sums optical depth so two layers
+at 50% opacity give 75% coverage. The final blend favors nearer surfaces.
+Color ordering is approximate where translucent particles overlap.
+
+For scenes with at least 131,072 slots, active lights and fully opaque material
+color, the camera first keeps the nearest opaque surface at each pixel. This
+avoids lighting particles hidden behind other particles. The threshold uses
+authored capacity so it requires no GPU readback. Small scenes and materials
+with reduced opacity use forward lighting. Transparent fragments always shade
+individually against the opaque depth. Shadows keep their own depth passes.
+
+Golden Video supplies two transient RGBA32F attachments for deferred shading
+on D3D11 and wgpu. One stores world position and a packed normal. The other
+stores linear tint and a packed view direction. Both directions use two 15-bit
+octahedral coordinates. An empty normal marks an uncovered pixel. The first
+pool draws one full-screen triangle to light all visible opaque surfaces.
+At 1080p these attachments add 63.3 MiB to the view's memory budget.
+
+Each shadow sample stores the nearest caster's opacity and depth. The atlas
+uses RGBA16F. Red stores normalized depth rounded to the nearest multiple
+of 1/2048 and green stores the signed fraction of that step. Lighting and haze
+read the same depth. On D3D11 the signed distance from the receiver to the
+stored depth uses [HLSL `precise`](https://learn.microsoft.com/en-us/windows/win32/direct3dhlsl/dx-graphics-hlsl-variable-syntax)
+to keep the arithmetic order stable at the shadow boundary. A distance of
+zero counts as lit. Analytic spheres and cubes use the linear depth along
+the light's forward axis for the depth test and the atlas. Fading casters
+let light through continuously. Sprite blend, orientation, edge, and
+depth-of-field controls apply to Sprite mode. Shadow passes run only when
+casting is enabled. Increasing **Sphere LOD** for a faceted sphere or selecting
+an Omni shadow increases triangle work. Animated light transforms are sampled
+once per frame and shared with the output, editor, and shadow views.
+
+With four or more active Omnis or Spots, the renderer divides the volume
+covered by the lights into a 16 × 16 × 16 grid. Each axis stores a 32-bit mask
+per interval. Intersecting the three masks at a surface gives the lights
+that might reach it. The shader still evaluates distance and cone falloff
+in Outliner order. Directional lights remain available everywhere.
+
+Static scenes build the grid during capture. Animated scenes rebuild it
+from the same light sample used for shading and shadows. Cameras and
+particle pools share the result. The grid occupies 26 registers in the
+raster copy of the force parameters. Simulation keeps its own values.
+When many lights cover the entire scene, the shader still evaluates
+each one and the cost rises accordingly.
+
+## 3D lens flares
+
+Enable **Lens Flare** on a light in a Solid Mesh scene. Local lights use
+their position in the camera, and Directional lights use their aim. The
+first eight active flares follow the Outliner and Light Group member order.
+
+**Streak Strength**, length, width, angle and color shape the source glare.
+**Streak Color Spread** offsets the red and blue channels. **Streak Glitch**
+varies the position and brightness of streak segments at **Glitch Rate** in
+show time. Set the rate to zero to hold a pattern. Ghosts have their own
+strength, count, size, spacing and color. Spacing places the ghosts along
+the line through the light and image center.
+
+The deferred camera pass samples opaque depth at the projected light.
+A blocker in front of the light attenuates its streak and ghosts.
+Weighted transparency composites over the HDR flare result. A Volume
+Only view composites the flares over its haze. Camera Preview, Screen
+and Recorder consume the same camera result.
+
+## Volumetric light
+
+Select **Particles → Appearance → Render Mode → Solid Mesh**, then enable
+**Particles → Volumetric Light**. Aim a Spot across the camera view. Enable
+**Solid Mesh → Cast Shadows** and place a particle in the beam to cut a
+shadow through the haze. Each Spot and Omni light and Light Group member
+uses its own **Volumetric Intensity** and **Volumetric Softness**. Setting
+the intensity to zero keeps the light on surfaces while removing its beam.
+
+**Density** sets the amount of haze. **Height Falloff** halves the density
+the specified number of times per world unit above **Base Height**.
+**Scattering** redirects light into the view and **Absorption** darkens
+objects behind the haze. **Scattering Color** tints the light. Raising
+**Forward Scattering** brightens beams aimed toward the viewer.
+
+Each camera covers the visible range of eligible Spot and Omni lights by
+default. Automatic coverage uses logarithmic depth slices, with narrower
+intervals near the camera. Enable **Limit Distance** to author a cutoff
+along the camera ray. **Distance Fade** eases the haze out over the span
+before the cutoff. The integration uses the fade over the full interval
+so a fade narrower than a slice still contributes.
+
+For a cloud around the particles, raise **Particle Contribution** from
+zero to one. The control scales the resolved haze after particle overlap
+has been accounted for. Set
+**Density** to zero to clear the air between them. **Cloud Radius** scales
+each particle's radius. Larger particles make thicker clouds. The emitter's
+alpha, gradients, lifetime fade and distance fade control how much density
+the particle contributes. Alpha in **Material → Base Color** affects the
+surface and its shadow while leaving the cloud unchanged.
+With **Volume Only** enabled, the camera hides the surfaces and skips their
+shadow maps. This lets you light a cloud without drawing the solid particles.
+The cloud attenuates the view but does not cast its own shadows.
+
+Each camera divides the view into tiles and samples the haze at the center
+of each depth interval. The defaults use 8 px tiles and 64 slices. Smaller
+tiles sharpen narrow beams. More slices sample thinner occluders along the
+ray. Two half-precision RGBA textures hold the individual samples and their
+front-to-back integrals. At 1080p these textures together use 31.6 MiB,
+in addition to depth and deferred surface storage.
+
+Particle density uses one additional texture, 15.8 MiB per camera at the
+same settings. One quad per particle deposits its optical thickness and
+overlap weights across the projected footprint and the two depth samples
+nearest its center. The shader clips each footprint to its slice. It
+stores both depth samples in a single RGBA pixel across atlas rows.
+Crowded cells blend with their neighbors before scattering. The overlap
+response limits the added optical density per world unit, which gives
+the strength control a wider useful range in dense clouds. Large particles
+approximate their full depth with two samples.
+
+Both cameras use the scene's light grid and shadow atlas. For each sample,
+the shader evaluates the local density, light falloff, shadow transmission
+and Henyey–Greenstein phase function. The camera interpolates the integral
+at the depth of each opaque and fading surface. Uncovered pixels use the
+full integral over the background. Every frame starts from the current
+lights and camera. No previous frame contributes to the beam.
+
+Volumetric Light starts off. Disabling it skips all volume work and restores
+solid surfaces. Particle Contribution starts at zero and skips the extra
+texture and draw. With both density controls at zero, the camera skips
+the volume passes unless Volume Only is hiding the surfaces.
+
+## Plane masks and mesh emitters
+
+The Scene Outliner creation menu groups the particle objects under **Emitters** and
+**Forces**. These shape controls apply to individual Emitters and the shared Emitter
+template in an Emitter Group.
+
+- Set **Shape → Plane**, choose a **Media Mask**, then select **Brightness**, **Alpha**,
+  **Saturation**, **Red**, **Green**, or **Blue** in **Mask Source**. The media fills the
+  emitter's local XY rectangle, with the top of the image at local +Y. The selected
+  component is the birth probability at each attempted position. Brightness uses
+  Rec. 709 luminance in linear RGB and Saturation uses HSV saturation. Existing particles
+  keep their motion as the mask changes. An empty mask restores full-plane emission.
+- Set **Shape → Mesh** and choose **Torus**, **Pyramid**, **Cone**, **Egg**, **Teapot**, or
+  **Custom**. **Mesh Scale** sizes the shape uniformly. Procedural controls set torus radii,
+  curved tessellation, or the height ratio as applicable. Custom imports take FBX, OBJ,
+  STL, GLB and glTF. MapGyver centers the imported static geometry and fits its longest
+  span to two scene units at scale 1. Keep any external glTF buffers with their model.
+  Mesh files are limited to 64 MiB and 262,144 triangles.
+- **Emit From** selects distinct **Vertices**, **Edges** weighted by length, **Surface**
+  weighted by triangle area, or **Volume** inside a closed mesh. Volume uses stratified
+  interior spans with a continuous random position along each span. A missing model or
+  open mesh in Volume mode suspends new births for that emitter. Mesh preparation runs
+  off the renderer and engine threads.
+
+The [startup fixture](../../apps/mapgyver/tests/headless/particle-emission-shapes.mjs)
+uses the native or portable preview to check rendered mask channels and mesh sampling.
 
 ## Optical Flow Force and Optical Emitter
 
@@ -194,7 +459,9 @@ frames, not tracking large jumps across edits or cuts.
 
 Phase 1 traces Shader Media at MapGyver `7e27c30c2` and Golden
 `f3dd1c36955022f45db20d6380a56c23c9781324`. The
-[particle media goal](../../MapGyver2-Particle-Media-Goal.md) owns acceptance and progress.
+[rendering plan](../plan/mapgyver-particle-renderer.md) describes the current
+workloads. The [qualification ledger](../progress/mapgyver-ledger.md#m21m29-particle-rendering)
+tracks acceptance.
 
 ## Trace from Add Media to output and disposal
 
@@ -205,7 +472,7 @@ Phase 1 traces Shader Media at MapGyver `7e27c30c2` and Golden
    `assign_first_media` fills the first unassigned startup Surface for the first manager Media.
 2. **Author and persist.** [ChannelNode](../../apps/mapgyver/src/media/channel_node.rs) declares
    Format, Source, Shader Code, File, and texture references as typed Golden parameters. Its
-   [uniform authoring](../../apps/mapgyver/src/media/shader/uniforms/authoring.rs) adds typed child
+   [uniform authoring](../../apps/mapgyver/src/media/shader/uniforms.rs) adds typed child
    parameters and reconciles surviving input keys on layout changes. The generic project codec
    reconstructs nodes through [AppNode](../../apps/mapgyver/src/app/mod.rs), with product admission
    in [persistence.rs](../../apps/mapgyver/src/media/persistence.rs). A project saves the node tree
@@ -279,6 +546,9 @@ Camera projection and clip depth are converted at the backend boundary. The top-
 as `(0, 0)`, with texture Y down as in MapGyver’s media and Screen layout. Editor and output
 cameras have independent transforms over the same world and simulation. The renderer writes a
 linear, premultiplied-alpha media image over the authored camera background.
+Golden Video on D3D11 preserves the stored RGB of linear premultiplied
+samples with positive alpha during composition. Fully transparent samples
+return zero. Straight sRGB output divides by alpha once before encoding.
 
 The [pinned fragment compiler](../../golden/crates/golden_video/src/shader/compiler.rs) uses
 Naga’s GLSL frontend and validator, writes HLSL, then runs D3DCompile for `ps_5_0`. It is gated to
@@ -348,13 +618,18 @@ including while paused. A Golden clock epoch change is a discontinuity, not an i
 interval. It resets the pool, and reverse playback holds the forward-only simulation. A late
 positive simulation step is capped at 100 ms.
 
-One bounded structured buffer holds the particle slots and a GPU-only emission counter. Per
+Each pool has a bounded structured buffer for particle slots and GPU-only emission counters. Per
 content tick, the setup kernel budgets births from the fractional emission rate. The update
-kernel ages live particles and lets free or expired slots claim that budget. Exhaustion drops
+kernel ages live particles. Each group of 64 threads marks free or expired slots in
+two bit masks and reserves their tickets with at most one global counter update.
+Each slot counts earlier bits to find its ticket within the group. Exhaustion drops
 excess births without replacing live particles or banking a burst. Lifetime is latched at birth.
+Each successful birth samples its age across the entire simulation step using
+its scene-wide slot index and birth generation. The age distribution therefore
+stays spread when only the first tickets find free slots.
 Setting the emitter rate to zero stops spawning without deleting live particles. Capacity is
-bounded to 1–2,000,000 regardless of Inspector range metadata. Resize starts a fresh simulation
-rather than restoring an older pool of the same size. A duplicate has distinct live state and
+bounded to 1–5,000,000 regardless of Inspector range metadata. Resize starts a fresh simulation.
+A duplicate has distinct live state and
 its own deterministic seed. A scene with no remaining output demand may retire its pool, and
 reopening it starts a fresh distribution.
 
@@ -380,18 +655,19 @@ to be in the foreground. Add `--visible-preview` for the extra owned-window pixe
 ## Phase 4 scene composition
 
 The standard Golden Inspector Add menu offers named Emitters, Directional Forces and Vortices.
-A scene admits up to eight emitter members and eight force members across all its folders.
+A scene admits up to eight authored emitter members and simulates up to 32 built-in force slots at once.
 Older projects whose starter emitter was implicit still open with that emitter. Any emitter can stop
 new births without killing existing particles. Point, Directional and Omni emitters spawn at their
 position. Point emission uses an upward cone, Directional emitters orient the cone, and Omni covers
 the whole sphere. Box
 emitters spawn inside their rotated local extents. Particles retain their birth
 group, tint and lifetime. Forces target All or one of eight groups. A directional force adds
-constant acceleration and a vortex adds signed tangential acceleration with radial falloff.
+constant acceleration along its axis, and a vortex combines signed tangential acceleration
+with inward acceleration toward its axis. In Local Force mode, both use sphere weighting.
 
 Emitter and force rotations apply X, Y, then Z with local +Z forward. In Standard mode the output
 camera aims at its target and its Lens Type can be Perspective or Orthographic. Camera position,
-target, Pan, Tilt and lens use typed Golden controls, as do the particle appearance settings.
+target, Pan, Tilt, Roll and lens use typed Golden controls, as do the particle appearance settings.
 **Particle Size** is the reference diameter in pixels at the default camera framing. Perspective
 makes farther particles smaller in the editor and rendered output. With an orthographic lens,
 depth does not affect size. In **Particles**, enable **Soft Edge** to override the appearance
@@ -400,11 +676,15 @@ its built-in feather and Disc and Square keep hard edges. Camera and appearance 
 the same particles, even while paused. The [appearance fixture](../../apps/mapgyver/tests/headless/particle-appearance.mjs)
 checks perspective and orthographic pixels, feathering, depth of field, Undo/Redo, and project reload.
 
-In **Output Camera**, use the **Depth of Field** folder's enable switch and set
-**Focus Distance** in scene units. The folder starts disabled and keeps its settings when off.
-**Focus Range** sets the total depth that stays sharp, extending half that distance in
-front of and half behind Focus Distance. At 0, only the focus plane stays sharp, as in older
-projects. Particles outside the range gradually blur from its edges.
+In **Output Camera**, enable **Depth of Field** and choose a **Focus Anchor**. **Camera**
+measures from the camera eye and is the default for older projects. **Target** follows the
+camera's Target Position. **Element** follows a selected emitter position or force center
+in the same scene. A missing element falls back to the camera eye. **Focus Distance** is a
+signed offset in scene units from that anchor. Zero focuses at the anchor and negative
+values move focus toward the camera. Standard views use depth along the viewing axis.
+Room, Cylinder, and Dome use radial depth from the eye. **Focus Range** sets the total depth
+that stays sharp, centered on the resolved focus depth. At zero, only that depth stays sharp.
+Particles outside the range gradually blur from its edges.
 **Max Blur** limits the radius in output pixels. **Blur Style** offers Soft (the
 original look), Fast (a simpler falloff), Gaussian (a bright core and soft halo), and Bokeh
 (a six-sided aperture). All four draw directly with the particles, without a separate
@@ -511,14 +791,21 @@ typed Golden parameters tagged `mapgyver.spatial.*`. Only parameters under manua
 show writable handles. Each drag submits canonical values in one Golden edit session.
 Escape restores the original value without leaving an Undo transaction or discarding Redo.
 
-The native editor uses Golden `cba6b1abf7c18184f26fa7202dbbdae9e6f3b67b` for a raster-only pass
-at 800 × 450. The pass depends on the raw media
-procedure even when the editor is its only consumer. It samples the same GPU buffer and clock
-as the normal output. Four view-local camera registers replace the output-camera registers for
-the second raster only. The pass uses the current viewport dimensions for projection and sprite
-proportions even when the intermediate texture is stretched. Camera navigation updates the installed preview binding without
-changing its route. The editor grid and handles are DOM overlays and never enter the model's
-texture, FX, Matrix or Screen outputs. Native D3D11 is required for live particles in this panel.
+The editor uses a separate 1280 × 720 camera on both D3D11 and wgpu.
+It samples the same particle buffers as the show camera. Opening only the
+editor still requests the simulation owner. Four camera registers replace
+the output projection for this view. The current viewport dimensions set
+the projection and sprite proportions even when the intermediate texture
+is stretched. Navigation updates the installed camera without replacing
+its route. The grid and handles remain DOM overlays outside the rendered media.
+
+The editor draws at most once per 30 Hz interval on the worker's monotonic
+clock. Density, scattering, integration and the final view use the same
+interval boundaries. Between updates, the preview compositor samples the
+retained color texture. The live camera, simulation and shared shadow
+atlas keep their own schedule. A new plan or transport discontinuity
+refreshes the editor on its first demand. D3D11 also refreshes if another
+generation wrote the target. Missing several intervals requires one redraw.
 
 The [native editor fixture](../../apps/mapgyver/tests/browser/native-particle-editor.mjs),
 invoked as `native-particle-media.mjs --editor`, exercised real WebView2 gestures on the
@@ -602,6 +889,142 @@ Pinned software checks passed for the locked native build, 16 MapGyver tests, an
 Video shader, procedure, plan and preview tests with both D3D11 and wgpu features enabled.
 Three opt-in Golden hardware tests remained ignored. Both workspace npm type checks, Rust
 formatting in each repository, and formatting for the changed Svelte and TypeScript files passed.
+
+## Native GPU pass timing
+
+The [Windows timing fixture](../../apps/mapgyver/tests/browser/native-particle-pass-timing.mjs)
+uses a fresh editor profile for each scene. Build MapGyver with `native-video`
+and the `native_qualification` helper with `native-qualification`. Set
+`MAPGYVER_TEST_BINARY` and `MAPGYVER_NATIVE_QUALIFICATION_BINARY` to those
+executables if they are outside `target/debug`. From the repository root run
+
+```powershell
+node apps/mapgyver/tests/browser/native-particle-pass-timing.mjs --count-controls
+```
+
+Pass `starfield`, `dust`, `spheres`, `cloud` or `concert` to select scenes.
+The fixture uses the normal startup Surface, a 1920 × 1080 Spout Screen and
+the editor's own camera. It captures Screen pixels before and after each
+measurement. Results go to `target/particle-pass-timing/summary.json` with
+separate directories for each trace and its two images. Set `MAPGYVER_PASS_DIR`
+to keep a separate run. The receipt includes p50, p95, p99 and the maximum
+for each stage. Each distribution uses only frames that ran that stage.
+The fixture checks that the 1280 × 720 editor draws every second 1080p60
+tick. It reports frame costs when the editor draws and when it reuses its
+image. The average editor cost per tick includes both.
+
+Add `--record-screen` to record the mapped Screen through the project
+Recorder at 1080p60 H.264. The fixture starts the take before warmup and
+stops it after the timed window. It runs FFprobe and decodes the take
+after closing the app. It verifies frame count, format and particle
+coverage in the decoded video, and reports the Recorder's repeat count.
+The runner finishes the selected scenes and writes the receipt before
+reporting cadence failures. Distinct decoded images can come from the
+same source frame because H.264 can encode them differently. The repeat
+count in the take manifest measures source reuse.
+
+### Particle counts
+
+With GPU pass timing enabled, each D3D11 camera runs a compute pass for
+each particle pool. It reads the instance buffer and the camera constants
+immediately after the first geometry or sprite phase. It runs once even if
+the view also uses deferred lighting or transparent solids. Each group of
+64 lanes sums four unsigned counts before adding to the camera totals.
+The nine control records and padding lanes contribute nothing.
+
+The `Counters` stage identifies the source texture. The render target identifies
+the camera. Join both to the same submission token and read `counters` in order.
+
+| Field | What it measures |
+| --- | --- |
+| Live | Slots with positive lifetime after simulation |
+| In view | Live centers inside the camera with positive size and opacity after distance limits, gradients and fades |
+| Births | Successful new particles on the last simulation step, excluding reset and failed spawns |
+| Expired | Particles that reached their lifetime on the last step, including slots reused immediately |
+
+The simulation writes the last two flags to the existing final word of each
+64-byte instance. Read them once for an advancing tick. Paused frames retain
+the last flags and a second camera can see the same update. The test checks
+population balance per buffer and compares both cameras on shared ticks.
+It subtracts nine control slots from each submitted count. In-view counts
+precede occlusion, overlap and pixel sampling. A particle centered outside
+the viewport can still cover an edge pixel.
+
+The receipt reports `countMain` and `countEditor` separately. Total frame
+time includes both when they run. The counters use 16 bytes of scratch space
+and up to 1,536 bytes of staging per timing slot. Each finished submission
+with counts uses one nonblocking map. Missing results invalidate the detail
+sample. Ordinary rendering with pass timing off skips these dispatches.
+
+Use `--count-controls` with `starfield` to check five paused resets before
+the measurement. The test compares empty, partial, off-screen, transparent
+and uneven two-pool counts with independent Spout Screen captures. The
+1,000,001-slot case has 161 live particles in one pool and 160 in the other.
+[Count shader](../../apps/mapgyver/src/media/particle/population.hlsl) ·
+[Trace checks](../../apps/mapgyver/tests/browser/particle-population.mjs)
+
+### Editor rate under load
+
+The Windows presentation worker samples missed renderer deadlines and
+Screen delivery once per second while a particle editor is open. It moves
+the editor target from 30 to 20 and then 15 fps when two or more deadlines
+are missed in a sample, or an active Screen's acceptance rate falls more than
+2 fps below its requested rate. Six consecutive clean samples
+raise the target one step. Device and project changes start a fresh sample.
+
+The rate applies to the dedicated camera and its volume passes. The editor
+shows the installed raster target. The same plan retains the simulation
+owners, main camera, shadow atlas and Screen settings. Use
+`native-particle-pass-timing.mjs starfield --editor-pressure` to increase
+the authored particle size briefly and check the rate transitions after
+the original size is restored. The fixture checks the viewport label and
+then compares pass extents, schedule slots and buffer IDs in the trace.
+
+### Reading the trace
+
+The two sphere scenes also capture the paused Screen twice, disable shadows,
+then restore them. The fixture checks that removing shadows brightens the
+image and requires exact RGB agreement while paused and after restoration.
+It saves the timing receipt before reporting an exact image failure.
+Add `--repeat-shadows` for four more cycles. The receipt counts changes
+from the initial paused image and from the previous restore separately.
+It checks the sequence of atlas draws after the final simulation step and
+requires the same buffer and elapsed time through all the edits.
+
+Concert uses a two-member Spot group moving in a circle, an unshadowed
+directional fill and height haze. A folder enables the whole light rig
+in one edit. The live test captures black and recovered frames and checks
+that the same pool advances across the change. The held test marks the
+sphere coverage with a temporary emissive pass. At two known orbit poses,
+it measures shaft pixels outside that coverage and checks exact pixels
+after restoring haze and the light rig. Turning off the folder removes
+the lights from render work while their locally authored speed controls
+retain the scene's motion phase. When recording Concert, the decoded frames
+must show lit images before and after the blackout.
+
+For an interactive trace, set `MAPGYVER_NATIVE_DIAGNOSTICS` to an output
+directory and `MAPGYVER_GPU_PASSES=1` before launch. The second switch adds
+up to 96 timestamp pairs to each of two renderer slots. Golden reads the
+queries after the existing submission completes, without a flush or wait.
+The capture is bounded by 256 MiB and ten minutes. Detailed traces can hit
+the byte limit much sooner. Keep them short and check the capture footer.
+
+- Join `GpuPass`, renderer `Gpu`, `FrameCpu`, `Schedule`, `Procedure` and
+  `Output` by runtime, device generation and serial. Get the project epoch
+  and resource generation from `FrameCpu`. Keep 64-bit counters and target
+  IDs exact. Some editor texture IDs differ by one above 2⁶².
+- Use only valid, ordered pairs inside the matching renderer section. Check
+  that requested, recorded and observed counts match and ordinals are
+  contiguous. Check sink drops and missing frames separately. Divide the
+  difference in ticks by the matching GPU frequency.
+- The procedure owner updates one pool. Camera and shadow passes read it.
+  Camera clears belong to the first phase and weighted resolve belongs to
+  transparency. Density, scattering and integration identify their consuming
+  camera. Shadow atlas work is shared. Reused textures skip the draw.
+- Output brackets identify both output and source. GPU intervals around
+  delivery can include idle time. CPU submission includes the window and
+  Screen calls. Retain their separate wall times. Neither metric proves
+  scanout, completion of an encoder job or the exact live particle count.
 
 ## Phase 7 example and qualification
 
@@ -697,7 +1120,7 @@ WGSL simulation and sprite shader. One shared preparation worker links the autho
 for the active backend. It keeps the last valid program on error without replacing the particle
 pool. The project format, GLSL contract and Windows native 3D presentation stay unchanged.
 
-On the portable desktop, the 3D editor requests a separate 800 × 450 raster view of the existing
+On the portable desktop, the 3D editor requests a separate 1280 × 720 raster view of the existing
 particle pool. Camera navigation updates a small live parameter block through the desktop host
 without changing the authored output camera, reinstalling the renderer plan, or recording undo.
 The transient view is scoped to the current project and viewport identity. Browser-only clients

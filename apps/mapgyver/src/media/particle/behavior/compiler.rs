@@ -184,7 +184,10 @@ fn vector(value: &ParamValue) -> (ParticleInputType, [f32; 4]) {
 }
 
 pub(in crate::media) struct Linked {
+    pub sprites: ProcedureProgram,
     pub program: ProcedureProgram,
+    pub sphere: ProcedureProgram,
+    pub cube: ProcedureProgram,
     definitions: Arc<[Definition]>,
     last_inputs: HashMap<NodeUuid, [Option<[f32; 4]>; MAX_INPUTS]>,
 }
@@ -276,6 +279,14 @@ fn lower(definition: &Definition, _slot: usize) -> Result<String, String> {
 #[cfg(native_d3d11)]
 fn link_program(definitions: &[Definition]) -> Result<ProcedureProgram, String> {
     use std::fmt::Write;
+    if definitions.is_empty() {
+        return ProcedureProgram::from_d3d11_bytecode(
+            include_bytes!(concat!(env!("OUT_DIR"), "/particles-advance.dxbc")),
+            include_bytes!(concat!(env!("OUT_DIR"), "/particles-vertex.dxbc")),
+            include_bytes!(concat!(env!("OUT_DIR"), "/particles-pixel.dxbc")),
+            Some(include_bytes!(concat!(env!("OUT_DIR"), "/particles-setup.dxbc"))),
+        );
+    }
     let mut library = String::new();
     let mut spawn = String::new();
     let mut force = String::new();
@@ -305,14 +316,20 @@ fn link_program(definitions: &[Definition]) -> Result<ProcedureProgram, String> 
     if !force.is_empty() {
         writeln!(library, "#define MG_HAS_FORCE 1\nfloat3 mgForce(Particle p, Hook hook, uint seed, uint index) {{ switch ((uint)hook.configuration.x) {{\n{force}\ndefault: return float3(0,0,0); }} }}").unwrap();
     }
-    ProcedureProgram::compile_hlsl_with_setup(
-        &super::super::gpu::PROGRAM_SOURCE.replace("// MG_HOOK_LIBRARY", &library),
-    )
-    .map_err(|error| format!("GLSL hook link failed on D3D11\n{error}"))
+    let source = super::super::gpu::PROGRAM_SOURCE.replace("// MG_HOOK_LIBRARY", &library);
+    let cache = std::env::var_os("LOCALAPPDATA")
+        .map(std::path::PathBuf::from)
+        .filter(|root| root.is_absolute())
+        .map(|root| root.join("MapGyver").join("ShaderCache").join("D3D11Procedures"));
+    let program = match cache {
+        Some(cache) => ProcedureProgram::compile_hlsl_with_setup_cached(&source, &cache),
+        None => ProcedureProgram::compile_hlsl_with_setup(&source),
+    };
+    program.map_err(|error| format!("GLSL hook link failed on D3D11\n{error}"))
 }
 
 #[cfg(portable_preview)]
-fn link_program(definitions: &[Definition]) -> Result<ProcedureProgram, String> {
+fn link_program(definitions: &[Definition]) -> Result<(ProcedureProgram, ProcedureProgram), String> {
     use std::fmt::Write;
     let mut library = String::new();
     let mut spawn = String::new();
@@ -352,21 +369,65 @@ fn mg_force(p: Particle, hook: Hook, seed: u32, index: u32) -> vec3f {{
         !force.is_empty()
     )
     .unwrap();
-    ProcedureProgram::compile_wgsl(&super::super::gpu::PROGRAM_SOURCE.replace("// MG_HOOK_LIBRARY", &library))
-        .map_err(|error| format!("GLSL hook link failed on wgpu\n{error}"))
-}
-
-pub(in crate::media) fn default_program() -> Result<ProcedureProgram, String> {
-    link_program(&[])
+    let source = super::super::gpu::PROGRAM_SOURCE.replace("// MG_HOOK_LIBRARY", &library);
+    let compile = |entry: &str| {
+        ProcedureProgram::compile_wgsl(&format!("{source}\n{entry}"))
+            .map_err(|error| format!("GLSL hook link failed on wgpu\n{error}"))
+    };
+    let regular = compile(
+        "const ANALYTIC = false;\n@fragment fn pixel(input: Raster) -> ParticlePixel { return shade_particle(input); }",
+    )?;
+    let sphere = compile(
+        "const ANALYTIC = true;\n@fragment fn pixel(input: Raster) -> SpherePixel { return shade_sphere(input); }",
+    )?;
+    Ok((regular, sphere))
 }
 
 fn link(definitions: Arc<[Definition]>) -> Result<Linked, String> {
-    let program = link_program(&definitions)?;
+    #[cfg(native_d3d11)]
+    let program = link_program(&definitions)?
+        .with_d3d11_counters(include_bytes!(concat!(env!("OUT_DIR"), "/particles-population.dxbc")))?;
+    #[cfg(native_d3d11)]
+    let sprites = program.with_d3d11_raster(
+        include_bytes!(concat!(env!("OUT_DIR"), "/particles-sprite-vertex.dxbc")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/particles-sprite-pixel.dxbc")),
+    )?;
+    #[cfg(native_d3d11)]
+    let sphere = program.with_d3d11_raster(
+        include_bytes!(concat!(env!("OUT_DIR"), "/particles-sphere-vertex.dxbc")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/particles-sphere-pixel.dxbc")),
+    )?;
+    #[cfg(native_d3d11)]
+    let cube = program.with_d3d11_raster(
+        include_bytes!(concat!(env!("OUT_DIR"), "/particles-cube-vertex.dxbc")),
+        include_bytes!(concat!(env!("OUT_DIR"), "/particles-cube-pixel.dxbc")),
+    )?;
+    #[cfg(portable_preview)]
+    let (program, sphere) = link_program(&definitions)?;
+    #[cfg(portable_preview)]
+    let sprites = program.clone();
+    // Both analytic shapes share one WGSL pipeline. D3D11 specializes the
+    // shadow and camera entry points while reusing the compute program.
+    #[cfg(portable_preview)]
+    let cube = sphere.clone();
     Ok(Linked {
         program,
+        sprites,
+        sphere,
+        cube,
         definitions,
         last_inputs: HashMap::new(),
     })
+}
+
+static BUILT_IN: OnceLock<Result<Linked, String>> = OnceLock::new();
+
+fn default_program() -> &'static Result<Linked, String> {
+    BUILT_IN.get_or_init(|| link(Arc::from([])))
+}
+
+pub(in crate::media) fn prepared_default() -> Option<&'static Result<Linked, String>> {
+    BUILT_IN.get()
 }
 
 #[derive(Clone)]
@@ -382,9 +443,14 @@ struct Entry {
     active: Option<Linked>,
 }
 
+enum Outcome {
+    BuiltInPrepared,
+    Linked(Job, Result<Linked, String>),
+}
+
 /// One coalescing compile lane per renderer, with last-good programs local to that project.
 pub(in crate::media) struct Programs {
-    worker: BoundedWorker<Job, (Job, Result<Linked, String>)>,
+    worker: BoundedWorker<Job, Outcome>,
     entries: HashMap<ChannelReference, Entry>,
     project: Option<uuid::Uuid>,
     busy: bool,
@@ -394,7 +460,8 @@ impl Programs {
     pub(in crate::media) fn new(notify: WorkerNotifier) -> Result<Self, String> {
         static WORKERS: OnceLock<RetirementPool> = OnceLock::new();
         let pool = WORKERS.get_or_init(|| RetirementPool::new(NonZeroUsize::new(16).unwrap()));
-        let worker = BoundedWorker::<Job, (Job, Result<Linked, String>)>::spawn_notified(
+        let prepare_built_in = prepared_default().is_none();
+        let worker = BoundedWorker::<Job, Outcome>::spawn_notified(
             "mapgyver-particle-glsl",
             pool,
             WorkerLimits {
@@ -404,10 +471,17 @@ impl Programs {
                 event_weight: 1,
             },
             notify,
-            |worker| {
+            move |worker| {
+                if prepare_built_in {
+                    // Renderers share the immutable program. Only compiler workers wait for it.
+                    default_program();
+                    if worker.publish_weighted(Outcome::BuiltInPrepared, 1).is_err() {
+                        return;
+                    }
+                }
                 while let Some(job) = worker.receive() {
                     let result = link(job.requested.clone());
-                    if worker.publish_weighted((job, result), 1).is_err() {
+                    if worker.publish_weighted(Outcome::Linked(job, result), 1).is_err() {
                         break;
                     }
                 }
@@ -418,7 +492,7 @@ impl Programs {
             worker,
             entries: HashMap::new(),
             project: None,
-            busy: false,
+            busy: prepare_built_in,
         })
     }
 
@@ -462,8 +536,12 @@ impl Programs {
         let mut results = Vec::new();
         self.worker.drain_events(&mut results, NonZeroUsize::MIN);
         let mut changed = false;
-        for (job, result) in results {
+        for outcome in results {
             self.busy = false;
+            let Outcome::Linked(job, result) = outcome else {
+                changed = true;
+                continue;
+            };
             if self.project == Some(job.project)
                 && let Some(entry) = self.entries.get_mut(&job.reference)
                 && entry.requested == job.requested

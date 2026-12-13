@@ -7,6 +7,7 @@ export async function verifyDockResizeResume(page) {
 	const manager = page.locator('[data-panel-id="media-manager"]');
 	await page.locator('[data-content-panel-id="media-manager"]').click();
 	await manager.getByRole('button', { name: 'Add child item', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Simulation', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Particle System', exact: true }).click();
 	await manager.getByRole('button', { name: 'Open Particle Editor', exact: true }).click();
 	const panel = page.locator('[data-panel-id="particle-editor"]');

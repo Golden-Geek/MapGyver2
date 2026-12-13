@@ -1,0 +1,471 @@
+{
+  "date": "2026-12-12",
+  "milestones": [
+    "M21",
+    "M25",
+    "M26"
+  ],
+  "scope": "Paused Screen color during scene duplication and removal. Windows 11 x64, NVIDIA GeForce RTX 5080 Laptop GPU, native-video development profile with prebuilt UI. Working trees contain unpublished changes. Golden pin unchanged.",
+  "reproduction": "With MAPGYVER_TEST_BINARY pointing to the native executable, run node apps/mapgyver/tests/browser/native-particle-media.mjs --lifecycle in a fresh output directory per launch. Use the same paused scene with capacity 768 and compare all RGBA bytes at 640 × 360 against the original. Capture twice while the duplicate advances and twice after its storage retires. The test verifies pool and output trace events and fails on dropped trace rows.",
+  "diagnosis": {
+    "method": "A temporary D3D11 qualification build captured distinct pairs of full-size source and converted textures at output submission during the paused interval. Compare raw linear premultiplied RGBA16F and straight sRGB BGRA8 before and after the change. Hash each decoded PNG separately in RGBA order. Occasional PNG samples can miss a change between captures. The probes were removed for the final app checks.",
+    "change": "Preserve linear premultiplied RGB through composition at positive alpha. Divide by alpha once for straight sRGB output. Keep transparent black at zero alpha.",
+    "before": [
+      {
+        "distinctTransfers": [
+          {
+            "serial": 686,
+            "source": "8818987b6ef003c9b213aa8cdb6312c07746dbf50c1be520c10237724545f0fd",
+            "converted": "01ebf342f5bed3fca25432716c74c3668eda6a964242aba62826b3d9452cad59"
+          },
+          {
+            "serial": 688,
+            "source": "8905e458aa5d915f62809ff9061881d748e85563bbb50c1cef8f920287c5bad8",
+            "converted": "1fc772736635ffe310aabf7afb3d7d9649e74c6c55a2d0435f21a19a82f60c31"
+          }
+        ],
+        "sourceChangedPixels": 320,
+        "maxHalfFloatSteps": 1,
+        "outputChangedPixels": 94,
+        "maxAbsoluteRGBA": [
+          1,
+          1,
+          3,
+          0
+        ],
+        "imageCount": 5,
+        "rgbaSha256": [
+          "9e3df5090089c081ab24b57fcc6fa4a7bd51757c1a51498ab42f86f616dc98f1"
+        ]
+      },
+      {
+        "distinctTransfers": [
+          {
+            "serial": 687,
+            "source": "b8f95328f1630005c0e2fc26f01c7414ebeac42453deeb8e4a398cdf3d922a9c",
+            "converted": "cdd07767c6c351103fdbc253da64867948f5abd9866cea3f66eef414f126a216"
+          },
+          {
+            "serial": 689,
+            "source": "713b19fc936f214e2a36030c6b67dbc088c79ffdcc81d642d5c0148d2886ab56",
+            "converted": "0c9ac090ffd3099b41ed586b57b1d7a58192600bd2a44f71648547601497229e"
+          }
+        ],
+        "sourceChangedPixels": 327,
+        "maxHalfFloatSteps": 1,
+        "outputChangedPixels": 103,
+        "maxAbsoluteRGBA": [
+          1,
+          1,
+          1,
+          0
+        ],
+        "imageCount": 5,
+        "rgbaSha256": [
+          "dcc1a309c47549d36adf2aa78dcb615069c7256c3d99da2e6a23d0c650bbb5b4"
+        ]
+      },
+      {
+        "distinctTransfers": [
+          {
+            "serial": 687,
+            "source": "16eb13549977ea429206ac21acff750c99c16e72288d9a65f11edffdf26de582",
+            "converted": "08c422df02c67b75db6011097e65743f26b2c1ca66133cb65f58637cda1af806"
+          },
+          {
+            "serial": 689,
+            "source": "ddf7333762f41b221c957991c17af95cd5dd3013c982f255c0c21f1774ccd376",
+            "converted": "1451a49c76820feb0da7f8215d358377f6550c0e186634e905f02b871db2f599"
+          }
+        ],
+        "sourceChangedPixels": 330,
+        "maxHalfFloatSteps": 1,
+        "outputChangedPixels": 104,
+        "maxAbsoluteRGBA": [
+          2,
+          1,
+          2,
+          0
+        ],
+        "imageCount": 5,
+        "rgbaSha256": [
+          "bdeda64954f01bc1c5c05c1f68b66e45a665b7606ab4a99800730e7da89bedad"
+        ]
+      }
+    ],
+    "after": [
+      {
+        "distinctTransfers": [
+          {
+            "serial": 693,
+            "source": "5520e3a146262482c2cdc14aeff8eda5b43d7f92f6cd9e002d7e587e134a25dc",
+            "converted": "65ca4f59ae0d904ade48b3d85b9c56ae131c7d4cba327b5139f1976184f1f27e"
+          }
+        ],
+        "imageCount": 5,
+        "rgbaSha256": [
+          "c3623d8496537a24047a5d490f618eb00d48d911d1e45080833f57de9c3ccc0f"
+        ]
+      },
+      {
+        "distinctTransfers": [
+          {
+            "serial": 690,
+            "source": "43c10d236f9527b1abb2dd155ce262a0512f6592aca18e9ca8df06c2bd0fd630",
+            "converted": "28159e0210316211b90ef7ec2fe3ea0719912d7de83d6c9e216fe0ce9d84791f"
+          }
+        ],
+        "imageCount": 5,
+        "rgbaSha256": [
+          "74965eb08d7418fe48136b39976f7ac427eb9ad13e0b02575ad467b39d83bce5"
+        ]
+      },
+      {
+        "distinctTransfers": [
+          {
+            "serial": 693,
+            "source": "71eb743c1baa7a87321138c8426b77d3763013cd58a707750d4695dc54fb3573",
+            "converted": "4121154d7d17163f431ec103ce4584ca9d927545bab7de2fde19af5acce686b8"
+          }
+        ],
+        "imageCount": 5,
+        "rgbaSha256": [
+          "8415aa38630c39569dfae4ebabc38dfb5958bf1bf424c92feb188066eebff9d1"
+        ]
+      }
+    ]
+  },
+  "application": {
+    "totals": {
+      "launches": 3,
+      "matchedRgbaComparisons": 12,
+      "fanoutTicks": 991,
+      "independentTicks": 228,
+      "buffersRetired": 12
+    },
+    "trials": [
+      {
+        "imageCount": 5,
+        "rgbaSha256": [
+          "f85e1a13a5a8434fb58bf4855e4353e1bbe320c32a42dd7901208a40effb508c"
+        ],
+        "fanoutTicks": 333,
+        "independentTicks": 76,
+        "resets": 6,
+        "steps": 410,
+        "buffersRetired": 4
+      },
+      {
+        "imageCount": 5,
+        "rgbaSha256": [
+          "1b669b8eefb3adc0f596e80cf46cdcb20fdea2d1d89ea18f5c7e10098ed0c854"
+        ],
+        "fanoutTicks": 326,
+        "independentTicks": 76,
+        "resets": 6,
+        "steps": 402,
+        "buffersRetired": 4
+      },
+      {
+        "imageCount": 5,
+        "rgbaSha256": [
+          "6c8c177ed5ffa963dfc46a915bb406cfc30bbbc01500b2fbf96091bbf7a239c8"
+        ],
+        "fanoutTicks": 332,
+        "independentTicks": 76,
+        "resets": 6,
+        "steps": 408,
+        "buffersRetired": 4
+      }
+    ]
+  },
+  "hardware": {
+    "passed": 6,
+    "failed": 0,
+    "command": "cargo test --locked -p golden_video --features d3d11,wgpu-backend --lib -- native::pipeline::tests::output native::tests::pixels --ignored --skip hardware_srgb_source_decode_cost_control --nocapture --test-threads=1",
+    "adapters": [
+      "Intel(R) Graphics",
+      "NVIDIA GeForce RTX 5080 Laptop GPU"
+    ],
+    "checks": "Exact 8 × 8 half-float linear premultiplied RGB and alpha at nearest and linear texel centers including subnormals, overbright colors and transparent black. Straight sRGB output compared with the generic path. Color, filter, blend and floating preview checks."
+  },
+  "combinedShadowCheck": {
+    "method": "Same native binary without diagnostic hooks. Run native-particle-pass-timing.mjs spheres cloud --repeat-shadows. 1080p Window and Spout Screen, independent 720p30 editor. GPU times in milliseconds after 3 seconds of warmup for about 5 seconds. Compare the first restore and four more per scene. Replay the pass and pause analysis on the trace files.",
+    "results": [
+      {
+        "key": "stable",
+        "name": "cloud",
+        "advancing": 302,
+        "editor": 151,
+        "fanout": 302,
+        "passCount": 5738,
+        "frameGpuMs": {
+          "samples": 302,
+          "median": 7.2798,
+          "p95": 10.3302,
+          "p99": 10.4057,
+          "max": 10.4916
+        },
+        "meanFrameGpuMs": 8.1944,
+        "mainLighting": {
+          "samples": 302,
+          "median": 0.2402,
+          "p95": 0.2466,
+          "p99": 0.2499,
+          "max": 0.4161
+        },
+        "mainTransparency": {
+          "samples": 302,
+          "median": 2.2493,
+          "p95": 2.3414,
+          "p99": 2.3609,
+          "max": 2.375
+        },
+        "mainScattering": {
+          "samples": 302,
+          "median": 0.2073,
+          "p95": 0.2129,
+          "p99": 0.2166,
+          "max": 0.3081
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 621,
+          "elapsed_ns": 9283682000,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 61
+            },
+            {
+              "enabled": true,
+              "frames": 67
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1627988,
+            1627708
+          ],
+          "motionPixels": 1556192,
+          "rgbSha256": [
+            "d257f30e2bb033760f5b58b04669dc6949157a0a7400372dd400624777cd0126",
+            "aacd0890698fb2ed66c681dce80985c78b414f4b4831417e84aff17c059d3702"
+          ],
+          "brighterWithoutShadows": 831432,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0,
+          "cycles": [
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            }
+          ]
+        }
+      },
+      {
+        "key": "stable",
+        "name": "spheres",
+        "advancing": 302,
+        "editor": 151,
+        "fanout": 302,
+        "passCount": 4832,
+        "frameGpuMs": {
+          "samples": 302,
+          "median": 4.3817,
+          "p95": 5.7772,
+          "p99": 5.8923,
+          "max": 6.0901
+        },
+        "meanFrameGpuMs": 4.4272,
+        "mainLighting": {
+          "samples": 302,
+          "median": 0.2066,
+          "p95": 0.2373,
+          "p99": 0.24,
+          "max": 0.3501
+        },
+        "mainScattering": {
+          "samples": 302,
+          "median": 0.1984,
+          "p95": 0.2457,
+          "p99": 0.2472,
+          "max": 0.2486
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 620,
+          "elapsed_ns": 9316762100,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 61
+            },
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 60
+            },
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 60
+            },
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 67
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1631232,
+            1631671
+          ],
+          "motionPixels": 1553819,
+          "rgbSha256": [
+            "7004e7922f9f33f2131aa82d82eb2d0f5b1c3259fbdf8dca347f0e76dda8269c",
+            "f1758ab6865cf6baf2985eb2a2dcdc5b0103871a469b07b6d9993ea246650658"
+          ],
+          "brighterWithoutShadows": 786286,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0,
+          "cycles": [
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "wgpu": "Using the separate wgpu-preview executable, the headless solid atlas, volume, cloud and five-pool scale fixtures passed. Earlier runs with the wrong executable were excluded. The duplicate-scene Screen color check uses D3D11 only.",
+  "limitations": "The trial counts apply to fixed scenes and the tested Windows builds. No sustained recording, physical display delivery, portable Screen color, or moving-image quality gate is claimed.",
+  "sha256": {
+    "apps/mapgyver/tests/browser/native-particle-lifecycle.mjs": "9b8a09d6d0daf247cceac350d75da58744b875222d815e59b1f95255bb2bf33b",
+    "apps/mapgyver/tests/browser/native-particle-media.mjs": "5431f70803e938781e614188170841b577b8b7b38222ba22474e94cd9e93f88b",
+    "golden/crates/golden_video/src/native/shader.hlsl": "4b2d849d83d608269611df3de41fcff90265825c2d86fda068c8c00fbe4d5240",
+    "golden/crates/golden_video/src/native/tests/pixels.rs": "0481c0d383c323206049e4f2df4ac28592a7199491c3ca0f0def7f299444eba5",
+    "golden/crates/golden_video/src/native/pipeline/tests/output.rs": "34b82630978b196f4e226537f8cd6c8dae165eac2d9062322f1e1cf4599125f9",
+    "target/particle-next-native/debug/MapGyver.exe": "1d792a33507a20575cdd2468e1e778a5620f0d26c17a7f43a928f78a1d035434",
+    "target/particle-next-portable/debug/MapGyver.exe": "3b41d0228aaf372c4be0cb83657a47269d0f93f1faca96c5f7e8140b02473799"
+  }
+}

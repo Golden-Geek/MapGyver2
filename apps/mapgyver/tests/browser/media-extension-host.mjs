@@ -82,10 +82,22 @@ export function mediaExtensionHost(host) {
 		);
 	}
 
-	async function createFromMenu(page, label) {
+	async function createFromMenu(page, label, category) {
 		const panel = page.locator('[data-panel-id="media-manager"]');
 		await panel.getByTitle('Create media or folder').getByRole('button').click();
-		await page.getByRole('menuitem', { name: label, exact: true }).click();
+		const branch = page.getByRole('menuitem', { name: category, exact: true });
+		await branch.locator('img.gc-context-item-icon').waitFor();
+		await branch.click();
+		if (category === 'Simulation')
+			await page.getByRole('menuitem', { name: 'Particle System', exact: true }).waitFor();
+		const choice = page.getByRole('menuitem', { name: label, exact: true });
+		const icon = await choice.locator('img.gc-context-item-icon').getAttribute('src');
+		assert.match(icon, /^data:image\/svg\+xml;base64,/);
+		await choice.click();
+		const row = panel.locator('.outliner-item-content').filter({
+			has: page.getByRole('button', { name: label, exact: true })
+		});
+		assert.equal(await row.locator('img.outliner-item-icon').getAttribute('src'), icon);
 		return wait(
 			async () => {
 				const nodes = await graph();
@@ -105,6 +117,35 @@ export function mediaExtensionHost(host) {
 			(reference) => !!reference,
 			label + ' created from Add Media'
 		);
+	}
+
+	async function verifyInspectorParameter(page, media, label, folder, field, value) {
+		const read = async () => {
+			const nodes = await graph();
+			const owner = nodes.find((node) => node.uuid === media);
+			const settings = mediaExtensionSettings(nodes, owner);
+			return child(nodes, child(nodes, settings, folder), `${folder}/${field}`);
+		};
+		const parameter = await read();
+		assert.equal(parameter.data.kind, 'parameter');
+		const initialValue = parameter.data.param.value.Float;
+		assert(Number.isFinite(initialValue) && initialValue !== value);
+		await page
+			.locator('[data-panel-id="media-manager"]')
+			.getByRole('button', { name: label, exact: true })
+			.click();
+		const input = page
+			.locator(`[data-panel-id="inspector"][data-inspected-uuid="${media}"]`)
+			.locator(`.parameter-inspector[data-node-id="${parameter.node_id}"] input.number-field`);
+		for (const next of [value, initialValue]) {
+			await input.fill(String(next));
+			await input.press('Enter');
+			await wait(
+				async () => (await read()).data.param.value.Float,
+				(actual) => actual === next,
+				`${parameter.meta.label} edited in the Media Inspector`
+			);
+		}
 	}
 
 	async function duplicateMedia(uuid) {
@@ -130,12 +171,24 @@ export function mediaExtensionHost(host) {
 		wait,
 		pixels,
 		createFromMenu,
+		verifyInspectorParameter,
 		duplicateMedia
 	};
 }
 
 export function child(nodes, parent, decl) {
 	return nodes.find((node) => parent.children?.includes(node.node_id) && node.decl_id === decl);
+}
+
+export function mediaExtensionSettings(nodes, media) {
+	return child(nodes, child(nodes, media, 'parameters'), 'parameters/extension_settings');
+}
+
+export function panelParameterControl(controls, label, selector) {
+	return controls
+		.locator('.parameter-inspector')
+		.filter({ has: controls.page().getByText(label, { exact: true }) })
+		.locator(selector);
 }
 
 export async function editorPixels(panel, positions) {

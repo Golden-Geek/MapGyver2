@@ -72,6 +72,7 @@ fn particle_optical_consumers_share_one_analysis_per_pair_and_keep_its_identity_
     let mut next = PreviewLayout::RESERVED_TEXTURES;
     let mut prepare = |engine: &AppEngine, previous: &HashMap<_, _>| {
         let capture = capture_channels(engine, &[first, second], 8).unwrap();
+        let particles = prepare_particles(&capture, &[first, second]);
         let worker_demand = derived::ordered(&capture, &[first, second], 32, 32, 16, |_| (0, 0)).unwrap();
         assert!(
             worker_demand.references.contains(&motion),
@@ -104,7 +105,7 @@ fn particle_optical_consumers_share_one_analysis_per_pair_and_keep_its_identity_
             plan::Sources {
                 observations: &observations,
                 pictures: None,
-                particles: None,
+                particles: Some(&particles),
                 #[cfg(native_d3d11)]
                 shaders: None,
                 #[cfg(feature = "video-files")]

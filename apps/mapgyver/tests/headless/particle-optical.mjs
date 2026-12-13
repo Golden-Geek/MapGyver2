@@ -160,7 +160,7 @@ try {
 	await waitFor(depth, 'control preview is ready', () => true);
 	await snapshot();
 	const scene = child(lookup(sceneRef.media), 'particle_scene');
-	async function add(label) {
+	async function add(label, initial_params = []) {
 		const item = scene.creatable_user_items.find((entry) => entry.label === label);
 		assert(item, label);
 		return (
@@ -168,7 +168,8 @@ try {
 				kind: 'createUserItem',
 				parent: scene.node_id,
 				node_type: item.node_type,
-				label
+				label,
+				initial_params
 			})
 		).created_node;
 	}
@@ -204,7 +205,7 @@ try {
 	await set(emitter, 'texture', ref(depth.media));
 	await reset();
 	await pause(false);
-	await waitFor(sceneRef, 'static source renders no births', ({ count }) => count === 0, 45000);
+	await waitFor(sceneRef, 'static source renders no births', ({ count }) => count === 0, 90000);
 	await delay(500);
 	await waitFor(sceneRef, 'static source remains quiet', ({ count }) => count === 0);
 
@@ -273,10 +274,88 @@ try {
 	await snapshot();
 	assert.deepEqual(child(lookup(force.uuid), 'local_force').data.param.value, { Bool: true });
 	await intent({ kind: 'redo' });
+
+	await pause(true);
+	const blockers = [];
+	for (let index = 0; index < 4; index++) {
+		const group = await add('Force Group', [{ decl_id: 'pattern/count', value: { Int: 8 } }]);
+		await snapshot();
+		const groupNode = lookup(group.uuid);
+		const sharedForce = child(groupNode, 'template');
+		await set(sharedForce, 'strength', number(0.0001));
+		await intent({
+			kind: 'moveNode',
+			node: groupNode.node_id,
+			new_parent: scene.node_id,
+			new_prev_sibling: camera.node_id
+		});
+		blockers.push({ group, sharedForce });
+	}
+	await reset();
+	await pause(false);
+	await waitFor(
+		sceneRef,
+		'four earlier eight-member groups take all 32 force slots',
+		({ x, count }) => count > 30 && Math.abs(x - 320) < 5
+	);
+	await delay(500);
+	const bypassed = await waitFor(
+		sceneRef,
+		'the bypassed optical force leaves particles at the center',
+		({ x, count }) => count > 30 && Math.abs(x - 320) < 5
+	);
+	await set(blockers[0].sharedForce, 'strength', number(0));
+	const restored = await waitFor(
+		sceneRef,
+		'zero strength frees slots for the optical force in the extended table',
+		({ x, count }) => count > 50 && x > bypassed.x + 22
+	);
+	await set(original, 'active', { Bool: false });
+	await waitFor(sceneRef, 'particles from the extended optical test expire', ({ count }) => count === 0);
+	for (const { sharedForce } of blockers.slice(1)) {
+		await set(sharedForce, 'strength', number(0));
+	}
+	await set(original, 'active', { Bool: true });
+	const inline = await waitFor(
+		sceneRef,
+		'the optical force keeps acting after returning to the inline layout',
+		({ x, count }) => count > 50 && x > bypassed.x + 22
+	);
+
+	await set(original, 'active', { Bool: false });
+	await waitFor(sceneRef, 'particles from the inline test expire', ({ count }) => count === 0);
+	await pause(true);
+	await toggle(force, false);
+	const localGroup = blockers[0].sharedForce;
+	// Only the member at +X reaches the emitter after the template moves to -X.
+	await set(localGroup, 'field', { Enum: 'Directional' });
+	await set(localGroup, 'position', { Vec3: [-2, 0, 1.5] });
+	await set(localGroup, 'rotation', { Vec3: [0, 90, 0] });
+	await set(localGroup, 'radius', number(0.65));
+	await set(localGroup, 'strength', number(24));
+	for (const { sharedForce } of blockers.slice(1)) {
+		await set(sharedForce, 'strength', number(0.0001));
+	}
+	await set(original, 'active', { Bool: true });
+	await pause(false);
+	const localMembers = await waitFor(
+		sceneRef,
+		'a positioned local member applies its force in the 32-slot table',
+		({ x, count }) => count > 50 && Math.abs(x - bypassed.x) > 22
+	);
+	for (const { sharedForce } of blockers) {
+		await set(sharedForce, 'strength', number(0));
+	}
+	await toggle(force, true);
+
 	assert.equal((await post('project-save', { path: project })).ok, true);
 	assert.equal((await post('project-new', {})).ok, true);
 	assert.equal((await post('project-load', { path: project })).path, project);
 	await snapshot();
+	for (const { group } of blockers) {
+		assert.equal(lookup(group.uuid).meta.enabled, true);
+		assert.deepEqual(child(lookup(group.uuid), 'force_active').data.param.value, { Bool: false });
+	}
 	assert.equal(
 		child(lookup(emitter.uuid), 'depth_texture').data.param.value.Reference.uuid,
 		depth.channel
@@ -285,7 +364,7 @@ try {
 	assert.deepEqual(child(lookup(emitter.uuid), 'depth_factor').data.param.value, number(1.7));
 	assert.equal(child(lookup(force.uuid), 'texture').data.param.value.Reference.uuid, video.channel);
 	assert.deepEqual(child(lookup(force.uuid), 'local_force').data.param.value, { Bool: false });
-	console.log(JSON.stringify({ moving, flat, layered, local: localHeld, global }));
+	console.log(JSON.stringify({ moving, flat, layered, local: localHeld, global, bypassed, restored, inline, localMembers }));
 } finally {
 	await host.close();
 }

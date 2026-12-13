@@ -25,6 +25,8 @@ pub(crate) mod files;
 #[cfg(feature = "video-files")]
 pub use files::{FileCpuAdmission, FileRetirement};
 #[cfg(feature = "video-files")]
+pub(super) mod explorer;
+#[cfg(feature = "video-files")]
 mod failure;
 #[cfg(feature = "video-files")]
 pub(crate) mod metadata;

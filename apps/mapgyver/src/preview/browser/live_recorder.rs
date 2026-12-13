@@ -8,7 +8,7 @@ use crate::{
     preview::{
         layout::RecordingAtlas,
         protocol::PreviewSource,
-        recording::{RecordingDemand, RecordingLease},
+        recording::{RecordedFrameSource, RecordingDemand, RecordingLease},
     },
 };
 
@@ -51,13 +51,14 @@ impl Renderer {
         &mut self,
         runtime: &ProductionRuntime<AppNode>,
         _root: &Path,
-        collect: impl FnMut(usize, Vec<u8>),
+        mut collect: impl FnMut(usize, Vec<u8>, RecordedFrameSource),
     ) -> Result<(), String> {
         if runtime.current_project_generation().get() != self.generation {
             return Err("The project changed while recording".into());
         }
         if let Some(frame) = self.lease.frame()? {
-            self.atlas.unpack(frame.pixels, collect)?;
+            self.atlas
+                .unpack(frame.pixels, |track, pixels| collect(track, pixels, frame.source))?;
         }
         Ok(())
     }

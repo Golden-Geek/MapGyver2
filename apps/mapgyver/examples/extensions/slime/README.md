@@ -1,50 +1,36 @@
-# Slime Media
+﻿# Slime Media
 
-Slime is an installable GPU simulation. Agents follow a trail, deposit material,
-and leave patterns as the field diffuses and decays. Paint seed strokes with a
-mouse or pen in **Slime Editor**. The simulation runs beneath the live brush
-overlay. The same Final channel is available in **Media Preview**, Composition,
-and Screens. You can close the editor while the output runs.
+Install `slime.golden-extension` through **File → Manage Extensions**, restart,
+then choose **Add Media → Simulation → Slime**. Use **Open Slime Editor** to
+paint into the running simulation with a mouse or pen. Paint changes the live
+field. Reopening the project starts a fresh field with the saved settings.
 
-From the workspace root with the pinned Node and Cargo tools installed:
+Slime uses a linear GPU buffer with up to 65,536 agents, so **Agent count** is
+the total. **Agent size** is the deposit diameter in field pixels. **Agent
+opacity** scales deposited material. **Sensing distance** is in field pixels,
+and **Sensing angle** and **Rotate angle** are in degrees. **Blur** sets the
+amount of diffusion and **Decay** sets the fraction lost per tick. The normal
+render graph supplies the same simulation to Preview, Composition and Screens.
 
-```sh
-npm ci
-node apps/mapgyver/examples/extensions/slime/build.mjs target/slime-extension
-cargo run --locked --manifest-path golden/Cargo.toml -p golden_extensions --bin golden_extension -- pack target/slime-extension target/slime.golden-extension
-MapGyver --install-extension target/slime.golden-extension
-```
+## Influence textures
 
-Launch MapGyver and choose **Slime** in **Add Media**. Adjust **Speed**,
-**Sensing distance**, and **Decay** in steps per tick, field pixels, and fraction
-lost per tick respectively. **Pause** holds the field while you paint. Each stroke
-is a single undoable edit. Editing seed strokes restarts the simulation. Reopening
-the project rebuilds the field from the saved strokes and settings.
+Use **Add Influence Texture** in the editor and assign a media or output to the
+row. The selected linear **Luminance**, **Alpha**, **Red**, **Green**, or **Blue**
+channel controls the blend between the current agent settings and that row's
+size, opacity, sensing distance, sensing angle, and rotate angle. A value of
+zero uses the preceding settings and a value of one applies the row fully.
+Rows apply in order. With **Color texture** assigned, the shader blends its
+color into the trail using the same mask.
 
-The package declares 16,384 agents and a 512 × 288 simulation field. MapGyver
-resamples the field to the Final channel's configured resolution. Slime admits 32
-strokes with up to 256 samples per stroke and resamples those records into up to 96
-seed segments for the GPU reset.
+## Timeline presets
 
-## Compute renderer
+Add a Slime clip to a Sequence media layer, then choose **Add Layer → Slime
+Presets**. Use **+** on that layer to add a preset at the playhead. Select its
+block to edit **Speed**, **Sensing distance**, and **Decay**. Overlapping
+blocks crossfade their settings. **Target Media** can limit the presets to
+one Slime media.
 
-The `mapgyver.media.compute` capability accepts package-provided WGSL on MapGyver
-builds with Golden Video compute support. The `compute` renderer's `layout`
-declares the shader asset, indexed resources, ordered `reset` and `step`
-dispatches, and the index of its color `output`. Each dispatch specifies
-group-zero binding numbers and the resource index at each slot. Both phases
-must write the output using linear premultiplied RGBA. Golden validates shader
-binding layouts, dispatch sizes, and memory use before allocation. MapGyver
-advances the step passes on its primary renderer clock. Screen, Preview and
-Recorder sample the current field at their configured output rates.
-
-Each `uniforms` entry maps a buffer resource to ordered Golden parameter
-paths. Float, Int, and Bool values occupy one 32-bit word each. Bool values are
-0 or 1. Remaining words are zero. Optional `paused` points to a Bool.
-Optional `seedStrokes` binds a collection of Float radii and ordered Vec3
-position and pressure samples to a uniform buffer. The buffer starts with a
-16-byte header whose first float records the segment count. Each segment contains
-two `vec4f` endpoints with normalized X and Y, pressure-scaled radius, and
-strength. Changing the packed seed data requests a reset.
-
-See the [package manifest](extension.json) and [WGSL passes](slime.wgsl).
+The [manifest](extension.json) declares the compute resources, parameter
+bindings, and the editor controls. The [WGSL shader](slime.wgsl) defines the
+simulation, the live brush response, and how the influence textures change
+the agents. The standalone SDK packer packages this directory.

@@ -1,9 +1,10 @@
 // Ordinary startup, renderer, audio engine, typed Inspector state and four real encoders.
 // MAPGYVER_TEST_BINARY must point to a built app. FFmpeg and ffprobe must be on PATH.
 // Use --ui for Chromium authoring or --desktop for the Windows desktop file actions.
+// Use --packaged to keep the fixture's FFmpeg tools off the headless app's PATH.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, readdir, rename, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rename, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -15,9 +16,17 @@ import { openInitialScreenHeadless } from './initial-screen-host.mjs';
 const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-recorder-'));
 const withUi = process.argv.includes('--ui');
 const desktop = process.argv.includes('--desktop');
+const packaged = process.argv.includes('--packaged');
+assert(!(desktop && packaged), 'Run the packaged Recorder check in headless mode');
+const appEnvironment = packaged
+	? {
+			PATH: process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32') : directory,
+			MAPGYVER_RECORDER_FFMPEG: undefined
+		}
+	: undefined;
 const host = desktop
 	? await (await import('../browser/native-editor.mjs')).openNativeEditor()
-	: await openInitialScreenHeadless(directory, { frontend: withUi });
+	: await openInitialScreenHeadless(directory, { frontend: withUi, environment: appEnvironment });
 const execute = promisify(execFile);
 const ffmpeg = process.env.MAPGYVER_RECORDER_FFMPEG ?? 'ffmpeg';
 const exec = (command, args, encoding = 'utf8') =>
@@ -57,6 +66,15 @@ const recorderLogs = async () =>
 	((await post('snapshot', { scope: 'wholeGraph' })).logger.records ?? []).filter(
 		(record) => record.tag === 'mapgyver.recorder'
 	);
+async function waitForRecorderLogs(done) {
+	const deadline = Date.now() + 5000;
+	for (;;) {
+		const logs = await recorderLogs();
+		if (done(logs)) return logs;
+		assert(Date.now() < deadline, JSON.stringify(logs));
+		await delay(40);
+	}
+}
 const child = (nodes, parent, declId) => {
 	for (const id of parent.children ?? []) {
 		const node = nodes.find((node) => node.node_id === id);
@@ -112,11 +130,17 @@ try {
 	assert.equal((await inspect()).supported, true);
 	assert.equal((await inspect()).hasLastVideo, false);
 	const settings = (key, value) => set(node, key, value);
-	const take = (kind) => recorder({ kind, recorder: node });
+	const take = (kind, fields) => recorder({ kind, recorder: node, ...fields });
+	const settingValue = async (name) => {
+		const nodes = await graph();
+		return child(nodes, nodes.find((entry) => entry.uuid === node), name).data.param.value;
+	};
+	assert.deepEqual(await settingValue('folder_layout'), { Enum: 'Per recording' });
+	assert.deepEqual(await settingValue('video_collision'), { Enum: 'Add suffix' });
 	const rejected = await post('intent', request('recorder', 'edit', { kind: 'start', recorder: node }));
 	assert.equal(rejected.success, false);
-	assert(
-		(await recorderLogs()).some(
+	await waitForRecorderLogs((logs) =>
+		logs.some(
 			({ level, message }) => level === 'error' && message.includes('Could not start recording')
 		)
 	);
@@ -151,12 +175,21 @@ try {
 	assert(sequence && sequenceMedia);
 	await settings('sequence', { Reference: { uuid: sequence.uuid } });
 	await settings('matrix_column', { Reference: { uuid: column } });
+	await settings('folder_layout', { Enum: 'By hour' });
+	await settings('video_collision', { Enum: 'Overwrite' });
+	await apply({ kind: 'undo' });
+	assert.deepEqual(await settingValue('video_collision'), { Enum: 'Add suffix' });
+	await apply({ kind: 'redo' });
 	assert.equal((await post('project-save', { path: project })).ok, true);
 	assert.equal((await post('project-new', {})).ok, true);
 	assert.equal((await inspect()).tracks.length, 0);
 	await post('project-load', { path: project });
 	assert.equal((await inspect()).recorder, node);
 	assert.deepEqual((await inspect()).tracks, tracks);
+	assert.deepEqual(await settingValue('folder_layout'), { Enum: 'By hour' });
+	assert.deepEqual(await settingValue('video_collision'), { Enum: 'Overwrite' });
+	await settings('folder_layout', { Enum: 'Per recording' });
+	await settings('video_collision', { Enum: 'Add suffix' });
 
 	if (desktop) {
 		toolbar = host.page.getByRole('group', { name: 'Recorder controls' });
@@ -219,9 +252,12 @@ try {
 		else await take('stop');
 		const saved = await phase('saved');
 		assert(!saved.folder.endsWith('.partial') && running.folder.endsWith('.partial'));
+		assert.match(path.basename(saved.folder), /^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.\d{3}(-\d+)?$/);
 		const manifest = JSON.parse(await readFile(path.join(saved.folder, 'take.json'), 'utf8'));
 		assert.equal((await inspect()).hasLastVideo, true);
-		const logs = (await recorderLogs()).filter(({ message }) => message.includes(manifest.id));
+		const logs = (await waitForRecorderLogs((records) =>
+			records.some(({ level, message }) => level === 'success' && message.includes(manifest.id))
+		)).filter(({ message }) => message.includes(manifest.id));
 		assert.deepEqual(logs.map(({ level }) => level), ['info', 'info', 'info', 'success']);
 		assert(logs[0].message.includes('Preparing take'));
 		assert(logs[1].message.includes('Recording started'));
@@ -287,8 +323,8 @@ try {
 	const failed = await phase('failed');
 	assert.match(failed.message, /Could not create/);
 	assert.equal((await inspect()).hasLastVideo, true);
-	assert(
-		(await recorderLogs()).some(
+	await waitForRecorderLogs((logs) =>
+		logs.some(
 			({ level, message }) =>
 				level === 'error' && message.includes(failedTake) && message.includes(failed.message)
 		)
@@ -302,8 +338,10 @@ try {
 	if (recordButton) await recordButton.and(recordButton.page().locator(':disabled')).waitFor();
 	await settings('audio_left', { Int: 1 });
 	await settings('audio_right', { Int: 2 });
-	if (recordButton) await recordButton.click();
-	else await take('start');
+	if (recordButton) {
+		await recordButton.click();
+		await recordButton.waitFor({ state: 'hidden', timeout: 6000 });
+	} else await take('start');
 	await phase('recording');
 	await delay(500);
 	await take('stop');
@@ -337,8 +375,88 @@ try {
 	assert.equal(stereo.readUInt16LE(22), 2);
 	assert.deepEqual((await readdir(audioOnly.folder)).sort(), ['Audio.wav', 'take.json']);
 	receipts.push({ codec: 'h264-file-source', frames: video.frames }, { codec: 'wav-stereo', frames: audioOnly.frames });
+	await settings('audio_left', { Int: 0 });
+	await settings('audio_right', { Int: 0 });
+	await settings('realtime', { Bool: false });
+	await settings('fps', { Int: 5 });
+	await take('addTrack', { source: red.media });
+	await take('addTrack', { source: entry.id });
+	await take('start');
+	await phase('recording');
+	for (const deadline = Date.now() + 10000; (await inspect()).status.frames < 10; ) {
+		assert(Date.now() < deadline, JSON.stringify((await inspect()).status));
+		await delay(40);
+	}
+	await take('stop');
+	const fixed = await phase('saved');
+	const fixedManifest = JSON.parse(await readFile(path.join(fixed.folder, 'take.json'), 'utf8'));
+	assert.equal(fixedManifest.realtime, false);
+	assert.equal(fixedManifest.frameRate, 5);
+	assert.equal(fixedManifest.frameCount, fixed.frames);
+	assert.equal(fixedManifest.repeatedVideoFrames, 0);
+	for (const track of fixedManifest.tracks) {
+		const [stream] = await probe(path.join(fixed.folder, track.file));
+		assert.equal(Number(stream.nb_read_frames), fixed.frames);
+		assert.equal(stream.avg_frame_rate, '5/1');
+	}
+	receipts.push({ codec: 'h264-frame-perfect', frames: fixed.frames, repeats: fixed.repeatedFrames });
 	assert(!(await readdir(path.join(directory, 'Recordings'))).some((name) => name.endsWith('.partial')));
-	result = { result: 'pass', ordinaryStartup: true, outputFolder: directory, takes: receipts };
+
+	const sharedFolder = path.join(directory, 'Shared recordings');
+	await settings('directory', { Str: 'Shared recordings' });
+	const saveShared = async (layout) => {
+		await settings('folder_layout', { Enum: layout });
+		const id = await take('start');
+		await phase('recording');
+		for (const deadline = Date.now() + 10000; (await inspect()).status.frames < 3; ) {
+			assert(Date.now() < deadline, JSON.stringify((await inspect()).status));
+			await delay(40);
+		}
+		await take('stop');
+		const saved = await phase('saved');
+		const names = await readdir(saved.folder);
+		const filename = names.find((name) => name.startsWith('take-') && name.endsWith(`-${id}.json`));
+		assert(filename, `Missing manifest for ${id}`);
+		assert(!names.some((name) => name.endsWith('.partial')));
+		return {
+			folder: saved.folder,
+			manifest: JSON.parse(await readFile(path.join(saved.folder, filename), 'utf8'))
+		};
+	};
+	for (const [layout, pattern] of [
+		['By hour', /^\d{4}-\d{2}-\d{2}_\d{2}$/],
+		['By day', /^\d{4}-\d{2}-\d{2}$/]
+	]) {
+		const { folder, manifest } = await saveShared(layout);
+		assert.equal(path.dirname(folder), sharedFolder);
+		assert.match(path.basename(folder), pattern);
+		assert.deepEqual(manifest.tracks.map(({ file }) => file), fixedManifest.tracks.map(({ file }) => file));
+	}
+
+	const preferredVideos = fixedManifest.tracks.map(({ file }) => file);
+	const suffix = (file, number) => file.replace(/\.mp4$/, `-${number}.mp4`);
+	const existing = 'existing video contents';
+	await mkdir(path.join(sharedFolder, suffix(preferredVideos[0], 2)));
+	await Promise.all(preferredVideos.map((file) => writeFile(path.join(sharedFolder, file), existing)));
+	const direct = await saveShared('Directly in output folder');
+	assert.equal(direct.folder, sharedFolder);
+	assert.deepEqual(direct.manifest.tracks.map(({ file }) => file), [
+		suffix(preferredVideos[0], 3),
+		suffix(preferredVideos[1], 2)
+	]);
+	const suffixed = path.join(sharedFolder, direct.manifest.tracks[0].file);
+	const savedVideo = await readFile(suffixed);
+	assert.equal((await probe(suffixed))[0].codec_name, 'h264');
+	for (const file of preferredVideos) assert.equal(await readFile(path.join(sharedFolder, file), 'utf8'), existing);
+
+	await settings('video_collision', { Enum: 'Overwrite' });
+	const replaced = await saveShared('Directly in output folder');
+	assert.deepEqual(replaced.manifest.tracks.map(({ file }) => file), preferredVideos);
+	assert.equal((await probe(path.join(sharedFolder, preferredVideos[0])))[0].codec_name, 'h264');
+	assert.deepEqual(await readFile(suffixed), savedVideo);
+	assert.equal((await readdir(sharedFolder)).filter((name) => name.endsWith('.json')).length, 2);
+	receipts.push({ folderLayouts: ['Per recording', 'By hour', 'By day', 'Directly in output folder'], videoCollisions: ['Add suffix', 'Overwrite'] });
+	result = { result: 'pass', ordinaryStartup: true, packaged, outputFolder: directory, takes: receipts };
 	console.log(JSON.stringify(result));
 } finally {
 	await browser?.close();

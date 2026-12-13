@@ -219,7 +219,7 @@ try {
 		editor(colored),
 		mapped(colored)
 	]);
-	assert.deepEqual(editorInitial.extent, { width: 800, height: 450 });
+	assert.deepEqual(editorInitial.extent, { width: 1280, height: 720 });
 	assert.notEqual(editorInitial.hash, initial.hash);
 	await output((frame) => colored(frame) && frame.hash !== initial.hash);
 	if (nativeFirst) await nativeView((frame) => colored(frame) && frame.hash !== nativeFirst.hash);

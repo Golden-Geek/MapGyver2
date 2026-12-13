@@ -10,7 +10,6 @@ import { observeNativeAdapter } from './native-adapter.mjs';
 import { openNativeEditor } from './native-editor.mjs';
 import { particleLifecycle, verifyParticleTraces } from './native-particle-lifecycle.mjs';
 import { verifyParticleScene } from './native-particle-scene.mjs';
-import { verifyParticleEditor, verifyParticleEditorTraces } from './native-particle-editor.mjs';
 import { verifyParticleBehaviors } from './native-particle-behavior.mjs';
 import { verifyParticlePatterns } from './native-particle-patterns.mjs';
 
@@ -18,6 +17,7 @@ const execFile = promisify(execFileCallback);
 const lifecycle = process.argv.includes('--lifecycle');
 const composition = process.argv.includes('--scene');
 const editor = process.argv.includes('--editor');
+const editorChecks = editor ? await import('./native-particle-editor.mjs') : null;
 const behavior = process.argv.includes('--behavior');
 const patterns = process.argv.includes('--patterns');
 const visiblePreview =
@@ -76,6 +76,7 @@ try {
 	await tab('Medias').click();
 	const manager = page.getByRole('region', { name: 'Medias', exact: true });
 	await manager.getByRole('button', { name: 'Add child item', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Simulation', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Particle System', exact: true }).click();
 	const row = manager.getByRole('button', { name: 'Particle System', exact: true });
 	await row.click();
@@ -206,7 +207,7 @@ try {
 		});
 	}
 	if (editor) {
-		result.editor = await verifyParticleEditor({
+		result.editor = await editorChecks.verifyParticleEditor({
 			page,
 			manager,
 			post,
@@ -271,7 +272,7 @@ try {
 
 if (editor) {
 	try {
-		result.editor.traces = await verifyParticleEditorTraces(traces);
+		result.editor.traces = await editorChecks.verifyParticleEditorTraces(traces);
 	} catch (error) {
 		await writeFile(
 			path.join(directory, 'failure.json'),

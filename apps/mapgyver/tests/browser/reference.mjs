@@ -55,6 +55,7 @@ export async function verifyReferenceUi({ base, edit, inspectMedia }) {
 			.click();
 		const manager = page.locator('section[aria-label="Medias"]');
 		await manager.getByRole('button', { name: 'Add child item', exact: true }).first().click();
+		await page.getByRole('menuitem', { name: 'Compositing', exact: true }).hover();
 		await page.getByRole('menuitem', { name: 'Reference', exact: true }).click();
 		await parameter('Media').waitFor();
 		assert.equal(await parameter('Color').count(), 0);

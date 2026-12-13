@@ -104,7 +104,7 @@ export function rasterParameters(view: View): [V4, V4, V4, V4] {
 }
 
 /** Output camera pose at the authored start of its optional continuous orbit. */
-export function outputCamera(eye: V3, target: V3, pan: number, tilt: number) {
+export function outputCamera(eye: V3, target: V3, pan: number, tilt: number, roll = 0) {
 	const [x, y, z] = minus(target, eye);
 	const horizontal = Math.hypot(x, z);
 	const distance = Math.hypot(horizontal, y);
@@ -122,9 +122,16 @@ export function outputCamera(eye: V3, target: V3, pan: number, tilt: number) {
 	const tiltAngle = (tilt % 360) * radians;
 	const [st, ct] = [Math.sin(tiltAngle), Math.cos(tiltAngle)];
 	const aimed = plus(scale(forward, ct), scale(up, st));
+	const pitchedUp = plus(scale(up, ct), scale(forward, -st));
+	const rollAngle = (roll % 360) * radians;
+	const [sr, cr] = [Math.sin(rollAngle), Math.cos(rollAngle)];
 	return {
 		eye: plus(eye, scale(minus(frame[2], aimed), distance)),
-		basis: [right, plus(scale(up, ct), scale(forward, -st)), aimed] as Basis,
+		basis: [
+			plus(scale(right, cr), scale(pitchedUp, sr)),
+			plus(scale(pitchedUp, cr), scale(right, -sr)),
+			aimed
+		] as Basis,
 		target
 	};
 }

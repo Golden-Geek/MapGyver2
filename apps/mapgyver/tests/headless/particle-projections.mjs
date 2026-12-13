@@ -103,13 +103,15 @@ function measure(jpeg) {
 	const background = [...image.stdout.subarray(corner, corner + 3)];
 	return { count, x: x / count / width, y: y / count / height, peak, left, right, background };
 }
+let hasRendered = false;
 async function frame(label, reference, accepts) {
 	const source = JSON.stringify(reference.kind ? reference : { kind: 'Channel', reference });
-	const deadline = Date.now() + 8000;
+	const deadline = Date.now() + (hasRendered ? 8000 : 60000);
 	let result;
 	do {
 		const response = await request('browser-preview', { source, quality: 'high', refresh: true });
 		if (response.status === 200) {
+			hasRendered = true;
 			result = measure(Buffer.from(await response.arrayBuffer()));
 			if (accepts(result)) return result;
 		}
@@ -258,6 +260,12 @@ try {
 		'room renders radial depth of field',
 		face(front),
 		(p) => at(0.5, 0.5)(p) && p.peak < roomSharp.peak - 20
+	);
+	await cam('focus_anchor', en('Element'));
+	await cam('focus_element', { Reference: { uuid: emitter.uuid } });
+	await cam('focus_distance', f(0));
+	await frame('room focuses at the selected element radius', face(front), (p) =>
+		at(0.5, 0.5)(p) && p.peak === roomSharp.peak
 	);
 	await toggle(dof, false);
 	const [screen] = (await edit({ kind: 'InspectManager' }, 'screens')).snapshot.screens;

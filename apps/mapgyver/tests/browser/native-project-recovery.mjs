@@ -32,6 +32,8 @@ const projectTitle = page.locator('.project-title');
 const snapshot = () => post('snapshot', { scope: 'wholeGraph' });
 const project = path.join(directory, 'Incomplete.mapgyver');
 const skippedType = 'mapgyver.particle.scene.unavailable';
+const lightUuid = randomUUID();
+const skippedIntensityUuid = randomUUID();
 
 async function openRecentProject() {
 	await page.locator('.gc-loading-overlay').waitFor({ state: 'detached' });
@@ -42,14 +44,15 @@ async function openRecentProject() {
 		.and(page.getByTitle(project, { exact: true }))
 		.click();
 	await warning.waitFor();
-	assert.match(
-		await warning.getByRole('alert').innerText(),
-		/mapgyver\.particle\.scene\.unavailable/
-	);
+	const details = await warning.getByRole('alert').innerText();
+	assert.match(details, /mapgyver\.particle\.scene\.unavailable/);
+	assert.match(details, /Volumetric Intensity.*removed during project rebuild/);
 	const graph = await snapshot();
 	assert.equal(graph.project_file.current_path, project);
 	assert(graph.nodes.some(({ node_type }) => node_type === 'mapgyver.media'));
 	assert(graph.nodes.some(({ node_type }) => node_type === 'mapgyver.particle.scene'));
+	assert(graph.nodes.some(({ uuid }) => uuid === lightUuid));
+	assert(!graph.nodes.some(({ uuid }) => uuid === skippedIntensityUuid));
 	assert(!graph.nodes.some(({ node_type }) => node_type === skippedType));
 }
 
@@ -57,6 +60,25 @@ try {
 	token = (await post('session', {})).token;
 	const fixture = path.resolve('apps/mapgyver/tests/fixtures/particle-phase3.mapgyver');
 	const document = JSON.parse(await readFile(fixture, 'utf8'));
+	const manager = document.root.children.find(({ type }) => type === 'mapgyver.media.manager');
+	const media = manager.children.find(({ type }) => type === 'mapgyver.media');
+	const scene = media.children.find(({ type }) => type === 'mapgyver.particle.scene');
+	scene.children = [
+		{
+			type: 'mapgyver.particle.light',
+			uuid: lightUuid,
+			user_role: 'itemRoot',
+			meta: { decl_id: 'light', label: 'Directional light' },
+			children: [
+				{
+					type: 'float',
+					uuid: skippedIntensityUuid,
+					meta: { decl_id: 'volumetric_intensity', label: 'Volumetric Intensity' },
+					data: { value: { Float: 0 } }
+				}
+			]
+		}
+	];
 	document.root.children.push({
 		type: skippedType,
 		uuid: randomUUID(),

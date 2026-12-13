@@ -1,9 +1,10 @@
 //! Typed app-wide options; Golden owns their Inspector and separate Preferences persistence.
 use golden_core::{
+    app::{PREFERENCES_APP_DATA_TAG, PREFERENCES_INTERFACE_DECL_ID},
     edit::NodeTree,
     node,
     node::{DeclId, Node},
-    parameter::Enum,
+    parameter::{Enum, ParamValue, Parameter, ParameterChangeCheck, RangeConstraint},
     process_ctx::ProcessCtx,
 };
 
@@ -57,6 +58,24 @@ impl Node for VideoPreferencesNode {
 
 pub(crate) fn tree(default_data_folder: String) -> NodeTree {
     let mut root = golden_core::app::default_preferences_tree(default_data_folder);
+    if let Some(interface) = root
+        .children
+        .iter_mut()
+        .find(|child| child.node.node_data().meta.decl_id.0 == PREFERENCES_INTERFACE_DECL_ID)
+    {
+        let mut delay = Parameter::new(
+            "Media Hover Preview Delay (ms)",
+            ParamValue::Int(500),
+            ParameterChangeCheck::ValueChange,
+        );
+        let meta = &mut delay.node_data_mut().meta;
+        meta.decl_id = DeclId("mapgyver_media_hover_delay_ms".into());
+        meta.description = Some("How long to hover over a media item before showing its thumbnail.".into());
+        meta.tags.push(PREFERENCES_APP_DATA_TAG.into());
+        delay.constraints.range = RangeConstraint::uniform(Some(0.0), None);
+        delay.control_modes_enabled = false;
+        interface.push_child(NodeTree::new(delay));
+    }
     let mut video = VideoPreferencesNode::new();
     video.node_data_mut().meta.decl_id = DeclId(VIDEO_DECL_ID.into());
     root.push_child(NodeTree::new(video));

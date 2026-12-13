@@ -1,4 +1,5 @@
 //! Backend source validation and size policy; observations are separate from project data.
+mod files;
 mod observations;
 pub(crate) use observations::{ResolutionSnapshot, RuntimeResolutions};
 #[cfg(test)]
@@ -221,6 +222,8 @@ pub enum ChannelAvailability {
 pub struct ChannelResolution {
     pub extent: Option<Extent2D>,
     pub availability: ChannelAvailability,
+    /// Dimensions observed on the external source before fitting it into the channel canvas.
+    pub source_extent: Option<Extent2D>,
 }
 
 pub fn resolve(definition: &ChannelDefinition, observed: SourceObservation) -> Result<ChannelResolution, String> {
@@ -344,11 +347,25 @@ pub fn resolve(definition: &ChannelDefinition, observed: SourceObservation) -> R
             SourceObservation::Available(_) => (None, ChannelAvailability::Incompatible),
         },
     };
+    let source_extent = match (&definition.source, observed) {
+        (
+            ChannelSource::Picture { file: Some(_) }
+            | ChannelSource::Video { file: Some(_) }
+            | ChannelSource::Webcam { .. }
+            | ChannelSource::KinectV2 { .. }
+            | ChannelSource::Spout { sender: Some(_) }
+            | ChannelSource::Ndi { sender: Some(_) }
+            | ChannelSource::Omt { sender: Some(_) },
+            SourceObservation::Available(actual),
+        ) if availability == ChannelAvailability::Ready => Some(actual.extent),
+        _ => None,
+    };
     Ok(ChannelResolution {
         extent: match definition.size {
             SizePolicy::Automatic => intrinsic,
             SizePolicy::Fixed { extent } => Some(extent),
         },
         availability,
+        source_extent,
     })
 }

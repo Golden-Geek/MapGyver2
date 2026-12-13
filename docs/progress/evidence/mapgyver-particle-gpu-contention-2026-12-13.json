@@ -1,0 +1,446 @@
+{
+  "date": "2026-12-13",
+  "scope": "Adapter contention during an interrupted repeat of the Windows Dust sustained-release check",
+  "acceptance": "Open",
+  "hardware": {
+    "adapter": "NVIDIA GeForce RTX 5080 Laptop GPU",
+    "driver": "616.56",
+    "dxgiAdapterKey": "dxgi:00000000:00015350",
+    "adapterEngine": {
+      "type": "3d",
+      "physical": 0,
+      "index": 0
+    },
+    "qpcFrequency": 10000000
+  },
+  "fixture": {
+    "scene": "Dust",
+    "liveQuadCount": 5000000,
+    "quadSizePixels": 2,
+    "composition": {
+      "width": 1920,
+      "height": 1080,
+      "fps": 60
+    },
+    "editor": {
+      "width": 1280,
+      "height": 720,
+      "fps": 30
+    },
+    "outputs": [
+      "Preview",
+      "Spout Screen",
+      "H.264 Recorder"
+    ],
+    "warmupSeconds": 30,
+    "plannedMeasurementSeconds": 600,
+    "executable": {
+      "path": "target/particle-sustained-release/release/MapGyver.exe",
+      "sha256": "18aa0df4842703906e910fc9a75e86fff5a66f80827165894395ae286236fba3"
+    }
+  },
+  "comparison": {
+    "fullRunEvidence": "mapgyver-particle-sustained-dust-2026-12-13.json",
+    "fullRunHadAdapterSamples": false,
+    "repeat": {
+      "fixturePid": 15004,
+      "concurrentMapGyverPid": 30124,
+      "concurrentExecutable": "target/debug/MapGyver.exe",
+      "status": "Release host exited during timed measurement. Its trace closed cleanly. The repeat did not produce completed take evidence.",
+      "traceEvents": 511908,
+      "traceBytes": 188055287,
+      "droppedTraceEvents": 0,
+      "artifacts": [
+        {
+          "path": "target/particle-pass-telemetry-release-dust/dust-l6JwWx/traces/native-15004-cb3fc898-957c-4b0f-b4d6-aa5bd5ea3e26.jsonl",
+          "sha256": "434c60af3d9003508d522f661c6dc02301bb94cef8fb0c71f05a52c407c27264"
+        },
+        {
+          "path": "target/particle-adapter-telemetry-dust/partial-window.json",
+          "sha256": "d5cc873da545a77cd6d86b92279feff1d726418950c833bb1635eac99e07e502"
+        },
+        {
+          "path": "target/particle-adapter-telemetry-dust/engines-during.jsonl",
+          "sha256": "ba10bc4fa58f4ca6a5940cdaaecbe02338847f88653fdd5111817f67b8470518"
+        },
+        {
+          "path": "target/particle-adapter-telemetry-dust/nvidia.csv",
+          "sha256": "dfa25407e782f83b9ef651189a4065f33745f4047330dbc7c2419955da2b7cb5"
+        }
+      ]
+    },
+    "quietControl": {
+      "fixturePid": 39188,
+      "hostExitCode": 0,
+      "status": "Host exited during the 30-second warmup. There is no measured window or completed take.",
+      "traceEvents": 12814,
+      "trace": {
+        "path": "target/particle-pass-telemetry-release-dust-quiet/dust-8bRSnM/traces/native-39188-bed2c380-07e8-4fcd-9025-3f1bbd75aee8.jsonl",
+        "sha256": "366b367b99cb7d7eb05d35e6a7080e3865f13e16dc0ce1dee046e7eb00d8e676"
+      }
+    }
+  },
+  "method": {
+    "frameBudgetMs": 16.666666666666668,
+    "otherEngineLoadThresholdPercent": 50,
+    "window": "Analyze advancing primary submissions in the complete part of the interrupted trace with WDDM samples.",
+    "engineAssociation": "Find the one-second Windows per-process engine interval that contains each submission QPC on the selected 3D engine.",
+    "adapterAssociation": "Map NVIDIA's wall timestamps to QPC with the Windows sample anchors. Use the nearest NVIDIA reading for each Windows interval.",
+    "maxObservedAdapterSampleDistanceMs": 501.066
+  },
+  "measurements": {
+    "fixturePid": 15004,
+    "advancingFrames": 5821,
+    "validGpuIntervals": 5821,
+    "framesBeforeOrAfterEngineSamples": 129,
+    "windowsSamples": 166,
+    "nvidiaSamples": 170,
+    "groupsByFrameTime": {
+      "noOverBudgetFrame": {
+        "samples": 15,
+        "frames": 917,
+        "samplesWithoutFrame": 0,
+        "samplesOverBudget": 0,
+        "overBudgetFrames": 0,
+        "longFrames": 0,
+        "maxGpuMs": 16.399,
+        "fixture3dPercent": {
+          "minimum": 34.015,
+          "median": 36.664,
+          "maximum": 40.262
+        },
+        "other3dPercent": {
+          "minimum": 0,
+          "median": 0,
+          "maximum": 43.28
+        },
+        "otherProcesses": {
+          "30124": {
+            "name": "MapGyver",
+            "samples": 3,
+            "max3d": 43.28
+          },
+          "52432": {
+            "name": "dwm",
+            "samples": 2,
+            "max3d": 0.018
+          }
+        },
+        "graphicsClockMHz": {
+          "minimum": 1050,
+          "median": 1267,
+          "maximum": 1702
+        },
+        "memoryClockMHz": {
+          "minimum": 9001,
+          "median": 9001,
+          "maximum": 11001
+        },
+        "temperatureC": {
+          "minimum": 59,
+          "median": 59,
+          "maximum": 60
+        },
+        "powerWatts": {
+          "minimum": 43.99,
+          "median": 62.35,
+          "maximum": 92.48
+        },
+        "adapterUtilizationPercent": {
+          "minimum": 36,
+          "median": 37,
+          "maximum": 87
+        },
+        "powerStates": {
+          "P2": 3,
+          "P4": 12
+        },
+        "hardwareSlowdownSamples": 0,
+        "thermalFlagSamples": 0,
+        "powerCapSamples": 15,
+        "powerBrakeSamples": 0,
+        "maxClockAlignmentMs": 358.479
+      },
+      "overBudgetFrames": {
+        "samples": 147,
+        "frames": 4747,
+        "samplesWithoutFrame": 0,
+        "samplesOverBudget": 147,
+        "overBudgetFrames": 3199,
+        "longFrames": 0,
+        "maxGpuMs": 97.444,
+        "fixture3dPercent": {
+          "minimum": 16.701,
+          "median": 23.831,
+          "maximum": 37.974
+        },
+        "other3dPercent": {
+          "minimum": 0.138,
+          "median": 65.693,
+          "maximum": 82.005
+        },
+        "otherProcesses": {
+          "30124": {
+            "name": "MapGyver",
+            "samples": 146,
+            "max3d": 82.005
+          },
+          "52432": {
+            "name": "dwm",
+            "samples": 14,
+            "max3d": 0.229
+          }
+        },
+        "graphicsClockMHz": {
+          "minimum": 1425,
+          "median": 1537,
+          "maximum": 1882
+        },
+        "memoryClockMHz": {
+          "minimum": 9001,
+          "median": 11001,
+          "maximum": 14001
+        },
+        "temperatureC": {
+          "minimum": 59,
+          "median": 61,
+          "maximum": 62
+        },
+        "powerWatts": {
+          "minimum": 53.34,
+          "median": 65.99,
+          "maximum": 76.78
+        },
+        "adapterUtilizationPercent": {
+          "minimum": 80,
+          "median": 95,
+          "maximum": 100
+        },
+        "powerStates": {
+          "P0": 25,
+          "P2": 79,
+          "P4": 43
+        },
+        "hardwareSlowdownSamples": 0,
+        "thermalFlagSamples": 0,
+        "powerCapSamples": 147,
+        "powerBrakeSamples": 0,
+        "maxClockAlignmentMs": 501.066
+      },
+      "longFrames": {
+        "samples": 1,
+        "frames": 28,
+        "samplesWithoutFrame": 0,
+        "samplesOverBudget": 1,
+        "overBudgetFrames": 19,
+        "longFrames": 1,
+        "maxGpuMs": 101.579,
+        "fixture3dPercent": {
+          "minimum": 23.008,
+          "median": 23.008,
+          "maximum": 23.008
+        },
+        "other3dPercent": {
+          "minimum": 68.38,
+          "median": 68.38,
+          "maximum": 68.38
+        },
+        "otherProcesses": {
+          "30124": {
+            "name": "MapGyver",
+            "samples": 1,
+            "max3d": 68.38
+          }
+        },
+        "graphicsClockMHz": {
+          "minimum": 1522,
+          "median": 1522,
+          "maximum": 1522
+        },
+        "memoryClockMHz": {
+          "minimum": 11001,
+          "median": 11001,
+          "maximum": 11001
+        },
+        "temperatureC": {
+          "minimum": 61,
+          "median": 61,
+          "maximum": 61
+        },
+        "powerWatts": {
+          "minimum": 67.02,
+          "median": 67.02,
+          "maximum": 67.02
+        },
+        "adapterUtilizationPercent": {
+          "minimum": 100,
+          "median": 100,
+          "maximum": 100
+        },
+        "powerStates": {
+          "P2": 1
+        },
+        "hardwareSlowdownSamples": 0,
+        "thermalFlagSamples": 0,
+        "powerCapSamples": 1,
+        "powerBrakeSamples": 0,
+        "maxClockAlignmentMs": 496.606
+      },
+      "noFrames": {
+        "samples": 0
+      }
+    },
+    "groupsByOther3dLoad": {
+      "otherBelowHalf": {
+        "samples": 20,
+        "frames": 1171,
+        "samplesWithoutFrame": 0,
+        "samplesOverBudget": 5,
+        "overBudgetFrames": 49,
+        "longFrames": 0,
+        "maxGpuMs": 90.512,
+        "fixture3dPercent": {
+          "minimum": 28.043,
+          "median": 36.501,
+          "maximum": 40.262
+        },
+        "other3dPercent": {
+          "minimum": 0,
+          "median": 0.004,
+          "maximum": 48.784
+        },
+        "otherProcesses": {
+          "30124": {
+            "name": "MapGyver",
+            "samples": 7,
+            "max3d": 48.784
+          },
+          "52432": {
+            "name": "dwm",
+            "samples": 3,
+            "max3d": 0.138
+          }
+        },
+        "graphicsClockMHz": {
+          "minimum": 1050,
+          "median": 1282,
+          "maximum": 1702
+        },
+        "memoryClockMHz": {
+          "minimum": 9001,
+          "median": 9001,
+          "maximum": 14001
+        },
+        "temperatureC": {
+          "minimum": 59,
+          "median": 60,
+          "maximum": 61
+        },
+        "powerWatts": {
+          "minimum": 43.99,
+          "median": 63.66,
+          "maximum": 92.48
+        },
+        "adapterUtilizationPercent": {
+          "minimum": 36,
+          "median": 39,
+          "maximum": 100
+        },
+        "powerStates": {
+          "P2": 4,
+          "P0": 4,
+          "P4": 12
+        },
+        "hardwareSlowdownSamples": 0,
+        "thermalFlagSamples": 0,
+        "powerCapSamples": 20,
+        "powerBrakeSamples": 0,
+        "maxClockAlignmentMs": 389.933
+      },
+      "otherAtLeastHalf": {
+        "samples": 143,
+        "frames": 4521,
+        "samplesWithoutFrame": 0,
+        "samplesOverBudget": 143,
+        "overBudgetFrames": 3169,
+        "longFrames": 1,
+        "maxGpuMs": 101.579,
+        "fixture3dPercent": {
+          "minimum": 16.701,
+          "median": 23.762,
+          "maximum": 36.796
+        },
+        "other3dPercent": {
+          "minimum": 51.192,
+          "median": 65.881,
+          "maximum": 82.005
+        },
+        "otherProcesses": {
+          "30124": {
+            "name": "MapGyver",
+            "samples": 143,
+            "max3d": 82.005
+          },
+          "52432": {
+            "name": "dwm",
+            "samples": 13,
+            "max3d": 0.229
+          }
+        },
+        "graphicsClockMHz": {
+          "minimum": 1425,
+          "median": 1537,
+          "maximum": 1882
+        },
+        "memoryClockMHz": {
+          "minimum": 9001,
+          "median": 11001,
+          "maximum": 14001
+        },
+        "temperatureC": {
+          "minimum": 59,
+          "median": 61,
+          "maximum": 62
+        },
+        "powerWatts": {
+          "minimum": 53.34,
+          "median": 65.79,
+          "maximum": 76.78
+        },
+        "adapterUtilizationPercent": {
+          "minimum": 82,
+          "median": 95,
+          "maximum": 100
+        },
+        "powerStates": {
+          "P0": 21,
+          "P2": 79,
+          "P4": 43
+        },
+        "hardwareSlowdownSamples": 0,
+        "thermalFlagSamples": 0,
+        "powerCapSamples": 143,
+        "powerBrakeSamples": 0,
+        "maxClockAlignmentMs": 501.066
+      }
+    }
+  },
+  "interpretation": [
+    "Slow advancing frames in the repeat coincided with competing GPU work. Every sampled interval with other-process 3D load of at least 50 percent contained an over-budget frame.",
+    "No thermal or hardware power brake flags were observed. NVIDIA reported its software power cap in both load groups.",
+    "The complete ten-minute run had no adapter samples. The repeat does not establish a cause for individual stalls in that run. The quiet control ended before measurement. Sustained cadence and physical scanout are open."
+  ],
+  "verification": {
+    "nodeTimingTestsPassed": 5,
+    "telemetrySmoke": {
+      "nvidiaSamples": 7,
+      "windowsSamples": 4
+    },
+    "sourceSha256": {
+      "apps/mapgyver/tests/browser/native-particle-pass-timing.mjs": "2ab33eac885fe541c5d2132151ab65da2d4bd3aef14662426b814550327538af",
+      "apps/mapgyver/tests/browser/particle-adapter-telemetry.mjs": "ae7db9c510f0721f0e8f4ead8e429b7cb2a5a1906c7d7730cfb90dff86cf5b45",
+      "apps/mapgyver/tests/native/gpu-engine-samples.ps1": "ee3790528655f6b2975f5288af1451b7ee80346b8071f66f3717964f1522c178",
+      "apps/mapgyver/tests/native/particle_adapter_telemetry.py": "7fc2625dc2168775fc2590db705f425f6ca3cdff97eabb365cc8aea1b1195ce3"
+    }
+  }
+}

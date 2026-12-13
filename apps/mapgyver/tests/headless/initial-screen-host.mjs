@@ -18,18 +18,18 @@ export function openInitialScreenHeadless(
 	});
 }
 
-export async function openInitialScreenDesktop(directory, { windowState, environment } = {}) {
+export async function openInitialScreenDesktop(directory, { windowState, environment, watchdogMs } = {}) {
 	if (windowState) {
 		const profile = path.join(directory, 'data', 'MapGyver');
 		await mkdir(profile, { recursive: true });
 		await writeFile(path.join(profile, 'window-state.json'), JSON.stringify(windowState));
 	}
-	return openInitialScreenHost(directory, { frontend: true, headless: false, environment });
+	return openInitialScreenHost(directory, { frontend: true, headless: false, environment, watchdogMs });
 }
 
 async function openInitialScreenHost(
 	directory,
-	{ frontend, headless, environment, browserHostname }
+	{ frontend, headless, environment, browserHostname, watchdogMs = 120000 }
 ) {
 	const listener = createServer();
 	listener.listen(0, '127.0.0.1');
@@ -69,7 +69,7 @@ async function openInitialScreenHost(
 		// WebKit subprocesses can retain the pipe after the owned app has exited.
 		app.once('exit', (code, signal) => resolve({ code, signal }));
 	});
-	const watchdog = setTimeout(() => app.kill(), 120000);
+	const watchdog = setTimeout(() => app.kill(), watchdogMs);
 	async function close() {
 		try {
 			if (app.exitCode === null) await writeFile(stop, 'stop');

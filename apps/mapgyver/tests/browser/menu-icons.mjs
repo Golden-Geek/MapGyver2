@@ -180,11 +180,25 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 	const mediaAdd = () =>
 		manager.getByRole('button', { name: 'Add child item', exact: true }).first().click();
 	async function checkMediaMenu() {
-		for (const label of ['Folder', ...Object.keys(kinds)]) {
-			const source = await imageSource(item(label).locator('img'));
-			if (label === 'Folder') expectedMedia.set(label, expectedMedia.get(label) ?? source);
-			assert.equal(source, expectedMedia.get(label), `${label}: catalog/outliner identity`);
+		const folderSource = await imageSource(item('Folder').locator('img'));
+		if (!expectedMedia.has('Folder')) expectedMedia.set('Folder', folderSource);
+		assert.equal(folderSource, expectedMedia.get('Folder'));
+		const categories = {
+			Files: ['Picture', 'Video'],
+			Generators: ['Solid Color', 'Shader', 'Web'],
+			Inputs: ['Webcam', 'Shared Texture'],
+			Compositing: ['Reference', 'Sequence', 'Composition', 'Matrix'],
+			Simulation: ['Particle System']
+		};
+		for (const [category, entries] of Object.entries(categories)) {
+			await imageSource(item(category).locator('img'));
+			await item(category).hover();
+			for (const label of entries) {
+				const source = await imageSource(item(label).locator('img'));
+				assert.equal(source, expectedMedia.get(label), `${label}: catalog/outliner identity`);
+			}
 		}
+		await item('Folder').hover();
 	}
 	await mediaAdd();
 	await checkMediaMenu();
@@ -206,12 +220,13 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 	await dismissMenus();
 	// Ordinary menu buttons retain their Tab navigation and accessible labels.
 	await mediaAdd();
-	await item('Folder').focus();
+	await item('Compositing').press('Enter');
+	await item('Composition').focus();
 	await page.keyboard.press('Tab');
-	assert.equal((await page.locator('[role="menuitem"]:focus').textContent()).trim(), 'Reference');
+	assert.equal((await page.locator('[role="menuitem"]:focus').textContent()).trim(), 'Matrix');
 	assert.equal(
 		await imageSource(page.locator('[role="menuitem"]:focus img')),
-		expectedMedia.get('Reference')
+		expectedMedia.get('Matrix')
 	);
 	await dismissMenus();
 	const originalStyle = await page.locator('html').getAttribute('style');

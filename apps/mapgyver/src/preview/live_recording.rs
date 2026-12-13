@@ -108,6 +108,21 @@ impl LiveRecording {
 
     #[cfg(native_d3d11)]
     pub fn reconcile(&mut self, request: Option<&RecordingRequest>, renderer: &ChannelRenderer) -> bool {
+        let mut next = self.native.next_id;
+        let ready = self.reconcile_with(request, renderer, std::iter::empty(), || {
+            let id = next
+                .checked_add(1)
+                .and_then(OutputId::new)
+                .ok_or("Native Recorder output identity exhausted")?;
+            next = id.get();
+            Ok(id)
+        });
+        self.native.next_id = next;
+        ready
+    }
+
+    #[cfg(native_d3d11)]
+    pub fn poll_attachment(&mut self) -> bool {
         use std::sync::mpsc::TryRecvError;
         if let Some(update) = &self.native.pending {
             let result = match update.receipt.try_recv() {
@@ -124,35 +139,57 @@ impl LiveRecording {
             }
             self.native.active = update.binding;
         }
+        true
+    }
+
+    #[cfg(native_d3d11)]
+    pub fn active_attachment(&self) -> Option<OutputAttachment> {
+        self.native.active.map(|binding| self.attachment(binding))
+    }
+
+    #[cfg(native_d3d11)]
+    fn attachment(&self, binding: Binding) -> OutputAttachment {
+        OutputAttachment::new(
+            OutputBinding::Readback {
+                id: binding.id,
+                extent: binding.extent,
+                frames: self.native.sink.clone(),
+            },
+            binding.rate,
+        )
+    }
+
+    #[cfg(native_d3d11)]
+    pub fn reconcile_with(
+        &mut self,
+        request: Option<&RecordingRequest>,
+        renderer: &ChannelRenderer,
+        peers: impl IntoIterator<Item = OutputAttachment>,
+        next_id: impl FnOnce() -> Result<OutputId, String>,
+    ) -> bool {
+        if !self.poll_attachment() {
+            return false;
+        }
         let desired = request.map(|request| (request.atlas.extent, request.rate));
         if self.native.active.map(|active| (active.extent, active.rate)) == desired {
             return true;
         }
         let next = if let Some((extent, rate)) = desired {
-            let Some(id) = self.native.next_id.checked_add(1).and_then(OutputId::new) else {
-                if let Some(request) = request {
-                    self.demand
-                        .fail(request.key, "Native Recorder output identity exhausted".into());
+            match next_id() {
+                Ok(id) => Some(Binding { id, extent, rate }),
+                Err(error) => {
+                    if let Some(request) = request {
+                        self.demand.fail(request.key, error);
+                    }
+                    return false;
                 }
-                return false;
-            };
-            self.native.next_id = id.get();
-            Some(Binding { id, extent, rate })
+            }
         } else {
             None
         };
-        let attachments = next
+        let attachments = peers
             .into_iter()
-            .map(|binding| {
-                OutputAttachment::new(
-                    OutputBinding::Readback {
-                        id: binding.id,
-                        extent: binding.extent,
-                        frames: self.native.sink.clone(),
-                    },
-                    binding.rate,
-                )
-            })
+            .chain(next.map(|binding| self.attachment(binding)))
             .collect();
         match renderer.replace_native_outputs(attachments) {
             Ok(receipt) => {
@@ -266,7 +303,13 @@ impl LiveRecording {
                     })
                 })
         {
-            self.demand.publish(request.key, frame);
+            #[cfg(native_d3d11)]
+            let Some(output) = self.native.active.map(|binding| binding.id) else {
+                return;
+            };
+            #[cfg(portable_preview)]
+            let output = OutputId::new(OUTPUT_INDEX).unwrap();
+            self.demand.publish(request.key, output, frame);
         }
     }
 }

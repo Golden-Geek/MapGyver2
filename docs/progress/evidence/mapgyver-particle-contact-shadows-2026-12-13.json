@@ -1,0 +1,439 @@
+{
+  "date": "2026-12-13",
+  "milestone": "M26",
+  "scope": "Optional contact-hardening shadows for the particle surfaces on Windows D3D11 and wgpu",
+  "authoring": {
+    "field": "Particles / Solid Mesh / Shadow Filter",
+    "modes": [
+      "Basic",
+      "Soft",
+      "Contact Hardening"
+    ],
+    "default": "Soft",
+    "widthParameter": "Shadow Softness",
+    "appRuns": {
+      "D3D11": {
+        "lightingStates": 30,
+        "filterPixels": {
+          "soft": "10ffc52039d2ae24c10e4938fae39b2d872b11387e517f44b2970a68b11f7d9f",
+          "basic": "18d81c569e3fbbd514922b4570a70f0faf0cdcddb3e2ae0956cc5a7718e9d6d2",
+          "contact": "10ffc52039d2ae24c10e4938fae39b2d872b11387e517f44b2970a68b11f7d9f"
+        },
+        "renderedSamples": {
+          "unshadowed": [
+            143,
+            149,
+            2
+          ],
+          "both spots": [
+            0,
+            0,
+            0
+          ],
+          "left blocker": [
+            0,
+            149,
+            1
+          ],
+          "right blocker": [
+            141,
+            0,
+            0
+          ],
+          "both blockers": [
+            0,
+            0,
+            0
+          ],
+          "one slot": [
+            0,
+            149,
+            1
+          ],
+          "reassigned slot": [
+            141,
+            0,
+            0
+          ],
+          "two slots": [
+            0,
+            0,
+            0
+          ],
+          "red moved 512": [
+            108,
+            0,
+            1
+          ],
+          "red reference 512": [
+            108,
+            148,
+            1
+          ],
+          "green blocked 512": [
+            108,
+            0,
+            1
+          ],
+          "both moved 512": [
+            109,
+            112,
+            2
+          ],
+          "green moved 512": [
+            1,
+            113,
+            0
+          ],
+          "returned 512": [
+            0,
+            0,
+            0
+          ],
+          "red moved 2048": [
+            108,
+            0,
+            1
+          ],
+          "red reference 2048": [
+            108,
+            148,
+            1
+          ],
+          "green blocked 2048": [
+            108,
+            0,
+            1
+          ],
+          "both moved 2048": [
+            109,
+            112,
+            2
+          ],
+          "green moved 2048": [
+            1,
+            113,
+            0
+          ],
+          "returned 2048": [
+            0,
+            0,
+            0
+          ],
+          "second Omni over budget": [
+            0,
+            149,
+            1
+          ],
+          "spot after Omni": [
+            0,
+            0,
+            0
+          ],
+          "second Omni casts": [
+            141,
+            0,
+            0
+          ],
+          "partially occluded receiver": [
+            141,
+            0,
+            0
+          ],
+          "soft filter": [
+            141,
+            0,
+            0
+          ],
+          "basic filter": [
+            141,
+            0,
+            0
+          ],
+          "contact hardening filter": [
+            141,
+            0,
+            0
+          ],
+          "undo contact hardening": [
+            141,
+            0,
+            0
+          ],
+          "redo contact hardening": [
+            141,
+            0,
+            0
+          ],
+          "reloaded contact hardening": [
+            141,
+            0,
+            0
+          ]
+        },
+        "undoAndRedoRestoreExactDecodedPixels": true,
+        "selectionAndParameterIdentitySurviveReload": true
+      },
+      "wgpu": {
+        "lightingStates": 30,
+        "filterPixels": {
+          "soft": "c5ede90598d6166a390c7065df29471812a90594b16c5ec2e790ec942ac986df",
+          "basic": "8cb87cbf83e927d7838bf8604abe1f49ea2c63b9a719a21e8e65e16a3997fada",
+          "contact": "c5ede90598d6166a390c7065df29471812a90594b16c5ec2e790ec942ac986df"
+        },
+        "renderedSamples": {
+          "unshadowed": [
+            143,
+            148,
+            2
+          ],
+          "both spots": [
+            0,
+            0,
+            0
+          ],
+          "left blocker": [
+            0,
+            150,
+            2
+          ],
+          "right blocker": [
+            141,
+            0,
+            0
+          ],
+          "both blockers": [
+            0,
+            0,
+            0
+          ],
+          "one slot": [
+            0,
+            150,
+            2
+          ],
+          "reassigned slot": [
+            141,
+            0,
+            0
+          ],
+          "two slots": [
+            0,
+            0,
+            0
+          ],
+          "red moved 512": [
+            108,
+            0,
+            1
+          ],
+          "red reference 512": [
+            108,
+            148,
+            1
+          ],
+          "green blocked 512": [
+            108,
+            0,
+            1
+          ],
+          "both moved 512": [
+            109,
+            112,
+            2
+          ],
+          "green moved 512": [
+            1,
+            113,
+            0
+          ],
+          "returned 512": [
+            0,
+            0,
+            0
+          ],
+          "red moved 2048": [
+            108,
+            0,
+            1
+          ],
+          "red reference 2048": [
+            108,
+            148,
+            1
+          ],
+          "green blocked 2048": [
+            108,
+            0,
+            1
+          ],
+          "both moved 2048": [
+            109,
+            112,
+            2
+          ],
+          "green moved 2048": [
+            1,
+            113,
+            0
+          ],
+          "returned 2048": [
+            0,
+            0,
+            0
+          ],
+          "second Omni over budget": [
+            0,
+            150,
+            2
+          ],
+          "spot after Omni": [
+            0,
+            0,
+            0
+          ],
+          "second Omni casts": [
+            141,
+            0,
+            0
+          ],
+          "partially occluded receiver": [
+            141,
+            0,
+            0
+          ],
+          "soft filter": [
+            141,
+            0,
+            0
+          ],
+          "basic filter": [
+            141,
+            0,
+            0
+          ],
+          "contact hardening filter": [
+            141,
+            0,
+            0
+          ],
+          "undo contact hardening": [
+            141,
+            0,
+            0
+          ],
+          "redo contact hardening": [
+            141,
+            0,
+            0
+          ],
+          "reloaded contact hardening": [
+            141,
+            0,
+            0
+          ]
+        },
+        "undoAndRedoRestoreExactDecodedPixels": true,
+        "selectionAndParameterIdentitySurviveReload": true
+      }
+    }
+  },
+  "method": {
+    "renderer": "Sample occluders in the maximum filter footprint with bilinear and opacity weights. Use their separation from the receiver to select the comparison filter width. Directional shadows use normalized orthographic depth. Spot and Omni shadows use actual depth relative to the blocker. Every tap stays inside its shadow tile.",
+    "reference": "https://developer.download.nvidia.com/shaderlibrary/docs/shadow_PCSS.pdf",
+    "probe": "Uploaded a 32 × 32 tile with a half-plane blocker and a second opaque tile. Sampled the production shadow function in increments of one eighth of a shadow texel at two receiver depths per light. Counted samples between 10% and 90% transmission. Checked a monotonic transition and that the neighboring tile casts no shadow across the edge.",
+    "timingsScope": "The hardware probe measures the width and isolation of the penumbra. Full-scene cost for Contact Hardening is open."
+  },
+  "direct3D11Results": {
+    "adapters": [
+      "Intel(R) Graphics",
+      "NVIDIA GeForce RTX 5080 Laptop GPU"
+    ],
+    "matchingResultsOnBothAdapters": true,
+    "transitionSamples": [
+      {
+        "light": "Directional",
+        "fixedNear": 36,
+        "fixedFar": 36,
+        "contactNear": 6,
+        "contactFar": 36
+      },
+      {
+        "light": "Spot",
+        "fixedNear": 36,
+        "fixedFar": 36,
+        "contactNear": 8,
+        "contactFar": 36
+      }
+    ],
+    "defaultSphereDepthAndOpacityRegressionPassed": true
+  },
+  "adapterContext": {
+    "sustainedStarfieldRun": "Deferred while an active debug MapGyver session shared the NVIDIA adapter. The shadow checks used offscreen fixtures.",
+    "initialOtherProcess3dPercent": 9.22,
+    "initialOtherProcessCopyPercent": 26.12
+  },
+  "commands": [
+    "target/particle-contact-shadows/probe.exe 0 0 contact-shadows",
+    "target/particle-contact-shadows/probe.exe 0 1 contact-shadows",
+    "target/particle-contact-shadows/probe.exe 0 1",
+    "node apps/mapgyver/tests/headless/particle-solid.mjs --atlas --deferred",
+    "node apps/mapgyver/tests/headless/particle-solid.mjs --atlas --deferred --portable"
+  ],
+  "verification": {
+    "nativeLockedBuildPassed": true,
+    "portableLockedBuildPassed": true,
+    "shaderVariantsValidated": 2,
+    "modifiedRustFormattingPassed": true,
+    "nodeSyntaxPassed": true,
+    "sourceSha256": {
+      "apps/mapgyver/src/media/particle.rs": "bb7b917214c1aa5a6c40c5ca147e999cde4f456003a02a3d3c76d2bed7d15639",
+      "apps/mapgyver/src/media/particle/solid.rs": "62c227b18ff8d351ffed012f05bca351be1c1f45e3edf04ea3843ce8d9cf72ae",
+      "apps/mapgyver/src/media/particle/solid.hlsl": "35ead4a17e9b5f38af4f0f3f22af9cc568bbe026676b52749fce0d0faca34372",
+      "apps/mapgyver/src/media/particle/solid.wgsl": "b86b45e4410e54f41b5cd23a698c4591ccf177b4cc8fdcedbbe0057a5e962634",
+      "apps/mapgyver/tests/native/particle_contact_shadows.hpp": "79127cfb17958bf44ae0c3c62f8e536b005665535af76e70b0f36c0b160fa56e",
+      "apps/mapgyver/tests/native/particle_sphere.cpp": "6f9f48b5cb240fd2921badaaa9555199c8fa436b4b337656aadaaad2563520f4",
+      "apps/mapgyver/tests/headless/particle-solid.mjs": "10f711a1a27fda1aac76286e61cc1e04c2d3ff5121d933d2e09be0d9f5f447a2",
+      "apps/mapgyver/tests/headless/particle-shadows.mjs": "ab0473faf9cd25017d5aec1993a8bbe28b011924f23b8c730b6939a6a047571c"
+    }
+  },
+  "remaining": [
+    "Full-scene performance and thin or moving occluders in Contact Hardening mode.",
+    "Depth-dependent colored transmission.",
+    "Sustained Starfield and Concert runs."
+  ],
+  "artifacts": [
+    {
+      "path": "target/particle-contact-shadows/probe.exe",
+      "sha256": "b43da5ad31672d08760011f45359eb29824b3738cd7460a24169e73248455876"
+    },
+    {
+      "path": "target/particle-next-app/debug/MapGyver.exe",
+      "sha256": "f864b6dbb70cda30b100c18b014a8ca1dfe7614771637543d3b47a019e24a111"
+    },
+    {
+      "path": "target/particle-next-wgpu-app/debug/MapGyver.exe",
+      "sha256": "e9f469bcd12330b96c1dd1a19d67843bc2af2780189abb31126dcf60dcd1323a"
+    },
+    {
+      "path": "target/particle-contact-shadows/sphere-regression.log",
+      "sha256": "2ee140e499d3c28d5531f6d1fcc640bac12142d50c90f84376779f2173b279a6"
+    },
+    {
+      "path": "target/particle-contact-shadows-authored-native-omni-latched.log",
+      "sha256": "cac6a3f9cb68f6920d0a366d4e416d1d7944d3c8ae6fed6451a91af7ee618698"
+    },
+    {
+      "path": "target/particle-contact-shadows-authored-portable-omni-latched.log",
+      "sha256": "4224608630a8a61db75fdd4c69bf75606763c821048f207bbec561314cc61d8d"
+    },
+    {
+      "path": "target/particle-contact-shadows-native-retry.log",
+      "sha256": "391963757377dd22083c2f6863b77db0a1a66cb1207b4b33b8daa7d95e901cf8"
+    },
+    {
+      "path": "target/particle-contact-shadows-portable.log",
+      "sha256": "6c73ca524272ee27e4eeabdc967bca0713e857571b5879daac4deef70fc757fc"
+    }
+  ]
+}

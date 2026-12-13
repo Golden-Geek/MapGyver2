@@ -1,0 +1,1265 @@
+{
+  "date": "2026-12-12",
+  "milestones": [
+    "M22",
+    "M27",
+    "M28"
+  ],
+  "scope": "Windows x64. Single-scattering height haze on D3D11 and wgpu. Isolated GPU timings exclude simulation, editor, Preview, Screen and recording. No sustained delivery claim.",
+  "adapter": "NVIDIA GeForce RTX 5080 Laptop GPU",
+  "sha256": {
+    "apps/mapgyver/build.rs": "80cc585a57112f33b7247e8d28c843bc150bfbcc743d41f665dd8bcbb9f3c615",
+    "apps/mapgyver/src/media/particle.rs": "3a76431a7427ae05368601a0a1548342f1553d3f6783c9e610f5df94bafce325",
+    "apps/mapgyver/src/media/rendering/plan.rs": "6b4cd771868b9d799c11ac00d9f0495260eef986511c470ee790f026164489ff",
+    "apps/mapgyver/src/media/rendering/tests/preview.rs": "72eaa620d6254daf5e8fac238632e4b939b12ee177b180868d128415ca93675d",
+    "apps/mapgyver/src/preview/layout.rs": "ef82825839cc96a4cecb3e0f5907c2cc7fda85138877e6d8dbb7085c2dc6c08d",
+    "apps/mapgyver/ui/src/lib/parameter-visibility.ts": "c033efa4b26abf6963b4014b28950d1d5658f9fd43ecc01cc2652768bda6f163",
+    "apps/mapgyver/tests/native/particle_sphere.cpp": "a8c3212bd4aafdeaf18729323642e469c75c558019d3c11d42598d723fdcb72e",
+    "apps/mapgyver/tests/native/particle_volume.hpp": "47a03278544b0e1db352bdda26adc6cc8cf427750379eff4633cabda7f5e3c9e",
+    "apps/mapgyver/tests/native/particle_lights.hpp": "4d03e1d02fe7d02408fca4e248697bd704184010e753582abe3fe57265318831",
+    "apps/mapgyver/tests/native/particle_transparency.hpp": "df3822ad0b92980c823bee991c2b6411603256c08b6b6f103254621ed44a2e3e",
+    "apps/mapgyver/tests/headless/particle-solid.mjs": "54ebbe7b3767b556831ae3ceef55da64cb1c016879febea2b3236a7b0c9106f0",
+    "apps/mapgyver/tests/headless/particle-volume.mjs": "57711a85576a165ebc7d7c9ac85d6223c5dba50a48e313b0fb7621bd7882f774",
+    "apps/mapgyver/src/media/particle/particles.hlsl": "1390c35ece455af8c4ad93d055eec149369c7f5d7fe0cef1c6ebba7a0b192cb7",
+    "apps/mapgyver/src/media/particle/particles.wgsl": "e9faf53e8dd8fee4242641c7dd72b6c62ecf19509fb41312ff120df36e138508",
+    "apps/mapgyver/src/media/particle/solid.hlsl": "07c6d75a48f204070e034843f0b4720e24ad16c972705a44ff1203b0cfeb79c5",
+    "apps/mapgyver/src/media/particle/solid.wgsl": "f2773a6c504d96cdb2e4c47ee4692cb99f513f32b164f00bf43478865585e566",
+    "apps/mapgyver/src/media/particle/sphere.hlsl": "503af08a5b4a73512c8e24e93a9d8a958c43753b1c4758a1e82660de3599c881",
+    "apps/mapgyver/src/media/particle/sphere.wgsl": "6c81c5abca8cb5b2d480a07858b5fb0ee98c6ee2a6a81dcf16a7e3eca81eed94",
+    "apps/mapgyver/src/media/particle/volume.hlsl": "0c5a4e5cde8b777ffea6b3b5048f3678617404fcefefcc1e48f25253c9f79f86",
+    "apps/mapgyver/src/media/particle/volume.wgsl": "c12ad46c8050ba77a249b03982a0c44fa3c389736948e42e55507b63620af3d2",
+    "apps/mapgyver/src/media/particle/gpu.rs": "ec1bd9aaef5c326389b9f0cd7258c79ba46fb667cb3e673b07f8405add82c164",
+    "apps/mapgyver/src/media/particle/solid.rs": "44283617e0d1fccc8907739953e1c8813da537e97d3c31115c50838dcd9be2eb",
+    "apps/mapgyver/src/media/particle/solid/clusters.rs": "30c12f25de58560ad8324c03b22477d98e3c66db8f61bae7b20792c2ba56a7b2",
+    "apps/mapgyver/src/media/particle/solid/volume.rs": "4f26e84029c4c7ef9516238e5e4b7e8cedab58a1dd1269a04ef1a77d34832296",
+    "golden/crates/golden_video/src/plan/procedure_raster.rs": "981684d0cf7cf6db5094797d613bfa67fb9add11ff3387388cafa9b64c579bca",
+    "golden/crates/golden_video/src/native/backend/render.rs": "374e7bd6a257be61af30a42840f2c3c92bdfd7d3dd33cc97b6b7f1194e9eedc9",
+    "golden/crates/golden_video/src/native/pipeline/procedure.rs": "e1c4eefd900e9f32a4d05aa0374802b391aba19743b05164c605c74ca3780462",
+    "golden/crates/golden_video/src/wgpu_backend/procedure.rs": "08dc602d2931f5b3acb4ed0d9444f99d91074ae36249635d926948a5bfb3554c",
+    "golden/crates/golden_video/src/wgpu_backend/tests/procedure/atlas.rs": "386666f44c14dddc83355703838b4d8f683aae03567a609aa7688ae44f309257"
+  },
+  "checks": {
+    "application": "Development build using local Golden and prebuilt UI. Open a red Spot shining along +X and place a black particle in the beam. The last part switches to a blue Spot with a cube blocker, then green perspective. The 320 x 180 decoded preview samples horizontal RGB at the center and 34 and 68 pixels to each side, red 16 pixels above and below center, max channel level and pixel count above 24. Wait for the requested image state on edits. The raw GPU test below checks single-draw blackout and recovery.",
+    "runs": [
+      {
+        "feature": "native-video",
+        "fixture": "apps/mapgyver/tests/headless/particle-solid.mjs --volume",
+        "samples": {
+          "disabled": {
+            "coverage": 4,
+            "beam": [
+              [1, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 37
+          },
+          "open": {
+            "coverage": 6341,
+            "beam": [
+              [54, 0, 1],
+              [16, 1, 0],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 72
+          },
+          "shadow": {
+            "coverage": 216,
+            "beam": [
+              [52, 1, 2],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 66
+          },
+          "half caster": {
+            "coverage": 4198,
+            "beam": [
+              [53, 0, 0],
+              [34, 1, 0],
+              [41, 1, 1],
+              [32, 0, 1],
+              [20, 1, 0]
+            ],
+            "vertical": [34, 34],
+            "highlight": 66
+          },
+          "moved caster": {
+            "coverage": 7173,
+            "beam": [
+              [56, 0, 1],
+              [69, 0, 1],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 77
+          },
+          "beam intensity zero": {
+            "coverage": 0,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 0
+          },
+          "undo": {
+            "coverage": 7173,
+            "beam": [
+              [56, 0, 1],
+              [69, 0, 1],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 77
+          },
+          "redo": {
+            "coverage": 0,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 0
+          },
+          "restored": {
+            "coverage": 7173,
+            "beam": [
+              [56, 0, 1],
+              [69, 0, 1],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 77
+          },
+          "blackout": {
+            "coverage": 0,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 0
+          },
+          "recovery": {
+            "coverage": 7173,
+            "beam": [
+              [56, 0, 1],
+              [69, 0, 1],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 77
+          },
+          "height falloff": {
+            "coverage": 5067,
+            "beam": [
+              [55, 0, 1],
+              [68, 0, 1],
+              [61, 0, 1],
+              [45, 1, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [15, 50],
+            "highlight": 77
+          },
+          "distance limit": {
+            "coverage": 0,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 0
+          },
+          "range restored": {
+            "coverage": 7173,
+            "beam": [
+              [56, 0, 1],
+              [69, 0, 1],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 77
+          },
+          "zero density": {
+            "coverage": 0,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 0
+          },
+          "density restored": {
+            "coverage": 7173,
+            "beam": [
+              [56, 0, 1],
+              [69, 0, 1],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 77
+          },
+          "fine blue beam": {
+            "coverage": 7009,
+            "beam": [
+              [0, 0, 66],
+              [0, 0, 70],
+              [0, 1, 58],
+              [0, 0, 48],
+              [0, 0, 34]
+            ],
+            "vertical": [0, 0],
+            "highlight": 71
+          },
+          "cube blocker": {
+            "coverage": 242,
+            "beam": [
+              [0, 0, 65],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 78
+          },
+          "cube moved": {
+            "coverage": 7009,
+            "beam": [
+              [0, 0, 66],
+              [0, 0, 70],
+              [0, 1, 58],
+              [0, 0, 48],
+              [0, 0, 34]
+            ],
+            "vertical": [0, 0],
+            "highlight": 71
+          },
+          "beam turned away": {
+            "coverage": 756,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 74
+          },
+          "green perspective": {
+            "coverage": 7651,
+            "beam": [
+              [0, 57, 1],
+              [0, 61, 0],
+              [0, 60, 0],
+              [0, 46, 0],
+              [0, 33, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 78
+          },
+          "reloaded": {
+            "coverage": 7651,
+            "beam": [
+              [0, 57, 1],
+              [0, 61, 0],
+              [0, 60, 0],
+              [0, 46, 0],
+              [0, 33, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 78
+          },
+          "switched off": {
+            "coverage": 0,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 0
+          }
+        },
+        "solidRegression": {
+          "fixture": "apps/mapgyver/tests/headless/particle-solid.mjs --deferred --atlas --light-groups",
+          "fades": {
+            "ramp": [
+              {
+                "opacity": 1,
+                "center": [254, 0, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.75,
+                "center": [224, 0, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.5,
+                "center": [186, 1, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.25,
+                "center": [135, 1, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.01,
+                "center": [24, 0, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0,
+                "center": [0, 0, 0],
+                "spread": 0
+              }
+            ],
+            "over": [187, 188, 0],
+            "overlap": [173, 154, 0],
+            "cube": [186, 1, 0],
+            "shadow": [137866, 167721, 199002]
+          },
+          "shadowStates": 24,
+          "probe": {
+            "direct": [124, 1, 0],
+            "clustered": [124, 1, 0],
+            "coverage": 744,
+            "animated": [
+              [255, 101, 58],
+              [254, 152, 99]
+            ]
+          }
+        },
+        "scaleRegression": {
+          "fixture": "apps/mapgyver/tests/headless/particle-scale.mjs --native-view",
+          "maximum": 5000000,
+          "omniRoundTrip": true,
+          "omniHemispherePixels": [
+            [482, 446, 1543, 1449],
+            [424, 374, 1707, 1634]
+          ],
+          "fullPoolHemispherePixels": [
+            [1766, 1752, 2364, 2437],
+            [1308, 1306, 3134, 3162]
+          ],
+          "channelPoolMarkers": [
+            {
+              "start": 256,
+              "end": 258
+            },
+            {
+              "start": 287,
+              "end": 289
+            },
+            {
+              "start": 318,
+              "end": 320
+            },
+            {
+              "start": 350,
+              "end": 352
+            },
+            {
+              "start": 381,
+              "end": 383
+            }
+          ],
+          "nativeEditorPools": 5,
+          "runtimeBirthMarkers": [
+            {
+              "start": 255,
+              "end": 260
+            },
+            {
+              "start": 286,
+              "end": 291
+            },
+            {
+              "start": 317,
+              "end": 322
+            },
+            {
+              "start": 348,
+              "end": 353
+            },
+            {
+              "start": 379,
+              "end": 384
+            }
+          ],
+          "birthGrid": [
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8
+          ]
+        }
+      },
+      {
+        "feature": "wgpu-preview",
+        "fixture": "apps/mapgyver/tests/headless/particle-solid.mjs --volume --portable",
+        "samples": {
+          "disabled": {
+            "coverage": 4,
+            "beam": [
+              [1, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 37
+          },
+          "open": {
+            "coverage": 6357,
+            "beam": [
+              [54, 0, 1],
+              [16, 1, 0],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 72
+          },
+          "shadow": {
+            "coverage": 216,
+            "beam": [
+              [52, 1, 2],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 66
+          },
+          "half caster": {
+            "coverage": 4217,
+            "beam": [
+              [53, 0, 1],
+              [34, 1, 0],
+              [41, 1, 1],
+              [32, 0, 1],
+              [20, 1, 0]
+            ],
+            "vertical": [34, 34],
+            "highlight": 66
+          },
+          "moved caster": {
+            "coverage": 7188,
+            "beam": [
+              [56, 0, 1],
+              [69, 0, 1],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 77
+          },
+          "beam intensity zero": {
+            "coverage": 0,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 0
+          },
+          "undo": {
+            "coverage": 7188,
+            "beam": [
+              [56, 0, 1],
+              [69, 0, 1],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 77
+          },
+          "redo": {
+            "coverage": 0,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 0
+          },
+          "restored": {
+            "coverage": 7188,
+            "beam": [
+              [56, 0, 1],
+              [69, 0, 1],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 77
+          },
+          "blackout": {
+            "coverage": 0,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 0
+          },
+          "recovery": {
+            "coverage": 7188,
+            "beam": [
+              [56, 0, 1],
+              [69, 0, 1],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 77
+          },
+          "height falloff": {
+            "coverage": 5079,
+            "beam": [
+              [56, 1, 1],
+              [68, 0, 1],
+              [61, 0, 1],
+              [45, 1, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [15, 50],
+            "highlight": 77
+          },
+          "distance limit": {
+            "coverage": 0,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 0
+          },
+          "range restored": {
+            "coverage": 7188,
+            "beam": [
+              [56, 0, 1],
+              [69, 0, 1],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 77
+          },
+          "zero density": {
+            "coverage": 0,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 0
+          },
+          "density restored": {
+            "coverage": 7188,
+            "beam": [
+              [56, 0, 1],
+              [69, 0, 1],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 77
+          },
+          "fine blue beam": {
+            "coverage": 7042,
+            "beam": [
+              [0, 0, 66],
+              [0, 0, 70],
+              [0, 1, 58],
+              [0, 0, 48],
+              [0, 0, 34]
+            ],
+            "vertical": [0, 0],
+            "highlight": 71
+          },
+          "cube blocker": {
+            "coverage": 242,
+            "beam": [
+              [0, 0, 65],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 78
+          },
+          "cube moved": {
+            "coverage": 7042,
+            "beam": [
+              [0, 0, 66],
+              [0, 0, 70],
+              [0, 1, 58],
+              [0, 0, 48],
+              [0, 0, 34]
+            ],
+            "vertical": [0, 0],
+            "highlight": 71
+          },
+          "beam turned away": {
+            "coverage": 756,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 74
+          },
+          "green perspective": {
+            "coverage": 7656,
+            "beam": [
+              [0, 56, 1],
+              [0, 61, 0],
+              [0, 60, 0],
+              [0, 46, 0],
+              [0, 33, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 78
+          },
+          "editor": {
+            "coverage": 3992,
+            "beam": [
+              [0, 0, 0],
+              [0, 49, 0],
+              [0, 55, 0],
+              [0, 38, 0],
+              [0, 24, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 70
+          },
+          "reloaded": {
+            "coverage": 7656,
+            "beam": [
+              [0, 56, 1],
+              [0, 61, 0],
+              [0, 60, 0],
+              [0, 46, 0],
+              [0, 33, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 78
+          },
+          "switched off": {
+            "coverage": 0,
+            "beam": [
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 0
+          }
+        },
+        "solidRegression": {
+          "fixture": "apps/mapgyver/tests/headless/particle-solid.mjs --deferred --atlas --light-groups --portable",
+          "fades": {
+            "ramp": [
+              {
+                "opacity": 1,
+                "center": [254, 0, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.75,
+                "center": [224, 0, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.5,
+                "center": [186, 1, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.25,
+                "center": [135, 1, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.01,
+                "center": [24, 0, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0,
+                "center": [0, 0, 0],
+                "spread": 0
+              }
+            ],
+            "over": [187, 188, 0],
+            "overlap": [173, 154, 0],
+            "cube": [186, 1, 0],
+            "shadow": [138343, 167898, 199076]
+          },
+          "shadowStates": 24,
+          "probe": {
+            "direct": [124, 1, 0],
+            "clustered": [124, 1, 0],
+            "coverage": 752,
+            "animated": [
+              [255, 101, 58],
+              [253, 157, 110]
+            ]
+          }
+        },
+        "scaleRegression": {
+          "fixture": "apps/mapgyver/tests/headless/particle-scale.mjs --portable-view",
+          "maximum": 5000000,
+          "omniRoundTrip": true,
+          "omniHemispherePixels": [
+            [474, 445, 1562, 1519],
+            [387, 379, 1600, 1701]
+          ],
+          "fullPoolHemispherePixels": [
+            [1779, 1700, 2481, 2368],
+            [1290, 1306, 3158, 3141]
+          ],
+          "channelPoolMarkers": [
+            {
+              "start": 256,
+              "end": 258
+            },
+            {
+              "start": 287,
+              "end": 289
+            },
+            {
+              "start": 318,
+              "end": 320
+            },
+            {
+              "start": 350,
+              "end": 352
+            },
+            {
+              "start": 381,
+              "end": 383
+            }
+          ],
+          "editorPoolMarkers": [
+            {
+              "start": 273,
+              "end": 282
+            },
+            {
+              "start": 293,
+              "end": 303
+            },
+            {
+              "start": 314,
+              "end": 325
+            },
+            {
+              "start": 337,
+              "end": 346
+            },
+            {
+              "start": 359,
+              "end": 370
+            }
+          ],
+          "runtimeBirthMarkers": [
+            {
+              "start": 255,
+              "end": 260
+            },
+            {
+              "start": 286,
+              "end": 291
+            },
+            {
+              "start": 317,
+              "end": 322
+            },
+            {
+              "start": 348,
+              "end": 353
+            },
+            {
+              "start": 379,
+              "end": 384
+            }
+          ],
+          "birthGrid": [
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8
+          ]
+        }
+      }
+    ],
+    "rust": "cargo test --locked -p MapGyver --lib --no-default-features with the particle filter. 32 native-video and 33 wgpu-preview tests passed. The two-camera volume test uses product plan limits with 512 MiB of logical texture budget and verifies separate camera grids, a shared shadow atlas and five procedure owners.",
+    "ui": "npm run check:mapgyver passed",
+    "golden": "cargo test --locked -p golden_video --features d3d11,wgpu-backend --lib passed 325 tests. Three ignored procedure GPU tests passed separately on wgpu DX12."
+  },
+  "benchmark": {
+    "command": "particle_sphere.exe 90 1 volume",
+    "population": 1000000,
+    "controlSlots": 9,
+    "seed": 37,
+    "camera": "1920 x 1080 orthographic, RGBA16F and D32, nominal 4.8 px diameter. Static opaque smooth spheres. Both paths use deferred lighting, two moving 90 degree Spots on separate 1024 px tiles in a 2048 x 1024 atlas and an unshadowed directional fill.",
+    "grid": {
+      "width": 240,
+      "height": 135,
+      "slices": 64,
+      "atlasWidth": 1920,
+      "atlasHeight": 1080,
+      "atlasCount": 2,
+      "atlasBytes": 33177600,
+      "density": 0.1,
+      "scattering": 1,
+      "absorption": 0.08,
+      "anisotropy": 0.25,
+      "range": 12
+    },
+    "validation": "Before timing, compare all four channels of every FP16 camera pixel to the uniform medium solution. Absolute error at most 0.001 for background cases, 0.002 for independent depth and transparency checks. Require zero RGB for blackout, bit-identical recovery and finite pixels. Also require visible haze over the lit moving-light scene. The command also passed 15 reference views and 17 opacity checks.",
+    "reference": [
+      {
+        "test": "uniform",
+        "pixels": 2073600,
+        "maxError": 0.000563600588
+      },
+      {
+        "test": "blackout",
+        "pixels": 2073600,
+        "maxError": 0.000563600588
+      },
+      {
+        "test": "recovery",
+        "pixels": 2073600,
+        "maxError": 0.000563600588
+      },
+      {
+        "test": "absorption",
+        "pixels": 2073600,
+        "maxError": 0.000377638283
+      },
+      {
+        "test": "anisotropic",
+        "pixels": 2073600,
+        "maxError": 0.000563600588
+      },
+      {
+        "test": "opaque",
+        "pixels": 2073600,
+        "maxError": 0.000563600588,
+        "covered": 25448
+      },
+      {
+        "test": "fading",
+        "pixels": 2073600,
+        "maxError": 0.000770081544,
+        "covered": 25448
+      }
+    ],
+    "sceneCheck": {
+      "opaque": 1850202,
+      "opaqueColorsChanged": 1850202,
+      "litBackground": 223398
+    },
+    "timing": "D3D11 timestamps, alternating order in each pair. Reject disjoint queries. Median averages the two central samples. p95 and p99 use nearest rank. Each row gives both shadows, scattering, integration, camera with final composition, and total GPU ms. Compare paths within a run. GPU clocks can differ between runs.",
+    "warmupPairs": 6,
+    "measuredPairs": 90,
+    "pairedDifferenceMs": {
+      "mean": 0.475726,
+      "median": 0.44704,
+      "p95": 0.636288,
+      "p99": 0.839232,
+      "min": 0.032896,
+      "max": 0.839232
+    },
+    "results": {
+      "clear": {
+        "VSInvocations": 12000111,
+        "PSInvocations": 25970839,
+        "shadow_ms": {
+          "mean": 1.717326,
+          "median": 1.61672,
+          "p95": 2.193696,
+          "p99": 2.21008,
+          "min": 1.288672,
+          "max": 2.21008
+        },
+        "scatter_ms": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0,
+          "p99": 0,
+          "min": 0,
+          "max": 0
+        },
+        "prefix_ms": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0,
+          "p99": 0,
+          "min": 0,
+          "max": 0
+        },
+        "volume_ms": {
+          "mean": 0,
+          "median": 0,
+          "p95": 0,
+          "p99": 0,
+          "min": 0,
+          "max": 0
+        },
+        "camera_ms": {
+          "mean": 2.073697,
+          "median": 1.950384,
+          "p95": 2.6336,
+          "p99": 2.634592,
+          "min": 1.638016,
+          "max": 2.634592
+        },
+        "total_ms": {
+          "mean": 3.791023,
+          "median": 3.555888,
+          "p95": 4.823392,
+          "p99": 4.836448,
+          "min": 2.926688,
+          "max": 4.836448
+        },
+        "samples": [
+          [1.288672, 0, 0, 1.638016, 2.926688],
+          [1.492672, 0, 0, 1.843712, 3.336384],
+          [1.49408, 0, 0, 1.8488, 3.34288],
+          [1.484512, 0, 0, 1.83712, 3.321632],
+          [1.487488, 0, 0, 1.837472, 3.32496],
+          [1.584192, 0, 0, 1.950048, 3.53424],
+          [1.588224, 0, 0, 1.953152, 3.541376],
+          [1.564, 0, 0, 1.953344, 3.517344],
+          [1.565888, 0, 0, 1.952032, 3.51792],
+          [1.514112, 0, 0, 1.920352, 3.434464],
+          [1.51664, 0, 0, 1.912416, 3.429056],
+          [1.512832, 0, 0, 1.857856, 3.370688],
+          [1.512992, 0, 0, 1.883552, 3.396544],
+          [1.475328, 0, 0, 1.806432, 3.28176],
+          [1.477344, 0, 0, 1.81056, 3.287904],
+          [1.4776, 0, 0, 1.856192, 3.333792],
+          [1.617696, 0, 0, 1.952064, 3.56976],
+          [1.58176, 0, 0, 1.95072, 3.53248],
+          [1.586528, 0, 0, 1.952416, 3.538944],
+          [1.53584, 0, 0, 1.936192, 3.472032],
+          [1.53536, 0, 0, 1.927232, 3.462592],
+          [1.531232, 0, 0, 1.8448, 3.376032],
+          [1.531424, 0, 0, 1.85984, 3.391264],
+          [1.509952, 0, 0, 1.815936, 3.325888],
+          [1.51024, 0, 0, 1.819136, 3.329376],
+          [1.542688, 0, 0, 1.923712, 3.4664],
+          [1.540864, 0, 0, 1.928128, 3.468992],
+          [1.51648, 0, 0, 1.82304, 3.33952],
+          [1.516288, 0, 0, 1.826016, 3.342304],
+          [1.54336, 0, 0, 1.85296, 3.39632],
+          [1.54336, 0, 0, 1.861216, 3.404576],
+          [1.54032, 0, 0, 1.856032, 3.396352],
+          [1.541472, 0, 0, 1.849568, 3.39104],
+          [1.535584, 0, 0, 1.850272, 3.385856],
+          [1.534592, 0, 0, 1.850336, 3.384928],
+          [1.53216, 0, 0, 1.845408, 3.377568],
+          [1.532576, 0, 0, 1.876, 3.408576],
+          [1.530752, 0, 0, 2.258592, 3.789344],
+          [1.554464, 0, 0, 1.838112, 3.392576],
+          [1.531648, 0, 0, 1.816032, 3.34768],
+          [1.52912, 0, 0, 1.832768, 3.361888],
+          [1.529344, 0, 0, 1.958848, 3.488192],
+          [1.67856, 0, 0, 1.967968, 3.646528],
+          [1.701856, 0, 0, 1.96784, 3.669696],
+          [1.677952, 0, 0, 1.965408, 3.64336],
+          [1.697376, 0, 0, 1.99296, 3.690336],
+          [1.695552, 0, 0, 1.979936, 3.675488],
+          [1.70624, 0, 0, 1.97008, 3.67632],
+          [1.647712, 0, 0, 1.929696, 3.577408],
+          [1.659296, 0, 0, 1.931168, 3.590464],
+          [1.632, 0, 0, 1.928288, 3.560288],
+          [1.668384, 0, 0, 1.944768, 3.613152],
+          [1.64224, 0, 0, 1.944224, 3.586464],
+          [1.65392, 0, 0, 1.940672, 3.594592],
+          [1.628576, 0, 0, 1.92448, 3.553056],
+          [1.632448, 0, 0, 1.926272, 3.55872],
+          [1.615744, 0, 0, 1.927296, 3.54304],
+          [1.610272, 0, 0, 1.926752, 3.537024],
+          [1.650944, 0, 0, 1.956448, 3.607392],
+          [1.63232, 0, 0, 1.9544, 3.58672],
+          [1.631328, 0, 0, 1.95312, 3.584448],
+          [1.611232, 0, 0, 1.92016, 3.531392],
+          [1.582464, 0, 0, 1.960096, 3.54256],
+          [1.645792, 0, 0, 1.9736, 3.619392],
+          [1.645056, 0, 0, 1.974368, 3.619424],
+          [1.807328, 0, 0, 2.11584, 3.923168],
+          [1.780832, 0, 0, 2.120576, 3.901408],
+          [1.85632, 0, 0, 2.21472, 4.07104],
+          [1.873856, 0, 0, 2.40432, 4.278176],
+          [2.069728, 0, 0, 2.465088, 4.534816],
+          [2.073088, 0, 0, 2.46448, 4.537568],
+          [2.07184, 0, 0, 2.46704, 4.53888],
+          [2.069248, 0, 0, 2.46752, 4.536768],
+          [2.166112, 0, 0, 2.634208, 4.80032],
+          [2.166368, 0, 0, 2.633696, 4.800064],
+          [2.169248, 0, 0, 2.6336, 4.802848],
+          [2.193696, 0, 0, 2.633792, 4.827488],
+          [2.193216, 0, 0, 2.634592, 4.827808],
+          [2.190464, 0, 0, 2.632928, 4.823392],
+          [2.17312, 0, 0, 2.623296, 4.796416],
+          [2.185632, 0, 0, 2.631936, 4.817568],
+          [2.179104, 0, 0, 2.620896, 4.8],
+          [2.196576, 0, 0, 2.620032, 4.816608],
+          [2.209344, 0, 0, 2.620512, 4.829856],
+          [2.21008, 0, 0, 2.626368, 4.836448],
+          [2.19072, 0, 0, 2.627872, 4.818592],
+          [2.19456, 0, 0, 2.627552, 4.822112],
+          [2.147936, 0, 0, 2.516128, 4.664064],
+          [2.096768, 0, 0, 2.39856, 4.495328],
+          [2.0752, 0, 0, 2.37072, 4.44592]
+        ]
+      },
+      "haze": {
+        "VSInvocations": 12000117,
+        "PSInvocations": 30081783,
+        "shadow_ms": {
+          "mean": 1.721926,
+          "median": 1.622816,
+          "p95": 2.187488,
+          "p99": 2.21696,
+          "min": 1.287712,
+          "max": 2.21696
+        },
+        "scatter_ms": {
+          "mean": 0.197328,
+          "median": 0.183792,
+          "p95": 0.252576,
+          "p99": 0.2536,
+          "min": 0.148608,
+          "max": 0.2536
+        },
+        "prefix_ms": {
+          "mean": 0.226988,
+          "median": 0.212,
+          "p95": 0.296128,
+          "p99": 0.29728,
+          "min": 0.169632,
+          "max": 0.29728
+        },
+        "volume_ms": {
+          "mean": 0.424316,
+          "median": 0.3956,
+          "p95": 0.548832,
+          "p99": 0.550592,
+          "min": 0.31824,
+          "max": 0.550592
+        },
+        "camera_ms": {
+          "mean": 2.120506,
+          "median": 1.986864,
+          "p95": 2.696416,
+          "p99": 2.700384,
+          "min": 1.677152,
+          "max": 2.700384
+        },
+        "total_ms": {
+          "mean": 4.266748,
+          "median": 4.005872,
+          "p95": 5.427328,
+          "p99": 5.442016,
+          "min": 3.283104,
+          "max": 5.442016
+        },
+        "samples": [
+          [1.287712, 0.148608, 0.169632, 1.677152, 3.283104],
+          [1.49648, 0.173888, 0.199616, 1.891072, 3.761056],
+          [1.48736, 0.171776, 0.19712, 1.876544, 3.7328],
+          [1.483008, 0.171584, 0.19744, 1.874944, 3.726976],
+          [1.485504, 0.171712, 0.198304, 1.873728, 3.729248],
+          [1.4912, 0.172128, 0.196384, 1.98736, 3.847072],
+          [1.585152, 0.183648, 0.210272, 1.996992, 3.976064],
+          [1.581248, 0.182144, 0.207744, 1.99376, 3.964896],
+          [1.568256, 0.182496, 0.208736, 1.99424, 3.953728],
+          [1.525728, 0.179008, 0.200352, 1.969952, 3.87504],
+          [1.514208, 0.177408, 0.199552, 1.966656, 3.857824],
+          [1.510688, 0.176416, 0.197696, 1.942144, 3.826944],
+          [1.51344, 0.175968, 0.198464, 1.907776, 3.795648],
+          [1.473728, 0.169312, 0.192704, 1.840864, 3.676608],
+          [1.47552, 0.171776, 0.1928, 1.845824, 3.68592],
+          [1.478208, 0.170624, 0.192768, 1.849472, 3.691072],
+          [1.616448, 0.18592, 0.210176, 1.993184, 4.005728],
+          [1.61664, 0.185472, 0.21024, 1.993664, 4.006016],
+          [1.58496, 0.184512, 0.207456, 1.99248, 3.969408],
+          [1.585696, 0.184704, 0.209056, 1.96784, 3.947296],
+          [1.534912, 0.179168, 0.199616, 1.970336, 3.884032],
+          [1.539232, 0.180544, 0.20048, 1.904544, 3.8248],
+          [1.532704, 0.177568, 0.1976, 1.898176, 3.806048],
+          [1.517504, 0.17328, 0.194848, 1.858336, 3.743968],
+          [1.510272, 0.173536, 0.194144, 1.861184, 3.739136],
+          [1.510848, 0.174112, 0.194048, 1.859392, 3.7384],
+          [1.541536, 0.181248, 0.200384, 1.97088, 3.894048],
+          [1.572512, 0.172992, 0.19472, 1.863136, 3.80336],
+          [1.515552, 0.174592, 0.19376, 1.862688, 3.746592],
+          [1.516, 0.173728, 0.194432, 1.862176, 3.746336],
+          [1.54272, 0.179264, 0.198784, 1.89984, 3.820608],
+          [1.543264, 0.180128, 0.19856, 1.916608, 3.83856],
+          [1.534464, 0.178976, 0.197344, 1.922208, 3.832992],
+          [1.53984, 0.17792, 0.197312, 1.899488, 3.81456],
+          [1.533568, 0.175648, 0.197984, 1.924256, 3.831456],
+          [1.532576, 0.178528, 0.197952, 1.929216, 3.838272],
+          [1.532576, 0.178656, 0.1984, 1.920544, 3.830176],
+          [1.531488, 0.179008, 0.19744, 1.914304, 3.82224],
+          [1.556512, 0.176416, 0.198656, 1.863296, 3.79488],
+          [1.53136, 0.176576, 0.198272, 1.890048, 3.796256],
+          [1.529696, 0.176352, 0.198848, 1.859808, 3.764704],
+          [1.52784, 0.176384, 0.197984, 1.867104, 3.769312],
+          [1.680288, 0.189408, 0.219072, 2.011584, 4.100352],
+          [1.679072, 0.189664, 0.218656, 2.011296, 4.098688],
+          [1.6752, 0.189408, 0.218656, 2.0248, 4.108064],
+          [1.722688, 0.190752, 0.221728, 2.036, 4.171168],
+          [1.678304, 0.189984, 0.220448, 2.016288, 4.105024],
+          [1.674272, 0.188672, 0.217696, 2.026912, 4.107552],
+          [1.670496, 0.183776, 0.211712, 1.973472, 4.039456],
+          [1.645216, 0.183392, 0.211488, 1.971936, 4.012032],
+          [1.628224, 0.183424, 0.212672, 1.990752, 4.015072],
+          [1.673088, 0.184704, 0.214368, 1.986368, 4.058528],
+          [1.640384, 0.184576, 0.213696, 1.984416, 4.023072],
+          [1.63792, 0.184288, 0.213472, 1.984928, 4.020608],
+          [1.619328, 0.182656, 0.212768, 1.970624, 3.985376],
+          [1.649856, 0.182784, 0.212704, 1.97328, 4.018624],
+          [1.614688, 0.18144, 0.211232, 1.969888, 3.977248],
+          [1.626304, 0.183808, 0.213536, 1.973376, 3.997024],
+          [1.633216, 0.185792, 0.218688, 1.999104, 4.0368],
+          [1.64464, 0.186496, 0.217344, 1.998592, 4.047072],
+          [1.6312, 0.185984, 0.217984, 1.999328, 4.034496],
+          [1.593312, 0.183488, 0.212288, 1.96864, 3.957728],
+          [1.648896, 0.188512, 0.219776, 2.01776, 4.074944],
+          [1.647392, 0.188608, 0.219776, 2.021376, 4.077152],
+          [1.808672, 0.202208, 0.238496, 2.163776, 4.413152],
+          [1.790432, 0.2024, 0.237632, 2.165152, 4.395616],
+          [1.809088, 0.2112, 0.249056, 2.268352, 4.537696],
+          [1.857664, 0.212864, 0.24896, 2.26752, 4.587008],
+          [2.07984, 0.235104, 0.279168, 2.523296, 5.117408],
+          [2.08784, 0.235648, 0.277536, 2.524352, 5.125376],
+          [2.082144, 0.235744, 0.277472, 2.52176, 5.11712],
+          [2.070368, 0.235104, 0.27744, 2.518752, 5.101664],
+          [2.093824, 0.244672, 0.287328, 2.611744, 5.237568],
+          [2.15216, 0.245184, 0.286752, 2.646976, 5.331072],
+          [2.18336, 0.252512, 0.29632, 2.700384, 5.432576],
+          [2.192, 0.251456, 0.296128, 2.69824, 5.437824],
+          [2.178336, 0.252192, 0.296544, 2.693728, 5.4208],
+          [2.170816, 0.253312, 0.29728, 2.696416, 5.417824],
+          [2.176288, 0.251776, 0.295968, 2.69648, 5.420512],
+          [2.174496, 0.252576, 0.296256, 2.687264, 5.410592],
+          [2.178016, 0.251168, 0.29504, 2.699616, 5.42384],
+          [2.180576, 0.251584, 0.295392, 2.687392, 5.414944],
+          [2.183488, 0.250912, 0.294752, 2.683488, 5.41264],
+          [2.184352, 0.25216, 0.295392, 2.679456, 5.41136],
+          [2.187488, 0.25312, 0.295904, 2.68688, 5.423392],
+          [2.201504, 0.25312, 0.294752, 2.69264, 5.442016],
+          [2.193216, 0.2536, 0.296, 2.684512, 5.427328],
+          [2.21696, 0.251936, 0.29472, 2.676576, 5.440192],
+          [2.068192, 0.2312, 0.270848, 2.453952, 5.024192],
+          [2.070112, 0.231424, 0.269952, 2.452864, 5.024352]
+        ]
+      }
+    }
+  }
+}

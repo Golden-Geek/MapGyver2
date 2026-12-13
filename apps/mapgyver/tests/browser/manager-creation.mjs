@@ -109,14 +109,14 @@ try {
 	const root = (await snapshot()).nodes.find((node) => node.node_type === 'mapgyver.media.manager');
 	assert(root);
 	const createdMedia = [];
-	for (const label of [
-		'Shared Texture',
-		'Solid Color',
-		'Picture',
-		'Reference',
-		'Composition',
-		'Matrix',
-		'Folder'
+	for (const [label, category] of [
+		['Shared Texture', 'Inputs'],
+		['Solid Color', 'Generators'],
+		['Picture', 'Files'],
+		['Reference', 'Compositing'],
+		['Composition', 'Compositing'],
+		['Matrix', 'Compositing'],
+		['Folder']
 	]) {
 		stage = 'root Add ' + label;
 		await media.locator('.manager-list-content').click({ position: { x: 3, y: 2 } });
@@ -125,6 +125,7 @@ try {
 				.locator('.manager-list-header')
 				.getByRole('button', { name: 'Add child item' })
 				.click();
+			if (category) await menu(category).hover();
 			await menu(label).click();
 		});
 		createdMedia.push(node);
@@ -148,6 +149,7 @@ try {
 			.getByRole('button', { name: nested.meta.label, exact: true })
 			.click({ button: 'right' });
 		await page.getByRole('menuitem', { name: /^Add\b/ }).hover();
+		await menu('Inputs').hover();
 		await menu('Shared Texture').click();
 	});
 	assert.equal(await row(media, leaf.node_id).getAttribute('aria-expanded'), null);
@@ -161,6 +163,7 @@ try {
 			.locator('.manager-list-content')
 			.click({ button: 'right', position: { x: 3, y: 2 } });
 		await page.getByRole('menuitem', { name: /^Add\b/ }).hover();
+		await menu('Generators').hover();
 		await menu('Solid Color').click();
 	});
 	stage = 'single-item Screens Add';

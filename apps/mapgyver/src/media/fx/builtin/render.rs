@@ -1,6 +1,6 @@
 use super::{
-    AXES, BLUR_TYPES, EDGE_COLORS, EDGES, EXTRACT_TYPES, FEEDBACK_BLENDS, FEEDBACK_EDGES, FLOW_TYPES, GRAIN_TYPES,
-    Kind, LUT_LAYOUTS, LUT_PRESETS, LUT_SPACES, MAP_TYPES, MAX_KEY_COLORS, SORT_TYPES, STROBE_TYPES,
+    AXES, BLUR_TYPES, EDGE_COLORS, EDGES, EXTRACT_TYPES, FEEDBACK_BLENDS, FEEDBACK_EDGES, FLARE_STYLES, FLOW_TYPES,
+    GRAIN_TYPES, Kind, LUT_LAYOUTS, LUT_PRESETS, LUT_SPACES, MAP_TYPES, MAX_KEY_COLORS, SORT_TYPES, STROBE_TYPES,
 };
 use crate::app::{AppEngine, AppNode};
 use golden_core::{
@@ -125,6 +125,8 @@ pub(in crate::media) fn capture(
             read!(n, Bloom, threshold => float!(n.threshold), intensity => float!(n.intensity),
                 radius => float!(n.radius), downsample => Int(downsample))
         }
+        AppNode::FxLensFlare(n) => read!(n, LensFlare, style => mode(FLARE_STYLES, read(values, &n.style).as_str()),
+            threshold => float!(n.threshold), intensity => float!(n.intensity), size => float!(n.size)),
         AppNode::FxBlur(n) => read!(n, Blur, blur_type => mode(BLUR_TYPES, read(values, &n.blur_type).as_str()),
             radius => float!(n.radius), angle => float!(n.angle), center => point!(n.center)),
         AppNode::FxChromatic(n) => read!(n, Chromatic, amount => float!(n.amount),

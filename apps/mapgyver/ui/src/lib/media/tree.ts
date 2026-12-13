@@ -4,6 +4,8 @@ import { ASSET_NODE_TYPE } from './generated/constants.ts';
 
 export const fxManagerType = 'mapgyver.media.fx';
 export const isBuiltinFx = (node: UiNodeDto) => node.node_type.startsWith(fxManagerType + '.');
+export const isMediaSource = (node: UiNodeDto) =>
+	node.node_type === 'mapgyver.media' || node.node_type === 'mapgyver.media.reference';
 
 export const isMediaTreeNode = (node: UiNodeDto | null): node is UiNodeDto =>
 	!!node &&

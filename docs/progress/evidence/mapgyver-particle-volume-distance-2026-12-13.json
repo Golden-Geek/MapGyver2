@@ -1,0 +1,613 @@
+{
+  "date": "2026-12-13",
+  "scope": "Volumetric automatic range and optional distance fade.",
+  "d3d11Reference": {
+    "adapter": "NVIDIA GeForce RTX 5080 Laptop GPU",
+    "farRangeUnits": 84,
+    "manualRangeUnits": 12,
+    "manualFadeUnits": 4,
+    "checks": {
+      "distance fade": {
+        "pixels": 2073600,
+        "maximumLinearError": 0.00028462681
+      },
+      "long range": {
+        "pixels": 2073600,
+        "maximumLinearError": 0.000418374715
+      }
+    },
+    "logarithmicCloudSamples": [
+      {
+        "sliceCoordinate": 0.4,
+        "cells": 4,
+        "opticalDepth": 0.068302369,
+        "maximumOpticalDepthError": 1.8229043e-05
+      },
+      {
+        "sliceCoordinate": 7.75,
+        "cells": 8,
+        "opticalDepth": 0.0682893256,
+        "maximumOpticalDepthError": 1.40850684e-05
+      },
+      {
+        "sliceCoordinate": 8.25,
+        "cells": 8,
+        "opticalDepth": 0.0682893256,
+        "maximumOpticalDepthError": 1.40850684e-05
+      },
+      {
+        "sliceCoordinate": 63.6,
+        "cells": 4,
+        "opticalDepth": 0.068302369,
+        "maximumOpticalDepthError": 1.8229043e-05
+      }
+    ],
+    "trace": "target/particle-volume-distance/native-linear-reference-final.log",
+    "traceSha256": "39f76e12775276646bae7ec01042a2dd5961de2e57991df6434dc5a4da912ec1"
+  },
+  "wgslValidation": [
+    "faceted geometry",
+    "analytic geometry"
+  ],
+  "shaderSources": [
+    {
+      "path": "apps/mapgyver/src/media/particle/solid/volume.rs",
+      "sha256": "0ec48622a3c9367d067c9fc4b24443e5ccca646df14da38011bdb421f922fcf6"
+    },
+    {
+      "path": "apps/mapgyver/src/media/particle/volume.hlsl",
+      "sha256": "c9329a22f514e4cb66f89dfc018a3aa337a8ee34d1624c23dd2c3d10a45e1a4a"
+    },
+    {
+      "path": "apps/mapgyver/src/media/particle/volume.wgsl",
+      "sha256": "1c343dc89ef8abdff799b7ee70607e028ee4f7f5afee21b4c815286ea0c0cc9a"
+    }
+  ],
+  "intelReference": {
+    "scope": "Volume reference on Intel Graphics. The ordinary probe stopped before the volume tests because the offset-cylinder depth reference exceeded its tolerance. The volume-specific run bypassed that unrelated assertion and matched the NVIDIA fade, long-range and logarithmic cloud reference errors.",
+    "trace": "target/particle-volume-distance/intel-volume-only.log",
+    "traceSha256": "b378281b75986374a5f0c3f96ece8c3ed6b33eab137dfe5e15de4918a60c36df"
+  },
+  "windowsApp": {
+    "scope": "Locked Windows headless startup and ordinary authoring operations. The two app builds use an unoptimized MapGyver dev package to check behavior. This record carries shader and authoring checks.",
+    "spotAxialDistanceFromCameraUnits": 42,
+    "manualFadeTestUnits": 4,
+    "checks": [
+      {
+        "backend": "D3D11",
+        "binary": "target/particle-volume-distance/MapGyver-native.exe",
+        "binarySha256": "f7f7d23860082c85792553931c2f3170a918ac24c9874c4d59165856a4ee0dfa",
+        "volume": {
+          "states": 29,
+          "trace": "target/particle-volume-distance/native-volume-far-verified.log",
+          "traceSha256": "1086ad10ca9962d1f3708b2a715a8c2f51dca79e0155b8f1951ae8abbc0e1fd1",
+          "checks": {
+            "manual range without fade": {
+              "coverage": 7249,
+              "beam": [
+                [
+                  48,
+                  2,
+                  2
+                ],
+                [
+                  62,
+                  1,
+                  0
+                ],
+                [
+                  56,
+                  0,
+                  0
+                ],
+                [
+                  47,
+                  0,
+                  0
+                ],
+                [
+                  34,
+                  0,
+                  0
+                ]
+              ],
+              "vertical": [
+                49,
+                45
+              ],
+              "highlight": 79
+            },
+            "manual range with fade": {
+              "coverage": 4682,
+              "beam": [
+                [
+                  45,
+                  1,
+                  0
+                ],
+                [
+                  50,
+                  0,
+                  1
+                ],
+                [
+                  42,
+                  0,
+                  1
+                ],
+                [
+                  32,
+                  1,
+                  0
+                ],
+                [
+                  22,
+                  1,
+                  0
+                ]
+              ],
+              "vertical": [
+                35,
+                33
+              ],
+              "highlight": 51
+            },
+            "distance limit": {
+              "coverage": 0,
+              "beam": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ],
+              "vertical": [
+                0,
+                0
+              ],
+              "highlight": 0
+            },
+            "automatic range restored": {
+              "coverage": 7249,
+              "beam": [
+                [
+                  48,
+                  2,
+                  2
+                ],
+                [
+                  62,
+                  1,
+                  0
+                ],
+                [
+                  56,
+                  0,
+                  0
+                ],
+                [
+                  47,
+                  0,
+                  0
+                ],
+                [
+                  34,
+                  0,
+                  0
+                ]
+              ],
+              "vertical": [
+                49,
+                45
+              ],
+              "highlight": 79
+            },
+            "automatic far beam": {
+              "coverage": 4819,
+              "beam": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  39,
+                  0
+                ],
+                [
+                  0,
+                  53,
+                  0
+                ],
+                [
+                  0,
+                  35,
+                  0
+                ]
+              ],
+              "vertical": [
+                0,
+                0
+              ],
+              "highlight": 70
+            },
+            "far beam outside manual range": {
+              "coverage": 0,
+              "beam": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ],
+              "vertical": [
+                0,
+                0
+              ],
+              "highlight": 0
+            },
+            "reloaded": {
+              "coverage": 7451,
+              "beam": [
+                [
+                  0,
+                  65,
+                  1
+                ],
+                [
+                  0,
+                  67,
+                  0
+                ],
+                [
+                  0,
+                  57,
+                  0
+                ],
+                [
+                  0,
+                  48,
+                  0
+                ],
+                [
+                  0,
+                  36,
+                  1
+                ]
+              ],
+              "vertical": [
+                0,
+                0
+              ],
+              "highlight": 76
+            }
+          },
+          "savedControls": {
+            "limitDistance": false,
+            "distanceUnits": 3,
+            "fadeUnits": 4
+          }
+        },
+        "cloud": {
+          "states": 18,
+          "trace": "target/particle-volume-distance/native-cloud-persistence.log",
+          "traceSha256": "736dc232f212286d1c2bd6f62c3283c17f770c9292696d74fed98219cf2a9208"
+        }
+      },
+      {
+        "backend": "wgpu",
+        "binary": "target/particle-volume-distance/MapGyver-wgpu.exe",
+        "binarySha256": "5472b06f65a513bd36a9a44ba05670295e92a988bbfec9f933858b0ffb1d57b3",
+        "volume": {
+          "states": 30,
+          "trace": "target/particle-volume-distance/wgpu-volume-far-verified.log",
+          "traceSha256": "01d7b05d039003e75bf83de8df64024b8b267ba3f7a1f8f2f3fe32b5ca271f4b",
+          "checks": {
+            "manual range without fade": {
+              "coverage": 7257,
+              "beam": [
+                [
+                  48,
+                  2,
+                  2
+                ],
+                [
+                  62,
+                  1,
+                  0
+                ],
+                [
+                  56,
+                  0,
+                  0
+                ],
+                [
+                  47,
+                  0,
+                  0
+                ],
+                [
+                  34,
+                  0,
+                  0
+                ]
+              ],
+              "vertical": [
+                50,
+                46
+              ],
+              "highlight": 79
+            },
+            "manual range with fade": {
+              "coverage": 4672,
+              "beam": [
+                [
+                  45,
+                  1,
+                  0
+                ],
+                [
+                  50,
+                  0,
+                  1
+                ],
+                [
+                  42,
+                  0,
+                  1
+                ],
+                [
+                  32,
+                  1,
+                  0
+                ],
+                [
+                  22,
+                  1,
+                  0
+                ]
+              ],
+              "vertical": [
+                35,
+                33
+              ],
+              "highlight": 51
+            },
+            "distance limit": {
+              "coverage": 0,
+              "beam": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ],
+              "vertical": [
+                0,
+                0
+              ],
+              "highlight": 0
+            },
+            "automatic range restored": {
+              "coverage": 7257,
+              "beam": [
+                [
+                  48,
+                  2,
+                  2
+                ],
+                [
+                  62,
+                  1,
+                  0
+                ],
+                [
+                  56,
+                  0,
+                  0
+                ],
+                [
+                  47,
+                  0,
+                  0
+                ],
+                [
+                  34,
+                  0,
+                  0
+                ]
+              ],
+              "vertical": [
+                50,
+                46
+              ],
+              "highlight": 79
+            },
+            "automatic far beam": {
+              "coverage": 4856,
+              "beam": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  39,
+                  0
+                ],
+                [
+                  0,
+                  53,
+                  0
+                ],
+                [
+                  0,
+                  35,
+                  0
+                ]
+              ],
+              "vertical": [
+                0,
+                0
+              ],
+              "highlight": 70
+            },
+            "far beam outside manual range": {
+              "coverage": 0,
+              "beam": [
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  0
+                ]
+              ],
+              "vertical": [
+                0,
+                0
+              ],
+              "highlight": 0
+            },
+            "reloaded": {
+              "coverage": 7502,
+              "beam": [
+                [
+                  0,
+                  65,
+                  1
+                ],
+                [
+                  0,
+                  67,
+                  0
+                ],
+                [
+                  0,
+                  57,
+                  0
+                ],
+                [
+                  0,
+                  47,
+                  0
+                ],
+                [
+                  0,
+                  36,
+                  1
+                ]
+              ],
+              "vertical": [
+                0,
+                0
+              ],
+              "highlight": 76
+            }
+          },
+          "savedControls": {
+            "limitDistance": false,
+            "distanceUnits": 3,
+            "fadeUnits": 4
+          }
+        },
+        "cloud": {
+          "states": 19,
+          "trace": "target/particle-volume-distance/wgpu-cloud-persistence.log",
+          "traceSha256": "cf74c9d812625033a56e193c0517f7fc7fae41517c562a2c5cefb99803e75743"
+        }
+      }
+    ],
+    "fixtureAdjustment": "A project reload can recreate the preview renderer. The fixture uses cold-start timing for the first image after a successful reload."
+  }
+}

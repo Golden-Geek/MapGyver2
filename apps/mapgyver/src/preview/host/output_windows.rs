@@ -5,7 +5,7 @@ use crate::app::DISPLAY_NAME;
 use crate::screens::{protocol::ScreenId, rendering::ResolvedTarget};
 use golden_core::app::{NativeOutputEvent, NativeOutputWindow};
 use golden_io::WorkerNotifier;
-use golden_video::{OutputId, native::OutputBinding};
+use golden_video::native::OutputBinding;
 use std::{
     collections::HashMap,
     sync::{
@@ -25,8 +25,8 @@ pub(super) struct OutputWindows {
 }
 
 impl OutputWindows {
-    /// Called after the previous GPU owner retires when bindings change. Arc leases also
-    /// preserve lifetime on error/unwind, independent of local variable destruction order.
+    /// Withdraw host ownership after rebinding. Golden retains retired GPU window leases
+    /// through their last native use.
     pub fn retain(&mut self, targets: &[Target]) {
         self.entries.retain(|&(project, screen), _| {
             targets.iter().any(|target| {
@@ -151,17 +151,4 @@ impl OutputWindows {
             Some(lease),
         ))
     }
-}
-
-pub(super) fn escape_targets(
-    targets: &[Target],
-    windows: &[(OutputId, Arc<WindowLease>)],
-) -> Vec<(Target, Arc<AtomicBool>)> {
-    targets
-        .iter()
-        .filter_map(|target| {
-            let (_, lease) = windows.iter().find(|(id, _)| *id == target.id)?;
-            Some((target.clone(), lease.pressed.clone()))
-        })
-        .collect()
 }

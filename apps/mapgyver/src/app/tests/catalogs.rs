@@ -16,7 +16,6 @@ fn manager_catalogs_expose_document_objects_and_reject_automation_wrappers() {
             media,
             vec![
                 "Folder",
-                "Reference",
                 "Solid Color",
                 "Picture",
                 "Video",
@@ -31,6 +30,7 @@ fn manager_catalogs_expose_document_objects_and_reject_automation_wrappers() {
                 "Composition",
                 "Matrix",
                 "Sequence",
+                "Reference",
             ],
         ),
         (screens, vec!["Screen"]),

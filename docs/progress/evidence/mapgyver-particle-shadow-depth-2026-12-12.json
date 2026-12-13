@@ -1,0 +1,624 @@
+{
+  "date": "2026-12-12",
+  "milestones": [
+    "M24",
+    "M26"
+  ],
+  "scope": "Shadow depth storage and exact paused image tests. This is separate from the editor timing comparison, which preceded this shader change.",
+  "environment": {
+    "os": "win32 x64 10.0.26300",
+    "toolchain": "rustc 1.97.0 (2d8144b78 2026-07-07)",
+    "node": "v26.5.0",
+    "build": "MapGyver dev profile, MapGyver opt-level 0, native-video only, prebuilt UI. Working trees include unpublished changes. Golden pin unchanged.",
+    "applicationSha256": "391b0d53ee3a8e91a8f11dba2c498256ab97484a8a760161bfe2acb1069ea26f",
+    "acLineStatus": 1,
+    "gpu": "NVIDIA GeForce RTX 5080 Laptop GPU"
+  },
+  "reference": {
+    "test": "apps/mapgyver/tests/native/particle_sphere.cpp compiled from the repository root as in tests/native/README.md. Run 0 1, 0 1 cube, and 0 1 bevel. D3D11 uses the working tree HLSL shaders directly.",
+    "method": "One caster per test. Compare every D32 light pixel with a double-precision ray intersection. Require identical atlas and depth coverage, then reconstruct normalized depth as R + G / 2048 from raw RGBA16F texels. G is a signed residual. Both analytic light projections now use linear depth. Each light target measures 512 x 512. The Spot and distant Omni face use the same perspective projection with separate fields of view and range.",
+    "tolerance": {
+      "depth": 0.00001,
+      "packing": 1.1920928955078125e-7,
+      "mismatches": 0
+    },
+    "experiment": "A first version with a nonnegative residual reached 2.08616257e-7 packing error and failed. Centering the residual around the nearest coarse step passed the original limit.",
+    "comparison": {
+      "method": "CPU model with nearest-even half conversion. For i from 0 to 1,000,000, round i/1,000,000 to float32, multiply by the step count in float32 and split at floor for 255 or nearest integer for 2048. Round each channel to binary16, then divide and add in float32. Count decreases between adjacent depths. This model does not assume GPU conversion rounds to nearest.",
+      "samples": 1000001,
+      "original": {
+        "steps": 255,
+        "decreases": 227,
+        "worst": 0.000244140625
+      },
+      "current": {
+        "steps": 2048,
+        "decreases": 0,
+        "worst": 5.960464477539063e-8
+      }
+    },
+    "total": {
+      "views": 9,
+      "covered": 9900,
+      "coverageMismatches": 0,
+      "maxPackingError": 8.94069672e-8,
+      "maxStoredDepthVsRayError": 2.17485109e-7
+    },
+    "models": {
+      "sphere": {
+        "views": 16,
+        "mismatchedPixels": 0,
+        "maxDepthError": 0.00000156970214,
+        "opacity": 17,
+        "atlas": [
+          {
+            "name": "directional",
+            "covered": 608,
+            "mismatch": 0,
+            "maxDepthError": 3.90307557e-8,
+            "maxPackingError": 8.94069672e-8,
+            "maxStoredDepthVsRayError": 9.7489026e-8
+          },
+          {
+            "name": "spot",
+            "covered": 1060,
+            "mismatch": 0,
+            "maxDepthError": 8.85518094e-8,
+            "maxPackingError": 8.94069672e-8,
+            "maxStoredDepthVsRayError": 1.08963608e-7
+          },
+          {
+            "name": "far omni face",
+            "covered": 332,
+            "mismatch": 0,
+            "maxDepthError": 1.34285546e-7,
+            "maxPackingError": 5.96046448e-8,
+            "maxStoredDepthVsRayError": 1.75480498e-7
+          }
+        ]
+      },
+      "cube": {
+        "views": 24,
+        "mismatchedPixels": 0,
+        "maxDepthError": 0.00000419975906,
+        "surfaces": 21,
+        "maxRelativePositionError": 0.00273254986,
+        "maxNormalError": 0.0000555152805,
+        "atlas": [
+          {
+            "name": "directional",
+            "covered": 1310,
+            "mismatch": 0,
+            "maxDepthError": 4.2306635e-8,
+            "maxPackingError": 8.94069672e-8,
+            "maxStoredDepthVsRayError": 7.72664525e-8
+          },
+          {
+            "name": "spot",
+            "covered": 2337,
+            "mismatch": 0,
+            "maxDepthError": 5.25009954e-8,
+            "maxPackingError": 8.94069672e-8,
+            "maxStoredDepthVsRayError": 1.15508622e-7
+          },
+          {
+            "name": "far omni face",
+            "covered": 718,
+            "mismatch": 0,
+            "maxDepthError": 1.10324289e-7,
+            "maxPackingError": 5.96046448e-8,
+            "maxStoredDepthVsRayError": 1.69928934e-7
+          }
+        ]
+      },
+      "bevel": {
+        "views": 24,
+        "mismatchedPixels": 0,
+        "maxDepthError": 0.00000419975902,
+        "surfaces": 21,
+        "maxRelativePositionError": 0.000531945624,
+        "maxNormalError": 0.0013308181,
+        "atlas": [
+          {
+            "name": "directional",
+            "covered": 1084,
+            "mismatch": 0,
+            "maxDepthError": 5.75199897e-8,
+            "maxPackingError": 8.94069672e-8,
+            "maxStoredDepthVsRayError": 1.00038334e-7
+          },
+          {
+            "name": "spot",
+            "covered": 1879,
+            "mismatch": 0,
+            "maxDepthError": 2.47287431e-7,
+            "maxPackingError": 8.94069672e-8,
+            "maxStoredDepthVsRayError": 2.17485109e-7
+          },
+          {
+            "name": "far omni face",
+            "covered": 572,
+            "mismatch": 0,
+            "maxDepthError": 1.12579155e-7,
+            "maxPackingError": 5.96046448e-8,
+            "maxStoredDepthVsRayError": 1.54146581e-7
+          }
+        ]
+      }
+    }
+  },
+  "paused": {
+    "entry": "node apps/mapgyver/tests/browser/native-particle-pass-timing.mjs spheres cloud",
+    "conditions": "Three fresh launches per scene. Run precise adds --repeat-shadows. Each scene uses the same workload and image thresholds as the 720p30 editor comparison. Screen pixels are captured at 1920 x 1080 over Spout. Replay checked each GPU metric, shadow state transitions and fixed elapsed time and storage after the final step. Frames in runs count observed owner submissions while paused. Report held and first-restoration checks once per fresh launch. Additional cycles are shown separately.",
+    "reference": "mapgyver-particle-editor-2026-12-12.json",
+    "totals": {
+      "scenes": 6,
+      "pausedFrames": 2707,
+      "unchangedWhileHeld": 6,
+      "unchangedAfterRestore": 1,
+      "additionalCycles": 8,
+      "additionalChangesFromFirstRestore": 0
+    },
+    "result": "Failed. The first restore changed one to three pixels in five launches, by up to four levels. The corrected atlas encoding improves depth precision but does not explain the intermittent image change.",
+    "trials": [
+      {
+        "key": "precise",
+        "name": "cloud",
+        "advancing": 302,
+        "editor": 151,
+        "fanout": 302,
+        "passCount": 5738,
+        "frameGpuMs": {
+          "samples": 302,
+          "median": 6.8127,
+          "p95": 9.7345,
+          "p99": 9.8426,
+          "max": 9.9118
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 629,
+          "elapsed_ns": 9316954700,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 107
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 109
+            },
+            {
+              "enabled": false,
+              "frames": 60
+            },
+            {
+              "enabled": true,
+              "frames": 107
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 60
+            },
+            {
+              "enabled": true,
+              "frames": 61
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1627376,
+            1626960
+          ],
+          "motionPixels": 1555612,
+          "rgbSha256": [
+            "ea19c4513a28eee1735c2a1f9ddb0c55d1340c57b4297dca0949c431a73b91b5",
+            "bba0442b62027156697b18e86c32ae6a7f533fff2deabdd51baffc1ec002a6a1"
+          ],
+          "brighterWithoutShadows": 833266,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 3,
+          "restoredMaxError": 1,
+          "cycles": [
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 3,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 3,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 3,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 3,
+              "sinceLastRestore": 0
+            }
+          ]
+        }
+      },
+      {
+        "key": "precise",
+        "name": "spheres",
+        "advancing": 301,
+        "editor": 151,
+        "fanout": 301,
+        "passCount": 4818,
+        "frameGpuMs": {
+          "samples": 301,
+          "median": 4.2508,
+          "p95": 5.8024,
+          "p99": 6.0421,
+          "max": 6.0737
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 623,
+          "elapsed_ns": 9399958100,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 58
+            },
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 58
+            },
+            {
+              "enabled": true,
+              "frames": 67
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1631255,
+            1631284
+          ],
+          "motionPixels": 1553688,
+          "rgbSha256": [
+            "685e5c7441fe64ed0568c3cf53fcf77d4b9c80b59f08487247a2329e85337803",
+            "81c7fbbb995f6f06c0d3e45f8753a3408af4dd9dad436f7d12f3392726573ae3"
+          ],
+          "brighterWithoutShadows": 787387,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 0,
+          "restoredMaxError": 0,
+          "cycles": [
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            },
+            {
+              "held": 0,
+              "unshadowed": 0,
+              "restored": 0,
+              "sinceLastRestore": 0
+            }
+          ]
+        }
+      },
+      {
+        "key": "precise2",
+        "name": "cloud",
+        "advancing": 301,
+        "editor": 150,
+        "fanout": 301,
+        "passCount": 5716,
+        "frameGpuMs": {
+          "samples": 301,
+          "median": 7.0035,
+          "p95": 9.8524,
+          "p99": 9.9355,
+          "max": 9.968
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 149
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 635,
+          "elapsed_ns": 9383678200,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 106
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 66
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1627470,
+            1627050
+          ],
+          "motionPixels": 1555610,
+          "rgbSha256": [
+            "e90f04c1a315681fef92be93fd8083e013611ddda63d8d635ee1a29ac9bad0cb",
+            "92fd6ffdabc740a60cc1ecf99ce0897dc03b99427a87d806ad9408f93ff9fa8d"
+          ],
+          "brighterWithoutShadows": 830803,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 3,
+          "restoredMaxError": 1
+        }
+      },
+      {
+        "key": "precise2",
+        "name": "spheres",
+        "advancing": 302,
+        "editor": 151,
+        "fanout": 302,
+        "passCount": 4832,
+        "frameGpuMs": {
+          "samples": 302,
+          "median": 4.2998,
+          "p95": 5.9286,
+          "p99": 6.0494,
+          "max": 6.5341
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 621,
+          "elapsed_ns": 9316967300,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 107
+            },
+            {
+              "enabled": false,
+              "frames": 58
+            },
+            {
+              "enabled": true,
+              "frames": 67
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1631885,
+            1631882
+          ],
+          "motionPixels": 1553960,
+          "rgbSha256": [
+            "0a1e132a6631e9562af54dea41bc1aed78392fff49f05ebf1356b2e3c5415dd1",
+            "1ece61995f39bce23f1f8dcc347e218dc74d2b7b12b4ac2d19381d27ca28427f"
+          ],
+          "brighterWithoutShadows": 787400,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 2,
+          "restoredMaxError": 1
+        }
+      },
+      {
+        "key": "precise3",
+        "name": "cloud",
+        "advancing": 301,
+        "editor": 150,
+        "fanout": 301,
+        "passCount": 5716,
+        "frameGpuMs": {
+          "samples": 301,
+          "median": 6.8474,
+          "p95": 9.7893,
+          "p99": 9.8642,
+          "max": 9.9226
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 149
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 629,
+          "elapsed_ns": 9333900500,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 107
+            },
+            {
+              "enabled": false,
+              "frames": 59
+            },
+            {
+              "enabled": true,
+              "frames": 66
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1627125,
+            1627574
+          ],
+          "motionPixels": 1555395,
+          "rgbSha256": [
+            "c43065eb72ea36a9120f422cce25f7ec59eb8f5b05d24c1e607721886dc7447b",
+            "cd8d7c9f79e963292aaa6c95bae6829273c51da12fdedc8ddf7ee7bc9374fa2b"
+          ],
+          "brighterWithoutShadows": 833108,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 2,
+          "restoredMaxError": 4
+        }
+      },
+      {
+        "key": "precise3",
+        "name": "spheres",
+        "advancing": 302,
+        "editor": 151,
+        "fanout": 302,
+        "passCount": 4832,
+        "frameGpuMs": {
+          "samples": 302,
+          "median": 4.218,
+          "p95": 5.2994,
+          "p99": 6.0225,
+          "max": 6.1232
+        },
+        "overFrameBudget": 0,
+        "editorGaps": {
+          "2": 150
+        },
+        "senderDiscontinuities": 0,
+        "gapsBetweenAdvancingSlots": 0,
+        "paused": {
+          "lastStep": 631,
+          "elapsed_ns": 9333574900,
+          "runs": [
+            {
+              "enabled": true,
+              "frames": 105
+            },
+            {
+              "enabled": false,
+              "frames": 60
+            },
+            {
+              "enabled": true,
+              "frames": 67
+            }
+          ]
+        },
+        "screens": {
+          "cyanPixels": [
+            1631118,
+            1631651
+          ],
+          "motionPixels": 1554363,
+          "rgbSha256": [
+            "2655f4b69da58586eb4e954f610074a6e9605ec2bf4a5d608af864c1e354f8a3",
+            "4bfb9ae4ac268b76a810b5b3ee57e517faed6797b774f941c81fa341697a81d2"
+          ],
+          "brighterWithoutShadows": 786512,
+          "heldChangedPixels": 0,
+          "heldMaxError": 0,
+          "restoredChangedPixels": 1,
+          "restoredMaxError": 2
+        }
+      }
+    ]
+  },
+  "limits": "These tests leave the exact paused restore check open. They do not measure performance with recording, establish visibility counts or verify physical scanout. Raw atlas depth was checked on D3D11 only.",
+  "sha256": {
+    "apps/mapgyver/tests/browser/particle-pass-analysis.mjs": "2b7af9491cf60d2f8f99130a24aad8487cdcabd75c9c838886fd42108cded8fa",
+    "apps/mapgyver/tests/browser/native-particle-pass-timing.mjs": "87aecb2a4ccb240c2d883c37d361888be4be9a0d684a3aecaef2a67b3f74cb14",
+    "apps/mapgyver/tests/native/particle_pass_pixels.py": "40ee1571388896a85ae9469338d06bc8d31fbb681fb2ec7c35453fbce59dbb62",
+    "apps/mapgyver/tests/native/particle_sphere.cpp": "3cda27ada454c45f4a638b7c5642b42a035cd8218deb9e21003db308781aaac0",
+    "apps/mapgyver/tests/native/particle_lights.hpp": "820e5a89b87318e89a14bd1bc0882021073de22891ab37215b778e43b1f99738",
+    "apps/mapgyver/src/media/particle/sphere.hlsl": "3bc065e45214fcebd85158431362c987ad22956283559a704a4bffbde6007702",
+    "apps/mapgyver/src/media/particle/sphere.wgsl": "6e7eb79ef82a0d35541d2360300e8e7cd0c549aa7740d35ef872bfcccda47674",
+    "apps/mapgyver/src/media/particle/solid.hlsl": "33ee7e43d51a82a9208811912f30bbdff8263b0f48ad771cc5cbe73cf44150dc",
+    "apps/mapgyver/src/media/particle/solid.wgsl": "b15f123af91e47b912cfd8f0dbfb7cc3c839a35107aa6af4bcce529d85fe61d9"
+  }
+}

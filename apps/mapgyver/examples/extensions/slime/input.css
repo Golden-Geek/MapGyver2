@@ -1,0 +1,23 @@
+html,
+body {
+	margin: 0;
+	block-size: 100%;
+	background: transparent;
+}
+
+canvas {
+	display: block;
+	inline-size: 100%;
+	block-size: 100%;
+	touch-action: none;
+	cursor: crosshair;
+}
+
+output:not(:empty) {
+	position: absolute;
+	inset-inline: 0;
+	inset-block-end: 0;
+	padding: 0.3rem;
+	background: #181818;
+	color: #eee;
+}

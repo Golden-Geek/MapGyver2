@@ -1,0 +1,2854 @@
+{
+  "date": "2026-12-12",
+  "milestones": [
+    "M24"
+  ],
+  "scope": "Windows x64. Smooth rounded and sharp particle cubes. Isolated GPU timings exclude simulation, editor, Preview, Screen and recording. The faceted mesh approximates the round profile. Continuous delivery and artistic review remain open.",
+  "adapter": "NVIDIA GeForce RTX 5080 Laptop GPU",
+  "sha256": {
+    "apps/mapgyver/build.rs": "3672822ade6c224469cac6eba750a401bb3561468948b7011ac33e99fb3939fc",
+    "apps/mapgyver/src/media/particle.rs": "a10a28ab443b4a58f8c2ced8b5bb56a8c518c34710c57fb23f4875695b693dbb",
+    "apps/mapgyver/src/media/rendering/plan.rs": "95cde4866da2f5797ef5056a36ec930f85adfa1fe06f55e79e1e4cc5dcbb0720",
+    "apps/mapgyver/src/media/rendering/tests/preview.rs": "5b5d7be8626cfd9c68754949e83735e54613b31d7185e3820521743a237c1843",
+    "apps/mapgyver/src/preview/layout.rs": "77d9abf6d09b9e398323e85f61c61aab8fb989047a3046d50d54699726b492cf",
+    "apps/mapgyver/ui/src/lib/parameter-visibility.ts": "a2503d60c03e01118ed99d9b66a13bc2af97ee414b31f126c96443124465d328",
+    "apps/mapgyver/tests/native/particle_sphere.cpp": "828f40f3fb7f5dac45dc88778834d072cf0a7f25e4c4483ed7dea018cda69922",
+    "apps/mapgyver/tests/native/particle_box.hpp": "625ba19cdbad709661635380b3a541792302f300b9a96c2969ff0a9a9f9f709a",
+    "apps/mapgyver/tests/headless/particle-box.mjs": "fd649ebd13a4ceeee49a0aa7054733d5e4fc4d1388f8adec46f3a855831aca91",
+    "apps/mapgyver/tests/headless/particle-shadows.mjs": "a881f4e378d77e4a6dec46fc0744c11d01e098ba7be1fb387bd0771331829efa",
+    "apps/mapgyver/tests/headless/particle-scale.mjs": "17f1967fbcde3ba3a1ff41f61b886362e9a347541199d1842ec06ffb9231e09a",
+    "apps/mapgyver/tests/native/particle_volume.hpp": "0d6509e2efcc7e65241756e7b66cf3a1e68773c838a639e517ec9dc5ce96b489",
+    "apps/mapgyver/tests/native/particle_lights.hpp": "4d03e1d02fe7d02408fca4e248697bd704184010e753582abe3fe57265318831",
+    "apps/mapgyver/tests/native/particle_transparency.hpp": "df3822ad0b92980c823bee991c2b6411603256c08b6b6f103254621ed44a2e3e",
+    "apps/mapgyver/tests/headless/particle-solid.mjs": "977367f225173f6149e4ab1541c12f64ea9ab65d4b4360b7439eae8a1219335e",
+    "apps/mapgyver/tests/headless/particle-volume.mjs": "2676df1634b4748ab068c7c495cb99b009cdb59085e612621133989eeac11183",
+    "apps/mapgyver/tests/headless/particle-cloud.mjs": "5942ee44cf9cbb5c773fa42b2192e7929144406ac08691fc8a112a2b8d04588e",
+    "apps/mapgyver/src/media/particle/particles.hlsl": "a48c91e6b649a29128605b61bde8d42254a41068fffc3204cd8e3f358d73ee55",
+    "apps/mapgyver/src/media/particle/particles.wgsl": "7abb2069ca27c1879e0b485a4f9cd7974f77e2941793cb38a4d0a1d321a87b49",
+    "apps/mapgyver/src/media/particle/solid.hlsl": "07c6d75a48f204070e034843f0b4720e24ad16c972705a44ff1203b0cfeb79c5",
+    "apps/mapgyver/src/media/particle/solid.wgsl": "f2773a6c504d96cdb2e4c47ee4692cb99f513f32b164f00bf43478865585e566",
+    "apps/mapgyver/src/media/particle/box.hlsl": "6bcf2713b46cbabfbbba1987cb78996339b821ae6bca76994cc7c370f6c9d23a",
+    "apps/mapgyver/src/media/particle/box.wgsl": "46d52b47f7b61da1bdffd5fb79eb4b4bd62f27d8d6d2223915ce7be2467b3be3",
+    "apps/mapgyver/src/media/particle/sphere.hlsl": "e22a1394ed3be5f8e2b4a70bb29ce819bb7daa318581e2f9b81a948d4d5f4c52",
+    "apps/mapgyver/src/media/particle/sphere.wgsl": "6909a89fea33f4261586b0a52d7a8150d675b28ee42ab441e1302ce8874afc0d",
+    "apps/mapgyver/src/media/particle/volume.hlsl": "be7be5bb1b40b23743bac688fe070ba8f76c5fe440017024b76426b4b2008d4a",
+    "apps/mapgyver/src/media/particle/volume.wgsl": "5a85bd50a9e49da86652045d7692cdccae3670cc75e7c0b075d55ba8105bc38a",
+    "apps/mapgyver/src/media/particle/gpu.rs": "b99af893fc0d175eab6caf21015c4ea228b31e0b3efbbf97aba47a18aa9ecbbd",
+    "apps/mapgyver/src/media/particle/light_slots.rs": "c0917c3e580ad1c1302dbefff1ebc991d3ee775de588bee5406d0b9b541bcdeb",
+    "apps/mapgyver/src/media/particle/solid.rs": "ad632c31e58bce13bdeec3be59b26f86153dfd86510da462719aadc13bac0cc0",
+    "apps/mapgyver/src/media/particle/behavior/compiler.rs": "0cbd33736fb65f11e837f64cd85ea1c96a4ff63537b4dfddc45db84fb06f8caa",
+    "apps/mapgyver/src/media/particle/solid/clusters.rs": "30c12f25de58560ad8324c03b22477d98e3c66db8f61bae7b20792c2ba56a7b2",
+    "apps/mapgyver/src/media/particle/solid/volume.rs": "9171cac82a1330003edf0842e5d3249c555d1f4b7dc2fb0f9b9a45bb570cb412",
+    "golden/crates/golden_video/src/plan/procedure_raster.rs": "8e20e97bb91376e8b0f3fdb3cfeca5a3f64e39679d80ec1f8c880ad6a659acec",
+    "golden/crates/golden_video/src/native/backend/render.rs": "585ee60cd1b999e90f063760fa4dae3659cf25ea574c96dcd3b22345f3c146cf",
+    "golden/crates/golden_video/src/native/pipeline/procedure.rs": "3580795ec5fef4b199aa60707d10d78014b1935c3cbed689e888f227707234ef",
+    "golden/crates/golden_video/src/wgpu_backend/procedure.rs": "1298b63094dffc50b807daff3122b368af5e1abdcb484796a8488864accff12e",
+    "golden/crates/golden_video/src/wgpu_backend/tests/procedure/weighted.rs": "facd204192025d5dd1d26e0118a7ae7c88396d0f4eeb6d51f32ea2fb9c111ffe"
+  },
+  "checks": {
+    "application": "Development build using local Golden. Startup through the existing UI host. Use a neutral emissive cube 120 pixels across in the 320 x 180 decoded preview. For each of four bevels check projected area every 15 degrees from 0 to 90. Then check the faceted octagon and switch back. Alternate brightness on edits. Record center RGB for a rounded receiver under a red Spot with no shadow, an opaque caster, a half-opacity caster, a displaced caster and a returned opaque caster. Require the centroid within one pixel on both axes and the number of pixels above level 24 within 2.8 percent of the analytic projected area.",
+    "runs": [
+      {
+        "feature": "native-video",
+        "fixture": "apps/mapgyver/tests/headless/particle-solid.mjs --boxes --deferred",
+        "preview": {
+          "boxes": [
+            {
+              "bevel": 0,
+              "yaw": 0,
+              "expected": 14400,
+              "coverage": 14400,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0,
+              "yaw": 15,
+              "expected": 17636.32614804,
+              "coverage": 17760,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0,
+              "yaw": 30,
+              "expected": 19670.7658145,
+              "coverage": 19680,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0,
+              "yaw": 45,
+              "expected": 20364.67529817,
+              "coverage": 20400,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0,
+              "yaw": 60,
+              "expected": 19670.7658145,
+              "coverage": 19680,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0,
+              "yaw": 75,
+              "expected": 17636.32614804,
+              "coverage": 17760,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0,
+              "yaw": 90,
+              "expected": 14400,
+              "coverage": 14400,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 0,
+              "expected": 14021.44236023,
+              "coverage": 14072,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 15,
+              "expected": 16125.05435646,
+              "coverage": 16200,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 30,
+              "expected": 17447.44013966,
+              "coverage": 17604,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 45,
+              "expected": 17898.48130405,
+              "coverage": 17916,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 60,
+              "expected": 17447.44013966,
+              "coverage": 17604,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 75,
+              "expected": 16125.05435646,
+              "coverage": 16200,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 90,
+              "expected": 14021.44236023,
+              "coverage": 14072,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 0,
+              "expected": 12167.28249199,
+              "coverage": 12284,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 15,
+              "expected": 12652.73141419,
+              "coverage": 12760,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 30,
+              "expected": 12957.89736416,
+              "coverage": 13096,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 45,
+              "expected": 13061.98378671,
+              "coverage": 13172,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 60,
+              "expected": 12957.89736416,
+              "coverage": 13096,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 75,
+              "expected": 12652.73141419,
+              "coverage": 12760,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 90,
+              "expected": 12167.28249199,
+              "coverage": 12284,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 1,
+              "yaw": 0,
+              "expected": 11309.73355292,
+              "coverage": 11436,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 1,
+              "yaw": 15,
+              "expected": 11309.73355292,
+              "coverage": 11448,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 1,
+              "yaw": 30,
+              "expected": 11309.73355292,
+              "coverage": 11436,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 1,
+              "yaw": 45,
+              "expected": 11309.73355292,
+              "coverage": 11448,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 1,
+              "yaw": 60,
+              "expected": 11309.73355292,
+              "coverage": 11436,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 1,
+              "yaw": 75,
+              "expected": 11309.73355292,
+              "coverage": 11448,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 1,
+              "yaw": 90,
+              "expected": 11309.73355292,
+              "coverage": 11436,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 1,
+              "yaw": 0,
+              "expected": 11309.73355292,
+              "coverage": 11448,
+              "center": [255, 255, 255]
+            }
+          ],
+          "faceted": 10300,
+          "octagon": 10182.33764909,
+          "shadow": [
+            [145, 1, 1],
+            [0, 0, 0],
+            [105, 1, 0],
+            [145, 1, 1],
+            [0, 0, 0]
+          ],
+          "maxAreaError": 0.01222544
+        },
+        "cloudRegression": {
+          "fixture": "apps/mapgyver/tests/headless/particle-solid.mjs --cloud",
+          "states": 17
+        },
+        "beamRegression": {
+          "fixture": "apps/mapgyver/tests/headless/particle-solid.mjs --volume",
+          "states": 23,
+          "open": {
+            "coverage": 6341,
+            "beam": [
+              [54, 0, 1],
+              [16, 1, 0],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 72
+          },
+          "shadow": {
+            "coverage": 216,
+            "beam": [
+              [52, 1, 2],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 66
+          }
+        },
+        "solidRegression": {
+          "fixture": "apps/mapgyver/tests/headless/particle-solid.mjs --deferred --atlas --light-groups",
+          "fades": {
+            "ramp": [
+              {
+                "opacity": 1,
+                "center": [254, 0, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.75,
+                "center": [224, 0, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.5,
+                "center": [186, 1, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.25,
+                "center": [135, 1, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.01,
+                "center": [24, 0, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0,
+                "center": [0, 0, 0],
+                "spread": 0
+              }
+            ],
+            "over": [187, 188, 0],
+            "overlap": [173, 154, 0],
+            "cube": [186, 1, 0],
+            "shadow": [137866, 167721, 199002]
+          },
+          "shadowStates": 24,
+          "probe": {
+            "direct": [124, 1, 0],
+            "clustered": [124, 1, 0],
+            "coverage": 744,
+            "animated": [
+              [255, 101, 58],
+              [251, 184, 134]
+            ]
+          }
+        },
+        "scaleRegression": {
+          "fixture": "apps/mapgyver/tests/headless/particle-scale.mjs --native-view",
+          "maximum": 5000000,
+          "omniRoundTrip": true,
+          "omniHemispherePixels": [
+            [466, 426, 1607, 1541],
+            [362, 361, 1673, 1646]
+          ],
+          "fullPoolHemispherePixels": [
+            [1796, 1789, 2558, 2361],
+            [1326, 1286, 3104, 3188]
+          ],
+          "channelPoolMarkers": [
+            {
+              "start": 256,
+              "end": 258
+            },
+            {
+              "start": 287,
+              "end": 289
+            },
+            {
+              "start": 318,
+              "end": 320
+            },
+            {
+              "start": 350,
+              "end": 352
+            },
+            {
+              "start": 381,
+              "end": 383
+            }
+          ],
+          "nativeEditorPools": 5,
+          "runtimeBirthMarkers": [
+            {
+              "start": 255,
+              "end": 260
+            },
+            {
+              "start": 286,
+              "end": 291
+            },
+            {
+              "start": 317,
+              "end": 322
+            },
+            {
+              "start": 348,
+              "end": 353
+            },
+            {
+              "start": 379,
+              "end": 384
+            }
+          ],
+          "birthGrid": [
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8
+          ]
+        }
+      },
+      {
+        "feature": "wgpu-preview",
+        "fixture": "apps/mapgyver/tests/headless/particle-solid.mjs --boxes --deferred --portable",
+        "preview": {
+          "boxes": [
+            {
+              "bevel": 0,
+              "yaw": 0,
+              "expected": 14400,
+              "coverage": 14400,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0,
+              "yaw": 15,
+              "expected": 17636.32614804,
+              "coverage": 17760,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0,
+              "yaw": 30,
+              "expected": 19670.7658145,
+              "coverage": 19680,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0,
+              "yaw": 45,
+              "expected": 20364.67529817,
+              "coverage": 20400,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0,
+              "yaw": 60,
+              "expected": 19670.7658145,
+              "coverage": 19680,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0,
+              "yaw": 75,
+              "expected": 17636.32614804,
+              "coverage": 17760,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0,
+              "yaw": 90,
+              "expected": 14400,
+              "coverage": 14400,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 0,
+              "expected": 14021.44236023,
+              "coverage": 14072,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 15,
+              "expected": 16125.05435646,
+              "coverage": 16200,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 30,
+              "expected": 17447.44013966,
+              "coverage": 17604,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 45,
+              "expected": 17898.48130405,
+              "coverage": 17916,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 60,
+              "expected": 17447.44013966,
+              "coverage": 17604,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 75,
+              "expected": 16125.05435646,
+              "coverage": 16200,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.35,
+              "yaw": 90,
+              "expected": 14021.44236023,
+              "coverage": 14072,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 0,
+              "expected": 12167.28249199,
+              "coverage": 12284,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 15,
+              "expected": 12652.73141419,
+              "coverage": 12760,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 30,
+              "expected": 12957.89736416,
+              "coverage": 13096,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 45,
+              "expected": 13061.98378671,
+              "coverage": 13172,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 60,
+              "expected": 12957.89736416,
+              "coverage": 13096,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 75,
+              "expected": 12652.73141419,
+              "coverage": 12760,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 0.85,
+              "yaw": 90,
+              "expected": 12167.28249199,
+              "coverage": 12284,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 1,
+              "yaw": 0,
+              "expected": 11309.73355292,
+              "coverage": 11436,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 1,
+              "yaw": 15,
+              "expected": 11309.73355292,
+              "coverage": 11448,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 1,
+              "yaw": 30,
+              "expected": 11309.73355292,
+              "coverage": 11436,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 1,
+              "yaw": 45,
+              "expected": 11309.73355292,
+              "coverage": 11448,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 1,
+              "yaw": 60,
+              "expected": 11309.73355292,
+              "coverage": 11436,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 1,
+              "yaw": 75,
+              "expected": 11309.73355292,
+              "coverage": 11448,
+              "center": [255, 255, 255]
+            },
+            {
+              "bevel": 1,
+              "yaw": 90,
+              "expected": 11309.73355292,
+              "coverage": 11436,
+              "center": [149, 149, 149]
+            },
+            {
+              "bevel": 1,
+              "yaw": 0,
+              "expected": 11309.73355292,
+              "coverage": 11448,
+              "center": [255, 255, 255]
+            }
+          ],
+          "faceted": 10300,
+          "octagon": 10182.33764909,
+          "shadow": [
+            [145, 1, 1],
+            [0, 0, 0],
+            [105, 1, 0],
+            [145, 1, 1],
+            [0, 0, 0]
+          ],
+          "maxAreaError": 0.01222544
+        },
+        "cloudRegression": {
+          "fixture": "apps/mapgyver/tests/headless/particle-solid.mjs --cloud --portable",
+          "states": 18
+        },
+        "beamRegression": {
+          "fixture": "apps/mapgyver/tests/headless/particle-solid.mjs --volume --portable",
+          "states": 24,
+          "open": {
+            "coverage": 6357,
+            "beam": [
+              [54, 0, 1],
+              [16, 1, 0],
+              [59, 1, 0],
+              [48, 0, 0],
+              [33, 1, 0]
+            ],
+            "vertical": [50, 50],
+            "highlight": 72
+          },
+          "shadow": {
+            "coverage": 216,
+            "beam": [
+              [52, 1, 2],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0],
+              [0, 0, 0]
+            ],
+            "vertical": [0, 0],
+            "highlight": 66
+          }
+        },
+        "solidRegression": {
+          "fixture": "apps/mapgyver/tests/headless/particle-solid.mjs --deferred --atlas --light-groups --portable",
+          "fades": {
+            "ramp": [
+              {
+                "opacity": 1,
+                "center": [254, 0, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.75,
+                "center": [224, 0, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.5,
+                "center": [186, 1, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.25,
+                "center": [135, 1, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0.01,
+                "center": [24, 0, 0],
+                "spread": 0
+              },
+              {
+                "opacity": 0,
+                "center": [0, 0, 0],
+                "spread": 0
+              }
+            ],
+            "over": [187, 188, 0],
+            "overlap": [173, 154, 0],
+            "cube": [186, 1, 0],
+            "shadow": [138343, 167898, 199076]
+          },
+          "shadowStates": 24,
+          "probe": {
+            "direct": [124, 1, 0],
+            "clustered": [124, 1, 0],
+            "coverage": 752,
+            "animated": [
+              [255, 101, 58],
+              [255, 195, 148]
+            ]
+          }
+        },
+        "scaleRegression": {
+          "fixture": "apps/mapgyver/tests/headless/particle-scale.mjs --portable-view",
+          "maximum": 5000000,
+          "omniRoundTrip": true,
+          "omniHemispherePixels": [
+            [445, 475, 1492, 1437],
+            [346, 361, 1689, 1679]
+          ],
+          "fullPoolHemispherePixels": [
+            [1762, 1729, 2393, 2419],
+            [1251, 1250, 3186, 3179]
+          ],
+          "channelPoolMarkers": [
+            {
+              "start": 256,
+              "end": 258
+            },
+            {
+              "start": 287,
+              "end": 289
+            },
+            {
+              "start": 318,
+              "end": 320
+            },
+            {
+              "start": 350,
+              "end": 352
+            },
+            {
+              "start": 381,
+              "end": 383
+            }
+          ],
+          "editorPoolMarkers": [
+            {
+              "start": 273,
+              "end": 282
+            },
+            {
+              "start": 293,
+              "end": 303
+            },
+            {
+              "start": 314,
+              "end": 325
+            },
+            {
+              "start": 337,
+              "end": 346
+            },
+            {
+              "start": 359,
+              "end": 370
+            }
+          ],
+          "runtimeBirthMarkers": [
+            {
+              "start": 255,
+              "end": 260
+            },
+            {
+              "start": 286,
+              "end": 291
+            },
+            {
+              "start": 317,
+              "end": 322
+            },
+            {
+              "start": 348,
+              "end": 353
+            },
+            {
+              "start": 379,
+              "end": 384
+            }
+          ],
+          "birthGrid": [
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8,
+            8
+          ]
+        }
+      }
+    ],
+    "rust": "cargo test --locked -p MapGyver --lib --no-default-features with the particle filter. 35 native-video and 36 wgpu-preview tests passed. One ignored in each. Includes the compiled five-pool two-camera plan and both shadow tiles for analytic and faceted cubes.",
+    "ui": "npm run check:mapgyver, npm run build:mapgyver and Prettier passed",
+    "versions": {
+      "cargo": "1.97.0",
+      "node": "26.5.0",
+      "npm": "11.17.0"
+    }
+  },
+  "benchmark": {
+    "commands": [
+      "particle_sphere.exe 90 1 cube",
+      "particle_sphere.exe 90 1 bevel"
+    ],
+    "population": 1000000,
+    "controlSlots": 9,
+    "seed": 37,
+    "camera": "1920 x 1080 orthographic, RGBA16F and D32, nominal 4.8 px cube edge, fixed particles, shared rotation about X and Y. Both paths use deferred lighting, one 512 x 512 directional shadow and directional fill.",
+    "validation": "For each shape, read every D32 pixel for 13 camera views, two shadow views and eight moving poses. Check against double-precision rays and bisection of the distance to the core. Require zero coverage mismatches and maximum absolute depth error 0.00001. Decode octahedral normals from the RGBA32F deferred attachment. Position error is Euclidean distance in units of half-width. Normal error is distance between unit vectors. Both must stay below 0.01. In each timing variant check for finite color and at least 1,800,000 lit opaque pixels before warmup.",
+    "timing": "D3D11 timestamps, alternating order within each pair, reject disjoint queries. Median averages the middle two samples. p95 and p99 use nearest rank. Each row gives shadow, camera with deferred lighting, and total GPU ms. Speedup is the ratio of indexed to analytic time in each pair. The two shapes ran separately and clocks can vary across runs.",
+    "warmupPairs": 6,
+    "measuredPairs": 90,
+    "results": {
+      "cube": {
+        "bevel": 0,
+        "controlVertices": 24,
+        "controlIndices": 36,
+        "views": [
+          {
+            "view": "orthographic",
+            "covered": 2894,
+            "mismatches": 0,
+            "maxDepthError": 5.04056905e-8
+          },
+          {
+            "view": "perspective",
+            "covered": 15141,
+            "mismatches": 0,
+            "maxDepthError": 3.09210587e-8
+          },
+          {
+            "view": "rotated perspective",
+            "covered": 6578,
+            "mismatches": 0,
+            "maxDepthError": 2.88141395e-8
+          },
+          {
+            "view": "tiny",
+            "covered": 1,
+            "mismatches": 0,
+            "maxDepthError": 2.09534688e-8
+          },
+          {
+            "view": "large",
+            "covered": 1060579,
+            "mismatches": 0,
+            "maxDepthError": 2.98180687e-8
+          },
+          {
+            "view": "inside",
+            "covered": 2073600,
+            "mismatches": 0,
+            "maxDepthError": 8.74865898e-8
+          },
+          {
+            "view": "crossing near",
+            "covered": 1988346,
+            "mismatches": 0,
+            "maxDepthError": 0.00000419975906
+          },
+          {
+            "view": "room",
+            "covered": 7799,
+            "mismatches": 0,
+            "maxDepthError": 2.98023103e-8
+          },
+          {
+            "view": "cylinder seam",
+            "covered": 2607,
+            "mismatches": 0,
+            "maxDepthError": 1.10938552e-7
+          },
+          {
+            "view": "offset cylinder",
+            "covered": 3450,
+            "mismatches": 0,
+            "maxDepthError": 7.35895932e-8
+          },
+          {
+            "view": "dome",
+            "covered": 1743,
+            "mismatches": 0,
+            "maxDepthError": 7.05375192e-8
+          },
+          {
+            "view": "210 degree dome",
+            "covered": 918,
+            "mismatches": 0,
+            "maxDepthError": 2.69142915e-7
+          },
+          {
+            "view": "panorama seam",
+            "covered": 3067,
+            "mismatches": 0,
+            "maxDepthError": 1.47174109e-7
+          },
+          {
+            "view": "directional",
+            "covered": 1310,
+            "mismatches": 0,
+            "maxDepthError": 4.2306635e-8
+          },
+          {
+            "view": "spot",
+            "covered": 2337,
+            "mismatches": 0,
+            "maxDepthError": 2.98362208e-8
+          },
+          {
+            "view": "turn-0",
+            "covered": 25,
+            "mismatches": 0,
+            "maxDepthError": 5.8887295e-10
+          },
+          {
+            "view": "turn-1",
+            "covered": 30,
+            "mismatches": 0,
+            "maxDepthError": 3.66090221e-8
+          },
+          {
+            "view": "turn-2",
+            "covered": 30,
+            "mismatches": 0,
+            "maxDepthError": 2.78261447e-8
+          },
+          {
+            "view": "turn-3",
+            "covered": 30,
+            "mismatches": 0,
+            "maxDepthError": 2.13326583e-8
+          },
+          {
+            "view": "turn-4",
+            "covered": 30,
+            "mismatches": 0,
+            "maxDepthError": 3.23644995e-8
+          },
+          {
+            "view": "turn-5",
+            "covered": 30,
+            "mismatches": 0,
+            "maxDepthError": 2.10851967e-8
+          },
+          {
+            "view": "turn-6",
+            "covered": 25,
+            "mismatches": 0,
+            "maxDepthError": 3.90400161e-8
+          },
+          {
+            "view": "turn-7",
+            "covered": 25,
+            "mismatches": 0,
+            "maxDepthError": 5.8887295e-10
+          }
+        ],
+        "surfaces": [
+          {
+            "view": "orthographic",
+            "maxRelativePositionError": 0.00000263124133,
+            "maxNormalError": 0.0000377780236
+          },
+          {
+            "view": "perspective",
+            "maxRelativePositionError": 0.00000212870564,
+            "maxNormalError": 0.0000377780236
+          },
+          {
+            "view": "rotated perspective",
+            "maxRelativePositionError": 0.00000203519809,
+            "maxNormalError": 0.0000377780236
+          },
+          {
+            "view": "tiny",
+            "maxRelativePositionError": 0.00273255,
+            "maxNormalError": 2.98023225e-8
+          },
+          {
+            "view": "large",
+            "maxRelativePositionError": 0.00000263570152,
+            "maxNormalError": 0.0000377780236
+          },
+          {
+            "view": "inside",
+            "maxRelativePositionError": 0.00000122637935,
+            "maxNormalError": 0.0000377780236
+          },
+          {
+            "view": "crossing near",
+            "maxRelativePositionError": 0.0000100254156,
+            "maxNormalError": 0.0000377780236
+          },
+          {
+            "view": "room",
+            "maxRelativePositionError": 0.00000151663533,
+            "maxNormalError": 0.0000377780236
+          },
+          {
+            "view": "cylinder seam",
+            "maxRelativePositionError": 0.0000214926335,
+            "maxNormalError": 0.0000377780236
+          },
+          {
+            "view": "offset cylinder",
+            "maxRelativePositionError": 0.0000106786045,
+            "maxNormalError": 0.0000377780236
+          },
+          {
+            "view": "dome",
+            "maxRelativePositionError": 0.0000130490301,
+            "maxNormalError": 0.0000377780236
+          },
+          {
+            "view": "210 degree dome",
+            "maxRelativePositionError": 0.0000419831447,
+            "maxNormalError": 0.0000377780236
+          },
+          {
+            "view": "panorama seam",
+            "maxRelativePositionError": 0.0000185190221,
+            "maxNormalError": 0.0000377780236
+          },
+          {
+            "view": "turn-0",
+            "maxRelativePositionError": 0.00000818691144,
+            "maxNormalError": 0
+          },
+          {
+            "view": "turn-1",
+            "maxRelativePositionError": 0.0000180592576,
+            "maxNormalError": 0.000038458427
+          },
+          {
+            "view": "turn-2",
+            "maxRelativePositionError": 0.0000195095598,
+            "maxNormalError": 0.0000185055045
+          },
+          {
+            "view": "turn-3",
+            "maxRelativePositionError": 0.0000170946711,
+            "maxNormalError": 0.0000555152805
+          },
+          {
+            "view": "turn-4",
+            "maxRelativePositionError": 0.0000161016278,
+            "maxNormalError": 0.0000555152805
+          },
+          {
+            "view": "turn-5",
+            "maxRelativePositionError": 0.0000171363369,
+            "maxNormalError": 0.0000185055045
+          },
+          {
+            "view": "turn-6",
+            "maxRelativePositionError": 0.0000172650295,
+            "maxNormalError": 0.000038458427
+          },
+          {
+            "view": "turn-7",
+            "maxRelativePositionError": 0.00000818707255,
+            "maxNormalError": 6.12323426e-17
+          }
+        ],
+        "speedup": {
+          "mean": 2.940686,
+          "median": 2.937245,
+          "p95": 3.01256876,
+          "p99": 3.11128395,
+          "min": 2.73965708,
+          "max": 3.11128395
+        },
+        "comparison": {
+          "indexed": {
+            "litPixels": 1857714,
+            "VSInvocations": 48000435,
+            "PSInvocations": 36234779,
+            "shadow_ms": {
+              "mean": 3.31538,
+              "median": 3.101696,
+              "p95": 4.146144,
+              "p99": 4.256096,
+              "min": 2.469888,
+              "max": 4.256096
+            },
+            "camera_ms": {
+              "mean": 4.779649,
+              "median": 4.485504,
+              "p95": 5.996768,
+              "p99": 6.089856,
+              "min": 3.696576,
+              "max": 6.089856
+            },
+            "total_ms": {
+              "mean": 8.095029,
+              "median": 7.583104,
+              "p95": 10.142912,
+              "p99": 10.345952,
+              "min": 6.166464,
+              "max": 10.345952
+            },
+            "samples": [
+              [2.469888, 3.696576, 6.166464],
+              [2.825216, 4.101984, 6.9272],
+              [2.822656, 4.090848, 6.913504],
+              [2.9528, 4.27632, 7.22912],
+              [2.964, 4.308704, 7.272704],
+              [2.987552, 4.310272, 7.297824],
+              [2.958112, 4.266848, 7.22496],
+              [2.9592, 4.343648, 7.302848],
+              [3.008096, 4.35728, 7.365376],
+              [3.016512, 4.376096, 7.392608],
+              [3.020256, 4.36784, 7.388096],
+              [3.014016, 4.355776, 7.369792],
+              [3.023072, 4.359968, 7.38304],
+              [2.982112, 4.314624, 7.296736],
+              [2.978688, 4.43792, 7.416608],
+              [3.09984, 4.477408, 7.577248],
+              [3.100832, 4.368288, 7.46912],
+              [3.016512, 4.35808, 7.374592],
+              [3.010976, 4.372544, 7.38352],
+              [2.94448, 4.259616, 7.204096],
+              [2.954144, 4.416544, 7.370688],
+              [3.168384, 4.565184, 7.733568],
+              [3.13568, 4.51792, 7.6536],
+              [3.129408, 4.497984, 7.627392],
+              [3.11216, 4.493536, 7.605696],
+              [3.093824, 4.425888, 7.519712],
+              [3.061568, 4.43008, 7.491648],
+              [3.072416, 4.438272, 7.510688],
+              [3.07344, 4.441344, 7.514784],
+              [3.040096, 4.398112, 7.438208],
+              [3.043616, 4.431296, 7.474912],
+              [3.068832, 4.42848, 7.497312],
+              [3.066688, 4.425984, 7.492672],
+              [2.993056, 4.507712, 7.500768],
+              [3.1552, 4.551808, 7.707008],
+              [3.139552, 4.53104, 7.670592],
+              [3.137088, 4.518208, 7.655296],
+              [3.073728, 4.43968, 7.513408],
+              [3.075488, 4.397152, 7.47264],
+              [3.018304, 4.352544, 7.370848],
+              [3.078976, 4.501728, 7.580704],
+              [3.108672, 4.489728, 7.5984],
+              [3.104224, 4.48128, 7.585504],
+              [3.437184, 4.947552, 8.384736],
+              [3.44544, 5.002528, 8.447968],
+              [3.484288, 5.193856, 8.678144],
+              [3.883808, 5.566784, 9.450592],
+              [3.880128, 5.571872, 9.452],
+              [3.886144, 5.565536, 9.45168],
+              [4.074112, 5.90192, 9.976032],
+              [4.256096, 6.089856, 10.345952],
+              [4.131104, 5.922144, 10.053248],
+              [4.146144, 5.996768, 10.142912],
+              [4.10288, 5.66992, 9.7728],
+              [3.979776, 5.66304, 9.642816],
+              [3.954208, 5.673728, 9.627936],
+              [4.186368, 6.01184, 10.198208],
+              [4.20736, 6.062752, 10.270112],
+              [4.23552, 6.006368, 10.241888],
+              [4.071712, 5.853856, 9.925568],
+              [4.065632, 5.85424, 9.919872],
+              [4.075904, 5.851616, 9.92752],
+              [4.145184, 5.881216, 10.0264],
+              [4.020512, 5.6576, 9.678112],
+              [3.877888, 5.57024, 9.448128],
+              [3.77136, 5.413632, 9.184992],
+              [3.770208, 5.34848, 9.118688],
+              [3.676864, 5.277248, 8.954112],
+              [3.563648, 5.117088, 8.680736],
+              [3.481984, 4.911808, 8.393792],
+              [3.422528, 4.917344, 8.339872],
+              [3.339424, 4.80672, 8.146144],
+              [3.237792, 4.582912, 7.820704],
+              [3.174688, 4.58496, 7.759648],
+              [3.180288, 4.53936, 7.719648],
+              [3.113376, 4.500736, 7.614112],
+              [3.111712, 4.479712, 7.591424],
+              [3.096384, 4.471264, 7.567648],
+              [3.10256, 4.42608, 7.52864],
+              [3.045856, 4.395552, 7.441408],
+              [3.046016, 4.401024, 7.44704],
+              [3.045824, 4.383584, 7.429408],
+              [3.027776, 4.373888, 7.401664],
+              [3.052928, 4.426336, 7.479264],
+              [3.065024, 4.427648, 7.492672],
+              [3.075648, 4.446176, 7.521824],
+              [3.0736, 4.438272, 7.511872],
+              [3.074304, 4.439232, 7.513536],
+              [3.070976, 4.515552, 7.586528],
+              [3.156704, 4.546432, 7.703136]
+            ]
+          },
+          "analytic": {
+            "litPixels": 1857712,
+            "VSInvocations": 8000075,
+            "PSInvocations": 25213479,
+            "shadow_ms": {
+              "mean": 0.713848,
+              "median": 0.670912,
+              "p95": 0.892256,
+              "p99": 0.90448,
+              "min": 0.576064,
+              "max": 0.90448
+            },
+            "camera_ms": {
+              "mean": 2.037031,
+              "median": 1.911616,
+              "p95": 2.521696,
+              "p99": 2.579648,
+              "min": 1.674752,
+              "max": 2.579648
+            },
+            "total_ms": {
+              "mean": 2.750879,
+              "median": 2.582976,
+              "p95": 3.413248,
+              "p99": 3.483872,
+              "min": 2.250816,
+              "max": 3.483872
+            },
+            "samples": [
+              [0.576064, 1.674752, 2.250816],
+              [0.610496, 1.773376, 2.383872],
+              [0.636832, 1.826624, 2.463456],
+              [0.639136, 1.8264, 2.465536],
+              [0.649632, 1.830368, 2.48],
+              [0.64848, 1.829952, 2.478432],
+              [0.643712, 1.829568, 2.47328],
+              [0.641536, 1.824448, 2.465984],
+              [0.658176, 1.864992, 2.523168],
+              [0.65456, 1.86464, 2.5192],
+              [0.654816, 1.8664, 2.521216],
+              [0.652768, 1.862912, 2.51568],
+              [0.65056, 1.83408, 2.48464],
+              [0.649344, 1.832576, 2.48192],
+              [0.67072, 1.899328, 2.570048],
+              [0.671968, 1.902592, 2.57456],
+              [0.65424, 1.867008, 2.521248],
+              [0.653504, 1.867936, 2.52144],
+              [0.642752, 1.821216, 2.463968],
+              [0.638848, 1.820352, 2.4592],
+              [0.678624, 1.966176, 2.6448],
+              [0.678944, 1.957984, 2.636928],
+              [0.677152, 1.920416, 2.597568],
+              [0.674816, 1.918464, 2.59328],
+              [0.67072, 1.9168, 2.58752],
+              [0.670784, 1.911872, 2.582656],
+              [0.663232, 1.892992, 2.556224],
+              [0.663232, 1.896736, 2.559968],
+              [0.657056, 1.88384, 2.540896],
+              [0.657536, 1.88064, 2.538176],
+              [0.66304, 1.887616, 2.550656],
+              [0.662912, 1.893024, 2.555936],
+              [0.664928, 1.887616, 2.552544],
+              [0.662816, 1.845696, 2.508512],
+              [0.682464, 1.95824, 2.640704],
+              [0.681408, 1.956512, 2.63792],
+              [0.67696, 1.919616, 2.596576],
+              [0.66336, 1.896992, 2.560352],
+              [0.651776, 1.863072, 2.514848],
+              [0.651328, 1.87456, 2.525888],
+              [0.671136, 1.91216, 2.583296],
+              [0.67104, 1.913184, 2.584224],
+              [0.67024, 1.905376, 2.575616],
+              [0.668672, 2.026272, 2.694944],
+              [0.746592, 2.129856, 2.876448],
+              [0.747936, 2.135328, 2.883264],
+              [0.826112, 2.36832, 3.194432],
+              [0.824224, 2.361312, 3.185536],
+              [0.834048, 2.403008, 3.237056],
+              [0.865984, 2.475136, 3.34112],
+              [0.904224, 2.579648, 3.483872],
+              [0.90448, 2.545312, 3.449792],
+              [0.895904, 2.5496, 3.445504],
+              [0.89872, 2.550016, 3.448736],
+              [0.839584, 2.395232, 3.234816],
+              [0.840544, 2.396704, 3.237248],
+              [0.891552, 2.521696, 3.413248],
+              [0.892256, 2.516832, 3.409088],
+              [0.869568, 2.451744, 3.321312],
+              [0.867552, 2.44896, 3.316512],
+              [0.86816, 2.452128, 3.320288],
+              [0.867712, 2.451168, 3.31888],
+              [0.855328, 2.44176, 3.297088],
+              [0.855648, 2.439328, 3.294976],
+              [0.82496, 2.349344, 3.174304],
+              [0.827328, 2.328, 3.155328],
+              [0.779488, 2.237376, 3.016864],
+              [0.78224, 2.236288, 3.018528],
+              [0.760128, 2.169376, 2.929504],
+              [0.76112, 2.171136, 2.932256],
+              [0.732928, 2.083616, 2.816544],
+              [0.735808, 2.07408, 2.809888],
+              [0.685376, 2.037632, 2.723008],
+              [0.684672, 2.034656, 2.719328],
+              [0.6728, 1.912832, 2.585632],
+              [0.672864, 1.91136, 2.584224],
+              [0.669856, 1.902496, 2.572352],
+              [0.671616, 1.9024, 2.574016],
+              [0.658368, 1.881664, 2.540032],
+              [0.658048, 1.879296, 2.537344],
+              [0.657248, 1.879936, 2.537184],
+              [0.657312, 1.88064, 2.537952],
+              [0.65664, 1.870528, 2.527168],
+              [0.656832, 1.867776, 2.524608],
+              [0.662592, 1.884896, 2.547488],
+              [0.66256, 1.898272, 2.560832],
+              [0.663264, 1.897568, 2.560832],
+              [0.663744, 1.897504, 2.561248],
+              [0.680352, 1.961216, 2.641568],
+              [0.679744, 1.964448, 2.644192]
+            ]
+          }
+        }
+      },
+      "bevel": {
+        "bevel": 0.35,
+        "controlVertices": 96,
+        "controlIndices": 324,
+        "views": [
+          {
+            "view": "orthographic",
+            "covered": 2312,
+            "mismatches": 0,
+            "maxDepthError": 4.96865651e-8
+          },
+          {
+            "view": "perspective",
+            "covered": 12228,
+            "mismatches": 0,
+            "maxDepthError": 3.11387053e-8
+          },
+          {
+            "view": "rotated perspective",
+            "covered": 5711,
+            "mismatches": 0,
+            "maxDepthError": 3.12887214e-8
+          },
+          {
+            "view": "tiny",
+            "covered": 1,
+            "mismatches": 0,
+            "maxDepthError": 3.44325688e-8
+          },
+          {
+            "view": "large",
+            "covered": 965942,
+            "mismatches": 0,
+            "maxDepthError": 2.98114053e-8
+          },
+          {
+            "view": "inside",
+            "covered": 2073600,
+            "mismatches": 0,
+            "maxDepthError": 9.10556941e-8
+          },
+          {
+            "view": "crossing near",
+            "covered": 1988346,
+            "mismatches": 0,
+            "maxDepthError": 0.00000419975902
+          },
+          {
+            "view": "room",
+            "covered": 6259,
+            "mismatches": 0,
+            "maxDepthError": 2.97957826e-8
+          },
+          {
+            "view": "cylinder seam",
+            "covered": 2096,
+            "mismatches": 0,
+            "maxDepthError": 0.00000291320174
+          },
+          {
+            "view": "offset cylinder",
+            "covered": 2771,
+            "mismatches": 0,
+            "maxDepthError": 1.55713891e-7
+          },
+          {
+            "view": "dome",
+            "covered": 1512,
+            "mismatches": 0,
+            "maxDepthError": 2.14738518e-7
+          },
+          {
+            "view": "210 degree dome",
+            "covered": 777,
+            "mismatches": 0,
+            "maxDepthError": 0.00000109879667
+          },
+          {
+            "view": "panorama seam",
+            "covered": 2468,
+            "mismatches": 0,
+            "maxDepthError": 0.00000370772813
+          },
+          {
+            "view": "directional",
+            "covered": 1084,
+            "mismatches": 0,
+            "maxDepthError": 5.75199897e-8
+          },
+          {
+            "view": "spot",
+            "covered": 1879,
+            "mismatches": 0,
+            "maxDepthError": 2.98362208e-8
+          },
+          {
+            "view": "turn-0",
+            "covered": 24,
+            "mismatches": 0,
+            "maxDepthError": 2.9516588e-8
+          },
+          {
+            "view": "turn-1",
+            "covered": 25,
+            "mismatches": 0,
+            "maxDepthError": 4.79418057e-8
+          },
+          {
+            "view": "turn-2",
+            "covered": 29,
+            "mismatches": 0,
+            "maxDepthError": 3.1344406e-8
+          },
+          {
+            "view": "turn-3",
+            "covered": 30,
+            "mismatches": 0,
+            "maxDepthError": 4.03056105e-8
+          },
+          {
+            "view": "turn-4",
+            "covered": 29,
+            "mismatches": 0,
+            "maxDepthError": 4.32357389e-8
+          },
+          {
+            "view": "turn-5",
+            "covered": 29,
+            "mismatches": 0,
+            "maxDepthError": 3.61274879e-8
+          },
+          {
+            "view": "turn-6",
+            "covered": 25,
+            "mismatches": 0,
+            "maxDepthError": 4.23627513e-8
+          },
+          {
+            "view": "turn-7",
+            "covered": 23,
+            "mismatches": 0,
+            "maxDepthError": 2.79871625e-8
+          }
+        ],
+        "surfaces": [
+          {
+            "view": "orthographic",
+            "maxRelativePositionError": 0.00000421502591,
+            "maxNormalError": 0.000108216932
+          },
+          {
+            "view": "perspective",
+            "maxRelativePositionError": 0.00000955518395,
+            "maxNormalError": 0.000123926035
+          },
+          {
+            "view": "rotated perspective",
+            "maxRelativePositionError": 0.0000191084183,
+            "maxNormalError": 0.000123014616
+          },
+          {
+            "view": "tiny",
+            "maxRelativePositionError": 0.000155754039,
+            "maxNormalError": 0.0000386200687
+          },
+          {
+            "view": "large",
+            "maxRelativePositionError": 0.0000313222754,
+            "maxNormalError": 0.000166912737
+          },
+          {
+            "view": "inside",
+            "maxRelativePositionError": 0.00000127819241,
+            "maxNormalError": 0.000128138713
+          },
+          {
+            "view": "crossing near",
+            "maxRelativePositionError": 0.00000815459582,
+            "maxNormalError": 0.000127393163
+          },
+          {
+            "view": "room",
+            "maxRelativePositionError": 0.0000152925314,
+            "maxNormalError": 0.000122807474
+          },
+          {
+            "view": "cylinder seam",
+            "maxRelativePositionError": 0.000531945624,
+            "maxNormalError": 0.00133082
+          },
+          {
+            "view": "offset cylinder",
+            "maxRelativePositionError": 0.0000348720314,
+            "maxNormalError": 0.000141480083
+          },
+          {
+            "view": "dome",
+            "maxRelativePositionError": 0.0000397210658,
+            "maxNormalError": 0.000150202284
+          },
+          {
+            "view": "210 degree dome",
+            "maxRelativePositionError": 0.000184537908,
+            "maxNormalError": 0.000252180477
+          },
+          {
+            "view": "panorama seam",
+            "maxRelativePositionError": 0.000413659494,
+            "maxNormalError": 0.00105872
+          },
+          {
+            "view": "turn-0",
+            "maxRelativePositionError": 0.0000185613839,
+            "maxNormalError": 0.0000764472154
+          },
+          {
+            "view": "turn-1",
+            "maxRelativePositionError": 0.0000180592576,
+            "maxNormalError": 0.0000664331196
+          },
+          {
+            "view": "turn-2",
+            "maxRelativePositionError": 0.0000191976651,
+            "maxNormalError": 0.0000876896668
+          },
+          {
+            "view": "turn-3",
+            "maxRelativePositionError": 0.0000177238787,
+            "maxNormalError": 0.0000818472294
+          },
+          {
+            "view": "turn-4",
+            "maxRelativePositionError": 0.0000199135135,
+            "maxNormalError": 0.0000818472294
+          },
+          {
+            "view": "turn-5",
+            "maxRelativePositionError": 0.0000174217617,
+            "maxNormalError": 0.0000569283491
+          },
+          {
+            "view": "turn-6",
+            "maxRelativePositionError": 0.0000184498611,
+            "maxNormalError": 0.0000467111782
+          },
+          {
+            "view": "turn-7",
+            "maxRelativePositionError": 0.0000171027726,
+            "maxNormalError": 0.0000374298629
+          }
+        ],
+        "speedup": {
+          "mean": 14.62137,
+          "median": 14.548529,
+          "p95": 15.52784559,
+          "p99": 16.18236181,
+          "min": 13.55872051,
+          "max": 16.18236181
+        },
+        "comparison": {
+          "indexed": {
+            "litPixels": 1854865,
+            "VSInvocations": 212573347,
+            "PSInvocations": 33455478,
+            "shadow_ms": {
+              "mean": 18.491986,
+              "median": 18.391776,
+              "p95": 20.87408,
+              "p99": 23.340064,
+              "min": 16.693056,
+              "max": 23.340064
+            },
+            "camera_ms": {
+              "mean": 18.127611,
+              "median": 17.736336,
+              "p95": 20.576736,
+              "p99": 22.664704,
+              "min": 16.652,
+              "max": 22.664704
+            },
+            "total_ms": {
+              "mean": 36.619597,
+              "median": 36.039648,
+              "p95": 42.03408,
+              "p99": 45.44912,
+              "min": 33.443968,
+              "max": 45.44912
+            },
+            "samples": [
+              [16.794784, 16.800416, 33.5952],
+              [17.008256, 17.204736, 34.212992],
+              [16.693056, 16.750912, 33.443968],
+              [17.685088, 17.095584, 34.780672],
+              [16.816192, 17.005024, 33.821216],
+              [17.16736, 17.261824, 34.429184],
+              [16.782752, 16.964192, 33.746944],
+              [17.46144, 17.58928, 35.05072],
+              [16.902272, 16.924992, 33.827264],
+              [17.040896, 17.194208, 34.235104],
+              [16.744928, 17.070304, 33.815232],
+              [19.547584, 20.330336, 39.87792],
+              [20.847136, 20.576736, 41.423872],
+              [22.722816, 22.664704, 45.38752],
+              [21.36224, 20.908256, 42.270496],
+              [23.340064, 22.109056, 45.44912],
+              [20.87408, 19.819808, 40.693888],
+              [20.191904, 18.78304, 38.974944],
+              [18.441312, 17.619104, 36.060416],
+              [17.897824, 17.958048, 35.855872],
+              [17.777248, 16.919584, 34.696832],
+              [18.126016, 17.783136, 35.909152],
+              [17.447552, 16.830048, 34.2776],
+              [17.616608, 17.520096, 35.136704],
+              [17.571072, 16.8328, 34.403872],
+              [17.861888, 17.773216, 35.635104],
+              [17.372576, 16.658176, 34.030752],
+              [17.601952, 17.511776, 35.113728],
+              [17.246144, 16.652, 33.898144],
+              [17.614912, 17.420608, 35.03552],
+              [17.227168, 16.832, 34.059168],
+              [18.184608, 17.431392, 35.616],
+              [17.550656, 16.985312, 34.535968],
+              [19.0336, 18.390112, 37.423712],
+              [18.412672, 17.751552, 36.164224],
+              [19.256832, 19.924096, 39.180928],
+              [19.443872, 18.79376, 38.237632],
+              [20.726848, 21.307232, 42.03408],
+              [20.117152, 19.897408, 40.01456],
+              [21.760928, 20.478592, 42.23952],
+              [19.509952, 18.67728, 38.187232],
+              [19.283904, 19.12176, 38.405664],
+              [18.24848, 18.032, 36.28048],
+              [17.46176, 18.189984, 35.651744],
+              [17.91088, 17.806464, 35.717344],
+              [18.695904, 18.34608, 37.041984],
+              [17.726336, 17.51632, 35.242656],
+              [18.651552, 17.659936, 36.311488],
+              [17.291936, 16.887776, 34.179712],
+              [18.46736, 17.55152, 36.01888],
+              [17.53488, 17.147552, 34.682432],
+              [18.165824, 17.486432, 35.652256],
+              [17.53712, 17.003296, 34.540416],
+              [18.077696, 17.393888, 35.471584],
+              [17.311488, 16.993792, 34.30528],
+              [18.5464, 17.72112, 36.26752],
+              [17.869376, 17.521664, 35.39104],
+              [19.04448, 18.085888, 37.130368],
+              [17.880672, 17.273856, 35.154528],
+              [19.337024, 19.220352, 38.557376],
+              [18.98944, 18.055296, 37.044736],
+              [19.468544, 20.155232, 39.623776],
+              [19.30592, 18.997792, 38.303712],
+              [20.187936, 19.82192, 40.009856],
+              [19.051232, 18.333184, 37.384416],
+              [19.174592, 18.678688, 37.85328],
+              [18.384, 17.41216, 35.79616],
+              [18.54368, 18.620864, 37.164544],
+              [18.905984, 18.053184, 36.959168],
+              [18.534656, 18.581056, 37.115712],
+              [17.581632, 17.429728, 35.01136],
+              [18.399552, 18.302432, 36.701984],
+              [17.419488, 17.358176, 34.777664],
+              [18.631968, 17.940864, 36.572832],
+              [17.33344, 17.295616, 34.629056],
+              [18.432608, 17.680128, 36.112736],
+              [17.347104, 17.285056, 34.63216],
+              [18.628576, 17.575456, 36.204032],
+              [17.604896, 17.56336, 35.168256],
+              [18.647392, 17.770336, 36.417728],
+              [17.749184, 17.49472, 35.243904],
+              [18.814912, 18.108608, 36.92352],
+              [18.13424, 17.31552, 35.44976],
+              [18.788096, 18.970112, 37.758208],
+              [18.657632, 17.774048, 36.43168],
+              [18.976256, 19.386752, 38.363008],
+              [18.595232, 18.343808, 36.93904],
+              [20.567488, 20.305792, 40.87328],
+              [19.081312, 18.23728, 37.318592],
+              [19.516448, 18.677376, 38.193824]
+            ]
+          },
+          "analytic": {
+            "litPixels": 1855022,
+            "VSInvocations": 8000075,
+            "PSInvocations": 22675961,
+            "shadow_ms": {
+              "mean": 0.62632,
+              "median": 0.625808,
+              "p95": 0.677952,
+              "p99": 0.706464,
+              "min": 0.577952,
+              "max": 0.706464
+            },
+            "camera_ms": {
+              "mean": 1.876422,
+              "median": 1.82784,
+              "p95": 2.036384,
+              "p99": 2.245024,
+              "min": 1.814592,
+              "max": 2.245024
+            },
+            "total_ms": {
+              "mean": 2.502742,
+              "median": 2.457488,
+              "p95": 2.735328,
+              "p99": 2.922976,
+              "min": 2.396736,
+              "max": 2.922976
+            },
+            "samples": [
+              [0.59376, 1.820832, 2.414592],
+              [0.594688, 1.817312, 2.412],
+              [0.596512, 1.821664, 2.418176],
+              [0.596224, 1.82144, 2.417664],
+              [0.594848, 1.824736, 2.419584],
+              [0.598176, 1.820768, 2.418944],
+              [0.593792, 1.815392, 2.409184],
+              [0.594496, 1.82352, 2.418016],
+              [0.595584, 1.821792, 2.417376],
+              [0.593248, 1.816576, 2.409824],
+              [0.614272, 1.879712, 2.493984],
+              [0.618784, 1.876672, 2.495456],
+              [0.676352, 2.05552, 2.731872],
+              [0.677952, 2.245024, 2.922976],
+              [0.684416, 2.139552, 2.823968],
+              [0.686272, 2.144864, 2.831136],
+              [0.675168, 1.978912, 2.65408],
+              [0.652448, 1.982368, 2.634816],
+              [0.604384, 1.823744, 2.428128],
+              [0.625888, 1.823488, 2.449376],
+              [0.59504, 1.816032, 2.411072],
+              [0.634176, 1.893216, 2.527392],
+              [0.61264, 1.825088, 2.437728],
+              [0.615424, 1.840672, 2.456096],
+              [0.62864, 1.820736, 2.449376],
+              [0.622592, 1.873664, 2.496256],
+              [0.592736, 1.821696, 2.414432],
+              [0.635584, 1.854816, 2.4904],
+              [0.592224, 1.814592, 2.406816],
+              [0.630272, 1.83152, 2.461792],
+              [0.626464, 1.816192, 2.442656],
+              [0.626752, 1.82032, 2.447072],
+              [0.595104, 1.817984, 2.413088],
+              [0.62576, 1.816128, 2.441888],
+              [0.626976, 1.836128, 2.463104],
+              [0.609216, 1.976032, 2.585248],
+              [0.706464, 2.034624, 2.741088],
+              [0.698944, 2.036384, 2.735328],
+              [0.651168, 1.976384, 2.627552],
+              [0.6528, 1.979744, 2.632544],
+              [0.66416, 1.918112, 2.582272],
+              [0.662976, 1.920864, 2.58384],
+              [0.610336, 1.84096, 2.451296],
+              [0.609952, 1.8416, 2.451552],
+              [0.642496, 1.836384, 2.47888],
+              [0.646848, 1.835392, 2.48224],
+              [0.628672, 1.821984, 2.450656],
+              [0.612128, 1.825856, 2.437984],
+              [0.577952, 1.818784, 2.396736],
+              [0.595552, 1.820256, 2.415808],
+              [0.580992, 1.817824, 2.398816],
+              [0.61312, 1.818464, 2.431584],
+              [0.594656, 1.818656, 2.413312],
+              [0.621728, 1.818848, 2.440576],
+              [0.60016, 1.819488, 2.419648],
+              [0.616672, 1.821312, 2.437984],
+              [0.634528, 1.833312, 2.46784],
+              [0.6016, 1.823264, 2.424864],
+              [0.623488, 1.825952, 2.44944],
+              [0.631232, 1.971776, 2.603008],
+              [0.638144, 2.001376, 2.63952],
+              [0.6544, 2.000192, 2.654592],
+              [0.644512, 1.94832, 2.592832],
+              [0.646176, 1.948288, 2.594464],
+              [0.646752, 1.858528, 2.50528],
+              [0.650688, 1.942272, 2.59296],
+              [0.629504, 1.914272, 2.543776],
+              [0.65696, 1.927072, 2.584032],
+              [0.639136, 1.876256, 2.515392],
+              [0.65456, 1.88, 2.53456],
+              [0.60416, 1.8272, 2.43136],
+              [0.646784, 1.822848, 2.469632],
+              [0.630048, 1.820576, 2.450624],
+              [0.638688, 1.8248, 2.463488],
+              [0.601024, 1.82336, 2.424384],
+              [0.623456, 1.819008, 2.442464],
+              [0.599296, 1.820096, 2.419392],
+              [0.618176, 1.81904, 2.437216],
+              [0.62624, 1.828128, 2.454368],
+              [0.601184, 1.824704, 2.425888],
+              [0.63584, 1.827552, 2.463392],
+              [0.62112, 1.826496, 2.447616],
+              [0.633408, 1.825472, 2.45888],
+              [0.60128, 1.94768, 2.54896],
+              [0.613696, 1.951776, 2.565472],
+              [0.66016, 1.956864, 2.617024],
+              [0.625664, 1.899328, 2.524992],
+              [0.625856, 1.899936, 2.525792],
+              [0.647264, 1.844, 2.491264],
+              [0.639168, 1.867616, 2.506784]
+            ]
+          }
+        }
+      }
+    }
+  },
+  "specialization": {
+    "command": "particle_sphere.exe 90 1 specialization",
+    "comparison": "One million fixed spheres, two moving shadowed Spots and fill. Both paths use deferred lighting. The shared variant chooses the shape from a uniform. The sphere variant uses the dedicated D3D11 entry points. Compare all FP16 pixels on eight light poses before warmup. Rows contain both shadows, camera and total GPU ms. Deltas are paired shared minus specialized in the same order.",
+    "results": {
+      "sphere": {
+        "samples": [
+          [3.214304, 11.718432, 14.932736],
+          [4.055232, 13.675104, 17.730336],
+          [3.808448, 13.858688, 17.667136],
+          [3.787808, 13.81648, 17.604288],
+          [3.912672, 11.204768, 15.11744],
+          [1.515328, 1.621088, 3.136416],
+          [1.520864, 1.6224, 3.143264],
+          [1.756928, 1.787552, 3.54448],
+          [1.727136, 1.789472, 3.516608],
+          [1.872768, 1.958208, 3.830976],
+          [1.87744, 1.934336, 3.811776],
+          [1.830752, 1.860096, 3.690848],
+          [1.778752, 1.823072, 3.601824],
+          [1.780768, 1.821216, 3.601984],
+          [1.828032, 1.971104, 3.799136],
+          [1.922944, 1.966784, 3.889728],
+          [1.939328, 1.96896, 3.908288],
+          [1.951232, 1.969184, 3.920416],
+          [1.892352, 1.952, 3.844352],
+          [1.89328, 1.863456, 3.756736],
+          [1.874144, 1.86272, 3.736864],
+          [1.906304, 1.97696, 3.883264],
+          [2.003936, 1.985856, 3.989792],
+          [1.859488, 1.858336, 3.717824],
+          [1.861088, 1.853056, 3.714144],
+          [1.842112, 1.844704, 3.686816],
+          [1.841024, 1.847104, 3.688128],
+          [1.868256, 1.860416, 3.728672],
+          [1.871264, 1.855136, 3.7264],
+          [1.951904, 1.967168, 3.919072],
+          [1.948288, 1.974368, 3.922656],
+          [1.898592, 1.896128, 3.79472],
+          [1.896864, 1.906624, 3.803488],
+          [1.634528, 1.875424, 3.509952],
+          [1.551904, 1.82096, 3.372864],
+          [1.551008, 1.83904, 3.390048],
+          [1.610368, 1.956928, 3.567296],
+          [1.646304, 1.961344, 3.607648],
+          [1.630272, 1.946272, 3.576544],
+          [1.614368, 1.94944, 3.563808],
+          [1.614464, 1.926048, 3.540512],
+          [1.624256, 1.93152, 3.555776],
+          [1.6272, 1.944064, 3.571264],
+          [1.660768, 1.965568, 3.626336],
+          [1.649728, 2.299328, 3.949056],
+          [1.89696, 1.908928, 3.805888],
+          [1.913984, 1.974848, 3.888832],
+          [2.064544, 1.973216, 4.03776],
+          [2.15312, 2.05504, 4.20816],
+          [2.140288, 2.046368, 4.186656],
+          [2.1232, 2.051008, 4.174208],
+          [2.130784, 2.050304, 4.181088],
+          [2.1312, 2.050336, 4.181536],
+          [2.17056, 2.121248, 4.291808],
+          [2.169088, 2.118016, 4.287104],
+          [2.3592, 2.291808, 4.651008],
+          [2.364416, 2.296288, 4.660704],
+          [2.304896, 2.262752, 4.567648],
+          [2.303968, 2.265152, 4.56912],
+          [2.398976, 2.344544, 4.74352],
+          [2.400704, 2.349728, 4.750432],
+          [2.554496, 2.503424, 5.05792],
+          [2.557024, 2.505632, 5.062656],
+          [2.572448, 2.51344, 5.085888],
+          [2.528032, 2.471424, 4.999456],
+          [2.46624, 2.34672, 4.81296],
+          [2.386432, 2.348544, 4.734976],
+          [2.348544, 2.281248, 4.629792],
+          [2.350368, 2.280832, 4.6312],
+          [2.292224, 2.247232, 4.539456],
+          [2.309632, 2.243648, 4.55328],
+          [2.275072, 2.222112, 4.497184],
+          [2.260928, 2.22608, 4.487008],
+          [2.341088, 2.310368, 4.651456],
+          [2.317664, 2.264832, 4.582496],
+          [2.304064, 2.273536, 4.5776],
+          [2.343488, 2.308128, 4.651616],
+          [2.347488, 2.309696, 4.657184],
+          [2.371232, 2.304096, 4.675328],
+          [2.321536, 2.266656, 4.588192],
+          [2.30624, 2.262144, 4.568384],
+          [2.263424, 2.212768, 4.476192],
+          [2.286144, 2.218176, 4.50432],
+          [2.392864, 2.29072, 4.683584],
+          [2.371584, 2.289856, 4.66144],
+          [2.281248, 2.211712, 4.49296],
+          [2.28432, 2.192192, 4.476512],
+          [2.238336, 2.155872, 4.394208],
+          [2.266208, 2.167872, 4.43408],
+          [2.28128, 2.208288, 4.489568]
+        ],
+        "shadow": {
+          "median": 2.130992,
+          "p95": 3.214304,
+          "p99": 4.055232,
+          "min": 1.515328
+        },
+        "camera": {
+          "median": 2.050672,
+          "p95": 11.204768,
+          "p99": 13.858688,
+          "min": 1.621088
+        },
+        "total": {
+          "median": 4.181312,
+          "p95": 14.932736,
+          "p99": 17.730336,
+          "min": 3.136416
+        }
+      },
+      "shared": {
+        "samples": [
+          [3.418784, 11.711872, 15.130656],
+          [3.421792, 11.698784, 15.120576],
+          [3.825056, 13.86144, 17.686496],
+          [3.834432, 13.952864, 17.787296],
+          [1.59584, 1.637248, 3.233088],
+          [1.600288, 1.637056, 3.237344],
+          [1.811616, 1.792416, 3.604032],
+          [1.809728, 1.789376, 3.599104],
+          [1.883936, 1.947616, 3.831552],
+          [1.965856, 1.953536, 3.919392],
+          [1.92304, 1.869408, 3.792448],
+          [1.927232, 1.864544, 3.791776],
+          [1.871904, 1.825856, 3.69776],
+          [1.872, 1.823104, 3.695104],
+          [2.019808, 1.97424, 3.994048],
+          [2.032064, 1.980256, 4.01232],
+          [2.04528, 1.977728, 4.023008],
+          [2.04848, 1.97728, 4.02576],
+          [1.990304, 1.926688, 3.916992],
+          [1.989088, 1.939168, 3.928256],
+          [1.967072, 1.86816, 3.835232],
+          [1.96576, 1.867648, 3.833408],
+          [2.101984, 1.986528, 4.088512],
+          [2.000704, 1.859968, 3.860672],
+          [1.944704, 1.84272, 3.787424],
+          [1.929568, 1.842144, 3.771712],
+          [1.960896, 1.858048, 3.818944],
+          [1.965216, 1.86192, 3.827136],
+          [1.963168, 1.973952, 3.93712],
+          [2.050432, 1.969632, 4.020064],
+          [1.993184, 1.88144, 3.874624],
+          [1.995104, 1.892256, 3.88736],
+          [2.020032, 1.969984, 3.990016],
+          [2.01408, 1.947872, 3.961952],
+          [1.922208, 1.837472, 3.75968],
+          [1.919168, 1.836416, 3.755584],
+          [2.038784, 1.976768, 4.015552],
+          [2.04048, 1.972128, 4.012608],
+          [1.994624, 1.948672, 3.943296],
+          [1.994592, 1.950848, 3.94544],
+          [2.005184, 1.951584, 3.956768],
+          [2.003616, 1.95472, 3.958336],
+          [1.998592, 1.93904, 3.937632],
+          [2.027296, 1.983168, 4.010464],
+          [1.7656, 1.911488, 3.677088],
+          [1.991872, 1.917376, 3.909248],
+          [2.16624, 1.976704, 4.142944],
+          [2.137088, 1.980416, 4.117504],
+          [2.250496, 2.058144, 4.30864],
+          [2.241824, 2.058336, 4.30016],
+          [2.240768, 2.052768, 4.293536],
+          [2.226208, 2.052736, 4.278944],
+          [2.209472, 2.06032, 4.269792],
+          [2.225792, 2.124608, 4.3504],
+          [2.277664, 2.125856, 4.40352],
+          [2.49376, 2.298912, 4.792672],
+          [2.503392, 2.278592, 4.781984],
+          [2.429984, 2.268608, 4.698592],
+          [2.42672, 2.348224, 4.774944],
+          [2.552864, 2.35344, 4.906304],
+          [2.525728, 2.355392, 4.88112],
+          [2.526016, 2.512896, 5.038912],
+          [2.689696, 2.526144, 5.21584],
+          [2.706848, 2.521088, 5.227936],
+          [2.66944, 2.481088, 5.150528],
+          [2.658144, 2.482464, 5.140608],
+          [2.530624, 2.356, 4.886624],
+          [2.533984, 2.308512, 4.842496],
+          [2.449408, 2.29008, 4.739488],
+          [2.431232, 2.25024, 4.681472],
+          [2.384, 2.23024, 4.61424],
+          [2.365664, 2.228352, 4.594016],
+          [2.477344, 2.317984, 4.795328],
+          [2.483168, 2.314688, 4.797856],
+          [2.40944, 2.266656, 4.676096],
+          [2.4216, 2.268544, 4.690144],
+          [2.486368, 2.314112, 4.80048],
+          [2.49952, 2.316768, 4.816288],
+          [2.421152, 2.257408, 4.67856],
+          [2.41456, 2.263552, 4.678112],
+          [2.447616, 2.272064, 4.71968],
+          [2.399232, 2.221536, 4.620768],
+          [2.399552, 2.29632, 4.695872],
+          [2.509856, 2.298176, 4.808032],
+          [2.417728, 2.2216, 4.639328],
+          [2.394112, 2.224288, 4.6184],
+          [2.345856, 2.165248, 4.511104],
+          [2.354176, 2.165024, 4.5192],
+          [2.392032, 2.215008, 4.60704],
+          [2.397184, 2.21136, 4.608544]
+        ],
+        "shadow": {
+          "median": 2.217632,
+          "p95": 2.706848,
+          "p99": 3.834432,
+          "min": 1.59584
+        },
+        "camera": {
+          "median": 2.052752,
+          "p95": 2.526144,
+          "p99": 13.952864,
+          "min": 1.637056
+        },
+        "total": {
+          "median": 4.274368,
+          "p95": 5.227936,
+          "p99": 17.787296,
+          "min": 3.233088
+        }
+      }
+    },
+    "delta": [
+      {
+        "median": 0.114624,
+        "p95": 0.379552,
+        "p99": 0.428416,
+        "min": -2.316832
+      },
+      {
+        "median": 0.00592,
+        "p95": 0.118816,
+        "p99": 0.170016,
+        "min": -9.56752
+      },
+      {
+        "median": 0.12352,
+        "p95": 0.40496,
+        "p99": 0.460768,
+        "min": -11.884352
+      }
+    ],
+    "views": 8,
+    "changed": 0,
+    "covered": 1850202,
+    "repeat": {
+      "results": {
+        "sphere": {
+          "samples": [
+            [1.819584, 1.875232, 3.694816],
+            [1.817184, 1.886336, 3.70352],
+            [1.820192, 1.927712, 3.747904],
+            [1.913952, 2.045632, 3.959584],
+            [2.041536, 2.041152, 4.082688],
+            [1.918528, 1.962688, 3.881216],
+            [1.924384, 1.9768, 3.901184],
+            [1.84512, 1.94592, 3.79104],
+            [1.850976, 1.939936, 3.790912],
+            [1.845376, 1.877696, 3.723072],
+            [1.848864, 1.886112, 3.734976],
+            [1.861472, 1.923392, 3.784864],
+            [1.863648, 1.929088, 3.792736],
+            [1.876608, 1.935008, 3.811616],
+            [1.881952, 1.932448, 3.8144],
+            [1.882784, 1.936384, 3.819168],
+            [2.052768, 2.012576, 4.065344],
+            [1.946656, 1.969696, 3.916352],
+            [1.95232, 1.982752, 3.935072],
+            [1.9472, 1.934176, 3.881376],
+            [1.963712, 1.915392, 3.879104],
+            [1.929408, 1.913696, 3.843104],
+            [1.936512, 1.905696, 3.842208],
+            [1.972832, 1.928768, 3.9016],
+            [1.939008, 1.931168, 3.870176],
+            [2.001824, 1.951808, 3.953632],
+            [2.002432, 1.978528, 3.98096],
+            [2.122784, 1.998752, 4.121536],
+            [2.098496, 1.998912, 4.097408],
+            [2.082688, 1.95184, 4.034528],
+            [2.074272, 1.952256, 4.026528],
+            [2.0416, 1.952544, 3.994144],
+            [2.041056, 1.948672, 3.989728],
+            [2.052896, 1.95248, 4.005376],
+            [2.051392, 1.942816, 3.994208],
+            [2.043488, 1.945664, 3.989152],
+            [2.039776, 1.946528, 3.986304],
+            [2.017248, 1.942176, 3.959424],
+            [2.015168, 1.944192, 3.95936],
+            [1.991648, 1.936512, 3.92816],
+            [1.999936, 1.944576, 3.944512],
+            [1.992832, 1.949664, 3.942496],
+            [2.03344, 1.973184, 4.006624],
+            [2.065376, 1.972992, 4.038368],
+            [2.05328, 1.971744, 4.025024],
+            [2.031232, 1.953248, 3.98448],
+            [2.03456, 1.94928, 3.98384],
+            [1.983552, 1.93856, 3.922112],
+            [1.980608, 1.937376, 3.917984],
+            [2.043424, 1.996224, 4.039648],
+            [2.03664, 1.994112, 4.030752],
+            [2.07968, 2.034592, 4.114272],
+            [2.085984, 2.029632, 4.115616],
+            [2.193376, 2.123232, 4.316608],
+            [2.186112, 2.120576, 4.306688],
+            [2.2568, 2.18352, 4.44032],
+            [2.23808, 2.2288, 4.46688],
+            [2.3808, 2.33936, 4.72016],
+            [2.393024, 2.321312, 4.714336],
+            [2.378592, 2.397088, 4.77568],
+            [2.5304, 2.480224, 5.010624],
+            [2.52608, 2.472, 4.99808],
+            [2.527072, 2.474912, 5.001984],
+            [2.620704, 2.585248, 5.205952],
+            [2.619872, 2.588576, 5.208448],
+            [2.63104, 2.595552, 5.226592],
+            [2.640256, 2.643712, 5.283968],
+            [2.618784, 2.595904, 5.214688],
+            [2.606368, 2.560608, 5.166976],
+            [2.596352, 2.560928, 5.15728],
+            [2.595104, 2.683008, 5.278112],
+            [2.639808, 2.799232, 5.43904],
+            [2.64208, 2.877472, 5.519552],
+            [2.646496, 2.74784, 5.394336],
+            [2.64512, 2.746624, 5.391744],
+            [2.61984, 2.598816, 5.218656],
+            [2.624576, 2.59488, 5.219456],
+            [2.44224, 2.411264, 4.853504],
+            [2.471232, 2.34704, 4.818272],
+            [2.314592, 2.138368, 4.45296],
+            [2.147584, 2.12016, 4.267744],
+            [2.098336, 2.045504, 4.14384],
+            [2.109248, 2.043168, 4.152416],
+            [2.028096, 1.990976, 4.019072],
+            [2.033344, 1.992416, 4.02576],
+            [2.042304, 1.990592, 4.032896],
+            [2.04736, 1.993568, 4.040928],
+            [2.034912, 1.972, 4.006912],
+            [1.973312, 1.94656, 3.919872],
+            [1.977664, 1.955392, 3.933056]
+          ],
+          "shadow": {
+            "median": 2.041952,
+            "p95": 2.639808,
+            "p99": 2.646496,
+            "min": 1.817184
+          },
+          "camera": {
+            "median": 1.977664,
+            "p95": 2.683008,
+            "p99": 2.877472,
+            "min": 1.875232
+          },
+          "total": {
+            "median": 4.022048,
+            "p95": 5.283968,
+            "p99": 5.519552,
+            "min": 3.694816
+          }
+        },
+        "shared": {
+          "samples": [
+            [1.906272, 1.878048, 3.78432],
+            [1.907232, 1.873184, 3.780416],
+            [1.937952, 1.935136, 3.873088],
+            [1.942752, 1.930304, 3.873056],
+            [2.141952, 2.043456, 4.185408],
+            [2.142336, 1.973344, 4.11568],
+            [2.020416, 1.9752, 3.995616],
+            [1.95536, 1.937792, 3.893152],
+            [1.963968, 1.877152, 3.84112],
+            [1.93616, 1.878048, 3.814208],
+            [1.942208, 1.899136, 3.841344],
+            [1.951872, 1.92528, 3.877152],
+            [1.958304, 1.919936, 3.87824],
+            [1.970848, 1.944384, 3.915232],
+            [1.975552, 1.907936, 3.883488],
+            [1.977024, 1.920384, 3.897408],
+            [2.151104, 2.01568, 4.166784],
+            [2.152224, 1.989056, 4.14128],
+            [2.045696, 2.357504, 4.4032],
+            [2.072256, 1.940096, 4.012352],
+            [2.022112, 1.901536, 3.923648],
+            [2.022432, 1.900288, 3.92272],
+            [2.000448, 1.889888, 3.890336],
+            [2.051488, 1.9312, 3.982688],
+            [2.048832, 1.936704, 3.985536],
+            [2.097248, 1.947488, 4.044736],
+            [2.218304, 1.994848, 4.213152],
+            [2.207168, 1.995648, 4.202816],
+            [2.197408, 2.00576, 4.203168],
+            [2.214944, 2.001184, 4.216128],
+            [2.154688, 1.94944, 4.104128],
+            [2.138272, 1.953696, 4.091968],
+            [2.165888, 1.951136, 4.117024],
+            [2.166144, 1.953792, 4.119936],
+            [2.133344, 1.947968, 4.081312],
+            [2.126304, 1.947744, 4.074048],
+            [2.104544, 1.950848, 4.055392],
+            [2.124256, 1.944608, 4.068864],
+            [2.086912, 1.944896, 4.031808],
+            [2.096896, 1.936352, 4.033248],
+            [2.092928, 1.949952, 4.04288],
+            [2.11696, 1.944064, 4.061024],
+            [2.165504, 1.971488, 4.136992],
+            [2.143424, 1.972416, 4.11584],
+            [2.154528, 1.978656, 4.133184],
+            [2.126432, 1.953216, 4.079648],
+            [2.134336, 1.955872, 4.090208],
+            [2.12336, 1.953696, 4.077056],
+            [2.061568, 1.937632, 3.9992],
+            [2.07952, 1.996, 4.07552],
+            [2.17024, 1.994624, 4.164864],
+            [2.202464, 2.033568, 4.236032],
+            [2.163456, 2.036352, 4.199808],
+            [2.207424, 2.123264, 4.330688],
+            [2.284096, 2.12432, 4.408416],
+            [2.339776, 2.182912, 4.522688],
+            [2.524384, 2.346176, 4.87056],
+            [2.52016, 2.347488, 4.867648],
+            [2.488768, 2.327712, 4.81648],
+            [2.494176, 2.329984, 4.82416],
+            [2.664064, 2.481792, 5.145856],
+            [2.65504, 2.4808, 5.13584],
+            [2.65376, 2.480576, 5.134336],
+            [2.668032, 2.477472, 5.145504],
+            [2.75728, 2.589664, 5.346944],
+            [2.753888, 2.592128, 5.346016],
+            [2.759008, 2.603104, 5.362112],
+            [2.755456, 2.600448, 5.355904],
+            [2.726272, 2.567424, 5.293696],
+            [2.7256, 2.569792, 5.295392],
+            [2.77264, 2.791392, 5.564032],
+            [2.7736, 2.787008, 5.560608],
+            [2.772992, 2.876864, 5.649856],
+            [2.776032, 2.751456, 5.527488],
+            [2.775488, 2.634592, 5.41008],
+            [2.755392, 2.607488, 5.36288],
+            [2.56144, 2.412448, 4.973888],
+            [2.562304, 2.414816, 4.97712],
+            [2.412704, 2.254464, 4.667168],
+            [2.416256, 2.248704, 4.66496],
+            [2.269056, 2.126208, 4.395264],
+            [2.271968, 2.116992, 4.38896],
+            [2.19808, 2.04832, 4.2464],
+            [2.139744, 1.9928, 4.132544],
+            [2.135744, 1.99648, 4.132224],
+            [2.15552, 1.992352, 4.147872],
+            [2.137056, 1.973184, 4.11024],
+            [2.13024, 1.965664, 4.095904],
+            [2.07184, 1.945536, 4.017376],
+            [2.09056, 1.942752, 4.033312]
+          ],
+          "shadow": {
+            "median": 2.147264,
+            "p95": 2.77264,
+            "p99": 2.776032,
+            "min": 1.906272
+          },
+          "camera": {
+            "median": 1.983856,
+            "p95": 2.634592,
+            "p99": 2.876864,
+            "min": 1.873184
+          },
+          "total": {
+            "median": 4.132384,
+            "p95": 5.41008,
+            "p99": 5.649856,
+            "min": 3.780416
+          }
+        }
+      },
+      "delta": [
+        {
+          "median": 0.100832,
+          "p95": 0.177536,
+          "p99": 0.286304,
+          "min": -0.063136
+        },
+        {
+          "median": 0.001792,
+          "p95": 0.071488,
+          "p99": 0.374752,
+          "min": -0.182432
+        },
+        {
+          "median": 0.102432,
+          "p95": 0.234464,
+          "p99": 0.468128,
+          "min": -0.245568
+        }
+      ],
+      "views": 8,
+      "changed": 0,
+      "covered": 1850202
+    }
+  },
+  "sphereRegression": {
+    "command": "particle_sphere.exe 90 1 cloud",
+    "validation": "Same shaders as the cube benchmark. Compare the sphere, fade, height haze and particle grid images with the existing numeric references.",
+    "views": [
+      {
+        "view": "orthographic",
+        "covered": 1296,
+        "mismatches": 0,
+        "maxDepthError": 4.50879237e-8
+      },
+      {
+        "view": "perspective",
+        "covered": 7031,
+        "mismatches": 0,
+        "maxDepthError": 3.1150941e-8
+      },
+      {
+        "view": "rotated perspective",
+        "covered": 3634,
+        "mismatches": 0,
+        "maxDepthError": 3.14108718e-8
+      },
+      {
+        "view": "tiny",
+        "covered": 1,
+        "mismatches": 0,
+        "maxDepthError": 1.3156226e-8
+      },
+      {
+        "view": "large",
+        "covered": 594800,
+        "mismatches": 0,
+        "maxDepthError": 2.98497149e-8
+      },
+      {
+        "view": "inside",
+        "covered": 2073600,
+        "mismatches": 0,
+        "maxDepthError": 9.05546335e-8
+      },
+      {
+        "view": "crossing near",
+        "covered": 1804880,
+        "mismatches": 0,
+        "maxDepthError": 0.00000110387963
+      },
+      {
+        "view": "room",
+        "covered": 3566,
+        "mismatches": 0,
+        "maxDepthError": 2.97885998e-8
+      },
+      {
+        "view": "cylinder seam",
+        "covered": 1192,
+        "mismatches": 0,
+        "maxDepthError": 8.41240564e-7
+      },
+      {
+        "view": "offset cylinder",
+        "covered": 1588,
+        "mismatches": 0,
+        "maxDepthError": 2.23294982e-7
+      },
+      {
+        "view": "dome",
+        "covered": 956,
+        "mismatches": 0,
+        "maxDepthError": 3.41578404e-7
+      },
+      {
+        "view": "210 degree dome",
+        "covered": 496,
+        "mismatches": 0,
+        "maxDepthError": 9.74423499e-7
+      },
+      {
+        "view": "panorama seam",
+        "covered": 1408,
+        "mismatches": 0,
+        "maxDepthError": 0.00000156970214
+      },
+      {
+        "view": "directional",
+        "covered": 608,
+        "mismatches": 0,
+        "maxDepthError": 3.90307557e-8
+      },
+      {
+        "view": "spot",
+        "covered": 1060,
+        "mismatches": 0,
+        "maxDepthError": 2.96137931e-8
+      }
+    ],
+    "opacity": [
+      {
+        "view": "shadow",
+        "opacity": 0,
+        "boost": 1,
+        "interior": 1124,
+        "mismatches": 0,
+        "maxAlphaError": 0,
+        "maxRgbError": 0
+      },
+      {
+        "view": "camera",
+        "opacity": 0,
+        "boost": 1,
+        "interior": 25448,
+        "mismatches": 0,
+        "maxAlphaError": 0,
+        "maxRgbError": 0
+      },
+      {
+        "view": "shadow",
+        "opacity": 0.0001,
+        "boost": 1,
+        "interior": 1124,
+        "mismatches": 0,
+        "maxAlphaError": 4.30081855e-8,
+        "maxRgbError": 0
+      },
+      {
+        "view": "camera",
+        "opacity": 0.0001,
+        "boost": 1,
+        "interior": 25448,
+        "mismatches": 0,
+        "maxAlphaError": 4.30081855e-8,
+        "maxRgbError": 1.51652785e-7
+      },
+      {
+        "view": "shadow",
+        "opacity": 0.01,
+        "boost": 1,
+        "interior": 1124,
+        "mismatches": 0,
+        "maxAlphaError": 0.00000549294055,
+        "maxRgbError": 0
+      },
+      {
+        "view": "camera",
+        "opacity": 0.01,
+        "boost": 1,
+        "interior": 25448,
+        "mismatches": 0,
+        "maxAlphaError": 0.00000549294055,
+        "maxRgbError": 0.000012023747
+      },
+      {
+        "view": "shadow",
+        "opacity": 0.25,
+        "boost": 1,
+        "interior": 1124,
+        "mismatches": 0,
+        "maxAlphaError": 0,
+        "maxRgbError": 0
+      },
+      {
+        "view": "camera",
+        "opacity": 0.25,
+        "boost": 1,
+        "interior": 25448,
+        "mismatches": 0,
+        "maxAlphaError": 0.000244140625,
+        "maxRgbError": 0.00029296875
+      },
+      {
+        "view": "shadow",
+        "opacity": 0.5,
+        "boost": 1,
+        "interior": 1124,
+        "mismatches": 0,
+        "maxAlphaError": 0,
+        "maxRgbError": 0
+      },
+      {
+        "view": "camera",
+        "opacity": 0.5,
+        "boost": 1,
+        "interior": 25448,
+        "mismatches": 0,
+        "maxAlphaError": 0.000244140625,
+        "maxRgbError": 0.0005859375
+      },
+      {
+        "view": "shadow",
+        "opacity": 0.75,
+        "boost": 1,
+        "interior": 1124,
+        "mismatches": 0,
+        "maxAlphaError": 0,
+        "maxRgbError": 0
+      },
+      {
+        "view": "camera",
+        "opacity": 0.75,
+        "boost": 1,
+        "interior": 25448,
+        "mismatches": 0,
+        "maxAlphaError": 0.00048828125,
+        "maxRgbError": 0.00087890625
+      },
+      {
+        "view": "shadow",
+        "opacity": 0.99,
+        "boost": 1,
+        "interior": 1124,
+        "mismatches": 0,
+        "maxAlphaError": 0.000253915787,
+        "maxRgbError": 0
+      },
+      {
+        "view": "camera",
+        "opacity": 0.99,
+        "boost": 1,
+        "interior": 25448,
+        "mismatches": 0,
+        "maxAlphaError": 0.000253915787,
+        "maxRgbError": 0.000984382629
+      },
+      {
+        "view": "shadow",
+        "opacity": 1,
+        "boost": 1,
+        "interior": 1124,
+        "mismatches": 0,
+        "maxAlphaError": 0,
+        "maxRgbError": 0
+      },
+      {
+        "view": "camera",
+        "opacity": 1,
+        "boost": 1,
+        "interior": 25448,
+        "mismatches": 0,
+        "maxAlphaError": 0,
+        "maxRgbError": 0.0001953125
+      },
+      {
+        "view": "camera",
+        "opacity": 0.99,
+        "boost": 64,
+        "interior": 25448,
+        "mismatches": 0,
+        "maxAlphaError": 0.000253915787,
+        "maxRgbError": 0.00124291
+      }
+    ],
+    "volume": [
+      {
+        "test": "uniform",
+        "pixels": 2073600,
+        "maxError": 0.000563600588
+      },
+      {
+        "test": "blackout",
+        "pixels": 2073600,
+        "maxError": 0.000563600588
+      },
+      {
+        "test": "recovery",
+        "pixels": 2073600,
+        "maxError": 0.000563600588
+      },
+      {
+        "test": "absorption",
+        "pixels": 2073600,
+        "maxError": 0.000377638283
+      },
+      {
+        "test": "anisotropic",
+        "pixels": 2073600,
+        "maxError": 0.000563600588
+      },
+      {
+        "test": "opaque",
+        "pixels": 2073600,
+        "maxError": 0.000563600588,
+        "covered": 25448
+      },
+      {
+        "test": "fading",
+        "pixels": 2073600,
+        "maxError": 0.000770081544,
+        "covered": 25448
+      }
+    ],
+    "grid": [
+      {
+        "slice": 0.4,
+        "cells": 4,
+        "sum": 0.06830237,
+        "maxError": 0.000018229043
+      },
+      {
+        "slice": 7.5,
+        "cells": 4,
+        "sum": 0.06828882,
+        "maxError": 0.0000230588954
+      },
+      {
+        "slice": 7.75,
+        "cells": 8,
+        "sum": 0.06828933,
+        "maxError": 0.0000140850684
+      },
+      {
+        "slice": 8,
+        "cells": 4,
+        "sum": 0.06828882,
+        "maxError": 0.0000230588954
+      },
+      {
+        "slice": 8.25,
+        "cells": 8,
+        "sum": 0.06828933,
+        "maxError": 0.0000140850684
+      },
+      {
+        "slice": 8.5,
+        "cells": 4,
+        "sum": 0.06828882,
+        "maxError": 0.0000230588954
+      },
+      {
+        "slice": 63.6,
+        "cells": 4,
+        "sum": 0.06830237,
+        "maxError": 0.000018229043
+      }
+    ],
+    "scene": "1M 4.8 px static spheres, two moving shadowed Spots, fill, height haze and cloud density. Samples in GPU ms for shadows, particle density, scattering, integration, camera and total.",
+    "timings": {
+      "VSInvocations": 16000153,
+      "PSInvocations": 34071540,
+      "shadow_ms": {
+        "mean": 2.074095,
+        "median": 1.948592,
+        "p95": 2.651776,
+        "p99": 2.688224,
+        "min": 1.813568,
+        "max": 2.688224
+      },
+      "density_ms": {
+        "mean": 0.847012,
+        "median": 0.786816,
+        "p95": 1.111008,
+        "p99": 1.11408,
+        "min": 0.730976,
+        "max": 1.11408
+      },
+      "scatter_ms": {
+        "mean": 0.212968,
+        "median": 0.20152,
+        "p95": 0.273888,
+        "p99": 0.285664,
+        "min": 0.18656,
+        "max": 0.285664
+      },
+      "prefix_ms": {
+        "mean": 0.226887,
+        "median": 0.212304,
+        "p95": 0.299808,
+        "p99": 0.31168,
+        "min": 0.195552,
+        "max": 0.31168
+      },
+      "volume_ms": {
+        "mean": 1.286867,
+        "median": 1.199936,
+        "p95": 1.679488,
+        "p99": 1.708352,
+        "min": 1.114144,
+        "max": 1.708352
+      },
+      "camera_ms": {
+        "mean": 2.127583,
+        "median": 2.024112,
+        "p95": 2.695232,
+        "p99": 2.815424,
+        "min": 1.8776,
+        "max": 2.815424
+      },
+      "total_ms": {
+        "mean": 5.488544,
+        "median": 5.17128,
+        "p95": 7.049984,
+        "p99": 7.211008,
+        "min": 4.817312,
+        "max": 7.211008
+      },
+      "samples": [
+        [1.830176, 0.767072, 0.191616, 0.203904, 1.928096, 4.920864],
+        [1.83408, 0.751584, 0.192352, 0.202272, 1.957856, 4.938144],
+        [1.847616, 0.764736, 0.195232, 0.204864, 1.976, 4.988448],
+        [1.849504, 0.759584, 0.192832, 0.200704, 1.94448, 4.947104],
+        [1.831648, 0.760384, 0.19232, 0.20112, 1.955744, 4.941216],
+        [1.840032, 0.757984, 0.19248, 0.201664, 1.97584, 4.968],
+        [1.842816, 0.74896, 0.189792, 0.199648, 1.911872, 4.893088],
+        [1.830208, 0.747744, 0.190208, 0.199584, 1.906976, 4.87472],
+        [1.939232, 0.79376, 0.20048, 0.2128, 2.024, 5.170272],
+        [1.943552, 0.795968, 0.200512, 0.214752, 2.0192, 5.173984],
+        [1.928288, 0.790336, 0.199904, 0.210304, 2.018144, 5.146976],
+        [1.927648, 0.78048, 0.200544, 0.210528, 2.023712, 5.142912],
+        [1.914176, 0.771968, 0.199616, 0.211456, 2.024128, 5.121344],
+        [1.850464, 0.737504, 0.191328, 0.196736, 1.89072, 4.866752],
+        [1.834496, 0.745344, 0.189536, 0.19776, 1.99904, 4.966176],
+        [1.922208, 0.777888, 0.200384, 0.210496, 2.02064, 5.131616],
+        [1.824832, 0.735616, 0.18816, 0.195552, 1.8776, 4.82176],
+        [1.831072, 0.732576, 0.189696, 0.196, 1.881536, 4.83088],
+        [1.912928, 0.762624, 0.198848, 0.204, 1.991136, 5.069536],
+        [1.911904, 0.765568, 0.198656, 0.20624, 2.001088, 5.083456],
+        [1.963584, 0.791136, 0.20176, 0.212704, 2.0288, 5.197984],
+        [1.966912, 0.7872, 0.202816, 0.212544, 2.025536, 5.195008],
+        [1.94576, 0.772992, 0.201408, 0.209312, 2.025088, 5.15456],
+        [1.919456, 0.768672, 0.199776, 0.205152, 1.9976, 5.090656],
+        [1.942176, 0.764192, 0.199456, 0.20528, 1.9808, 5.091904],
+        [1.923264, 0.766144, 0.199552, 0.20464, 1.984256, 5.077856],
+        [1.945856, 0.781824, 0.202336, 0.208064, 2.024352, 5.162432],
+        [1.951968, 0.769408, 0.202656, 0.210144, 2.02032, 5.154496],
+        [1.994624, 0.789824, 0.203808, 0.213216, 2.023104, 5.224576],
+        [1.995232, 0.789056, 0.203968, 0.212064, 2.025792, 5.226112],
+        [1.907168, 0.751456, 0.196672, 0.201248, 1.929888, 4.986432],
+        [1.908416, 0.756832, 0.197024, 0.202624, 1.952832, 5.017728],
+        [1.905856, 0.751744, 0.197408, 0.202592, 1.937376, 4.994976],
+        [1.887168, 0.755456, 0.193728, 0.199072, 1.90896, 4.944384],
+        [1.887136, 0.753664, 0.201632, 0.21312, 2.027648, 5.0832],
+        [1.989344, 0.792864, 0.203648, 0.213664, 2.025472, 5.224992],
+        [1.921408, 0.7648, 0.19856, 0.20592, 1.988224, 5.078912],
+        [1.9232, 0.770528, 0.198048, 0.206144, 1.984448, 5.082368],
+        [1.968128, 0.785056, 0.20096, 0.213312, 2.026144, 5.1936],
+        [1.968, 0.790144, 0.202176, 0.212896, 2.02352, 5.196736],
+        [1.996896, 0.803584, 0.20304, 0.214528, 2.02688, 5.244928],
+        [1.997984, 0.7984, 0.202592, 0.214016, 2.038976, 5.251968],
+        [1.949664, 0.786432, 0.200864, 0.211232, 2.024096, 5.172288],
+        [1.94752, 0.78016, 0.196576, 0.205216, 1.989024, 5.118496],
+        [1.887936, 0.751552, 0.193344, 0.20144, 1.949952, 4.984224],
+        [1.874304, 0.749984, 0.194048, 0.202592, 1.946112, 4.96704],
+        [1.819968, 0.737152, 0.188384, 0.19776, 1.887296, 4.83056],
+        [1.813568, 0.730976, 0.18656, 0.196608, 1.8896, 4.817312],
+        [1.836864, 0.748992, 0.189664, 0.1984, 1.899584, 4.873504],
+        [1.832864, 0.756064, 0.190208, 0.199584, 1.901632, 4.880352],
+        [1.823424, 0.742112, 0.188896, 0.198624, 1.891744, 4.8448],
+        [1.818176, 0.737952, 0.187616, 0.19744, 1.8896, 4.830784],
+        [1.820512, 0.762592, 0.195904, 0.205216, 2.003904, 4.988128],
+        [1.864416, 0.763488, 0.194144, 0.207136, 2.00304, 5.032224],
+        [1.862432, 0.760288, 0.19456, 0.204864, 1.98992, 5.012064],
+        [1.859264, 0.759936, 0.193504, 0.20624, 1.99536, 5.014304],
+        [2.304512, 0.942528, 0.229536, 0.250112, 2.275008, 6.001696],
+        [2.355104, 1.05632, 0.256, 0.281664, 2.546016, 6.495104],
+        [2.550816, 1.061312, 0.257216, 0.281888, 2.668992, 6.820224],
+        [2.668288, 1.112768, 0.273888, 0.299808, 2.695232, 7.049984],
+        [2.679424, 1.111008, 0.285664, 0.31168, 2.808512, 7.196288],
+        [2.688224, 1.113632, 0.28304, 0.310688, 2.815424, 7.211008],
+        [2.6856, 1.104736, 0.274528, 0.300224, 2.695552, 7.06064],
+        [2.651776, 1.10768, 0.272256, 0.297984, 2.691104, 7.0208],
+        [2.62784, 1.113984, 0.265856, 0.291168, 2.631072, 6.92992],
+        [2.628576, 1.109568, 0.280032, 0.310016, 2.773344, 7.101536],
+        [2.638208, 1.0968, 0.266912, 0.292544, 2.641856, 6.93632],
+        [2.638176, 1.11408, 0.267328, 0.29232, 2.641376, 6.95328],
+        [2.500512, 1.043104, 0.254528, 0.278112, 2.514816, 6.591072],
+        [2.476576, 1.033664, 0.248, 0.272576, 2.469024, 6.49984],
+        [2.407008, 1.00688, 0.244672, 0.26784, 2.423936, 6.350336],
+        [2.424384, 1.005696, 0.24384, 0.267808, 2.429056, 6.370784],
+        [2.375264, 0.984352, 0.238368, 0.262432, 2.367648, 6.228064],
+        [2.387552, 0.964256, 0.227968, 0.249728, 2.260832, 6.090336],
+        [2.242912, 0.940736, 0.229184, 0.249024, 2.193856, 5.855712],
+        [2.187232, 0.90784, 0.220608, 0.239776, 2.1912, 5.746656],
+        [2.186336, 0.90624, 0.220512, 0.240256, 2.193696, 5.74704],
+        [2.18944, 0.90912, 0.221152, 0.241152, 2.196256, 5.75712],
+        [2.161632, 0.892672, 0.21904, 0.239008, 2.181984, 5.694336],
+        [2.165152, 0.899968, 0.21984, 0.240128, 2.184992, 5.71008],
+        [2.18, 0.890976, 0.218912, 0.238112, 2.174976, 5.702976],
+        [2.182496, 0.89744, 0.218624, 0.237472, 2.14432, 5.680352],
+        [2.146528, 0.87856, 0.217792, 0.235552, 2.144224, 5.622656],
+        [2.17024, 0.884576, 0.216896, 0.234656, 2.143616, 5.649984],
+        [2.164864, 0.885024, 0.218176, 0.236416, 2.160416, 5.664896],
+        [2.1576, 0.893088, 0.21744, 0.236032, 2.157344, 5.661504],
+        [2.126848, 0.872736, 0.213472, 0.231456, 2.109856, 5.554368],
+        [2.13184, 0.870176, 0.213504, 0.2312, 2.113536, 5.560256],
+        [2.171904, 0.877344, 0.215072, 0.231968, 2.12464, 5.620928],
+        [2.148352, 0.871872, 0.215488, 0.234016, 2.124032, 5.59376]
+      ]
+    }
+  }
+}

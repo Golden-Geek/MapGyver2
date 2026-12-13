@@ -1,0 +1,793 @@
+{
+  "date": "2026-12-13",
+  "milestones": [
+    "M21",
+    "M23",
+    "M29"
+  ],
+  "scope": "Ordinary Windows D3D11 desktop application on an RTX 5080 Laptop GPU on AC power. Mapped 1920 × 1080 Spout Screen and 1280 × 720 particle editor, with one H.264 Recorder track at 1080p60.",
+  "commands": [
+    "node apps/mapgyver/tests/browser/native-particle-pass-timing.mjs concert starfield dust cloud --record-screen",
+    "node apps/mapgyver/tests/browser/native-particle-pass-timing.mjs dust --record-screen"
+  ],
+  "method": "After a three-second warmup, qualify five seconds of the lit workloads. Match every take input to its exact Golden plan, device, readback output and submission. For advancing sample frames, require native Preview, Spout and Recorder on the same submission. Decode each take independently, check presentation timestamps and verify Screen content, including Concert blackouts. Each capture used the normal app startup and authored particle and Recorder settings.",
+  "limits": "Native Preview and Spout acceptance are measured through the respective output APIs. Recorder source identity and decoded timestamps are checked at their respective stages. Physical scanout identification and the full ten-minute workloads remain open.",
+  "binarySha256": "f7dae0b3ad82eee7d3d0489fd88384f3bdb3c2485fee5b1c82d722433e13ace9",
+  "scopes": {
+    "windowsMainExtent": {
+      "width": 1920,
+      "height": 1080
+    },
+    "warmupMs": 3000,
+    "sampleMs": 5000,
+    "oneMinuteEnvironment": {
+      "MAPGYVER_PARTICLE_WARMUP_MS": "30000",
+      "MAPGYVER_PARTICLE_SAMPLE_MS": "60000"
+    }
+  },
+  "software": {
+    "nativeFocusedRustTests": 43,
+    "nativeIgnoredTests": 1,
+    "portableFocusedRustTests": 14,
+    "timingNodeTests": 4
+  },
+  "totals": {
+    "shortTakes": 8,
+    "takesWithinCombinedTargets": 7,
+    "advancingFrames": 2421,
+    "sharedAdvancingFrames": 2421,
+    "decodedFrames": 4528,
+    "repeatedFrames": 1
+  },
+  "shortTrialFailures": {
+    "initial": [
+      "concert repeated 1 recorded frames"
+    ],
+    "repeat": []
+  },
+  "oneMinuteDust": {
+    "scene": "dust",
+    "warmupMs": 30000,
+    "requestedSampleMs": 60000,
+    "observedMs": 60166.462,
+    "advancingHz": 60,
+    "delivery": {
+      "distinctReadbacks": 5476,
+      "output": "3",
+      "advancing": 3611,
+      "encoded": 3611,
+      "shared": 3611,
+      "acceptedWithoutEncodedFrame": 0,
+      "readbackAttempts": {
+        "Accepted": 3611
+      }
+    },
+    "editorFrames": 1806,
+    "decodedFrames": 5476,
+    "repeatedFrames": 0,
+    "queuedFrameDiscards": 0,
+    "rendererSkippedSlots": 0,
+    "spoutDiscontinuities": 0,
+    "gpuFrameMilliseconds": {
+      "samples": 3611,
+      "median": 7.2967,
+      "p95": 8.5132,
+      "p99": 9.6052,
+      "max": 11.9792
+    },
+    "population": {
+      "submitted": {
+        "samples": 3611,
+        "min": 5000000,
+        "max": 5000000
+      },
+      "live": {
+        "samples": 3611,
+        "min": 5000000,
+        "max": 5000000
+      },
+      "inView": {
+        "samples": 3611,
+        "min": 5000000,
+        "max": 5000000
+      },
+      "editorInView": {
+        "samples": 1806,
+        "min": 3462903,
+        "max": 3468989
+      },
+      "births": {
+        "samples": 3611,
+        "min": 38627,
+        "max": 44843,
+        "total": 150458723
+      },
+      "expired": {
+        "samples": 3611,
+        "min": 38627,
+        "max": 44843,
+        "total": 150458723
+      }
+    },
+    "failures": []
+  },
+  "sourceSha256": {
+    "apps/mapgyver/src/recording/service.rs": "52a7e50ac8367f2292ca6218dd23f3c382919908a9d06f0d3461359f58ecb366",
+    "apps/mapgyver/src/preview/recording.rs": "7783be1fc3d34051027b57d6af14a872a30975f4aa1d55a2877eaff1886e2be8",
+    "apps/mapgyver/src/preview/live_recording.rs": "537b203fcca55a48bbbd01f99291ddfdf52911366dc10f89d0bda95d861fb02b",
+    "apps/mapgyver/src/preview/browser/live_recorder.rs": "ec818c8303f39e67642ebf89911b347ec741486b192962185e766ee73ecc3880",
+    "apps/mapgyver/tests/browser/native-particle-pass-timing.mjs": "ed047b71fbbf3b88e437d0f55f4a68ef47b5f675ab2bc5e53a3adbb6212a4961",
+    "apps/mapgyver/tests/browser/particle-screen-recording.mjs": "bace29df2c805ebb4a1ef0f9a5f3f71c162cddf4e8db620738dd92ac7429b4ee",
+    "apps/mapgyver/tests/browser/particle-pass-analysis.test.mjs": "7b64b0dc47063d605baf9a4909ecbb1963e1c32b6ce163cec7742fe6e29e4416"
+  },
+  "independentReplays": [
+    {
+      "run": "shared-delivery",
+      "scene": "cloud",
+      "recordingManifestSha256": "7c42e4090876da03237ad487e6150a3e4ec1c136fb15061c6648bb69ced221e9",
+      "nativeTraceSha256": [
+        "7f5d4d81d1d45a0821e72982ed389106d8280b845be141385bb7ce00f346701e"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 176496351,
+          "sha256": "b6b00293b5f9f0baf255e9c073d81766ef7ada23c743e8c83a31622e96487663"
+        }
+      ],
+      "repeatedOrdinals": []
+    },
+    {
+      "run": "shared-delivery",
+      "scene": "concert",
+      "recordingManifestSha256": "40013b62576ca03e51749143253b17dd1bf1197da84ceb5f72bb68a687c26b36",
+      "nativeTraceSha256": [
+        "daec33cf532d4078f1f0588ba558abad21fdbb9d038dc3d26336a4d523daefdf"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 220685805,
+          "sha256": "5cffdd3a1111098c18358f8c9feae11ed487eb9468a57bdd39e345535b6c0ee8"
+        }
+      ],
+      "repeatedOrdinals": [
+        {
+          "firstFrame": 664,
+          "copies": 1,
+          "serial": 743
+        }
+      ]
+    },
+    {
+      "run": "shared-delivery",
+      "scene": "dust",
+      "recordingManifestSha256": "0189b613e9b9fa96cd60842300acf3a371312562a3e5e5e3e823ac07971295a3",
+      "nativeTraceSha256": [
+        "7e9adfe5efbd80c55f9085acea395e2411331c502c1c2beaa31755972318a482"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 132251688,
+          "sha256": "a3540687d2ed08f05cc6ba9e63376adb5144827e3d438616b8182ac04fd89938"
+        }
+      ],
+      "repeatedOrdinals": []
+    },
+    {
+      "run": "shared-delivery",
+      "scene": "starfield",
+      "recordingManifestSha256": "15de1a29094945b12a123cbe4e5073e3d459918d723d35d73c44229501a89370",
+      "nativeTraceSha256": [
+        "e582f304bd991385b95e7f545e27260c72c88c08c27c4db9c7088f68c15b7341"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 175069573,
+          "sha256": "7329c3a9e89dcc1a37d81be235bdc475e21053686c87026d4bc4bcd849c37a05"
+        }
+      ],
+      "repeatedOrdinals": []
+    },
+    {
+      "run": "shared-delivery-repeat",
+      "scene": "cloud",
+      "recordingManifestSha256": "bf731f274d545bc53f6e6f12508bbbdff9920ab0cdc02f7ac2ea137da4499f46",
+      "nativeTraceSha256": [
+        "667648d971dcb63b80233c4e6caab2e9b2ca9970253afeee47a906dc3f3705ca"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 177387977,
+          "sha256": "f18aba64f5bc3906f7cb6da8641a693d3f888cde2afbe7d61c3572c9ab42bf20"
+        }
+      ],
+      "repeatedOrdinals": []
+    },
+    {
+      "run": "shared-delivery-repeat",
+      "scene": "concert",
+      "recordingManifestSha256": "a5bad33429829e64a7d5d960528fc1243071bef1ad06da82f8015eab588741b8",
+      "nativeTraceSha256": [
+        "9f4bfc029277884d33c33596fea8273dd51d8140abb094c13d5e7327367db37c"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 227425895,
+          "sha256": "ea65d90a694437d24390d8a140e0fe0f0a1e80ce45bb53e4699105985f0c43dc"
+        }
+      ],
+      "repeatedOrdinals": []
+    },
+    {
+      "run": "shared-delivery-repeat",
+      "scene": "dust",
+      "recordingManifestSha256": "fb33e752d4f4dcc71f7883ad025d76b56d238d91fdac71b3578ea2cae4f94ca8",
+      "nativeTraceSha256": [
+        "160acebd54fa50b841026fb36d343652960ed4ccdf9875d10f8929af0949d425"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 132621629,
+          "sha256": "d599b813ec595bb5da63c0bf358e791d6d327805c4896e66f687795ebd9483e9"
+        }
+      ],
+      "repeatedOrdinals": []
+    },
+    {
+      "run": "shared-delivery-repeat",
+      "scene": "starfield",
+      "recordingManifestSha256": "dc364f311598f6fd13c47e03b58a05d2a8f5ec55922cd7a451199a1c6b2e4012",
+      "nativeTraceSha256": [
+        "f7ba14e9b0cd1cef15f38cd94bc16f023a864abfdb2aea5a101d207554436005"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 175025918,
+          "sha256": "cdb5ae7bb5757522d2e0395331bb90747e4bcfbdc24b97bc5fd9db8f71c83eb2"
+        }
+      ],
+      "repeatedOrdinals": []
+    },
+    {
+      "run": "shared-delivery-minute",
+      "scene": "dust",
+      "recordingManifestSha256": "4e1b0f4400db7e419f0d11d5266db7d9e76a7e88b46a12fedb51cfb8306b8768",
+      "nativeTraceSha256": [
+        "3d79dd2697fc779036b2d0726137fe6268cd2d2dabe83d91186314c45ea85e54"
+      ],
+      "videoFiles": [
+        {
+          "file": "01-Screen.mp4",
+          "bytes": 1368235028,
+          "sha256": "3bc53ba5963787e84c07fb043334b438731caf9e3e1f8f283678946845616b4d"
+        }
+      ],
+      "repeatedOrdinals": []
+    }
+  ],
+  "trials": [
+    {
+      "run": "initial",
+      "scene": "concert",
+      "frames": 665,
+      "received": 664,
+      "repeats": 1,
+      "queueDiscards": 0,
+      "delivery": {
+        "distinctReadbacks": 664,
+        "output": "3",
+        "advancing": 301,
+        "encoded": 301,
+        "shared": 301,
+        "acceptedWithoutEncodedFrame": 0,
+        "readbackAttempts": {
+          "Accepted": 301
+        }
+      },
+      "editorFrames": 151,
+      "population": {
+        "submitted": {
+          "samples": 301,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "live": {
+          "samples": 301,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "inView": {
+          "samples": 301,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "editorInView": {
+          "samples": 151,
+          "min": 692479,
+          "max": 694540
+        },
+        "births": {
+          "samples": 301,
+          "min": 7935,
+          "max": 8744,
+          "total": 2508353
+        },
+        "expired": {
+          "samples": 301,
+          "min": 7935,
+          "max": 8744,
+          "total": 2508353
+        }
+      },
+      "skippedRenderSlots": 0,
+      "spoutDiscontinuities": 0,
+      "gpuFrameMilliseconds": {
+        "samples": 301,
+        "median": 4.7345,
+        "p95": 5.9051,
+        "p99": 6.114,
+        "max": 6.4972
+      },
+      "blackoutRuns": [
+        {
+          "first": 560,
+          "length": 49
+        }
+      ]
+    },
+    {
+      "run": "initial",
+      "scene": "starfield",
+      "frames": 532,
+      "received": 532,
+      "repeats": 0,
+      "queueDiscards": 0,
+      "delivery": {
+        "distinctReadbacks": 532,
+        "output": "3",
+        "advancing": 303,
+        "encoded": 303,
+        "shared": 303,
+        "acceptedWithoutEncodedFrame": 0,
+        "readbackAttempts": {
+          "Accepted": 303
+        }
+      },
+      "editorFrames": 152,
+      "population": {
+        "submitted": {
+          "samples": 303,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "live": {
+          "samples": 303,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "inView": {
+          "samples": 303,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "editorInView": {
+          "samples": 152,
+          "min": 3462081,
+          "max": 3467500
+        },
+        "births": {
+          "samples": 303,
+          "min": 39951,
+          "max": 43670,
+          "total": 12625616
+        },
+        "expired": {
+          "samples": 303,
+          "min": 39951,
+          "max": 43670,
+          "total": 12625616
+        }
+      },
+      "skippedRenderSlots": 0,
+      "spoutDiscontinuities": 0,
+      "gpuFrameMilliseconds": {
+        "samples": 303,
+        "median": 7.0984,
+        "p95": 8.5557,
+        "p99": 8.6988,
+        "max": 8.8025
+      }
+    },
+    {
+      "run": "initial",
+      "scene": "dust",
+      "frames": 528,
+      "received": 528,
+      "repeats": 0,
+      "queueDiscards": 0,
+      "delivery": {
+        "distinctReadbacks": 528,
+        "output": "3",
+        "advancing": 303,
+        "encoded": 303,
+        "shared": 303,
+        "acceptedWithoutEncodedFrame": 0,
+        "readbackAttempts": {
+          "Accepted": 303
+        }
+      },
+      "editorFrames": 152,
+      "population": {
+        "submitted": {
+          "samples": 303,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "live": {
+          "samples": 303,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "inView": {
+          "samples": 303,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "editorInView": {
+          "samples": 152,
+          "min": 3463091,
+          "max": 3467667
+        },
+        "births": {
+          "samples": 303,
+          "min": 40326,
+          "max": 42886,
+          "total": 12624579
+        },
+        "expired": {
+          "samples": 303,
+          "min": 40326,
+          "max": 42886,
+          "total": 12624579
+        }
+      },
+      "skippedRenderSlots": 0,
+      "spoutDiscontinuities": 0,
+      "gpuFrameMilliseconds": {
+        "samples": 303,
+        "median": 7.0075,
+        "p95": 8.6565,
+        "p99": 8.8096,
+        "max": 9.3228
+      }
+    },
+    {
+      "run": "initial",
+      "scene": "cloud",
+      "frames": 527,
+      "received": 527,
+      "repeats": 0,
+      "queueDiscards": 0,
+      "delivery": {
+        "distinctReadbacks": 527,
+        "output": "3",
+        "advancing": 303,
+        "encoded": 303,
+        "shared": 303,
+        "acceptedWithoutEncodedFrame": 0,
+        "readbackAttempts": {
+          "Accepted": 303
+        }
+      },
+      "editorFrames": 151,
+      "population": {
+        "submitted": {
+          "samples": 303,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "live": {
+          "samples": 303,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "inView": {
+          "samples": 303,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "editorInView": {
+          "samples": 151,
+          "min": 692355,
+          "max": 693362
+        },
+        "births": {
+          "samples": 303,
+          "min": 8000,
+          "max": 8634,
+          "total": 2525138
+        },
+        "expired": {
+          "samples": 303,
+          "min": 8000,
+          "max": 8634,
+          "total": 2525138
+        }
+      },
+      "skippedRenderSlots": 0,
+      "spoutDiscontinuities": 0,
+      "gpuFrameMilliseconds": {
+        "samples": 303,
+        "median": 8.194,
+        "p95": 11.4023,
+        "p99": 11.5531,
+        "max": 11.8172
+      }
+    },
+    {
+      "run": "repeat",
+      "scene": "concert",
+      "frames": 684,
+      "received": 684,
+      "repeats": 0,
+      "queueDiscards": 0,
+      "delivery": {
+        "distinctReadbacks": 684,
+        "output": "3",
+        "advancing": 303,
+        "encoded": 303,
+        "shared": 303,
+        "acceptedWithoutEncodedFrame": 0,
+        "readbackAttempts": {
+          "Accepted": 303
+        }
+      },
+      "editorFrames": 151,
+      "population": {
+        "submitted": {
+          "samples": 303,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "live": {
+          "samples": 303,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "inView": {
+          "samples": 303,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "editorInView": {
+          "samples": 151,
+          "min": 692000,
+          "max": 693655
+        },
+        "births": {
+          "samples": 303,
+          "min": 7859,
+          "max": 8683,
+          "total": 2524964
+        },
+        "expired": {
+          "samples": 303,
+          "min": 7859,
+          "max": 8683,
+          "total": 2524964
+        }
+      },
+      "skippedRenderSlots": 0,
+      "spoutDiscontinuities": 0,
+      "gpuFrameMilliseconds": {
+        "samples": 303,
+        "median": 5.2283,
+        "p95": 6.4239,
+        "p99": 6.5922,
+        "max": 6.6289
+      },
+      "blackoutRuns": [
+        {
+          "first": 575,
+          "length": 49
+        }
+      ]
+    },
+    {
+      "run": "repeat",
+      "scene": "starfield",
+      "frames": 532,
+      "received": 532,
+      "repeats": 0,
+      "queueDiscards": 0,
+      "delivery": {
+        "distinctReadbacks": 532,
+        "output": "3",
+        "advancing": 302,
+        "encoded": 302,
+        "shared": 302,
+        "acceptedWithoutEncodedFrame": 0,
+        "readbackAttempts": {
+          "Accepted": 302
+        }
+      },
+      "editorFrames": 151,
+      "population": {
+        "submitted": {
+          "samples": 302,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "live": {
+          "samples": 302,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "inView": {
+          "samples": 302,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "editorInView": {
+          "samples": 151,
+          "min": 3461282,
+          "max": 3466831
+        },
+        "births": {
+          "samples": 302,
+          "min": 40487,
+          "max": 43110,
+          "total": 12583364
+        },
+        "expired": {
+          "samples": 302,
+          "min": 40487,
+          "max": 43110,
+          "total": 12583364
+        }
+      },
+      "skippedRenderSlots": 0,
+      "spoutDiscontinuities": 0,
+      "gpuFrameMilliseconds": {
+        "samples": 302,
+        "median": 5.4519,
+        "p95": 8.6538,
+        "p99": 8.7526,
+        "max": 8.8219
+      }
+    },
+    {
+      "run": "repeat",
+      "scene": "dust",
+      "frames": 530,
+      "received": 530,
+      "repeats": 0,
+      "queueDiscards": 0,
+      "delivery": {
+        "distinctReadbacks": 530,
+        "output": "3",
+        "advancing": 303,
+        "encoded": 303,
+        "shared": 303,
+        "acceptedWithoutEncodedFrame": 0,
+        "readbackAttempts": {
+          "Accepted": 303
+        }
+      },
+      "editorFrames": 152,
+      "population": {
+        "submitted": {
+          "samples": 303,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "live": {
+          "samples": 303,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "inView": {
+          "samples": 303,
+          "min": 5000000,
+          "max": 5000000
+        },
+        "editorInView": {
+          "samples": 152,
+          "min": 3462521,
+          "max": 3467135
+        },
+        "births": {
+          "samples": 303,
+          "min": 40402,
+          "max": 42920,
+          "total": 12626034
+        },
+        "expired": {
+          "samples": 303,
+          "min": 40402,
+          "max": 42920,
+          "total": 12626034
+        }
+      },
+      "skippedRenderSlots": 0,
+      "spoutDiscontinuities": 0,
+      "gpuFrameMilliseconds": {
+        "samples": 303,
+        "median": 7.092,
+        "p95": 8.5702,
+        "p99": 8.7685,
+        "max": 8.8469
+      }
+    },
+    {
+      "run": "repeat",
+      "scene": "cloud",
+      "frames": 530,
+      "received": 530,
+      "repeats": 0,
+      "queueDiscards": 0,
+      "delivery": {
+        "distinctReadbacks": 530,
+        "output": "3",
+        "advancing": 303,
+        "encoded": 303,
+        "shared": 303,
+        "acceptedWithoutEncodedFrame": 0,
+        "readbackAttempts": {
+          "Accepted": 303
+        }
+      },
+      "editorFrames": 152,
+      "population": {
+        "submitted": {
+          "samples": 303,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "live": {
+          "samples": 303,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "inView": {
+          "samples": 303,
+          "min": 1000000,
+          "max": 1000000
+        },
+        "editorInView": {
+          "samples": 152,
+          "min": 692381,
+          "max": 693801
+        },
+        "births": {
+          "samples": 303,
+          "min": 7900,
+          "max": 8896,
+          "total": 2524881
+        },
+        "expired": {
+          "samples": 303,
+          "min": 7900,
+          "max": 8896,
+          "total": 2524881
+        }
+      },
+      "skippedRenderSlots": 0,
+      "spoutDiscontinuities": 0,
+      "gpuFrameMilliseconds": {
+        "samples": 303,
+        "median": 10.4782,
+        "p95": 12.7375,
+        "p99": 13.1449,
+        "max": 13.4943
+      }
+    }
+  ]
+}

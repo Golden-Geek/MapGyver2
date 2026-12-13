@@ -98,7 +98,7 @@
 	const frames = $derived(cache.frames(cacheSource));
 	const draw = $derived.by(() => {
 		const items: { key: number; left: number; width: number; url: string }[] = [];
-		const start = mode === 'video' ? timing.offset : timing.start;
+		const start = mode === 'video' ? timing.offset : 0;
 		for (const tile of tiles) {
 			const frame = filmFrame(tile, frames, start, mode === 'still');
 			if (!frame) continue;

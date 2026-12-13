@@ -17,6 +17,25 @@ pub(super) fn inspect_channel(
     super::authoring::channel(engine, reference).map(Some)
 }
 
+pub(super) fn channel_result(engine: &AppEngine, reference: ChannelReference) -> Result<MediaEditResult, String> {
+    let snapshot = inspect_channel(engine, reference)?;
+    let source_extent = if let Some(channel) = &snapshot
+        && let Some(AppNode::MediaManager(manager)) = engine.nodes.get(super::authoring::manager(engine)?)
+    {
+        manager.resolutions.source_extent(reference).or_else(|| {
+            manager
+                .resolutions
+                .file_extent(&channel.definition.source, engine.project_directory())
+        })
+    } else {
+        None
+    };
+    Ok(MediaEditResult::Channel {
+        snapshot,
+        source_extent,
+    })
+}
+
 pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Value) -> Option<Result<Value, String>> {
     if operation == WEB_RUNTIME_STATUS_OPERATION {
         return Some(serde_json::to_value(super::web::runtime_status()).map_err(|error| error.to_string()));
@@ -44,6 +63,9 @@ pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Val
         edit => edit,
     };
     let result = match edit {
+        MediaEdit::InspectSequencePresetLayers => Ok(MediaEditResult::SequencePresetLayers {
+            layers: super::sequence::preset_layers::choices(engine),
+        }),
         MediaEdit::InspectWebcam { reference, refresh } => super::webcam::inspect(engine, reference, refresh),
         MediaEdit::InspectWebControls { reference } => super::web::inspect_controls(engine, reference),
         MediaEdit::InspectShaderUniforms { reference } => super::shader::uniforms::inspect(engine, reference),
@@ -73,11 +95,10 @@ pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Val
         MediaEdit::InspectPictureFile { reference } => {
             super::picture_file::inspect(engine, reference).map(|binding| MediaEditResult::PictureFile { binding })
         }
-        MediaEdit::InspectChannel { reference } => {
-            inspect_channel(engine, reference).map(|snapshot| MediaEditResult::Channel { snapshot })
-        }
+        MediaEdit::InspectChannel { reference } => channel_result(engine, reference),
         MediaEdit::InspectExtensionEditors => Ok(MediaEditResult::ExtensionEditors {
             editors: super::extensions::editors(engine),
+            menus: super::extensions::menus(engine),
         }),
         MediaEdit::InspectManager => {
             super::catalog::inspect(engine).map(|snapshot| MediaEditResult::Manager { snapshot })

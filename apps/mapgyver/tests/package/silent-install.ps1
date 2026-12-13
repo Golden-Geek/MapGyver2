@@ -16,18 +16,19 @@ $ffmpeg = Get-Content -LiteralPath (Join-Path $workspace 'tools/mapgyver/ffmpeg/
 if ($Arm64FfmpegSdk) {
     . (Join-Path $workspace 'tools/mapgyver/ffmpeg/windows-pe.ps1')
     $sdkRoot = (Resolve-Path -LiteralPath $Arm64FfmpegSdk).ProviderPath
-    $runtime = foreach ($resource in $windowsConfig.bundle.resources.PSObject.Properties) {
+    $runtimeFiles = foreach ($resource in $windowsConfig.bundle.resources.PSObject.Properties) {
         if ($resource.Name -match '/mapgyver-ffmpeg-runtime/bin/') {
-            $name = $resource.Value
+            $name = Split-Path -Leaf $resource.Name
             $sdkDll = Get-Item -LiteralPath (Join-Path $sdkRoot "bin/$name")
             $hash = Get-FileHash -LiteralPath $sdkDll.FullName -Algorithm SHA256
             @{ name = $name; bytes = $sdkDll.Length; sha256 = $hash.Hash.ToLowerInvariant() }
         }
     }
-    if ($runtime.Count -ne 5) { throw 'Expected five ARM64 FFmpeg runtime DLLs.' }
 } else {
-    $runtime = $ffmpeg.runtime
+    $runtimeFiles = $ffmpeg.runtime + $ffmpeg.recorder
 }
+$runtime = @($runtimeFiles | Where-Object { $_.name -notin @('ffmpeg.exe', 'avfilter-12.dll') })
+if ($runtime.Count -ne 5 -or $runtimeFiles.Count -ne 7) { throw 'Incomplete FFmpeg SDK manifest.' }
 $uninstallKey = "Software\Microsoft\Windows\CurrentVersion\Uninstall\$($config.productName)"
 $userKey = "HKCU:\$uninstallKey"
 if ((Test-Path -LiteralPath $userKey) -or (Test-Path -LiteralPath "HKLM:\$uninstallKey")) {
@@ -78,14 +79,18 @@ try {
     if ($Arm64FfmpegSdk -and (Get-WindowsPeMachine $binary) -ne 0xaa64) {
         throw 'Installed MapGyver executable is not Windows ARM64.'
     }
-    foreach ($dll in $runtime) {
-        $path = Join-Path $installRoot $dll.name
+    foreach ($dll in $runtimeFiles) {
+        $name = if ($dll.name -eq 'ffmpeg.exe') { 'mapgyver-ffmpeg.exe' } else { $dll.name }
+        $path = Join-Path $installRoot $name
         $hash = Get-FileHash -LiteralPath $path -Algorithm SHA256
         if ($hash.Hash -ne $dll.sha256) { throw "Unexpected installed runtime: $($dll.name)" }
         if ($Arm64FfmpegSdk -and (Get-WindowsPeMachine $path) -ne 0xaa64) {
             throw "Installed FFmpeg library is not Windows ARM64: $($dll.name)"
         }
     }
+    $encoder = Join-Path $installRoot 'mapgyver-ffmpeg.exe'
+    & node (Join-Path $PSScriptRoot 'recorder-encoders.mjs') $encoder
+    if ($LASTEXITCODE -ne 0) { throw 'Installed Recorder encoder smoke failed.' }
     if ($ExpectOmt) {
         foreach ($name in @('libomt.dll', 'libvmx.dll', 'LICENSE.txt')) {
             $installed = Get-FileHash -LiteralPath (Join-Path $installRoot "omt/$name") -Algorithm SHA256

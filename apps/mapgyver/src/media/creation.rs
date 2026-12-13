@@ -10,6 +10,7 @@ use golden_core::{
     node::{Node, UserCreatableItem, UserItemCreationContext},
     process_ctx::ProcessCtx,
 };
+use serde::Deserialize;
 
 const SOURCES: [(&str, MediaKind); 14] = [
     ("mapgyver.media.solid_color", MediaKind::SolidColor),
@@ -36,6 +37,45 @@ fn kind_for_item(node_type: &str) -> Option<MediaKind> {
             .into_iter()
             .find(|(alias, _)| *alias == node_type)
             .map(|(_, kind)| kind)
+    }
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+pub(super) enum MediaCategory {
+    Files,
+    Generators,
+    Inputs,
+    Compositing,
+    Simulation,
+    #[default]
+    Extensions,
+}
+
+impl MediaCategory {
+    fn for_kind(kind: MediaKind) -> Self {
+        match kind {
+            MediaKind::Picture | MediaKind::Video => Self::Files,
+            MediaKind::SolidColor | MediaKind::Shader | MediaKind::Web => Self::Generators,
+            MediaKind::Webcam | MediaKind::KinectV2 | MediaKind::SharedTexture | MediaKind::Ndi | MediaKind::Omt => {
+                Self::Inputs
+            }
+            MediaKind::Composition | MediaKind::Matrix | MediaKind::Sequence | MediaKind::Reference => {
+                Self::Compositing
+            }
+            MediaKind::ParticleSystem => Self::Simulation,
+            MediaKind::Extension => Self::Extensions,
+        }
+    }
+
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Files => "Files",
+            Self::Generators => "Generators",
+            Self::Inputs => "Inputs",
+            Self::Compositing => "Compositing",
+            Self::Simulation => "Simulation",
+            Self::Extensions => "Extensions",
+        }
     }
 }
 
@@ -285,15 +325,13 @@ pub(super) fn items() -> Vec<UserCreatableItem> {
         "mapgyver.media.folder",
         "Folder",
     )];
-    items.push(UserCreatableItem::new(
-        super::reference::NODE_TYPE,
-        super::reference::NODE_TYPE,
-        "Reference",
-    ));
-    items.extend(
-        SOURCES
-            .into_iter()
-            .map(|(node_type, kind)| UserCreatableItem::new(node_type, "mapgyver.media", kind.default_label())),
+    items.extend(SOURCES.into_iter().map(|(node_type, kind)| {
+        UserCreatableItem::new(node_type, "mapgyver.media", kind.default_label())
+            .with_menu_path([MediaCategory::for_kind(kind).label()])
+    }));
+    items.push(
+        UserCreatableItem::new(super::reference::NODE_TYPE, super::reference::NODE_TYPE, "Reference")
+            .with_menu_path([MediaCategory::Compositing.label()]),
     );
     items
 }

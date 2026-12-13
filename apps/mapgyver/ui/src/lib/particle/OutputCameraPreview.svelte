@@ -66,7 +66,7 @@
 					const preview: ParticleCameraPreview = {
 						...result.preview,
 						active: result.preview.active ?? true,
-						initial_speed: result.preview.initial_speed ?? [0, 0]
+						initial_speed: result.preview.initial_speed ?? [0, 0, 0]
 					};
 					const at = (start + performance.now()) / 2;
 					sample = { preview, at };
@@ -109,13 +109,12 @@
 			amount = ramp + (elapsed - t);
 			drift = t - ramp;
 		}
-		const angle = (axis: 0 | 1) =>
-			object.cameraAngles![axis] +
-			360 *
-				(((fade < 0 ? phase[axis] * amount : phase[axis] + speed[axis] * amount) +
-					initial_speed[axis] * drift) %
-					1);
-		return outputCamera(object.position, object.cameraTarget!, angle(0), angle(1));
+		const angle = (axis: 0 | 1 | 2) => {
+			const offset = phase[axis] ?? 0;
+			const travel = fade < 0 ? offset * amount : offset + (speed[axis] ?? 0) * amount;
+			return object.cameraAngles![axis] + 360 * ((travel + (initial_speed[axis] ?? 0) * drift) % 1);
+		};
+		return outputCamera(object.position, object.cameraTarget!, angle(0), angle(1), angle(2));
 	}
 
 	function wire([a, b]: Wire) {

@@ -10,6 +10,7 @@
 	} from 'golden_ui';
 	import { sendMoveNodeIntent } from 'golden_ui/store/ui-intents';
 	import type { ChannelSnapshot } from './generated/ChannelSnapshot';
+	import type { Extent2D } from './generated/Extent2D';
 	import type { MediaEdit } from './generated/MediaEdit';
 	import type { WebcamMode } from './generated/WebcamMode';
 	import { invokeMediaEdit } from './operations';
@@ -57,26 +58,33 @@
 		(child.decl_id === 'app_control' && (node.node_type !== 'mapgyver.media' || isMatrix)) ||
 		['mapgyver.composition.placement', 'mapgyver.ndi.audio_route'].includes(child.node_type);
 	let snapshot = $state<ChannelSnapshot | null>(null),
+		sourceExtent = $state.raw<Extent2D | null>(null),
 		pending = $state(false),
 		error = $state('');
 	let owner = $state.raw<{ session: typeof session; generation: number } | null>(null);
 	let read = 0,
 		disposed = false;
-	const channel = $derived(
+	const currentSnapshot = $derived(
 		session?.status === 'connected' &&
 			!session.loading.visible &&
 			owner?.session === session &&
 			owner.generation === session.snapshotGeneration &&
-			snapshot?.reference.channel === node.uuid &&
-			!collapsed
+			snapshot?.reference.channel === node.uuid
 			? snapshot
 			: null
 	);
-	const isWebcam = $derived.by(() => {
-		if (!session || node.node_type !== 'mapgyver.media.channel') return false;
+	const channel = $derived(collapsed ? null : currentSnapshot);
+	const sourceKind = $derived.by(() => {
+		if (!session || node.node_type !== 'mapgyver.media.channel') return null;
 		const source = channelParameter(session, node, 'source_kind');
-		return source?.kind === 'enum' && source.value === 'Webcam';
+		return source?.kind === 'enum' ? source.value : null;
 	});
+	const isWebcam = $derived(sourceKind === 'Webcam');
+	const showsSourceResolution = $derived(
+		['Picture', 'Video', 'SharedTexture', 'Ndi', 'Omt', 'KinectV2'].some(
+			(kind) => kind === sourceKind
+		)
+	);
 	let webcamStatus = $state.raw<{ mode?: WebcamMode | null; message?: string | null }>({});
 	const busy = $derived(
 		pending ||
@@ -107,14 +115,14 @@
 			pending = false;
 		}
 	}
-	async function refresh() {
+	async function refresh(reportError = true) {
 		const current = session,
 			id = ++read;
 		if (
 			!current ||
 			current.status !== 'connected' ||
 			current.loading.visible ||
-			collapsed ||
+			(collapsed && !showsSourceResolution) ||
 			node.node_type !== 'mapgyver.media.channel'
 		) {
 			snapshot = null;
@@ -139,11 +147,13 @@
 				return;
 			if (result.kind === 'Channel') {
 				snapshot = result.snapshot;
+				sourceExtent = result.source_extent;
 				owner = result.snapshot ? { session: current, generation } : null;
-				error = '';
+				if (reportError) error = '';
 			}
 		} catch (cause) {
 			if (
+				reportError &&
 				!disposed &&
 				id === read &&
 				session === current &&
@@ -185,8 +195,9 @@
 	$effect(() => {
 		if (node.node_type !== 'mapgyver.media.channel') return;
 		const current = session;
+		const externalResolution = showsSourceResolution;
 		void node.uuid;
-		void collapsed;
+		if (!externalResolution) void collapsed;
 		if (current) {
 			void current.currentHistoryStateId;
 			void current.snapshotGeneration;
@@ -196,9 +207,22 @@
 			void current.editSessionEpoch;
 			void current.getCustomEventSequence(MEDIA_NAMESPACE);
 		}
-		untrack(() => {
-			void refresh();
-		});
+		sourceExtent = null;
+		if (!externalResolution || current?.status !== 'connected' || current.loading.visible) {
+			untrack(() => void refresh());
+			return;
+		}
+		let stopped = false;
+		let timer: ReturnType<typeof setTimeout>;
+		const poll = async (initial: boolean) => {
+			await untrack(() => refresh(initial));
+			if (!stopped) timer = setTimeout(() => void poll(false), 1000);
+		};
+		void poll(true);
+		return () => {
+			stopped = true;
+			clearTimeout(timer);
+		};
 	});
 	$effect(() => {
 		webcamStatus = {};
@@ -316,6 +340,10 @@
 					label={`${mode.width} × ${mode.height} · ${fps} fps · ${mode.format}`}
 					title="Active webcam capture format" />
 			{/if}
+		{:else if currentSnapshot && sourceExtent}
+			<MediaFormatChip
+				label={`${sourceExtent.width} × ${sourceExtent.height}`}
+				title="Source resolution" />
 		{:else}
 			<ShaderFormatHint {session} {node} />
 		{/if}

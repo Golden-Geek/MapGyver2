@@ -13,7 +13,8 @@ use crate::{
 use golden_core::{app::NativePresentationStop, application::ProductionRuntime};
 use golden_io::WorkerNotifier;
 use golden_video::native::{
-    AdapterInfo, D3d11Config, D3d11Control, InputLimits, OutputBinding, OutputState, WindowTarget, query_adapter_memory,
+    AdapterInfo, D3d11Config, D3d11Control, InputLimits, OutputAttachment, OutputBinding, OutputState, WindowTarget,
+    query_adapter_memory,
 };
 use golden_video::preview::{HostViewport, PreviewController, PreviewReceiver};
 use golden_video::runtime::{CompletionToken, GenerationInfo, OutcomeKind, RequestId, VideoRuntime};
@@ -30,13 +31,29 @@ struct Owner {
     renderer: ChannelRenderer,
     browser: Frames,
     recording: LiveRecording,
-    #[cfg(target_arch = "x86_64")]
-    omt: Vec<(OutputId, super::omt_output::Publisher)>,
     gpu: String,
-    windows: Vec<(OutputId, Arc<super::output_windows::WindowLease>)>,
+    targets: Vec<super::targets::Target>,
+    outputs: Vec<ScreenOutput>,
+    retired_windows: Vec<OutputAttachment>,
+    pending_outputs: Option<OutputUpdate>,
     escapes: Vec<(super::targets::Target, Arc<std::sync::atomic::AtomicBool>)>,
     diagnostics: Option<super::diagnostics::Capture>,
 }
+
+struct ScreenOutput {
+    id: OutputId,
+    attachment: OutputAttachment,
+    window: Option<Arc<super::output_windows::WindowLease>>,
+    #[cfg(target_arch = "x86_64")]
+    omt: Option<super::omt_output::Publisher>,
+}
+
+struct OutputUpdate {
+    targets: Vec<super::targets::Target>,
+    added: Vec<ScreenOutput>,
+    receipt: mpsc::Receiver<Result<(), String>>,
+}
+
 impl Drop for Owner {
     fn drop(&mut self) {
         let pictures = self.renderer.picture_retirement();
@@ -51,9 +68,8 @@ impl Drop for Owner {
         if let Some(videos) = videos {
             while !videos.wait(Duration::from_millis(20)) {}
         }
-        #[cfg(target_arch = "x86_64")]
-        self.omt.clear();
-        self.windows.clear();
+        self.pending_outputs.take();
+        self.outputs.clear();
         if let Some(capture) = self.diagnostics.take() {
             capture.finish();
         }
@@ -61,6 +77,97 @@ impl Drop for Owner {
 }
 
 impl Owner {
+    fn sync_outputs(
+        &mut self,
+        desired: &[super::targets::Target],
+        windows: &mut super::output_windows::OutputWindows,
+        notifier: WorkerNotifier,
+    ) -> Result<Option<bool>, String> {
+        self.retired_windows.retain(OutputAttachment::window_lease_retained);
+        let changed = if let Some(update) = &self.pending_outputs {
+            let result = match update.receipt.try_recv() {
+                Ok(result) => result,
+                Err(mpsc::TryRecvError::Empty)
+                    if self.renderer.snapshot().state != golden_video::runtime::RuntimeState::Stopped =>
+                {
+                    return Ok(None);
+                }
+                Err(_) => Err("The native renderer stopped during the output update".into()),
+            };
+            let update = self.pending_outputs.take().unwrap();
+            if let Err(error) = result {
+                windows.retain(&self.targets);
+                return Err(error);
+            }
+            self.outputs.retain(|output| {
+                let keep = update.targets.iter().any(|target| target.id == output.id);
+                if !keep && output.window.is_some() {
+                    self.retired_windows.push(output.attachment.clone());
+                }
+                keep
+            });
+            self.outputs.extend(update.added);
+            self.targets = update.targets;
+            windows.retain(&self.targets);
+            true
+        } else {
+            false
+        };
+        if !super::targets::same_bindings(&self.targets, desired) {
+            let added = desired
+                .iter()
+                .filter(|target| !self.outputs.iter().any(|output| output.id == target.id))
+                .map(|target| ScreenOutput::new(target, windows, notifier.clone()))
+                .collect::<Result<Vec<_>, _>>();
+            let pending = added.and_then(|added| {
+                let attachments = desired
+                    .iter()
+                    .map(|target| {
+                        self.outputs
+                            .iter()
+                            .chain(&added)
+                            .find(|output| output.id == target.id)
+                            .expect("each target has an attachment")
+                            .attachment
+                            .clone()
+                    })
+                    .chain(self.recording.active_attachment())
+                    .collect();
+                let receipt = self.renderer.replace_native_outputs(attachments)?;
+                Ok(OutputUpdate {
+                    targets: desired.to_vec(),
+                    added,
+                    receipt,
+                })
+            });
+            match pending {
+                Ok(update) => self.pending_outputs = Some(update),
+                Err(error) => {
+                    windows.retain(&self.targets);
+                    return Err(error);
+                }
+            }
+            return Ok(None);
+        }
+        if changed || self.targets != desired {
+            windows.update_bounds(desired)?;
+            self.escapes = desired
+                .iter()
+                .filter_map(|target| {
+                    let window = self
+                        .outputs
+                        .iter()
+                        .find(|output| output.id == target.id)?
+                        .window
+                        .as_ref()?;
+                    Some((target.clone(), window.pressed.clone()))
+                })
+                .collect();
+            self.targets = desired.to_vec();
+        }
+        Ok(Some(changed))
+    }
+
     fn process_input(&self, runtime: &ProductionRuntime<AppNode>) {
         use crate::screens::protocol::{SCREEN_NAMESPACE, SCREEN_OPERATION, ScreenEdit};
         use golden_core::application::ProjectTransactions;
@@ -91,6 +198,44 @@ impl Owner {
     }
 }
 
+impl ScreenOutput {
+    fn new(
+        target: &super::targets::Target,
+        windows: &mut super::output_windows::OutputWindows,
+        notifier: WorkerNotifier,
+    ) -> Result<Self, String> {
+        #[cfg(target_arch = "x86_64")]
+        if let crate::screens::rendering::ResolvedTarget::Omt { sender, extent } = &target.kind {
+            let (publisher, frames) = super::omt_output::Publisher::spawn(sender.clone(), *extent, target.frame_rate)
+                .map_err(|error| error.to_string())?;
+            let binding = OutputBinding::Readback {
+                id: target.id,
+                extent: *extent,
+                frames,
+            };
+            return Ok(Self {
+                id: target.id,
+                attachment: OutputAttachment::new(binding, target.frame_rate),
+                window: None,
+                omt: Some(publisher),
+            });
+        }
+        let (binding, window) = windows.binding(target, notifier)?;
+        let mut attachment = OutputAttachment::new(binding, target.frame_rate);
+        if let Some(lease) = &window {
+            // SAFETY: OutputWindows obtained the exact HWND from this owning lease.
+            attachment = unsafe { attachment.with_window_lease(Arc::new(lease.clone())) };
+        }
+        Ok(Self {
+            id: target.id,
+            attachment,
+            window,
+            #[cfg(target_arch = "x86_64")]
+            omt: None,
+        })
+    }
+}
+
 struct SessionOwner(PreviewController);
 impl Drop for SessionOwner {
     fn drop(&mut self) {
@@ -102,14 +247,11 @@ fn create(
     adapter: &AdapterInfo,
     hwnd: isize,
     extent: Extent2D,
-    targets: &[super::targets::Target],
-    output_windows: &mut super::output_windows::OutputWindows,
     notifier: WorkerNotifier,
     recording: RecordingDemand,
     #[cfg(feature = "video-files")] file_budget: &mut Option<(u64, golden_video::native::GpuFrameBudget)>,
 ) -> io::Result<(Owner, D3d11Control)> {
-    // A renderer recreation follows complete old-owner retirement. Query this process on
-    // the selected adapter; unknown/zero budgets fail truthfully and retry on this worker.
+    // Unknown or zero adapter budgets fail admission and retry on this worker.
     let admission = query_adapter_memory(adapter.id)
         .map_err(io::Error::other)?
         .admission_limit(u64::MAX)
@@ -142,41 +284,23 @@ fn create(
         window: unsafe { WindowTarget::from_raw(hwnd).map_err(io::Error::other)? },
         extent,
     }];
-    let mut windows = Vec::new();
-    #[cfg(target_arch = "x86_64")]
-    let mut omt = Vec::new();
-    for target in targets {
-        #[cfg(target_arch = "x86_64")]
-        if let crate::screens::rendering::ResolvedTarget::Omt { sender, extent } = &target.kind {
-            let (publisher, frames) = super::omt_output::Publisher::spawn(sender.clone(), *extent, target.frame_rate)?;
-            outputs.push(OutputBinding::Readback {
-                id: target.id,
-                extent: *extent,
-                frames,
-            });
-            omt.push((target.id, publisher));
-            continue;
-        }
-        let (binding, lease) = output_windows
-            .binding(target, notifier.clone())
-            .map_err(io::Error::other)?;
-        outputs.push(binding);
-        if let Some(lease) = lease {
-            windows.push((target.id, lease));
-        }
-    }
     let (bindings, browser) = Frames::new(&notifier);
     outputs.extend(bindings);
     let diagnostics = super::diagnostics::prepare();
-    let runtime = VideoRuntime::spawn_d3d11(
+    let spawn = if diagnostics.is_some() && std::env::var("MAPGYVER_GPU_PASSES").as_deref() == Ok("1") {
+        VideoRuntime::spawn_d3d11_with_pass_timing
+    } else {
+        VideoRuntime::spawn_d3d11
+    };
+    let runtime = spawn(
         config.video,
         D3d11Config {
-            output_rates: std::iter::once((
+            output_rates: vec![(
                 OutputId::new(1).unwrap(),
                 golden_time::RationalRate::new(60, 1).unwrap(),
-            ))
+            )]
+            .into_iter()
             .chain(browser::rates())
-            .chain(targets.iter().map(|target| (target.id, target.frame_rate)))
             .collect(),
             diagnostics: diagnostics.as_ref().map(super::diagnostics::Pending::config),
             adapter: adapter.id,
@@ -192,11 +316,12 @@ fn create(
         renderer: ChannelRenderer::new(runtime, limits),
         browser,
         recording: LiveRecording::native(recording, notifier.clone()),
-        #[cfg(target_arch = "x86_64")]
-        omt,
         gpu: adapter.description.clone(),
-        escapes: super::output_windows::escape_targets(targets, &windows),
-        windows,
+        targets: Vec::new(),
+        outputs: Vec::new(),
+        retired_windows: Vec::new(),
+        pending_outputs: None,
+        escapes: Vec::new(),
         diagnostics: None,
     };
     let native = owner
@@ -270,6 +395,9 @@ pub(super) fn run(input: Input) -> io::Result<()> {
     let mut web_inputs = crate::media::WebInputService::default();
     let mut status_sampler = crate::preview::runtime_status::StatusSampler::default();
     let mut output_sampler = super::output_status::OutputSampler::default();
+    let mut editor_cadence = crate::preview::editor_cadence::EditorCadence::default();
+    let mut published_editor_rate = editor_cadence.rate();
+    let mut installed_editor_rate = None;
     let mut native: Option<D3d11Control> = None;
     let mut capture: Option<CapturedPreview> = None;
     let mut _capture_subscriptions = Vec::new();
@@ -520,6 +648,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     .map_err(|e| e.to_string())?
                     .unwrap_or(input.initial_extent);
                 let preview = PreviewLayout {
+                    particle_editor_rate: Some(golden_time::RationalRate::new(editor_cadence.rate().fps(), 1).unwrap()),
                     output: OutputId::new(1).unwrap(),
                     descriptor: TextureDescriptor {
                         extent,
@@ -588,29 +717,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                         capture = Some(next);
                         return Ok(());
                     }
-                    let desired = targets.assign(&mut next)?;
-                    if desired != topology {
-                        if !super::targets::same_bindings(&topology, &desired) {
-                            // Immutable GPU bindings retire completely before new backing storage.
-                            // Physical window leases remain visible across the replacement.
-                            if let Some(previous) = owner.take() {
-                                drop(previous);
-                                eprintln!("[mapgyver-output] native session retired");
-                            }
-                            output_windows.retain(&desired);
-                            native = None;
-                            output_states.clear();
-                            accepted_outputs.clear();
-                            installed = None;
-                            confirmed = None;
-                            presentation_changed = true;
-                        }
-                        output_windows.update_bounds(&desired)?;
-                        if let Some(owner) = &mut owner {
-                            owner.escapes = super::output_windows::escape_targets(&desired, &owner.windows);
-                        }
-                        topology = desired;
-                    }
+                    topology = targets.assign(&mut next)?;
                     _capture_subscriptions = next.subscribe(input.notifier.clone());
                     capture = Some(next);
                 }
@@ -642,8 +749,6 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                         adapter.adapter()?,
                         input.hwnd,
                         extent,
-                        &topology,
-                        &mut output_windows,
                         input.notifier.clone(),
                         input.recording.clone(),
                         #[cfg(feature = "video-files")]
@@ -684,13 +789,34 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     changed = true;
                     presentation_changed = true;
                 }
+                if !owner.as_mut().unwrap().recording.poll_attachment() {
+                    return Ok(());
+                }
+                let Some(bindings_changed) =
+                    owner
+                        .as_mut()
+                        .unwrap()
+                        .sync_outputs(&topology, &mut output_windows, input.notifier.clone())?
+                else {
+                    return Ok(());
+                };
+                changed |= bindings_changed;
+                if bindings_changed {
+                    accepted_outputs.retain(|id, _| topology.iter().any(|target| target.id == *id));
+                }
                 let Owner {
                     renderer,
                     browser,
                     recording,
+                    outputs: screen_outputs,
                     ..
                 } = owner.as_mut().unwrap();
-                let attached = recording.reconcile(record_request.as_ref(), renderer);
+                let attached = recording.reconcile_with(
+                    record_request.as_ref(),
+                    renderer,
+                    screen_outputs.iter().map(|output| output.attachment.clone()),
+                    || targets.next_id(),
+                );
                 let recording_ready = if let Some(request) = &record_request {
                     attached && recording.ready_to_submit(request, renderer)?
                 } else {
@@ -704,6 +830,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     .map(std::path::Path::to_path_buf)
                     .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
                 changed |= renderer.set_file_root(&root)?;
+                changed |= published_editor_rate != editor_cadence.rate();
                 if changed && recording_ready {
                     let next = capture.as_ref().ok_or("presentation capture missing")?;
                     let project = next.channels.project;
@@ -739,6 +866,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     }
                     recording.planned = recording_key;
                     browser.submitted(browser_routes);
+                    published_editor_rate = editor_cadence.rate();
                     // A change to pixels or the Sequence playhead does not invalidate already
                     // presented geometry. Keep it visible until the replacement frame arrives.
                     if presentation_changed {
@@ -785,6 +913,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                             recording.confirm(generation.identity);
                             browser.installed(generation.identity, capture.as_ref(), renderer);
                             installed = Some((layout.routing_generation, outcome.request, generation, None));
+                            installed_editor_rate = Some(published_editor_rate);
                         }
                         OutcomeKind::Rejected(failure) if Some(outcome.request) == renderer.latest_request() => {
                             if failure.code() != golden_video::runtime::FailureCode::StaleSource
@@ -1002,8 +1131,10 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 let outputs = {
                     let mut outputs = outputs;
                     if let Some(owner) = &owner {
-                        for (id, publisher) in &owner.omt {
-                            if let Some(output) = outputs.iter_mut().find(|output| output.id == *id) {
+                        for screen in &owner.outputs {
+                            if let Some(publisher) = &screen.omt
+                                && let Some(output) = outputs.iter_mut().find(|output| output.id == screen.id)
+                            {
                                 publisher.decorate(output);
                             }
                         }
@@ -1011,6 +1142,35 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     outputs
                 };
                 status.screens = output_sampler.sample(now, &routes, &outputs);
+                let editor_open = layout.views.iter().any(|view| {
+                    view.tile_groups.is_none()
+                        && matches!(
+                            serde_json::from_str::<PreviewSource>(&view.source),
+                            Ok(PreviewSource::ParticleView { .. })
+                        )
+                        && layout.raster_parameters(view.id).is_some()
+                });
+                // OutputSampler already discards rates from older device/endpoint generations.
+                // Ignore hidden and disconnected outputs. Allow a small window boundary error.
+                let screen_under_pressure = status.screens.iter().any(|screen| {
+                    matches!(screen.state.as_str(), "Ready" | "Busy")
+                        && screen.accepted_fps.is_some_and(|fps| {
+                            topology
+                                .iter()
+                                .find(|target| target.screen == screen.screen)
+                                .is_some_and(|target| {
+                                    let rate = target.frame_rate;
+                                    let required = f64::from(rate.numerator()) / f64::from(rate.denominator());
+                                    fps + 2.0 < required
+                                })
+                        })
+                });
+                if !editor_open || installed_editor_rate == Some(editor_cadence.rate()) {
+                    editor_cadence.sample(editor_open, snapshot.as_ref(), screen_under_pressure);
+                }
+                if editor_open && status.state == crate::preview::protocol::VideoRuntimeState::Running {
+                    status.particle_editor_target_fps = installed_editor_rate.map(|rate| rate.fps());
+                }
                 input.status.publish(status.clone());
                 let _ = input
                     .window

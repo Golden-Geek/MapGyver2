@@ -20,11 +20,16 @@ pub(crate) use recording::RecordingAtlas;
 #[cfg_attr(not(particle_gpu), allow(dead_code))]
 pub(crate) struct ParticleDraws<'a> {
     pub sources: &'a [TextureId],
-    pub blend: BlendMode,
+    #[cfg(particle_gpu)]
+    pub solid: Option<&'a crate::media::particle::solid::Mesh>,
+    #[cfg(particle_gpu)]
+    pub shadows: &'a [TextureId],
+    #[cfg(particle_gpu)]
+    pub clock: (f64, f64),
 }
 
 pub(super) fn particle_extent() -> Extent2D {
-    Extent2D::new(800, 450).unwrap()
+    Extent2D::new(1280, 720).unwrap()
 }
 
 pub(super) fn validate_calibration(mode: Calibration, extent: Extent2D) -> Result<(), String> {
@@ -42,6 +47,8 @@ pub struct PreviewLayout {
     pub output: OutputId,
     pub descriptor: TextureDescriptor,
     pub layout: PreviewSnapshot,
+    /// Optional override for the independent particle camera. Other views use their own clocks.
+    pub particle_editor_rate: Option<golden_time::RationalRate>,
 }
 
 #[cfg(browser_preview)]
@@ -209,14 +216,12 @@ impl PreviewOutputs {
     }
 
     #[cfg(particle_gpu)]
-    pub(crate) fn particle_overhead(&self, pool_count: impl Fn(ChannelReference) -> usize) -> (usize, usize) {
+    pub(crate) fn particle_overhead(&self, view_work: impl Fn(ChannelReference) -> (usize, usize)) -> (usize, usize) {
         let mut extra = (0, 0);
         let mut count = |reference| {
-            let pools = pool_count(reference);
-            if pools > 1 {
-                extra.0 += pools;
-                extra.1 += 2 * pools - 1;
-            }
+            let (passes, dependencies) = view_work(reference);
+            extra.0 += passes;
+            extra.1 += dependencies;
         };
         if let Some(window) = &self.window {
             for view in &window.layout.views {
@@ -331,6 +336,7 @@ impl FrameOutputs {
                             format: golden_video::PixelFormat::Rgba16Float,
                             ..self.descriptor
                         },
+                        None,
                     );
                     submission.plan.outputs.push(PlanOutput {
                         id: route.output,
@@ -669,6 +675,7 @@ impl PreviewLayout {
                         color_encoding: golden_video::ColorEncoding::Linear,
                         alpha_mode: golden_video::AlphaMode::Premultiplied,
                     },
+                    self.particle_editor_rate,
                 );
                 Some((view.id, texture))
             })
@@ -685,36 +692,43 @@ fn append_particle_view(
     pools: ParticleDraws<'_>,
     parameters: golden_video::plan::RasterParameters,
     descriptor: TextureDescriptor,
+    rate: Option<golden_time::RationalRate>,
 ) -> TextureId {
-    // Separate from ordinary channel IDs and calibration IDs (bit 63). Lane zero is
-    // the editor output, and lanes 1–8 are raster-only draws when the scene is sharded.
-    let base = (1 << 62) + slot * u64::from(crate::media::particle::MAX_POOLS + 1);
-    let view = TextureId::new(base).unwrap();
-    let mut draws = Vec::new();
-    for (pool, &source) in pools.sources.iter().enumerate() {
-        let output = if pools.sources.len() == 1 {
-            view
-        } else {
-            TextureId::new(base + 1 + pool as u64).unwrap()
-        };
-        submission.plan.passes.push(RenderPass {
-            id: PassId::new(output.get()).unwrap(),
-            output,
-            descriptor,
-            operation: RenderOperation::ProcedureView {
-                source,
-                parameters: parameters.clone(),
-            },
-        });
-        draws.push(output);
-    }
-    if draws.len() > 1 {
-        submission.plan.passes.push(RenderPass {
-            id: PassId::new(view.get()).unwrap(),
-            output: view,
-            descriptor,
-            operation: crate::media::particle::composite_pools(draws, pools.blend, None),
-        });
+    // Separate from ordinary channel IDs and calibration IDs (bit 63).
+    let view = TextureId::new((1 << 62) + slot).unwrap();
+    let volume_targets = pools.solid.filter(|mesh| mesh.has_volume()).map(|_| {
+        let base = (1 << 62) + (1 << 61) + slot * 3;
+        (
+            descriptor.extent,
+            std::array::from_fn(|i| TextureId::new(base + i as u64).unwrap()),
+        )
+    });
+    let first = submission.plan.passes.len();
+    let operation = crate::media::particle::raster_view(
+        view,
+        pools.sources,
+        parameters,
+        false,
+        pools.solid,
+        pools.shadows,
+        pools.clock,
+        None,
+        volume_targets,
+        &mut submission.plan.passes,
+    );
+    submission.plan.passes.push(RenderPass {
+        id: PassId::new(view.get()).unwrap(),
+        output: view,
+        descriptor,
+        operation,
+    });
+    // Keep density, scattering, integration and camera on the same editor
+    // tick. Simulation owners and the shared shadow atlas precede this range.
+    let rate = rate.unwrap_or_else(|| golden_time::RationalRate::new(30, 1).unwrap());
+    for pass in &mut submission.plan.passes[first..] {
+        if let RenderOperation::ProcedureRaster(draw) = &mut pass.operation {
+            draw.set_update_rate(Some(rate));
+        }
     }
     view
 }

@@ -9,6 +9,7 @@ import curves from './fx/curves.svg';
 import hsl from './fx/hsl.svg';
 import levels from './fx/levels.svg';
 import bloom from './fx/bloom.svg';
+import lens_flare from './fx/lens_flare.svg';
 import blur from './fx/blur.svg';
 import chromatic from './fx/chromatic.svg';
 import edge from './fx/edge.svg';
@@ -38,6 +39,7 @@ export const fxNodeIcons = {
 	'mapgyver.media.fx.hsl': hsl,
 	'mapgyver.media.fx.levels': levels,
 	'mapgyver.media.fx.bloom': bloom,
+	'mapgyver.media.fx.lens_flare': lens_flare,
 	'mapgyver.media.fx.blur': blur,
 	'mapgyver.media.fx.chromatic': chromatic,
 	'mapgyver.media.fx.edge': edge,

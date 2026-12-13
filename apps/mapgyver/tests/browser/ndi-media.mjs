@@ -421,6 +421,7 @@ try {
 		.locator('.manager-list-header')
 		.getByRole('button', { name: 'Add child item' })
 		.click();
+	await page.getByRole('menuitem', { name: 'Inputs', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'NDI', exact: true }).click();
 	const media = await wait(
 		async () =>
@@ -489,6 +490,9 @@ try {
 	assert.deepEqual(preview.source, { kind: 'Channel', reference });
 	assert.deepEqual(preview.nativeStatus.source, preview.source);
 	assert.equal(await panel.getAttribute('data-preview-media'), reference.media);
+	const resolution = page.locator(`${CHANNELS} .node-header`).getByTitle('Source resolution');
+	await resolution.waitFor();
+	assert.equal(await resolution.textContent(), `${sender.width} × ${sender.height}`);
 	if (runtimeDirectory) {
 		stage = 'verify the Windows loader uses the expected NDI runtime';
 		const filename = 'Processing.NDI.Lib.x64.dll';

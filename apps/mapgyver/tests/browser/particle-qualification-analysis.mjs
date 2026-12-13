@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 
-export const poolBytes = (capacity) => (capacity + 9) * 64 + 129 * 16;
+// Nine control records, two host constants and the particle program's 256 float4 parameters.
+export const poolBytes = (capacity) => (capacity + 9) * 64 + (2 + 256) * 16;
+export const isEditorDraw = ({ view_target }) => view_target >= 2 ** 62 && view_target < 2 ** 63;
 const tokenDevice = ({ device }) => `${device.runtime}:${device.generation}`;
 const tokenKey = (token) => `${tokenDevice(token)}:${token.serial}`;
 const distribution = (values) => {

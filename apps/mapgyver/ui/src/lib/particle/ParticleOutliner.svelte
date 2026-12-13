@@ -3,8 +3,18 @@
 	import { forceIcon } from '../icons/particle';
 	import emitterIcon from '../icons/nodes/particle-emitter.svg';
 	import forceCategoryIcon from '../icons/nodes/particle-force.svg';
+	import lightIcon from '../icons/nodes/particle-light.svg';
+	import lightGroupIcon from '../icons/nodes/particle-light-group.svg';
 	import GizmoVisibilityButton, { setGizmoRowVisibility } from './GizmoVisibilityButton.svelte';
-	import { fieldForceType, particleFolderType } from './scene';
+	import {
+		children,
+		emitterGroupType,
+		fieldForceType,
+		forceGroupType,
+		lightGroupType,
+		particleFolderType,
+		particleLightType
+	} from './scene';
 
 	let {
 		session,
@@ -26,23 +36,34 @@
 	const isTreeNode = (node: UiNodeDto | null): node is UiNodeDto =>
 		!!node && node.node_type.startsWith('mapgyver.particle.');
 	const isGroup = (node: UiNodeDto) =>
-		node.node_type === 'mapgyver.particle.emitter_group' ||
-		node.node_type === 'mapgyver.particle.force_group';
+		[emitterGroupType, forceGroupType, lightGroupType].includes(node.node_type);
 	const isFolder = (node: UiNodeDto) => node.node_type === particleFolderType;
-	const selectedFolder = $derived.by(() => {
+	const canAddChildren = (node: UiNodeDto) => isFolder(node) || isGroup(node);
+	const addTarget = $derived.by(() => {
 		let id = session.selectedNodeId;
-		let folder: UiNodeDto | null = null;
+		let target: UiNodeDto | null = null;
 		while (id != null && id !== scene.node_id) {
 			const node = session.getNodeData(id);
-			if (node && isFolder(node)) folder ??= node;
+			if (node && canAddChildren(node)) target ??= node;
 			id = session.graph.state.parentById.get(id) ?? null;
 		}
-		return id === scene.node_id ? folder : null;
+		return id === scene.node_id ? (target ?? scene) : scene;
 	});
 	const items = $derived(
-		scene.creatable_user_items?.map((item) =>
-			item.node_type === fieldForceType ? { ...item, icon: forceIcon(item.item_kind) } : item
+		addTarget.creatable_user_items?.map((item) =>
+			item.node_type === fieldForceType
+				? { ...item, icon: forceIcon(item.item_kind) }
+				: item.node_type === particleLightType
+					? { ...item, icon: lightIcon }
+					: item.node_type === lightGroupType
+						? { ...item, icon: lightGroupIcon }
+						: item
 		)
+	);
+	const slotWarnings = $derived(
+		scene.meta.presentation?.warnings?.filter(
+			(warning) => warning.id === 'particle-force-slots' || warning.id === 'particle-light-slots'
+		) ?? []
 	);
 	let outliner: HTMLElement = $state()!;
 	function selectMediaFromBackground(event: PointerEvent) {
@@ -84,6 +105,15 @@
 	}
 	setGizmoRowVisibility({
 		hasControl: (node) => isFolder(node) || gizmoNodes.has(node.uuid),
+		isInactive: (node) => {
+			const status = children(session, node).find((child) =>
+				['force_active', 'light_active'].includes(child.decl_id)
+			);
+			const value = status?.data.kind === 'parameter' ? status.data.param.value : undefined;
+			return (
+				value?.kind === 'bool' && !value.value && session.isNodeEnabledInHierarchy(node.node_id)
+			);
+		},
 		isShown: (uuid) => !hiddenGizmos.has(uuid),
 		isOverridden: (uuid) => overriddenGizmos.has(uuid),
 		toggle: (uuid) => setShown(uuid, hiddenGizmos.has(uuid)),
@@ -137,27 +167,34 @@
 			</svg>
 		</button>
 	</div>
+	{#if slotWarnings.length}
+		<div class="slot-warning">
+			{#each slotWarnings as warning (warning.id)}
+				<p role="status" title={warning.detail ?? undefined}>{warning.message}</p>
+			{/each}
+		</div>
+	{/if}
 	<ManagerListPanel
 		managerNode={scene}
-		addTargetNode={selectedFolder}
+		addTargetNode={addTarget}
 		addItems={items}
 		searchPlaceholder="Search scene…"
-		addButtonTitle="Add a particle scene object"
+		addButtonTitle={isGroup(addTarget) ? 'Add to this group' : 'Add a particle scene object'}
 		createDisabled={session.status !== 'connected' ||
 			session.loading.visible ||
 			session.hasActiveEditSession}
 		{isTreeNode}
 		rowSupplementComponent={GizmoVisibilityButton}
 		canRenderNodeChildren={(node) => isGroup(node) || isFolder(node)}
-		canCreateNodeChildren={isFolder}
+		canCreateNodeChildren={canAddChildren}
 		nodeDraggable={(node) => node.meta.user_permissions.can_remove_and_duplicate} />
 </aside>
 
 <style>
 	.outliner {
 		display: grid;
-		grid-template-areas: 'search' 'filters' 'items';
-		grid-template-rows: auto auto minmax(0, 1fr);
+		grid-template-areas: 'search' 'filters' 'warning' 'items';
+		grid-template-rows: auto auto auto minmax(0, 1fr);
 		grid-template-columns: minmax(0, 1fr);
 		gap: 0.3rem;
 		width: clamp(10rem, 24%, 16rem);
@@ -166,6 +203,18 @@
 		padding: 0.3rem;
 		background: var(--gc-color-panel);
 		border-right: 1px solid #8da6c326;
+	}
+	.outliner:not(:has(.slot-warning)) {
+		grid-template-areas: 'search' 'filters' 'items';
+		grid-template-rows: auto auto minmax(0, 1fr);
+	}
+	.slot-warning {
+		grid-area: warning;
+	}
+	.slot-warning p {
+		margin: 0;
+		padding: 0.25rem;
+		font-size: 0.75rem;
 	}
 	.gizmo-filters {
 		grid-area: filters;

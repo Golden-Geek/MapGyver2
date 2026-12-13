@@ -20,7 +20,7 @@ set -eu
 [[ "$(cat "$(dirname "$0")/VERSION")" == 9.0.2 ]]
 printf '%s\n' "${1#--prefix=}" > prefix
 SH
-printf '%s\n' 'Fixture license' > "$work/ffmpeg-fixture/COPYING.LGPLv3"
+printf '%s\n' 'Fixture license' > "$work/ffmpeg-fixture/COPYING.GPLv3"
 chmod +x "$work/ffmpeg-fixture/configure"
 tar -czf "$MOCK_FFMPEG_ARCHIVE" -C "$work" ffmpeg-fixture
 checksum=$(shasum -a 256 "$MOCK_FFMPEG_ARCHIVE" | awk '{print $1}')
@@ -54,13 +54,20 @@ cat > "$work/bin/sysctl" <<'SH'
 #!/usr/bin/env bash
 echo 1
 SH
+cat > "$work/bin/python3" <<'SH'
+#!/usr/bin/env bash
+mkdir -p "$5/install/notices"
+SH
+touch "$scripts/build-encoder-dependencies.py"
 cat > "$work/bin/make" <<'SH'
 #!/usr/bin/env bash
 set -eu
 [[ "$2" == install ]] || exit 0
 dest="${3#DESTDIR=}$(cat prefix)"
-mkdir -p "$dest/lib"
-for library in avcodec avformat avutil swresample swscale; do
+mkdir -p "$dest/lib" "$dest/bin"
+printf 'executable\n' > "$dest/bin/ffmpeg"
+chmod +x "$dest/bin/ffmpeg"
+for library in avcodec avfilter avformat avutil swresample swscale; do
     mkdir -p "$dest/include/lib$library"
     printf 'header\n' > "$dest/include/lib$library/$library.h"
     printf 'library\n' > "$dest/lib/lib$library.dylib"
@@ -83,6 +90,10 @@ stage=$(bash "$prepare")
 rm "$stage/include/libavutil/avutil.h"
 [[ "$(bash "$prepare")" == "$stage" && -s "$stage/include/libavutil/avutil.h" ]]
 [[ $(wc -l < "$MOCK_FFMPEG_DOWNLOADS") -eq 2 ]]
+
+rm "$stage/bin/mapgyver-ffmpeg-aarch64-apple-darwin"
+[[ "$(bash "$prepare")" == "$stage" && -x "$stage/bin/mapgyver-ffmpeg-aarch64-apple-darwin" ]]
+[[ $(wc -l < "$MOCK_FFMPEG_DOWNLOADS") -eq 3 ]]
 
 export MOCK_MACOS_SDK_VERSION=15.1
 [[ "$(bash "$prepare" --cache-key)" != "$key" ]]

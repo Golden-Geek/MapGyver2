@@ -445,6 +445,11 @@ test('targeted output camera orbits about its target and has a finite frame at t
 	for (let i = 0; i < 3; i++) close(pose.eye[i] + 6 * pose.basis[2][i], target[i]);
 	close(pose.eye[0], -6 * Math.cos(Math.PI / 6));
 	close(pose.eye[1], 0.5 - 3);
+	const rolled = outputCamera(eye, target, 90, 30, 90);
+	assert.deepEqual(rolled.eye, pose.eye);
+	assert.deepEqual(rolled.basis[2], pose.basis[2]);
+	close(dot(rolled.basis[0], pose.basis[1]), 1);
+	close(dot(rolled.basis[1], pose.basis[0]), -1);
 	const pole = outputCamera(eye, [0, 5, -6], 15, 0);
 	close(dot(pole.basis[2], axes[1]), 1);
 	close(dot(pole.basis[0], pole.basis[2]), 0);
