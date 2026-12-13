@@ -75,9 +75,13 @@ jobs:
       - name: Install FFmpeg build tools
         shell: bash
         run: |
-          tools=(cmake pkgconf)
-          if [[ "${{ matrix.architecture }}" == x86_64 ]]; then tools+=(nasm); fi
-          brew install "${tools[@]}"
+          tools=()
+          command -v cmake >/dev/null || tools+=(cmake)
+          command -v pkg-config >/dev/null || tools+=(pkgconf)
+          if [[ "${{ matrix.architecture }}" == x86_64 ]] && ! command -v nasm >/dev/null; then
+            tools+=(nasm)
+          fi
+          if (( ${#tools[@]} )); then HOMEBREW_NO_AUTO_UPDATE=1 brew install "${tools[@]}"; fi
 
       - name: Prepare the pinned Intel FFmpeg test command
         if: matrix.architecture == 'x86_64'
