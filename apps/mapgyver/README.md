@@ -410,9 +410,17 @@ default/load edits attach and before live activation, for both startup and repla
 
 ### Media packages
 
-MapGyver discovers Golden extension packages from the local application data directory at startup.
-Install a package with `MapGyver --install-extension example.golden-extension`, or run with
-`--extension-dev path/to/package` during development. A package requiring version 1 of
+Choose **File → Manage Extensions → Install from File…** and select a `.golden-extension`
+archive. The manager lists installed versions, provides a Remove action, and opens the
+package folder. Save your project and reopen MapGyver to apply changes. New media types
+appear in **Medias → Add Media**.
+
+MapGyver stores packages in the `extensions` subfolder of its per-user application data
+folder. On Windows this is `%APPDATA%\MapGyver\extensions`. **Open Folder** shows the path
+for the current profile on any desktop platform.
+
+For automation, use `MapGyver --install-extension example.golden-extension`. During
+development, use `--extension-dev path/to/package`. A package requiring version 1 of
 `mapgyver.media` can contribute an entry at the `mapgyver.media` extension point.
 
 The media definition has a `label`, a package-local settings `node`, an optional `editor`
