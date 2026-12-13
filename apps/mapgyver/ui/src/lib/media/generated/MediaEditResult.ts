@@ -24,7 +24,6 @@ import type { MatrixCellLayoutPage } from "./MatrixCellLayoutPage";
 import type { MatrixEditorPage } from "./MatrixEditorPage";
 import type { MatrixItemId } from "./MatrixItemId";
 import type { MatrixPlaybackSnapshot } from "./MatrixPlaybackSnapshot";
-import type { MatrixPresetMembers } from "./MatrixPresetMembers";
 import type { MatrixSnapshot } from "./MatrixSnapshot";
 import type { MatrixTargetPage } from "./MatrixTargetPage";
 import type { MatrixViewportSnapshot } from "./MatrixViewportSnapshot";
@@ -56,7 +55,7 @@ export type MediaEditResult = { "kind": "SequencePresetLayers", layers: Array<Se
 /**
  * Identity of the still image source, independent of clip edits and playback.
  */
-thumbnail_revision: string | null, } | { "kind": "SequenceBlockCreated", block: string, media: MediaId, } | { "kind": "SequenceAudioBlockCreated", block: string, } | { "kind": "WebcamCatalog", catalog: WebcamCatalog, } | { "kind": "WebControls", document: string | null, rows: Array<WebControlRow>, } | { "kind": "ShaderUniforms", rows: Array<ShaderUniformRow>, revision: string | null, } | { "kind": "MatrixPresetMembers", page: MatrixPresetMembers, } | { "kind": "MatrixPresetCreated", preset: string, } | { "kind": "Video", snapshot: VideoTransportSnapshot, } | { "kind": "VideoFrame", frame: VideoFrameState | null, } | { "kind": "VideoSource",
+thumbnail_revision: string | null, } | { "kind": "SequenceBlockCreated", block: string, media: MediaId, } | { "kind": "SequenceAudioBlockCreated", block: string, } | { "kind": "WebcamCatalog", catalog: WebcamCatalog, } | { "kind": "WebControls", document: string | null, rows: Array<WebControlRow>, } | { "kind": "ShaderUniforms", rows: Array<ShaderUniformRow>, revision: string | null, } | { "kind": "Video", snapshot: VideoTransportSnapshot, } | { "kind": "VideoFrame", frame: VideoFrameState | null, } | { "kind": "VideoSource",
 /**
  * None when the authored media/channel has retired before this bounded read.
  */

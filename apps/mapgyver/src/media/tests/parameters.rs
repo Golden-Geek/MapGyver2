@@ -27,7 +27,7 @@ fn parameter_children(engine: &AppEngine, folder: NodeId) -> HashMap<String, Nod
         if node.engine_param_snapshot().is_some() {
             values.insert(node.node_data().meta.decl_id.0.clone(), id);
         } else {
-            assert!(node.get_type() == "folder" || matches!(node, AppNode::MatrixPresets(_)));
+            assert_eq!(node.get_type(), "folder");
         }
         child = node.node_data().next_sibling;
     }

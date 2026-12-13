@@ -4,13 +4,14 @@ Updated 13 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| [Golden Presets](../../Preset%20Plan.md) | `███████░░░` **71%** | 5 / 7 phases |
+| [Golden Presets](../../Preset%20Plan.md) | `█████████░` **86%** | 6 / 7 phases |
 | P1 Golden model, storage and provider API | `██████████` **100%** | 1 / 1 gate |
 | P2 capture, inheritance, conflict resolution and queries | `██████████` **100%** | 1 / 1 gate |
 | P3 recall and transition runtime | `██████████` **100%** | 1 / 1 gate |
 | P4 Manager, Inspector, context menus and automation | `██████████` **100%** | 1 / 1 gate |
 | P5 bidirectional preview and Preset Matrix | `██████████` **100%** | 1 / 1 gate |
-| P6 MapGyver providers and Matrix Configuration removal | `░░░░░░░░░░` **0%** | 0 / 1 gate |
+| P6 MapGyver providers and Matrix Configuration removal | `██████████` **100%** | 1 / 1 gate |
+| P7 integration and qualification | `░░░░░░░░░░` **0%** | 0 / 1 gate |
 
 ## Past
 
@@ -172,16 +173,58 @@ hashes for 256 generated TypeScript files.
 [Runtime evidence](https://github.com/Golden-Geek/GoldenCore/blob/dd7a320b8d23451a0bfd806c3a57636292b79ab2/crates/golden_core/engine/tests/preset_authoring.rs) ·
 [Session evidence](https://github.com/Golden-Geek/GoldenCore/blob/dd7a320b8d23451a0bfd806c3a57636292b79ab2/packages/golden-ui/store/session/tests/preset-preview.test.ts)
 
+### Golden Presets · P6 accepted
+
+MapGyver removes Matrix Configurations, their Inspector and collection,
+their command kinds and script methods, and the associated protocol bindings.
+Project admission drops the former empty intrinsic
+collection and rejects authored configurations and commands before replacing
+the active project, including when recovery is requested.
+
+Composition placements now expose independent Transform and Appearance
+capture options through Golden. A scoped recall restores the captured typed
+settings while preserving the placement's source and uncaptured settings.
+
+Matrix media exposes separate Ordering, Enablement, Loaded state, Transitions,
+Appearance and Additional parameters capture choices. Scoped recall restores
+sibling order within each element's current group, retains newly added
+sibling slots and skips deleted targets. Loaded state recalls the desired
+Column, individual Cell destinations and stopped Layers through the ordinary
+playback transaction. It can use Matrix transitions, cut or use the preset
+duration and curve. Audio and video share the same prepared envelope, including
+through interruption. Undo and Redo replay authored settings. Reopening follows
+Play at Load.
+
+Video media captures transport settings, activation policy and playback state
+independently. Playback recall seeks before applying the captured mode after
+the authored transaction.
+
+The locked native regression run passed 273 Matrix, Composition, Video, media
+command and compatibility tests. Golden passed 39 preset tests and two shared
+envelope tests, and its D3D11 and wgpu backend checks passed. The MapGyver UI check,
+two playback indicator tests and the bundled Preset Matrix regression passed.
+The bundled headless host opened empty legacy collections and rejected authored
+configurations and commands in standard and recovery modes. Projects saved by the
+published P5 build produced the same admission results. Media and preview protocol
+generation reproduced 206 and 34 files respectively.
+[Phase evidence](evidence/presets-p6-validation.json) ·
+[Matrix authoring and loaded-state tests](../../apps/mapgyver/src/matrix/tests/preset_provider.rs) ·
+[Shared fade test](../../apps/mapgyver/src/matrix/tests/cell_audio.rs) ·
+[Video test](../../apps/mapgyver/src/media/tests/video/presets.rs) ·
+[Admission fixture](../../apps/mapgyver/tests/headless/matrix-configuration-compatibility.mjs) ·
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/a4953305345a7860a7492c77b451f0f5d883f922)
+
 ## Current
 
-### Golden Presets · P6 MapGyver providers and Matrix Configuration removal
+### Golden Presets · P7 integration and qualification
 
-The shared manager, preview and Matrix authoring surfaces are ready for
-MapGyver's native preset providers.
+Production workflow and sustained-load qualification are pending.
 
 ## Next
 
-- [ ] Implement the MapGyver Matrix, Composition and Video providers and retire
-  Matrix Configurations and their authored commands. Verify compatibility
-  errors, ordering, playback, custom curves and project reopening.
+- [ ] Qualify the integrated preset workflow through production startup and
+  browser automation.
+- [ ] Measure capture, recall, interruption, save/load, memory, preview latency
+  and sustained interpolation at 60 Hz with 10,000 parameters and one million
+  stored states. Record median, p95, p99 and deadline misses on documented hardware.
 - [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) tracks the extension work.

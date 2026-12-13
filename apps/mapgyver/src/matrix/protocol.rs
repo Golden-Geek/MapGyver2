@@ -442,7 +442,6 @@ pub struct MatrixSelectionSnapshot {
 }
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 pub struct MatrixViewportSnapshot {
-    pub presets: Vec<MatrixPresetSummary>,
     pub label: String,
     pub media_types: Vec<crate::media::protocol::MediaCreationChoice>,
     /// Ephemeral media-manager instance; persisted IDs alone cannot fence project reloads.
@@ -531,9 +530,6 @@ pub enum MatrixAxisItemKind {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum MatrixEdit {
-    Preset {
-        edit: MatrixPresetEdit,
-    },
     TransferCell {
         cell: CellId,
         layer: LayerId,
@@ -808,6 +804,10 @@ pub struct MatrixPlaybackMix {
     pub base: MatrixMix,
     pub base_in_use: bool,
     pub layers: Vec<MatrixLayerMix>,
+    /// Preview samples shared by intervals belonging to the same custom launch.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub curves: Option<std::collections::BTreeMap<String, std::sync::Arc<[f32]>>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -827,6 +827,9 @@ pub struct MatrixMixInterval {
     pub start_ms: u64,
     pub duration_ms: u32,
     pub curve: TransitionCurve,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub custom_curve: Option<uuid::Uuid>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -878,4 +881,3 @@ pub struct MatrixRenderStatus {
     pub observed_at_ms: Option<u64>,
     pub error: Option<String>,
 }
-pub use super::presets::protocol::{MatrixPresetEdit, MatrixPresetMembers, MatrixPresetSummary};

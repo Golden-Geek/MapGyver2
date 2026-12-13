@@ -2,4 +2,8 @@
 import type { MatrixLayerMix } from "./MatrixLayerMix";
 import type { MatrixMix } from "./MatrixMix";
 
-export type MatrixPlaybackMix = { base: MatrixMix, base_in_use: boolean, layers: Array<MatrixLayerMix>, };
+export type MatrixPlaybackMix = { base: MatrixMix, base_in_use: boolean, layers: Array<MatrixLayerMix>,
+/**
+ * Preview samples shared by intervals belonging to the same custom launch.
+ */
+curves?: { [key in string]: Array<number> }, };

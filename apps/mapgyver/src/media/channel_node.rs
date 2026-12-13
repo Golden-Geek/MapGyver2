@@ -800,8 +800,11 @@ impl ChannelNode {
             .expect("Picture reload generation exhausted");
         self.revision.advance();
     }
+    pub(crate) fn observed_matrix_playback(&self) -> Option<&crate::matrix::playback::PlaybackControl> {
+        self.matrix_playback.get().filter(|_| self.is_matrix_final())
+    }
     pub(crate) fn matrix_playback(&self) -> Option<&crate::matrix::playback::PlaybackControl> {
-        (self.source_kind.get_ref().as_str() == "Matrix" && self.output_kind.get_ref().as_str() == "Final")
+        self.is_matrix_final()
             .then(|| self.matrix_playback.get_or_init(Default::default))
     }
     fn invalidate(&self) {
@@ -1163,6 +1166,7 @@ impl Node for ChannelNode {
     }
     fn on_custom_event(&mut self, ctx: &mut ProcessCtx, event: golden_core::events::CustomEvent) {
         if let Some(control) = self.matrix_playback() {
+            control.enqueue_preset_recall(ctx, self.id(), self.node_data().meta.uuid, &event);
             control.video_refresh_result(ctx, self.id(), &event);
             control.scheduled_navigation_result(ctx, self.id(), &event);
         }

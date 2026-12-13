@@ -7,6 +7,7 @@ mod creation;
 mod drops;
 mod geometry;
 mod node;
+mod preset;
 pub mod protocol;
 pub(in crate::media) mod query;
 

@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-13",
+  "platform": "Windows x64",
+  "rust": "1.97.0",
+  "node": "26.5.0",
+  "npm": "11.17.0",
+  "goldenCommit": "a4953305345a7860a7492c77b451f0f5d883f922",
+  "nativeRegressions": {
+    "mapgyver": { "passed": 273, "failed": 0 },
+    "goldenPresets": { "passed": 39, "failed": 0, "ignored": 1 },
+    "goldenEnvelope": { "passed": 2, "failed": 0 },
+    "goldenD3D11AndWgpuCompile": "passed"
+  },
+  "ui": {
+    "typeCheck": { "errors": 0, "warnings": 0 },
+    "matrixPlaybackIndicators": { "passed": 2, "failed": 0 },
+    "bundledPresetMatrix": {
+      "passed": true,
+      "rows": 54,
+      "columns": 38,
+      "originMounted": 176,
+      "endMounted": 176
+    }
+  },
+  "bundledAdmission": {
+    "emptyLegacyCollection": "opened",
+    "authoredLegacyConfigurations": "rejected before project replacement in standard and recovery modes",
+    "retiredLegacyCommands": "rejected before project replacement in standard and recovery modes"
+  },
+  "deterministicGeneratedFiles": { "media": 206, "preview": 34 }
+}

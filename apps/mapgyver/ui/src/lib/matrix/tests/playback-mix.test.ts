@@ -47,3 +47,20 @@ test('Cell and heading lines follow the actual Layer envelopes after an interrup
 	assert.equal(lineWeight(lines.cell('independent', 'solo')!.incoming, 100), 1);
 	assert.equal(lines.columns.has('solo'), false);
 });
+
+test('a custom launch shares its nonmonotone curve across the heading and Cell lines', () => {
+	const fade = {
+		interval: { start_ms: 100, duration_ms: 400, curve: 'Smooth' as const, custom_curve: 'fade' },
+		weights: [{ column: 'next', from: 0, to: 1, individual: false }]
+	};
+	const lines = playbackLines({
+		base: fade,
+		base_in_use: true,
+		layers: [{ layer: 'a', mix: fade }],
+		curves: { fade: [0, 0.8, 0.2, 0.6, 1] }
+	});
+	assert.equal(lineWeight(lines.columns.get('next')!.incoming, 200), 0.8);
+	assert.equal(lineWeight(lines.cell('a', 'next')!.incoming, 300), 0.2);
+	assert.ok(Math.abs(lineWeight(lines.cell('a', 'next')!.incoming, 350) - 0.4) < 1e-9);
+	assert.equal(lineWeight(lines.cell('a', 'next')!.incoming, 500), 1);
+});

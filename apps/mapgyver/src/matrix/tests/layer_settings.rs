@@ -244,7 +244,7 @@ fn cell_then_column_then_layer_duration_controls_independent_and_atomic_column_b
             captured
                 .inputs
                 .iter()
-                .all(|input| (input.weight.unwrap().sample(at(now, millis)).get() - 0.5).abs() < 0.0001)
+                .all(|input| (input.weight.as_ref().unwrap().sample(at(now, millis)).get() - 0.5).abs() < 0.0001)
         );
     }
     assert_eq!(capture(&engine, media, rows[0], at(now, 100)).inputs.len(), 1);

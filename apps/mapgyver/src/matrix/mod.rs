@@ -31,7 +31,7 @@ mod oscquery_playback;
 pub(crate) mod outputs;
 mod placement;
 pub(crate) mod playback;
-pub(crate) mod presets;
+pub(crate) mod preset;
 mod projection;
 pub mod protocol;
 mod stops;

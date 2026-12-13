@@ -12,7 +12,7 @@ use golden_core::{
 use std::collections::{HashMap, HashSet};
 
 mod layer;
-pub(super) use layer::PreparedStop;
+pub(super) use layer::{PreparedStop, prepare_layer_stop};
 
 #[derive(Default)]
 pub(super) struct Scope {

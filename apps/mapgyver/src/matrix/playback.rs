@@ -19,6 +19,7 @@ use std::sync::{
 mod audio;
 mod auto_next;
 mod layer_stop;
+pub(super) mod preset;
 mod reconcile;
 mod timing;
 mod waiting;
@@ -75,10 +76,12 @@ struct State {
     video_owner: Arc<()>,
     configuration: Option<(u64, Arc<super::configuration::Configuration>)>,
     current: MatrixPlaybackSnapshot,
+    preset_followers: std::collections::HashMap<LayerId, uuid::Uuid>,
     osc_playback: Option<crate::applications::oscquery::playback::Link>,
     version: u64,
     epochs: std::collections::HashMap<uuid::Uuid, u64>,
     pending: Option<Pending>,
+    preset_recall: Option<(uuid::Uuid, Arc<preset::Recall>)>,
     order: u64,
     launch_orders: std::collections::HashMap<uuid::Uuid, u64>,
     cuts: super::stops::Cuts,
@@ -88,7 +91,7 @@ struct State {
     application_axis: Option<(u64, Arc<super::application_axis::ApplicationAxis>)>,
 }
 struct Pending {
-    layer_stop: Option<super::stops::PreparedStop>,
+    layer_stops: Vec<super::stops::PreparedStop>,
     videos: Option<Arc<super::video::Prepared>>,
     desired: MatrixPlaybackSnapshot,
     receipt: EditCompletion,
@@ -96,6 +99,16 @@ struct Pending {
     stop: Option<super::stops::Scope>,
     refresh: bool,
     osc_playback: Option<crate::applications::oscquery::playback::Prepared>,
+    curve: Option<super::timeline::FadeCurve>,
+    preset_followers: std::collections::HashMap<LayerId, uuid::Uuid>,
+}
+
+#[derive(Default)]
+struct PlaybackEffects {
+    layer_stops: Vec<super::stops::PreparedStop>,
+    osc_playback: Option<crate::applications::oscquery::playback::Prepared>,
+    curve: Option<super::timeline::FadeCurve>,
+    follows_without_column: std::collections::HashSet<LayerId>,
 }
 
 #[derive(Clone)]
@@ -417,8 +430,10 @@ impl PlaybackControl {
                         stop,
                         videos,
                         refresh,
-                        layer_stop,
+                        layer_stops,
                         osc_playback,
+                        curve,
+                        preset_followers,
                         ..
                     } = state.pending.take().unwrap();
                     if refresh {
@@ -449,10 +464,14 @@ impl PlaybackControl {
                     }
                     state.order = state.order.checked_add(1).expect("Matrix playback order exhausted");
                     let order = state.order;
-                    if stop.is_none() && desired.desired_column.is_none() && desired.layers.is_empty() {
+                    if stop.is_none()
+                        && desired.desired_column.is_none()
+                        && desired.layers.is_empty()
+                        && desired.transition.duration_ms == 0
+                    {
                         state.cuts.stop_all(order);
                     }
-                    state.commit_layer_stop(&desired, layer_stop, stop.as_ref());
+                    state.commit_layer_stops(&desired, layer_stops, stop.as_ref());
                     if let Some(stop) = stop {
                         state.cuts.extend(stop, order);
                     }
@@ -465,6 +484,8 @@ impl PlaybackControl {
                         .chain(desired.layers.iter().filter_map(|request| request.launch_id))
                         .collect::<std::collections::HashSet<_>>();
                     state.auto_next.track_launches(&ids, std::time::Instant::now());
+                    state.timeline.retain_curves(&ids, curve);
+                    state.preset_followers = preset_followers;
                     state.navigation_waits.retain_current(&desired);
                     state.epochs.retain(|id, _| ids.contains(id));
                     state.launch_orders.retain(|id, _| ids.contains(id));
@@ -529,7 +550,7 @@ impl PlaybackControl {
         stop: Option<super::stops::Scope>,
         videos: Option<Arc<super::video::Prepared>>,
     ) {
-        self.stage_request(desired, receipt, stop, videos, None, None);
+        self.stage_request(desired, receipt, stop, videos, PlaybackEffects::default());
     }
     fn stage_request(
         &self,
@@ -537,33 +558,40 @@ impl PlaybackControl {
         receipt: EditCompletion,
         stop: Option<super::stops::Scope>,
         videos: Option<Arc<super::video::Prepared>>,
-        layer_stop: Option<super::stops::PreparedStop>,
-        osc_playback: Option<crate::applications::oscquery::playback::Prepared>,
+        effects: PlaybackEffects,
     ) {
         // Preserve an earlier committed request even when the next request later fails.
         self.snapshot();
-        self.0.state.lock().expect("Matrix playback lock poisoned").pending = Some(Pending {
+        let mut state = self.0.state.lock().expect("Matrix playback lock poisoned");
+        let preset_followers = desired
+            .layers
+            .iter()
+            .filter_map(|request| {
+                let launch = request.launch_id?;
+                (effects.follows_without_column.contains(&request.layer)
+                    || state.preset_followers.get(&request.layer) == Some(&launch))
+                .then_some((request.layer, launch))
+            })
+            .collect();
+        let waker = state.waker.clone();
+        state.pending = Some(Pending {
             desired,
             receipt,
             version: self.authoring_revision(),
             stop,
             videos,
             refresh: false,
-            layer_stop,
-            osc_playback,
+            layer_stops: effects.layer_stops,
+            osc_playback: effects.osc_playback,
+            curve: effects.curve,
+            preset_followers,
         });
+        drop(state);
         #[cfg(feature = "video-files")]
         self.0.audio_active.store(true, Ordering::Release);
         // Conservative invalidation may also trigger recapture after an aborted request.
         self.0.revision.advance();
         self.notify_applications();
-        let waker = self
-            .0
-            .state
-            .lock()
-            .expect("Matrix playback lock poisoned")
-            .waker
-            .clone();
         if let Some(waker) = waker {
             let _ = waker.wake();
         }
@@ -707,9 +735,48 @@ pub(super) fn launch(
         .ok_or("Matrix playback owner is missing")?
         .clone();
     let index = super::configuration::index(engine, media, &control)?;
-    let transition = column_definition.transition.unwrap_or(index.layer_base);
     let previous = control.snapshot();
     let launch = uuid::Uuid::new_v4();
+    let desired = column_snapshot(
+        &control,
+        &index,
+        &previous,
+        column,
+        column_definition.transition,
+        mode,
+        launch,
+    )?;
+    if !control.admits(&desired) {
+        return Err("Matrix interrupted mix retains 32 runtime clips; use Cut or wait for completion".into());
+    }
+    let videos = control.prepare_videos(engine, &desired, &index)?;
+    let osc_playback = super::oscquery_playback::column(engine, media, &control, &index, &desired, column, launch);
+    let event = CustomEvent::from_latest_payload(MATRIX_PLAYBACK_EVENT, Some(parent), &desired)
+        .map_err(|error| error.to_string())?;
+    engine.edits.push(Edit::EmitCustomEvent { event });
+    control.stage_request(
+        desired.clone(),
+        engine.edits.completion(),
+        None,
+        Some(videos),
+        PlaybackEffects {
+            osc_playback,
+            ..Default::default()
+        },
+    );
+    Ok(MediaEditResult::MatrixPlayback { snapshot: desired })
+}
+
+fn column_snapshot(
+    control: &PlaybackControl,
+    index: &super::configuration::Configuration,
+    previous: &MatrixPlaybackSnapshot,
+    column: ColumnId,
+    column_transition: Option<TransitionDefinition>,
+    mode: LaunchMode,
+    launch: uuid::Uuid,
+) -> Result<MatrixPlaybackSnapshot, String> {
+    let transition = column_transition.unwrap_or(index.layer_base);
     let mut layers = std::collections::HashMap::new();
     let previous_layers = previous
         .layers
@@ -740,7 +807,7 @@ pub(super) fn launch(
             );
         }
     }
-    if column_definition.transition.is_none() && mode == LaunchMode::Configured {
+    if column_transition.is_none() && mode == LaunchMode::Configured {
         let mut active = control.retained_layers();
         active.extend(index.playable.iter().map(|(layer, _)| *layer));
         for layer in active {
@@ -781,7 +848,7 @@ pub(super) fn launch(
     }
     let mut layers = layers.into_values().collect::<Vec<_>>();
     layers.sort_by_key(|request| request.layer.0.0);
-    let desired = MatrixPlaybackSnapshot {
+    Ok(MatrixPlaybackSnapshot {
         request_id: Some(launch),
         layers: layers.into(),
         desired_column: Some(column),
@@ -794,18 +861,7 @@ pub(super) fn launch(
         } else {
             transition
         },
-    };
-    if !control.admits(&desired) {
-        return Err("Matrix interrupted mix retains 32 runtime clips; use Cut or wait for completion".into());
-    }
-    let videos = control.prepare_videos(engine, &desired, &index)?;
-    let osc_playback = super::oscquery_playback::column(engine, media, &control, &index, &desired, column, launch);
-    let event = CustomEvent::from_latest_payload(MATRIX_PLAYBACK_EVENT, Some(parent), &desired)
-        .map_err(|error| error.to_string())?;
-    engine.edits.push(Edit::EmitCustomEvent { event });
-    let receipt = engine.edits.completion();
-    control.stage_request(desired.clone(), receipt, None, Some(videos), None, osc_playback);
-    Ok(MediaEditResult::MatrixPlayback { snapshot: desired })
+    })
 }
 
 fn selected_transition(mut transition: TransitionDefinition, mode: LaunchMode) -> TransitionDefinition {
@@ -887,8 +943,10 @@ pub(super) fn launch_cell(
         engine.edits.completion(),
         None,
         Some(videos),
-        None,
-        osc_playback,
+        PlaybackEffects {
+            osc_playback,
+            ..Default::default()
+        },
     );
     Ok(MediaEditResult::MatrixPlayback { snapshot: desired })
 }

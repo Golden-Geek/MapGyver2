@@ -186,6 +186,9 @@ impl PlacementNode {
 
 #[node("mapgyver.composition.placement", from_struct)]
 impl Node for PlacementNode {
+    fn preset_provider(&self) -> Option<&dyn golden_core::presets::PresetProvider> {
+        Some(&super::preset::PLACEMENT_PROVIDER)
+    }
     fn needs_update(&self) -> bool {
         false
     }

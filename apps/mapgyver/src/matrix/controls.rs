@@ -279,6 +279,9 @@ pub(crate) fn apply(
     if operation == "scheduled-navigation" {
         return super::playback::apply_scheduled_navigation(engine, payload);
     }
+    if operation == "recall-preset" {
+        return super::playback::preset::apply(engine, payload);
+    }
     if operation != "invoke" {
         return Err("unknown Matrix control operation".into());
     }

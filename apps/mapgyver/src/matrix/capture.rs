@@ -55,7 +55,7 @@ pub(crate) struct CapturedMatrix {
 }
 impl CapturedMatrix {
     pub fn settle(&mut self, time: golden_time::TimeSnapshot) -> Result<(), String> {
-        if self.until.is_none_or(|until| !until.finished(time)) {
+        if self.until.as_ref().is_none_or(|until| !until.finished(time)) {
             return Ok(());
         }
         let availability = self
@@ -70,10 +70,11 @@ impl CapturedMatrix {
         self.inputs.retain(|input| {
             input
                 .weight
+                .as_ref()
                 .is_none_or(|weight| !weight.finished(time) || weight.target().get() > 0.0)
         });
         for input in &mut self.inputs {
-            if input.weight.is_some_and(|weight| weight.finished(time)) {
+            if input.weight.as_ref().is_some_and(|weight| weight.finished(time)) {
                 input.weight = None;
             }
         }
@@ -93,7 +94,7 @@ impl CapturedMatrix {
                 let local = self.layer.map_or(frame, |layer| frame.layer(layer));
                 self.until = self
                     .layer
-                    .map_or(frame.next, |_| local.interval)
+                    .map_or(frame.next.as_ref(), |_| local.interval.as_ref())
                     .map(|interval| interval.envelope(0.0, 1.0));
                 self.observation.columns = local.columns();
                 self.observation.column_groups = group_stamp(&index, frame, self.layer);
@@ -184,7 +185,7 @@ pub(crate) fn capture(
                 _ => None,
             };
             let local = layer_scope.map_or(frame, |layer| frame.layer(layer));
-            let until = layer_scope.map_or(frame.next, |_| local.interval);
+            let until = layer_scope.map_or(frame.next.as_ref(), |_| local.interval.as_ref());
             let mut columns = Vec::new();
             for contribution in &local.clips {
                 if !columns.contains(&contribution.clip.column) {
@@ -281,7 +282,7 @@ pub(crate) fn capture(
                     captured.inputs.push(MatrixInput {
                         source,
                         blend: golden_video::plan::BlendMode::Add,
-                        weight: local.interval.map(|interval| interval.envelope(from, to)),
+                        weight: local.interval.as_ref().map(|interval| interval.envelope(from, to)),
                         opacity: settings.opacity,
                         placement: Some(MatrixPlacement {
                             position: settings.position,

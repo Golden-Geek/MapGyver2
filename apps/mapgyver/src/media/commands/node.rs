@@ -24,7 +24,6 @@ use std::sync::Arc;
         );
         matrix_layer: NodeReference = NodeReference::empty() (label = "Layer", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.layer".into()]);
         matrix_column: NodeReference = NodeReference::empty() (label = "Column", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.column".into()]);
-        matrix_preset: NodeReference = NodeReference::empty() (label = "Configuration", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.preset".into()]);
         application_owner: NodeReference = NodeReference::empty() (label = "App control owner", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec!["mapgyver.matrix.column".into(), "mapgyver.matrix.column_group".into(), "mapgyver.matrix.cell".into()]);
         application_file: File = File::default() (label = "App file", file_allowed_extensions = vec!["exe".into()]);
         launch_mode: Enum = "Configured" (label = "Launch mode", enum_options = crate::parameters::enum_options(&["Configured", "Cut"]), constraint_policy = "reject");
@@ -170,26 +169,6 @@ impl MediaCommandNode {
         let asset = AssetId::from_uuid(self.asset.get_ref().uuid.0);
         let folder = optional(self.target_folder.get_ref());
         Ok(match self.kind()? {
-            kind @ (MediaCommandKind::CaptureMatrixPreset
-            | MediaCommandKind::UpdateMatrixPreset
-            | MediaCommandKind::RecallMatrixPreset
-            | MediaCommandKind::RenameMatrixPreset
-            | MediaCommandKind::DeleteMatrixPreset) => {
-                use crate::matrix::protocol::{MatrixEdit, MatrixPresetEdit};
-                let preset = self.matrix_preset.get_ref().uuid;
-                let edit = match kind {
-                    MediaCommandKind::CaptureMatrixPreset => MatrixPresetEdit::Capture { label: requested },
-                    MediaCommandKind::UpdateMatrixPreset => MatrixPresetEdit::Update { preset },
-                    MediaCommandKind::RecallMatrixPreset => MatrixPresetEdit::Recall { preset },
-                    MediaCommandKind::RenameMatrixPreset => MatrixPresetEdit::Rename { preset, label },
-                    MediaCommandKind::DeleteMatrixPreset => MatrixPresetEdit::Delete { preset },
-                    _ => unreachable!(),
-                };
-                MediaEdit::Matrix {
-                    media,
-                    edit: MatrixEdit::Preset { edit },
-                }
-            }
             MediaCommandKind::VideoPlay => MediaEdit::Video {
                 media,
                 edit: super::super::video::protocol::VideoEdit::Play,
@@ -631,6 +610,14 @@ impl Node for MediaCommandNode {
     }
     fn project_decode_data(&mut self, data: &serde_json::Value) -> Result<(), String> {
         crate::parameters::reject_opaque(data)
+    }
+    fn project_migrate_children<'a>(
+        &self,
+        children: &'a [golden_core::engine::ProjectNodeRecord],
+    ) -> Result<std::borrow::Cow<'a, [golden_core::engine::ProjectNodeRecord]>, String> {
+        let mut children = std::borrow::Cow::Borrowed(children);
+        super::super::persistence::remove_retired_matrix_command_field(&mut children)?;
+        Ok(children)
     }
     fn engine_validate_project_candidate(&self) -> Result<(), String> {
         super::super::assets::parse_file(self.picture_file.get_ref().as_str())?;

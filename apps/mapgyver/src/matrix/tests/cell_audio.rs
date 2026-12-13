@@ -34,6 +34,213 @@ fn author(engine: &mut AppEngine, cell: CellId, file: &str) {
 }
 
 #[test]
+fn matrix_recall_uses_configured_or_preset_timing_and_shares_the_custom_fade_with_audio() {
+    use super::{
+        cell_playback::{at, capture, time},
+        controls::current,
+    };
+    use crate::media::tests::preset_tools;
+    use golden_core::{
+        node::{
+            DeclId, PARAMETER_ANIMATION_KEY_NODE_TYPE, PARAMETER_ANIMATION_KEY_POSITION_DECL_ID,
+            PARAMETER_ANIMATION_KEY_VALUE_DECL_ID,
+        },
+        ui_sync::{NodeMetaPatch, UiCreateUserItemInitialParam},
+    };
+    use serde_json::json;
+
+    let mut engine = fixture();
+    let matrix = create(&mut engine, MediaKind::Matrix).media;
+    let row = layer(layers(&mut engine, matrix, None, 1)[0]);
+    let [first, second] = columns(&mut engine, matrix, 2).try_into().unwrap();
+    let old_source = create(&mut engine, MediaKind::SolidColor);
+    let new_source = create(&mut engine, MediaKind::SolidColor);
+    edit(
+        &mut engine,
+        matrix,
+        MatrixEdit::SetCells {
+            assignments: vec![
+                CellAssignment {
+                    layer: row,
+                    column: first,
+                    source: Some(old_source),
+                },
+                CellAssignment {
+                    layer: row,
+                    column: second,
+                    source: Some(new_source),
+                },
+            ],
+        },
+    );
+    for cell in inspect(&mut engine, matrix)
+        .cells
+        .into_iter()
+        .filter(|cell| cell.layer == row && [first, second].contains(&cell.definition.column))
+    {
+        author(&mut engine, cell.id, "preset-fade.wav");
+    }
+    edit(
+        &mut engine,
+        matrix,
+        MatrixEdit::ConfigureColumn {
+            column: second,
+            definition: ColumnDefinition {
+                transition: Some(TransitionDefinition {
+                    duration_ms: 413,
+                    curve: TransitionCurve::Linear,
+                }),
+            },
+        },
+    );
+    edit(
+        &mut engine,
+        matrix,
+        MatrixEdit::LaunchColumn {
+            column: second,
+            mode: LaunchMode::Cut,
+        },
+    );
+    let incoming_source = capture(&engine, matrix, row, time()).inputs[0].source;
+    let (preset, member) = preset_tools::new(&mut engine, matrix.0);
+    for (name, value) in [
+        ("loaded", true),
+        ("ordering", false),
+        ("enablement", false),
+        ("transitions", false),
+        ("appearance", false),
+    ] {
+        preset_tools::option(&mut engine, preset, member, name, json!({"Bool":value}));
+    }
+    preset_tools::edit(
+        &mut engine,
+        json!({"kind":"capture","preset":preset,"mode":{"kind":"includeAll"}}),
+    );
+    let recall = |engine: &mut AppEngine, mode| {
+        preset_tools::edit(
+            engine,
+            json!({"kind":"recall","preset":preset,"mode":mode,"scope":{"kind":"all"}}),
+        )
+    };
+    edit(
+        &mut engine,
+        matrix,
+        MatrixEdit::LaunchColumn {
+            column: first,
+            mode: LaunchMode::Cut,
+        },
+    );
+    recall(&mut engine, "immediate");
+    assert_eq!(current(&engine, matrix).transition.duration_ms, 413);
+
+    let preset_node = engine.node_id_by_uuid(preset).unwrap();
+    let parent = engine.nodes.get(preset_node).unwrap().node_data().parent.unwrap();
+    let group = engine.nodes.get(parent).unwrap().node_data().parent.unwrap();
+    let tree = engine.process_tree_snapshot();
+    let transition = tree.find_child_by_decl_id(group, "transition").unwrap();
+    let duration = tree.find_child_by_decl_id(transition, "duration").unwrap();
+    let curve = tree.find_child_by_decl_id(transition, "curve").unwrap();
+    for intent in [
+        UiEditIntent::SetParam {
+            node: duration,
+            value: ParamValue::Float(1.0),
+            behaviour: ParameterEventBehaviour::Append,
+        },
+        UiEditIntent::PatchMeta {
+            node: curve,
+            patch: NodeMetaPatch {
+                enabled: Some(true),
+                ..Default::default()
+            },
+        },
+    ] {
+        let ack = apply_project_intent(&mut engine, intent);
+        assert!(ack.success, "{ack:?}");
+    }
+    for (position, value) in [(0.25, 0.8), (0.50, 0.2)] {
+        let ack = apply_project_intent(
+            &mut engine,
+            UiEditIntent::CreateUserItem {
+                parent: curve,
+                node_type: PARAMETER_ANIMATION_KEY_NODE_TYPE.into(),
+                label: None,
+                initial_params: vec![
+                    UiCreateUserItemInitialParam {
+                        decl_id: DeclId(PARAMETER_ANIMATION_KEY_POSITION_DECL_ID.into()),
+                        value: ParamValue::Float(position),
+                    },
+                    UiCreateUserItemInitialParam {
+                        decl_id: DeclId(PARAMETER_ANIMATION_KEY_VALUE_DECL_ID.into()),
+                        value: ParamValue::Float(value),
+                    },
+                ],
+            },
+        );
+        assert!(ack.success, "{ack:?}");
+    }
+    preset_tools::option(
+        &mut engine,
+        preset,
+        member,
+        "loaded-transition",
+        json!({"Enum":"Preset transition"}),
+    );
+    edit(
+        &mut engine,
+        matrix,
+        MatrixEdit::LaunchColumn {
+            column: first,
+            mode: LaunchMode::Cut,
+        },
+    );
+    let anchor = time();
+    capture(&engine, matrix, row, anchor);
+    recall(&mut engine, "timed");
+    let state = current(&engine, matrix);
+    assert_eq!(state.transition.duration_ms, 1000);
+    let launch = state.launch_id.unwrap();
+    let video = capture(&engine, matrix, row, anchor);
+    assert_eq!(video.inputs.len(), 2);
+    let incoming = video
+        .inputs
+        .iter()
+        .find(|input| input.source == incoming_source)
+        .unwrap()
+        .weight
+        .as_ref()
+        .unwrap();
+    let now = Instant::now();
+    let mut audio = Mix::default();
+    video.control.as_ref().unwrap().capture_audio(now, &mut audio).unwrap();
+    let incoming_audio = audio.files.iter().find(|source| source.id == (row, launch)).unwrap();
+    for (millis, expected) in [(250, 0.8), (500, 0.2)] {
+        let video = incoming.sample(at(anchor, millis)).get();
+        let audio = incoming_audio.weight.at(now + Duration::from_millis(millis));
+        assert!((video - expected).abs() < 0.001, "video {video}");
+        assert!((audio - expected).abs() < 0.03, "audio {audio}");
+    }
+    edit(
+        &mut engine,
+        matrix,
+        MatrixEdit::LaunchColumn {
+            column: first,
+            mode: LaunchMode::Configured,
+        },
+    );
+    let interrupted_at = at(anchor, 500);
+    let interrupted = capture(&engine, matrix, row, interrupted_at);
+    let outgoing = interrupted
+        .inputs
+        .iter()
+        .find(|input| input.source == incoming_source)
+        .unwrap()
+        .weight
+        .as_ref()
+        .unwrap();
+    assert!((outgoing.sample(interrupted_at).get() - 0.2).abs() < 0.001);
+}
+
+#[test]
 fn create_audio_only_on_a_prepared_address_reuses_the_cell_and_is_undoable() {
     let mut engine = fixture();
     let matrix = create(&mut engine, MediaKind::Matrix).media;

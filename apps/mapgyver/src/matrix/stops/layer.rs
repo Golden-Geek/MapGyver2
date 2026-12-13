@@ -36,20 +36,7 @@ pub(super) fn stop(engine: &mut AppEngine, media: MediaId, layer: LayerId) -> Re
         &control,
         crate::applications::demand::DemandLimits::default().columns,
     )?;
-    let mut applications = control.layer_retained_applications(layer);
-    applications.extend(
-        axis.cell_apps
-            .get(&(layer, column))
-            .map(|&application| (column, application)),
-    );
-    if !individual {
-        applications.extend(
-            axis.column_applications(column)
-                .map(|application| (column, application)),
-        );
-    }
-    applications.sort_by_key(|(column, application)| (column.0.0, application.0.0));
-    applications.dedup();
+    let stop = prepare_layer_stop(&control, &axis, layer, column, individual);
     let launch = uuid::Uuid::new_v4();
     let mut requests = desired.layers.to_vec();
     requests.retain(|request| request.layer != layer);
@@ -70,11 +57,30 @@ pub(super) fn stop(engine: &mut AppEngine, media: MediaId, layer: LayerId) -> Re
     let event = CustomEvent::from_latest_payload(MATRIX_PLAYBACK_EVENT, Some(root), &desired)
         .map_err(|error| error.to_string())?;
     engine.edits.push(Edit::EmitCustomEvent { event });
-    control.stage_layer_stop(
-        desired.clone(),
-        engine.edits.completion(),
-        videos,
-        PreparedStop { layer, applications },
-    );
+    control.stage_layer_stop(desired.clone(), engine.edits.completion(), videos, stop);
     Ok(MediaEditResult::MatrixPlayback { snapshot: desired })
+}
+
+pub(in crate::matrix) fn prepare_layer_stop(
+    control: &crate::matrix::playback::PlaybackControl,
+    axis: &crate::matrix::application_axis::ApplicationAxis,
+    layer: LayerId,
+    column: ColumnId,
+    individual: bool,
+) -> PreparedStop {
+    let mut applications = control.layer_retained_applications(layer);
+    applications.extend(
+        axis.cell_apps
+            .get(&(layer, column))
+            .map(|&application| (column, application)),
+    );
+    if !individual {
+        applications.extend(
+            axis.column_applications(column)
+                .map(|application| (column, application)),
+        );
+    }
+    applications.sort_by_key(|(column, application)| (column.0.0, application.0.0));
+    applications.dedup();
+    PreparedStop { layer, applications }
 }
