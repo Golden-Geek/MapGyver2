@@ -26,6 +26,10 @@ on:
         default: debug
         options: [debug, release]
   workflow_call:
+    inputs:
+      macos_only:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -215,6 +219,7 @@ jobs:
           if-no-files-found: error
 
   linux-workbench:
+    if: ${{ !inputs.macos_only }}
     name: MapGyver Debian package, desktop and preview (Linux x86_64)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -271,7 +276,7 @@ jobs:
 
   windows-x64-release:
     name: MapGyver Windows x64 installer
-    if: github.ref_type == 'tag' || github.ref_name == 'migration/repository-split' || (github.event_name == 'workflow_dispatch' && inputs.profile == 'release' && github.ref_name == github.event.repository.default_branch)
+    if: ${{ !inputs.macos_only && (github.ref_type == 'tag' || github.ref_name == 'migration/repository-split' || (github.event_name == 'workflow_dispatch' && inputs.profile == 'release' && github.ref_name == github.event.repository.default_branch)) }}
     runs-on: windows-latest
     timeout-minutes: 75
     steps:

@@ -2,30 +2,85 @@ name: Publish MapGyver 2 beta
 
 on:
   push:
-    tags: ['1.0.0b*']
+    tags: ['1.0.0b*', 'mapgyver-b14-recovery-*']
 
 permissions:
   contents: read
 
+env:
+  MAPGYVER_RELEASE_TAG: ${{ startsWith(github.ref_name, 'mapgyver-b14-recovery-') && '1.0.0b14' || github.ref_name }}
+  MAPGYVER_B14_COMMIT: '64f81bba6ee3cefe28f74cab4c7440bdb2141647'
+  MAPGYVER_B14_RUN: '49111517855'
+  MAPGYVER_B14_ARTIFACTS: '16676241980,16676060960,16676001168,16675852735'
+
 concurrency:
-  group: mapgyver-release-${{ github.ref }}
+  group: mapgyver-release-${{ startsWith(github.ref_name, 'mapgyver-b14-recovery-') && '1.0.0b14' || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
+  source:
+    name: Verify the original beta tag and reusable packages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        if: startsWith(github.ref_name, 'mapgyver-b14-recovery-')
+      - name: Confirm release source and previously verified platform jobs
+        if: startsWith(github.ref_name, 'mapgyver-b14-recovery-')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "refs/tags/$MAPGYVER_RELEASE_TAG:refs/tags/$MAPGYVER_RELEASE_TAG"
+          tag_commit=$(git rev-parse "refs/tags/$MAPGYVER_RELEASE_TAG^{commit}")
+          test "$tag_commit" = "$MAPGYVER_B14_COMMIT"
+          git diff --exit-code "$tag_commit" HEAD -- . \
+            ':(exclude).github/workflows/mapgyver-platform.yml' \
+            ':(exclude).github/workflows/mapgyver-release.yml' \
+            ':(exclude).github/workflows/mapgyver-windows-arm64.yml' \
+            ':(exclude)tools/mapgyver/ffmpeg/build-encoder-dependencies.py' \
+            ':(exclude)tools/mapgyver/ffmpeg/build-windows-arm64.sh' \
+            ':(exclude)tools/mapgyver/ffmpeg/prepare-macos.sh' \
+            ':(exclude)tools/mapgyver/ffmpeg/tests/macos-cache.sh'
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$MAPGYVER_B14_RUN"
+          gh api "$run" | jq -e --arg sha "$tag_commit" --arg tag "$MAPGYVER_RELEASE_TAG" \
+            '.head_sha == $sha and .head_branch == $tag and .event == "push"'
+          jobs=$(gh api "$run/attempts/1/jobs")
+          for job in \
+            'desktop / MapGyver Debian package, desktop and preview (Linux x86_64)' \
+            'desktop / MapGyver Windows x64 installer' \
+            'linux-arm / Build and test the Debian 13 arm64 package' \
+            'linux-arm / Build and test the Debian 13 armhf package'; do
+            jq -e --arg name "$job" '.jobs | any(.name == $name and .conclusion == "success")' <<< "$jobs"
+          done
+          gh api "$run/artifacts" | jq -e --arg ids "$MAPGYVER_B14_ARTIFACTS" \
+            '[.artifacts[] | select(.expired == false and .size_in_bytes > 0) | .id | tostring] as $available
+            | ($ids | split(",")) - $available == []'
+
   desktop:
+    needs: source
     uses: ./.github/workflows/mapgyver-platform.yml
+    with:
+      macos_only: ${{ startsWith(github.ref_name, 'mapgyver-b14-recovery-') }}
 
   linux-arm:
+    if: ${{ !startsWith(github.ref_name, 'mapgyver-b14-recovery-') }}
     uses: ./.github/workflows/mapgyver-linux-arm.yml
 
   windows-arm64:
+    needs: source
     uses: ./.github/workflows/mapgyver-windows-arm64.yml
 
   publish:
     name: Publish the CI-verified installers
     needs: [desktop, linux-arm, windows-arm64]
+    if: ${{ !cancelled() && needs.desktop.result == 'success' && needs.windows-arm64.result == 'success' && (needs.linux-arm.result == 'success' || (startsWith(github.ref_name, 'mapgyver-b14-recovery-') && needs.linux-arm.result == 'skipped')) }}
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v6
@@ -37,6 +92,14 @@ jobs:
           pattern: mapgyver*
           path: packages-to-publish
 
+      - uses: actions/download-artifact@v8
+        if: startsWith(github.ref_name, 'mapgyver-b14-recovery-')
+        with:
+          artifact-ids: ${{ env.MAPGYVER_B14_ARTIFACTS }}
+          path: packages-to-publish
+          run-id: ${{ env.MAPGYVER_B14_RUN }}
+          github-token: ${{ github.token }}
+
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -46,7 +109,7 @@ jobs:
         env:
           MAPGYVER_UPDATE_PUBLIC_KEY: ${{ vars.MAPGYVER_UPDATE_PUBLIC_KEY }}
         run: |
-          tag=$GITHUB_REF_NAME
+          tag=$MAPGYVER_RELEASE_TAG
           [[ "$tag" =~ ^([0-9]+\.[0-9]+\.[0-9]+)b([1-9][0-9]*)$ ]]
           version="${BASH_REMATCH[1]}-beta.${BASH_REMATCH[2]}"
           test "$(jq -r .version apps/mapgyver/tauri.conf.json)" = "$version"
@@ -91,18 +154,30 @@ jobs:
             # Use a signer that records the version in the authenticated signature comment.
             npx --yes --package=@tauri-apps/cli@2.13.0 -- tauri signer sign --app-version "$version" "$file"
           done
-          node tools/release/mapgyver-update.mjs release "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" "$version"
+          node tools/release/mapgyver-update.mjs release "$MAPGYVER_RELEASE_TAG" "$GITHUB_REPOSITORY" "$version"
 
       - name: Publish the GitHub prerelease
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=$GITHUB_REF_NAME
+          tag=$MAPGYVER_RELEASE_TAG
+          release_commit=$GITHUB_SHA
+          notes="apps/mapgyver/releases/$tag.md"
+          if [[ "$GITHUB_REF_NAME" != "$tag" ]]; then
+            release_commit=$MAPGYVER_B14_COMMIT
+            original_notes="$notes"
+            notes=$(mktemp)
+            cp "$original_notes" "$notes"
+            printf '\nThe macOS and Windows ARM64 installers include packaging fixes from [commit %s](https://github.com/%s/commit/%s). The other installers passed qualification in the [original beta 14 run](https://github.com/%s/actions/runs/%s).\n' \
+              "${GITHUB_SHA:0:9}" "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$MAPGYVER_B14_RUN" >> "$notes"
+          fi
+          remote_commit=$(git ls-remote --exit-code origin "refs/tags/$tag^{}" | cut -f1)
+          test "$remote_commit" = "$release_commit"
           expected=$(find release -maxdepth 1 -type f -printf '%f\n' | sort)
           if ! draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
             gh release create "$tag" --verify-tag --draft --prerelease --latest=false \
-              --title "MapGyver 2 $tag" --notes-file "apps/mapgyver/releases/$tag.md"
+              --title "MapGyver 2 $tag" --notes-file "$notes"
             draft=true
           fi
           if [[ "$draft" == true ]]; then
