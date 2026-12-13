@@ -6,6 +6,7 @@ import unittest
 
 ANALYZER = runpy.run_path(str(Path(__file__).parents[1] / "analyze-pipeline.py"))
 RUNNER = runpy.run_path(str(Path(__file__).parents[1] / "run-qualification.py"))
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
 def timing(rows):
@@ -74,7 +75,7 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(trace["pending"], 1)
 
     def test_preserved_stale_binary_attempt_cannot_validate_schema_13(self):
-        path = Path(__file__).parents[3] / "docs/progress/evidence/mapgyver-m01-pipeline-stale-binary-2026-10-28.json"
+        path = FIXTURES / "mapgyver-m01-pipeline-stale-binary-2026-10-28.json"
         packet = json.loads(path.read_text(encoding="utf-8"))["packets"][0]
         evidence = RUNNER["decode_evidence"](packet)
         release = runpy.run_path(str(Path(__file__).parents[1] / "analyze-release.py"))
@@ -82,7 +83,7 @@ class PipelineTests(unittest.TestCase):
             release["analyze_sample"](evidence)
 
     def test_old_combined_query_end_cannot_validate_split_stage_schema(self):
-        path = Path(__file__).parents[3] / "docs/progress/evidence/mapgyver-m01-pipeline-intel-controls-2026-10-28.json"
+        path = FIXTURES / "mapgyver-m01-pipeline-intel-controls-2026-10-28.json"
         evidence = RUNNER["decode_evidence"](json.loads(path.read_text(encoding="utf-8"))["packets"][0])
         evidence["schema_version"] = 14
         release = runpy.run_path(str(Path(__file__).parents[1] / "analyze-release.py"))
@@ -91,7 +92,7 @@ class PipelineTests(unittest.TestCase):
 
     def test_split_query_signal_and_flush_preserve_distinct_nonoverlapping_boundaries(self):
         release = runpy.run_path(str(Path(__file__).parents[1] / "analyze-release.py"))
-        path = Path(__file__).parents[3] / "docs/progress/evidence/mapgyver-m01-pipeline-intel-controls-2026-10-28.json"
+        path = FIXTURES / "mapgyver-m01-pipeline-intel-controls-2026-10-28.json"
         evidence = RUNNER["decode_evidence"](json.loads(path.read_text(encoding="utf-8"))["packets"][0])
         generation = evidence["run"]["report"]["generations"][0]
         trace = generation["operation_timing"]

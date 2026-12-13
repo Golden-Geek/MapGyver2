@@ -3,7 +3,7 @@
 MapGyver owns child-media authoring, Placement Parameters, geometry and panel queries.
 Golden owns generic Inspector/history, panel persistence, transport and the desktop host.
 The current phase audit and retained qualification limits live in
-[the M06 panel report](../../../../docs/progress/mapgyver-m06-panels.md).
+[the M06 panel report](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m06-panels.md).
 
 From the repository root:
 

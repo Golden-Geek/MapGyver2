@@ -31,4 +31,4 @@ are never silently truncated or changed to make allocation succeed.
 Behavioral coverage lives under `screens/tests/sender_names.rs` and `screens/tests/scripting.rs`.
 `tests/browser/sender-names.mjs` exercises the actual bundled Inspector and public transport,
 with independent SDK discovery and exact consumer pixels. The owning acceptance report is
-[M14 sender names](../progress/mapgyver-m14-sender-names.md).
+[M14 sender names](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m14-sender-names.md).

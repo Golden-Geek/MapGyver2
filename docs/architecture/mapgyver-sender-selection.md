@@ -73,7 +73,7 @@ catalog options remain intact. This preserves the editable Manual/Auto control
 and prevents sender disappearance after project reload from rejecting its current
 exact name.
 
-M11/5 is Accepted. The [pinned acceptance receipt](../progress/evidence/mapgyver-m11-sender-selection-2026-11-04.json)
+M11/5 is Accepted. The [pinned acceptance receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m11-sender-selection-2026-11-04.json)
 covers software, real headless controls and the native bundled WebView: open-list
 appearance, inline Detect, Auto-only Enums, disappearance/restart/rename, independent
 channels, foreign-adapter isolation, history, Save/New/Load, post-load mode changes
@@ -82,7 +82,7 @@ and post-load sender recovery. Eleven independent GPU images verify both outputs
 normally. Screenshots are reviewed. Original timing/device-removal and complete
 app-control retirement qualification remain separate gates.
 
-M13/1's [default-creation acceptance](../progress/evidence/mapgyver-m13-sender-defaults-2026-11-06.json)
+M13/1's [default-creation acceptance](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-sender-defaults-2026-11-06.json)
 supersedes the earlier Manual creation default. All creation surfaces, script/command callers,
 single-step history, explicit None/Manual choices, duplication and reload pass in the app suite.
 An ordinary headless host with actual SDK zero/one/two-sender catalogs and the bundled generic

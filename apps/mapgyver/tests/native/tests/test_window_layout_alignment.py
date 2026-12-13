@@ -9,8 +9,8 @@ import zipfile
 
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[5]
 NATIVE = Path(__file__).resolve().parents[1]
+FIXTURES = NATIVE / "fixtures"
 sys.path.insert(0, str(NATIVE))
 SPEC = importlib.util.spec_from_file_location("visible_zoom", NATIVE / "visible_zoom.py")
 MODULE = importlib.util.module_from_spec(SPEC)
@@ -48,7 +48,7 @@ class WindowLayoutAlignment(unittest.TestCase):
              ("window-layout.json", "editor-layout.json")),
         )
         for name, cases, layouts in archives:
-            with zipfile.ZipFile(ROOT / "docs/progress/evidence" / name) as source:
+            with zipfile.ZipFile(FIXTURES / name) as source:
                 for case in cases:
                     for layout in layouts:
                         result = json.loads(source.read(case + "/" + layout))

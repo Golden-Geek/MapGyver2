@@ -100,7 +100,7 @@ active gesture. Project/session/snapshot transitions fence late receipts.
 The existing Matrix adapter provides Layer body dragging and eight resize handles, including
 inactive Layers inside Layer Groups. The generic Inspector and canvas edit the same Parameters;
 pointer editing never launches playback. Native input/history and retained binding checks are
-recorded in the [Layer geometry receipt](../progress/evidence/mapgyver-m12-layer-geometry-2026-11-05.json).
+recorded in the [Layer geometry receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m12-layer-geometry-2026-11-05.json).
 
 The [per-Layer Cell-content view](mapgyver-cell-layout.md) supplies bounded navigation, inactive
 preview and Cell move/resize. The verified [Cell placement contract](mapgyver-cell-placement.md)
@@ -130,6 +130,6 @@ newly created nodes alone wait for a guarded graph delta. This keeps the Inspect
 owner aligned when a selected Cell resolves to its Layer canvas, without scanning the graph
 or weakening the cancellation rule for later selection changes.
 
-The [complete M12/7 acceptance](../progress/evidence/mapgyver-m12-spatial-acceptance-2026-11-05.json)
+The [complete M12/7 acceptance](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m12-spatial-acceptance-2026-11-05.json)
 reconciles native controls, qualified pixels and large sparse projects. The
 [current ledger](../progress/mapgyver-status.md) retains separate physical/performance/final qualification.

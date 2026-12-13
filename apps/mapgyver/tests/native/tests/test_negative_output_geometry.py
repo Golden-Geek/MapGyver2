@@ -6,7 +6,8 @@ import unittest
 import zipfile
 
 
-ARCHIVE = Path(__file__).resolve().parents[5] / "docs/progress/evidence/mapgyver-m05-negative-origin-2026-11-06/negative-origin.zip"
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+ARCHIVE = FIXTURES / "mapgyver-m05-negative-origin-2026-11-06/negative-origin.zip"
 
 
 class NegativeOutputGeometry(unittest.TestCase):

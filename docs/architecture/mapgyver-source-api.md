@@ -87,9 +87,9 @@ no update polling. Disable/removal invalidates pending command-owned requests. R
 copy and Undo/Redo restore authored configuration without firing commands. Results use the
 same committed callback envelope and media result event; rejected executions also set a
 command warning. The revised M04/1 contract is
-[accepted with source/test and bundled workflow evidence](../progress/mapgyver-m04-source-api.md).
+[accepted with source/test and bundled workflow evidence](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m04-source-api.md).
 Native variant Resolution/sharing is
-[accepted on both hardware adapters](../progress/mapgyver-m04-variants.md). Full native
+[accepted on both hardware adapters](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m04-variants.md). Full native
 lifecycle/resource parity, Reference and Media Preview retain separate open gates in the
 [status ledger](../progress/mapgyver-status.md).
 
@@ -114,6 +114,6 @@ The embedded `applications/script_template.js` supplies request examples and
 `onApplicationLifecycle(event)`. Project/sequence and runtime/launch identity describe the
 ordered lifecycle of a shared runtime owner; runtime inspection maps it to current consumers.
 These event-driven callbacks use the existing project-fenced delivery, with no idle polling.
-[The API milestone evidence](../progress/mapgyver-m08-control-api.md) covers software and bundled
+[The API milestone evidence](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m08-control-api.md) covers software and bundled
 command UI behavior. The complete native picker, target/access, recovery and shutdown acceptance
 remains M08/4 in the status ledger.

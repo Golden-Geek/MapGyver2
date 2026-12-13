@@ -464,7 +464,7 @@ def analyze_series(packets):
                      and spec.get("warmup_seconds") == 30 and spec.get("sample_seconds") == 120)
     return {
         "scope": "measured native submission/GPU/logical-resource/consumer-age subset; not full M01",
-        "contract": "docs/progress/mapgyver-qualification-contract.md",
+        "contract": "https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-qualification-contract.md",
         "three_immutable_release_samples": bool(repeated),
         "samples": [analyze_sample(item) for item in evidence],
         "still_unqualified": [

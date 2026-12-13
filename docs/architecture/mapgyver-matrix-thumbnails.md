@@ -42,4 +42,4 @@ withdrawal, maximum metadata capacity and generated parity. Both-GPU native test
 transparent margins, half-alpha source pixels, 256 shared repetitions and independent outputs.
 Actual MapGyver window checks additionally cover grouped grids, live resize, scroll, virtualized
 reuse, viewport resizing and unchanged SDK output pixels. See the
-[M12/9 evidence](../progress/evidence/mapgyver-m12-thumbnail-fit-2026-11-06.json).
+[M12/9 evidence](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m12-thumbnail-fit-2026-11-06.json).

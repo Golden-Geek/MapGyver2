@@ -54,14 +54,14 @@ trigger contract. Retained render clips pin their prior application references a
 regrouping and deletion; captured outgoing plans keep their final-use references. New captures
 release those references after transition settlement. The normalized application runtime owns
 process sharing and stop/re-entry; the Matrix does not launch or supervise a second process path.
-[Demand/lifecycle evidence](../progress/evidence/mapgyver-m12-group-demand-2026-11-05.json)
+[Demand/lifecycle evidence](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m12-group-demand-2026-11-05.json)
 covers real owned nested-group sharing, 20 unload/reload cycles, five stopping re-entries,
 reload/delete/Undo and shutdown, alongside software range and retained-plan checks.
 
 The group grid and actual standard Inspector are verified in the native WebView, including
 Normal/Hidden parameter history and offscreen editing. Actual group-owned Normal/Hidden window
 visibility also passes. Native group source/output integration and requested/submitted/stopping
-markers complete the [M12/4 functional acceptance audit](../progress/evidence/mapgyver-m12-group-acceptance-2026-11-05.json).
+markers complete the [M12/4 functional acceptance audit](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m12-group-acceptance-2026-11-05.json).
 
 Requested group IDs are projected from committed Column-origin playback requests. Renderer
 plan stamps carry their own group ancestry through installation and submission; a later

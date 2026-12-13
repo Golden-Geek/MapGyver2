@@ -18,4 +18,4 @@ The channel's embedded subtitles come from the intro file. A local subtitle file
 
 The typed channel parameters use the existing Inspector, project edits and persistence. The metadata worker probes both clips without render demand. The file worker converts the separate sequence to the intro dimensions so consumers keep one stable texture and both images can share a crossfade. Each decoder retains its existing admission charge. If the overlap decoder cannot acquire storage, playback keeps the primary picture and retries admission. The single-file path continues to use its existing native codec tiers.
 
-[M16/2](../plan/MapGyver_Implementation_Plan.md#earlier-sgf-feedback-m1616) owns the feature checks. Hardware performance qualification is tracked with the broader Video gates.
+[M16/2](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#earlier-sgf-feedback-m1616) owns the feature checks. Hardware performance qualification is tracked with the broader Video gates.

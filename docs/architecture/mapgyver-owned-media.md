@@ -124,9 +124,9 @@ previously uncaptured Cells. These runtime records never persist; all authored s
 in their typed Parameter children.
 
 The Composition and Matrix ownership/retirement foundation now passes
-[M04/7 functional Reference acceptance](../progress/evidence/mapgyver-reference-native-2026-11-03.json),
+[M04/7 functional Reference acceptance](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-reference-native-2026-11-03.json),
 including both-adapter mixed/native copying, sharing, resampling and final-use retirement.
-Whole-app scale remains required under Q04. [M06/1's model contract](../progress/mapgyver-m06-model.md)
+Whole-app scale remains required under Q04. [M06/1's model contract](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m06-model.md)
 is accepted; degree-based Rotation now uses Placement v2.
 New handles/anchors, bounded independent panels and complete native/editor acceptance retain
 their separate gates. See the [status ledger](../progress/mapgyver-status.md).
@@ -152,7 +152,7 @@ Verification for the Matrix ownership/retirement foundation (2026-11-03):
   five-pass bounded Matrix test still rejects the extra group scratch pass without raising budgets.
 
 These foundation software checks are supplemented by
-[native Reference acceptance](../progress/evidence/mapgyver-reference-native-2026-11-03.json):
+[native Reference acceptance](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-reference-native-2026-11-03.json):
 all three source kinds pass the complete matrix on Intel Graphics and NVIDIA RTX 5080,
 including removed-copy playback and Unload/final-use retirement. M06/M07 redesigned editors
 and whole-app resource/performance qualification retain their separate gates.

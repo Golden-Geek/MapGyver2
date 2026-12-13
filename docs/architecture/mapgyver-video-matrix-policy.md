@@ -8,7 +8,7 @@ Authoring provides settings and inspection. Committed Matrix **Cut and configure
 actions use the runtime leases below. Cut/Stop and hosted scripts share the same
 receipt boundary; configured activation and outgoing completion also work without
 a renderer. Source lifecycle uses the reconciliation path below. The
-[M10/7 audit](../progress/evidence/mapgyver-m10-matrix-video-policy-2026-11-12.json)
+[M10/7 audit](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m10-matrix-video-policy-2026-11-12.json)
 records software/caller parity and both-GPU native policy, ownership and retirement acceptance.
 Changing a setting alone leaves transport as it is.
 
@@ -116,7 +116,7 @@ An expired transition must never stop a newly active or still-shared clock. This
 is app-owned demand and transport policy; GPU completion and decoder ownership
 remain at their existing public Golden boundaries.
 
-The [implementation plan](../plan/MapGyver_Implementation_Plan.md#m10--deliver-video-playback-in-codec-tiers)
+The [implementation plan](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#m10--deliver-video-playback-in-codec-tiers)
 owns acceptance: all policy combinations, shared consumers and manual transport,
 Matrix enabled/Stop behavior, all callers/history/copy/reload, and actual native
 playback after software prerequisites. Authoring tests alone do not accept M10/7.

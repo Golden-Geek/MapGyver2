@@ -5,7 +5,7 @@ Golden supplies reusable execution, host and workbench mechanisms. Windows x64 i
 target. This document describes the **revised target architecture**, merged on 2026-11-02;
 implementation and verification state belong only to the
 [status page](../progress/mapgyver-status.md). Execute the
-[implementation plan](../plan/MapGyver_Implementation_Plan.md).
+[implementation plan](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md).
 
 The [Reference implementation boundary](mapgyver-reference-media.md) explains typed targets,
 virtual channel identities, shared target rendering and channel-specific cycle validation.
@@ -222,7 +222,7 @@ The GPU worker presents each Screen texture through an sRGB window surface. X11 
 show the window on the first admitted submission. The host destroys each window after its
 surface retires.
 The workbench advertises underlay availability independently from the output windows.
-[M19](../plan/MapGyver_Implementation_Plan.md#m19--cross-platform-delivery) tracks native pixels,
+[M19](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#m19--cross-platform-delivery) tracks native pixels,
 display recovery and output cadence. The [FFmpeg packaging guide](../../tools/mapgyver/ffmpeg/README.md)
 describes the independently runnable macOS bundle and the Linux development SDK.
 
@@ -403,7 +403,7 @@ Audio is outside scope.
 
 ## Qualification
 
-The [qualification contract](../progress/mapgyver-qualification-contract.md) owns workloads,
+The [qualification contract](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-qualification-contract.md) owns workloads,
 budgets and reporting. Preserve M03 timing/memory/recovery and M05 physical/DPI/input gates,
 including historical failures and unapproved scope proposals. Revised Q03 uses a single-output
 Composition and References; Video adds frame-numbered mixed-rate seek/concurrency fixtures and

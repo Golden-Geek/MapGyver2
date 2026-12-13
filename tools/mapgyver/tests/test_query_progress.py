@@ -6,11 +6,12 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
 ANALYZE = runpy.run_path(str(ROOT / "tools/mapgyver/analyze-query-progress.py"))["analyze"]
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
 class QueryProgressTests(unittest.TestCase):
     def test_retained_native_negative_controls_do_not_become_a_pass_after_drain(self):
-        path = ROOT / "docs/progress/evidence/mapgyver-m01-query-progress-nvidia-2026-10-28.json"
+        path = FIXTURES / "mapgyver-m01-query-progress-nvidia-2026-10-28.json"
         artifact = json.loads(path.read_text())
         result = ANALYZE(artifact)
         self.assertEqual([(r["admitted"], r["busy"]) for r in result["runs"]],
@@ -18,7 +19,7 @@ class QueryProgressTests(unittest.TestCase):
         self.assertTrue(all(r["zero_after_fence"] for r in result["runs"]))
 
     def test_missing_ticks_hidden_padding_and_false_retirement_are_rejected(self):
-        path = ROOT / "docs/progress/evidence/mapgyver-m01-query-progress-nvidia-2026-10-28.json"
+        path = FIXTURES / "mapgyver-m01-query-progress-nvidia-2026-10-28.json"
         artifact = json.loads(path.read_text())
         for mutation in ("missing", "padding", "retained", "clock"):
             damaged = copy.deepcopy(artifact)

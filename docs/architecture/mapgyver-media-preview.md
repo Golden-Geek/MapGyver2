@@ -182,7 +182,7 @@ and recovery path, without falling back to lower precision.
 Verification state and remaining native/output acceptance belong to the
 [status ledger](../progress/mapgyver-status.md), not this boundary description.
 
-The [functional requirement audit](../progress/evidence/mapgyver-media-preview-native-2026-11-03.json)
+The [functional requirement audit](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-media-preview-native-2026-11-03.json)
 links the backend, bundled and native workflows, including eight simultaneous views, actual
 transport reconnect and independent Screen/Spout delivery through final preview closure.
 Physical display/DPI and whole-app timing/resource qualification keep their own gates.
