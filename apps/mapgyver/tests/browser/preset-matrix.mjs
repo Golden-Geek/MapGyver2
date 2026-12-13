@@ -1,0 +1,274 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { openInitialScreenHeadless } from '../headless/initial-screen-host.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright-core');
+const directory = path.resolve(process.argv[2]);
+assert(process.env.MAPGYVER_TEST_BINARY, 'Set MAPGYVER_TEST_BINARY to the MapGyver executable.');
+await mkdir(path.dirname(directory), { recursive: true });
+await mkdir(directory);
+const host = await openInitialScreenHeadless(directory, { frontend: true });
+let browser;
+let page;
+let token;
+let stage = 'fixture';
+const errors = [];
+
+async function post(route, body) {
+	const response = await fetch(`${host.base}/api/ui/${route}`, {
+		method: 'POST',
+		signal: AbortSignal.timeout(6000),
+		headers: {
+			'Content-Type': 'application/json',
+			...(token ? { Authorization: `Bearer ${token}` } : {})
+		},
+		body: JSON.stringify(body)
+	});
+	const result = await response.json();
+	assert(response.ok, JSON.stringify(result));
+	return result;
+}
+
+const snapshot = () => post('snapshot', { scope: 'wholeGraph' });
+const operation = (operation, payload) =>
+	intent({ kind: 'invokeAppOperation', namespace: 'golden.presets', operation, payload });
+
+async function intent(edit) {
+	const ack = await post('intent', edit);
+	assert(ack.success, JSON.stringify(ack));
+	return ack;
+}
+
+async function preset(parent, label) {
+	const ack = await intent({
+		kind: 'createUserItem',
+		parent,
+		node_type: 'preset',
+		label,
+		initial_params: []
+	});
+	return ack.created_node;
+}
+
+try {
+	token = (await post('session', {})).token;
+	const initial = await snapshot();
+	const quality = initial.nodes.find(
+		(node) => node.node_type === 'mapgyver.project.render_quality'
+	);
+	const source = initial.nodes.find(
+		(node) => quality.children.includes(node.node_id) && node.decl_id === 'color_precision'
+	);
+	const capturedValue = source.data.param.value;
+	const alternateValue = { Enum: 'Economy (8-bit)' };
+	assert.notDeepEqual(capturedValue, alternateValue);
+	const dashboard = initial.nodes.find((node) => node.node_type === 'dashboard');
+	assert(dashboard);
+	const dashboardPage = await intent({
+		kind: 'createUserItem',
+		parent: dashboard.node_id,
+		node_type: 'dashboard_page',
+		label: 'Preview controls',
+		initial_params: []
+	});
+	await intent({
+		kind: 'createDashboardNodeWidget',
+		parent: dashboardPage.created_node.node_id,
+		target: source.node_id
+	});
+	const added = await operation('edit', {
+		kind: 'addMember',
+		source: source.uuid,
+		destination: { kind: 'newGroup', label: 'Matrix test' }
+	});
+	const { membership } = added.result.value;
+	const scopedSlot = { member: membership.member, target: { node: source.uuid, aspect: null } };
+	const graph = await snapshot();
+	const group = graph.nodes.find((node) => node.uuid === membership.group);
+	const folder = graph.nodes.find(
+		(node) => group.children.includes(node.node_id) && node.decl_id === 'presets'
+	);
+	const base = await preset(folder.node_id, 'Scene base');
+	await preset(base.node_id, 'Scene variation');
+	for (let index = 1; index <= 36; index++) await preset(folder.node_id, `Scene ${index}`);
+	let rowCount = 1;
+	for (const node of initial.nodes) {
+		if (rowCount >= 58) break;
+		if (
+			node.uuid === source.uuid ||
+			node.data.kind !== 'parameter' ||
+			node.data.param.read_only ||
+			Object.hasOwn(node.data.param.value, 'Trigger')
+		)
+			continue;
+		const eligible = await operation('inspect', { kind: 'forSource', source: node.uuid });
+		if (!eligible.result.value.eligible) continue;
+		await operation('edit', {
+			kind: 'addMember',
+			source: node.uuid,
+			destination: { kind: 'existingGroup', group: group.uuid }
+		});
+		rowCount++;
+	}
+	assert(rowCount >= 24, `Expected a vertically scrollable Matrix, got ${rowCount} members`);
+	await operation('edit', {
+		kind: 'capture',
+		preset: base.uuid,
+		mode: { kind: 'manualSelection', members: [], slots: [scopedSlot] }
+	});
+	await intent({
+		kind: 'setParam',
+		node: source.node_id,
+		value: alternateValue,
+		behaviour: 'Append'
+	});
+
+	browser = await chromium.launch({
+		headless: true,
+		...(process.env.GOLDEN_UI_BROWSER_PATH
+			? { executablePath: process.env.GOLDEN_UI_BROWSER_PATH }
+			: { channel: process.platform === 'win32' ? 'msedge' : undefined })
+	});
+	page = await browser.newPage({ viewport: { width: 1680, height: 900 } });
+	page.setDefaultTimeout(8000);
+	page.on('pageerror', (error) => errors.push(String(error)));
+	await page.goto(host.base, { waitUntil: 'networkidle' });
+	const addPanel = page.getByRole('button', { name: 'Add panel in this group' });
+	await addPanel.first().click();
+	await page.getByRole('menuitem', { name: 'Outliner', exact: true }).click();
+	const outliner = page.getByRole('tree', { name: 'Project tree' });
+	await outliner
+		.locator(`.outliner-item-content[data-node-id="${source.node_id}"]`)
+		.getByRole('button', { name: source.meta.label, exact: true })
+		.click();
+	const field = page.locator(`.inspector .parameter-inspector[data-node-id="${source.node_id}"]`);
+	await field.waitFor();
+	await addPanel.nth(1).click();
+	await page.getByRole('menuitem', { name: 'Preset Matrix', exact: true }).click();
+	await addPanel.first().click();
+	await page.getByRole('menuitem', { name: 'Dashboard', exact: true }).click();
+	const widget = page.locator('.dashboard-node-widget-parameter-editor');
+	await widget.waitFor();
+	const panel = page.getByRole('region', { name: 'Preset Matrix', exact: true });
+	const grid = panel.getByRole('grid', { name: 'Preset cells' });
+	const cell = (row, column) =>
+		grid.locator(`[aria-rowindex="${row}"] [role="gridcell"][aria-colindex="${column}"]`);
+	const variation = grid.getByRole('columnheader', { name: 'Scene variation' });
+	const meters = await grid.evaluate((element) => ({
+		rows: element.getAttribute('aria-rowcount'),
+		columns: element.getAttribute('aria-colcount')
+	}));
+	assert.equal(Number(meters.rows), rowCount + 1);
+	assert.equal(Number(meters.columns), 39);
+
+	stage = 'preview both directions and preserve values and history';
+	const historyBeforePreview = (await snapshot()).history;
+	await panel.getByRole('button', { name: 'Preview on hover' }).click();
+	await variation.hover();
+	const incoming = field.locator('.preset-preview-value.inherited');
+	const dashboardIncoming = widget.locator('.preset-preview-value.inherited');
+	await incoming.getByText(capturedValue.Enum).waitFor();
+	await dashboardIncoming.getByText(capturedValue.Enum).waitFor();
+	assert.match(await incoming.getAttribute('title'), /Inherited from Scene base/);
+	await field.hover();
+	await incoming.waitFor({ state: 'hidden' });
+	await dashboardIncoming.waitFor({ state: 'hidden' });
+	await variation
+		.locator('.preset-preview-value.inherited')
+		.getByText(capturedValue.Enum)
+		.waitFor();
+	await panel.getByRole('combobox', { name: 'Group', exact: true }).hover();
+	await variation.locator('.preset-preview-value').waitFor({ state: 'hidden' });
+	const afterPreview = await snapshot();
+	assert.deepEqual(afterPreview.history, historyBeforePreview);
+	assert.deepEqual(
+		afterPreview.nodes.find((node) => node.uuid === source.uuid).data.param.value,
+		alternateValue
+	);
+
+	stage = 'edit the stored cell and verify isolated authoring';
+	const selected = cell(2, 3);
+	await selected.getByText('Inherited', { exact: true }).waitFor();
+	await selected.getByRole('button').click();
+	await grid.press('F2');
+	const editor = panel.getByRole('form', { name: 'Edit stored preset value' });
+	await editor.getByRole('combobox', { name: 'Stored value' }).selectOption(alternateValue.Enum);
+	await editor.getByRole('button', { name: 'Save value' }).click();
+	await selected.getByText('Local', { exact: true }).waitFor();
+	assert.deepEqual(
+		(await snapshot()).nodes.find((node) => node.uuid === source.uuid).data.param.value,
+		alternateValue
+	);
+	await panel.getByRole('button', { name: 'Pin', exact: true }).click();
+	await selected.getByText('Pinned', { exact: true }).waitFor();
+	await panel.getByRole('button', { name: 'Exclude', exact: true }).click();
+	await selected.getByText('Excluded', { exact: true }).waitFor();
+	await panel.getByRole('button', { name: 'Restore inheritance' }).click();
+	await selected.getByText('Inherited', { exact: true }).waitFor();
+	await panel.getByRole('button', { name: 'Recall', exact: true }).click();
+	await field
+		.getByRole('combobox')
+		.locator('option:checked')
+		.filter({ hasText: capturedValue.Enum })
+		.waitFor({ state: 'attached' });
+	await panel.getByRole('button', { name: 'Capture', exact: true }).click();
+	await selected.getByText('Local', { exact: true }).waitFor();
+	await panel.getByRole('button', { name: 'Restore inheritance' }).click();
+	await selected.getByText('Inherited', { exact: true }).waitFor();
+
+	stage = 'expand and collapse a slot page';
+	await grid.getByRole('button', { name: `Expand ${source.meta.label}` }).click();
+	const expandedHeader = grid
+		.locator('[aria-rowindex="3"]')
+		.getByRole('rowheader', { name: source.meta.label });
+	await expandedHeader.waitFor();
+	await cell(3, 3).getByText('Inherited', { exact: true }).waitFor();
+	await grid.getByRole('button', { name: `Collapse ${source.meta.label}` }).click();
+	await expandedHeader.waitFor({ state: 'detached' });
+
+	stage = 'virtualize both axes and navigate with the keyboard';
+	const first = await grid.getByRole('gridcell').count();
+	assert(first < (rowCount * 38) / 3, `Mounted too many cells at the origin: ${first}`);
+	await grid.focus();
+	await grid.press('Control+End');
+	const last = cell(rowCount + 1, 39);
+	await last.waitFor();
+	await last.getByText('Empty', { exact: true }).waitFor();
+	assert.equal(await grid.getAttribute('aria-activedescendant'), await last.getAttribute('id'));
+	await cell(2, 2).waitFor({ state: 'detached' });
+	const far = await grid.getByRole('gridcell').count();
+	assert(far < (rowCount * 38) / 3, `Mounted too many cells at the end: ${far}`);
+
+	stage = 'clear Matrix data on project replacement';
+	await post('project-new', {});
+	await panel.getByText('Add members and presets to a group to view its Matrix.').waitFor();
+	assert.equal(await panel.getByRole('gridcell').count(), 0);
+	assert.deepEqual(errors, []);
+	await writeFile(
+		path.join(directory, 'preset-matrix.json'),
+		JSON.stringify(
+			{
+				passed: true,
+				rows: rowCount,
+				columns: 38,
+				originMounted: first,
+				endMounted: far
+			},
+			null,
+			2
+		)
+	);
+	console.log(
+		`Bundled preset preview and Matrix passed with ${rowCount} rows, 38 columns and ${first}/${far} mounted cells.`
+	);
+} catch (error) {
+	await page
+		?.screenshot({ path: path.join(directory, 'preset-matrix-failure.png') })
+		.catch(() => {});
+	throw new Error(`${stage}\n${host.log()}`, { cause: error });
+} finally {
+	await browser?.close();
+	await host.close();
+}
