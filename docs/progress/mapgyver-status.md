@@ -4,10 +4,11 @@ Updated 13 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| [Golden Presets](../../Preset%20Plan.md) | `███░░░░░░░` **29%** | 2 / 7 phases |
+| [Golden Presets](../../Preset%20Plan.md) | `████░░░░░░` **43%** | 3 / 7 phases |
 | P1 Golden model, storage and provider API | `██████████` **100%** | 1 / 1 gate |
 | P2 capture, inheritance, conflict resolution and queries | `██████████` **100%** | 1 / 1 gate |
-| P3 recall and transition runtime | `░░░░░░░░░░` **0%** | 0 / 1 gate |
+| P3 recall and transition runtime | `██████████` **100%** | 1 / 1 gate |
+| P4 Manager, Inspector, context menus and automation | `░░░░░░░░░░` **0%** | 0 / 1 gate |
 
 ## Past
 
@@ -67,15 +68,53 @@ the MapGyver UI check and both repositories' formatting checks passed.
 [Resolution, capture, member authoring and cache tests](https://github.com/Golden-Geek/GoldenCore/tree/779e211824cd540abadb484efb66550ac84662c7/crates/golden_core/engine/src/presets/tests/project) ·
 [Million-state project check](https://github.com/Golden-Geek/GoldenCore/blob/779e211824cd540abadb484efb66550ac84662c7/crates/golden_core/engine/src/presets/tests/project.rs)
 
+### Golden Presets · P3 accepted
+
+Native recall preflight now reads the resolved preset, a membership, or specific target
+addresses. It samples live values, resolves inherited timing and prepares the shared curve
+for timed recall. Ordinary destinations use Golden's atomic parameter validation.
+Preparation reports missing sources and orders provider actions before any handler runs.
+
+Immediate recall now applies parameter values, enablement, controller settings and
+provider-authored edits in one Golden history transaction. It reconstructs animation
+settings with typed nodes and runs native actions only after the enclosing transaction
+commits.
+
+Timed recall now commits authored destinations up front and publishes temporary outputs
+on the engine clock. Live bindings supply changing destinations without receiving
+intermediate feedback. Tests verify a skipped discrete threshold, save and reload
+during interpolation, per-target takeover, manual edits, Undo and Redo, and provider
+action interruption on supersession.
+
+The engine blends same-tick expression and oscillator outputs and cancels individual
+tracks on manual edits, target removal or Undo. The locked Golden engine suite passed
+**749 tests** with the optimized dispatch path. A separate public-API check verified that
+a nonmonotone curve eases continuous values while discrete thresholds follow elapsed
+time. Golden Core's all-features check, the locked MapGyver library check, the MapGyver
+UI check and both repositories' formatting checks passed. The MapGyver library check
+used an isolated build directory because another process held the usual output files.
+
+At a simulated 60 Hz with **10,000 live parameters** and **1,000,000 stored states**,
+360 engine ticks measured **3.74 ms median**, **4.44 ms p95** and **6.08 ms p99**.
+Frames 1 and 2 exceeded the 16.67 ms budget, with a **43.07 ms** maximum. All 358
+subsequent frames met the budget, and every target matched at the midpoint and end.
+Cold recall took **41.88 ms** and recall with a cached resolution took **30.14 ms**.
+The project codec saved the million states in **929.56 ms** and restored them in
+**1.00 s**. The benchmark ran on Windows 11 with an Intel Core Ultra 9 275HX and Rust
+1.97.0 MSVC, with the Golden engine at optimization level three.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/29bb457cbeded41adede0233aa1e1e80395f12d5) ·
+[Recall tests](https://github.com/Golden-Geek/GoldenCore/blob/29bb457cbeded41adede0233aa1e1e80395f12d5/crates/golden_core/engine/src/presets/tests/project/recall.rs) ·
+[Scale fixture](https://github.com/Golden-Geek/GoldenCore/blob/29bb457cbeded41adede0233aa1e1e80395f12d5/crates/golden_core/engine/tests/preset_scale.rs)
+
 ## Current
 
-### Golden Presets · P3 recall and transition runtime
+### Golden Presets · P4 Manager, Inspector, context menus and automation
 
-The phase starts from the published capture and resolution APIs.
+The published Golden pin provides capture, resolution and recall for the ordinary
+authoring workflow.
 
 ## Next
 
-- [ ] Implement native recall preflight, one authored destination transaction and live
-  transition tracks. Verify controller blending, interruption, Undo and the 10,000-target
-  acceptance benchmark before publishing P3.
+- [ ] Connect the Preset Manager, Inspector, context menus and automation to the shared
+  Golden APIs. Verify group, member and preset authoring through the ordinary workbench.
 - [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) tracks the extension work.
