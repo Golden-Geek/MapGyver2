@@ -125,6 +125,7 @@ export async function verifyAdaptiveMatrixGrid({ page, edit, nativePid }) {
 		'1'
 	);
 	await add.press('Enter');
+	await page.getByRole('menuitem', { name: 'Generators', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Solid Color', exact: true }).click();
 	const populated = await wait(inspect, (s) => s.cells.length === 1 && s.cells[0].media);
 	const remove = cell.getByRole('button', {

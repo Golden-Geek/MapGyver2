@@ -114,6 +114,33 @@ function assertBetweenSamples(frames, index, direction, name) {
 	);
 }
 
+async function assertMotionPastNominalCadence(cell) {
+	const movement = await wait(
+		() =>
+			cell.evaluate((element) => {
+				const fills = [...element.querySelectorAll('progress + span')];
+				const animations = fills.map((fill) => fill.getAnimations()[0]);
+				if (animations.length !== 2 || animations.some((animation) => !animation)) return null;
+				return animations.map((animation, index) => {
+					const time = animation.currentTime;
+					try {
+						animation.currentTime = 110;
+						const width = fills[index].getBoundingClientRect().width;
+						animation.currentTime = 130;
+						return fills[index].getBoundingClientRect().width - width;
+					} finally {
+						animation.currentTime = time;
+					}
+				});
+			}),
+		(value) => value !== null
+	);
+	assert(
+		movement.every((width) => width > 0),
+		'both fills keep moving past the 100 ms sample interval'
+	);
+}
+
 async function assertScrollbarFit(grid) {
 	const { failures, positions } = await grid.evaluate(async (element) => {
 		const root = document.documentElement;
@@ -288,6 +315,7 @@ try {
 	const forward = await progressFrames(cell, 500);
 	assertBetweenSamples(forward, 0, 1, 'forward Video fill');
 	assertBetweenSamples(forward, 1, 1, 'forward loop fill');
+	await assertMotionPastNominalCadence(cell);
 	await video({ kind: 'Pause' });
 	await video({ kind: 'Seek', position_ms: 3700 });
 	await wait(

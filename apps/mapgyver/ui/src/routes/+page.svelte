@@ -20,7 +20,7 @@
 	import MediaManagerPanel from '../lib/media/MediaManagerPanel.svelte';
 	import MapGyverFileExplorer from '../lib/media/MapGyverFileExplorer.svelte';
 	import { provideThumbnailSize } from '../lib/media/thumbnail-size.svelte';
-	import { isBuiltinFx } from '../lib/media/tree';
+	import { isBuiltinFx, isTextEffect } from '../lib/media/tree';
 	import ChannelsInspector from '../lib/media/ChannelsInspector.svelte';
 	import MediaPreviewPanel from '../lib/media/MediaPreviewPanel.svelte';
 	import WebInteractionPanel from '../lib/media/WebInteractionPanel.svelte';
@@ -119,6 +119,9 @@
 	// Medias is a container. Its children are already presented in the Medias panel.
 	registerNodeInspector('mapgyver.media.manager', { childFilter: () => false });
 	registerNodeInspectorMatcher('mapgyver.media.fx.builtin', isBuiltinFx, {
+		component: DomainInspector
+	});
+	registerNodeInspectorMatcher('mapgyver.media.text_effect', isTextEffect, {
 		component: DomainInspector
 	});
 	registerNodeInspectorMatcher(

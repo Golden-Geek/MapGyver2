@@ -1,4 +1,5 @@
 use super::*;
+mod starter;
 
 #[test]
 fn built_in_particle_program_matches_the_renderer_abi() {

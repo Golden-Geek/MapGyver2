@@ -258,7 +258,8 @@ AnalyticPixel shadeAnalytic(Raster input, bool cube) {
         return output;
     }
     [branch] if (work.w == -3.0) {
-        output.color = volumePixel(input.position.xy, mode);
+        if (((uint)look.w & DEFOCUS_RESOLVE) != 0) output.color = resolveDefocus(input.position.xy, mode);
+        else output.color = volumePixel(input.position.xy, mode);
         return output;
     }
     float hit = 0.0;
@@ -268,6 +269,10 @@ AnalyticPixel shadeAnalytic(Raster input, bool cube) {
         output.depth = max(input.position.z, saturate(sphereDepth(mode, hit)));
         if (mode >= 7) {
             output.color = shadowPixel(output.depth, input.tint.a);
+            return output;
+        }
+        [branch] if (((uint)look.w & DEFOCUS_DEPTH) != 0) {
+            output.color = float4(input.tint.rg, 0.0, 1.0);
             return output;
         }
         [branch] if (work.w == -1.0) {

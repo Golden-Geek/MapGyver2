@@ -46,6 +46,7 @@ impl CapturedChannels {
                             | ChannelSource::Picture { .. }
                             | ChannelSource::Shader { .. }
                             | ChannelSource::SolidColor { .. }
+                            | ChannelSource::Text { .. }
                     )
                 });
             if !supported {
@@ -85,6 +86,7 @@ pub(super) struct CapturedChannel {
     pub effects: Vec<CapturedEffect>,
     pub fx_parent: Option<ChannelReference>,
     pub canvas: Option<Arc<super::extensions::canvas::Scene>>,
+    pub text: super::text::Settings,
     #[cfg(particle_gpu)]
     pub compute: Option<Arc<super::extensions::compute::Capture>>,
     #[cfg(particle_gpu)]
@@ -131,6 +133,7 @@ impl CapturedChannel {
             effects: Vec::new(),
             fx_parent: None,
             canvas: None,
+            text: Default::default(),
             #[cfg(particle_gpu)]
             compute: None,
             #[cfg(particle_gpu)]
@@ -452,7 +455,6 @@ pub(crate) fn capture_channels_with_time(
     // Authored graphs may be much larger than one active renderer scene.
     let mut instance_budget = 4096usize;
     let mut playback = super::sequence::instances::PlaybackChannels::new(engine);
-    #[cfg(particle_gpu)]
     let curve_tree = std::cell::OnceCell::new();
     while let Some(output) = pending.pop_front() {
         if let Some((canvas, content)) = playback.take_layer(output) {
@@ -491,6 +493,7 @@ pub(crate) fn capture_channels_with_time(
             .unwrap_or_else(|| frozen.map_or(0, |channel| channel.picture_reload));
         let mut sender_external_only = frozen.is_some_and(|channel| channel.sender_external_only);
         let mut canvas = frozen.and_then(|channel| channel.canvas.clone());
+        let mut text = frozen.map_or_else(super::text::Settings::default, |channel| channel.text.clone());
         #[cfg(particle_gpu)]
         let mut compute = frozen.and_then(|channel| channel.compute.clone());
         #[cfg(particle_gpu)]
@@ -585,6 +588,13 @@ pub(crate) fn capture_channels_with_time(
                         let enabled = signal_enabled && super::routing_enabled(engine, channel.as_ref());
                         if enabled && matches!(definition.source, ChannelSource::ExtensionCanvas) {
                             canvas = super::extensions::canvas(engine, media, values);
+                        }
+                        if matches!(definition.source, ChannelSource::Text { .. }) {
+                            text.placement = channel.text_placement(values);
+                            if let Some(container) = channel.text_effects() {
+                                text.effects =
+                                    super::text::capture(engine, container, values, &mut guards, &curve_tree);
+                            }
                         }
                         #[cfg(particle_gpu)]
                         if enabled && matches!(definition.source, ChannelSource::ExtensionCompute { .. }) {
@@ -1058,6 +1068,7 @@ pub(crate) fn capture_channels_with_time(
             effects,
             fx_parent,
             canvas,
+            text,
             #[cfg(particle_gpu)]
             compute,
             #[cfg(particle_gpu)]
@@ -1096,6 +1107,7 @@ pub(crate) fn capture_channels_with_time(
             effects: Vec::new(),
             fx_parent: None,
             canvas: None,
+            text: Default::default(),
             #[cfg(particle_gpu)]
             compute: None,
             #[cfg(particle_gpu)]

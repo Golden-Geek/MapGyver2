@@ -318,9 +318,15 @@ pub(super) fn build(
             if let Some(scene) = particle_scene(_channel.reference) {
                 let pools = scene.pool_count();
                 let shadows = scene.solid.as_ref().map_or(0, |mesh| mesh.shadow_texture_count());
-                if _channel.particle_owner().is_some() {
+                let room_face = _channel.particle_owner().is_some();
+                let (defocus_passes, defocus_dependencies) = if scene.has_defocus(room_face) {
+                    (2, pools + 3)
+                } else {
+                    (0, 0)
+                };
+                if room_face {
                     // The Room face already has one edge to its simulation owner.
-                    return (0, pools + shadows - 1);
+                    return (defocus_passes, pools + shadows - 1 + defocus_dependencies);
                 }
                 let mut flows = 0;
                 let mut textures = usize::from(
@@ -338,8 +344,8 @@ pub(super) fn build(
                 // One compute owner per pool. Each shadow and the output view
                 // draw all pools directly into their own attachment.
                 return (
-                    pools + flows + shadows,
-                    pools * (2 + textures) + flows * 3 + shadows * (pools + 1),
+                    pools + flows + shadows + defocus_passes,
+                    pools * (2 + textures) + flows * 3 + shadows * (pools + 1) + defocus_dependencies,
                 );
             }
             #[cfg(all(windows, feature = "native-video"))]
@@ -352,6 +358,9 @@ pub(super) fn build(
             {
                 let atlas = usize::from(compute.atlas.is_some());
                 return (1 + atlas, 2 + atlas);
+            }
+            if let Some(ChannelSource::Text { text, rgba, .. }) = _channel.definition.as_ref().map(|def| &def.source) {
+                return (0, usize::from(rgba[3] > 0.0 && !text.trim().is_empty()));
             }
             let drawing_work = canvas_layers(_channel).map_or(0, |layers| {
                 layers
@@ -396,6 +405,7 @@ pub(super) fn build(
                     #[cfg(feature = "video-files")]
                     sequence_frame: None,
                     source: None,
+                    text: None,
                     #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
                     subtitles: None,
                     sender_external_only: false,
@@ -409,6 +419,8 @@ pub(super) fn build(
                     particle_shadows: Vec::new(),
                     #[cfg(particle_gpu)]
                     particle_volume: None,
+                    #[cfg(particle_gpu)]
+                    particle_defocus: None,
                     #[cfg(particle_gpu)]
                     particle_patterns: None,
                     #[cfg(particle_gpu)]
@@ -731,6 +743,35 @@ pub(super) fn build(
                             .map_err(|error| error.to_string())?,
                     );
                 }
+                Some(source @ ChannelSource::Text { .. }) => {
+                    entry.source = None;
+                    resolution =
+                        resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
+                    let extent = resolution.extent.expect("Text canvas extent");
+                    if extent.width().max(extent.height()) > limits.max_texture_dimension {
+                        entry.text = None;
+                        resolution.extent = None;
+                        resolution.availability = ChannelAvailability::Incompatible;
+                    } else if rejected.contains(&reference) {
+                        resolution.availability = ChannelAvailability::Incompatible;
+                    } else {
+                        if !entry
+                            .text
+                            .as_ref()
+                            .is_some_and(|text| text.matches(source, &channel.text, extent))
+                        {
+                            entry.text = Some(crate::media::text::Prepared::new(
+                                source,
+                                channel.text.clone(),
+                                extent,
+                                entry.text.as_ref(),
+                            )?);
+                        }
+                        if let Some(layer) = entry.text.as_ref().and_then(|text| text.layer.clone()) {
+                            operation = RenderOperation::Composite { layers: vec![layer] };
+                        }
+                    }
+                }
                 Some(ChannelSource::ExtensionCanvas) => {
                     entry.source = None;
                     resolution =
@@ -792,6 +833,21 @@ pub(super) fn build(
                     #[cfg(particle_gpu)]
                     if observations.gpu_procedures && !rejected.contains(&reference) {
                         let program = particles.and_then(|worker| worker.program(reference));
+                        entry.particle_defocus = if program.is_some()
+                            && particle_scene(reference)
+                                .is_some_and(|scene| scene.has_defocus(channel.particle_owner().is_some()))
+                        {
+                            Some(match entry.particle_defocus {
+                                Some(ids) => ids,
+                                None => [allocate(next)?, allocate(next)?],
+                            })
+                        } else {
+                            None
+                        };
+                        let defocus_targets = entry
+                            .particle_defocus
+                            .zip(resolution.extent)
+                            .map(|(ids, extent)| (extent, ids));
                         let volume_targets = |scene: Option<&crate::media::particle::solid::Mesh>,
                                               previous: &mut Option<[TextureId; 3]>,
                                               next: &mut u64|
@@ -939,6 +995,7 @@ pub(super) fn build(
                                 observations.particle_clock,
                                 scene.background,
                                 volume_targets(scene.solid.as_ref(), &mut entry.particle_volume, next)?,
+                                defocus_targets,
                                 &mut submission.plan.passes,
                             ))
                         } else if let Some((owner, parameters)) = &channel.particle_view
@@ -955,6 +1012,7 @@ pub(super) fn build(
                                 observations.particle_clock,
                                 scene.background,
                                 volume_targets(scene.solid.as_ref(), &mut entry.particle_volume, next)?,
+                                defocus_targets,
                                 &mut submission.plan.passes,
                             ))
                         } else {
@@ -1255,7 +1313,8 @@ pub(super) fn build(
                 .particle_shadows
                 .iter()
                 .copied()
-                .chain(entry.particle_volume.into_iter().flatten());
+                .chain(entry.particle_volume.into_iter().flatten())
+                .chain(entry.particle_defocus.into_iter().flatten());
             #[cfg(not(particle_gpu))]
             let solids = std::iter::empty::<TextureId>();
             #[cfg(particle_gpu)]

@@ -56,9 +56,10 @@
 	import type { UiEditIntent, ParamValue } from 'golden_ui/types';
 	import { sendPatchMetaIntent } from 'golden_ui/store/ui-intents';
 	import { openLiveNumericEdit } from 'golden_ui/store/live-numeric-edit';
-	import { getContainerColorForNode, getIconURLForNodeType } from 'golden_ui/store/node-types';
+	import { getContainerColorForNode } from 'golden_ui/store/node-types';
 	import { hasDesktopHost, openDesktopFileDialog } from 'golden_ui/host/desktop';
 	import { mediaFileDrop } from '../media/file-drop';
+	import { buildOwnedMediaAddMenu } from '../media/add-menu';
 	import { chooseNewMediaSource } from '../media/choose-source';
 	import { useDocumentSelection } from '../selection.svelte';
 	import type { MediaEdit } from '../media/generated/MediaEdit';
@@ -571,37 +572,17 @@
 		if (start_ms == null) return;
 		event.preventDefault();
 		event.stopPropagation();
-		let manager: UiNodeDto | null = layer;
-		while (manager && manager.node_type !== 'mapgyver.media.manager')
-			manager = session.getNodeData(session.graph.state.parentById.get(manager.node_id) ?? -1);
 		const generation = session.snapshotGeneration;
-		const items = (manager?.creatable_user_items ?? [])
-			.filter(
-				(item) =>
-					item.item_kind === 'mapgyver.media' || item.node_type === 'mapgyver.media.reference'
+		const items = buildOwnedMediaAddMenu(session, (mediaType) => {
+			if (
+				generation === session.snapshotGeneration &&
+				session.graph.state.nodesById.getByUuid(layer.uuid)
 			)
-			.map((item) => ({
-				label: item.label,
-				icon:
-					getIconURLForNodeType(item.node_type) ??
-					getIconURLForNodeType(item.item_kind) ??
-					undefined,
-				action: () => {
-					if (
-						generation === session.snapshotGeneration &&
-						session.graph.state.nodesById.getByUuid(layer.uuid)
-					)
-						void authorMedia(
-							{
-								kind: 'CreateSequenceMedia',
-								layer: layer.uuid,
-								media_type: item.node_type,
-								start_ms
-							},
-							true
-						);
-				}
-			}));
+				void authorMedia(
+					{ kind: 'CreateSequenceMedia', layer: layer.uuid, media_type: mediaType, start_ms },
+					true
+				);
+		});
 		menu = { anchor: { kind: 'point', x: event.clientX, y: event.clientY }, items };
 		menuOpen = true;
 	}

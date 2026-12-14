@@ -26,7 +26,7 @@ use std::sync::OnceLock;
     node channels: super::channels::ChannelsNode = (super::channels::ChannelsNode::new()) (label = "Channels");
     folder(parameters, label = "Media Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
         media_kind: Enum = "SolidColor" (label = "Kind", read_only = true, persist_read_only_value = true,
-            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence", "ParticleSystem", "Extension"]));
+            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "Text", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence", "ParticleSystem", "Extension"]));
         extension_type: String = String::new() (label = "Media extension", read_only = true, persist_read_only_value = true,
             dependency = |node: &Self| node.kind() == MediaKind::Extension);
         resolution: Vec2 = Vec2::new(1920.0, 1080.0) [(1.0, 1.0)..(16384.0, 16384.0)] (
@@ -764,6 +764,7 @@ impl Node for MediaNode {
             "Webcam",
             "KinectV2",
             "SolidColor",
+            "Text",
             "SharedTexture",
             "Ndi",
             "Omt",
@@ -927,6 +928,7 @@ pub(super) fn kind_name(kind: MediaKind) -> &'static str {
         MediaKind::Webcam => "Webcam",
         MediaKind::KinectV2 => "KinectV2",
         MediaKind::SolidColor => "SolidColor",
+        MediaKind::Text => "Text",
         MediaKind::SharedTexture => "SharedTexture",
         MediaKind::Ndi => "Ndi",
         MediaKind::Omt => "Omt",
@@ -945,6 +947,7 @@ pub(super) fn parse_kind(kind: &str) -> MediaKind {
         "Web" => MediaKind::Web,
         "Webcam" => MediaKind::Webcam,
         "KinectV2" => MediaKind::KinectV2,
+        "Text" => MediaKind::Text,
         "SharedTexture" => MediaKind::SharedTexture,
         "Ndi" => MediaKind::Ndi,
         "Omt" => MediaKind::Omt,

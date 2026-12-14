@@ -365,11 +365,29 @@ fn collect_source(
                 .filter(|channel| channels::owner(engine, *channel) == Some(node.id()))
             {
                 match channel.kind() {
-                    MediaKind::SolidColor => {
+                    kind @ (MediaKind::SolidColor | MediaKind::Text) => {
                         if let Some(folder) = source_parameters::parameters(engine, channel.id()) {
                             collect(engine, folder, &mut parameters, rows, |parameter| {
-                                parameter.node_data().meta.decl_id.0 == "parameters/rgba"
+                                let field = parameter.node_data().meta.decl_id.0.as_str();
+                                field == "parameters/rgba"
+                                    || (kind == MediaKind::Text
+                                        && matches!(
+                                            field,
+                                            "parameters/text_size"
+                                                | "parameters/text_h_anchor"
+                                                | "parameters/text_v_anchor"
+                                                | "parameters/text_position_offset"
+                                        ))
                             });
+                        }
+                        if let Some(container) = channel.text_effects() {
+                            parameters.push("Text Effects".into());
+                            for effect in source_parameters::children(engine, container) {
+                                parameters.push(effect.node_data().meta.label.clone());
+                                collect(engine, effect.id(), &mut parameters, rows, |_| true);
+                                parameters.pop();
+                            }
+                            parameters.pop();
                         }
                     }
                     #[cfg(all(windows, feature = "native-video"))]

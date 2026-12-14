@@ -172,6 +172,7 @@ try {
 	const layer = await addLayer('Media Layer');
 	assert.equal(await layer.getByRole('button', { name: 'Add child item' }).count(), 0);
 	await layer.locator('.source-drop-zone').click({ button: 'right', position: { x: 30, y: 20 } });
+	await page.getByRole('menuitem', { name: 'Files', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Video', exact: true }).waitFor();
 	await page.keyboard.press('Escape');
 	const video = await videoFile(directory, 'trim-test.mp4', 'red', 'blue');

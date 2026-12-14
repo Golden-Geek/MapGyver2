@@ -20,6 +20,7 @@ fn manager_catalog_and_api_share_defaults_unique_identity_and_atomic_history() {
     let manager = crate::media::authoring::manager(&engine).unwrap();
     for (kind, label) in [
         (MediaKind::SolidColor, "Solid Color"),
+        (MediaKind::Text, "Text"),
         (MediaKind::Picture, "Picture"),
         (MediaKind::ParticleSystem, "Particle System"),
         (MediaKind::Video, "Video"),

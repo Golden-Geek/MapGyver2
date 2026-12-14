@@ -151,7 +151,7 @@ try {
 		name: `Add Media to ${layer.label} / ${emptyColumn.label}`,
 		exact: true
 	});
-	const mediaChoice = page.getByRole('menuitem', { name: 'Solid Color', exact: true });
+	const mediaCategory = page.getByRole('menuitem', { name: 'Generators', exact: true });
 	await empty.scrollIntoViewIfNeeded();
 	assert.equal(await empty.getAttribute('data-cell-id'), null);
 	const emptyBounds = await empty.boundingBox();
@@ -183,17 +183,17 @@ try {
 	assert.match(idleBorder, /--gc-viewport-contour-idle/);
 	await empty.hover({ position: body });
 	await add.click();
-	await mediaChoice.waitFor();
+	await mediaCategory.waitFor();
 	await page.keyboard.press('Escape');
-	await mediaChoice.waitFor({ state: 'hidden' });
+	await mediaCategory.waitFor({ state: 'hidden' });
 	await header.hover();
 	await empty.focus();
 	await page.keyboard.press('Tab');
 	assert(await add.evaluate((element) => element === document.activeElement));
 	await page.keyboard.press('Enter');
-	await mediaChoice.waitFor();
+	await mediaCategory.waitFor();
 	await page.keyboard.press('Escape');
-	await mediaChoice.waitFor({ state: 'hidden' });
+	await mediaCategory.waitFor({ state: 'hidden' });
 	assert.equal(await empty.getAttribute('data-cell-id'), null);
 	const emptyCellHover = {
 		hoverContinuous: true,

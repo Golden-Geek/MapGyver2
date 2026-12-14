@@ -12,8 +12,9 @@ use golden_core::{
 };
 use serde::Deserialize;
 
-const SOURCES: [(&str, MediaKind); 14] = [
+const SOURCES: [(&str, MediaKind); 15] = [
     ("mapgyver.media.solid_color", MediaKind::SolidColor),
+    ("mapgyver.media.text", MediaKind::Text),
     ("mapgyver.media.picture", MediaKind::Picture),
     ("mapgyver.media.video", MediaKind::Video),
     ("mapgyver.media.shader", MediaKind::Shader),
@@ -55,7 +56,7 @@ impl MediaCategory {
     fn for_kind(kind: MediaKind) -> Self {
         match kind {
             MediaKind::Picture | MediaKind::Video => Self::Files,
-            MediaKind::SolidColor | MediaKind::Shader | MediaKind::Web => Self::Generators,
+            MediaKind::SolidColor | MediaKind::Text | MediaKind::Shader | MediaKind::Web => Self::Generators,
             MediaKind::Webcam | MediaKind::KinectV2 | MediaKind::SharedTexture | MediaKind::Ndi | MediaKind::Omt => {
                 Self::Inputs
             }

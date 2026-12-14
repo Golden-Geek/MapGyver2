@@ -1094,8 +1094,45 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                             return Err("NDI channels only accept additional audio routes".into());
                         }
                     }
+                } else if kind == MediaKind::Text {
+                    let children = crate::parameters::domain_children(engine, id)?;
+                    if children.len() > 1
+                        || children
+                            .iter()
+                            .any(|child| !matches!(engine.nodes.get(*child), Some(AppNode::TextEffects(_))))
+                    {
+                        return Err("Text channels accept one Text Effects container".into());
+                    }
                 } else if !node.is_matrix_final() && crate::parameters::has_domain_children(engine, id) {
-                    return Err("only Matrix final and NDI channels may own domain children".into());
+                    return Err("this channel kind cannot own domain children".into());
+                }
+            }
+            AppNode::TextEffects(node) => {
+                if node.node_data().meta.decl_id.0 != "text_effects"
+                    || !matches!(
+                        node.node_data().parent.and_then(|id| engine.nodes.get(id)),
+                        Some(AppNode::MediaChannel(channel)) if channel.kind() == MediaKind::Text
+                    )
+                {
+                    return Err("Text Effects belongs to the declared Text channel slot".into());
+                }
+                if super::source_parameters::children(engine, id).any(|child| !super::text::is_effect(child.get_type()))
+                {
+                    return Err("Text Effects accepts only text effect items".into());
+                }
+            }
+            node if super::text::is_effect(node.get_type()) => {
+                let gradient = matches!(node, AppNode::TextGradientEffect(_));
+                if !matches!(
+                    node.node_data().parent.and_then(|id| engine.nodes.get(id)),
+                    Some(AppNode::TextEffects(_))
+                ) || super::source_parameters::children(engine, id).any(|child| {
+                    !matches!(child, AppNode::Parameter(_))
+                        && !(gradient
+                            && child.get_type() == "gradient"
+                            && child.node_data().meta.decl_id.0 == "gradient")
+                }) {
+                    return Err("Invalid Text Effect hierarchy".into());
                 }
             }
             AppNode::NdiAudioRoute(node) => {

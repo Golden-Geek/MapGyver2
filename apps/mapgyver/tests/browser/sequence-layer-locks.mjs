@@ -149,13 +149,15 @@ try {
 	const media = await addLayer('Media Layer');
 	const mediaLane = media.locator('.source-drop-zone');
 	await mediaLane.click({ button: 'right', position: { x: 180, y: 17 } });
+	const generators = page.getByRole('menuitem', { name: 'Generators', exact: true });
+	await generators.hover();
 	await page.getByRole('menuitem', { name: 'Solid Color', exact: true }).click();
 	const clip = media.getByRole('group', { name: 'Solid Color', exact: true });
 	await clip.waitFor();
 	const clipBox = await clip.boundingBox();
 	await lock(media).click();
 	await track(media).click({ button: 'right', position: { x: 350, y: 17 } });
-	assert.equal(await page.getByRole('menuitem', { name: 'Solid Color', exact: true }).count(), 0);
+	assert.equal(await generators.count(), 0);
 	await page.mouse.move(clipBox.x + clipBox.width / 2, clipBox.y + clipBox.height / 2);
 	await page.mouse.down();
 	await page.mouse.move(clipBox.x + clipBox.width / 2 + 70, clipBox.y + clipBox.height / 2, {

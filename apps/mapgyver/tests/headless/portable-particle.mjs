@@ -229,13 +229,13 @@ try {
 		(previous) =>
 		({ hash }) =>
 			hash === previous.hash;
-	async function settle(pull) {
+	async function settle(pull, accepts = colored) {
 		let previous;
 		let repeats = 0;
 		for (let attempt = 0; attempt < 20; attempt++) {
 			// Stable JPEGs normally return 204. Explicitly sample them across multiple ticks.
 			await delay(160);
-			const next = await pull(colored, true);
+			const next = await pull(accepts, true);
 			repeats = previous && still(previous)(next) ? repeats + 1 : 0;
 			if (repeats === 3) return next;
 			previous = next;
@@ -263,8 +263,8 @@ try {
 	if (frozenNative) await nativeView(still(frozenNative));
 	await editor(still(frozenEditor), true);
 
-	// A paused reset prewarms through the last valid spawn program. Use a distinct tint as
-	// rendered evidence that the bundled GLSL path runs, rather than only compiling its source.
+	// New births show when the edited spawn program is running. Keep the simulation
+	// advancing while the compile worker and renderer finish installing it.
 	const spawn = nodes.find(
 		(node) =>
 			node.node_type === 'mapgyver.particle.behavior_definition' &&
@@ -272,25 +272,23 @@ try {
 	);
 	const source = child(spawn, 'source');
 	const reset = () => set(child(child(scene, 'particles'), 'reset'), { Trigger: [] });
+	const originalSource = source.data.param.value.Str;
+	assert(originalSource.includes('p.position.xy +='), 'The example spawn hook has changed');
 	await set(source, {
-		Str: source.data.param.value.Str.replace(
+		Str: originalSource.replace(
 			'p.position.xy +=',
 			'p.tint = vec4(0.35, 0.01, 1.0, 1.0);\n    p.position.xy +='
 		)
 	});
 	const usesEditedProgram = ({ violet, mint }) => violet > 50 && mint < 10;
-	// Allow each replacement plan to install before requesting another reset.
-	const edited = await until(
-		'edited GLSL spawn shader pixels',
-		async () => {
-			await reset();
-			await delay(1250);
-			return output(undefined, true);
-		},
-		usesEditedProgram,
-		45000
-	);
-	const editedNative = nativeView && (await nativeView(usesEditedProgram));
+	await set(paused, { Bool: false });
+	await until('edited GLSL spawn shader pixels', output, usesEditedProgram, 45000);
+	if (nativeView) await nativeView(usesEditedProgram);
+	await set(paused, { Bool: true });
+	const [edited, editedNative] = await Promise.all([
+		settle(output, usesEditedProgram),
+		nativeView && settle(nativeView, usesEditedProgram)
+	]);
 	await set(source, { Str: 'void spawn(' });
 	// Move the edit through the normal bounded compile lane before resetting the pool again.
 	const emitter = nodes.find(({ node_type }) => node_type === 'mapgyver.particle.emitter');

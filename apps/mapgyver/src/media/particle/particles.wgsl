@@ -744,6 +744,9 @@ struct Raster {
     @location(5) @interpolate(flat) view_eye: vec3f,
 }
 
+const DEFOCUS_DEPTH = 1u << 22u;
+const DEFOCUS_RESOLVE = 1u << 23u;
+
 fn size_sample(i: u32) -> f32 {
     let lane = 1u + i / 2u;
     let packed = u32(registers[EMITTERS + 6u * (lane / 2u) + 5u][2u + lane % 2u]);
@@ -888,6 +891,19 @@ fn camera_basis(mode: i32) -> CameraBasis {
     return CameraBasis(eye, right, up, forward);
 }
 
+fn blur_radius(depth: f32, mode: i32, basis: CameraBasis) -> f32 {
+    var focus = registers[HOOKS + 10u].w;
+    let anchor = registers[FOCUS_ANCHOR];
+    if anchor.w > 0.0 {
+        let view = anchor.xyz - basis.eye;
+        focus += select(dot(view, basis.forward), length(view), mode > 0);
+    }
+    focus = max(focus, select(0.05, 0.0, mode > 0));
+    let outside = max(abs(depth - focus) - registers[LOOK].z, 0.0);
+    let scale = select(max(depth, 0.0001), focus, mode == 0 && registers[3].w > 0.0);
+    return registers[HOOKS + 15u].w * clamp(outside / scale, 0.0, 1.0);
+}
+
 @vertex
 fn vertex(@builtin(vertex_index) id: u32, @builtin(instance_index) slot: u32) -> Raster {
     if registers[1].w <= -2.0 {
@@ -938,8 +954,12 @@ fn vertex(@builtin(vertex_index) id: u32, @builtin(instance_index) slot: u32) ->
         return density_quad(hidden, id, mode, editor_view, view, right, up, depth, size_at(age, flags), tint.a);
     }
     if solid {
+        let depth_pass = (flags & DEFOCUS_DEPTH) != 0u;
         tint.a = saturate(tint.a * registers[SOLID + 3u].w);
-        if tint.a <= 0.0 || (mode < 7 && (tint.a < 1.0) != (registers[1].w > 0.0)) { return hidden; }
+        if tint.a <= 0.0 || (!depth_pass && mode < 7 && (tint.a < 1.0) != (registers[1].w > 0.0)) { return hidden; }
+        if depth_pass {
+            tint = vec4f(log2(1.0 + max(depth, 0.0)), blur_radius(depth, mode, basis), 0.0, tint.a);
+        }
         if ANALYTIC {
             return sphere_quad(hidden, id, mode, wrapping, editor_view, p.position, tint, eye, right, up, forward, size_at(age, flags));
         }
@@ -993,15 +1013,7 @@ fn vertex(@builtin(vertex_index) id: u32, @builtin(instance_index) slot: u32) ->
     var defocus = vec3f(0.0);
     // The negative viewport-width marker selects the unblurred editor camera.
     if !editor_view && max_blur > 0.0 && diameter > 0.0 {
-        var focus = registers[HOOKS + 10u].w;
-        let anchor = registers[FOCUS_ANCHOR];
-        if anchor.w > 0.0 {
-            let anchor_view = anchor.xyz - eye;
-            focus += select(dot(anchor_view, forward), length(anchor_view), mode > 0);
-        }
-        focus = max(focus, select(0.05, 0.0, mode > 0));
-        let outside_focus = max(abs(depth - focus) - registers[LOOK].z, 0.0);
-        let blur = max_blur * clamp(outside_focus / select(max(depth, 0.0001), focus, mode == 0 && ortho > 0.0), 0.0, 1.0);
+        let blur = blur_radius(depth, mode, basis);
         if blur > 0.0 {
             let half_size = max((0.5 * diameter) * vec2f(aspect, 1.0), vec2f(0.0001));
             let halo = along * local.x + vec2f(-along.y, along.x) * local.y;
@@ -1050,6 +1062,9 @@ fn shade_particle(input: Raster) -> ParticlePixel {
     let front = dot(cross(dpdx(input.world), dpdy(input.world)), input.normal) > 0.0;
     if registers[1].w == 2.0 { return ParticlePixel(density_pixel(input), vec4f(0.0)); }
     if registers[1].w == -3.0 {
+        if (u32(registers[LOOK].w) & DEFOCUS_RESOLVE) != 0u {
+            return ParticlePixel(resolve_defocus(input.position.xy, mode), vec4f(0.0));
+        }
         return ParticlePixel(volume_pixel(input.position.xy, mode), vec4f(0.0));
     }
     if mode == 3 || mode == 4 {
@@ -1057,8 +1072,10 @@ fn shade_particle(input: Raster) -> ParticlePixel {
         if dot(circle, circle) > 1.0 { discard; }
     }
     if registers[SOLID].x > 0.0 {
+        let depth_pass = (u32(registers[LOOK].w) & DEFOCUS_DEPTH) != 0u;
         if registers[1].w == -1.0 { return store_surface(input, 0.0); }
-        if registers[1].w > 0.0 && !front { discard; }
+        if (registers[1].w > 0.0 || (depth_pass && input.tint.a < 1.0)) && !front { discard; }
+        if depth_pass { return ParticlePixel(vec4f(input.tint.rg, 0.0, 1.0), vec4f(0.0)); }
         return weighted_surface(solid_pixel(input, mode, 0.0), input.tint.a, input.defocus.z);
     }
     let uv = abs(input.local);

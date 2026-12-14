@@ -42,15 +42,26 @@
 		].join(':')
 	);
 
+	const nominalFeedbackMs = 100;
+	const feedbackSlackMs = 40;
+	const maxInterpolationMs = 250;
+
 	function paintProgress(element: HTMLElement) {
 		function sample() {
-			return { media, range, playing, speed, position, loopProgress };
+			return {
+				media,
+				range,
+				playing,
+				speed,
+				position,
+				loopProgress,
+				receivedAt: performance.now()
+			};
 		}
 		let previous: ReturnType<typeof sample> | undefined;
 		$effect(() => {
 			const current = sample();
-			// Video publishes transport feedback about every 100 ms. Ease toward each
-			// nearby sample without predicting time or tweening across a discontinuity.
+			const interval = previous ? current.receivedAt - previous.receivedAt : 0;
 			const advance = previous ? (current.position - previous.position) / current.speed : 0;
 			const continuous =
 				previous?.media === current.media &&
@@ -59,13 +70,18 @@
 				current.playing &&
 				previous.speed === current.speed &&
 				advance > 0 &&
-				advance <= 175;
-			element.style.setProperty('--video-motion', continuous ? 'transform 100ms linear' : 'none');
+				advance <= Math.min(maxInterpolationMs, Math.max(175, interval + feedbackSlackMs));
+			// Keep moving through ordinary delivery jitter and retarget from the current
+			// painted position when the next sample arrives. Stop at the sampled value.
+			const duration = Math.min(
+				maxInterpolationMs,
+				Math.max(nominalFeedbackMs, interval, advance) + feedbackSlackMs
+			);
+			const motion = continuous ? `transform ${duration}ms linear` : 'none';
+			element.style.setProperty('--video-motion', motion);
 			element.style.setProperty(
 				'--loop-motion',
-				continuous && previous && current.loopProgress >= previous.loopProgress
-					? 'transform 100ms linear'
-					: 'none'
+				continuous && previous && current.loopProgress >= previous.loopProgress ? motion : 'none'
 			);
 			element.style.setProperty('--video-fill', `scaleX(${length > 0 ? position / length : 0})`);
 			element.style.setProperty('--loop-fill', `scaleX(${current.loopProgress})`);

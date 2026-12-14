@@ -26,7 +26,10 @@ export async function verifyCreateMediaFileUi({ base, edit, post, directory }) {
 			try {
 				const frame = JSON.parse(String(payload));
 				const operation = frame.intent?.payload;
-				if (operation?.kind === 'InspectChannels' || operation?.edit?.kind === 'CreateCellMedia') {
+				if (
+					operation?.kind === 'InspectChannels' ||
+					operation?.edit?.kind === 'CreateCellMediaByType'
+				) {
 					requested.push(operation);
 				}
 			} catch {
@@ -114,6 +117,7 @@ export async function verifyCreateMediaFileUi({ base, edit, post, directory }) {
 			const blank = page.getByRole('grid').getByRole('gridcell').nth(index);
 			await blank.hover({ position: { x: 25, y: 20 } });
 			await add.click();
+			await menu('Files').hover();
 			const file = files[index + 2] ?? null;
 			await press(kind, file);
 			const state = await until(inspectMatrix, (reply) =>

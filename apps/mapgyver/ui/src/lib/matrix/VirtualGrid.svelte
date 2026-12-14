@@ -699,6 +699,26 @@
 		untrack(() => viewport(wanted));
 	});
 	onMount(() => {
+		const deleteCell = registerCommandHandler(
+			'edit.deleteSelection',
+			({ event }) => {
+				if (!event || !(event.target instanceof Element) || !element.contains(event.target))
+					return false;
+				const target = event.target;
+				const slot = target.closest<HTMLElement>('[data-cell-drop]');
+				if (!slot) return false;
+				if (target.closest('input,textarea,select,[contenteditable=true],[role=slider]'))
+					return true;
+				const { cellLayer: layer, cellColumn: column } = slot.dataset;
+				const cell = cells.get(`${layer}:${column}`);
+				// Empty and inherited slots can still have another document node selected.
+				event.stopPropagation();
+				if (!disabled && !event.repeat && layer && column && (cell?.cell.media || cell?.audio_only))
+					void edit({ kind: 'RemoveCell', layer, column });
+				return true;
+			},
+			{ priority: 200 }
+		);
 		const commands = (['edit.copy', 'edit.cut', 'edit.paste'] as const).map((command) =>
 			registerCommandHandler(
 				command,
@@ -727,6 +747,7 @@
 		return () => {
 			stopExtending();
 			resize.disconnect();
+			deleteCell();
 			for (const dispose of commands) dispose();
 		};
 	});

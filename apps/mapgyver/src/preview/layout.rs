@@ -714,6 +714,7 @@ fn append_particle_view(
         pools.clock,
         None,
         volume_targets,
+        None,
         &mut submission.plan.passes,
     );
     submission.plan.passes.push(RenderPass {

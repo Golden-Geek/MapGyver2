@@ -10,6 +10,7 @@ dependencies = [
  "base64 0.22.1",
  "cfg_aliases",
  "chrono",
+ "fontdue",
  "glam",
  "golden_assets",
  "golden_audio",

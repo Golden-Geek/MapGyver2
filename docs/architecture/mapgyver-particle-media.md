@@ -302,11 +302,20 @@ stored depth uses [HLSL `precise`](https://learn.microsoft.com/en-us/windows/win
 to keep the arithmetic order stable at the shadow boundary. A distance of
 zero counts as lit. Analytic spheres and cubes use the linear depth along
 the light's forward axis for the depth test and the atlas. Fading casters
-let light through continuously. Sprite blend, orientation, edge, and
-depth-of-field controls apply to Sprite mode. Shadow passes run only when
+let light through continuously. Sprite blend, orientation and edge controls
+apply to Sprite mode. Shadow passes run only when
 casting is enabled. Increasing **Sphere LOD** for a faceted sphere or selecting
 an Omni shadow increases triangle work. Animated light transforms are sampled
 once per frame and shared with the output, editor, and shadow views.
+
+Solid Mesh views apply the camera's Depth of Field settings to the lit
+silhouettes. Mesh centers use the same focus calculation as sprites. A
+depth-tested pass records the nearest visible mesh's depth and blur radius
+alongside the composited mesh color. The aperture gather uses that depth to
+preserve sharp foreground silhouettes and spread nearer blur across the
+background. Translucent overlaps use the nearest mesh's radius for the combined
+color. Each rendered camera view has its own blur targets and reads the
+existing simulation pools.
 
 With four or more active Omnis or Spots, the renderer divides the volume
 covered by the lights into a 16 × 16 × 16 grid. Each axis stores a 32-bit mask

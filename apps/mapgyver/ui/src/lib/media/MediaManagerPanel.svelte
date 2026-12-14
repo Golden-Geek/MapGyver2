@@ -22,6 +22,7 @@
 	import MediaHoverPreview from './MediaHoverPreview.svelte';
 	import { MediaThumbnails } from './thumbnails.svelte';
 	import { invokeMediaEdit } from './operations';
+	import { mediaManagerNode } from './add-menu';
 	import { mediaFileDrop } from './file-drop';
 	import { provideMediaActivity } from './activity.svelte';
 	import { loadLibraryShader, matchesShaderDrag, readShaderDrop } from '../shader/library';
@@ -55,11 +56,7 @@
 	export const setPanelState = (next: PanelState) => {
 		grid = gridMode(next.params);
 	};
-	const manager = $derived(
-		(graph?.rootId == null ? [] : (graph.childrenById.get(graph.rootId) ?? []))
-			.map((id) => graph?.nodesById.get(id))
-			.find((node) => node?.node_type === 'mapgyver.media.manager') ?? null
-	);
+	const manager = $derived(mediaManagerNode(session) ?? null);
 	let openFolderId = $state<number | null>(null);
 	const gridFolder = $derived(
 		openFolderId == null ? null : (graph?.nodesById.get(openFolderId) ?? null)

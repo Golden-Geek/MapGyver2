@@ -130,6 +130,15 @@ function visible(child: UiNodeDto) {
 	const media = channelOwner(session, owner);
 	const source = choice('source_kind');
 	if (source === 'SolidColor') return field === 'rgba';
+	if (source === 'Text')
+		return [
+			'text_content',
+			'text_size',
+			'text_h_anchor',
+			'text_v_anchor',
+			'text_position_offset',
+			'rgba'
+		].includes(field ?? '');
 	if (source === 'Webcam') {
 		if (field === 'webcam_device' || field === 'webcam_flip') return true;
 		const device = choice('webcam_device');

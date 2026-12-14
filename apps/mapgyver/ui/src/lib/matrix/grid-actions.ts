@@ -1,6 +1,6 @@
 import type { ContextMenuItem } from 'golden_ui';
 import removeIcon from 'golden_ui/style/icons/panels/close.svg';
-import { mediaIcons } from '../icons/tree';
+import { buildOwnedMediaAddMenu } from '../media/add-menu';
 import type { MatrixViewRow } from '../media/generated/MatrixViewRow';
 import type { ColumnSnapshot } from '../media/generated/ColumnSnapshot';
 import type { ColumnGroupSnapshot } from '../media/generated/ColumnGroupSnapshot';
@@ -93,19 +93,8 @@ export function gridActions(
 			(cell) => cell.cell.layer === layer && cell.cell.definition.column === column.id
 		);
 		const cell = viewCell?.cell;
-		const create = (owner.matrixWindow?.media_types ?? []).map((choice) =>
-			action(
-				choice.label,
-				choice.media_kind === 'Extension'
-					? {
-							kind: 'CreateCellMediaByType',
-							layer,
-							column: column.id,
-							media_type: choice.media_type
-						}
-					: { kind: 'CreateCellMedia', layer, column: column.id, media_kind: choice.media_kind },
-				mediaIcons[choice.media_kind]
-			)
+		const create = buildOwnedMediaAddMenu(session, (mediaType) =>
+			run({ kind: 'CreateCellMediaByType', layer, column: column.id, media_type: mediaType })
 		);
 		create.push(
 			{ separator: true },

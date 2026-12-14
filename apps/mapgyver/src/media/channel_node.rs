@@ -49,7 +49,7 @@ type ShaderStatus = ();
 #[children(
     folder(parameters, label = "Channel Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
         source_kind: Enum = "SolidColor" (label = "Source kind", read_only = true, persist_read_only_value = true,
-            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence", "ParticleSystem", "Extension"]));
+            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "Text", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence", "ParticleSystem", "Extension"]));
         webcam_device: Enum = "" (label = "Camera", dependency = |node: &Self| node.kind() == MediaKind::Webcam,
             enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_device_options());
         webcam_capture_mode: Enum = "" (label = "Capture Resolution", dependency = |node: &Self| node.kind() == MediaKind::Webcam,
@@ -120,6 +120,21 @@ type ShaderStatus = ();
             dependency = |node: &Self| node.kind() == MediaKind::KinectV2);
         kinect_mask: Enum = "Colored" (label = "User Mask", enum_options = crate::parameters::enum_options(KinectMask::LABELS),
             dependency = |node: &Self| node.kind() == MediaKind::KinectV2);
+        text_content: String = String::from(super::text::DEFAULT_CONTENT) (label = "Text", widget = "multiline",
+            description = "Up to 16 lines of 64 printable ASCII characters each.",
+            dependency = |node: &Self| node.kind() == MediaKind::Text);
+        text_size: f64 = super::text::DEFAULT_SIZE [1.0..100.0] (label = "Size", unit = "%", step = 1.0,
+            description = "Line height as a percentage of the canvas height. Text shrinks to fit the canvas.",
+            constraint_policy = "reject", dependency = |node: &Self| node.kind() == MediaKind::Text);
+        text_h_anchor: Enum = "Center" (label = "Horizontal Anchor",
+            enum_options = crate::parameters::enum_options(&["Left", "Center", "Right"]),
+            constraint_policy = "reject", dependency = |node: &Self| node.kind() == MediaKind::Text);
+        text_v_anchor: Enum = "Middle" (label = "Vertical Anchor",
+            enum_options = crate::parameters::enum_options(&["Top", "Middle", "Bottom"]),
+            constraint_policy = "reject", dependency = |node: &Self| node.kind() == MediaKind::Text);
+        text_position_offset: Vec2 = Vec2::new(0.0, 0.0) [(-16384.0, -16384.0)..(16384.0, 16384.0)] (
+            label = "Text Position Offset", unit = "px", description = "Move the entire text from its anchor in canvas pixels. Positive Y moves down.",
+            constraint_policy = "reject", dependency = |node: &Self| node.kind() == MediaKind::Text);
         rgba: Color = Color::new(1.0, 1.0, 1.0, 1.0) [0.0..1.0] (label = "Color", description = "Straight linear-light RGBA.", constraint_policy = "reject");
         shader_format: Enum = "GLSL" (label = "Legacy Shader Format", read_only = true, persist_read_only_value = true,
             enum_options = crate::parameters::enum_options(&FragmentFormat::ALL.map(FragmentFormat::name)),
@@ -228,6 +243,8 @@ type ShaderStatus = ();
     }
 )]
 pub struct ChannelNode {
+    #[potential_node(decl_id = "text_effects")]
+    text_effects: golden_core::node::PotentialNodeHandle,
     #[state(default = Default::default())]
     webcam_initial_controls: std::collections::BTreeSet<super::webcam::WebcamControl>,
     #[state(default = Default::default())]
@@ -271,6 +288,29 @@ pub struct ChannelNode {
     video_subtitle_tracks: Arc<[VideoSubtitleTrackInfo]>,
 }
 impl ChannelNode {
+    pub(super) fn text_effects(&self) -> Option<NodeId> {
+        self.text_effects.current_id()
+    }
+
+    pub(super) fn text_placement(&self, values: &super::sequence::animation::Samples) -> super::text::Placement {
+        use super::sequence::animation::read;
+        let x = match read(values, &self.text_h_anchor).as_str() {
+            "Left" => 0.0,
+            "Right" => 1.0,
+            _ => 0.5,
+        };
+        let y = match read(values, &self.text_v_anchor).as_str() {
+            "Top" => 0.0,
+            "Bottom" => 1.0,
+            _ => 0.5,
+        };
+        let offset = read(values, &self.text_position_offset);
+        super::text::Placement {
+            anchor: [x, y],
+            offset: [offset.x as f32, offset.y as f32],
+        }
+    }
+
     fn register_video(&mut self, ctx: &mut ProcessCtx) {
         if let Some(binding) = self.video_binding.take() {
             binding.release();
@@ -364,6 +404,14 @@ impl ChannelNode {
                 unreachable!("Reference outputs use an identity-only node")
             }
             ChannelSource::SolidColor { rgba } => {
+                seed!(
+                    rgba,
+                    Color::new(rgba[0].into(), rgba[1].into(), rgba[2].into(), rgba[3].into())
+                );
+            }
+            ChannelSource::Text { text, size, rgba } => {
+                seed!(text_content, text);
+                seed!(text_size, size);
                 seed!(
                     rgba,
                     Color::new(rgba[0].into(), rgba[1].into(), rgba[2].into(), rgba[3].into())
@@ -564,6 +612,14 @@ impl ChannelNode {
             "Composition" => ChannelSource::Composition { canvas },
             "Sequence" => ChannelSource::Sequence { canvas },
             "ParticleSystem" => ChannelSource::ParticleSystem,
+            "Text" => {
+                let c = super::sequence::animation::read(values, &self.rgba);
+                ChannelSource::Text {
+                    text: super::sequence::animation::read(values, &self.text_content),
+                    size: super::sequence::animation::read(values, &self.text_size),
+                    rgba: [c.red as f32, c.green as f32, c.blue as f32, c.alpha as f32],
+                }
+            }
             "Extension" => ChannelSource::Extension { rgba: None },
             kind @ ("SharedTexture" | "Ndi" | "Omt") => {
                 let name = self.sender_name(media.sender_selection().unwrap());
@@ -667,6 +723,14 @@ impl ChannelNode {
                 self.rgba.id(),
                 ParamValue::Color(rgba[0].into(), rgba[1].into(), rgba[2].into(), rgba[3].into()),
             )),
+            ChannelSource::Text { text, size, rgba } => values.extend([
+                (self.text_content.id(), ParamValue::Str(text)),
+                (self.text_size.id(), ParamValue::Float(size)),
+                (
+                    self.rgba.id(),
+                    ParamValue::Color(rgba[0].into(), rgba[1].into(), rgba[2].into(), rgba[3].into()),
+                ),
+            ]),
             ChannelSource::Web { input, texture } => {
                 values.push((self.web_texture.id(), ParamValue::Reference(texture_reference(texture))));
                 match input {
@@ -800,12 +864,12 @@ impl ChannelNode {
             .expect("Picture reload generation exhausted");
         self.revision.advance();
     }
-    pub(crate) fn observed_matrix_playback(&self) -> Option<&crate::matrix::playback::PlaybackControl> {
-        self.matrix_playback.get().filter(|_| self.is_matrix_final())
-    }
     pub(crate) fn matrix_playback(&self) -> Option<&crate::matrix::playback::PlaybackControl> {
         self.is_matrix_final()
             .then(|| self.matrix_playback.get_or_init(Default::default))
+    }
+    pub(crate) fn observed_matrix_playback(&self) -> Option<&crate::matrix::playback::PlaybackControl> {
+        self.matrix_playback.get().filter(|_| self.is_matrix_final())
     }
     fn invalidate(&self) {
         self.revision.advance();
@@ -985,6 +1049,9 @@ impl Node for ChannelNode {
         &self,
         children: &'a [golden_core::engine::ProjectNodeRecord],
     ) -> Result<std::borrow::Cow<'a, [golden_core::engine::ProjectNodeRecord]>, String> {
+        if let std::borrow::Cow::Owned(migrated) = super::text::migrate_effects(children) {
+            return Ok(std::borrow::Cow::Owned(migrated));
+        }
         let children = super::shader::migrate_texture_folder(children)?;
         match children {
             std::borrow::Cow::Borrowed(children) => webcam::migrate(children),
@@ -1040,6 +1107,9 @@ impl Node for ChannelNode {
     }
 
     fn on_node_ready(&mut self, ctx: &mut ProcessCtx, _: golden_core::node::NodeCreationContext) {
+        if self.kind() == MediaKind::Text && self.text_effects.current_id().is_none() {
+            self.text_effects.replace_with(ctx, super::text::EffectsNode::new());
+        }
         if self.kind() == MediaKind::KinectV2
             && let Ok(settings) = self.kinect_settings()
         {
@@ -1316,6 +1386,11 @@ impl Node for ChannelNode {
             self.source_kind.id(),
             self.kinect_mode.id(),
             self.rgba.id(),
+            self.text_content.id(),
+            self.text_size.id(),
+            self.text_h_anchor.id(),
+            self.text_v_anchor.id(),
+            self.text_position_offset.id(),
             self.shader_format.id(),
             self.shader_input.id(),
             self.shader_code.id(),
@@ -1482,6 +1557,7 @@ impl Node for ChannelNode {
                     "Webcam",
                     "KinectV2",
                     "SolidColor",
+                    "Text",
                     "SharedTexture",
                     "Ndi",
                     "Omt",
@@ -1567,6 +1643,11 @@ impl Node for ChannelNode {
     fn validate_parameter_change(&self, change: &ParameterValidationContext<'_>) -> Result<(), String> {
         if self.kind() == MediaKind::Webcam {
             self.validate_webcam_change(change)?;
+        }
+        if change.parameter == self.text_content.id()
+            && let ParamValue::Str(text) = change.value
+        {
+            super::text::validate_content(text)?;
         }
         if self.kind() == MediaKind::KinectV2
             && [self.kinect_min_depth_mm.id(), self.kinect_max_depth_mm.id()].contains(&change.parameter)

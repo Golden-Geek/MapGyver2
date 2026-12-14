@@ -863,6 +863,7 @@ try {
 	const mediaLane = editor.locator('.source-drop-zone').first();
 	const boundsMedia = await mediaLane.boundingBox();
 	await mediaLane.click({ button: 'right', position: { x: 200, y: 15 } });
+	await page.getByRole('menuitem', { name: 'Generators', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Solid Color', exact: true }).click();
 	await mediaLane.getByRole('button', { name: 'Solid Color', exact: true }).waitFor();
 	const clearTarget = editor.locator('.header .corner');

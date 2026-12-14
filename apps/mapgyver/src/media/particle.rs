@@ -74,6 +74,7 @@ pub(crate) fn raster_view(
     clock: (f64, f64),
     background: Option<golden_video::LinearColor>,
     volume_targets: Option<(golden_video::Extent2D, [golden_video::TextureId; 3])>,
+    defocus_targets: Option<(golden_video::Extent2D, [golden_video::TextureId; 2])>,
     passes: &mut Vec<golden_video::plan::RenderPass>,
 ) -> golden_video::plan::RenderOperation {
     use golden_video::plan::{ProcedureRaster, ProcedureRasterMode, RenderOperation};
@@ -88,6 +89,7 @@ pub(crate) fn raster_view(
             clock,
             background,
             volume_targets,
+            defocus_targets,
             passes,
         )
     } else {
@@ -101,8 +103,9 @@ pub(crate) fn raster_view(
         )
         .expect("bounded sprite draw")
         .with_purpose(golden_video::plan::RasterPurpose::Sprites)
+        .with_clear(background)
     };
-    RenderOperation::ProcedureRaster(draw.with_clear(background))
+    RenderOperation::ProcedureRaster(draw)
 }
 
 #[cfg(particle_gpu)]
@@ -553,10 +556,11 @@ fn create_object(node_type: &str) -> Option<Box<dyn Node>> {
 
 fn create_live_object(node_type: &str) -> Option<NodeTree> {
     // Keep the intrinsic factory's former sparse baseline for existing projects.
-    if node_type == groups::FORCE_GROUP {
-        return Some(NodeTree::new(groups::ForceGroupNode::local_by_default()));
+    match node_type {
+        groups::FORCE_GROUP => Some(NodeTree::new(groups::ForceGroupNode::local_by_default())),
+        behavior::DEFINITION => Some(NodeTree::new(behavior::DefinitionNode::with_starter())),
+        _ => create_object(node_type).map(NodeTree::boxed),
     }
-    create_object(node_type).map(NodeTree::boxed)
 }
 
 fn owner_scene<'a>(mut id: NodeId, lookup: impl Fn(NodeId) -> Option<&'a dyn Node>) -> Option<NodeId> {

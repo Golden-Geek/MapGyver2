@@ -88,6 +88,7 @@ try {
 		'Later media must not reassign the Surface'
 	);
 
+	const { folder: savedFolder } = await media({ kind: 'CreateFolder', label: 'Media menu folder' });
 	const file = path.join(directory, 'first-media.mapgyver');
 	assert.equal((await post('project-save', { path: file })).ok, true);
 	const beforeLoad = await post('snapshot', { scope: 'wholeGraph' });
@@ -97,6 +98,38 @@ try {
 		beforeLoad.project_generation
 	);
 	assert.deepEqual((await surface()).definition.source, source);
+
+	const folderRow = (name) => manager.getByRole('button', { name, exact: true });
+	const menuItem = (name) => page.getByRole('menuitem', { name, exact: true });
+	await folderRow('Media menu folder').click({ button: 'right' });
+	await menuItem('Add').hover();
+	await menuItem('Generators').hover();
+	const newSolid = menuItem('Solid Color');
+	await newSolid.waitFor();
+	const loadedGraph = (await post('snapshot', { scope: 'wholeGraph' })).nodes;
+	const loadedFolder = loadedGraph.find((node) => node.uuid === savedFolder);
+	assert(loadedFolder);
+	await intent({
+		kind: 'patchMeta',
+		node: loadedFolder.node_id,
+		patch: { label: 'Renamed menu folder' }
+	});
+	await folderRow('Renamed menu folder').waitFor();
+	assert.equal(await menuItem('Add').getAttribute('aria-expanded'), 'true');
+	assert.equal(await menuItem('Generators').getAttribute('aria-expanded'), 'true');
+	await newSolid.click();
+	await manager
+		.locator(`.outliner-item-content[data-node-id="${loadedFolder.node_id}"].has-arrow`)
+		.waitFor();
+	const updatedGraph = (await post('snapshot', { scope: 'wholeGraph' })).nodes;
+	const folderChildren = updatedGraph.find((node) => node.uuid === savedFolder).children;
+	assert.deepEqual(
+		updatedGraph
+			.filter((node) => folderChildren.includes(node.node_id))
+			.map((node) => node.node_type),
+		['mapgyver.media']
+	);
+
 	await screens({
 		kind: 'ConfigureSurface',
 		reference: original.reference,
@@ -159,7 +192,7 @@ try {
 	await media(solid);
 	assert.deepEqual(await inspect(), [], 'Creating media must not create a Screen');
 	console.log(
-		'First media routes to the existing Screen from the real Medias menu and through automation.'
+		'First media routes to the existing Screen, and the folder context menu stays open through a live update after reload.'
 	);
 } finally {
 	try {

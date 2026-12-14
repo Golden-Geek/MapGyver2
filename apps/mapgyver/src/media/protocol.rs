@@ -108,6 +108,7 @@ pub enum MediaKind {
     KinectV2,
     Webcam,
     SolidColor,
+    Text,
     SharedTexture,
     Ndi,
     Omt,
@@ -190,6 +191,7 @@ impl MediaKind {
             Self::KinectV2 => "Kinect v2",
             Self::Webcam => "Webcam",
             Self::SolidColor => "Solid Color",
+            Self::Text => "Text",
             Self::SharedTexture => "Shared Texture",
             Self::Ndi => "NDI",
             Self::Omt => "OMT",
@@ -211,6 +213,7 @@ impl MediaKind {
                 | Self::KinectV2
                 | Self::Webcam
                 | Self::SolidColor
+                | Self::Text
                 | Self::SharedTexture
                 | Self::Ndi
                 | Self::Omt
@@ -392,6 +395,12 @@ pub enum ChannelSource {
     },
     /// Straight linear-light RGBA. Conversion/premultiplication happens in the backend.
     SolidColor {
+        rgba: [f32; 4],
+    },
+    /// Centered text over transparency. Size is a percentage of the canvas height.
+    Text {
+        text: String,
+        size: f64,
         rgba: [f32; 4],
     },
     /// A missing selector is authored as unconfigured, never the global active sender.
