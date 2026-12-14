@@ -520,14 +520,23 @@ try {
 	await setFloat(secondDuration, 5);
 	await intent({ kind: 'setParam', node: source.node_id, value: initialValue, behaviour: 'Append' });
 	await row(presetList, preset).getByRole('button', { name: 'Load ' + preset.meta.label, exact: true }).click();
-	const firstProgress = row(presetList, preset).locator('progress');
-	await row(presetList, preset).locator('progress.latest').waitFor();
+	const firstRow = row(presetList, preset);
+	const firstProgress = firstRow.getByRole('progressbar', { name: 'Transition progress' });
+	const opacityProgress = opacityRow.getByRole('progressbar', { name: 'Transition progress' });
+	await firstProgress.and(firstRow.locator('.latest')).waitFor();
 	await manager.getByRole('button', { name: 'Load Opacity test', exact: true }).click();
-	await opacityRow.locator('progress.latest').waitFor();
+	await opacityProgress.and(opacityRow.locator('.latest')).waitFor();
 	await opacityRow.locator('[aria-current=true]').waitFor();
-	await row(presetList, preset).locator('progress:not(.latest)').waitFor();
-	assert.equal(await firstProgress.evaluate((element) => getComputedStyle(element).getPropertyValue('--progress-color').trim()), '#75bafe');
-	assert.equal(await opacityRow.locator('progress').evaluate((element) => getComputedStyle(element).getPropertyValue('--progress-color').trim()), '#f186b7');
+	await firstProgress.and(firstRow.locator(':not(.latest)')).waitFor();
+	assert.equal(
+		await firstProgress.evaluate((element) => getComputedStyle(element).getPropertyValue('--load-color').trim()),
+		'#75bafe'
+	);
+	const pink = await opacityProgress.evaluate((element) => {
+		const style = getComputedStyle(element);
+		return ['--load-color', '--gc-color-accent'].map((property) => style.getPropertyValue(property).trim());
+	});
+	assert.equal(pink[0], pink[1]);
 
 	stage = 'save, new and reload retain preset and command identities';
 	const document = path.join(directory, 'Preset authoring.mapgyver');
