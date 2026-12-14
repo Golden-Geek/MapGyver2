@@ -260,7 +260,7 @@ try {
 	const matrixTab = page.getByRole('tab').filter({ hasText: /^Preset Matrix$/ });
 	await matrixTab.getByRole('button', { name: 'Lock panel content', exact: true }).click();
 	await addPanel.first().click();
-	await page.getByRole('menuitem', { name: 'Preset Manager', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Presets', exact: true }).click();
 	const manager = page.getByRole('region', { name: 'Presets', exact: true });
 	const search = manager.getByRole('searchbox');
 	await search.fill(secondGroup.meta.label);
