@@ -1,0 +1,27 @@
+{
+  "date": "2026-12-14",
+  "platform": "Windows x64",
+  "goldenCommit": "ec08e7250faccd195a2c61f0b0b05da4bdfaacce",
+  "checks": {
+    "mapGyverRustFormatting": "pass",
+    "goldenRustFormatting": "pass",
+    "goldenAuthoringIntegrationTestsPassed": 10,
+    "goldenUiTestsPassed": 443,
+    "goldenUiCheck": "0 errors, 0 warnings",
+    "mapGyverUiCheck": "0 errors, 0 warnings",
+    "presetProtocolRegenerationStable": true,
+    "lockedMapGyverBuild": "pass",
+    "bundledPresetAuthoringBrowserTest": "pass",
+    "bundledPresetMatrixBrowserTest": "pass"
+  },
+  "bundledDesktop": {
+    "passed": true,
+    "checks": [
+      "The Presets node exposes four Trigger parameters",
+      "The four Presets panel icons act on the last loaded preset and use its neighbor's transition",
+      "Previous and Next traverse three nested levels in Outliner order",
+      "Same-level triggers move between siblings",
+      "Shift leaves the Matrix viewport outline-free and arrow keys still move the active cell"
+    ]
+  }
+}

@@ -23,6 +23,7 @@ Updated 14 December 2026. Only accepted gates count toward delivery.
 | [Preset preview labels and precision](evidence/presets-preview-labels-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset Inherit icon](evidence/presets-inherit-icon-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset Matrix header load controls](evidence/presets-matrix-header-load-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
+| [Presets navigation](evidence/presets-navigation-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 
 ## Past
 
@@ -359,8 +360,6 @@ and two children for Inherit.
 [Verification evidence](evidence/presets-inherit-icon-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/5291002151a3ef1050aa7383bb1e82d20a00bfc9)
 
-## Current
-
 ### Preset Matrix header load controls
 
 Preset Matrix headers share the compact Load and Direct Load triggers with
@@ -368,6 +367,18 @@ the Preset Outliner. Load starts the preset transition and shows its progress
 in the header. Direct Load applies the captured values immediately.
 [Verification evidence](evidence/presets-matrix-header-load-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/ac8a5fe3e47fee88c7ac64c4488fb0e3acaabec0)
+
+## Current
+
+### Presets navigation
+
+The Presets node exposes four standard triggers, with matching icons in the
+Presets panel. Previous and Next follow the authored Outliner order, including
+child presets and group boundaries. Same-level navigation stays among siblings.
+The Preset Matrix keeps its active-cell indicator during keyboard navigation
+without drawing a focus outline around the viewport.
+[Verification evidence](evidence/presets-navigation-2026-12-14.json) ·
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/ec08e7250faccd195a2c61f0b0b05da4bdfaacce)
 
 The Preset Plan's seven gates are accepted.
 

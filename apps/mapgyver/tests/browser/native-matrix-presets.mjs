@@ -142,10 +142,10 @@ try {
 		});
 	}
 
-	stage = 'capture from the desktop Preset Manager';
+	stage = 'capture from the desktop Presets panel';
 	await page.getByRole('button', { name: 'Add panel in this group' }).first().click();
-	await page.getByRole('menuitem', { name: 'Preset Manager', exact: true }).click();
-	const manager = page.getByRole('region', { name: 'Preset Manager', exact: true });
+	await page.getByRole('menuitem', { name: 'Presets', exact: true }).click();
+	const manager = page.getByRole('region', { name: 'Presets', exact: true });
 	await manager.getByRole('button', { name: 'Opening cue', exact: true }).click({ button: 'right' });
 	await page.getByRole('menuitem', { name: 'Save', exact: true }).click();
 	await page.getByRole('dialog', { name: 'Save preset' }).getByRole('button', { name: 'Include All', exact: true }).click();
@@ -207,7 +207,7 @@ try {
 		label: 'Second cue',
 		initial_params: []
 	});
-	await intent({
+	const { created_node: encoreCue } = await intent({
 		kind: 'createUserItem',
 		parent: nextPreset.node_id,
 		node_type: 'preset',
@@ -515,6 +515,40 @@ try {
 	);
 	await currentBars[1].waitFor({ state: 'hidden', timeout: 1000 });
 	for (const bar of [...currentBars, ...earlierBars]) await bar.waitFor({ state: 'hidden' });
+
+	stage = 'step through the preset tree from the last loaded preset';
+	const presetsGraph = await graph();
+	const presetsNode = presetsGraph.nodes.find((node) => node.node_type === 'preset_manager');
+	assert.equal(presetsNode.meta.label, 'Presets');
+	const navigation = manager.getByRole('group', { name: 'Preset navigation' });
+	for (const declaration of ['previous_preset', 'next_preset', 'previous_sibling_preset', 'next_sibling_preset']) {
+		assert(Object.hasOwn(child(presetsGraph, presetsNode, declaration).data.param.value, 'Trigger'));
+	}
+	await manager.getByRole('button', { name: 'Direct Load Opening cue', exact: true }).click();
+	await wait(async () => (await graph()).last_loaded_preset === preset.uuid);
+	for (const [label, expected] of [
+		['Next Preset', nextPreset],
+		['Next Preset', encoreCue],
+		['Next Preset', firstTimed],
+		['Previous Preset', encoreCue],
+		['Previous Preset', nextPreset],
+		['Previous Preset', preset],
+		['Next Preset on Same Level', firstTimed],
+		['Previous Preset on Same Level', preset]
+	]) {
+		await navigation.getByRole('button', { name: label, exact: true }).click();
+		await wait(async () => (await graph()).last_loaded_preset === expected.uuid);
+	}
+
+	stage = 'keep Matrix keyboard navigation without a viewport focus outline';
+	const matrixGrid = presetMatrix.getByRole('grid', { name: 'Preset cells' });
+	await matrixGrid.focus();
+	await matrixGrid.press('Shift');
+	assert.equal(await matrixGrid.evaluate((element) => getComputedStyle(element).outlineStyle), 'none');
+	await matrixGrid.press('Home');
+	const activeBefore = await matrixGrid.getAttribute('aria-activedescendant');
+	await matrixGrid.press('ArrowRight');
+	assert.notEqual(await matrixGrid.getAttribute('aria-activedescendant'), activeBefore);
 	assert.deepEqual(errors, []);
 
 	const result = {
@@ -533,6 +567,8 @@ try {
 			'desktop UI reconnect',
 			'inline Matrix preset rename, Escape, Undo and Redo',
 			'Preset Matrix header Load starts a transition and Direct Load applies the captured value',
+			'Presets panel navigation triggers follow Outliner order or stay among siblings',
+			'Matrix keyboard navigation works without a viewport outline on Shift',
 			'smooth pink and blue progress in the Matrix and both Outliners during concurrent loads',
 			'nested Matrix wraps across three preset levels',
 			'preset header context menu and custom branch color',
