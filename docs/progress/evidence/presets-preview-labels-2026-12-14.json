@@ -1,0 +1,59 @@
+{
+  "date": "2026-12-14",
+  "platform": "Windows x64",
+  "goldenCommit": "59c5a8c8b523ac0f2a716b634a084149a21a1fc0",
+  "checks": {
+    "goldenRustFormatting": "pass",
+    "goldenAuthoringIntegrationTestsPassed": 9,
+    "goldenTransitionIntegrationTestsPassed": 1,
+    "goldenUiTestsPassed": 443,
+    "goldenUiCheckFromStagedSources": "0 errors, 0 warnings",
+    "mapGyverUiCheck": "0 errors, 0 warnings",
+    "lockedMapGyverBuild": "pass"
+  },
+  "browser": {
+    "authoring": {
+      "passed": true,
+      "manager": "8605ce73-92ec-4e83-8d37-b8062301beb3",
+      "group": "f4c994ef-89c7-4f48-af9a-f530bb9d5d15",
+      "member": "0b558648-f86e-477a-bed7-e384b09c7f65",
+      "preset": "f17caabf-7f51-4bb6-bb6e-60f016777b0c",
+      "command": "7d04343d-87a5-4069-b387-416a9ca6e8f0",
+      "source": "0785df5c-9e66-414d-afc1-9c0812bfd38f"
+    },
+    "matrix": {
+      "passed": true,
+      "rows": 54,
+      "columns": 38,
+      "originMounted": 150,
+      "endMounted": 150
+    },
+    "nativeMatrix": {
+      "passed": true,
+      "checks": [
+        "native startup",
+        "Matrix provider options",
+        "desktop capture and recall",
+        "authored-only Undo and Redo",
+        "stable Cells",
+        "save and reopen",
+        "Play at Load",
+        "automation recall",
+        "current cue in the Preset Matrix and Outliner before and after reopening",
+        "live Matrix member edits independent of saved values",
+        "desktop UI reconnect",
+        "inline Matrix preset rename, Escape, Undo and Redo",
+        "smooth pink and blue progress in the Matrix and both Outliners during concurrent loads",
+        "nested Matrix wraps across three preset levels",
+        "preset header context menu and custom branch color",
+        "Members pane drag, keyboard resize and width persistence",
+        "Matrix column spacing and persistent live value collapse"
+      ]
+    }
+  },
+  "verifiedPreviews": [
+    "The Outliner displays 0.251 for the stored value 0.251234.",
+    "The slider bar shows the hovered preset's label and the number field shows the rounded preview value.",
+    "The slider bar names the child preset when its captured value comes from the parent."
+  ]
+}

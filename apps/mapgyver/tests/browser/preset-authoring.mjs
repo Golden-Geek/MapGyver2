@@ -479,7 +479,9 @@ try {
 	const setFloat = (node, value) => intent({
 		kind: 'setParam', node: node.node_id, value: { Float: value }, behaviour: 'Append'
 	});
-	await setFloat(opacity, 0.25);
+	const capturedOpacity = 0.251234;
+	const roundedOpacity = 0.251;
+	await setFloat(opacity, capturedOpacity);
 	await intent({
 		kind: 'invokeAppOperation', namespace: 'golden.presets', operation: 'edit',
 		payload: { kind: 'saveSource', preset: opacityPreset.uuid, source: opacity.uuid, add_to_group: true }
@@ -507,11 +509,24 @@ try {
 	await opacityRow.getByRole('button', { name: 'Opacity test', exact: true }).hover();
 	const painter = page.locator('.dashboard-node-widget-parameter-editor .number-property-container.previewing');
 	await painter.waitFor();
-	assert.equal(await painter.getByRole('slider').getAttribute('aria-valuenow'), '0.25');
-	assert.equal(Number(await painter.getByRole('spinbutton').inputValue()), 0.25);
+	const previewSlider = painter.getByRole('slider');
+	assert.equal(await previewSlider.getAttribute('aria-valuenow'), String(capturedOpacity));
+	assert.equal((await previewSlider.locator('.slider-label').innerText()).trim(), 'Opacity test');
+	assert.equal(Number(await painter.getByRole('spinbutton').inputValue()), roundedOpacity);
 	assert.equal((await snapshot()).nodes.find((node) => node.uuid === opacity.uuid).data.param.value.Float, 0.9);
 	await previewButton.hover();
 	await painter.waitFor({ state: 'detached' });
+
+	stage = 'round the Outliner preview of a numeric member';
+	const showMembers = manager.getByRole('button', { name: 'Show members' });
+	if ((await showMembers.getAttribute('aria-pressed')) === 'true') await showMembers.click();
+	await memberList.waitFor({ state: 'hidden' });
+	await page.locator('.dashboard-node-widget-parameter-editor').getByRole('slider').hover();
+	await opacityRow
+		.locator('.preset-preview-value')
+		.getByText(String(roundedOpacity), { exact: true })
+		.waitFor();
+	await previewButton.hover();
 
 	stage = 'keep the Matrix live value while its preset previews elsewhere';
 	await page.getByRole('button', { name: 'Add panel in this group' }).nth(1).click();
@@ -530,16 +545,26 @@ try {
 		.getByRole('spinbutton');
 	await liveInput.waitFor();
 	assert.equal(Number(await liveInput.inputValue()), 0.9);
-	assert.equal(Number(await storedOpacity.inputValue()), 0.25);
+	assert.equal(Number(await storedOpacity.inputValue()), roundedOpacity);
 	await opacityHeader.hover();
 	await painter.waitFor();
-	assert.equal(Number(await painter.getByRole('spinbutton').inputValue()), 0.25);
+	assert.equal(Number(await painter.getByRole('spinbutton').inputValue()), roundedOpacity);
 	assert.equal(Number(await liveInput.inputValue()), 0.9);
 	assert.equal(Number(await liveSlider.getAttribute('aria-valuenow')), 0.9);
 	assert.equal(await liveOpacity.locator('.previewing').count(), 0);
 	assert((await storedOpacity.boundingBox()).width < (await liveInput.boundingBox()).width);
 	assert((await opacityHeader.boundingBox()).width >= 175);
 	await matrix.screenshot({ path: path.join(directory, 'preset-matrix-live-values.png') });
+
+	stage = 'name the hovered preset when its slider value is inherited';
+	await intent({
+		kind: 'createUserItem', parent: opacityPreset.node_id, node_type: 'preset',
+		label: 'Opacity variation', initial_params: []
+	});
+	await matrix.getByRole('columnheader', { name: 'Opacity variation', exact: true }).hover();
+	await painter.locator('.slider.inherited-preview').getByText('Opacity variation', { exact: true }).waitFor();
+	assert.equal(await previewSlider.getAttribute('aria-valuenow'), String(capturedOpacity));
+	assert.equal(Number(await painter.getByRole('spinbutton').inputValue()), roundedOpacity);
 	await previewButton.hover();
 	await painter.waitFor({ state: 'detached' });
 

@@ -20,6 +20,7 @@ Updated 14 December 2026. Only accepted gates count toward delivery.
 | [Preset progress and Matrix label editing](evidence/presets-progress-labels-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset branches and pane controls](evidence/presets-branches-pane-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset Matrix live values and spacing](evidence/presets-matrix-layout-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
+| [Preset preview labels and precision](evidence/presets-preview-labels-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 
 ## Past
 
@@ -330,8 +331,6 @@ bottom edge.
 [Verification evidence](evidence/presets-branches-pane-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/d36e20d7d4280bcb5c8cc59b4370713749cbb9d7)
 
-## Current
-
 ### Preset Matrix live values and spacing
 
 The Matrix keeps its live controls on the source values during preset hover.
@@ -341,6 +340,17 @@ columns add space between cards, and compact number fields leave room for
 sliders in saved-preset cells.
 [Verification evidence](evidence/presets-matrix-layout-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/135a65c6ab6db802a0688bd15adc01fdbb244bce)
+
+## Current
+
+### Preset preview labels and precision
+
+Preset Outliner badges round numeric previews to at most three decimal
+places. A slider preview displays the hovered preset's name in the bar,
+with the captured value in the value field. Inherited previews name the
+hovered preset and identify the source preset in the tooltip.
+[Verification evidence](evidence/presets-preview-labels-2026-12-14.json) ·
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/59c5a8c8b523ac0f2a716b634a084149a21a1fc0)
 
 The Preset Plan's seven gates are accepted.
 
