@@ -500,7 +500,7 @@ try {
 		label: 'Opacity preview', initial_params: []
 	});
 	await intent({ kind: 'createDashboardNodeWidget', parent: dashboardPage.node_id, target: opacity.node_id });
-	await page.getByRole('button', { name: 'Add panel in this group' }).nth(1).click();
+	await page.getByRole('button', { name: 'Add panel in this group' }).nth(2).click();
 	await page.getByRole('menuitem', { name: 'Dashboard', exact: true }).click();
 	await tab('Preset Manager').click();
 	const opacityRow = row(presetList, opacityPreset);
@@ -510,6 +510,36 @@ try {
 	assert.equal(await painter.getByRole('slider').getAttribute('aria-valuenow'), '0.25');
 	assert.equal(Number(await painter.getByRole('spinbutton').inputValue()), 0.25);
 	assert.equal((await snapshot()).nodes.find((node) => node.uuid === opacity.uuid).data.param.value.Float, 0.9);
+	await previewButton.hover();
+	await painter.waitFor({ state: 'detached' });
+
+	stage = 'keep the Matrix live value while its preset previews elsewhere';
+	await page.getByRole('button', { name: 'Add panel in this group' }).nth(1).click();
+	await page.getByRole('menuitem', { name: 'Preset Matrix', exact: true }).click();
+	const matrix = page.locator('section[aria-label="Preset Matrix"]');
+	const opacityHeader = matrix.getByRole('columnheader', { name: 'Opacity test', exact: true });
+	const liveOpacity = matrix.getByRole('group', { name: 'Live value for Opacity', exact: true });
+	const liveSlider = liveOpacity.getByRole('slider');
+	const liveInput = liveOpacity.getByRole('spinbutton');
+	const opacityColumnIndex = await opacityHeader.getAttribute('aria-colindex');
+	const storedOpacity = matrix
+		.getByRole('row').filter({
+			has: page.getByRole('group', { name: 'Live value for Opacity', exact: true })
+		})
+		.locator(`[role="gridcell"][aria-colindex="${opacityColumnIndex}"]`)
+		.getByRole('spinbutton');
+	await liveInput.waitFor();
+	assert.equal(Number(await liveInput.inputValue()), 0.9);
+	assert.equal(Number(await storedOpacity.inputValue()), 0.25);
+	await opacityHeader.hover();
+	await painter.waitFor();
+	assert.equal(Number(await painter.getByRole('spinbutton').inputValue()), 0.25);
+	assert.equal(Number(await liveInput.inputValue()), 0.9);
+	assert.equal(Number(await liveSlider.getAttribute('aria-valuenow')), 0.9);
+	assert.equal(await liveOpacity.locator('.previewing').count(), 0);
+	assert((await storedOpacity.boundingBox()).width < (await liveInput.boundingBox()).width);
+	assert((await opacityHeader.boundingBox()).width >= 175);
+	await matrix.screenshot({ path: path.join(directory, 'preset-matrix-live-values.png') });
 	await previewButton.hover();
 	await painter.waitFor({ state: 'detached' });
 
