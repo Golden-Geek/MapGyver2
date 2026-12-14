@@ -80,6 +80,11 @@ export async function verifyCompositionCreation({
 		await selectOwner();
 		const manager = await edit({ kind: 'InspectManager' });
 		assert.equal(manager.snapshot.media.length, 1, 'no source catalog object is required');
+		const { nodes } = await post('/api/ui/snapshot', { scope: 'wholeGraph' });
+		const menuCatalog = nodes.find(
+			(node) => node.node_type === 'mapgyver.media.manager'
+		).creatable_user_items;
+		const menu = (name) => page.getByRole('menuitem', { name, exact: true });
 		const { page: catalog } = await edit({
 			kind: 'InspectCompositionEditor',
 			query: {
@@ -96,6 +101,7 @@ export async function verifyCompositionCreation({
 			new Set([
 				'Reference',
 				'SolidColor',
+				'Text',
 				'Picture',
 				'Video',
 				'Shader',
@@ -104,8 +110,11 @@ export async function verifyCompositionCreation({
 				'KinectV2',
 				'SharedTexture',
 				'Ndi',
+				'Omt',
 				'Composition',
-				'Matrix'
+				'Matrix',
+				'Sequence',
+				'ParticleSystem'
 			])
 		);
 		const created = [];
@@ -129,9 +138,10 @@ export async function verifyCompositionCreation({
 						),
 					{ x: zone.x + zone.width * 0.4, y: zone.y + zone.height * 0.6 }
 				);
-			for (const type of catalog.media_types)
-				await page.getByRole('menuitem', { name: type.label, exact: true }).waitFor();
-			await page.getByRole('menuitem', { name: choice.label, exact: true }).click();
+			const item = menuCatalog.find((item) => item.node_type === choice.media_type);
+			assert(item);
+			for (const category of item.menu_path) await menu(category).hover();
+			await menu(choice.label).click();
 			const after = await wait(
 				inspect,
 				(value) => value.instances.length === before.instances.length + 1
@@ -172,18 +182,7 @@ export async function verifyCompositionCreation({
 		}
 		await selectOwner();
 		const beforeCopy = await inspect();
-		await page
-			.getByRole('tab')
-			.filter({ hasText: /^Medias$|^Media Manager$/ })
-			.click();
-		await page
-			.locator('[data-panel-id="media-manager"]')
-			.getByRole('button', { name: 'Solid Color', exact: true })
-			.click();
-		await page
-			.getByRole('tab')
-			.filter({ hasText: /^Composition(?::|$)/ })
-			.click();
+		await main.getByRole('button', { name: 'Select Solid Color', exact: true }).press('Enter');
 		await wait(
 			() => main.getAttribute('data-composition-selected'),
 			(value) => value === solid.reference.instance

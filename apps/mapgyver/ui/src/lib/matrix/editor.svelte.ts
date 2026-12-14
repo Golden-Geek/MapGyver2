@@ -105,8 +105,9 @@ export function createMatrixEditor(query: () => MatrixEditorQuery) {
 			if (
 				current &&
 				result?.kind === 'MatrixMediaCreated' &&
-				intent.kind === 'CreateCellMedia' &&
-				['Picture', 'Video'].includes(intent.media_kind)
+				((intent.kind === 'CreateCellMedia' && ['Picture', 'Video'].includes(intent.media_kind)) ||
+					(intent.kind === 'CreateCellMediaByType' &&
+						['mapgyver.media.picture', 'mapgyver.media.video'].includes(intent.media_type)))
 			)
 				void chooseNewMediaSource(current, result.media);
 			if (

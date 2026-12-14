@@ -15,7 +15,7 @@ export async function verifyCreationCatalogsUi({ base }) {
 	const panel = (name) => page.locator(`section[aria-label="${name}"]`);
 	const expected = {
 		Files: ['Picture', 'Video'],
-		Generators: ['Solid Color', 'Shader', 'Web'],
+		Generators: ['Solid Color', 'Text', 'Shader', 'Web'],
 		Inputs: ['Webcam', 'Kinect v2', 'Shared Texture', 'NDI', 'OMT'],
 		Compositing: ['Composition', 'Matrix', 'Sequence', 'Reference'],
 		Simulation: ['Particle System']

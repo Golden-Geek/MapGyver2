@@ -44,6 +44,7 @@ pub mod spatial;
 pub(crate) mod structure;
 mod target_picker;
 pub(crate) mod targeting;
+pub(crate) mod text;
 pub mod video;
 mod visibility;
 mod web;

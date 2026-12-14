@@ -11,6 +11,7 @@ import mask from '../screens/icons/mask.svg';
 import media from './nodes/media.svg';
 import picture from './nodes/picture.svg';
 import solidColor from './nodes/solid_color.svg';
+import text from './nodes/text.svg';
 import sharedTexture from './nodes/shared_texture.svg';
 import ndi from './nodes/ndi.svg';
 import omt from './nodes/omt.png';
@@ -33,6 +34,7 @@ export const mediaIcons = {
 	Reference: reference,
 	Picture: picture,
 	SolidColor: solidColor,
+	Text: text,
 	SharedTexture: sharedTexture,
 	Ndi: ndi,
 	Omt: omt,
@@ -82,6 +84,7 @@ export const treeIcons: NodeIconSet = {
 		'golden.timeline.video': video,
 		'mapgyver.sequence.media_layer': media,
 		'mapgyver.media.solid_color': mediaIcons.SolidColor,
+		'mapgyver.media.text': mediaIcons.Text,
 		'mapgyver.media.picture': mediaIcons.Picture,
 		'mapgyver.media.video': mediaIcons.Video,
 		'mapgyver.media.shader': mediaIcons.Shader,

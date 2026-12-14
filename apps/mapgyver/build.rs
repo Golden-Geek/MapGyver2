@@ -112,6 +112,7 @@ fn compile_particle_shaders(out_dir: &Path) -> std::io::Result<()> {
                 "src/media/particle/box.hlsl",
                 "src/media/particle/sphere.hlsl",
                 "src/media/particle/volume.hlsl",
+                "src/media/particle/defocus.hlsl",
                 "src/media/particle/population.hlsl",
             ][..],
         ),

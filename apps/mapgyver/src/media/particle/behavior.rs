@@ -23,16 +23,26 @@ pub(in crate::media) const MAX_INSTANCES: usize = 8;
 pub(in crate::media) const MAX_INPUTS: usize = 4;
 const MAX_SOURCE: usize = 8192;
 const PREFIX: &str = "glsl/";
-const TEMPLATE: &str = "vec3 force(Particle p, Context ctx, Parameters inputs) {\n    return vec3(0.0);\n}\n";
+// Sparse projects can omit the original default source.
+const LEGACY_SOURCE: &str = "vec3 force(Particle p, Context ctx, Parameters inputs) {\n    return vec3(0.0);\n}\n";
+const STARTER_SOURCE: &str = include_str!("behavior/starter.glsl");
 
 #[node("mapgyver.particle.behavior_definition", label = "GLSL Behavior Definition", user_permissions = editable_object())]
 #[children(
     hook: Enum = "Force" (label = "Hook", enum_options = crate::parameters::enum_options(&["Spawn", "Force"]), constraint_policy = "reject");
-    source: String = TEMPLATE.to_string() (label = "GLSL Source", show_in_inspector_content = false);
+    source: String = LEGACY_SOURCE.to_string() (label = "GLSL Source", show_in_inspector_content = false);
 )]
 pub struct DefinitionNode {
     #[state(default = false)]
     legacy_z: bool,
+}
+
+impl DefinitionNode {
+    pub(super) fn with_starter() -> Self {
+        let mut node = Self::new();
+        node.source = ParameterHandle::new(STARTER_SOURCE.into());
+        node
+    }
 }
 
 #[node("mapgyver.particle.behavior_definition", from_struct)]

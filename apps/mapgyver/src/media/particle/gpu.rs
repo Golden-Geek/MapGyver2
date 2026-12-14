@@ -60,6 +60,8 @@ const SOFT_ADDITIVE_FLAG: u32 = 1 << 15;
 const HOOK_COUNT_SHIFT: u32 = 16;
 const NEGATIVE_INITIAL_PAN: u32 = 1 << 20;
 const CAMERA_FLARES: u32 = 1 << 21;
+pub(super) const DEFOCUS_DEPTH: u32 = 1 << 22;
+pub(super) const DEFOCUS_RESOLVE: u32 = 1 << 23;
 const EMITTER_INPUTS: usize = GRADIENTS + GRADIENT_REGISTERS;
 pub(super) const FORCE_EXTRAS: usize = EMITTER_INPUTS + MAX_EMITTERS;
 const CAMERA_ROLL: usize = FORCE_EXTRAS + 2 * INLINE_FORCES;
@@ -78,7 +80,9 @@ pub(in crate::media) const PROGRAM_SOURCE: &str = if cfg!(native_d3d11) {
         "\n",
         include_str!("sphere.hlsl"),
         "\n",
-        include_str!("volume.hlsl")
+        include_str!("volume.hlsl"),
+        "\n",
+        include_str!("defocus.hlsl")
     )
 } else {
     concat!(
@@ -90,7 +94,9 @@ pub(in crate::media) const PROGRAM_SOURCE: &str = if cfg!(native_d3d11) {
         "\n",
         include_str!("sphere.wgsl"),
         "\n",
-        include_str!("volume.wgsl")
+        include_str!("volume.wgsl"),
+        "\n",
+        include_str!("defocus.wgsl")
     )
 };
 const POOL_HEADER: u32 = 1 + MAX_EMITTERS as u32;
@@ -119,6 +125,10 @@ pub(super) fn write_light_grid(
     parameters[FORCE_EXTRAS + 1] = axis(scale, 0.0);
     // A negative count selects the grid. Positive counts traverse all lights.
     parameters[SOLID + 2][3] = -parameters[SOLID + 2][3].abs();
+}
+
+pub(super) fn set_defocus_pass(parameters: &mut [[f32; 4]], flag: u32) {
+    parameters[LOOK][3] = (parameters[LOOK][3] as u32 | flag) as f32;
 }
 
 pub(super) fn raster_orbit_radius(parameters: &[[f32; 4]]) -> f32 {
@@ -1211,6 +1221,7 @@ impl Scene {
                 scene_id,
                 &scene.pattern_animation,
                 opaque,
+                parameters[MAX_BLUR][3] > 0.0,
                 &mut parameters[SOLID..],
             )
         });
@@ -1267,6 +1278,11 @@ impl Scene {
             let [eye, geometry, ..] = raster.view;
             eye[3] == -5.0 || (eye[3] == -2.0 && geometry[3] == std::f32::consts::PI)
         })
+    }
+
+    pub(in crate::media) fn has_defocus(&self, room_face: bool) -> bool {
+        let room_owner = self.raster.is_some_and(|raster| raster.view[0][3] == -6.0);
+        (!room_owner || room_face) && self.solid.as_ref().is_some_and(|mesh| mesh.has_defocus())
     }
 
     #[cfg(browser_preview)]

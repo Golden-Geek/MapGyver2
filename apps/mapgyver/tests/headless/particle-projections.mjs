@@ -104,9 +104,9 @@ function measure(jpeg) {
 	return { count, x: x / count / width, y: y / count / height, peak, left, right, background };
 }
 let hasRendered = false;
-async function frame(label, reference, accepts) {
+async function frame(label, reference, accepts, timeout = hasRendered ? 8000 : 60000) {
 	const source = JSON.stringify(reference.kind ? reference : { kind: 'Channel', reference });
-	const deadline = Date.now() + (hasRendered ? 8000 : 60000);
+	const deadline = Date.now() + timeout;
 	let result;
 	do {
 		const response = await request('browser-preview', { source, quality: 'high', refresh: true });
@@ -264,10 +264,40 @@ try {
 	await cam('focus_anchor', en('Element'));
 	await cam('focus_element', { Reference: { uuid: emitter.uuid } });
 	await cam('focus_distance', f(0));
-	await frame('room focuses at the selected element radius', face(front), (p) =>
-		at(0.5, 0.5)(p) && p.peak === roomSharp.peak
+	await frame(
+		'room focuses at the selected element radius',
+		face(front),
+		(p) => at(0.5, 0.5)(p) && p.peak === roomSharp.peak
 	);
 	await toggle(dof, false);
+	await set(particles, 'render_mode', en('Solid Mesh'));
+	await set(particles, 'point_size', f(5));
+	await set(particles, 'emissive', f(1));
+	await cam('max_blur', f(64));
+	// Switching from sprites can cold-compile the solid and depth pipelines on wgpu.
+	const roomMesh = await frame(
+		'small lit mesh on the front wall',
+		face(front),
+		(p) => at(0.5, 0.5)(p) && p.peak > 200 && p.count < roomSharp.count / 4,
+		45000
+	);
+	await toggle(dof, true);
+	await frame(
+		'room mesh focuses at the selected element',
+		face(front),
+		(p) => at(0.5, 0.5)(p) && p.peak === roomMesh.peak
+	);
+	await cam('focus_anchor', en('Camera'));
+	await cam('focus_distance', f(0.5));
+	await frame(
+		'room mesh defocuses outside the radial focus range',
+		face(front),
+		(p) => p.peak > 30 && p.peak < roomMesh.peak - 20,
+		45000
+	);
+	await toggle(dof, false);
+	await set(particles, 'render_mode', en('Sprite'));
+	await set(particles, 'point_size', f(72));
 	const [screen] = (await edit({ kind: 'InspectManager' }, 'screens')).snapshot.screens;
 	await edit(
 		{

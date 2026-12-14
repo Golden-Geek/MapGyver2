@@ -135,6 +135,7 @@ try {
 			exact: true
 		})
 		.click();
+	await menu('Generators').hover();
 	await menu('Solid Color').click();
 	const first = await authored(0);
 	await inspected(first.id);
@@ -150,6 +151,7 @@ try {
 	await inspected(first.media);
 	await destination(1).click({ button: 'right', position: await position(destination(1)) });
 	await menu('Add Media').hover();
+	await menu('Generators').hover();
 	await menu('Solid Color').click();
 	await inspected((await authored(1)).id);
 	checks.push('Inspect media opens the child, and the Matrix context menu selects its new Cell');

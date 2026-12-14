@@ -52,6 +52,7 @@ pub(crate) fn capture_editor_channels(
             effects: Vec::new(),
             fx_parent: None,
             canvas: None,
+            text: Default::default(),
             #[cfg(particle_gpu)]
             compute: None,
             #[cfg(particle_gpu)]

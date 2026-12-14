@@ -813,6 +813,9 @@ float4 applyVolume(float2 pixelAt, int mode, float3 world, float4 behind, bool b
 float4 storeSurface(Raster input, float variance, out float4 attributes);
 float surfaceDensity(float alpha);
 float4 weightedSurface(float4 color, float density, float distance);
+float4 resolveDefocus(float2 pixelAt, int mode);
+static const uint DEFOCUS_DEPTH = 1u << 22;
+static const uint DEFOCUS_RESOLVE = 1u << 23;
 
 float sizeSample(uint i) {
     uint lane = 1 + i / 2;
@@ -986,6 +989,17 @@ float3 projectedCenter(int mode, float3 view, float depth, float3 right, float3 
     return float3(viewPlane * float2(viewport.y / viewport.x, 1.0), denominator);
 }
 
+float blurRadius(float depth, int mode, float3 eye, float3 forward) {
+    float focus = hooks[2].configuration.w;
+    if (focusAnchor.w > 0.0) {
+        float3 anchorView = focusAnchor.xyz - eye;
+        focus += mode == 0 ? dot(anchorView, forward) : length(anchorView);
+    }
+    focus = max(focus, mode == 0 ? 0.05 : 0.0);
+    float defocus = max(abs(depth - focus) - look.z, 0.0);
+    return hooks[3].configuration.w * saturate(defocus / (mode == 0 && cameraRight.w > 0.0 ? focus : max(depth, 0.0001)));
+}
+
 Raster projectInstance(uint id, uint slot, bool analytic, bool cube, bool spritesOnly) {
     Raster result = (Raster)0;
     if (!spritesOnly && work.w <= -2.0) {
@@ -1015,10 +1029,12 @@ Raster projectInstance(uint id, uint slot, bool analytic, bool cube, bool sprite
         return result;
     }
     if (solid) {
+        bool depthPass = (flags & DEFOCUS_DEPTH) != 0;
         result.tint.a = saturate(result.tint.a * meshBasis[0].w);
-        if (result.tint.a <= 0.0 || (mode < 7 && (result.tint.a < 1.0) != (work.w > 0.0))) return result;
+        if (result.tint.a <= 0.0 || (!depthPass && mode < 7 && (result.tint.a < 1.0) != (work.w > 0.0))) return result;
         if (analytic) analyticQuad(result, cube, id, mode, wrapping, editorView, p.position, eye, right, up, forward, sizeAt(age, flags));
         else solidVertex(result, id, mode, wrapping, editorView, p.position, eye, right, up, forward, sizeAt(age, flags));
+        if (depthPass) result.tint.rg = float2(log2(1.0 + max(depth, 0.0)), blurRadius(depth, mode, eye, forward));
         return result;
     }
     float2 viewport = editorView ? float2(-cameraUp.w, cameraForward.w) : frame.xy;
@@ -1062,14 +1078,7 @@ Raster projectInstance(uint id, uint slot, bool analytic, bool cube, bool sprite
     float maxBlur = hooks[3].configuration.w;
     // The negative viewport-width marker selects the unblurred editor camera.
     if (!editorView && maxBlur > 0.0 && diameter > 0.0) {
-        float focus = hooks[2].configuration.w;
-        if (focusAnchor.w > 0.0) {
-            float3 anchorView = focusAnchor.xyz - eye;
-            focus += mode == 0 ? dot(anchorView, forward) : length(anchorView);
-        }
-        focus = max(focus, mode == 0 ? 0.05 : 0.0);
-        float defocus = max(abs(depth - focus) - look.z, 0.0);
-        float blur = maxBlur * saturate(defocus / (mode == 0 && cameraRight.w > 0.0 ? focus : max(depth, 0.0001)));
+        float blur = blurRadius(depth, mode, eye, forward);
         if (blur > 0.0) {
             float2 halfSize = max((0.5 * diameter) * float2(aspect, 1.0), 0.0001);
             float2 halo = along * result.local.x + float2(-along.y, along.x) * result.local.y;
@@ -1171,16 +1180,22 @@ float4 spritePixel(SpriteRaster input) : SV_Target {
 float4 pixel(Raster input, out float4 attributes : SV_Target1) : SV_Target0 {
     attributes = 0.0;
     int mode = (int)max(-camera.w, 0.0);
-    [branch] if (work.w == -3.0) return volumePixel(input.position.xy, mode);
+    [branch] if (work.w == -3.0) {
+        if (((uint)look.w & DEFOCUS_RESOLVE) != 0) return resolveDefocus(input.position.xy, mode);
+        return volumePixel(input.position.xy, mode);
+    }
     [branch] if (work.w == 2.0) return densityPixel(input);
     if (mode == 3 || mode == 4) {
         float2 circle = input.position.xy * 2.0 / frame.xy - 1.0;
         if (dot(circle, circle) > 1.0) discard;
     }
     [branch] if (meshShape.x > 0.0) {
+        bool depthPass = ((uint)look.w & DEFOCUS_DEPTH) != 0;
         [branch] if (work.w == -1.0) return storeSurface(input, 0.0, attributes);
         // A closed mesh contributes once, even when its faces have mixed winding.
-        if (work.w > 0.0 && dot(cross(ddx(input.world), ddy(input.world)), input.normal) <= 0.0) discard;
+        if ((work.w > 0.0 || (depthPass && input.tint.a < 1.0)) &&
+            dot(cross(ddx(input.world), ddy(input.world)), input.normal) <= 0.0) discard;
+        if (depthPass) return float4(input.tint.rg, 0.0, 1.0);
         float4 color = solidPixel(input, mode, 0.0);
         float density = surfaceDensity(input.tint.a);
         attributes.x = density;

@@ -102,6 +102,11 @@ impl ChannelDefinition {
                 },
             },
             MediaKind::SolidColor => ChannelSource::SolidColor { rgba: [1.0; 4] },
+            MediaKind::Text => ChannelSource::Text {
+                text: super::text::DEFAULT_CONTENT.into(),
+                size: super::text::DEFAULT_SIZE,
+                rgba: [1.0; 4],
+            },
             MediaKind::SharedTexture => ChannelSource::Spout { sender: None },
             MediaKind::Ndi => ChannelSource::Ndi { sender: None },
             MediaKind::Omt => ChannelSource::Omt { sender: None },
@@ -130,6 +135,7 @@ impl ChannelDefinition {
             ChannelSource::Composition { .. } => MediaKind::Composition,
             ChannelSource::Matrix { .. } => MediaKind::Matrix,
             ChannelSource::SolidColor { .. } => MediaKind::SolidColor,
+            ChannelSource::Text { .. } => MediaKind::Text,
             ChannelSource::Spout { .. } => MediaKind::SharedTexture,
             ChannelSource::Ndi { .. } => MediaKind::Ndi,
             ChannelSource::Omt { .. } => MediaKind::Omt,
@@ -167,6 +173,9 @@ impl ChannelDefinition {
             | ChannelSource::ExtensionCompute { canvas } => validate_extent(*canvas)?,
             ChannelSource::Extension { rgba: Some(rgba) } | ChannelSource::SolidColor { rgba } => {
                 LinearColor::from_straight(rgba[0], rgba[1], rgba[2], rgba[3]).map_err(|e| e.to_string())?;
+            }
+            ChannelSource::Text { text, size, rgba } => {
+                super::text::validate(text, *size, *rgba)?;
             }
             ChannelSource::Spout { sender } => {
                 if sender
@@ -267,6 +276,7 @@ pub fn resolve(definition: &ChannelDefinition, observed: SourceObservation) -> R
             },
         ),
         ChannelSource::SolidColor { .. }
+        | ChannelSource::Text { .. }
         | ChannelSource::Extension { rgba: Some(_) }
         | ChannelSource::ExtensionCanvas => (Some(default_canvas()), ChannelAvailability::Ready),
         ChannelSource::ExtensionCompute { canvas } => (Some(*canvas), ChannelAvailability::Ready),

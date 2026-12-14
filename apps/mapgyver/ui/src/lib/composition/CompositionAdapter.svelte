@@ -11,7 +11,7 @@
 	import fillIcon from '../screens/icons/fill.svg';
 	import fitIcon from '../screens/icons/fit.svg';
 	import arrowIcon from 'golden_ui/style/icons/arrow.svg';
-	import { mediaIcons } from '../icons/tree';
+	import { buildOwnedMediaAddMenu } from '../media/add-menu';
 	import { createCompositionEditor } from './editor.svelte';
 	import { SPATIAL_PAGE_SIZE } from '../spatial/targets';
 	import type { ChannelReference } from '../media/generated/ChannelReference';
@@ -96,28 +96,24 @@
 		const reference = channel.reference;
 		const session = appState.session,
 			generation = session?.snapshotGeneration;
-		menuItems = (view.page?.media_types ?? []).map((type) => ({
-			label: type.label,
-			icon: mediaIcons[type.media_kind],
-			action: async () => {
-				if (
-					appState.session !== session ||
-					session?.snapshotGeneration !== generation ||
-					channel?.reference.channel !== reference.channel ||
-					channel.reference.media !== reference.media
-				)
-					return;
-				const selectCreated = selection.capture();
-				const result = await controller.edit({
-					kind: 'CreateMediaByType',
-					media_type: type.media_type,
-					label: null,
-					position
-				});
-				if (result?.kind === 'InstancesCreated' && result.instances[0])
-					selectCreated(result.instances[0].instance);
-			}
-		}));
+		menuItems = buildOwnedMediaAddMenu(session, async (mediaType) => {
+			if (
+				appState.session !== session ||
+				session?.snapshotGeneration !== generation ||
+				channel?.reference.channel !== reference.channel ||
+				channel.reference.media !== reference.media
+			)
+				return;
+			const selectCreated = selection.capture();
+			const result = await controller.edit({
+				kind: 'CreateMediaByType',
+				media_type: mediaType,
+				label: null,
+				position
+			});
+			if (result?.kind === 'InstancesCreated' && result.instances[0])
+				selectCreated(result.instances[0].instance);
+		});
 		menuAnchor = { kind: 'point', x: event.clientX, y: event.clientY };
 	}
 	function dropPoint(event: MouseEvent, area = event.currentTarget as HTMLElement) {

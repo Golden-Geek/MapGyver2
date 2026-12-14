@@ -198,7 +198,12 @@ struct SpherePixel { @location(0) color: vec4f, @location(1) attributes: vec4f, 
 fn shade_sphere(input: Raster) -> SpherePixel {
     if registers[1].w == 2.0 { return SpherePixel(density_pixel(input), vec4f(0.0), 0.0); }
     let mode = i32(max(-registers[2].w, 0.0));
-    if registers[1].w == -3.0 { return SpherePixel(volume_pixel(input.position.xy, mode), vec4f(0.0), 0.0); }
+    if registers[1].w == -3.0 {
+        if (u32(registers[LOOK].w) & DEFOCUS_RESOLVE) != 0u {
+            return SpherePixel(resolve_defocus(input.position.xy, mode), vec4f(0.0), 0.0);
+        }
+        return SpherePixel(volume_pixel(input.position.xy, mode), vec4f(0.0), 0.0);
+    }
     if registers[1].w == -2.0 { return SpherePixel(solid_pixel(input, mode, 0.0), vec4f(0.0), 0.0); }
     let angular = mode >= 2 && mode <= 5;
     let z = select(input.defocus.x, 0.0, angular);
@@ -247,6 +252,9 @@ fn shade_sphere(input: Raster) -> SpherePixel {
     let depth = max(input.position.z, clamp(sphere_depth(mode, hit), 0.0, 1.0));
     if mode >= 7 {
         return SpherePixel(shadow_pixel(depth, input.tint.a), vec4f(0.0), depth);
+    }
+    if (u32(registers[LOOK].w) & DEFOCUS_DEPTH) != 0u {
+        return SpherePixel(vec4f(input.tint.rg, 0.0, 1.0), vec4f(0.0), depth);
     }
     if registers[1].w == -1.0 {
         let surface_data = store_surface(fragment, variance);

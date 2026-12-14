@@ -106,6 +106,13 @@ export async function verifyMatrixCellExtend({ base, edit, post, directory }) {
 		await tile(1).and(grid.locator('[aria-selected="true"]')).waitFor();
 		await extend.waitFor();
 		assert.equal(await extend.inputValue(), '3', 'Inherited slot inspects its original Cell');
+		await tile(1).press('Delete');
+		assert.equal(
+			(await matrix({ kind: 'Inspect' })).snapshot.cells.find((cell) => cell.id === original.id)
+				?.media,
+			original.media,
+			'Delete on an inherited slot does not remove its origin'
+		);
 		assert.equal(await tile(0).getAttribute('aria-selected'), 'false');
 		assert.equal(
 			await grid.getByRole('rowheader', { name: 'Layer 1' }).getAttribute('aria-selected'),
@@ -238,8 +245,24 @@ export async function verifyMatrixCellExtend({ base, edit, post, directory }) {
 			shortened.cells.find((cell) => cell.id === original.id).definition.settings.extend,
 			34
 		);
+		await grid.evaluate((element) => (element.scrollLeft = 0));
+		await tile(2).click({ position: { x: 8, y: 55 } });
+		await tile(2).and(grid.locator('[aria-selected="true"]')).waitFor();
+		await tile(2).press('Delete');
+		await tile(2).getByText('From Column 1', { exact: true }).waitFor();
+		const removed = (await matrix({ kind: 'Inspect' })).snapshot;
+		assert.deepEqual(
+			removed.cells,
+			shortened.cells.filter((cell) => cell.id !== override.id)
+		);
+		await page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
+		await tile(2).getByText('Media override', { exact: true }).waitFor();
+		assert.deepEqual((await matrix({ kind: 'Inspect' })).snapshot, shortened);
+		await page.getByTitle('Ctrl/Cmd+Shift+Z or Ctrl+Y', { exact: true }).click();
+		await tile(2).getByText('From Column 1', { exact: true }).waitFor();
+		assert.deepEqual((await matrix({ kind: 'Inspect' })).snapshot, removed);
 		console.log(
-			'Matrix Extend hover, endpoint drag, offscreen origin, conflict preview, cancel, keyboard, history, Play and project reload passed'
+			'Matrix Extend hover, endpoint drag, offscreen origin, conflict preview, cancel, keyboard, history, Play, project reload and Delete passed'
 		);
 	} finally {
 		await browser.close();

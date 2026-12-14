@@ -181,6 +181,8 @@ export async function verifyMatrixGridUi({ base, edit, post, directory, page: na
 			.getByRole('button', { name: 'Add Media to Layer 1 / Column 1', exact: true })
 			.click();
 		const solidColor = page.getByRole('menuitem', { name: 'Solid Color', exact: true });
+		const generators = page.getByRole('menuitem', { name: 'Generators', exact: true });
+		await generators.hover();
 		await solidColor.locator('img[alt=""]').waitFor({ state: 'visible' });
 		await solidColor.click();
 		const created = await wait(inspect, (state) => state.cells.some((cell) => cell.media));
@@ -202,6 +204,7 @@ export async function verifyMatrixGridUi({ base, edit, post, directory, page: na
 			.getByRole('menuitem')
 			.filter({ has: page.getByText('Add Media', { exact: true }) })
 			.hover();
+		await page.getByRole('menuitem', { name: 'Compositing', exact: true }).hover();
 		const referenceMenuItem = page.getByRole('menuitem', { name: 'Reference', exact: true });
 		await referenceMenuItem.locator('img[alt=""]').waitFor({ state: 'visible' });
 		await referenceMenuItem.click();
@@ -292,7 +295,8 @@ export async function verifyMatrixGridUi({ base, edit, post, directory, page: na
 		await grid
 			.getByRole('button', { name: `Add Media to ${child.label} / Scene A`, exact: true })
 			.click();
-		await page.getByRole('menuitem', { name: 'Solid Color', exact: true }).click();
+		await generators.hover();
+		await solidColor.click();
 		await wait(inspect, (state) =>
 			state.cells.some((cell) => cell.layer === child.id.id && cell.media)
 		);

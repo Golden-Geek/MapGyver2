@@ -27,6 +27,8 @@ use std::sync::{Arc, Mutex};
 
 mod clusters;
 use clusters::LightGrid;
+mod defocus;
+use defocus::Defocus;
 mod flare;
 use flare::{Flare, FlareFrame, MAX_CAMERA_FLARES};
 mod volume;
@@ -93,6 +95,7 @@ pub(crate) struct Mesh {
     pub(super) geometry: Geometry,
     weighted: bool,
     deferred: bool,
+    defocus: bool,
     volume: Option<Arc<Volume>>,
     flares: Option<Arc<[[[f32; 4]; 5]]>>,
     vertices: u32,
@@ -245,6 +248,7 @@ impl Mesh {
         scene: NodeId,
         animation: &Animation,
         opaque: bool,
+        defocus: bool,
         registers: &mut [[f32; 4]],
     ) -> Self {
         let shape = settings.mesh_shape.get_ref();
@@ -383,6 +387,7 @@ impl Mesh {
             geometry,
             weighted: !opaque || alpha < 1.0,
             deferred,
+            defocus,
             volume,
             flares,
             vertices,
@@ -447,6 +452,10 @@ impl Mesh {
         self.volume.is_some()
     }
 
+    pub(crate) fn has_defocus(&self) -> bool {
+        self.defocus && !self.volume.as_ref().is_some_and(|volume| volume.only)
+    }
+
     pub(crate) fn draw(
         &self,
         view: TextureId,
@@ -457,8 +466,15 @@ impl Mesh {
         clock: (f64, f64),
         background: golden_video::LinearColor,
         volume_targets: Option<(Extent2D, [TextureId; 3])>,
+        defocus_targets: Option<(Extent2D, [TextureId; 2])>,
         passes: &mut Vec<RenderPass>,
     ) -> ProcedureRaster {
+        let sharp_background = if defocus_targets.is_some() {
+            golden_video::LinearColor::TRANSPARENT
+        } else {
+            background
+        };
+        let (vertices, mode) = self.topology(wrapping, self.weighted);
         let mut textures = [None; MAX_PROCEDURE_TEXTURES];
         textures[0] = shadows.first().copied();
         let mut frame: Option<Arc<dyn ProcedureFrameParameters>> = if let Some(rig) = &self.animated {
@@ -474,7 +490,7 @@ impl Mesh {
             frame = Some(Arc::new(FlareFrame {
                 flares: flares.clone(),
                 lights: frame,
-                background,
+                background: sharp_background,
             }));
         }
         if let Some(volume) = &self.volume {
@@ -488,19 +504,49 @@ impl Mesh {
                 extent,
                 targets,
                 textures[0],
-                background,
+                sharp_background,
                 frame,
             );
             textures[3] = Some(targets[1]);
             if volume.only {
                 return ProcedureRaster::fullscreen(pools[0], parameters, textures)
                     .with_purpose(RasterPurpose::VolumeComposite)
-                    .with_frame_parameters(camera);
+                    .with_frame_parameters(camera)
+                    .with_clear(background);
             }
             frame = Some(camera);
         }
-        let weighted = self.weighted;
-        let (vertices, mode) = if self.geometry != Geometry::Triangles {
+        let raster = ProcedureRaster::with_mode(pools, parameters.clone(), vertices, textures, mode)
+            .expect("bounded solid particle draw")
+            .with_clear(sharp_background);
+        let raster = if self.deferred {
+            raster
+                .with_deferred_shading()
+                .expect("single camera with free surface slots")
+        } else {
+            raster
+        };
+        let raster = if let Some(frame) = frame {
+            raster.with_frame_parameters(frame)
+        } else {
+            raster
+        };
+        if let Some((extent, targets)) = defocus_targets {
+            Defocus { extent, targets }.append(
+                passes,
+                raster,
+                pools,
+                parameters,
+                self.topology(wrapping, false),
+                background,
+            )
+        } else {
+            raster
+        }
+    }
+
+    fn topology(&self, wrapping: bool, weighted: bool) -> (u32, ProcedureRasterMode) {
+        if self.geometry != Geometry::Triangles {
             (
                 if wrapping { 10 } else { self.vertices },
                 if weighted {
@@ -518,20 +564,6 @@ impl Mesh {
                     ProcedureRasterMode::DepthTriangles
                 },
             )
-        };
-        let raster = ProcedureRaster::with_mode(pools, parameters, vertices, textures, mode)
-            .expect("bounded solid particle draw");
-        let raster = if self.deferred {
-            raster
-                .with_deferred_shading()
-                .expect("single camera with free surface slots")
-        } else {
-            raster
-        };
-        if let Some(frame) = frame {
-            raster.with_frame_parameters(frame)
-        } else {
-            raster
         }
     }
 }

@@ -23,6 +23,7 @@ native-qualification = ["native-preview-smoke", "golden_video/qualification"]
 [dependencies]
 base64 = "0.22"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+fontdue = "=0.9.4"
 glam = "0.33"
 golden_assets.workspace = true
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }

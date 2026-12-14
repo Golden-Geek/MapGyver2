@@ -4,6 +4,9 @@ import { ASSET_NODE_TYPE } from './generated/constants.ts';
 
 export const fxManagerType = 'mapgyver.media.fx';
 export const isBuiltinFx = (node: UiNodeDto) => node.node_type.startsWith(fxManagerType + '.');
+export const textEffectsType = 'mapgyver.media.text_effects';
+export const isTextEffect = (node: UiNodeDto) =>
+	node.node_type.startsWith('mapgyver.media.text_effect.');
 export const isMediaSource = (node: UiNodeDto) =>
 	node.node_type === 'mapgyver.media' || node.node_type === 'mapgyver.media.reference';
 

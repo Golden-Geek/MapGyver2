@@ -23,7 +23,7 @@
 	import stepPreviousIcon from '../icons/step-previous.svg';
 	import stepNextIcon from '../icons/step-next.svg';
 	import { channelOwner, channelParameter } from './hierarchy';
-	import { fxManagerType, isBuiltinFx } from './tree';
+	import { fxManagerType, isBuiltinFx, isTextEffect, textEffectsType } from './tree';
 	import MediaFormatChip from './MediaFormatChip.svelte';
 	import VideoSourceStatus from './VideoSourceStatus.svelte';
 	let {
@@ -44,7 +44,7 @@
 	const session = $derived(appState.session);
 	const parentId = $derived(session?.graph.state.parentById.get(node.node_id));
 	const fx = $derived(parentId == null ? null : session?.getNodeData(parentId));
-	const isEffect = $derived(fx?.node_type === fxManagerType);
+	const isEffect = $derived(fx?.node_type === fxManagerType || fx?.node_type === textEffectsType);
 	const isFxManager = $derived(node.node_type === fxManagerType);
 	const isKeyColors = $derived(
 		node.node_type === 'folder' &&
@@ -56,7 +56,9 @@
 	const parametersOnly = (child: UiNodeDto) =>
 		(child.decl_id === 'parameters' && !isEffect) ||
 		(child.decl_id === 'app_control' && (node.node_type !== 'mapgyver.media' || isMatrix)) ||
-		['mapgyver.composition.placement', 'mapgyver.ndi.audio_route'].includes(child.node_type);
+		['mapgyver.composition.placement', 'mapgyver.ndi.audio_route', textEffectsType].includes(
+			child.node_type
+		);
 	let snapshot = $state<ChannelSnapshot | null>(null),
 		sourceExtent = $state.raw<Extent2D | null>(null),
 		pending = $state(false),
@@ -354,7 +356,7 @@
 	{#if isKeyColors}
 		{@render defaultChildren?.()}
 		{#if error}<p class="properties" role="alert">{error}</p>{/if}
-	{:else if isBuiltinFx(node)}
+	{:else if isBuiltinFx(node) || isTextEffect(node)}
 		{@render defaultChildren?.()}
 	{:else}
 		{@render defaultChildren?.(

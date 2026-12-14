@@ -118,6 +118,21 @@ function measure(jpeg) {
 		}
 	}
 	const center = (Math.floor(height / 2) * width + Math.floor(width / 2)) * 3;
+	// Largest step across either silhouette on the horizontal center line.
+	const profiles = [0, 1].map((channel) => {
+		const first = (channel * width) / 2;
+		let edge = 0,
+			total = 0,
+			xSum = 0;
+		for (let x = first + 1; x < first + width / 2; x++) {
+			const index = (Math.floor(height / 2) * width + x) * 3 + channel;
+			const color = image.stdout[index];
+			edge = Math.max(edge, Math.abs(color - image.stdout[index - 3]));
+			total += color;
+			xSum += x * color;
+		}
+		return { edge, x: xSum / total };
+	});
 	const verticalRgb = [-16, 16].map((y) => [
 		...image.stdout.subarray(center + 3 * y * width, center + 3 * y * width + 3)
 	]);
@@ -127,6 +142,7 @@ function measure(jpeg) {
 	}
 	return {
 		pixelHash: createHash('sha256').update(image.stdout).digest('hex'),
+		profiles,
 		coverage,
 		beam: [-68, -34, 0, 34, 68].map((x) => [
 			...image.stdout.subarray(center + 3 * x, center + 3 * x + 3)
@@ -213,6 +229,64 @@ async function run() {
 	await frame('studio lighting without authored lights', ({ coverage }) => coverage > 1600);
 	const light = await create(find(scene.uuid), 'Light');
 	assert.equal(light.meta.can_be_disabled, true);
+	if (process.argv.includes('--defocus')) {
+		const lens = directChildren(nodes, camera).find((node) => node.decl_id === 'depth_of_field');
+		await set(settings, 'point_size', { Float: 64 });
+		await set(settings, 'ambient', { Float: 0 });
+		await set(settings, 'emissive', { Float: 1 });
+		// Keep an active light so the high-capacity variant takes the deferred path.
+		await set(light, 'shape', { Enum: 'Omni' });
+		await set(light, 'position', { Vec3: [100, 100, 100] });
+		await set(light, 'range', { Float: 1 });
+		await set(front, 'position', { Vec3: [-1.6, 0.5, 0] });
+		await set(back, 'position', { Vec3: [1.6, 0.5, 5] });
+		await set(back, 'birth_color', { Color: [0.02, 1, 0.02, 0.65] });
+		await set(settings, 'reset', { Trigger: [] });
+		await set(camera, 'max_blur', { Float: 64 });
+		await set(camera, 'focus_range', { Float: 0.2 });
+		let previousHash;
+		for (const shape of ['Sphere', 'Cube', 'Faceted Sphere']) {
+			await set(settings, 'mesh_shape', { Enum: shape });
+			if (shape === 'Faceted Sphere') await set(camera, 'lens_type', { Enum: 'Perspective' });
+			await set(camera, 'focus_distance', { Float: 6 });
+			const sharp = await frame(
+				`${shape} with the lens off`,
+				({ profiles, pixelHash }) =>
+					pixelHash !== previousHash &&
+					profiles[0].x < 120 &&
+					profiles[1].x > (shape === 'Faceted Sphere' ? 180 : 205) &&
+					profiles.every(({ edge }) => edge > 65)
+			);
+			await toggle(lens, true);
+			const near = await frame(
+				`${shape} with the foreground in focus`,
+				({ profiles: [red, green] }) =>
+					red.edge > sharp.profiles[0].edge * 0.9 && green.edge < sharp.profiles[1].edge * 0.75
+			);
+			await set(camera, 'focus_distance', { Float: 11 });
+			const far = await frame(
+				`${shape} with the background in focus`,
+				({ profiles: [red, green] }) =>
+					green.edge > sharp.profiles[1].edge * 0.9 && red.edge < sharp.profiles[0].edge * 0.75
+			);
+			await toggle(lens, false);
+			await frame(
+				`${shape} returns to sharp output`,
+				({ pixelHash }) => pixelHash === sharp.pixelHash
+			);
+			previousHash = sharp.pixelHash;
+			console.log(
+				JSON.stringify({
+					deferred,
+					shape,
+					sharp: sharp.profiles,
+					near: near.profiles,
+					far: far.profiles
+				})
+			);
+		}
+		return;
+	}
 	if (process.argv.includes('--studio-materials')) {
 		// Keep the authored light active and beyond range to exercise either
 		// shading path with the same studio illumination.

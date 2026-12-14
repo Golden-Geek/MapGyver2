@@ -37,6 +37,7 @@ const kinds = {
 	Reference: 'Reference',
 	'Solid Color': 'SolidColor',
 	Picture: 'Picture',
+	Text: 'Text',
 	Video: 'Video',
 	Webcam: 'Webcam',
 	'Particle System': 'ParticleSystem',
@@ -179,13 +180,17 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 	await page.screenshot({ path: path.join(output, 'media-editor-shortcuts.png') });
 	const mediaAdd = () =>
 		manager.getByRole('button', { name: 'Add child item', exact: true }).first().click();
-	async function checkMediaMenu() {
-		const folderSource = await imageSource(item('Folder').locator('img'));
-		if (!expectedMedia.has('Folder')) expectedMedia.set('Folder', folderSource);
-		assert.equal(folderSource, expectedMedia.get('Folder'));
+	async function checkMediaMenu(includeFolder = true) {
+		if (includeFolder) {
+			const folderSource = await imageSource(item('Folder').locator('img'));
+			if (!expectedMedia.has('Folder')) expectedMedia.set('Folder', folderSource);
+			assert.equal(folderSource, expectedMedia.get('Folder'));
+		} else {
+			assert.equal(await item('Folder').count(), 0);
+		}
 		const categories = {
 			Files: ['Picture', 'Video'],
-			Generators: ['Solid Color', 'Shader', 'Web'],
+			Generators: ['Solid Color', 'Text', 'Shader', 'Web'],
 			Inputs: ['Webcam', 'Shared Texture'],
 			Compositing: ['Reference', 'Sequence', 'Composition', 'Matrix'],
 			Simulation: ['Particle System']
@@ -198,7 +203,7 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 				assert.equal(source, expectedMedia.get(label), `${label}: catalog/outliner identity`);
 			}
 		}
-		await item('Folder').hover();
+		if (includeFolder) await item('Folder').hover();
 	}
 	await mediaAdd();
 	await checkMediaMenu();
@@ -283,8 +288,7 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 	await page.mouse.click(zone.x + zone.width * 0.4, zone.y + zone.height * 0.6, {
 		button: 'right'
 	});
-	for (const label of Object.keys(kinds))
-		assert.equal(await imageSource(item(label).locator('img')), expectedMedia.get(label));
+	await checkMediaMenu(false);
 	await page.screenshot({ path: path.join(output, 'composition-add.png') });
 	await dismissMenus();
 	assert.deepEqual(errors, []);

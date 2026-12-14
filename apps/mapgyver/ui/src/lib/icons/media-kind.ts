@@ -24,6 +24,7 @@ export function mediaIconKind(
 		'KinectV2',
 		'Webcam',
 		'SolidColor',
+		'Text',
 		'SharedTexture',
 		'Ndi',
 		'Omt',

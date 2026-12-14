@@ -17,6 +17,7 @@ fn manager_catalogs_expose_document_objects_and_reject_automation_wrappers() {
             vec![
                 "Folder",
                 "Solid Color",
+                "Text",
                 "Picture",
                 "Video",
                 "Shader",

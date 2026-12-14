@@ -78,9 +78,12 @@ pub(crate) fn portable_channels(channels: &CapturedChannels) -> std::collections
         let definition = channel.definition.as_ref().filter(|_| channel.enabled);
         let supported_kind = match definition.map(|definition| &definition.source) {
             None => true,
-            Some(ChannelSource::SolidColor { .. } | ChannelSource::Picture { .. } | ChannelSource::KinectV2 { .. }) => {
-                true
-            }
+            Some(
+                ChannelSource::SolidColor { .. }
+                | ChannelSource::Text { .. }
+                | ChannelSource::Picture { .. }
+                | ChannelSource::KinectV2 { .. },
+            ) => true,
             Some(
                 ChannelSource::Extension { .. }
                 | ChannelSource::ExtensionCanvas
@@ -143,6 +146,7 @@ struct Entry {
     #[cfg(feature = "video-files")]
     sequence_frame: Option<golden_video::Extent2D>,
     source: Option<(TextureId, ChannelSource)>,
+    text: Option<super::text::Prepared>,
     #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
     subtitles: Option<(TextureId, uuid::Uuid)>,
     sender_external_only: bool,
@@ -156,6 +160,8 @@ struct Entry {
     particle_shadows: Vec<TextureId>,
     #[cfg(particle_gpu)]
     particle_volume: Option<[TextureId; 3]>,
+    #[cfg(particle_gpu)]
+    particle_defocus: Option<[TextureId; 2]>,
     #[cfg(particle_gpu)]
     particle_patterns: Option<TextureId>,
     #[cfg(particle_gpu)]

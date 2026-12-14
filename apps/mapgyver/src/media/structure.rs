@@ -81,11 +81,9 @@ fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> R
     if super::extensions::is_fixed_settings(engine, source) || super::extensions::is_fixed_settings(engine, parent) {
         return Err("Copy the Media to copy its extension settings".into());
     }
-    if engine
-        .nodes
-        .get(source)
-        .is_some_and(|node| super::particle::groups::is_fixed_child(engine, node))
-    {
+    if engine.nodes.get(source).is_some_and(|node| {
+        super::particle::groups::is_fixed_child(engine, node) || super::text::is_fixed_gradient(engine, node)
+    }) {
         return Err("Copy the owner to copy its fixed sections".into());
     }
     if matches!(engine.nodes.get(parent), Some(AppNode::SequenceMediaBlock(_))) {
@@ -96,6 +94,7 @@ fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> R
         Some(
             AppNode::MediaFx(_)
                 | AppNode::MediaChannels(_)
+                | AppNode::TextEffects(_)
                 | AppNode::Sequence(_)
                 | AppNode::ParticleScene(_)
                 | AppNode::ParticleCamera(_)
@@ -132,6 +131,14 @@ fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> R
             _ => Err("additional audio routes can only be copied to an NDI channel or NDI Screen".into()),
         };
     }
+    if engine
+        .nodes
+        .get(source)
+        .is_some_and(|node| super::text::is_effect(node.get_type()))
+        && !matches!(engine.nodes.get(parent), Some(AppNode::TextEffects(_)))
+    {
+        return Err("Text Effect items can only be copied to Text Effects".into());
+    }
     let Some(AppNode::MediaChannel(channel)) = engine.nodes.get(source) else {
         return Ok(());
     };
@@ -162,9 +169,13 @@ pub(super) fn validate_move(engine: &AppEngine, id: NodeId, parent: NodeId) -> R
     if super::particle::groups::is_fixed_child(engine, node) {
         return Err("This is a fixed part of its Particle Scene or Group".into());
     }
+    if super::text::is_fixed_gradient(engine, node) {
+        return Err("This Gradient belongs to its Text Effect".into());
+    }
     let valid = match node {
         AppNode::MediaFx(_)
         | AppNode::MediaChannels(_)
+        | AppNode::TextEffects(_)
         | AppNode::Sequence(_)
         | AppNode::ParticleScene(_)
         | AppNode::ParticleCamera(_) => {
@@ -196,6 +207,7 @@ pub(super) fn validate_move(engine: &AppEngine, id: NodeId, parent: NodeId) -> R
         AppNode::MediaChannel(_) | AppNode::CompositionPlacement(_) | AppNode::NdiAudioRoute(_) => {
             old_parent == Some(parent)
         }
+        node if super::text::is_effect(node.get_type()) => matches!(destination, Some(AppNode::TextEffects(_))),
         AppNode::MediaAsset(_) | AppNode::Application(_) => parent == super::authoring::manager(engine)?,
         AppNode::MediaCommand(_) => parent == super::authoring::manager(engine)?,
         AppNode::Screen(_) => {
@@ -230,16 +242,17 @@ fn validate_removals(engine: &AppEngine, nodes: &[NodeId]) -> Result<(), String>
         if super::extensions::is_fixed_settings(engine, *id) {
             return Err("Extension settings are fixed to their Media".into());
         }
-        if engine
-            .nodes
-            .get(*id)
-            .is_some_and(|node| super::particle::groups::is_fixed_child(engine, node))
-        {
-            return Err("This is a fixed part of its Particle Scene or Group".into());
+        if let Some(node) = engine.nodes.get(*id) {
+            if super::particle::groups::is_fixed_child(engine, node) {
+                return Err("This is a fixed part of its Particle Scene or Group".into());
+            }
+            if super::text::is_fixed_gradient(engine, node) {
+                return Err("This Gradient belongs to its Text Effect".into());
+            }
         }
         if matches!(
             engine.nodes.get(*id),
-            Some(AppNode::MediaFx(_) | AppNode::MediaChannels(_) | AppNode::Sequence(_))
+            Some(AppNode::MediaFx(_) | AppNode::MediaChannels(_) | AppNode::TextEffects(_) | AppNode::Sequence(_))
         ) {
             return Err("This is a fixed part of its media".into());
         }
