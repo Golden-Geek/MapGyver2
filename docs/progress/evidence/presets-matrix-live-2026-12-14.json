@@ -1,0 +1,50 @@
+{
+  "date": "2026-12-14",
+  "platform": "Windows x64",
+  "goldenCommit": "3daf715eaa983bf2bac75ffc4e53a0034144a790",
+  "checks": {
+    "goldenLockedRustCheck": "pass",
+    "goldenAuthoringIntegrationTestsPassed": 9,
+    "goldenTransitionIntegrationTestsPassed": 1,
+    "goldenUiTestsPassed": 442,
+    "goldenUiCheckFromStagedSources": "0 errors, 0 warnings",
+    "goldenCodegenSecondRun": "unchanged",
+    "mapGyverUiCheck": "0 errors, 0 warnings",
+    "lockedMapGyverBuild": "pass"
+  },
+  "reproducedBeforeFix": "Reopening a project retained the previous runtime's last-loaded marker in the Outliner.",
+  "browser": {
+    "authoring": {
+      "passed": true,
+      "manager": "8786b116-fd29-4493-81dd-aa24f25b53e2",
+      "group": "972f27ef-47b0-4ab5-ab07-8a263c5a5ce2",
+      "member": "9c8015fc-ef61-46cc-a7b4-8f750b3bdde5",
+      "preset": "68dee33c-bfa7-4928-921d-422ce99b7064",
+      "command": "eb97dbe8-8c51-4fab-8282-346dd7fc46cc",
+      "source": "b7453042-ba26-4c6b-8588-47c3d357e0ef"
+    },
+    "matrix": {
+      "passed": true,
+      "rows": 54,
+      "columns": 38,
+      "originMounted": 208,
+      "endMounted": 208
+    },
+    "nativeMatrix": {
+      "passed": true,
+      "checks": [
+        "native startup",
+        "Matrix provider options",
+        "desktop capture and recall",
+        "authored-only Undo and Redo",
+        "stable Cells",
+        "save and reopen",
+        "Play at Load",
+        "automation recall",
+        "current cue in the Preset Matrix and Outliner before and after reopening",
+        "live Matrix member edits independent of saved values",
+        "desktop UI reconnect"
+      ]
+    }
+  }
+}

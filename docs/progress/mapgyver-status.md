@@ -16,6 +16,7 @@ Updated 14 December 2026. Only accepted gates count toward delivery.
 | [Native preset editors](evidence/presets-native-editor-follow-up-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset feedback and controls](evidence/presets-feedback-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset Load Mode defaults](evidence/presets-load-modes-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
+| [Preset Matrix live members](evidence/presets-matrix-live-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 
 ## Past
 
@@ -286,8 +287,6 @@ The current load's progress is pink and other active progress is blue.
 [Verification evidence](evidence/presets-feedback-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/253aa3ceb34e26a0e836fd44ddba3e63e6ba1c34)
 
-## Current
-
 ### Preset Load Mode defaults
 
 Group members default to Interpolate for interpolatable parameters and Set at
@@ -297,6 +296,18 @@ unsupported mode edits and upgrades the previous automatic group mode to the
 source parameter's default.
 [Verification evidence](evidence/presets-load-modes-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/75c377aedca3cd91100b5b1d3aaad4433719406b)
+
+## Current
+
+### Preset Matrix live members
+
+The pinned Member column uses Golden's live parameter controls with wider
+spacing and a single divider. Editing a live value leaves saved preset entries
+intact. The Preset Matrix and Outliner take their last-loaded marker from the
+current project runtime. Switching cues moves both markers, a project reopen
+clears the previous runtime's marker, and a UI reconnect restores the current one.
+[Verification evidence](evidence/presets-matrix-live-2026-12-14.json) ·
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/3daf715eaa983bf2bac75ffc4e53a0034144a790)
 
 The Preset Plan's seven gates are accepted.
 
