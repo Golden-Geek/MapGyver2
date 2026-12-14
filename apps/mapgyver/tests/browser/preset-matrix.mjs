@@ -91,7 +91,7 @@ try {
 		(node) => group.children.includes(node.node_id) && node.decl_id === 'presets'
 	);
 	const base = await preset(folder.node_id, 'Scene base');
-	await preset(base.node_id, 'Scene variation');
+	const childPreset = await preset(base.node_id, 'Scene variation');
 	for (let index = 1; index <= 36; index++) await preset(folder.node_id, `Scene ${index}`);
 	let rowCount = 1;
 	for (const node of initial.nodes) {
@@ -118,6 +118,7 @@ try {
 		preset: base.uuid,
 		mode: { kind: 'manualSelection', members: [], slots: [scopedSlot] }
 	});
+	await operation('edit', { kind: 'recall', preset: base.uuid, mode: 'immediate', scope: { kind: 'all' } });
 	await intent({
 		kind: 'setParam',
 		node: source.node_id,
@@ -156,6 +157,8 @@ try {
 	const cell = (row, column) =>
 		grid.locator(`[aria-rowindex="${row}"] [role="gridcell"][aria-colindex="${column}"]`);
 	const variation = grid.getByRole('columnheader', { name: 'Scene variation' });
+	const baseHeader = grid.getByRole('columnheader', { name: 'Scene base', exact: true });
+	await baseHeader.and(grid.locator('[aria-current=true]')).waitFor();
 	const meters = await grid.evaluate((element) => ({
 		rows: element.getAttribute('aria-rowcount'),
 		columns: element.getAttribute('aria-colcount')
@@ -232,6 +235,15 @@ try {
 	await cell(2, 2).waitFor({ state: 'detached' });
 	const far = await grid.getByRole('gridcell').count();
 	assert(far < (rowCount * 38) / 3, `Mounted too many cells at the end: ${far}`);
+
+	stage = 'follow the last loaded preset column';
+	await grid.press('Control+Home');
+	await operation('edit', { kind: 'recall', preset: base.uuid, mode: 'immediate', scope: { kind: 'all' } });
+	await baseHeader.and(grid.locator('[aria-current=true]')).waitFor();
+	await operation('edit', { kind: 'recall', preset: childPreset.uuid, mode: 'immediate', scope: { kind: 'all' } });
+	await variation.and(grid.locator('[aria-current=true]')).waitFor();
+	assert.equal(await baseHeader.getAttribute('aria-current'), null);
+	assert(await cell(2, 3).locator('.matrix-cell.last-loaded').isVisible());
 
 	stage = 'follow the last selected preset group and lock the panel';
 	const second = await operation('edit', {

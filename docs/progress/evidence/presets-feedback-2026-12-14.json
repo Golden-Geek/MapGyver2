@@ -1,0 +1,62 @@
+{
+  "date": "2026-12-14",
+  "platform": "Windows x64",
+  "uiProtocol": "0.16.0",
+  "checks": {
+    "goldenRustProfile": "dev",
+    "goldenAuthoringIntegrationTestsPassed": 8,
+    "goldenTransitionIntegrationTestsPassed": 1,
+    "goldenUiTestsPassed": 442,
+    "goldenUiCheckFromStagedSources": "0 errors, 0 warnings",
+    "mapGyverUiCheck": "0 errors. A later working-tree check reported one accessibility warning in the separate unstaged ColorPicker edit.",
+    "lockedMapGyverBuild": "pass"
+  },
+  "browser": {
+    "authoring": {
+      "passed": true,
+      "manager": "94ad5355-9a70-444f-9761-f04d9792a96f",
+      "group": "0fbc831e-59ac-4fb4-8bdb-f4fd62ba63a5",
+      "member": "a26a7110-ce8e-43e5-8386-fe10fcc5a17c",
+      "preset": "c5041136-2b16-4e74-ada6-2f0cb626f82c",
+      "command": "f162e056-810f-458d-a074-81e7ded41abc",
+      "source": "4db688b7-7f3f-4cba-ad5b-4a1014c88732",
+      "checks": [
+        "Preset and group custom colors through ordinary node permissions",
+        "Transparent Load and Direct Load icons with separate hover colors in the Manager",
+        "Ordinary Golden Trigger controls in the Inspector",
+        "Real Members Folder header and icon menu for Load Mode with sparse inheritance",
+        "Slider and numeric field paint the captured value while the live value stays unchanged",
+        "The last-loaded marker moves after loading a different preset",
+        "The latest timed Load is pink and another active transition remains blue",
+        "Project Save, New, and reopen"
+      ]
+    },
+    "matrix": {
+      "passed": true,
+      "rows": 54,
+      "columns": 38,
+      "originMounted": 224,
+      "endMounted": 224,
+      "checks": [
+        "Loads performed before connecting initialize the current column",
+        "Loading another preset moves the current marker across the header and cells",
+        "Inline editing, inherited values, group locking and virtualization"
+      ]
+    },
+    "nativeMatrix": {
+      "passed": true,
+      "checks": [
+        "native startup",
+        "Matrix provider options",
+        "desktop capture and recall",
+        "authored-only Undo and Redo",
+        "stable Cells",
+        "save and reopen",
+        "Play at Load",
+        "automation recall"
+      ]
+    }
+  },
+  "scope": "The concurrent Color Picker fixture edits were excluded from the scoped Matrix check. The separate modal variant reported a backdrop mismatch.",
+  "goldenCommit": "253aa3ceb34e26a0e836fd44ddba3e63e6ba1c34"
+}

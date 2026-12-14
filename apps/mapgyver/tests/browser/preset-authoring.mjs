@@ -119,13 +119,35 @@ try {
 		(await snapshot()).nodes.find((node) => node.node_type === 'preset')
 	);
 	const presetButton = () => row(presetList, preset).getByRole('button', { name: preset.meta.label, exact: true });
+	const chooseLoadMode = async (container, label) => {
+		await container.getByRole('button', { name: /^Load Mode for / }).click();
+		await page.getByRole('menuitem', { name: label, exact: true }).click();
+	};
+	for (const [item, color] of [
+		[group, { r: 0.3, g: 0.55, b: 0.8, a: 1 }],
+		[preset, { r: 0.7, g: 0.43, b: 0.9, a: 1 }]
+	]) {
+		const itemRow = row(presetList, item);
+		await itemRow.getByRole('button', { name: item.meta.label, exact: true }).click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Set Color', exact: true }).waitFor();
+		await page.keyboard.press('Escape');
+		await intent({
+			kind: 'patchMeta', node: item.node_id,
+			patch: { presentation: { ...item.meta.presentation, color } }
+		});
+		await itemRow.and(presetList.locator('.custom-color')).waitFor();
+	}
 	const groupAddPosition = await row(presetList, group).locator('[title="Add Preset"] button').boundingBox();
 	const presetAddPosition = await row(presetList, preset).locator('[title="Add Preset"] button').boundingBox();
 	assert(Math.abs(groupAddPosition.x - presetAddPosition.x) < 1, 'Add Preset buttons share the same right edge');
-	for (const name of ['Load', 'Direct Load']) {
+	for (const [name, accent] of [['Load', 'rgb(120, 184, 237)'], ['Direct Load', 'rgb(149, 170, 241)']]) {
 		const control = manager.getByRole('button', { name: name + ' ' + preset.meta.label, exact: true });
 		assert.equal((await control.innerText()).trim(), '');
 		assert((await control.boundingBox()).width <= 21, 'Trigger should fit in the compact row');
+		assert.equal(await control.evaluate((element) => getComputedStyle(element).backgroundColor), 'rgba(0, 0, 0, 0)');
+		assert.notEqual(await control.evaluate((element) => getComputedStyle(element).color), accent);
+		await control.hover();
+		assert.equal(await control.evaluate((element) => getComputedStyle(element).color), accent);
 	}
 	const presetMenu = async (label) => {
 		await presetButton().click({ button: 'right' });
@@ -205,9 +227,14 @@ try {
 
 	stage = 'edit sparse member overrides through the Inspector';
 	if (!(await inspector.isVisible())) await tab('Inspector').click();
-	await inspector.getByRole('button', { name: 'Override Load Mode', exact: true }).click();
-	const loadMode = inspector.getByRole('combobox', { name: 'Load Mode', exact: true });
-	await loadMode.selectOption('percentage');
+	await inspector.getByRole('switch', { name: 'Members', exact: true }).waitFor();
+	const presetGraph = await snapshot();
+	for (const declaration of ['load', 'direct_load']) {
+		const trigger = child(presetGraph, presetGraph.nodes.find((node) => node.uuid === preset.uuid), declaration);
+		await inspector.locator(`.parameter-inspector[data-node-id="${trigger.node_id}"] button.trigger:not(.icon-only)`).waitFor();
+	}
+	await chooseLoadMode(inspector, 'Set at %');
+	await inspector.locator('.detail').filter({ hasText: 'Set at %' }).getByRole('spinbutton').waitFor();
 	await wait(async () => {
 		const options = await inspect({
 			kind: 'memberOptions',
@@ -218,7 +245,7 @@ try {
 			options.options.find((option) => option.option.kind === 'recallMode')?.origin === preset.uuid
 		);
 	});
-	await loadMode.selectOption('automatic');
+	await chooseLoadMode(inspector, 'Inherit');
 	await wait(async () => {
 		const options = await inspect({
 			kind: 'memberOptions',
@@ -264,7 +291,7 @@ try {
 		behaviour: 'Append'
 	});
 	if (!(await manager.isVisible())) await tab('Preset Manager').click();
-	await manager.getByRole('button', { name: 'Load ' + preset.meta.label, exact: true }).click();
+	await row(presetList, preset).getByRole('button', { name: 'Load ' + preset.meta.label, exact: true }).click();
 	await manager.getByRole('progressbar', { name: 'Transition progress' }).waitFor();
 	await row(presetList, preset).locator('button[aria-current="true"]').waitFor();
 	await wait(
@@ -355,11 +382,11 @@ try {
 	await inherited.click();
 	const inheritedRow = memberList.locator('.row.inherited');
 	await inheritedRow.waitFor();
-	await inheritedRow.getByRole('button', { name: 'Override Load Mode', exact: true }).click();
-	const variationMode = inheritedRow.getByRole('combobox', { name: 'Load Mode', exact: true });
-	await variationMode.selectOption('percentage');
+	await chooseLoadMode(inheritedRow, 'Set at %');
+	const variationMode = inheritedRow.getByRole('button', { name: /^Load Mode for / });
+	await wait(async () => (await variationMode.getAttribute('title'))?.includes('Set at %'));
 	await inherited.click();
-	assert.equal(await variationMode.inputValue(), 'percentage');
+	assert.match(await variationMode.getAttribute('title'), /Set at %/);
 	assert.equal((await storedValue(variation.uuid)).rows[0].origin.preset, preset.uuid);
 	await tab('Outliner').click();
 	await intent({
@@ -414,6 +441,59 @@ try {
 	assert.equal((await inspect({ kind: 'forSource', source: source.uuid })).memberships.length, 2);
 	assert.equal((await storedValue()).localCount, 1);
 	assert.equal((await storedValue(secondPreset.uuid)).localCount, 1);
+
+	stage = 'paint a numeric preview on the slider and its field';
+	const opacity = initial.nodes.find((node) =>
+		node.decl_id === 'parameters/opacity' && node.data.param?.value.Float === 1
+	);
+	assert(opacity);
+	const { created_node: opacityPreset } = await intent({
+		kind: 'createUserItem', parent: secondPresetRoot.node_id, node_type: 'preset',
+		label: 'Opacity test', initial_params: []
+	});
+	const setFloat = (node, value) => intent({
+		kind: 'setParam', node: node.node_id, value: { Float: value }, behaviour: 'Append'
+	});
+	await setFloat(opacity, 0.25);
+	await intent({
+		kind: 'invokeAppOperation', namespace: 'golden.presets', operation: 'edit',
+		payload: { kind: 'saveSource', preset: opacityPreset.uuid, source: opacity.uuid, add_to_group: true }
+	});
+	await setFloat(opacity, 0.9);
+	const dashboard = initial.nodes.find((node) => node.node_type === 'dashboard');
+	const { created_node: dashboardPage } = await intent({
+		kind: 'createUserItem', parent: dashboard.node_id, node_type: 'dashboard_page',
+		label: 'Opacity preview', initial_params: []
+	});
+	await intent({ kind: 'createDashboardNodeWidget', parent: dashboardPage.node_id, target: opacity.node_id });
+	await page.getByRole('button', { name: 'Add panel in this group' }).nth(1).click();
+	await page.getByRole('menuitem', { name: 'Dashboard', exact: true }).click();
+	await tab('Preset Manager').click();
+	const opacityRow = row(presetList, opacityPreset);
+	await opacityRow.getByRole('button', { name: 'Opacity test', exact: true }).hover();
+	const painter = page.locator('.dashboard-node-widget-parameter-editor .number-property-container.previewing');
+	await painter.waitFor();
+	assert.equal(await painter.getByRole('slider').getAttribute('aria-valuenow'), '0.25');
+	assert.equal(Number(await painter.getByRole('spinbutton').inputValue()), 0.25);
+	assert.equal((await snapshot()).nodes.find((node) => node.uuid === opacity.uuid).data.param.value.Float, 0.9);
+	await previewButton.hover();
+	await painter.waitFor({ state: 'detached' });
+
+	stage = 'distinguish concurrent progress and move the current marker on load';
+	const timingGraph = await snapshot();
+	const secondDuration = child(timingGraph, child(timingGraph, addedGroup, 'transition'), 'duration');
+	await setFloat(duration, 5);
+	await setFloat(secondDuration, 5);
+	await intent({ kind: 'setParam', node: source.node_id, value: initialValue, behaviour: 'Append' });
+	await row(presetList, preset).getByRole('button', { name: 'Load ' + preset.meta.label, exact: true }).click();
+	const firstProgress = row(presetList, preset).locator('progress');
+	await row(presetList, preset).locator('progress.latest').waitFor();
+	await manager.getByRole('button', { name: 'Load Opacity test', exact: true }).click();
+	await opacityRow.locator('progress.latest').waitFor();
+	await opacityRow.locator('[aria-current=true]').waitFor();
+	await row(presetList, preset).locator('progress:not(.latest)').waitFor();
+	assert.equal(await firstProgress.evaluate((element) => getComputedStyle(element).getPropertyValue('--progress-color').trim()), '#75bafe');
+	assert.equal(await opacityRow.locator('progress').evaluate((element) => getComputedStyle(element).getPropertyValue('--progress-color').trim()), '#f186b7');
 
 	stage = 'save, new and reload retain preset and command identities';
 	const document = path.join(directory, 'Preset authoring.mapgyver');

@@ -14,6 +14,7 @@ Updated 14 December 2026. Only accepted gates count toward delivery.
 | P7 integration and qualification | `██████████` **100%** | 1 / 1 gate |
 | [Preset authoring follow-up](evidence/presets-authoring-follow-up-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Native preset editors](evidence/presets-native-editor-follow-up-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
+| [Preset feedback and controls](evidence/presets-feedback-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 
 ## Past
 
@@ -256,8 +257,6 @@ and 441 Golden UI tests.
 [Verification evidence](evidence/presets-authoring-follow-up-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/298ef16860fec7c01c891d918ef07f47f0b61759)
 
-## Current
-
 ### Native preset editors
 
 Preset Members, load controls, and editable stored values use Golden nodes and
@@ -271,6 +270,22 @@ Dropping on a group adds membership. Dropping on a preset also saves the current
 value. Preview refreshes retain the displayed value while fetching updates.
 [Verification evidence](evidence/presets-native-editor-follow-up-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/9d1175bb502628e04b692d130d7c78c4f1002456)
+
+## Current
+
+### Preset feedback and controls
+
+The Preset Manager keeps Load and Direct Load in the Outliner as compact,
+transparent icon buttons with hover colors. Their Inspector controls use
+Golden's Trigger editor. The Member list uses the ordinary Folder header,
+and parameter members use the standard Inspector row with a Load Mode menu.
+Preset groups and presets support custom colors. The selected preset and the
+last loaded preset have distinct treatments. The last loaded marker also
+appears in the Preset Matrix. Numeric hover previews show the captured value in
+the slider and field. Loading a parent retires active descendant transitions.
+The current load's progress is pink and other active progress is blue.
+[Verification evidence](evidence/presets-feedback-2026-12-14.json) ·
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/253aa3ceb34e26a0e836fd44ddba3e63e6ba1c34)
 
 The Preset Plan's seven gates are accepted.
 
