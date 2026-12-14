@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-14",
+  "platform": "Windows x64",
+  "goldenCommit": "89515f0d98d5c5b948bd89e684ea3440b65661a9",
+  "checks": {
+    "goldenLockedRustCheck": "pass",
+    "goldenAuthoringIntegrationTestsPassed": 9,
+    "goldenTransitionIntegrationTestsPassed": 1,
+    "goldenUiTestsPassed": 442,
+    "goldenUiCheckFromStagedSources": "0 errors, 0 warnings",
+    "goldenCodegenSecondRun": "unchanged",
+    "mapGyverUiCheck": "0 errors, 0 warnings",
+    "lockedMapGyverBuild": "pass"
+  },
+  "browser": {
+    "authoring": {
+      "passed": true,
+      "manager": "152ab823-e846-465d-8493-11e50f0c8a97",
+      "group": "23c30637-fd13-4469-b46f-81ae89ae81de",
+      "member": "71e69489-c4fb-45d3-8932-99c9a124854a",
+      "preset": "304c1da6-366f-4827-8e23-5a85173d381d",
+      "command": "d653b080-c242-4d9a-98f9-39926f448f1a",
+      "source": "b255cff4-47c9-4ca0-be61-96e3fa1d4377"
+    },
+    "matrix": {
+      "passed": true,
+      "rows": 54,
+      "columns": 38,
+      "originMounted": 208,
+      "endMounted": 208
+    },
+    "nativeMatrix": {
+      "passed": true,
+      "checks": [
+        "native startup",
+        "Matrix provider options",
+        "desktop capture and recall",
+        "authored-only Undo and Redo",
+        "stable Cells",
+        "save and reopen",
+        "Play at Load",
+        "automation recall",
+        "current cue in the Preset Matrix and Outliner before and after reopening",
+        "live Matrix member edits independent of saved values",
+        "desktop UI reconnect",
+        "inline Matrix preset rename, Escape, Undo and Redo",
+        "smooth pink and blue progress in the Matrix and Outliner during concurrent loads"
+      ]
+    }
+  }
+}

@@ -279,6 +279,100 @@ try {
 	await assertCurrentCue(nextPreset, 'Second cue', 'Opening cue');
 	await page.reload();
 	await assertCurrentCue(nextPreset, 'Second cue', 'Opening cue');
+
+	stage = 'rename a preset in its Matrix header';
+	const secondHeader = presetMatrix.getByRole('columnheader', { name: 'Second cue', exact: true });
+	const secondLabel = secondHeader.getByRole('button', { name: 'Second cue', exact: true });
+	const rename = presetMatrix.getByRole('textbox', { name: 'Rename Second cue', exact: true });
+	await secondLabel.dblclick();
+	await rename.fill('Discard this label');
+	await rename.press('Escape');
+	await secondLabel.press('F2');
+	await rename.fill('Second act');
+	await rename.press('Enter');
+	await assertCurrentCue(nextPreset, 'Second act', 'Opening cue');
+	await intent({ kind: 'undo' });
+	await assertCurrentCue(nextPreset, 'Second cue', 'Opening cue');
+	await intent({ kind: 'redo' });
+	await assertCurrentCue(nextPreset, 'Second act', 'Opening cue');
+
+	stage = 'show smooth progress in both views during concurrent loads';
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	const reopened = await graph();
+	const liveGroup = reopened.nodes.find((node) => node.uuid === group.uuid);
+	const parent = child(reopened, liveGroup, 'presets');
+	const duration = child(reopened, child(reopened, liveGroup, 'transition'), 'duration');
+	const livePlayback = reopened.nodes.find((node) => node.uuid === playAtLoad.uuid);
+	const quality = reopened.nodes.find((node) => node.node_type === 'mapgyver.project.render_quality');
+	const precision = child(reopened, quality, 'color_precision');
+	await intent({ kind: 'setParam', node: duration.node_id, value: { Float: 4 }, behaviour: 'Append' });
+
+	async function addTimedCue(label, source, alternateValue) {
+		const { membership: timedMember } = await presets('edit', {
+			kind: 'addMember',
+			source: source.uuid,
+			destination: { kind: 'existingGroup', group: liveGroup.uuid }
+		});
+		await presets('edit', {
+			kind: 'setMemberOption',
+			preset: null,
+			member: timedMember.member,
+			option: { kind: 'recallMode' },
+			value: { Enum: 'end' }
+		});
+		const { created_node: cue } = await intent({
+			kind: 'createUserItem',
+			parent: parent.node_id,
+			node_type: 'preset',
+			label,
+			initial_params: []
+		});
+		await presets('edit', {
+			kind: 'capture',
+			preset: cue.uuid,
+			mode: { kind: 'manualSelection', members: [timedMember.member], slots: [] }
+		});
+		await intent({
+			kind: 'setParam',
+			node: source.node_id,
+			value: alternateValue,
+			behaviour: 'Append'
+		});
+		return cue;
+	}
+
+	const firstTimed = await addTimedCue('Timed playback', livePlayback, { Bool: false });
+	const nextTimed = await addTimedCue('Timed quality', precision, { Enum: 'Economy (8-bit)' });
+	const progressIn = (region) => region.getByRole('progressbar', { name: 'Transition progress' });
+	const rowFor = (cue) => manager.locator(`[data-node-id="${cue.node_id}"]`);
+	const headerFor = (label) => presetMatrix.getByRole('columnheader', { name: label, exact: true });
+	const earlierBars = [progressIn(rowFor(firstTimed)), progressIn(headerFor('Timed playback'))];
+	const currentBars = [progressIn(rowFor(nextTimed)), progressIn(headerFor('Timed quality'))];
+	await headerFor('Timed quality').scrollIntoViewIfNeeded();
+	await manager.getByRole('button', { name: 'Load Timed playback', exact: true }).click();
+	for (const bar of earlierBars) {
+		await bar.waitFor();
+		assert.match(await bar.getAttribute('class'), /\blatest\b/);
+	}
+	await manager.getByRole('button', { name: 'Load Timed quality', exact: true }).click();
+	await assertCurrentCue(nextTimed, 'Timed quality', 'Timed playback');
+	for (const bar of earlierBars) {
+		await bar.waitFor();
+		assert.doesNotMatch(await bar.getAttribute('class'), /\blatest\b/);
+	}
+	for (const bar of currentBars) {
+		await bar.waitFor();
+		assert.match(await bar.getAttribute('class'), /\blatest\b/);
+		await wait(() => bar.evaluate((element) =>
+			element.querySelector('.fill').getAnimations().some(
+				(animation) => animation.transitionProperty === 'transform'
+			)
+		));
+	}
+	await wait(async () => Number(await currentBars[0].getAttribute('aria-valuenow')) >= 20);
+	await page.screenshot({ path: path.join(directory, 'native-preset-load-progress.png') });
+	await manager.getByRole('button', { name: 'Direct Load Timed quality', exact: true }).click();
+	for (const bar of [...currentBars, ...earlierBars]) await bar.waitFor({ state: 'hidden' });
 	assert.deepEqual(errors, []);
 
 	const result = {
@@ -294,7 +388,9 @@ try {
 			'automation recall',
 			'current cue in the Preset Matrix and Outliner before and after reopening',
 			'live Matrix member edits independent of saved values',
-			'desktop UI reconnect'
+			'desktop UI reconnect',
+			'inline Matrix preset rename, Escape, Undo and Redo',
+			'smooth pink and blue progress in the Matrix and Outliner during concurrent loads'
 		]
 	};
 	await page.getByText('Workspace ready', { exact: true }).waitFor({ state: 'hidden' });

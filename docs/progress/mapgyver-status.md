@@ -17,6 +17,7 @@ Updated 14 December 2026. Only accepted gates count toward delivery.
 | [Preset feedback and controls](evidence/presets-feedback-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset Load Mode defaults](evidence/presets-load-modes-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset Matrix live members](evidence/presets-matrix-live-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
+| [Preset progress and Matrix label editing](evidence/presets-progress-labels-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 
 ## Past
 
@@ -297,8 +298,6 @@ source parameter's default.
 [Verification evidence](evidence/presets-load-modes-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/75c377aedca3cd91100b5b1d3aaad4433719406b)
 
-## Current
-
 ### Preset Matrix live members
 
 The pinned Member column uses Golden's live parameter controls with wider
@@ -308,6 +307,17 @@ current project runtime. Switching cues moves both markers, a project reopen
 clears the previous runtime's marker, and a UI reconnect restores the current one.
 [Verification evidence](evidence/presets-matrix-live-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/3daf715eaa983bf2bac75ffc4e53a0034144a790)
+
+## Current
+
+### Preset progress and Matrix label editing
+
+The Preset Outliner and Matrix column headers share one runtime progress
+feed. The newest load animates in Golden pink and other active loads animate
+in blue. Double-clicking a Matrix column label or pressing F2 on it edits the
+preset through Golden's ordinary rename and history flow.
+[Verification evidence](evidence/presets-progress-labels-2026-12-14.json) ·
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/89515f0d98d5c5b948bd89e684ea3440b65661a9)
 
 The Preset Plan's seven gates are accepted.
 
