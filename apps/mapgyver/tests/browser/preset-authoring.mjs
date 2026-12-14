@@ -225,6 +225,26 @@ try {
 	await memberList.getByText('Look controls', { exact: true }).waitFor();
 	await memberList.locator('.row.local').waitFor();
 
+	stage = 'group and preset load modes follow the source value type';
+	const loadModeOptions = async (container, name) => {
+		const button = container.getByRole('button', { name: 'Load Mode for ' + name, exact: true });
+		await button.click();
+		await page.getByRole('menuitem', { name: 'Set at Start', exact: true }).waitFor();
+		const options = await page.getByRole('menu').locator('[role="menuitem"], .gc-context-separator').evaluateAll(
+			(items) => items.map((item) => item.matches('hr') ? '|' : item.textContent.trim())
+		);
+		await page.keyboard.press('Escape');
+		return options;
+	};
+	await row(presetList, group).getByRole('button', { name: group.meta.label, exact: true }).click();
+	const groupMode = memberList.getByRole('button', { name: 'Load Mode for ' + member.meta.label, exact: true });
+	await wait(async () => (await groupMode.getAttribute('title'))?.includes('Set at Start'));
+	const discreteModes = ['Set at Start', 'Set at End', 'Set at %', '|', 'Disabled'];
+	assert.deepEqual(await loadModeOptions(memberList, member.meta.label), discreteModes);
+	await presetButton().click();
+	await wait(async () => (await groupMode.getAttribute('title'))?.includes('Inherit'));
+	assert.deepEqual(await loadModeOptions(memberList, member.meta.label), ['Inherit', '|', ...discreteModes]);
+
 	stage = 'edit sparse member overrides through the Inspector';
 	if (!(await inspector.isVisible())) await tab('Inspector').click();
 	await inspector.getByRole('switch', { name: 'Members', exact: true }).waitFor();
@@ -276,6 +296,11 @@ try {
 	await preview.waitFor({ state: 'hidden' });
 
 	stage = 'timed load, live progress and Undo';
+	await intent({
+		kind: 'invokeAppOperation', namespace: 'golden.presets', operation: 'edit',
+		payload: { kind: 'setMemberOption', preset: null, member: member.uuid,
+			option: { kind: 'recallMode' }, value: { Enum: 'end' } }
+	});
 	const current = await snapshot();
 	const duration = child(current, child(current, group, 'transition'), 'duration');
 	await intent({
@@ -460,6 +485,15 @@ try {
 		payload: { kind: 'saveSource', preset: opacityPreset.uuid, source: opacity.uuid, add_to_group: true }
 	});
 	await setFloat(opacity, 0.9);
+	await tab('Preset Manager').click();
+	await row(presetList, addedGroup).getByRole('button', { name: addedGroup.meta.label, exact: true }).click();
+	const opacityMode = memberList.getByRole('button', { name: 'Load Mode for Opacity', exact: true });
+	assert.match(await opacityMode.getAttribute('title'), /Interpolate/);
+	assert.deepEqual(await loadModeOptions(memberList, 'Opacity'), ['Interpolate', ...discreteModes]);
+	const opacityFixtureRow = row(presetList, opacityPreset);
+	await opacityFixtureRow.getByRole('button', { name: 'Opacity test', exact: true }).click();
+	await wait(async () => (await opacityMode.getAttribute('title'))?.includes('Inherit'));
+	assert.deepEqual(await loadModeOptions(memberList, 'Opacity'), ['Inherit', '|', 'Interpolate', ...discreteModes]);
 	const dashboard = initial.nodes.find((node) => node.node_type === 'dashboard');
 	const { created_node: dashboardPage } = await intent({
 		kind: 'createUserItem', parent: dashboard.node_id, node_type: 'dashboard_page',

@@ -1,0 +1,53 @@
+{
+  "date": "2026-12-14",
+  "platform": "Windows x64",
+  "goldenCommit": "75c377aedca3cd91100b5b1d3aaad4433719406b",
+  "checks": {
+    "goldenLockedRustCheck": "pass",
+    "goldenAuthoringIntegrationTestsPassed": 9,
+    "goldenTransitionIntegrationTestsPassed": 1,
+    "goldenUiTestsPassed": 442,
+    "goldenUiCheckFromStagedSources": "0 errors, 0 warnings",
+    "mapGyverUiCheck": "0 errors, 0 warnings",
+    "lockedMapGyverBuild": "pass"
+  },
+  "browser": {
+    "authoring": {
+      "passed": true,
+      "manager": "ab3e0784-d914-44c3-be88-0f897b56c6c2",
+      "group": "098bf061-aec5-4aed-a7a6-304bb2478550",
+      "member": "e069f73a-5201-4d66-a897-41c573993a07",
+      "preset": "dcfaccbe-d173-421f-ae08-d0fbf70c2edf",
+      "command": "95334b4c-aaed-4a5c-b939-3f487a886703",
+      "source": "3a28fa7c-6c10-48e2-810d-a8e834bacbdd",
+      "loadModeChecks": [
+        "Discrete group member defaults to Set at Start",
+        "Numeric group member defaults to Interpolate",
+        "Inherit appears only in preset overrides",
+        "Discrete members omit Interpolate",
+        "Timing choices and separators are in the requested order",
+        "Explicit Set at End still supplies progress for timed discrete loads"
+      ]
+    },
+    "matrix": {
+      "passed": true,
+      "rows": 54,
+      "columns": 38,
+      "originMounted": 224,
+      "endMounted": 224
+    },
+    "nativeMatrix": {
+      "passed": true,
+      "checks": [
+        "native startup",
+        "Matrix provider options",
+        "desktop capture and recall",
+        "authored-only Undo and Redo",
+        "stable Cells",
+        "save and reopen",
+        "Play at Load",
+        "automation recall"
+      ]
+    }
+  }
+}

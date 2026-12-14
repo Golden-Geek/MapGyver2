@@ -15,6 +15,7 @@ Updated 14 December 2026. Only accepted gates count toward delivery.
 | [Preset authoring follow-up](evidence/presets-authoring-follow-up-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Native preset editors](evidence/presets-native-editor-follow-up-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset feedback and controls](evidence/presets-feedback-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
+| [Preset Load Mode defaults](evidence/presets-load-modes-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 
 ## Past
 
@@ -271,8 +272,6 @@ value. Preview refreshes retain the displayed value while fetching updates.
 [Verification evidence](evidence/presets-native-editor-follow-up-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/9d1175bb502628e04b692d130d7c78c4f1002456)
 
-## Current
-
 ### Preset feedback and controls
 
 The Preset Manager keeps Load and Direct Load in the Outliner as compact,
@@ -286,6 +285,18 @@ the slider and field. Loading a parent retires active descendant transitions.
 The current load's progress is pink and other active progress is blue.
 [Verification evidence](evidence/presets-feedback-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/253aa3ceb34e26a0e836fd44ddba3e63e6ba1c34)
+
+## Current
+
+### Preset Load Mode defaults
+
+Group members default to Interpolate for interpolatable parameters and Set at
+Start for discrete parameters. Inherit is available on preset overrides. The
+menu separates Inherit and Disabled from the timing choices. The runtime rejects
+unsupported mode edits and upgrades the previous automatic group mode to the
+source parameter's default.
+[Verification evidence](evidence/presets-load-modes-2026-12-14.json) ·
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/75c377aedca3cd91100b5b1d3aaad4433719406b)
 
 The Preset Plan's seven gates are accepted.
 
