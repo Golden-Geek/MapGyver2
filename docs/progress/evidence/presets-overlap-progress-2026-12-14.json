@@ -1,0 +1,24 @@
+{
+  "date": "2026-12-14",
+  "platform": "Windows x64",
+  "goldenCommit": "022e7faeacd7213a44c9fe02b4ebf68061116b04",
+  "checks": {
+    "rustFormatting": "pass",
+    "goldenAuthoringIntegrationTestsPassed": 10,
+    "goldenUiTestsPassed": 443,
+    "goldenUiCheck": "0 errors, 0 warnings",
+    "mapGyverUiCheck": "0 errors, 0 warnings",
+    "lockedMapGyverBuild": "pass",
+    "bundledPresetAuthoringBrowserTest": "pass",
+    "bundledPresetMatrixBrowserTest": "pass"
+  },
+  "bundledDesktop": {
+    "passed": true,
+    "previousBuildReproducedMissingChildProgress": true,
+    "checks": [
+      "The parent takes over the inherited target while the child-only target keeps its transition",
+      "The child progress keeps advancing in blue in Presets, the Preset Matrix and the project Outliner",
+      "The parent progress is pink and clears on Direct Load while the child progress remains until completion"
+    ]
+  }
+}

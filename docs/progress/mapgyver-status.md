@@ -24,6 +24,7 @@ Updated 14 December 2026. Only accepted gates count toward delivery.
 | [Preset Inherit icon](evidence/presets-inherit-icon-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset Matrix header load controls](evidence/presets-matrix-header-load-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Presets navigation](evidence/presets-navigation-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
+| [Overlapping preset load progress](evidence/presets-overlap-progress-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 
 ## Past
 
@@ -368,8 +369,6 @@ in the header. Direct Load applies the captured values immediately.
 [Verification evidence](evidence/presets-matrix-header-load-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/ac8a5fe3e47fee88c7ac64c4488fb0e3acaabec0)
 
-## Current
-
 ### Presets navigation
 
 The Presets node exposes four standard triggers, with matching icons in the
@@ -379,6 +378,17 @@ The Preset Matrix keeps its active-cell indicator during keyboard navigation
 without drawing a focus outline around the viewport.
 [Verification evidence](evidence/presets-navigation-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/ec08e7250faccd195a2c61f0b0b05da4bdfaacce)
+
+## Current
+
+### Overlapping preset load progress
+
+Loading another preset takes over shared targets while earlier transitions
+continue on their remaining targets. That includes loading a parent while its
+child is still transitioning. Presets and the Preset Matrix show the latest
+transition in pink and earlier active transitions in blue.
+[Verification evidence](evidence/presets-overlap-progress-2026-12-14.json) ·
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/022e7faeacd7213a44c9fe02b4ebf68061116b04)
 
 The Preset Plan's seven gates are accepted.
 

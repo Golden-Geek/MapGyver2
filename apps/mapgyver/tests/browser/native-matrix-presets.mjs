@@ -274,7 +274,7 @@ try {
 	await page.keyboard.press('Escape');
 	await colorPicker.waitFor({ state: 'hidden' });
 	const lineColor = (element) => element.evaluate((node) => getComputedStyle(node).getPropertyValue('--preset-color').trim());
-	assert.match(await lineColor(parentWrap), /121,\s*78,\s*215/);
+	await wait(async () => /121,\s*78,\s*215/.test(await lineColor(parentWrap)));
 	assert.equal(await lineColor(parentWrap), await lineColor(parentHeader));
 	assert.equal(await lineColor(childWrap), '');
 	await presetMatrix.screenshot({ path: path.join(directory, 'native-preset-branches.png') });
@@ -415,7 +415,7 @@ try {
 	await intent({ kind: 'redo' });
 	await assertCurrentCue(nextPreset, 'Second act', 'Opening cue');
 
-	stage = 'show smooth progress in both views during concurrent loads';
+	stage = 'keep child progress in both views while loading its parent';
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	const reopened = await graph();
 	const liveGroup = reopened.nodes.find((node) => node.uuid === group.uuid);
@@ -426,7 +426,7 @@ try {
 	const precision = child(reopened, quality, 'color_precision');
 	await intent({ kind: 'setParam', node: duration.node_id, value: { Float: 4 }, behaviour: 'Append' });
 
-	async function addTimedCue(label, source, alternateValue) {
+	async function addTimedCue(label, source, alternateValue, parentId = parent.node_id) {
 		const { membership: timedMember } = await presets('edit', {
 			kind: 'addMember',
 			source: source.uuid,
@@ -441,7 +441,7 @@ try {
 		});
 		const { created_node: cue } = await intent({
 			kind: 'createUserItem',
-			parent: parent.node_id,
+			parent: parentId,
 			node_type: 'preset',
 			label,
 			initial_params: []
@@ -460,8 +460,9 @@ try {
 		return cue;
 	}
 
-	const firstTimed = await addTimedCue('Timed playback', livePlayback, { Bool: false });
 	const nextTimed = await addTimedCue('Timed quality', precision, { Enum: 'Economy (8-bit)' });
+	const alternatePlayback = !livePlayback.data.param.value.Bool;
+	const firstTimed = await addTimedCue('Timed playback', livePlayback, { Bool: alternatePlayback }, nextTimed.node_id);
 	await page.getByRole('button', { name: 'Add panel in this group' }).nth(1).click();
 	await page.getByRole('menuitem', { name: 'Outliner', exact: true }).click();
 	const projectOutliner = page.getByRole('tree', { name: 'Project tree' });
@@ -470,7 +471,13 @@ try {
 	const progressIn = (region) => region.getByRole('progressbar', { name: 'Transition progress' });
 	const rowFor = (cue) => manager.locator(`[data-node-id="${cue.node_id}"]`);
 	const headerFor = (label) => presetMatrix.getByRole('columnheader', { name: label, exact: true });
-	const earlierBars = [progressIn(rowFor(firstTimed)), progressIn(headerFor('Timed playback'))];
+	const projectParent = projectOutliner.getByRole('treeitem', { name: 'Timed quality', exact: true });
+	if ((await projectParent.getAttribute('aria-expanded')) === 'false') await projectParent.press('ArrowRight');
+	const earlierBars = [
+		progressIn(rowFor(firstTimed)),
+		progressIn(headerFor('Timed playback')),
+		progressIn(projectOutliner.locator(`[data-node-id="${firstTimed.node_id}"]`))
+	];
 	const projectRow = projectOutliner.locator(`[data-node-id="${nextTimed.node_id}"]`);
 	const currentBars = [
 		progressIn(rowFor(nextTimed)),
@@ -488,25 +495,37 @@ try {
 		await bar.waitFor();
 		assert.match(await bar.getAttribute('class'), /\blatest\b/);
 	}
+	const percent = async (bar) => Number(await bar.getAttribute('aria-valuenow'));
+	await wait(async () => (await percent(earlierBars[0])) >= 12);
+	const earlierPercent = await percent(earlierBars[0]);
 	await timedHeader.getByRole('button', { name: 'Load Timed quality', exact: true }).click();
 	await assertCurrentCue(nextTimed, 'Timed quality', 'Timed playback');
 	for (const bar of earlierBars) {
 		await bar.waitFor();
 		assert.doesNotMatch(await bar.getAttribute('class'), /\blatest\b/);
+		assert((await percent(bar)) >= earlierPercent);
+		assert.equal(await bar.evaluate((node) => getComputedStyle(node).getPropertyValue('--load-color').trim()), '#75bafe');
 	}
 	for (const bar of currentBars) {
 		await bar.waitFor();
 		assert.match(await bar.getAttribute('class'), /\blatest\b/);
+		assert(await bar.evaluate((node) => {
+			const style = getComputedStyle(node);
+			return style.getPropertyValue('--load-color').trim() === style.getPropertyValue('--gc-color-accent').trim();
+		}));
 		await wait(() => bar.evaluate((element) =>
 			element.querySelector('.fill').getAnimations().some(
 				(animation) => animation.transitionProperty === 'transform'
 			)
 		));
 	}
-	await wait(async () => Number(await currentBars[0].getAttribute('aria-valuenow')) >= 20);
+	await wait(async () => (await percent(currentBars[0])) >= 20);
+	for (const bar of earlierBars) await wait(async () => (await percent(bar)) > earlierPercent);
 	assert((await currentBars[0].boundingBox()).height > 10, 'the Outliner bar area spans the row');
 	const liveQuality = presetMatrix.getByRole('group', { name: 'Live value for Color precision' });
+	const matrixPlayback = presetMatrix.getByRole('group', { name: 'Live value for Play at Load' }).getByRole('checkbox');
 	assert.equal(await liveQuality.getByRole('combobox').inputValue(), 'Economy (8-bit)');
+	assert.equal(await matrixPlayback.isChecked(), alternatePlayback);
 	assert.equal(await liveQuality.locator('.preset-preview-value').count(), 0);
 	await page.screenshot({ path: path.join(directory, 'native-preset-load-progress.png') });
 	await timedHeader.getByRole('button', { name: 'Direct Load Timed quality', exact: true }).click();
@@ -514,7 +533,9 @@ try {
 		(await liveQuality.getByRole('combobox').inputValue()) === precision.data.param.value.Enum
 	);
 	await currentBars[1].waitFor({ state: 'hidden', timeout: 1000 });
+	for (const bar of earlierBars) assert(await bar.isVisible());
 	for (const bar of [...currentBars, ...earlierBars]) await bar.waitFor({ state: 'hidden' });
+	assert.equal(await matrixPlayback.isChecked(), !alternatePlayback);
 
 	stage = 'step through the preset tree from the last loaded preset';
 	const presetsGraph = await graph();
@@ -529,11 +550,11 @@ try {
 	for (const [label, expected] of [
 		['Next Preset', nextPreset],
 		['Next Preset', encoreCue],
-		['Next Preset', firstTimed],
+		['Next Preset', nextTimed],
 		['Previous Preset', encoreCue],
 		['Previous Preset', nextPreset],
 		['Previous Preset', preset],
-		['Next Preset on Same Level', firstTimed],
+		['Next Preset on Same Level', nextTimed],
 		['Previous Preset on Same Level', preset]
 	]) {
 		await navigation.getByRole('button', { name: label, exact: true }).click();
@@ -569,7 +590,7 @@ try {
 			'Preset Matrix header Load starts a transition and Direct Load applies the captured value',
 			'Presets panel navigation triggers follow Outliner order or stay among siblings',
 			'Matrix keyboard navigation works without a viewport outline on Shift',
-			'smooth pink and blue progress in the Matrix and both Outliners during concurrent loads',
+			'child-only playback and blue progress continue in the Matrix and both Outliners through timed and direct parent loads',
 			'nested Matrix wraps across three preset levels',
 			'preset header context menu and custom branch color',
 			'Members pane drag, keyboard resize and width persistence',
