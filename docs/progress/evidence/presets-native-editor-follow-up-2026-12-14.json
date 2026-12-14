@@ -1,0 +1,73 @@
+{
+  "date": "2026-12-14",
+  "platform": "Windows x64",
+  "uiProtocol": "0.16.0",
+  "checks": {
+    "mapGyverUiCheck": "pass",
+    "goldenUiCheck": "pass",
+    "goldenUiTestsPassed": 442,
+    "goldenRustProfile": "dev",
+    "lockedMapGyverBuild": "pass",
+    "goldenPresetUnitTestsPassed": 40,
+    "goldenAuthoringIntegrationTestsPassed": 8,
+    "goldenTransitionIntegrationTestsPassed": 1,
+    "goldenUiVerifiedFromStagedSources": true
+  },
+  "browser": {
+    "authoring": {
+      "passed": true,
+      "manager": "56cb92f1-fd3a-4fed-bcbc-c7f8a138108b",
+      "group": "f44764c4-1e39-42f2-aeea-203c09d2cfd9",
+      "member": "0abe2b1a-1ed6-4a3b-ab0b-d35f7ecbc766",
+      "preset": "021c0228-acbf-4f3d-9aa8-499fc066a625",
+      "command": "52991e10-dbef-4a69-b555-23c90d8bf37f",
+      "source": "b0962781-656f-4ac2-8b7d-852afcebc76a",
+      "checks": [
+        "Direct Add Preset context action and group and preset add buttons",
+        "Native node dragging and saving through the node context menu",
+        "Shared member picker and inherited visibility toggle",
+        "Standard Load Mode editor and sparse overrides",
+        "Full-width hover preview, timed Load, transition progress, and Undo",
+        "Last Loaded actions, member folder ordering, and one-step removal Undo",
+        "Preset Command operation and project Save, New, and reopen",
+        "Always-visible search and aligned Add Preset buttons",
+        "Icon-only Load and Direct Load using true Golden Trigger parameters",
+        "Last-loaded highlight in the Preset Manager and project Outliner",
+        "Local Load Mode remains visible when inherited values are hidden"
+      ]
+    },
+    "matrix": {
+      "passed": true,
+      "rows": 54,
+      "columns": 38,
+      "originMounted": 224,
+      "endMounted": 224,
+      "checks": [
+        "Compact Matrix without a separate toolbar",
+        "Standard inline cell editor, sparse inheritance, and isolated authoring",
+        "Direct parameter member appears on a single row",
+        "Select a preset group to change the Matrix, lock from the panel tab, and unlock to follow again",
+        "Both axes virtualize and project replacement clears the grid"
+      ]
+    },
+    "nativeMatrix": {
+      "passed": true,
+      "checks": [
+        "native startup",
+        "Matrix provider options",
+        "desktop capture and recall",
+        "authored-only Undo and Redo",
+        "stable Cells",
+        "save and reopen",
+        "Play at Load",
+        "automation recall"
+      ]
+    },
+    "timeline": {
+      "directSingleAdd": "pass",
+      "remainingFixture": "Existing timeout finding the Audio Layer Add child item control, reproduced with the previous Windows build and original fixture"
+    }
+  },
+  "performanceCoverage": "Both axes of the Matrix were checked. The million-state codec and 10,000-target clock benchmarks were not repeated.",
+  "goldenCommit": "9d1175bb502628e04b692d130d7c78c4f1002456"
+}

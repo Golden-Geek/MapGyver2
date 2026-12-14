@@ -165,7 +165,7 @@ try {
 
 	stage = 'preview both directions and preserve values and history';
 	const historyBeforePreview = (await snapshot()).history;
-	assert.equal(await panel.getByRole('button', { name: 'Preview on hover' }).getAttribute('aria-pressed'), 'true');
+	assert.equal(await panel.getByRole('combobox', { name: 'Group', exact: true }).count(), 0);
 	await variation.hover();
 	const incoming = field.locator('.preset-preview-value.inherited');
 	const dashboardIncoming = widget.locator('.preset-preview-value.inherited');
@@ -179,7 +179,7 @@ try {
 		.locator('.preset-preview-value.inherited')
 		.getByText(capturedValue.Enum)
 		.waitFor();
-	await panel.getByRole('combobox', { name: 'Group', exact: true }).hover();
+	await page.getByRole('tab').filter({ hasText: /^Preset Matrix$/ }).hover();
 	await variation.locator('.preset-preview-value').waitFor({ state: 'hidden' });
 	const afterPreview = await snapshot();
 	assert.deepEqual(afterPreview.history, historyBeforePreview);
@@ -190,43 +190,35 @@ try {
 
 	stage = 'edit the stored cell and verify isolated authoring';
 	const selected = cell(2, 3);
-	await selected.getByText('Inherited', { exact: true }).waitFor();
-	await selected.getByRole('button').click();
-	await grid.press('F2');
-	const editor = panel.getByRole('form', { name: 'Edit stored preset value' });
-	await editor.getByRole('combobox', { name: 'Stored value' }).selectOption(alternateValue.Enum);
-	await editor.getByRole('button', { name: 'Save value' }).click();
-	await selected.getByText('Local', { exact: true }).waitFor();
+	await selected.locator('.inherited').waitFor();
+	const editor = selected.getByRole('combobox');
+	assert.equal(await editor.isDisabled(), true);
+	await selected.getByRole('button', { name: 'Override inherited value' }).click();
+	await editor.selectOption(alternateValue.Enum);
 	assert.deepEqual(
 		(await snapshot()).nodes.find((node) => node.uuid === source.uuid).data.param.value,
 		alternateValue
 	);
-	await panel.getByRole('button', { name: 'Pin', exact: true }).click();
-	await selected.getByText('Pinned', { exact: true }).waitFor();
-	await panel.getByRole('button', { name: 'Exclude', exact: true }).click();
+	const menuAction = async (label) => {
+		await selected.locator('.matrix-cell').click({ button: 'right' });
+		await page.getByRole('menuitem', { name: label, exact: true }).click();
+	};
+	await menuAction('Exclude');
 	await selected.getByText('Excluded', { exact: true }).waitFor();
-	await panel.getByRole('button', { name: 'Restore inheritance' }).click();
-	await selected.getByText('Inherited', { exact: true }).waitFor();
-	await panel.getByRole('button', { name: 'Set', exact: true }).click();
-	await field
-		.getByRole('combobox')
-		.locator('option:checked')
-		.filter({ hasText: capturedValue.Enum })
+	await menuAction('Restore inheritance');
+	await selected.locator('.inherited').waitFor();
+	await menuAction('Set');
+	await field.getByRole('combobox').locator('option:checked').filter({ hasText: capturedValue.Enum })
 		.waitFor({ state: 'attached' });
-	await panel.getByRole('button', { name: 'Save', exact: true }).click();
-	await selected.getByText('Local', { exact: true }).waitFor();
-	await panel.getByRole('button', { name: 'Restore inheritance' }).click();
-	await selected.getByText('Inherited', { exact: true }).waitFor();
+	await menuAction('Save');
+	await selected.getByRole('combobox').selectOption(capturedValue.Enum);
+	await menuAction('Restore inheritance');
+	await selected.locator('.inherited').waitFor();
 
-	stage = 'expand and collapse a slot page';
-	await grid.getByRole('button', { name: `Expand ${source.meta.label}` }).click();
-	const expandedHeader = grid
-		.locator('[aria-rowindex="3"]')
-		.getByRole('rowheader', { name: source.meta.label });
-	await expandedHeader.waitFor();
-	await cell(3, 3).getByText('Inherited', { exact: true }).waitFor();
-	await grid.getByRole('button', { name: `Collapse ${source.meta.label}` }).click();
-	await expandedHeader.waitFor({ state: 'detached' });
+	stage = 'keep direct parameter members on a single row';
+	assert.equal(await grid.getByRole('button', { name: `Expand ${source.meta.label}` }).count(), 0);
+	assert.equal(await grid.getByRole('rowheader', { name: source.meta.label, exact: true }).count(), 1);
+	assert.equal(Number(await grid.getAttribute('aria-rowcount')), rowCount + 1);
 
 	stage = 'virtualize both axes and navigate with the keyboard';
 	const first = await grid.getByRole('gridcell').count();
@@ -235,11 +227,38 @@ try {
 	await grid.press('Control+End');
 	const last = cell(rowCount + 1, 39);
 	await last.waitFor();
-	await last.getByText('Empty', { exact: true }).waitFor();
+	await last.getByRole('button', { name: 'Save current value' }).waitFor();
 	assert.equal(await grid.getAttribute('aria-activedescendant'), await last.getAttribute('id'));
 	await cell(2, 2).waitFor({ state: 'detached' });
 	const far = await grid.getByRole('gridcell').count();
 	assert(far < (rowCount * 38) / 3, `Mounted too many cells at the end: ${far}`);
+
+	stage = 'follow the last selected preset group and lock the panel';
+	const second = await operation('edit', {
+		kind: 'addMember',
+		source: source.uuid,
+		destination: { kind: 'newGroup', label: 'Second Matrix group' }
+	});
+	const secondGraph = await snapshot();
+	const secondGroup = secondGraph.nodes.find((node) => node.uuid === second.result.value.membership.group);
+	const secondFolder = secondGraph.nodes.find(
+		(node) => secondGroup.children.includes(node.node_id) && node.decl_id === 'presets'
+	);
+	await preset(secondFolder.node_id, 'Second Matrix preset');
+	const matrixTab = page.getByRole('tab').filter({ hasText: /^Preset Matrix$/ });
+	await matrixTab.getByRole('button', { name: 'Lock panel content', exact: true }).click();
+	await addPanel.first().click();
+	await page.getByRole('menuitem', { name: 'Preset Manager', exact: true }).click();
+	const manager = page.getByRole('region', { name: 'Presets', exact: true });
+	const search = manager.getByRole('searchbox');
+	await search.fill(secondGroup.meta.label);
+	await manager.getByRole('button', { name: secondGroup.meta.label, exact: true }).click();
+	assert.equal(await grid.getAttribute('aria-colcount'), '39');
+	await matrixTab.getByRole('button', { name: 'Unlock panel content', exact: true }).click();
+	await grid.getByRole('columnheader', { name: 'Second Matrix preset' }).waitFor();
+	await search.fill(group.meta.label);
+	await manager.getByRole('button', { name: group.meta.label, exact: true }).click();
+	await grid.getByRole('columnheader', { name: 'Scene base' }).waitFor();
 
 	stage = 'clear Matrix data on project replacement';
 	await post('project-new', {});

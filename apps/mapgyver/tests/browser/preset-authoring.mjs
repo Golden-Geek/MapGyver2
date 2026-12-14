@@ -105,6 +105,7 @@ try {
 		await page.getByRole('menuitem', { name, exact: true }).click();
 	};
 	await addPanel('Preset Manager');
+	await manager.getByRole('searchbox').waitFor();
 	const inspector = page.locator('.inspector');
 	const initialAddGroup = manager.locator('[title="Add preset group"] button');
 	assert.equal(await initialAddGroup.getAttribute('aria-expanded'), null);
@@ -113,12 +114,19 @@ try {
 		(await snapshot()).nodes.find((node) => node.node_type === 'preset_group')
 	);
 	await row(presetList, group).getByRole('button', { name: group.meta.label, exact: true }).click({ button: 'right' });
-	await page.getByRole('menuitem', { name: 'Add', exact: true }).hover();
-	await page.getByRole('menuitem', { name: 'Preset', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Add Preset', exact: true }).click();
 	const preset = await wait(async () =>
 		(await snapshot()).nodes.find((node) => node.node_type === 'preset')
 	);
 	const presetButton = () => row(presetList, preset).getByRole('button', { name: preset.meta.label, exact: true });
+	const groupAddPosition = await row(presetList, group).locator('[title="Add Preset"] button').boundingBox();
+	const presetAddPosition = await row(presetList, preset).locator('[title="Add Preset"] button').boundingBox();
+	assert(Math.abs(groupAddPosition.x - presetAddPosition.x) < 1, 'Add Preset buttons share the same right edge');
+	for (const name of ['Load', 'Direct Load']) {
+		const control = manager.getByRole('button', { name: name + ' ' + preset.meta.label, exact: true });
+		assert.equal((await control.innerText()).trim(), '');
+		assert((await control.boundingBox()).width <= 21, 'Trigger should fit in the compact row');
+	}
 	const presetMenu = async (label) => {
 		await presetButton().click({ button: 'right' });
 		await page.getByRole('menuitem', { name: label, exact: true }).click();
@@ -127,7 +135,7 @@ try {
 	await page.getByRole('dialog', { name: 'Save preset' }).getByText('This preset is empty.').waitFor();
 	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
-	stage = 'save a parameter through the node menu with an explicit add-to-group confirmation';
+	stage = 'save a parameter directly through the node menu';
 	await addPanel('Outliner');
 	const outliner = page.getByRole('tree', { name: 'Project tree' });
 	const sourceMenu = async () => {
@@ -144,8 +152,7 @@ try {
 	assert(position('Copy Script Address') < position('Watch in Inspector'));
 	await page.getByRole('menuitem', { name: 'Save to Preset', exact: true }).hover();
 	await page.locator(`[data-menu-item-id="${group.uuid}"]`).hover();
-	await page.locator(`[data-menu-item-id="${preset.uuid}"]`).hover();
-	await page.getByRole('menuitem', { name: `Add to ${group.meta.label} and Save`, exact: true }).click();
+	await page.locator(`[data-menu-item-id="${preset.uuid}"]`).click();
 	const participation = await wait(async () =>
 		(await inspect({ kind: 'forSource', source: source.uuid })).memberships[0]
 	);
@@ -155,13 +162,38 @@ try {
 	assert.equal(await manager.getByRole('button', { name: 'Show members' }).getAttribute('aria-pressed'), 'false');
 	await manager.getByRole('button', { name: 'Show members' }).click();
 	await presetButton().click();
-	await memberList.getByText('Local', { exact: true }).waitFor();
+	await memberList.locator('.row.local').waitFor();
 	const stored = await wait(async () => {
 		const rows = await inspect({ kind: 'preset', preset: preset.uuid, after: null, limit: 32 });
 		return rows.localCount === 1 && rows;
 	});
 	assert.equal(stored.rows[0].target.node, source.uuid);
 	assert.deepEqual(stored.rows[0].value, initialValue);
+	await tab('Outliner').click();
+	await intent({ kind: 'setParam', node: source.node_id, value: alternateValue, behaviour: 'Append' });
+	const dragSource = row(outliner, source).getByRole('button', { name: source.meta.label, exact: true });
+	const dragPreset = row(outliner, preset).getByRole('button', { name: preset.meta.label, exact: true });
+	await dragPreset.scrollIntoViewIfNeeded();
+	stage = 'drag the current parameter value onto a preset row';
+	const transfer = await page.evaluateHandle(() => new DataTransfer());
+	try {
+		const event = { dataTransfer: transfer, bubbles: true, cancelable: true };
+		await dragSource.dispatchEvent('dragstart', event);
+		await dragPreset.dispatchEvent('dragover', event);
+		assert.match(await row(outliner, preset).getAttribute('class'), /drop-inside/);
+		await dragPreset.dispatchEvent('drop', event);
+		await dragSource.dispatchEvent('dragend', event);
+	} finally {
+		await transfer.dispose();
+	}
+	await wait(async () =>
+		(await inspect({ kind: 'preset', preset: preset.uuid, after: null, limit: 32 })).rows[0]?.value.Enum === alternateValue.Enum
+	);
+	await intent({ kind: 'undo' });
+	await intent({ kind: 'undo' });
+	await tab('Preset Manager').click();
+	await presetButton().click();
+
 	const memberRoot = child(await snapshot(), group, 'members');
 	const { created_node: memberFolder } = await intent({
 		kind: 'createUserItem', parent: memberRoot.node_id, node_type: 'folder',
@@ -169,14 +201,13 @@ try {
 	});
 	await intent({ kind: 'moveNode', node: member.node_id, new_parent: memberFolder.node_id });
 	await memberList.getByText('Look controls', { exact: true }).waitFor();
-	await memberList.getByText('Local', { exact: true }).waitFor();
+	await memberList.locator('.row.local').waitFor();
 
 	stage = 'edit sparse member overrides through the Inspector';
 	if (!(await inspector.isVisible())) await tab('Inspector').click();
-	const loadMode = inspector.getByRole('button', { name: 'Load Mode for ' + member.meta.label });
-	await loadMode.click();
-	await page.getByRole('menuitem', { name: 'Set at %', exact: true }).click();
-	await inspector.getByRole('spinbutton', { name: 'Set at %' }).waitFor();
+	await inspector.getByRole('button', { name: 'Override Load Mode', exact: true }).click();
+	const loadMode = inspector.getByRole('combobox', { name: 'Load Mode', exact: true });
+	await loadMode.selectOption('percentage');
 	await wait(async () => {
 		const options = await inspect({
 			kind: 'memberOptions',
@@ -187,8 +218,7 @@ try {
 			options.options.find((option) => option.option.kind === 'recallMode')?.origin === preset.uuid
 		);
 	});
-	await loadMode.click();
-	await page.getByRole('menuitem', { name: 'Inherit', exact: true }).click();
+	await loadMode.selectOption('automatic');
 	await wait(async () => {
 		const options = await inspect({
 			kind: 'memberOptions',
@@ -234,8 +264,9 @@ try {
 		behaviour: 'Append'
 	});
 	if (!(await manager.isVisible())) await tab('Preset Manager').click();
-	await manager.getByRole('button', { name: 'Load ' + preset.meta.label }).click();
+	await manager.getByRole('button', { name: 'Load ' + preset.meta.label, exact: true }).click();
 	await manager.getByRole('progressbar', { name: 'Transition progress' }).waitFor();
+	await row(presetList, preset).locator('button[aria-current="true"]').waitFor();
 	await wait(
 		async () =>
 			JSON.stringify(
@@ -247,6 +278,13 @@ try {
 		(await snapshot()).nodes.find((node) => node.uuid === source.uuid).data.param.value,
 		alternateValue
 	);
+
+	await manager.getByRole('button', { name: 'Direct Load ' + preset.meta.label, exact: true }).click();
+	await wait(async () =>
+		JSON.stringify((await snapshot()).nodes.find((node) => node.uuid === source.uuid)?.data.param.value) ===
+		JSON.stringify(initialValue)
+	);
+	await intent({ kind: 'undo' });
 
 	stage = 'add a group directly from the Preset Manager';
 	const addGroup = manager.locator('[title="Add preset group"] button');
@@ -300,15 +338,36 @@ try {
 	await page.getByRole('menuitem', { name: 'Save to Preset', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Last Loaded', exact: true }).click();
 	await wait(async () => (await storedValue()).rows[0]?.value.Enum === alternateValue.Enum);
-	const { created_node: variation } = await intent({
-		kind: 'createUserItem', parent: preset.node_id, node_type: 'preset',
-		label: 'Variation', initial_params: []
+	await tab('Preset Manager').click();
+	await row(presetList, preset).locator('[title="Add Preset"] button').click();
+	const variation = await wait(async () => {
+		const graph = await snapshot();
+		const parent = graph.nodes.find((node) => node.uuid === preset.uuid);
+		return graph.nodes.find(
+			(node) => node.node_type === 'preset' && parent.children.includes(node.node_id)
+		);
 	});
+	const variationRow = row(presetList, variation);
+	await variationRow.getByRole('button', { name: variation.meta.label, exact: true }).click();
+	const inherited = memberList.getByRole('button', { name: 'Show inherited members' });
+	assert.equal(await inherited.getAttribute('aria-pressed'), 'false');
+	assert.equal(await memberList.locator('.row.inherited').count(), 0);
+	await inherited.click();
+	const inheritedRow = memberList.locator('.row.inherited');
+	await inheritedRow.waitFor();
+	await inheritedRow.getByRole('button', { name: 'Override Load Mode', exact: true }).click();
+	const variationMode = inheritedRow.getByRole('combobox', { name: 'Load Mode', exact: true });
+	await variationMode.selectOption('percentage');
+	await inherited.click();
+	assert.equal(await variationMode.inputValue(), 'percentage');
 	assert.equal((await storedValue(variation.uuid)).rows[0].origin.preset, preset.uuid);
+	await tab('Outliner').click();
 	await intent({
 		kind: 'invokeAppOperation', namespace: 'golden.presets', operation: 'edit',
 		payload: { kind: 'recall', preset: variation.uuid, mode: 'immediate', scope: { kind: 'all' } }
 	});
+	await row(outliner, variation).locator('button[aria-current="true"]').waitFor();
+	await row(outliner, preset).locator('button[aria-current="true"]').waitFor({ state: 'detached' });
 	await sourceMenu();
 	await page.getByRole('menuitem', { name: 'Remove from Preset', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Last Loaded', exact: true }).click();
@@ -330,14 +389,22 @@ try {
 
 	stage = 'remove all memberships and restore both groups with one Undo';
 	const secondPresetRoot = child(await snapshot(), addedGroup, 'presets');
-	const { created_node: secondPreset } = await intent({
-		kind: 'createUserItem', parent: secondPresetRoot.node_id, node_type: 'preset',
-		label: 'Second group preset', initial_params: []
+	await tab('Preset Manager').click();
+	await row(presetList, addedGroup).locator('[title="Add Preset"] button').click();
+	const secondPreset = await wait(async () => {
+		const graph = await snapshot();
+		const parent = graph.nodes.find((node) => node.uuid === secondPresetRoot.uuid);
+		return graph.nodes.find(
+			(node) => node.node_type === 'preset' && parent.children.includes(node.node_id)
+		);
 	});
-	await intent({
-		kind: 'invokeAppOperation', namespace: 'golden.presets', operation: 'edit',
-		payload: { kind: 'saveSource', preset: secondPreset.uuid, source: source.uuid, add_to_group: true }
-	});
+	await row(presetList, secondPreset).getByRole('button', { name: secondPreset.meta.label, exact: true }).click();
+	await memberList.getByRole('button', { name: 'Add member', exact: true }).click();
+	const picker = page.getByRole('dialog', { name: 'Add preset member' });
+	await picker.getByRole('searchbox').fill(source.meta.label);
+	await row(picker, source).getByRole('button', { name: source.meta.label, exact: true }).click();
+	await wait(async () => (await storedValue(secondPreset.uuid)).localCount === 1);
+	await tab('Outliner').click();
 	await sourceMenu();
 	await page.getByRole('menuitem', { name: 'Remove from All', exact: true }).click();
 	await wait(async () => !(await inspect({ kind: 'forSource', source: source.uuid })).memberships.length);

@@ -13,6 +13,7 @@ Updated 14 December 2026. Only accepted gates count toward delivery.
 | P6 MapGyver providers and Matrix Configuration removal | `██████████` **100%** | 1 / 1 gate |
 | P7 integration and qualification | `██████████` **100%** | 1 / 1 gate |
 | [Preset authoring follow-up](evidence/presets-authoring-follow-up-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
+| [Native preset editors](evidence/presets-native-editor-follow-up-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 
 ## Past
 
@@ -243,8 +244,6 @@ UI checks reported zero errors and warnings.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/5ad1524e8186f20d40bb4193b327fc34acaea0aa) ·
 [Production scale fixture](https://github.com/Golden-Geek/GoldenCore/blob/5ad1524e8186f20d40bb4193b327fc34acaea0aa/crates/golden_core/engine/tests/preset_scale/qualification.rs)
 
-## Current
-
 ### Preset authoring follow-up
 
 Golden's Preset Manager now uses one Outliner with an optional member pane. The
@@ -256,6 +255,22 @@ passed alongside 40 preset unit tests, six Golden authoring integration tests
 and 441 Golden UI tests.
 [Verification evidence](evidence/presets-authoring-follow-up-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/298ef16860fec7c01c891d918ef07f47f0b61759)
+
+## Current
+
+### Native preset editors
+
+Preset Members, load controls, and editable stored values use Golden nodes and
+their standard editors in the Inspector, Outliner, and Preset Matrix. The Preset
+Manager has compact trigger icons, an always-visible search box, direct add
+buttons, a member picker, and a toggle for inherited values. Both Outliners mark
+the last loaded preset. Local timing overrides stay visible when inherited
+values are hidden. The Matrix follows the last selected preset group, supports
+locking from its panel tab, and displays simple parameters on a single row.
+Dropping on a group adds membership. Dropping on a preset also saves the current
+value. Preview refreshes retain the displayed value while fetching updates.
+[Verification evidence](evidence/presets-native-editor-follow-up-2026-12-14.json) ·
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/9d1175bb502628e04b692d130d7c78c4f1002456)
 
 The Preset Plan's seven gates are accepted.
 

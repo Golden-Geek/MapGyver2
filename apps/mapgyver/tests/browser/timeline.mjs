@@ -279,8 +279,7 @@ try {
 	}
 	await addLayer(editor, 'Media Layer');
 	await editor.getByRole('button', { name: 'Media Layer', exact: true }).click({ button: 'right' });
-	await page.getByRole('menuitem', { name: 'Add', exact: true }).hover();
-	await page.getByRole('menuitem', { name: 'Media Block', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Add Media Block', exact: true }).click();
 	async function finishRename(field, value) {
 		const name = editor.getByRole('textbox', { name: field, exact: true });
 		await name.fill(value);
