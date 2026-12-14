@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-14",
+  "platform": "Windows x64",
+  "goldenCommit": "5291002151a3ef1050aa7383bb1e82d20a00bfc9",
+  "checks": {
+    "goldenRustFormatting": "pass",
+    "goldenAuthoringIntegrationTestsPassed": 9,
+    "goldenUiTestsPassed": 443,
+    "goldenUiCheck": "0 errors, 0 warnings",
+    "mapGyverUiCheck": "0 errors, 0 warnings",
+    "mapGyverProductionUiBuild": "pass"
+  },
+  "desktopDevelopmentFrontend": {
+    "passed": true,
+    "checks": [
+      "Inherit trigger uses the loaded hierarchy glyph",
+      "Inherit menu item uses the same hierarchy glyph"
+    ]
+  }
+}

@@ -21,6 +21,7 @@ Updated 14 December 2026. Only accepted gates count toward delivery.
 | [Preset branches and pane controls](evidence/presets-branches-pane-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset Matrix live values and spacing](evidence/presets-matrix-layout-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset preview labels and precision](evidence/presets-preview-labels-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
+| [Preset Inherit icon](evidence/presets-inherit-icon-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 
 ## Past
 
@@ -341,8 +342,6 @@ sliders in saved-preset cells.
 [Verification evidence](evidence/presets-matrix-layout-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/135a65c6ab6db802a0688bd15adc01fdbb244bce)
 
-## Current
-
 ### Preset preview labels and precision
 
 Preset Outliner badges round numeric previews to at most three decimal
@@ -351,6 +350,15 @@ with the captured value in the value field. Inherited previews name the
 hovered preset and identify the source preset in the tooltip.
 [Verification evidence](evidence/presets-preview-labels-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/59c5a8c8b523ac0f2a716b634a084149a21a1fc0)
+
+## Current
+
+### Preset Inherit icon
+
+The Load Mode button and menu show a filled hierarchy icon with one parent
+and two children for Inherit.
+[Verification evidence](evidence/presets-inherit-icon-2026-12-14.json) ·
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/5291002151a3ef1050aa7383bb1e82d20a00bfc9)
 
 The Preset Plan's seven gates are accepted.
 
