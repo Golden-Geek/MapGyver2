@@ -1,6 +1,6 @@
 # MapGyver status
 
-Updated 13 December 2026. Only accepted gates count toward delivery.
+Updated 14 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
@@ -12,6 +12,7 @@ Updated 13 December 2026. Only accepted gates count toward delivery.
 | P5 bidirectional preview and Preset Matrix | `██████████` **100%** | 1 / 1 gate |
 | P6 MapGyver providers and Matrix Configuration removal | `██████████` **100%** | 1 / 1 gate |
 | P7 integration and qualification | `██████████` **100%** | 1 / 1 gate |
+| [Preset authoring follow-up](evidence/presets-authoring-follow-up-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 
 ## Past
 
@@ -243,6 +244,18 @@ UI checks reported zero errors and warnings.
 [Production scale fixture](https://github.com/Golden-Geek/GoldenCore/blob/5ad1524e8186f20d40bb4193b327fc34acaea0aa/crates/golden_core/engine/tests/preset_scale/qualification.rs)
 
 ## Current
+
+### Preset authoring follow-up
+
+Golden's Preset Manager now uses one Outliner with an optional member pane. The
+group and preset Inspectors share member rows, and node menus support Save to
+Preset, Last Loaded and preset or group removal. Full-width parameter previews,
+nested member folders and removal with inheritance were verified through bundled
+MapGyver startup. The browser Preset Matrix and native Matrix playback regressions
+passed alongside 40 preset unit tests, six Golden authoring integration tests
+and 441 Golden UI tests.
+[Verification evidence](evidence/presets-authoring-follow-up-2026-12-14.json) ·
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/298ef16860fec7c01c891d918ef07f47f0b61759)
 
 The Preset Plan's seven gates are accepted.
 

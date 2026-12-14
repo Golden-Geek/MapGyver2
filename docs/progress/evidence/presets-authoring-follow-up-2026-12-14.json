@@ -1,0 +1,63 @@
+{
+  "date": "2026-12-14",
+  "platform": "Windows x64",
+  "uiProtocol": "0.16.0",
+  "checks": {
+    "lockedMapGyverBuild": "pass",
+    "mapGyverUiCheck": "pass",
+    "goldenUiCheck": "pass",
+    "goldenUiTestsPassed": 441,
+    "lockedGoldenCheck": "pass",
+    "goldenPresetUnitTestsPassed": 40,
+    "goldenAuthoringIntegrationTestsPassed": 6,
+    "goldenCodegenReproducedPublishedContracts": true,
+    "publishedTooltipTextUiCheck": "pass"
+  },
+  "browser": {
+    "authoring": {
+      "passed": true,
+      "manager": "104aff08-90af-4550-acb9-ca2320cecd16",
+      "group": "d8008ac3-98aa-49d6-8682-318cab000f47",
+      "member": "cdd13580-4e1a-403d-a50c-46cac6445dd0",
+      "preset": "b267237a-781a-4cf4-82b2-58a73a6a7071",
+      "command": "40179a76-4d51-4096-898d-da8adad6a94d",
+      "source": "cc3c711a-74fd-4e49-9c8d-06c9019a3fa0",
+      "checks": [
+        "group and preset creation in one Outliner",
+        "empty Save chooser",
+        "transactional Save to Preset with membership confirmation",
+        "group member folder and preserved state after reparenting",
+        "page of resolved member preview",
+        "sparse Load Mode override, Set at %, and Inherit",
+        "full-width preview",
+        "timed Load, live progress, and Undo",
+        "Last Loaded, child preset exclusion, group removal, and Undo",
+        "Remove from All across two groups and one-step Undo",
+        "Preset Command operation",
+        "project Save, New, and reopen"
+      ]
+    },
+    "matrix": {
+      "passed": true,
+      "rows": 54,
+      "columns": 38,
+      "originMounted": 176,
+      "endMounted": 176
+    },
+    "nativeMatrix": {
+      "passed": true,
+      "checks": [
+        "native startup",
+        "Matrix provider options",
+        "desktop capture and recall",
+        "authored-only Undo and Redo",
+        "stable Cells",
+        "save and reopen",
+        "Play at Load",
+        "automation recall"
+      ]
+    }
+  },
+  "goldenCommit": "298ef16860fec7c01c891d918ef07f47f0b61759",
+  "goldenBrowserTestedCommit": "e3b0ef5252925d0c5e57e00a443aaa4ece16b17e"
+}
