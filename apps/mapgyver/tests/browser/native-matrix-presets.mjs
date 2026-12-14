@@ -187,9 +187,16 @@ try {
 		label: 'Second cue',
 		initial_params: []
 	});
+	await intent({
+		kind: 'createUserItem',
+		parent: nextPreset.node_id,
+		node_type: 'preset',
+		label: 'Encore',
+		initial_params: []
+	});
 	await page.getByRole('button', { name: 'Add panel in this group' }).nth(2).click();
 	await page.getByRole('menuitem', { name: 'Preset Matrix', exact: true }).click();
-	const presetMatrix = page.getByRole('region', { name: 'Preset Matrix', exact: true });
+	const presetMatrix = page.locator('section[aria-label="Preset Matrix"]');
 
 	async function assertCurrentCue(cue, activeLabel, inactiveLabel) {
 		await wait(async () =>
@@ -198,8 +205,8 @@ try {
 		assert.equal((await graph()).last_loaded_preset, cue.uuid);
 		await manager.locator('button[aria-current="true"]').filter({ hasText: activeLabel }).waitFor();
 		await presetMatrix
-			.locator('[role="columnheader"][aria-current="true"]')
-			.filter({ hasText: activeLabel })
+			.getByRole('columnheader', { name: activeLabel, exact: true })
+			.and(presetMatrix.locator('[aria-current="true"]'))
 			.waitFor();
 		for (const [region, role] of [[manager, 'button'], [presetMatrix, 'columnheader']]) {
 			assert.equal(
@@ -214,6 +221,73 @@ try {
 	await assertCurrentCue(nextPreset, 'Second cue', 'Opening cue');
 	await manager.getByRole('button', { name: 'Direct Load Opening cue', exact: true }).click();
 	await assertCurrentCue(preset, 'Opening cue', 'Second cue');
+
+	stage = 'show nested Matrix column wraps for a three-level preset branch';
+	const parentWrap = presetMatrix.locator(`[data-preset-branch="${preset.uuid}"]`);
+	const childWrap = presetMatrix.locator(`[data-preset-branch="${nextPreset.uuid}"]`);
+	await childWrap.waitFor();
+	assert.equal(await parentWrap.getAttribute('data-depth'), '0');
+	assert.equal(await childWrap.getAttribute('data-depth'), '1');
+	const outer = await parentWrap.boundingBox();
+	const inner = await childWrap.boundingBox();
+	assert(outer.x < inner.x && outer.y < inner.y && outer.height > inner.height);
+	assert(Math.abs(outer.x + outer.width - inner.x - inner.width) <= 1);
+	const encore = presetMatrix.getByRole('columnheader', { name: 'Encore', exact: true });
+	assert.match(await encore.getAttribute('title'), /Child of Second cue/);
+	const parentHeader = presetMatrix.getByRole('columnheader', { name: 'Opening cue', exact: true });
+	const childHeader = presetMatrix.getByRole('columnheader', { name: 'Second cue', exact: true });
+	const parentTop = (await parentHeader.boundingBox()).y;
+	const childTop = (await childHeader.boundingBox()).y;
+	assert(parentTop < childTop && childTop < (await encore.boundingBox()).y);
+
+	stage = 'open the preset header context menu and color its wrap';
+	await parentHeader.click({ button: 'right' });
+	for (const action of ['Save', 'Load', 'Set', 'Update'])
+		await page.getByRole('menuitem', { name: action, exact: true }).waitFor();
+	await page.getByRole('menuitem', { name: 'Set Color', exact: true }).click();
+	const colorPicker = page.locator('.gc-node-context-color-submenu');
+	await colorPicker.locator('.cp-input-hex').fill('794ed7');
+	await wait(async () =>
+		(await graph()).nodes.find((node) => node.uuid === preset.uuid)?.meta.presentation?.color
+	);
+	await page.keyboard.press('Escape');
+	await colorPicker.waitFor({ state: 'hidden' });
+	const lineColor = (element) => element.evaluate((node) => getComputedStyle(node).getPropertyValue('--preset-color').trim());
+	assert.match(await lineColor(parentWrap), /121,\s*78,\s*215/);
+	assert.equal(await lineColor(parentWrap), await lineColor(parentHeader));
+	assert.equal(await lineColor(childWrap), '');
+	await presetMatrix.screenshot({ path: path.join(directory, 'native-preset-branches.png') });
+
+	stage = 'resize the Members pane by drag and keyboard';
+	const membersToggle = manager.getByRole('button', { name: 'Show members' });
+	const memberPane = manager.getByRole('complementary', { name: 'Members' });
+	const sash = manager.getByRole('separator', { name: 'Resize Members pane' });
+	const splitWidth = async () => Number(await sash.getAttribute('aria-valuenow'));
+	await membersToggle.click();
+	await sash.waitFor();
+	const startWidth = await splitWidth();
+	const collections = await manager.locator('.collections').boundingBox();
+	await wait(async () =>
+		(await memberPane.boundingBox()).width >= (collections.width * startWidth) / 100 - 10
+	);
+	const startPane = await memberPane.boundingBox();
+	const handle = await sash.boundingBox();
+	await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(handle.x - 25, handle.y + handle.height / 2, { steps: 4 });
+	await page.mouse.up();
+	assert(await splitWidth() > startWidth);
+	assert((await memberPane.boundingBox()).width > startPane.width + 10);
+	const draggedWidth = await splitWidth();
+	await sash.press('ArrowRight');
+	const savedSplitWidth = await splitWidth();
+	assert.equal(savedSplitWidth, draggedWidth - 5);
+	await membersToggle.click();
+	await sash.waitFor({ state: 'hidden' });
+	await membersToggle.click();
+	await sash.waitFor();
+	assert.equal(await splitWidth(), savedSplitWidth);
+	await membersToggle.click();
 
 	stage = 'edit the live member independently of saved preset values';
 	const authored = await graph();
@@ -279,6 +353,10 @@ try {
 	await assertCurrentCue(nextPreset, 'Second cue', 'Opening cue');
 	await page.reload();
 	await assertCurrentCue(nextPreset, 'Second cue', 'Opening cue');
+	await membersToggle.click();
+	await sash.waitFor();
+	assert.equal(await splitWidth(), savedSplitWidth);
+	await membersToggle.click();
 
 	stage = 'rename a preset in its Matrix header';
 	const secondHeader = presetMatrix.getByRole('columnheader', { name: 'Second cue', exact: true });
@@ -291,6 +369,7 @@ try {
 	await rename.fill('Second act');
 	await rename.press('Enter');
 	await assertCurrentCue(nextPreset, 'Second act', 'Opening cue');
+	assert.match(await encore.getAttribute('title'), /Child of Second act/);
 	await intent({ kind: 'undo' });
 	await assertCurrentCue(nextPreset, 'Second cue', 'Opening cue');
 	await intent({ kind: 'redo' });
@@ -343,11 +422,22 @@ try {
 
 	const firstTimed = await addTimedCue('Timed playback', livePlayback, { Bool: false });
 	const nextTimed = await addTimedCue('Timed quality', precision, { Enum: 'Economy (8-bit)' });
+	await page.getByRole('button', { name: 'Add panel in this group' }).nth(1).click();
+	await page.getByRole('menuitem', { name: 'Outliner', exact: true }).click();
+	const projectOutliner = page.getByRole('tree', { name: 'Project tree' });
+	await page.locator('.outliner-panel').getByPlaceholder('Search...').fill('Timed');
+	await manager.getByRole('button', { name: 'Timed quality', exact: true }).click();
 	const progressIn = (region) => region.getByRole('progressbar', { name: 'Transition progress' });
 	const rowFor = (cue) => manager.locator(`[data-node-id="${cue.node_id}"]`);
 	const headerFor = (label) => presetMatrix.getByRole('columnheader', { name: label, exact: true });
 	const earlierBars = [progressIn(rowFor(firstTimed)), progressIn(headerFor('Timed playback'))];
-	const currentBars = [progressIn(rowFor(nextTimed)), progressIn(headerFor('Timed quality'))];
+	const projectRow = projectOutliner.locator(`[data-node-id="${nextTimed.node_id}"]`);
+	const currentBars = [
+		progressIn(rowFor(nextTimed)),
+		progressIn(headerFor('Timed quality')),
+		progressIn(projectRow)
+	];
+	await projectRow.waitFor();
 	await headerFor('Timed quality').scrollIntoViewIfNeeded();
 	await manager.getByRole('button', { name: 'Load Timed playback', exact: true }).click();
 	for (const bar of earlierBars) {
@@ -370,6 +460,7 @@ try {
 		));
 	}
 	await wait(async () => Number(await currentBars[0].getAttribute('aria-valuenow')) >= 20);
+	assert((await currentBars[0].boundingBox()).height > 10, 'the Outliner bar area spans the row');
 	await page.screenshot({ path: path.join(directory, 'native-preset-load-progress.png') });
 	await manager.getByRole('button', { name: 'Direct Load Timed quality', exact: true }).click();
 	for (const bar of [...currentBars, ...earlierBars]) await bar.waitFor({ state: 'hidden' });
@@ -390,7 +481,10 @@ try {
 			'live Matrix member edits independent of saved values',
 			'desktop UI reconnect',
 			'inline Matrix preset rename, Escape, Undo and Redo',
-			'smooth pink and blue progress in the Matrix and Outliner during concurrent loads'
+			'smooth pink and blue progress in the Matrix and both Outliners during concurrent loads',
+			'nested Matrix wraps across three preset levels',
+			'preset header context menu and custom branch color',
+			'Members pane drag, keyboard resize and width persistence'
 		]
 	};
 	await page.getByText('Workspace ready', { exact: true }).waitFor({ state: 'hidden' });

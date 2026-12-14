@@ -18,6 +18,7 @@ Updated 14 December 2026. Only accepted gates count toward delivery.
 | [Preset Load Mode defaults](evidence/presets-load-modes-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset Matrix live members](evidence/presets-matrix-live-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset progress and Matrix label editing](evidence/presets-progress-labels-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
+| [Preset branches and pane controls](evidence/presets-branches-pane-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 
 ## Past
 
@@ -308,8 +309,6 @@ clears the previous runtime's marker, and a UI reconnect restores the current on
 [Verification evidence](evidence/presets-matrix-live-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/3daf715eaa983bf2bac75ffc4e53a0034144a790)
 
-## Current
-
 ### Preset progress and Matrix label editing
 
 The Preset Outliner and Matrix column headers share one runtime progress
@@ -318,6 +317,19 @@ in blue. Double-clicking a Matrix column label or pressing F2 on it edits the
 preset through Golden's ordinary rename and history flow.
 [Verification evidence](evidence/presets-progress-labels-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/89515f0d98d5c5b948bd89e684ea3440b65661a9)
+
+## Current
+
+### Preset branches and pane controls
+
+A parent preset leads a horizontal wrap around its descendants in the Matrix.
+Nested parents add inner wraps, and a preset's custom color is used for its
+header and its wrap. The header's context menu includes the standard preset
+actions and color controls. The Preset Manager saves the size of its Members
+pane. Both Outliners show load progress as a tinted row fill with a bright
+bottom edge.
+[Verification evidence](evidence/presets-branches-pane-2026-12-14.json) ·
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/d36e20d7d4280bcb5c8cc59b4370713749cbb9d7)
 
 The Preset Plan's seven gates are accepted.
 
