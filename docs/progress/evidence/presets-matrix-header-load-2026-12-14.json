@@ -1,0 +1,23 @@
+{
+  "date": "2026-12-14",
+  "platform": "Windows x64",
+  "goldenCommit": "ac8a5fe3e47fee88c7ac64c4488fb0e3acaabec0",
+  "checks": {
+    "mapGyverRustFormatting": "pass",
+    "goldenRustFormatting": "pass",
+    "goldenAuthoringIntegrationTestsPassed": 9,
+    "goldenUiTestsPassed": 443,
+    "goldenUiCheck": "0 errors, 0 warnings",
+    "mapGyverUiCheck": "0 errors, 0 warnings",
+    "mapGyverProductionUiBuild": "pass"
+  },
+  "nativeMatrixPresetsWithDevelopmentFrontend": {
+    "passed": true,
+    "checks": [
+      "Load in a Matrix column header starts a timed transition with visible progress",
+      "Direct Load in the same header applies the captured value and clears progress",
+      "The current preset updates in the Matrix and Outliner",
+      "Inline header rename, preset context menus, nested wraps and progress colors still work"
+    ]
+  }
+}

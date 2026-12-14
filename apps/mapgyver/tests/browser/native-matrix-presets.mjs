@@ -7,7 +7,27 @@ import { openNativeEditor } from './native-editor.mjs';
 
 const directory = path.resolve(process.argv[2]);
 await mkdir(directory, { recursive: true });
-const native = await openNativeEditor({ development: process.env.MAPGYVER_TEST_DEV === '1' });
+const development = process.env.MAPGYVER_TEST_DEV === '1';
+let vite;
+const native = await openNativeEditor({
+	development,
+	prepareFrontend: development
+		? async (port, directory) => {
+				const { createServer } = await import('vite');
+				vite = await createServer({
+					root: path.resolve('apps/mapgyver/ui'),
+					cacheDir: path.join(directory, 'vite-cache'),
+					define: { 'import.meta.env.VITE_GC_UI_BACKEND_PORT': JSON.stringify(String(port)) },
+					server: { host: '127.0.0.1', port: 0 }
+				});
+				await vite.listen();
+				return vite.resolvedUrls.local[0];
+			}
+		: undefined
+}).catch(async (error) => {
+	await vite?.close();
+	throw error;
+});
 const { page } = native;
 page.setDefaultTimeout(8000);
 const errors = [];
@@ -461,13 +481,14 @@ try {
 	await presetMatrix.getByRole('grid', { name: 'Preset cells' }).evaluate((grid) => {
 		grid.scrollLeft = grid.scrollWidth - grid.clientWidth;
 	});
-	await headerFor('Timed quality').scrollIntoViewIfNeeded();
+	const timedHeader = headerFor('Timed quality');
+	await timedHeader.scrollIntoViewIfNeeded();
 	await manager.getByRole('button', { name: 'Load Timed playback', exact: true }).click();
 	for (const bar of earlierBars) {
 		await bar.waitFor();
 		assert.match(await bar.getAttribute('class'), /\blatest\b/);
 	}
-	await manager.getByRole('button', { name: 'Load Timed quality', exact: true }).click();
+	await timedHeader.getByRole('button', { name: 'Load Timed quality', exact: true }).click();
 	await assertCurrentCue(nextTimed, 'Timed quality', 'Timed playback');
 	for (const bar of earlierBars) {
 		await bar.waitFor();
@@ -488,7 +509,11 @@ try {
 	assert.equal(await liveQuality.getByRole('combobox').inputValue(), 'Economy (8-bit)');
 	assert.equal(await liveQuality.locator('.preset-preview-value').count(), 0);
 	await page.screenshot({ path: path.join(directory, 'native-preset-load-progress.png') });
-	await manager.getByRole('button', { name: 'Direct Load Timed quality', exact: true }).click();
+	await timedHeader.getByRole('button', { name: 'Direct Load Timed quality', exact: true }).click();
+	await wait(async () =>
+		(await liveQuality.getByRole('combobox').inputValue()) === precision.data.param.value.Enum
+	);
+	await currentBars[1].waitFor({ state: 'hidden', timeout: 1000 });
 	for (const bar of [...currentBars, ...earlierBars]) await bar.waitFor({ state: 'hidden' });
 	assert.deepEqual(errors, []);
 
@@ -507,6 +532,7 @@ try {
 			'live Matrix member edits independent of saved values',
 			'desktop UI reconnect',
 			'inline Matrix preset rename, Escape, Undo and Redo',
+			'Preset Matrix header Load starts a transition and Direct Load applies the captured value',
 			'smooth pink and blue progress in the Matrix and both Outliners during concurrent loads',
 			'nested Matrix wraps across three preset levels',
 			'preset header context menu and custom branch color',
@@ -522,5 +548,9 @@ try {
 	await page.screenshot({ path: path.join(directory, 'failed-native-check.png') }).catch(() => {});
 	throw new Error(`${stage}\n${native.log()}`, { cause: error });
 } finally {
-	await native.close();
+	try {
+		await native.close();
+	} finally {
+		await vite?.close();
+	}
 }
