@@ -126,8 +126,9 @@ try {
 	await page.getByRole('button', { name: 'Add panel in this group' }).first().click();
 	await page.getByRole('menuitem', { name: 'Preset Manager', exact: true }).click();
 	const manager = page.getByRole('region', { name: 'Preset Manager', exact: true });
-	await manager.getByRole('button', { name: 'Opening cue', exact: true }).click();
-	await manager.getByRole('button', { name: 'Include All', exact: true }).click();
+	await manager.getByRole('button', { name: 'Opening cue', exact: true }).click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Save', exact: true }).click();
+	await page.getByRole('dialog', { name: 'Save preset' }).getByRole('button', { name: 'Include All', exact: true }).click();
 	await wait(async () => {
 		const result = await presets('inspect', {
 			kind: 'preset',
@@ -154,7 +155,8 @@ try {
 		stored.items.map((item) => item.id)
 	);
 	await matrix({ kind: 'LaunchColumn', column: firstColumn, mode: 'Cut' });
-	await manager.getByRole('button', { name: 'Recall Now', exact: true }).click();
+	await manager.getByRole('button', { name: 'Opening cue', exact: true }).click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Set', exact: true }).click();
 	const recalled = await wait(async () => {
 		const current = await playback();
 		return current.desired_column === sceneColumn && current;

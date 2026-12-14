@@ -165,7 +165,7 @@ try {
 
 	stage = 'preview both directions and preserve values and history';
 	const historyBeforePreview = (await snapshot()).history;
-	await panel.getByRole('button', { name: 'Preview on hover' }).click();
+	assert.equal(await panel.getByRole('button', { name: 'Preview on hover' }).getAttribute('aria-pressed'), 'true');
 	await variation.hover();
 	const incoming = field.locator('.preset-preview-value.inherited');
 	const dashboardIncoming = widget.locator('.preset-preview-value.inherited');
@@ -207,13 +207,13 @@ try {
 	await selected.getByText('Excluded', { exact: true }).waitFor();
 	await panel.getByRole('button', { name: 'Restore inheritance' }).click();
 	await selected.getByText('Inherited', { exact: true }).waitFor();
-	await panel.getByRole('button', { name: 'Recall', exact: true }).click();
+	await panel.getByRole('button', { name: 'Set', exact: true }).click();
 	await field
 		.getByRole('combobox')
 		.locator('option:checked')
 		.filter({ hasText: capturedValue.Enum })
 		.waitFor({ state: 'attached' });
-	await panel.getByRole('button', { name: 'Capture', exact: true }).click();
+	await panel.getByRole('button', { name: 'Save', exact: true }).click();
 	await selected.getByText('Local', { exact: true }).waitFor();
 	await panel.getByRole('button', { name: 'Restore inheritance' }).click();
 	await selected.getByText('Inherited', { exact: true }).waitFor();
