@@ -1,6 +1,6 @@
 // Shared preset authoring through MapGyver's normal desktop startup.
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openNativeEditor } from './native-editor.mjs';
@@ -179,23 +179,85 @@ try {
 		stored.items.map((item) => item.id)
 	);
 
-	stage = 'reopen a saved project and recall the same cue through automation';
+	stage = 'show the current cue across the Preset Matrix and Outliner';
+	const { created_node: nextPreset } = await intent({
+		kind: 'createUserItem',
+		parent: preset.node_id,
+		node_type: 'preset',
+		label: 'Second cue',
+		initial_params: []
+	});
+	await page.getByRole('button', { name: 'Add panel in this group' }).nth(2).click();
+	await page.getByRole('menuitem', { name: 'Preset Matrix', exact: true }).click();
+	const presetMatrix = page.getByRole('region', { name: 'Preset Matrix', exact: true });
+
+	async function assertCurrentCue(cue, activeLabel, inactiveLabel) {
+		await wait(async () =>
+			(await presets('inspect', { kind: 'forSource', source: reference.media })).lastLoaded === cue.uuid
+		);
+		assert.equal((await graph()).last_loaded_preset, cue.uuid);
+		await manager.locator('button[aria-current="true"]').filter({ hasText: activeLabel }).waitFor();
+		await presetMatrix
+			.locator('[role="columnheader"][aria-current="true"]')
+			.filter({ hasText: activeLabel })
+			.waitFor();
+		for (const [region, role] of [[manager, 'button'], [presetMatrix, 'columnheader']]) {
+			assert.equal(
+				await region.getByRole(role, { name: inactiveLabel, exact: true }).getAttribute('aria-current'),
+				null
+			);
+		}
+	}
+
+	await assertCurrentCue(preset, 'Opening cue', 'Second cue');
+	await manager.getByRole('button', { name: 'Load Second cue', exact: true }).click();
+	await assertCurrentCue(nextPreset, 'Second cue', 'Opening cue');
+	await manager.getByRole('button', { name: 'Direct Load Opening cue', exact: true }).click();
+	await assertCurrentCue(preset, 'Opening cue', 'Second cue');
+
+	stage = 'edit the live member independently of saved preset values';
 	const authored = await graph();
 	const matrixNode = authored.nodes.find((node) => node.uuid === reference.media);
 	const settings = child(authored, matrixNode, 'parameters');
 	const playAtLoad = child(authored, settings, 'parameters/matrix_play_at_load');
-	await intent({
-		kind: 'setParam',
-		node: playAtLoad.node_id,
-		value: { Bool: true },
-		behaviour: 'Append'
+	await presets('edit', {
+		kind: 'addMember',
+		source: playAtLoad.uuid,
+		destination: { kind: 'existingGroup', group: group.uuid }
 	});
+	const liveMember = presetMatrix.getByRole('rowheader', { name: playAtLoad.meta.label, exact: true });
+	assert.equal(await liveMember.getByRole('button', { name: /Expand/ }).count(), 0);
+	const liveValue = liveMember.getByRole('checkbox');
+	await liveValue.waitFor();
+	assert.equal(await liveValue.isChecked(), false);
+	await liveValue.check();
+	await wait(async () =>
+		(await graph()).nodes.find((node) => node.uuid === playAtLoad.uuid)?.data.param?.value.Bool === true
+	);
+	const saved = await presets('inspect', { kind: 'preset', preset: preset.uuid, after: null, limit: 64 });
+	assert.equal(saved.rows.some((row) => row.target.node === playAtLoad.uuid), false);
+
+	stage = 'reopen a saved project and recall the same cue through automation';
 	const project = path.join(directory, 'desktop-presets.mapgyver');
 	assert((await post('project-save', { path: project })).ok);
+	const legacy = JSON.parse(await readFile(project, 'utf8'));
+	function stripLoadTriggers(node) {
+		if (node.uuid === nextPreset.uuid) {
+			node.children = node.children.filter(
+				(entry) => !['load', 'direct_load'].includes(entry.meta.decl_id)
+			);
+		}
+		for (const entry of node.children ?? []) stripLoadTriggers(entry);
+	}
+	stripLoadTriggers(legacy.root);
+	await writeFile(project, JSON.stringify(legacy));
 	await post('project-new', {});
 	await post('project-load', { path: project });
 	await page.getByRole('banner').getByText('desktop-presets.mapgyver', { exact: true }).waitFor();
 	assert.equal((await playback()).desired_column, firstColumn);
+	assert.equal((await graph()).last_loaded_preset, undefined);
+	assert.equal(await manager.locator('button[aria-current="true"]').count(), 0);
+	assert.equal(await presetMatrix.locator('[role="columnheader"][aria-current="true"]').count(), 0);
 	await presets('edit', {
 		kind: 'recall',
 		preset: preset.uuid,
@@ -204,6 +266,19 @@ try {
 	});
 	assert.equal((await playback()).desired_column, sceneColumn);
 	assert.deepEqual((await inspect()).cells, stored.cells);
+	await assertCurrentCue(preset, 'Opening cue', 'Second cue');
+
+	stage = 'load another cue through its restored trigger';
+	await manager.getByRole('button', { name: 'Direct Load Second cue', exact: true }).click();
+	await assertCurrentCue(nextPreset, 'Second cue', 'Opening cue');
+	await manager.getByRole('button', { name: 'Load Opening cue', exact: true }).click();
+	await assertCurrentCue(preset, 'Opening cue', 'Second cue');
+
+	stage = 'recover the current cue when the desktop UI reconnects';
+	await manager.getByRole('button', { name: 'Direct Load Second cue', exact: true }).click();
+	await assertCurrentCue(nextPreset, 'Second cue', 'Opening cue');
+	await page.reload();
+	await assertCurrentCue(nextPreset, 'Second cue', 'Opening cue');
 	assert.deepEqual(errors, []);
 
 	const result = {
@@ -216,9 +291,13 @@ try {
 			'stable Cells',
 			'save and reopen',
 			'Play at Load',
-			'automation recall'
+			'automation recall',
+			'current cue in the Preset Matrix and Outliner before and after reopening',
+			'live Matrix member edits independent of saved values',
+			'desktop UI reconnect'
 		]
 	};
+	await page.getByText('Workspace ready', { exact: true }).waitFor({ state: 'hidden' });
 	await page.screenshot({ path: path.join(directory, 'native-matrix-presets.png') });
 	await writeFile(path.join(directory, 'result.json'), JSON.stringify(result, null, 2));
 	console.log(JSON.stringify(result));
