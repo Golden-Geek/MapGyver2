@@ -236,9 +236,10 @@ try {
 	assert.match(await encore.getAttribute('title'), /Child of Second cue/);
 	const parentHeader = presetMatrix.getByRole('columnheader', { name: 'Opening cue', exact: true });
 	const childHeader = presetMatrix.getByRole('columnheader', { name: 'Second cue', exact: true });
-	const parentTop = (await parentHeader.boundingBox()).y;
-	const childTop = (await childHeader.boundingBox()).y;
-	assert(parentTop < childTop && childTop < (await encore.boundingBox()).y);
+	const parentCard = await parentHeader.boundingBox();
+	const childCard = await childHeader.boundingBox();
+	assert(parentCard.y < childCard.y && childCard.y < (await encore.boundingBox()).y);
+	assert(childCard.x - parentCard.x - parentCard.width >= 8);
 
 	stage = 'open the preset header context menu and color its wrap';
 	await parentHeader.click({ button: 'right' });
@@ -311,6 +312,19 @@ try {
 	const saved = await presets('inspect', { kind: 'preset', preset: preset.uuid, after: null, limit: 64 });
 	assert.equal(saved.rows.some((row) => row.target.node === playAtLoad.uuid), false);
 
+	stage = 'collapse the Matrix live controls and keep the member labels';
+	const hideLive = presetMatrix.getByRole('button', { name: 'Hide live values', exact: true });
+	const showLive = presetMatrix.getByRole('button', { name: 'Show live values', exact: true });
+	const expandedHeading = await liveMember.boundingBox();
+	const toggleBounds = await hideLive.boundingBox();
+	const memberHeading = await presetMatrix.locator('.member-heading').boundingBox();
+	assert(toggleBounds.x + toggleBounds.width <= memberHeading.x + memberHeading.width);
+	await hideLive.click();
+	await showLive.waitFor();
+	await liveMember.waitFor();
+	assert.equal(await liveValue.count(), 0);
+	assert((await liveMember.boundingBox()).width < expandedHeading.width - 100);
+
 	stage = 'reopen a saved project and recall the same cue through automation';
 	const project = path.join(directory, 'desktop-presets.mapgyver');
 	assert((await post('project-save', { path: project })).ok);
@@ -353,6 +367,12 @@ try {
 	await assertCurrentCue(nextPreset, 'Second cue', 'Opening cue');
 	await page.reload();
 	await assertCurrentCue(nextPreset, 'Second cue', 'Opening cue');
+	stage = 'restore the collapsed Matrix column across a UI reconnect';
+	await showLive.waitFor();
+	assert.equal(await liveValue.count(), 0);
+	await showLive.click();
+	await liveValue.waitFor();
+	assert.equal(await liveValue.isChecked(), true);
 	await membersToggle.click();
 	await sash.waitFor();
 	assert.equal(await splitWidth(), savedSplitWidth);
@@ -438,6 +458,9 @@ try {
 		progressIn(projectRow)
 	];
 	await projectRow.waitFor();
+	await presetMatrix.getByRole('grid', { name: 'Preset cells' }).evaluate((grid) => {
+		grid.scrollLeft = grid.scrollWidth - grid.clientWidth;
+	});
 	await headerFor('Timed quality').scrollIntoViewIfNeeded();
 	await manager.getByRole('button', { name: 'Load Timed playback', exact: true }).click();
 	for (const bar of earlierBars) {
@@ -461,6 +484,9 @@ try {
 	}
 	await wait(async () => Number(await currentBars[0].getAttribute('aria-valuenow')) >= 20);
 	assert((await currentBars[0].boundingBox()).height > 10, 'the Outliner bar area spans the row');
+	const liveQuality = presetMatrix.getByRole('group', { name: 'Live value for Color precision' });
+	assert.equal(await liveQuality.getByRole('combobox').inputValue(), 'Economy (8-bit)');
+	assert.equal(await liveQuality.locator('.preset-preview-value').count(), 0);
 	await page.screenshot({ path: path.join(directory, 'native-preset-load-progress.png') });
 	await manager.getByRole('button', { name: 'Direct Load Timed quality', exact: true }).click();
 	for (const bar of [...currentBars, ...earlierBars]) await bar.waitFor({ state: 'hidden' });
@@ -484,7 +510,8 @@ try {
 			'smooth pink and blue progress in the Matrix and both Outliners during concurrent loads',
 			'nested Matrix wraps across three preset levels',
 			'preset header context menu and custom branch color',
-			'Members pane drag, keyboard resize and width persistence'
+			'Members pane drag, keyboard resize and width persistence',
+			'Matrix column spacing and persistent live value collapse'
 		]
 	};
 	await page.getByText('Workspace ready', { exact: true }).waitFor({ state: 'hidden' });

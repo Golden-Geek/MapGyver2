@@ -1,0 +1,60 @@
+{
+  "date": "2026-12-14",
+  "platform": "Windows x64",
+  "goldenCommit": "135a65c6ab6db802a0688bd15adc01fdbb244bce",
+  "checks": {
+    "goldenRustFormatting": "pass",
+    "goldenAuthoringIntegrationTestsPassed": 9,
+    "goldenTransitionIntegrationTestsPassed": 1,
+    "goldenUiTestsPassed": 443,
+    "goldenUiCheckFromStagedSources": "0 errors, 0 warnings",
+    "mapGyverUiCheck": "0 errors, 0 warnings",
+    "lockedMapGyverBuild": "pass"
+  },
+  "browser": {
+    "authoring": {
+      "passed": true,
+      "manager": "fb3f0b38-cbe8-4af7-80a1-d8420f4d2dfe",
+      "group": "452cf72f-7c5f-4566-b6f0-d1ae31d7a457",
+      "member": "4f681f29-b3df-4695-92bd-b7bbcd6b58aa",
+      "preset": "7c71577e-7274-43df-9ad4-5a57ea5c56a9",
+      "command": "daeced08-8620-457f-a7ae-8cbb5339df0d",
+      "source": "f0f71448-30d1-41c3-8245-fa72cc452691"
+    },
+    "matrix": {
+      "passed": true,
+      "rows": 54,
+      "columns": 38,
+      "originMounted": 150,
+      "endMounted": 150
+    },
+    "nativeMatrix": {
+      "passed": true,
+      "checks": [
+        "native startup",
+        "Matrix provider options",
+        "desktop capture and recall",
+        "authored-only Undo and Redo",
+        "stable Cells",
+        "save and reopen",
+        "Play at Load",
+        "automation recall",
+        "current cue in the Preset Matrix and Outliner before and after reopening",
+        "live Matrix member edits independent of saved values",
+        "desktop UI reconnect",
+        "inline Matrix preset rename, Escape, Undo and Redo",
+        "smooth pink and blue progress in the Matrix and both Outliners during concurrent loads",
+        "nested Matrix wraps across three preset levels",
+        "preset header context menu and custom branch color",
+        "Members pane drag, keyboard resize and width persistence",
+        "Matrix column spacing and persistent live value collapse"
+      ]
+    }
+  },
+  "verifiedLayout": [
+    "Live opacity remains 0.900 while hovering the preset value of 0.250, which still appears in the Dashboard.",
+    "Saved-preset number inputs measure narrower than the normal live number inputs.",
+    "The Member header toggle remains reachable in a narrow dock and its collapsed state survives reload.",
+    "The wider preset columns retain spacing inside nested branches."
+  ]
+}

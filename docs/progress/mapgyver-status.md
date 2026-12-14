@@ -19,6 +19,7 @@ Updated 14 December 2026. Only accepted gates count toward delivery.
 | [Preset Matrix live members](evidence/presets-matrix-live-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset progress and Matrix label editing](evidence/presets-progress-labels-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Preset branches and pane controls](evidence/presets-branches-pane-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
+| [Preset Matrix live values and spacing](evidence/presets-matrix-layout-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 
 ## Past
 
@@ -318,8 +319,6 @@ preset through Golden's ordinary rename and history flow.
 [Verification evidence](evidence/presets-progress-labels-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/89515f0d98d5c5b948bd89e684ea3440b65661a9)
 
-## Current
-
 ### Preset branches and pane controls
 
 A parent preset leads a horizontal wrap around its descendants in the Matrix.
@@ -330,6 +329,18 @@ pane. Both Outliners show load progress as a tinted row fill with a bright
 bottom edge.
 [Verification evidence](evidence/presets-branches-pane-2026-12-14.json) ·
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/d36e20d7d4280bcb5c8cc59b4370713749cbb9d7)
+
+## Current
+
+### Preset Matrix live values and spacing
+
+The Matrix keeps its live controls on the source values during preset hover.
+The wider Live value column collapses from the Member header and remembers
+its visibility. Both pinned columns have bordered backgrounds. Wider preset
+columns add space between cards, and compact number fields leave room for
+sliders in saved-preset cells.
+[Verification evidence](evidence/presets-matrix-layout-2026-12-14.json) ·
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/135a65c6ab6db802a0688bd15adc01fdbb244bce)
 
 The Preset Plan's seven gates are accepted.
 
