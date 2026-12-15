@@ -332,3 +332,21 @@ Eighteen runtime tests, 25 portable contract and package tests, Golden's
 locked workspace check and both repositories' UI checks passed.
 MapGyver's bundled build passed the Source Inspector, catalog and Save, New
 and Open checks. Logs and the build hash are stored with the X00 evidence.
+
+## X09 read-only service checkpoint
+
+Packages can publish versioned read-only service methods and declare the exact
+publisher and methods they use. The production fixture called a separately
+packaged QuickJS method through checked wire schemas. It verified optional
+absence, permission approval, invalid inputs and replies, a failed update,
+and handle revocation on provider disable and permission change.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/dcce070d38de025acf48d8720d3361e43f8b48f3)
+[Service fixture](https://github.com/Golden-Geek/GoldenCore/blob/dcce070d38de025acf48d8720d3361e43f8b48f3/crates/golden_core/tests/extension_publisher.rs#L57)
+
+The focused Golden tests covered 19 runtime cases and 27 portable contract,
+package and resolution cases. Rerun the service fixture with
+`cargo test-fast --locked -p golden_core --test extension_publisher`.
+Golden's locked workspace check and both UI checks passed. The second
+generation of the TypeScript bindings reproduced all 351 files byte for byte.
+MapGyver's bundled build passed the Source Inspector, catalog and Save, New
+and Open checks. Logs and the build hash are stored with the X00 evidence.

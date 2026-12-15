@@ -22,8 +22,8 @@ Phases 0 and 1 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X09 checkpoint verified package-published decisions and dependency recovery. [Verification](extension-redesign.md#x09-published-decision-checkpoint)
+- X09 checkpoint verified package-published services and host-side calls. [Verification](extension-redesign.md#x09-read-only-service-checkpoint)
 
 ## Next
 
-- Complete X09's read-only service publishing and service lifecycle fixture.
+- Complete X09's QuickJS service calls, availability notifications and cycle and cancellation checks.
