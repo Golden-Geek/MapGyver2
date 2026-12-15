@@ -4,7 +4,7 @@ use golden_core::node::{Node, NodeId};
 use serde_json::Value;
 
 use super::{ChannelNode, MediaManagerNode, MediaNode};
-use super::{creation::MediaType, protocol::*};
+use super::{creation, protocol::*};
 use crate::app::labels::rename;
 pub(super) use crate::app::labels::unique as label_with_reserved;
 use crate::app::{AppEngine, AppNode};
@@ -13,9 +13,7 @@ pub(super) const MANAGER_DECL: &str = "mapgyver_media_manager";
 
 pub fn initialize(engine: &mut AppEngine) {
     add_default_project_nodes(engine);
-    let mut manager = MediaManagerNode::new();
-    manager.extensions = super::extensions::Registry::new(engine.extension_discovery().cloned());
-    engine.add_node(manager.into(), None);
+    engine.add_node(MediaManagerNode::new().into(), None);
 }
 
 pub(crate) fn manager(engine: &AppEngine) -> Result<NodeId, String> {
@@ -105,10 +103,6 @@ fn label(engine: &AppEngine, parent: NodeId, requested: Option<String>, fallback
 }
 
 pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) -> Result<Value, String> {
-    #[cfg(particle_gpu)]
-    if matches!(operation, "write-compute-input" | "remove-compute-row") {
-        return super::extensions::live_editor_operation(engine, operation, payload);
-    }
     if operation == "addKeyColor" {
         let effect = serde_json::from_value(payload).map_err(|error| error.to_string())?;
         super::fx::builtin::add_key_color(engine, effect)?;
@@ -162,13 +156,6 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         }
     );
     let result = match edit {
-        MediaEdit::InspectSequencePresetLayers => MediaEditResult::SequencePresetLayers {
-            layers: super::sequence::preset_layers::choices(engine),
-        },
-        MediaEdit::CreateSequencePresetLayer { parent, contribution } => {
-            super::sequence::preset_layers::create(engine, parent, &contribution)?;
-            MediaEditResult::Changed
-        }
         MediaEdit::InstantiateParticleBehavior { definition } => MediaEditResult::ParticleBehaviorInstantiated {
             instance: super::particle::behavior::instantiate(engine, definition)?,
         },
@@ -232,8 +219,8 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             media_type,
             start_ms,
         } => {
-            let kind = MediaType::from_catalog(&media_type)?;
-            let source = kind.owned_tree(engine, kind.label(engine)?.into())?;
+            let kind = creation::catalog_kind(&media_type)?;
+            let source = creation::owned_tree(engine, kind, kind.default_label().into());
             super::sequence::create_block(engine, layer, start_ms, source)?
         }
         MediaEdit::DropSequenceFile { layer, path, start_ms } => {
@@ -335,14 +322,6 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         MediaEdit::ImportPicture { locator, target, label } => {
             super::importing::picture(engine, locator, target, label)?
         }
-        MediaEdit::InspectExtensionEditors => MediaEditResult::ExtensionEditors {
-            editors: super::extensions::editors(engine),
-            menus: super::extensions::menus(engine),
-        },
-        MediaEdit::RunExtensionMenuItem { media, item } => {
-            super::extensions::run_menu_item(engine, media, item)?;
-            MediaEditResult::Changed
-        }
         MediaEdit::InspectManager => MediaEditResult::Manager {
             snapshot: super::catalog::inspect(engine)?,
         },
@@ -429,7 +408,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             label: requested,
         } => {
             let parent = manager(engine)?;
-            create_media(engine, parent, MediaType::BuiltIn(media_kind), requested)?
+            create_media(engine, parent, media_kind, requested)?
         }
         MediaEdit::CreateMediaByType {
             media_type,
@@ -437,7 +416,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             label,
         } => {
             let parent = super::folders::parent(engine, folder)?;
-            create_media(engine, parent, MediaType::from_catalog(&media_type)?, label)?
+            create_media(engine, parent, creation::catalog_kind(&media_type)?, label)?
         }
         MediaEdit::DropMediaFile { path, target } => super::importing::drop_file(engine, path, target)?,
         MediaEdit::ImportLibraryShader { shader, folder } => super::importing::library_shader(engine, shader, folder)?,
@@ -447,7 +426,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             label,
         } => {
             let parent = super::folders::parent(engine, Some(folder))?;
-            create_media(engine, parent, MediaType::BuiltIn(media_kind), label)?
+            create_media(engine, parent, media_kind, label)?
         }
         MediaEdit::CreateFolder {
             parent,
@@ -799,11 +778,6 @@ pub(super) fn effective_definition_with_samples(
                 .downcast_ref::<ChannelNode>()
                 .ok_or("invalid source channel")?;
             let mut definition = channel.definition_with_samples(media, engine, values);
-            if matches!(definition.source, ChannelSource::Extension { .. })
-                && let Some(source) = super::extensions::source(engine, media, values)
-            {
-                definition.source = source;
-            }
             if let Some(camera) = super::particle::projection::camera(engine, media) {
                 use super::particle::projection::{Face, Projection};
                 let projection = Projection::read(camera);
@@ -881,9 +855,6 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
             super::composition::children::placement(engine, id)?;
         }
         match node {
-            AppNode::SequencePresetLayer(_) | AppNode::SequencePresetBlock(_) => {
-                super::sequence::preset_layers::validate_project_node(engine, node)?;
-            }
             AppNode::SequenceGoldenPresetLayer(_) | AppNode::SequenceGoldenPresetBlock(_) => {
                 super::sequence::preset_track::validate_project_node(engine, node)?;
             }
@@ -951,7 +922,6 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 }
                 let channels = super::channels::container(engine, id)?;
                 let mut has_timeline = false;
-                let has_extension = super::extensions::validate_settings(engine, node)?;
                 for child in crate::parameters::domain_children(engine, id)? {
                     if let Some(AppNode::Sequence(sequence)) = engine.nodes.get(child) {
                         if node.kind() != MediaKind::Sequence
@@ -985,9 +955,6 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                     }
                 }
                 let children = crate::parameters::domain_children(engine, channels)?;
-                if node.kind() == MediaKind::Extension && (!has_extension || children.len() != 1) {
-                    return Err("Extension media requires its settings and exactly one output channel".into());
-                }
                 if node.kind() == MediaKind::Sequence && !has_timeline {
                     return Err("Sequence media requires its Timeline".into());
                 }
@@ -1178,14 +1145,14 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
 fn create_media(
     engine: &mut AppEngine,
     parent: NodeId,
-    kind: MediaType<'_>,
+    kind: MediaKind,
     requested: Option<String>,
 ) -> Result<MediaEditResult, String> {
-    if matches!(kind, MediaType::BuiltIn(MediaKind::Reference)) {
+    if kind == MediaKind::Reference {
         return super::reference::create(engine, parent, None, requested);
     }
-    let label = label(engine, parent, requested, kind.label(engine)?)?;
-    let (tree, reference) = kind.media(engine, label)?;
+    let label = label(engine, parent, requested, kind.default_label())?;
+    let (tree, reference) = creation::media(engine, kind, label);
     engine.edits.push(Edit::AddUserItemTree {
         tree,
         parent,

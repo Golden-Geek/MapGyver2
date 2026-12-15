@@ -10,7 +10,6 @@ use golden_io::{RevisionGuard, RevisionSource};
 pub struct MediaManagerNode {
     data: NodeData,
     pub(crate) instance: uuid::Uuid,
-    pub(super) extensions: super::extensions::Registry,
     pub(crate) sources: Arc<super::retention::RuntimeSources>,
     pub(crate) resolutions: Arc<super::resolution::RuntimeResolutions>,
     pub(super) activity: Arc<super::rendering::RuntimeActivity>,
@@ -43,7 +42,6 @@ impl MediaManagerNode {
         Self {
             data,
             instance: uuid::Uuid::new_v4(),
-            extensions: Default::default(),
             sources: Default::default(),
             resolutions: Default::default(),
             activity: Default::default(),
@@ -192,9 +190,6 @@ impl Node for MediaManagerNode {
 
     fn user_creatable_items(&self) -> Vec<UserCreatableItem> {
         super::creation::items()
-            .into_iter()
-            .chain(self.extensions.items())
-            .collect()
     }
 
     fn create_user_item_tree(&self, node_type: &str) -> Option<golden_core::edit::NodeTree> {

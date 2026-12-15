@@ -69,7 +69,6 @@ impl ChannelDefinition {
     pub fn for_media(kind: MediaKind) -> Self {
         let source = match kind {
             MediaKind::ParticleSystem => ChannelSource::ParticleSystem,
-            MediaKind::Extension => ChannelSource::Extension { rgba: None },
             MediaKind::Sequence => ChannelSource::Sequence {
                 canvas: default_canvas(),
             },
@@ -121,9 +120,6 @@ impl ChannelDefinition {
     pub fn media_kind(&self) -> MediaKind {
         match self.source {
             ChannelSource::ParticleSystem => MediaKind::ParticleSystem,
-            ChannelSource::Extension { .. }
-            | ChannelSource::ExtensionCanvas
-            | ChannelSource::ExtensionCompute { .. } => MediaKind::Extension,
             ChannelSource::Sequence { .. } => MediaKind::Sequence,
             ChannelSource::Reference { .. } => MediaKind::Reference,
             ChannelSource::Picture { .. } => MediaKind::Picture,
@@ -147,9 +143,7 @@ impl ChannelDefinition {
             validate_extent(extent)?;
         }
         match &self.source {
-            ChannelSource::ParticleSystem
-            | ChannelSource::Extension { rgba: None }
-            | ChannelSource::ExtensionCanvas => {}
+            ChannelSource::ParticleSystem => {}
             ChannelSource::Reference { .. } => {}
             ChannelSource::Matrix { output } => {
                 if let crate::matrix::protocol::MatrixOutput::Final { definition } = output {
@@ -168,10 +162,8 @@ impl ChannelDefinition {
                 input: super::protocol::ShaderInput::File { .. },
                 ..
             } => {}
-            ChannelSource::Composition { canvas }
-            | ChannelSource::Sequence { canvas }
-            | ChannelSource::ExtensionCompute { canvas } => validate_extent(*canvas)?,
-            ChannelSource::Extension { rgba: Some(rgba) } | ChannelSource::SolidColor { rgba } => {
+            ChannelSource::Composition { canvas } | ChannelSource::Sequence { canvas } => validate_extent(*canvas)?,
+            ChannelSource::SolidColor { rgba } => {
                 LinearColor::from_straight(rgba[0], rgba[1], rgba[2], rgba[3]).map_err(|e| e.to_string())?;
             }
             ChannelSource::Text { text, size, rgba } => {
@@ -275,12 +267,9 @@ pub fn resolve(definition: &ChannelDefinition, observed: SourceObservation) -> R
                 SourceObservation::Unavailable => ChannelAvailability::Unavailable,
             },
         ),
-        ChannelSource::SolidColor { .. }
-        | ChannelSource::Text { .. }
-        | ChannelSource::Extension { rgba: Some(_) }
-        | ChannelSource::ExtensionCanvas => (Some(default_canvas()), ChannelAvailability::Ready),
-        ChannelSource::ExtensionCompute { canvas } => (Some(*canvas), ChannelAvailability::Ready),
-        ChannelSource::Extension { rgba: None } => (None, ChannelAvailability::Unavailable),
+        ChannelSource::SolidColor { .. } | ChannelSource::Text { .. } => {
+            (Some(default_canvas()), ChannelAvailability::Ready)
+        }
         ChannelSource::ParticleSystem => (
             Some(default_canvas()),
             match observed {

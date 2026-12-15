@@ -20,8 +20,8 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 
 ## Current
 
-- X00 baseline verified. [Verification ledger](extension-redesign.md)
+- X01 MapGyver removal verified. [Verification ledger](extension-redesign.md#x01-mapgyver-detachment)
 
 ## Next
 
-- X01 removes the prototype from MapGyver, then Golden.
+- Retire the Golden prototype and verify the published pin to close X01.

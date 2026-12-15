@@ -51,3 +51,52 @@ git diff --check
   failure log and screenshot are retained for X01 comparison.
 
 Next, detach the MapGyver prototype consumers against the recorded Golden pin.
+
+## X01 MapGyver detachment
+
+MapGyver's catalog, media and Sequence authoring, capture and render paths,
+editor hooks, examples and permissions no longer consume the prototype. The
+ordinary Recorder fixture checks resized Media and Screen tracks using
+built-in sources. Golden remains pinned to `6653900cb0140357d987445203a0bfd56734325b`
+for this checkpoint. The X01 gate stays open for Golden's removal and the
+consumer rebuild at the published revision.
+
+From the MapGyver root with the X00 toolchain and prepared FFmpeg SDK:
+
+```powershell
+$env:GC_SKIP_UI_BUILD = '1'
+cargo run --locked -p MapGyver --features protocol-codegen --bin generate_media_protocol -- apps/mapgyver/ui/src/lib/media/generated
+& ./target/debug/generate_media_protocol.exe apps/mapgyver/ui/src/lib/media/generated
+Remove-Item Env:GC_SKIP_UI_BUILD
+npm run check
+npm run build:mapgyver
+$env:GC_UI_ASSUME_BUILT = '1'
+cargo build --locked -p MapGyver --bin MapGyver
+cargo fmt --all -- --check
+cargo test-fast --locked -p MapGyver --lib -- --test-threads=1 `
+  --skip a_deep_authored_composition_forest_rejects_feedback_without_mutation_or_source_duplication `
+  --skip ten_thousand_catalog_media_keep_first_middle_last_pages_and_current_reads_bounded
+$env:MAPGYVER_TEST_BINARY = (Resolve-Path target/debug/MapGyver.exe).Path
+node apps/mapgyver/tests/headless/media.mjs
+node apps/mapgyver/tests/headless/media.mjs --source-ui
+node apps/mapgyver/tests/headless/media.mjs --catalog-ui
+node apps/mapgyver/tests/headless/media.mjs --workbench-ui
+node apps/mapgyver/tests/headless/mcp.mjs
+node apps/mapgyver/tests/headless/recorder.mjs --packaged
+```
+
+- Both generation runs produced 198 identical files. Formatting, both Svelte
+  checks and the bundled app build passed. Executable SHA-256
+  `1256b30493113d3fa35ce478f326f4f21324b5244b94e758f3777dd2a93ae386`.
+- Headless startup, Undo and Save/New/Load passed. Both Source and catalog
+  browser checks and both MCP adapters passed. The broad workbench still
+  timed out at the X00 Channel 1 locator at `workbench.mjs:87`.
+- The Recorder ran through ordinary headless startup using the staged encoder.
+  The fixture used full FFmpeg and ffprobe on PATH. Four codecs passed, a live
+  change landed on frame 12 in both HAP tracks, and both resized H.264 tracks
+  delivered 10 frames at 192 × 112 with zero repeats.
+- The serial Rust run passed 970 tests with 8 ignored and 2 filtered out.
+  The new-project and catalog assertions now include the existing Presets
+  manager and Text source. The earlier attempts were stopped in the deep
+  Composition and 10,000-media catalog fixtures. Those two scale cases remain
+  unverified. Logs and generated file hashes are stored with the X00 evidence.

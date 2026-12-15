@@ -412,45 +412,10 @@ does not allocate identities, choose backend defaults or mutate node internals.
 App invariants run at the detached candidate-validation boundary, after queued
 default/load edits attach and before live activation, for both startup and replacement.
 
-### Media packages
-
-Choose **File → Manage Extensions → Install from File…** and select a `.golden-extension`
-archive. The manager lists installed versions, provides a Remove action, and opens the
-package folder. Save your project and reopen MapGyver to apply changes. New media types
-appear in **Medias → Add Media**.
-
-MapGyver stores packages in the `extensions` subfolder of its per-user application data
-folder. On Windows this is `%APPDATA%\MapGyver\extensions`. **Open Folder** shows the path
-for the current profile on any desktop platform.
-
-For automation, use `MapGyver --install-extension example.golden-extension`. During
-development, use `--extension-dev path/to/package`. A package requiring version 1 of
-`mapgyver.media` can contribute an entry at the `mapgyver.media` extension point.
-
-The media definition has a `label`, a package-local settings `node`, an optional `editor`
-panel, and a `renderer`. The Media row and context menu open the declared panel.
-Each editor binds to one Media instance, and the panel must declare access to that
-instance's settings node type. The `flatColor` renderer reads a Color parameter.
-The Drawing package generates canvas commands in its own WebAssembly module and
-renders them through Golden Video.
-[Drawing package](examples/extensions/drawing/README.md)
-
-The Slime package uses `compute` to run custom WGSL passes and sample the result
-through Golden Video. [Slime package](examples/extensions/slime/README.md)
-
-Use Add Media from Medias or a media folder, or send Golden's `createUserItem` intent with
-`mapgyver.media.extension:<package-id>:<contribution-id>`. Each item has a Final channel
-that can be routed like other media. Projects retain settings and references when the package
-is unavailable, and recover the output when a compatible package is installed again.
-
-Composition, Matrix and Sequence can create owned instances from the same catalog.
-Automation can pass the catalog ID to the Media and Composition `CreateMediaByType`
+The same catalog creates owned media in Composition, Matrix and Sequence.
+Automation can pass a catalog ID to the Media and Composition `CreateMediaByType`
 edits, Matrix `CreateCellMediaByType`, or Sequence `CreateSequenceMedia`. Hosted
 scripts can also use it with `local.createMedia` and `local.createCompositionMedia`.
-
-Panels can append typed records such as stroke settings and pressure samples through
-Golden's collection API. One append commits one undoable edit.
-[Golden extension package format](../../golden/crates/golden_extensions/README.md)
 
 The Screens panel shows Screens and ordered Surfaces. Its Add menu creates actual Screens, each with
 an initial Surface. Automation wrappers and manager Script factories are not document objects. The public

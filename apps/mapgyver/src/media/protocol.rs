@@ -116,7 +116,6 @@ pub enum MediaKind {
     Matrix,
     Sequence,
     ParticleSystem,
-    Extension,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
@@ -125,59 +124,6 @@ pub struct MediaCreationChoice {
     /// Stable creation ID from the Golden Add menu catalog.
     pub media_type: String,
     pub label: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
-pub struct MediaExtensionEditor {
-    pub extension_type: String,
-    pub node_type: String,
-    pub panel_id: String,
-    pub label: String,
-    pub viewport: Option<MediaComputeViewport>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
-pub struct MediaComputeViewport {
-    pub width: u32,
-    pub height: u32,
-    pub inspector: Vec<String>,
-    pub collection: Option<String>,
-    pub row_limit: Option<u16>,
-    pub row_label: Option<String>,
-    pub embed_panel: Option<ViewportPanelPlacement>,
-}
-
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub enum ViewportPanelPlacement {
-    Sidebar,
-    Overlay,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-pub struct MediaExtensionMenu {
-    pub label: String,
-    pub items: Vec<MediaExtensionMenuItem>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-pub struct MediaExtensionMenuItem {
-    pub label: String,
-    pub action: MediaExtensionMenuAction,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub enum MediaExtensionMenuAction {
-    ClearRecords { collection: String },
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
-pub struct MediaExtensionMenuContribution {
-    pub extension_type: String,
-    pub menu: MediaExtensionMenu,
 }
 
 impl MediaKind {
@@ -199,7 +145,6 @@ impl MediaKind {
             Self::Matrix => "Matrix",
             Self::Sequence => "Sequence",
             Self::ParticleSystem => "Particle System",
-            Self::Extension => "Extension",
         }
     }
 
@@ -346,15 +291,6 @@ pub struct LibraryShader {
 #[serde(tag = "kind")]
 #[serde(deny_unknown_fields)]
 pub enum ChannelSource {
-    /// An installed extension whose typed strokes are lowered to the shared canvas.
-    ExtensionCanvas,
-    ExtensionCompute {
-        canvas: Extent2D,
-    },
-    Extension {
-        /// Runtime render projection of the installed package's typed fields.
-        rgba: Option<[f32; 4]>,
-    },
     ParticleSystem,
     Sequence {
         canvas: Extent2D,
@@ -453,20 +389,8 @@ impl MediaFitMode {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
-pub struct SequencePresetLayerChoice {
-    pub id: String,
-    pub label: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum MediaEdit {
-    InspectSequencePresetLayers,
-    CreateSequencePresetLayer {
-        #[ts(type = "string")]
-        parent: NodeUuid,
-        contribution: String,
-    },
     InstantiateParticleBehavior {
         #[ts(type = "string")]
         definition: NodeUuid,
@@ -658,11 +582,6 @@ pub enum MediaEdit {
         edit: super::composition::protocol::CompositionEdit,
     },
     InspectManager,
-    InspectExtensionEditors,
-    RunExtensionMenuItem {
-        media: MediaId,
-        item: u32,
-    },
     InspectCommandCatalog,
     CreateCommand {
         command_kind: MediaCommandKind,
@@ -852,9 +771,6 @@ pub struct PictureFileBinding {
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum MediaEditResult {
-    SequencePresetLayers {
-        layers: Vec<SequencePresetLayerChoice>,
-    },
     ParticlePatterns {
         preview: Option<super::particle::groups::animation::ParticlePatternPreview>,
     },
@@ -1043,10 +959,6 @@ pub enum MediaEditResult {
     },
     InstancesCreated {
         instances: Vec<super::composition::protocol::InstanceReference>,
-    },
-    ExtensionEditors {
-        editors: Vec<MediaExtensionEditor>,
-        menus: Vec<MediaExtensionMenuContribution>,
     },
     Manager {
         snapshot: MediaManagerSnapshot,

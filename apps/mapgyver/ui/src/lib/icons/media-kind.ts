@@ -30,8 +30,7 @@ export function mediaIconKind(
 		'Omt',
 		'Composition',
 		'Matrix',
-		'Sequence',
-		'Extension'
+		'Sequence'
 	].includes(kind)
 		? (kind as MediaKind)
 		: null;

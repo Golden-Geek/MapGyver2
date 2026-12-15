@@ -82,7 +82,7 @@ pub(in crate::media) fn inspect(
         at: engine.time,
         parameters: Vec::new(),
         label: None,
-        media_types: crate::media::creation::media_choices(engine),
+        media_types: crate::media::creation::media_choices(),
         document,
         document_matches: document_matches || (query.locked.is_none() && followed.is_some()),
         channel: None,

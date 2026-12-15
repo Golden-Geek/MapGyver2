@@ -10,7 +10,6 @@ commands.allow = [
   "window_is_maximized",
   "start_drag",
   "open_file_dialog",
-  "extension_library",
   "file_explorer_browse",
   "file_explorer_thumbnail",
   "save_file_dialog",

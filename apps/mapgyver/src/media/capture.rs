@@ -85,10 +85,7 @@ pub(super) struct CapturedChannel {
     pub shader_inputs: [Option<ChannelReference>; TEXTURE_INPUTS],
     pub effects: Vec<CapturedEffect>,
     pub fx_parent: Option<ChannelReference>,
-    pub canvas: Option<Arc<super::extensions::canvas::Scene>>,
     pub text: super::text::Settings,
-    #[cfg(particle_gpu)]
-    pub compute: Option<Arc<super::extensions::compute::Capture>>,
     #[cfg(particle_gpu)]
     pub particle: Option<super::particle::gpu::Scene>,
     #[cfg(particle_gpu)]
@@ -132,10 +129,7 @@ impl CapturedChannel {
             shader_inputs: Default::default(),
             effects: Vec::new(),
             fx_parent: None,
-            canvas: None,
             text: Default::default(),
-            #[cfg(particle_gpu)]
-            compute: None,
             #[cfg(particle_gpu)]
             particle: None,
             #[cfg(particle_gpu)]
@@ -174,17 +168,9 @@ impl CapturedChannel {
                     .iter()
                     .flat_map(|effect| effect.inputs.iter().flatten().copied()),
             )
-            .chain(self.compute_dependencies())
             .chain(self.particle_owner())
             .chain(self.particle_inputs())
     }
-    fn compute_dependencies(&self) -> impl Iterator<Item = ChannelReference> + '_ {
-        #[cfg(particle_gpu)]
-        return self.compute.iter().flat_map(|compute| compute.dependencies());
-        #[cfg(not(particle_gpu))]
-        std::iter::empty()
-    }
-
     fn particle_inputs(&self) -> impl Iterator<Item = ChannelReference> + '_ {
         #[cfg(particle_gpu)]
         return self.particle.iter().flat_map(|scene| {
@@ -492,10 +478,7 @@ pub(crate) fn capture_channels_with_time(
             })
             .unwrap_or_else(|| frozen.map_or(0, |channel| channel.picture_reload));
         let mut sender_external_only = frozen.is_some_and(|channel| channel.sender_external_only);
-        let mut canvas = frozen.and_then(|channel| channel.canvas.clone());
         let mut text = frozen.map_or_else(super::text::Settings::default, |channel| channel.text.clone());
-        #[cfg(particle_gpu)]
-        let mut compute = frozen.and_then(|channel| channel.compute.clone());
         #[cfg(particle_gpu)]
         let mut particle = frozen.and_then(|channel| channel.particle.clone());
         #[cfg(particle_gpu)]
@@ -586,19 +569,12 @@ pub(crate) fn capture_channels_with_time(
                         let definition =
                             super::authoring::effective_definition_with_samples(engine, channel.as_ref(), values)?;
                         let enabled = signal_enabled && super::routing_enabled(engine, channel.as_ref());
-                        if enabled && matches!(definition.source, ChannelSource::ExtensionCanvas) {
-                            canvas = super::extensions::canvas(engine, media, values);
-                        }
                         if matches!(definition.source, ChannelSource::Text { .. }) {
                             text.placement = channel.text_placement(values);
                             if let Some(container) = channel.text_effects() {
                                 text.effects =
                                     super::text::capture(engine, container, values, &mut guards, &curve_tree);
                             }
-                        }
-                        #[cfg(particle_gpu)]
-                        if enabled && matches!(definition.source, ChannelSource::ExtensionCompute { .. }) {
-                            compute = super::extensions::compute(engine, media, values);
                         }
                         Some((definition, enabled))
                     }
@@ -619,24 +595,6 @@ pub(crate) fn capture_channels_with_time(
             Some((definition, enabled)) => (Some(definition), enabled),
             None => (None, false),
         };
-        #[cfg(particle_gpu)]
-        if enabled && let Some(compute) = &mut compute {
-            Arc::make_mut(compute).resolve(|source| {
-                guards.push(manager.membership_guard());
-                let Some(selection) = super::source_selection(engine, source).ok() else {
-                    return Ok(None);
-                };
-                Ok(selection.capture(engine, &mut guards)?.filter(|input| {
-                    if input.media == reference.media || (!seen.contains(input) && seen.len() >= limit) {
-                        return false;
-                    }
-                    if seen.insert(*input) {
-                        pending.push_back(*input);
-                    }
-                    true
-                }))
-            })?;
-        }
         #[cfg(particle_gpu)]
         if enabled && let Some(scene) = &mut particle {
             let mut resolved = std::collections::HashMap::new();
@@ -1067,10 +1025,7 @@ pub(crate) fn capture_channels_with_time(
             shader_inputs,
             effects,
             fx_parent,
-            canvas,
             text,
-            #[cfg(particle_gpu)]
-            compute,
             #[cfg(particle_gpu)]
             particle,
             #[cfg(particle_gpu)]
@@ -1106,10 +1061,7 @@ pub(crate) fn capture_channels_with_time(
             shader_inputs: Default::default(),
             effects: Vec::new(),
             fx_parent: None,
-            canvas: None,
             text: Default::default(),
-            #[cfg(particle_gpu)]
-            compute: None,
             #[cfg(particle_gpu)]
             particle: None,
             #[cfg(particle_gpu)]

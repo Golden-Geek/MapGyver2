@@ -84,11 +84,6 @@ pub(crate) fn portable_channels(channels: &CapturedChannels) -> std::collections
                 | ChannelSource::Picture { .. }
                 | ChannelSource::KinectV2 { .. },
             ) => true,
-            Some(
-                ChannelSource::Extension { .. }
-                | ChannelSource::ExtensionCanvas
-                | ChannelSource::ExtensionCompute { .. },
-            ) => true,
             Some(ChannelSource::Video { .. }) => cfg!(feature = "video-files"),
             Some(ChannelSource::Web { .. }) => cfg!(portable_web),
             Some(ChannelSource::ParticleSystem) => {
@@ -151,8 +146,6 @@ struct Entry {
     subtitles: Option<(TextureId, uuid::Uuid)>,
     sender_external_only: bool,
     scratch: Option<TextureId>,
-    #[cfg(particle_gpu)]
-    compute_atlas: Option<TextureId>,
     shader_buffers: Vec<TextureId>,
     #[cfg(particle_gpu)]
     particle_pools: Vec<TextureId>,

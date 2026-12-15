@@ -4,13 +4,12 @@ use super::{
     authoring::media_tree,
     protocol::{ChannelDefinition, ChannelId, ChannelReference, ChannelSource, MediaId, MediaKind},
 };
-use crate::app::{AppEngine, AppNode};
+use crate::app::AppEngine;
 use golden_core::{
     edit::NodeTree,
     node::{Node, UserCreatableItem, UserItemCreationContext},
     process_ctx::ProcessCtx,
 };
-use serde::Deserialize;
 
 const SOURCES: [(&str, MediaKind); 15] = [
     ("mapgyver.media.solid_color", MediaKind::SolidColor),
@@ -30,26 +29,23 @@ const SOURCES: [(&str, MediaKind); 15] = [
     ("mapgyver.media.sequence", MediaKind::Sequence),
 ];
 
-fn kind_for_item(node_type: &str) -> Option<MediaKind> {
+pub(crate) fn catalog_kind(node_type: &str) -> Result<MediaKind, String> {
     if node_type == super::reference::NODE_TYPE {
-        Some(MediaKind::Reference)
-    } else {
-        SOURCES
-            .into_iter()
-            .find(|(alias, _)| *alias == node_type)
-            .map(|(_, kind)| kind)
+        return Ok(MediaKind::Reference);
     }
+    SOURCES
+        .into_iter()
+        .find(|(alias, _)| *alias == node_type)
+        .map(|(_, kind)| kind)
+        .ok_or_else(|| "unknown media type".into())
 }
 
-#[derive(Clone, Copy, Default, Deserialize)]
 pub(super) enum MediaCategory {
     Files,
     Generators,
     Inputs,
     Compositing,
     Simulation,
-    #[default]
-    Extensions,
 }
 
 impl MediaCategory {
@@ -64,7 +60,6 @@ impl MediaCategory {
                 Self::Compositing
             }
             MediaKind::ParticleSystem => Self::Simulation,
-            MediaKind::Extension => Self::Extensions,
         }
     }
 
@@ -75,96 +70,35 @@ impl MediaCategory {
             Self::Inputs => "Inputs",
             Self::Compositing => "Compositing",
             Self::Simulation => "Simulation",
-            Self::Extensions => "Extensions",
         }
     }
 }
 
-pub(crate) fn media_choices(engine: &AppEngine) -> Vec<super::protocol::MediaCreationChoice> {
+pub(crate) fn media_choices() -> Vec<super::protocol::MediaCreationChoice> {
     use super::protocol::MediaCreationChoice;
 
-    let mut choices: Vec<_> = std::iter::once((super::reference::NODE_TYPE, MediaKind::Reference))
+    std::iter::once((super::reference::NODE_TYPE, MediaKind::Reference))
         .chain(SOURCES)
         .map(|(alias, media_kind)| MediaCreationChoice {
             media_kind,
             media_type: alias.into(),
             label: media_kind.default_label().into(),
         })
-        .collect();
-    if let Some(registry) = registry(engine) {
-        choices.extend(registry.items().map(|item| MediaCreationChoice {
-            media_kind: MediaKind::Extension,
-            media_type: item.node_type,
-            label: item.label,
-        }));
-    }
-    choices
+        .collect()
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum MediaType<'a> {
-    BuiltIn(MediaKind),
-    Extension(&'a str),
-}
-
-impl<'a> MediaType<'a> {
-    pub(crate) fn from_catalog(media_type: &'a str) -> Result<Self, String> {
-        if let Some(id) = media_type.strip_prefix(super::extensions::CATALOG_PREFIX) {
-            return Ok(Self::Extension(id));
-        }
-        kind_for_item(media_type)
-            .map(Self::BuiltIn)
-            .ok_or_else(|| "unknown media type".into())
-    }
-
-    pub(crate) fn label(self, engine: &AppEngine) -> Result<&str, String> {
-        match self {
-            Self::BuiltIn(kind) => Ok(kind.default_label()),
-            Self::Extension(id) => registry(engine)
-                .and_then(|registry| registry.label(id))
-                .ok_or_else(|| unavailable(id)),
-        }
-    }
-
-    pub(crate) fn owned_tree(self, engine: &AppEngine, label: String) -> Result<NodeTree, String> {
-        match self {
-            Self::BuiltIn(MediaKind::Reference) => Ok(NodeTree::new(super::ReferenceNode::from_source(label, None))),
-            _ => Ok(self.media(engine, label)?.0),
-        }
-    }
-
-    pub(super) fn media(self, engine: &AppEngine, label: String) -> Result<(NodeTree, ChannelReference), String> {
-        match self {
-            Self::BuiltIn(kind) => media(engine, kind, label),
-            Self::Extension(id) => registry(engine)
-                .and_then(|registry| registry.create(id, Some(label)))
-                .ok_or_else(|| unavailable(id)),
-        }
+pub(crate) fn owned_tree(engine: &AppEngine, kind: MediaKind, label: String) -> NodeTree {
+    if kind == MediaKind::Reference {
+        NodeTree::new(super::ReferenceNode::from_source(label, None))
+    } else {
+        media(engine, kind, label).0
     }
 }
 
-fn unavailable(id: &str) -> String {
-    format!("media extension '{id}' is unavailable")
-}
-
-pub(super) fn registry(engine: &AppEngine) -> Option<&super::extensions::Registry> {
-    let AppNode::MediaManager(manager) = engine.nodes.get(super::authoring::manager(engine).ok()?)? else {
-        return None;
-    };
-    Some(&manager.extensions)
-}
-
-pub(crate) fn media(
-    engine: &AppEngine,
-    kind: MediaKind,
-    label: String,
-) -> Result<(NodeTree, ChannelReference), String> {
-    if kind == MediaKind::Extension {
-        return Err("Choose an installed media type from the catalog".into());
-    }
+pub(super) fn media(engine: &AppEngine, kind: MediaKind, label: String) -> (NodeTree, ChannelReference) {
     let lookup = |id| engine.nodes.get(id).map(|node| node as &dyn Node);
     let context = UserItemCreationContext::new(engine.root, &lookup);
-    Ok(live_media(&context, kind, label))
+    live_media(&context, kind, label)
 }
 
 pub(super) fn channel(engine: &AppEngine, kind: MediaKind, label: String) -> ChannelNode {
@@ -190,12 +124,6 @@ pub(super) fn live_channel(context: &UserItemCreationContext<'_>, kind: MediaKin
 }
 
 pub(super) fn tree_with_context(node_type: &str, context: &UserItemCreationContext<'_>) -> Option<NodeTree> {
-    if let Some(extension_type) = node_type.strip_prefix(super::extensions::CATALOG_PREFIX) {
-        return manager(context)?
-            .extensions
-            .create(extension_type, None)
-            .map(|(tree, _)| tree);
-    }
     let Some((_, kind)) = SOURCES.into_iter().find(|(alias, _)| *alias == node_type) else {
         return tree(node_type);
     };

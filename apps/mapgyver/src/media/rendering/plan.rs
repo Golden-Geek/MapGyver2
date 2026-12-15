@@ -62,62 +62,6 @@ pub(super) struct Sources<'a> {
     pub calibration: &'a mut crate::screens::CalibrationAssets,
 }
 
-#[cfg(particle_gpu)]
-fn compute_atlas(
-    plan: &mut RenderPlan,
-    output: TextureId,
-    compute: &crate::media::extensions::compute::Capture,
-    atlas: crate::media::extensions::compute::Atlas,
-    prepared: &HashMap<ChannelReference, PreparedChannel>,
-) -> Result<(), String> {
-    use golden_video::Opacity;
-    use golden_video::plan::{BlendMode, Layer, Point, ProjectiveMapping, Quad, UnitRect};
-    let mut layers = Vec::new();
-    for (row, textures) in compute.textures.chunks(atlas.columns).enumerate() {
-        for (column, reference) in textures.iter().enumerate() {
-            let Some(input) = reference.and_then(|id| prepared.get(&id)) else {
-                continue;
-            };
-            let w = 1.0 / atlas.columns as f32;
-            let h = 1.0 / atlas.rows as f32;
-            let x = column as f32 * w;
-            let y = row as f32 * h;
-            let corners = [
-                Point { x, y },
-                Point { x: x + w, y },
-                Point { x: x + w, y: y + h },
-                Point { x, y: y + h },
-            ];
-            layers.push(Layer {
-                source: input.target.into(),
-                opacity: Opacity::new(1.0).unwrap(),
-                opacity_envelope: None,
-                blend: BlendMode::Normal,
-                filter: SampleFilter::Linear,
-                mapping: Some(
-                    ProjectiveMapping::new(UnitRect::FULL, Quad { corners }).map_err(|error| error.to_string())?,
-                ),
-            });
-        }
-    }
-    plan.passes.push(RenderPass {
-        id: PassId::new(output.get()).unwrap(),
-        output,
-        descriptor: TextureDescriptor {
-            extent: atlas.extent,
-            format: PixelFormat::Rgba8Unorm,
-            color_encoding: ColorEncoding::Linear,
-            alpha_mode: AlphaMode::Premultiplied,
-        },
-        operation: if layers.is_empty() {
-            RenderOperation::Clear(LinearColor::TRANSPARENT)
-        } else {
-            RenderOperation::Composite { layers }
-        },
-    });
-    Ok(())
-}
-
 pub(super) fn build(
     capture: &CapturedChannels,
     targets: Targets<'_>,
@@ -352,28 +296,10 @@ pub(super) fn build(
             if let Some(Ok(passes)) = shader_passes.get(&_channel.reference) {
                 return passes.work(&_channel.shader_inputs);
             }
-            #[cfg(particle_gpu)]
-            if let Some(compute) = &_channel.compute
-                && observations.gpu_procedures
-            {
-                let atlas = usize::from(compute.atlas.is_some());
-                return (1 + atlas, 2 + atlas);
-            }
             if let Some(ChannelSource::Text { text, rgba, .. }) = _channel.definition.as_ref().map(|def| &def.source) {
                 return (0, usize::from(rgba[3] > 0.0 && !text.trim().is_empty()));
             }
-            let drawing_work = canvas_layers(_channel).map_or(0, |layers| {
-                layers
-                    .iter()
-                    .map(|layer| match &layer.source {
-                        golden_video::plan::LayerSource::Pattern(golden_video::plan::Pattern::Canvas(canvas)) => {
-                            canvas.primitives().len()
-                        }
-                        _ => 0,
-                    })
-                    .sum()
-            });
-            (0, drawing_work)
+            (0, 0)
         },
     )?;
     let mut rejected = ordered.rejected;
@@ -410,8 +336,6 @@ pub(super) fn build(
                     subtitles: None,
                     sender_external_only: false,
                     scratch: None,
-                    #[cfg(particle_gpu)]
-                    compute_atlas: None,
                     shader_buffers: Vec::new(),
                     #[cfg(particle_gpu)]
                     particle_pools: Vec::new(),
@@ -734,7 +658,7 @@ pub(super) fn build(
                         }
                     }
                 }
-                Some(ChannelSource::SolidColor { rgba } | ChannelSource::Extension { rgba: Some(rgba) }) => {
+                Some(ChannelSource::SolidColor { rgba }) => {
                     entry.source = None;
                     resolution =
                         resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
@@ -770,60 +694,6 @@ pub(super) fn build(
                         if let Some(layer) = entry.text.as_ref().and_then(|text| text.layer.clone()) {
                             operation = RenderOperation::Composite { layers: vec![layer] };
                         }
-                    }
-                }
-                Some(ChannelSource::ExtensionCanvas) => {
-                    entry.source = None;
-                    resolution =
-                        resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
-                    if !rejected.contains(&reference)
-                        && let Some(layers) = canvas_layers(channel)
-                    {
-                        operation = RenderOperation::Composite {
-                            layers: layers.to_vec(),
-                        };
-                    } else {
-                        resolution.availability = ChannelAvailability::Incompatible;
-                    }
-                }
-                Some(ChannelSource::ExtensionCompute { .. }) => {
-                    entry.source = None;
-                    resolution =
-                        resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
-                    resolution.availability = ChannelAvailability::Incompatible;
-                    #[cfg(particle_gpu)]
-                    if observations.gpu_procedures
-                        && !rejected.contains(&reference)
-                        && let Some(compute) = &channel.compute
-                    {
-                        let mut invocation = compute.invocation.clone();
-                        if let Some(input) = compute.atlas {
-                            let atlas = match entry.compute_atlas {
-                                Some(atlas) => atlas,
-                                None => allocate(next)?,
-                            };
-                            entry.compute_atlas = Some(atlas);
-                            compute_atlas(&mut submission.plan, atlas, compute, input, &prepared_channels)?;
-                            invocation
-                                .set_texture_input(input.slot, atlas)
-                                .map_err(|error| error.to_string())?;
-                        }
-                        let scratch = match entry.scratch {
-                            Some(scratch) => scratch,
-                            None => allocate(next)?,
-                        };
-                        entry.scratch = Some(scratch);
-                        submission.plan.passes.push(RenderPass {
-                            id: PassId::new(scratch.get()).unwrap(),
-                            output: scratch,
-                            descriptor: invocation.output_descriptor(),
-                            operation: RenderOperation::Compute(invocation),
-                        });
-                        operation = RenderOperation::Sample {
-                            source: scratch.into(),
-                            filter: SampleFilter::Linear,
-                        };
-                        resolution.availability = ChannelAvailability::Ready;
                     }
                 }
                 Some(ChannelSource::ParticleSystem) => {
@@ -1204,7 +1074,7 @@ pub(super) fn build(
                         )?;
                     }
                 }
-                Some(ChannelSource::Spout { sender: None, .. } | ChannelSource::Extension { rgba: None }) => {
+                Some(ChannelSource::Spout { sender: None, .. }) => {
                     entry.source = None;
                     resolution =
                         resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
@@ -1321,13 +1191,8 @@ pub(super) fn build(
             let flows = entry.optical_flows.iter().map(|(_, output)| *output);
             #[cfg(not(particle_gpu))]
             let flows = std::iter::empty();
-            #[cfg(particle_gpu)]
-            let compute_atlas = entry.compute_atlas;
-            #[cfg(not(particle_gpu))]
-            let compute_atlas = None;
             std::iter::once(entry.target)
                 .chain(entry.scratch)
-                .chain(compute_atlas)
                 .chain(entry.shader_buffers.iter().copied())
                 .chain(pools.iter().copied())
                 .chain(solids)
@@ -1611,18 +1476,4 @@ pub(super) fn build(
         screens: screen_entries,
         preview_images,
     })
-}
-
-fn canvas_layers(
-    channel: &crate::media::capture::CapturedChannel,
-) -> Option<std::sync::Arc<[golden_video::plan::Layer]>> {
-    if !channel.enabled {
-        return None;
-    }
-    let scene = channel.canvas.as_ref()?;
-    let definition = channel.definition.as_ref()?;
-    let extent = resolution::resolve(definition, SourceObservation::Unavailable)
-        .ok()?
-        .extent?;
-    scene.layers(extent)
 }

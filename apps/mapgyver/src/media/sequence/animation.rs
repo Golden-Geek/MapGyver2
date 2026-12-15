@@ -2,7 +2,7 @@
 #[cfg(native_d3d11)]
 use super::super::fx;
 use super::super::{
-    MediaSource, channels, composition, extensions,
+    MediaSource, channels, composition,
     protocol::{ChannelReference, MediaId, MediaKind},
     reference::Resolver,
     source_parameters,
@@ -402,13 +402,6 @@ fn collect_source(
                     }
                     _ => {}
                 }
-            }
-            if node.kind() == MediaKind::Extension
-                && let Some((settings, ids)) = extensions::animation_parameters(engine, node)
-            {
-                collect(engine, settings, &mut parameters, rows, |parameter| {
-                    ids.contains(&parameter.id())
-                });
             }
             if node.kind() == MediaKind::Composition {
                 let depth = path.len();

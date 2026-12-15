@@ -379,6 +379,8 @@ try {
 	await settings('audio_right', { Int: 0 });
 	await settings('realtime', { Bool: false });
 	await settings('fps', { Int: 5 });
+	const resized = [192, 112];
+	await settings('extent', { Vec2: resized });
 	await take('addTrack', { source: red.media });
 	await take('addTrack', { source: entry.id });
 	await take('start');
@@ -394,10 +396,12 @@ try {
 	assert.equal(fixedManifest.frameRate, 5);
 	assert.equal(fixedManifest.frameCount, fixed.frames);
 	assert.equal(fixedManifest.repeatedVideoFrames, 0);
+	assert.deepEqual(fixedManifest.resolution, resized);
 	for (const track of fixedManifest.tracks) {
 		const [stream] = await probe(path.join(fixed.folder, track.file));
 		assert.equal(Number(stream.nb_read_frames), fixed.frames);
 		assert.equal(stream.avg_frame_rate, '5/1');
+		assert.deepEqual([stream.width, stream.height], resized);
 	}
 	receipts.push({ codec: 'h264-frame-perfect', frames: fixed.frames, repeats: fixed.repeatedFrames });
 	assert(!(await readdir(path.join(directory, 'Recordings'))).some((name) => name.endsWith('.partial')));
