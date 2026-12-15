@@ -212,3 +212,19 @@ retire, or disable.
   325 byte-identical files. Golden's locked workspace check, MapGyver's
   locked library check, both Svelte checks and strict generated TypeScript
   checking passed. Logs and hashes are stored with the X00 evidence.
+
+## X06 live host manager
+
+Golden publishes extension catalogs through one manager per host. The Windows
+desktop and headless fixture added and removed the same live catalog entry over
+WebSocket, created an ordinary item, and kept its registry through Save, New
+and Open. Disable preserved the item and history and revoked the old lease.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/934ecbe17a6dae93e051f605a8ef6abd00a24fec)
+[Host fixture](https://github.com/Golden-Geek/GoldenCore/tree/934ecbe17a6dae93e051f605a8ef6abd00a24fec/crates/golden_core/tests/fixtures/extension_host_app)
+
+The locked Golden workspace and MapGyver library checks passed, along with
+213 Rust tests, 447 workbench tests and both repositories' UI checks. Two
+generation runs produced 332 byte-identical TypeScript files. The bundled
+MapGyver build passed headless authoring and the Source Inspector and catalog
+smokes. The older workbench smoke timed out on a channel row that the Medias
+tree no longer displays. Logs and hashes are stored with the X00 evidence.
