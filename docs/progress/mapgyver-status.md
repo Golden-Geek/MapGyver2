@@ -408,7 +408,12 @@ updater checks. Feature tests run through the manual qualification workflow.
 The independent Windows ARM64 Spout receiver is built and cached during
 qualification. A manual run of the release workflow on main exercises the
 seven optimized packages and warms the release dependency caches for tag runs.
-The hosted runs are pending qualification and timing evidence.
+The workflow definitions passed actionlint, the pinned Cargo metadata and
+formatting checks and the MapGyver UI check. GitHub admitted all seven release
+targets and the selected ARM64 qualification job. Hosted smoke results,
+qualification and timing evidence are pending.
+[Fast package run](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650) ·
+[Manual ARM64 qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514583664)
 
 ### Overlapping preset load progress
 
