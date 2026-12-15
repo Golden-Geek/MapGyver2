@@ -264,3 +264,19 @@ MapGyver's bundled build passed
 `node apps/mapgyver/tests/headless/media.mjs --source-ui --catalog-ui`,
 including Save, New and Open. Logs and the build hash are stored with the X00
 evidence.
+
+## X09 scoped observation checkpoint
+
+The production fixture verified that two scoped subscriptions receive their
+own committed parameter changes in order. It checked field grants, direct
+source attribution, gap recovery, rollback, and retirement on delete and
+undo, package disable and project replacement.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/a2ab2197c1063cad27997e6f1b433cba8e03ea3c)
+[Observation fixture](https://github.com/Golden-Geek/GoldenCore/blob/a2ab2197c1063cad27997e6f1b433cba8e03ea3c/crates/golden_core/tests/extension_observation.rs)
+
+Rerun in Golden with
+`cargo test-fast --locked -p golden_core --test extension_observation`.
+Eleven Rust integration tests, Golden's locked workspace check, MapGyver's
+locked library check and both repositories' UI checks passed.
+MapGyver's bundled build passed the Source Inspector, catalog and Save, New
+and Open checks. Logs and the build hash are stored with the X00 evidence.

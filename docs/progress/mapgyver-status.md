@@ -22,8 +22,8 @@ Phases 0 and 1 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X08 verified isolated QuickJS execution and atomic Apply receipts through the headless host. [Verification](extension-redesign.md#x08-isolated-execution-and-atomic-edit-receipts)
+- X09 checkpoint verified scoped parameter observations, replay recovery and attachment lifetimes. [Verification](extension-redesign.md#x09-scoped-observation-checkpoint)
 
 ## Next
 
-- X09 adds scoped observations, gestures, cancellation and service publishing.
+- Continue X09 with causal tracking, gestures, cancellation and service publishing.
