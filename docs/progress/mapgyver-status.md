@@ -421,8 +421,17 @@ uninstall check. It restored the pinned FFmpeg SDK in the eight-second SDK job
 and skipped the independent Spout receiver build. Debian arm64 passed in
 13m 31s and Debian armhf in 19m 43s, including clean package installation and
 startup. The separately dispatched Windows ARM64 qualification reached the
-Spout receiver build. The remaining platform timings and native results are
-pending.
+Spout receiver build.
+
+The first Ubuntu x64 job built its package, then hit the clean-container
+timeout before install verification produced output. Ubuntu now saves the
+package before the separately retryable smoke job. The clean container uses
+the runner's Ubuntu mirror list with bounded APT network waits. A local
+Ubuntu 24.04 container fell back from a deliberately unavailable first mirror
+and then passed package startup, encoder and shutdown checks with beta 15.
+The corrected hosted package check and native qualification are still pending.
+[First Ubuntu smoke timeout](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795961)
+
 [Windows ARM64 release smoke](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437919429)
 [Fast package run](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650) ·
 [Manual ARM64 qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514583664)

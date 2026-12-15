@@ -6,7 +6,12 @@ image=$2
 node=$(realpath "$(command -v node)")
 tests=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
-docker run --rm -i \
+mirror_args=()
+if [[ $image == ubuntu:24.04 && -n ${MAPGYVER_UBUNTU_APT_MIRRORS:-} ]]; then
+    mirror_args=(-v "$(realpath "$MAPGYVER_UBUNTU_APT_MIRRORS"):/etc/apt/mapgyver-mirrors.txt:ro")
+fi
+
+docker run --rm -i "${mirror_args[@]}" \
     -e MAPGYVER_PACKAGE_QUALIFICATION="${MAPGYVER_PACKAGE_QUALIFICATION:-true}" \
     -v "$archive:/tmp/mapgyver.deb:ro" \
     -v "$node:/usr/local/bin/node:ro" \
@@ -23,8 +28,17 @@ if [[ $architecture != "$(dpkg --print-architecture)" ]]; then
     dpkg --add-architecture armhf
     emulator=(qemu-user libatomic1)
 fi
-apt-get -qq update
-apt-get -qq install -y --no-install-recommends "$archive" "${emulator[@]}"
+apt_retries=2
+if [[ -s /etc/apt/mapgyver-mirrors.txt ]]; then
+    # Reuse the hosted runner's Ubuntu mirror order while retaining the image's archive keyring.
+    sed -i 's|^URIs: .*|URIs: mirror+file:/etc/apt/mapgyver-mirrors.txt|' /etc/apt/sources.list.d/ubuntu.sources
+    apt_retries=0
+fi
+apt_network=(-o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o "Acquire::Retries=$apt_retries")
+printf 'Refreshing package indexes for %s\n' "$(dpkg --print-architecture)"
+apt-get "${apt_network[@]}" -o APT::Update::Error-Mode=any update
+printf 'Installing MapGyver and its runtime dependencies\n'
+apt-get "${apt_network[@]}" -o Dpkg::Use-Pty=0 install -y --no-install-recommends "$archive" "${emulator[@]}"
 
 package=$(dpkg-deb -f "$archive" Package)
 test "$(dpkg-query -W -f '${db:Status-Status}' "$package")" = installed

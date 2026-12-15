@@ -224,29 +224,52 @@ jobs:
       - name: Build the native Debian package
         run: npm run package:mapgyver:linux
 
-      - name: Install and check the package in clean Ubuntu
-        timeout-minutes: 5
-        env:
-          MAPGYVER_PACKAGE_QUALIFICATION: ${{ inputs.qualification }}
-        run: |
-          shopt -s nullglob
-          packages=(target/release/bundle/deb/*.deb)
-          test "${#packages[@]}" -eq 1
-          package=$(realpath "${packages[0]}")
-          bash apps/mapgyver/tests/native_output/check-linux-install.sh "$package" ubuntu:24.04
-          printf 'MAPGYVER_TEST_PACKAGE=%s\n' "$package" >> "$GITHUB_ENV"
-
-      - name: Save the install-checked test package
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
           name: mapgyver2-ubuntu-24.04-amd64-release
           path: target/release/bundle/deb/*.deb
           compression-level: 0
           if-no-files-found: error
 
+  linux-install-smoke:
+    name: Verify the Ubuntu x64 package
+    needs: linux-workbench
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ inputs.qualification && 35 || 8 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: ${{ inputs.qualification && 'recursive' || 'false' }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: mapgyver2-ubuntu-24.04-amd64-release
+          path: ubuntu-package
+
+      - name: Install and check the package in clean Ubuntu
+        timeout-minutes: 5
+        env:
+          MAPGYVER_PACKAGE_QUALIFICATION: ${{ inputs.qualification }}
+        run: |
+          shopt -s nullglob
+          packages=(ubuntu-package/*.deb)
+          test "${#packages[@]}" -eq 1
+          package=$(realpath "${packages[0]}")
+          if [[ -s /etc/apt/apt-mirrors.txt ]]; then
+            export MAPGYVER_UBUNTU_APT_MIRRORS=/etc/apt/apt-mirrors.txt
+          fi
+          bash apps/mapgyver/tests/native_output/check-linux-install.sh "$package" ubuntu:24.04
+          printf 'MAPGYVER_TEST_PACKAGE=%s\n' "$package" >> "$GITHUB_ENV"
+
       - name: Verify workbench, media and display output in clean Ubuntu
         if: inputs.qualification
-        run: bash apps/mapgyver/tests/native_output/check-linux-desktop.sh "$MAPGYVER_TEST_PACKAGE" ubuntu:24.04
+        run: |
+          npm ci --ignore-scripts
+          bash apps/mapgyver/tests/native_output/check-linux-desktop.sh "$MAPGYVER_TEST_PACKAGE" ubuntu:24.04
 
   windows-x64-release:
     name: MapGyver Windows x64 installer
