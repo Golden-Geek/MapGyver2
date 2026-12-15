@@ -25,7 +25,7 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 | [Preset Matrix header load controls](evidence/presets-matrix-header-load-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Presets navigation](evidence/presets-navigation-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Overlapping preset load progress](evidence/presets-overlap-progress-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
-| [Release CI](#release-ci) | `███████░░░` **67%** | 2 / 3 gates |
+| [Release CI](#release-ci) | `██████████` **100%** | 3 / 3 gates |
 
 ## Past
 
@@ -466,13 +466,22 @@ Intel macOS restored its Rust and FFmpeg caches. Windows x64 restored both
 caches and verified silent install, startup and uninstall. Windows ARM64
 restored the pinned FFmpeg SDK and completed its installer smoke in nine
 seconds. The separate Ubuntu installer step downloaded the saved package,
-used the runner's Azure mirror and passed in 51 seconds. The revised
-on-demand ARM64 workflow is running independently.
+used the runner's Azure mirror and passed in 51 seconds.
 [First Ubuntu smoke timeout](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795961)
 [Corrected package check](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998) ·
 [Corrected Ubuntu verification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998/job/152476665998) ·
 [Verified package collection](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998/job/152483561522)
-[Separate ARM64 qualification job](https://github.com/Golden-Geek/MapGyver2/actions/runs/49526145383/job/152488424429)
+
+The manual qualification gate is accepted. Its separate Windows ARM64 runner
+verified the downloaded SDK's native imports, then built and cached the
+independent Spout receiver. In 27 seconds, it verified silent install,
+packaged startup, headless authoring and history, WebView2 readiness, real
+Spout pixel readback, H.264 Screen pixels and uninstall. GitHub retained the
+native evidence artifact. The workflow names evidence by run attempt so a
+retry can preserve each attempt's logs. The hardware particle benchmark
+remains available as an explicit manual input.
+[Separate ARM64 qualification job](https://github.com/Golden-Geek/MapGyver2/actions/runs/49526145383/job/152488424429) ·
+[Native evidence artifact](https://github.com/Golden-Geek/MapGyver2/actions/runs/49526145383/artifacts/16877100557)
 
 [Windows ARM64 release smoke](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437919429)
 [Fast package run](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650) ·
@@ -491,7 +500,4 @@ The Preset Plan's seven gates are accepted.
 
 ## Next
 
-- Verify the manually dispatched Windows ARM64 qualification job against its
-  upstream installer artifact. Its result completes the remaining release
-  CI gate.
 - [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) tracks the extension work.

@@ -247,7 +247,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
-          name: mapgyver-windows-arm64-install-evidence
+          name: mapgyver-windows-arm64-install-evidence-${{ github.run_attempt }}
           path: |
             target/package-smoke/*/*.log
             target/package-smoke/*/video-runtime.json
