@@ -29,7 +29,7 @@ const native = await openNativeEditor({
 	throw error;
 });
 const { page } = native;
-page.setDefaultTimeout(8000);
+page.setDefaultTimeout(development ? 15000 : 8000);
 const errors = [];
 page.on('pageerror', (error) => errors.push(String(error)));
 let token;
@@ -129,6 +129,29 @@ try {
 		label: 'Opening cue',
 		initial_params: []
 	});
+	const matrixMemberDefaults = await presets('inspect', {
+		kind: 'memberOptions', member: membership.member, preset: null
+	});
+	assert.deepEqual(
+		matrixMemberDefaults.options
+			.filter(({ option, value }) => option.kind === 'provider' && value.Bool === true)
+			.map(({ option }) => option.name),
+		['ordering']
+	);
+	await presets('edit', {
+		kind: 'capture',
+		preset: preset.uuid,
+		mode: { kind: 'manualSelection', members: [membership.member], slots: [] }
+	});
+	const initialMatrixState = await presets('inspect', {
+		kind: 'preset', preset: preset.uuid, after: null, limit: 32
+	});
+	assert(initialMatrixState.rows.length > 0);
+	assert(initialMatrixState.rows.every(({ target }) => target.aspect === 'matrix-order'));
+	const initialMatrixSlots = await presets('inspect', {
+		kind: 'matrixSlots', preset: preset.uuid, member: membership.member, offset: 0, limit: 32
+	});
+	assert.equal(initialMatrixSlots.total, 0);
 	for (const [name, value] of [
 		['loaded', { Bool: true }],
 		['loaded-transition', { Enum: 'Cut' }]
@@ -332,18 +355,57 @@ try {
 	const saved = await presets('inspect', { kind: 'preset', preset: preset.uuid, after: null, limit: 64 });
 	assert.equal(saved.rows.some((row) => row.target.node === playAtLoad.uuid), false);
 
-	stage = 'collapse the Matrix live controls and keep the member labels';
+	stage = 'animate the Matrix live column and keep the member labels in place';
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	const hideLive = presetMatrix.getByRole('button', { name: 'Hide live values', exact: true });
 	const showLive = presetMatrix.getByRole('button', { name: 'Show live values', exact: true });
-	const expandedHeading = await liveMember.boundingBox();
 	const toggleBounds = await hideLive.boundingBox();
 	const memberHeading = await presetMatrix.locator('.member-heading').boundingBox();
 	assert(toggleBounds.x + toggleBounds.width <= memberHeading.x + memberHeading.width);
-	await hideLive.click();
+	const liveColumnFrames = (toggle) => toggle.evaluate(async (button) => {
+		const corner = button.closest('.corner');
+		const grid = button.closest('[role="grid"]');
+		grid.scrollLeft = 0;
+		const member = corner.querySelector('.member-heading');
+		const header = grid.querySelector('[role="columnheader"][aria-colindex="2"]');
+		const cell = grid.querySelector('[role="gridcell"][aria-colindex="2"]');
+		const style = getComputedStyle(corner);
+		const fullWidth = parseFloat(style.getPropertyValue('--live-width'));
+		const collapsedWidth = member.getBoundingClientRect().width + parseFloat(style.getPropertyValue('--column-gap'));
+		const target = collapsedWidth + (button.getAttribute('aria-expanded') === 'false' ? fullWidth : 0);
+		const measure = () => ({
+			width: corner.getBoundingClientRect().width,
+			memberWidth: member.getBoundingClientRect().width,
+			headerX: header.getBoundingClientRect().x,
+			cellX: cell.getBoundingClientRect().x
+		});
+		const frames = [measure()];
+		button.click();
+		const deadline = performance.now() + 1500;
+		do {
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+			frames.push(measure());
+		} while (Math.abs(frames.at(-1).width - target) > 0.1 && performance.now() < deadline);
+		return { frames, target };
+	});
+	function assertLiveMotion({ frames, target }, animated = true) {
+		const [start] = frames;
+		assert(Math.abs(frames.at(-1).width - target) <= 0.1);
+		const min = Math.min(start.width, target);
+		const max = Math.max(start.width, target);
+		assert(max - min > 100);
+		assert.equal(frames.some(({ width }) => width > min + 1 && width < max - 1), animated);
+		for (const frame of frames) {
+			const offset = frame.width - start.width;
+			assert.equal(frame.memberWidth, start.memberWidth);
+			assert(Math.abs(frame.headerX - start.headerX - offset) < 1);
+			assert(Math.abs(frame.cellX - start.cellX - offset) < 1);
+		}
+	}
+	assertLiveMotion(await liveColumnFrames(hideLive));
 	await showLive.waitFor();
 	await liveMember.waitFor();
 	assert.equal(await liveValue.count(), 0);
-	assert((await liveMember.boundingBox()).width < expandedHeading.width - 100);
 
 	stage = 'reopen a saved project and recall the same cue through automation';
 	const project = path.join(directory, 'desktop-presets.mapgyver');
@@ -390,9 +452,13 @@ try {
 	stage = 'restore the collapsed Matrix column across a UI reconnect';
 	await showLive.waitFor();
 	assert.equal(await liveValue.count(), 0);
-	await showLive.click();
+	assertLiveMotion(await liveColumnFrames(showLive));
 	await liveValue.waitFor();
 	assert.equal(await liveValue.isChecked(), true);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	assertLiveMotion(await liveColumnFrames(hideLive), false);
+	assertLiveMotion(await liveColumnFrames(showLive), false);
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	await membersToggle.click();
 	await sash.waitFor();
 	assert.equal(await splitWidth(), savedSplitWidth);
@@ -570,6 +636,51 @@ try {
 	const activeBefore = await matrixGrid.getAttribute('aria-activedescendant');
 	await matrixGrid.press('ArrowRight');
 	assert.notEqual(await matrixGrid.getAttribute('aria-activedescendant'), activeBefore);
+
+	stage = 'show only enabled Matrix value slots in the grid and Members pane';
+	const setMatrixOption = (name, enabled) => presets('edit', {
+		kind: 'setMemberOption',
+		preset: preset.uuid,
+		member: membership.member,
+		option: { kind: 'provider', name },
+		value: { Bool: enabled }
+	});
+	await setMatrixOption('loaded', false);
+	await setMatrixOption('appearance', true);
+	await presets('edit', {
+		kind: 'capture',
+		preset: preset.uuid,
+		mode: { kind: 'manualSelection', members: [membership.member], slots: [] }
+	});
+	const matrixSlots = await presets('inspect', {
+		kind: 'matrixSlots', preset: preset.uuid, member: membership.member, offset: 0, limit: 32
+	});
+	assert(matrixSlots.total > 0);
+	const valueCount = `${matrixSlots.total} values`;
+	const aggregateRow = matrixGrid.getByRole('row').filter({
+		has: page.getByRole('rowheader', { name: 'Show Matrix', exact: true })
+	});
+	const appearanceColumn = await parentHeader.getAttribute('aria-colindex');
+	const appearanceValues = aggregateRow
+		.locator(`[role="gridcell"][aria-colindex="${appearanceColumn}"]`)
+		.getByRole('button', { name: valueCount, exact: true });
+	await appearanceValues.click();
+	const blendRow = matrixGrid.getByRole('rowheader', { name: / · Blend Mode$/ }).first();
+	await blendRow.waitFor();
+	assert.equal(await matrixGrid.getByRole('rowheader', { name: /Sibling order|Desired Column/ }).count(), 0);
+	await manager.getByRole('button', { name: 'Opening cue', exact: true }).click();
+	await membersToggle.click();
+	await sash.press('End');
+	const appearancePreview = memberPane.getByRole('button', { name: valueCount, exact: true });
+	await appearancePreview.click();
+	const blendPreview = memberPane.getByText(/ · Blend Mode$/).first();
+	await blendPreview.waitFor();
+	assert.equal(await memberPane.getByText(/Sibling order|Desired Column/).count(), 0);
+	await setMatrixOption('appearance', false);
+	await blendRow.waitFor({ state: 'detached' });
+	await blendPreview.waitFor({ state: 'detached' });
+	await appearanceValues.waitFor({ state: 'detached' });
+	await appearancePreview.waitFor({ state: 'detached' });
 	assert.deepEqual(errors, []);
 
 	const result = {
@@ -577,6 +688,7 @@ try {
 		checks: [
 			'native startup',
 			'Matrix provider options',
+			'Matrix grid and Members pane show option-selected values and keep sibling ordering hidden',
 			'desktop capture and recall',
 			'authored-only Undo and Redo',
 			'stable Cells',
@@ -594,7 +706,7 @@ try {
 			'nested Matrix wraps across three preset levels',
 			'preset header context menu and custom branch color',
 			'Members pane drag, keyboard resize and width persistence',
-			'Matrix column spacing and persistent live value collapse'
+			'Matrix live value width animates with synchronized columns, respects reduced motion and persists its collapsed state'
 		]
 	};
 	await page.getByText('Workspace ready', { exact: true }).waitFor({ state: 'hidden' });

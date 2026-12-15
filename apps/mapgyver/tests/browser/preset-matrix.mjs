@@ -85,19 +85,69 @@ try {
 	});
 	const { membership } = added.result.value;
 	const scopedSlot = { member: membership.member, target: { node: source.uuid, aspect: null } };
+	await intent({
+		kind: 'invokeAppOperation',
+		namespace: 'mapgyver.media',
+		operation: 'edit',
+		payload: { kind: 'CreateMedia', media_kind: 'SolidColor', label: 'Preset color source' }
+	});
+	await intent({
+		kind: 'invokeAppOperation',
+		namespace: 'mapgyver.media',
+		operation: 'edit',
+		payload: { kind: 'CreateMedia', media_kind: 'ParticleSystem', label: 'Preset vector source' }
+	});
 	const graph = await snapshot();
+	const colorSource = graph.nodes.find(
+		(node) =>
+			node.decl_id === 'parameters/rgba' &&
+			node.data.kind === 'parameter' &&
+			Object.hasOwn(node.data.param.value, 'Color')
+	);
+	assert(colorSource);
 	const group = graph.nodes.find((node) => node.uuid === membership.group);
+	const colorMember = await operation('edit', {
+		kind: 'addMember',
+		source: colorSource.uuid,
+		destination: { kind: 'existingGroup', group: group.uuid }
+	});
+	const colorSlot = {
+		member: colorMember.result.value.membership.member,
+		target: { node: colorSource.uuid, aspect: null }
+	};
+	const vec2 = initial.nodes.find((node) =>
+		node.data.kind === 'parameter' && !node.data.param.read_only &&
+		Object.hasOwn(node.data.param.value, 'Vec2')
+	);
+	const vec3 = graph.nodes.find((node) =>
+		node.decl_id?.endsWith('/mesh_rotation') && node.data.kind === 'parameter' &&
+		Object.hasOwn(node.data.param.value, 'Vec3')
+	);
+	assert(vec2 && vec3, 'Expected editable 2D and 3D parameters');
+	const vectorSlots = [];
+	for (const vector of [vec2, vec3]) {
+		const added = await operation('edit', {
+			kind: 'addMember',
+			source: vector.uuid,
+			destination: { kind: 'existingGroup', group: group.uuid }
+		});
+		vectorSlots.push({
+			member: added.result.value.membership.member,
+			target: { node: vector.uuid, aspect: null }
+		});
+	}
 	const folder = graph.nodes.find(
 		(node) => group.children.includes(node.node_id) && node.decl_id === 'presets'
 	);
 	const base = await preset(folder.node_id, 'Scene base');
 	const childPreset = await preset(base.node_id, 'Scene variation');
 	for (let index = 1; index <= 36; index++) await preset(folder.node_id, `Scene ${index}`);
-	let rowCount = 1;
+	let rowCount = 4;
 	for (const node of initial.nodes) {
 		if (rowCount >= 58) break;
 		if (
 			node.uuid === source.uuid ||
+			node.uuid === vec2.uuid ||
 			node.data.kind !== 'parameter' ||
 			node.data.param.read_only ||
 			Object.hasOwn(node.data.param.value, 'Trigger')
@@ -116,7 +166,7 @@ try {
 	await operation('edit', {
 		kind: 'capture',
 		preset: base.uuid,
-		mode: { kind: 'manualSelection', members: [], slots: [scopedSlot] }
+		mode: { kind: 'manualSelection', members: [], slots: [scopedSlot, colorSlot, ...vectorSlots] }
 	});
 	await operation('edit', { kind: 'recall', preset: base.uuid, mode: 'immediate', scope: { kind: 'all' } });
 	await intent({
@@ -140,6 +190,7 @@ try {
 	await addPanel.first().click();
 	await page.getByRole('menuitem', { name: 'Outliner', exact: true }).click();
 	const outliner = page.getByRole('tree', { name: 'Project tree' });
+	await page.locator('.outliner-panel').getByPlaceholder('Search...').fill(source.meta.label);
 	await outliner
 		.locator(`.outliner-item-content[data-node-id="${source.node_id}"]`)
 		.getByRole('button', { name: source.meta.label, exact: true })
@@ -166,7 +217,7 @@ try {
 	assert.equal(Number(meters.rows), rowCount + 1);
 	assert.equal(Number(meters.columns), 39);
 
-	stage = 'preview both directions and preserve values and history';
+	stage = 'preview in controls and the Presets panel without covering Matrix headers';
 	const historyBeforePreview = (await snapshot()).history;
 	assert.equal(await panel.getByRole('combobox', { name: 'Group', exact: true }).count(), 0);
 	await variation.hover();
@@ -178,12 +229,21 @@ try {
 	await field.hover();
 	await incoming.waitFor({ state: 'hidden' });
 	await dashboardIncoming.waitFor({ state: 'hidden' });
-	await variation
-		.locator('.preset-preview-value.inherited')
-		.getByText(capturedValue.Enum)
-		.waitFor();
+	await addPanel.first().click();
+	await page.getByRole('menuitem', { name: 'Presets', exact: true }).click();
+	const manager = page.getByRole('region', { name: 'Presets', exact: true });
+	const savedPreview = manager.locator('.preset-preview-value.inherited').getByText(capturedValue.Enum);
+	const headerPreviews = grid.getByRole('columnheader').locator('.preset-preview-value');
+	await field.hover();
+	await savedPreview.waitFor();
+	assert.equal(await headerPreviews.count(), 0);
 	await page.getByRole('tab').filter({ hasText: /^Preset Matrix$/ }).hover();
-	await variation.locator('.preset-preview-value').waitFor({ state: 'hidden' });
+	await savedPreview.waitFor({ state: 'hidden' });
+	await grid.getByRole('rowheader', { name: source.meta.label, exact: true }).getByText(source.meta.label).hover();
+	await savedPreview.waitFor();
+	assert.equal(await headerPreviews.count(), 0);
+	await page.getByRole('tab').filter({ hasText: /^Preset Matrix$/ }).hover();
+	await savedPreview.waitFor({ state: 'hidden' });
 	const afterPreview = await snapshot();
 	assert.deepEqual(afterPreview.history, historyBeforePreview);
 	assert.deepEqual(
@@ -217,6 +277,83 @@ try {
 	await selected.getByRole('combobox').selectOption(capturedValue.Enum);
 	await menuAction('Restore inheritance');
 	await selected.locator('.inherited').waitFor();
+
+	stage = 'edit a stored color above the frozen headers without changing the grid layout';
+	const colorCell = grid
+		.getByRole('row')
+		.filter({ has: page.getByRole('rowheader', { name: colorSource.meta.label, exact: true }) })
+		.locator('[aria-colindex="2"]');
+	const swatch = colorCell.getByRole('button', { name: 'Open color picker' });
+	await swatch.waitFor();
+	const cellBounds = await colorCell.boundingBox();
+	await swatch.click();
+	const picker = page.getByRole('dialog', { name: 'Color picker', exact: true });
+	await picker.waitFor();
+	assert(await picker.evaluate((element) => element.matches(':popover-open')));
+	assert.equal(
+		await picker.evaluate((element) => getComputedStyle(element, '::backdrop').backgroundColor),
+		'rgba(0, 0, 0, 0)'
+	);
+	await picker.evaluate((element) =>
+		Promise.all(element.getAnimations().map((animation) => animation.finished))
+	);
+	assert.deepEqual(await colorCell.boundingBox(), cellBounds);
+	const bounds = await picker.boundingBox();
+	const anchor = await swatch.boundingBox();
+	const viewport = page.viewportSize();
+	assert(bounds && anchor && viewport);
+	assert(bounds.x >= 0 && bounds.x + bounds.width <= viewport.width);
+	assert(bounds.y >= 0 && bounds.y + bounds.height <= viewport.height);
+	assert(bounds.x < anchor.x + anchor.width && bounds.x + bounds.width > anchor.x);
+	const distance = Math.max(bounds.y - anchor.y - anchor.height, anchor.y - bounds.y - bounds.height);
+	assert(distance >= 0 && distance <= 12, 'Picker opens just above or below the swatch');
+	await picker.getByLabel('Hex color').fill('ff0000');
+	await page.keyboard.press('Escape');
+	await page.locator('.cp-dialog').waitFor({ state: 'detached' });
+	assert(await swatch.evaluate((element) => element === document.activeElement));
+	await swatch.click();
+	assert.equal(await picker.getByLabel('Hex color').inputValue(), 'ff0000');
+	assert.equal(await selected.getAttribute('aria-selected'), 'false');
+	await selected.locator('.matrix-cell').click();
+	assert.equal(await selected.getAttribute('aria-selected'), 'true');
+	await page.locator('.cp-dialog').waitFor({ state: 'detached' });
+	assert.deepEqual(
+		(await snapshot()).nodes.find((node) => node.uuid === colorSource.uuid).data.param.value,
+		colorSource.data.param.value
+	);
+
+	stage = 'fit the live, local and inherited vector editors within their rows';
+	const assertVectorRows = async (live) => {
+		await page.waitForFunction((live) => {
+			const grid = document.querySelector('[aria-label="Preset cells"]');
+			const row = (index) => grid.querySelector(`[role="row"][aria-rowindex="${index}"]`);
+			for (const [index, dimensions] of [[4, 2], [5, 3]]) {
+				const current = row(index);
+				const bounds = current?.getBoundingClientRect();
+				const next = row(index + 1)?.getBoundingClientRect();
+				if (!bounds || !next || bounds.bottom > next.top) return false;
+				const editors = current.querySelectorAll(
+					'.live-value .multi-number-editor, [aria-colindex="2"] .multi-number-editor, [aria-colindex="3"] .multi-number-editor'
+				);
+				if (editors.length !== (live ? 3 : 2)) return false;
+				for (const editor of editors) {
+					const card = editor.closest('.live-value, .matrix-cell').getBoundingClientRect();
+					const fields = editor.querySelectorAll('.single-number-editor');
+					if (fields.length !== dimensions) return false;
+					for (const field of fields) {
+						const fieldBounds = field.getBoundingClientRect();
+						if (fieldBounds.top < card.top || fieldBounds.bottom > card.bottom) return false;
+					}
+				}
+			}
+			return row(5).getBoundingClientRect().height > row(4).getBoundingClientRect().height;
+		}, live);
+	};
+	await assertVectorRows(true);
+	await grid.getByRole('button', { name: 'Hide live values' }).click();
+	await assertVectorRows(false);
+	await grid.getByRole('button', { name: 'Show live values' }).click();
+	await assertVectorRows(true);
 
 	stage = 'keep direct parameter members on a single row';
 	assert.equal(await grid.getByRole('button', { name: `Expand ${source.meta.label}` }).count(), 0);
@@ -259,9 +396,6 @@ try {
 	await preset(secondFolder.node_id, 'Second Matrix preset');
 	const matrixTab = page.getByRole('tab').filter({ hasText: /^Preset Matrix$/ });
 	await matrixTab.getByRole('button', { name: 'Lock panel content', exact: true }).click();
-	await addPanel.first().click();
-	await page.getByRole('menuitem', { name: 'Presets', exact: true }).click();
-	const manager = page.getByRole('region', { name: 'Presets', exact: true });
 	const search = manager.getByRole('searchbox');
 	await search.fill(secondGroup.meta.label);
 	await manager.getByRole('button', { name: secondGroup.meta.label, exact: true }).click();
@@ -271,6 +405,38 @@ try {
 	await search.fill(group.meta.label);
 	await manager.getByRole('button', { name: group.meta.label, exact: true }).click();
 	await grid.getByRole('columnheader', { name: 'Scene base' }).waitFor();
+
+	stage = 'group Matrix members in their authored nested folders';
+	const memberRoot = (await snapshot()).nodes.find(
+		(node) => group.children.includes(node.node_id) && node.decl_id === 'members'
+	);
+	async function createFolder(parent, label) {
+		const ack = await intent({ kind: 'createUserItem', parent, node_type: 'folder', label, initial_params: [] });
+		return ack.created_node;
+	}
+	const controlsFolder = await createFolder(memberRoot.node_id, 'Controls');
+	const renderingFolder = await createFolder(controlsFolder.node_id, 'Rendering');
+	const memberNode = (await snapshot()).nodes.find((node) => node.uuid === membership.member);
+	await intent({ kind: 'moveNode', node: memberNode.node_id, new_parent: renderingFolder.node_id });
+	await intent({ kind: 'moveNode', node: controlsFolder.node_id, new_parent: memberRoot.node_id });
+	const controlsHeader = grid.getByRole('rowheader', { name: 'Controls', exact: true });
+	const renderingHeader = grid.getByRole('rowheader', { name: 'Rendering', exact: true });
+	const sourceHeader = grid.getByRole('rowheader', { name: source.meta.label, exact: true });
+	const rowFor = (name) => grid.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
+	await controlsHeader.waitFor();
+	assert.equal(await rowFor('Controls').getAttribute('aria-rowindex'), '2');
+	assert.equal(await rowFor('Rendering').getAttribute('aria-rowindex'), '3');
+	assert.equal(await rowFor(source.meta.label).getAttribute('aria-rowindex'), '4');
+	assert.equal(await rowFor('Controls').getByRole('gridcell').count(), 0);
+	assert.equal(await rowFor('Rendering').getByRole('gridcell').count(), 0);
+	await cell(4, 3).locator('.inherited').waitFor();
+	assert.equal(await cell(4, 3).getByRole('combobox').inputValue(), capturedValue.Enum);
+	await controlsHeader.getByRole('button', { name: 'Collapse Controls', exact: true }).click();
+	await renderingHeader.waitFor({ state: 'detached' });
+	await sourceHeader.waitFor({ state: 'detached' });
+	await grid.press('Enter');
+	await renderingHeader.waitFor();
+	await cell(4, 3).locator('.inherited').waitFor();
 
 	stage = 'clear Matrix data on project replacement';
 	await post('project-new', {});
@@ -284,6 +450,9 @@ try {
 				passed: true,
 				rows: rowCount,
 				columns: 38,
+				colorPickerOutsideClick: true,
+				variableRowHeights: true,
+				nestedMemberFolders: true,
 				originMounted: first,
 				endMounted: far
 			},
