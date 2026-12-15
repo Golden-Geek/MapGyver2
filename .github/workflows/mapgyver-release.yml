@@ -2,24 +2,42 @@ name: Publish MapGyver 2 beta
 
 on:
   push:
-    tags: ['1.0.0b*', 'mapgyver-b14-recovery-*']
+    tags: ['1.0.0b*']
+  workflow_dispatch:
+    inputs:
+      recover_beta_15:
+        description: Verify and publish the installers retained by the original beta 15 run
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 env:
-  MAPGYVER_RELEASE_TAG: ${{ startsWith(github.ref_name, 'mapgyver-b14-recovery-') && '1.0.0b14' || github.ref_name }}
-  MAPGYVER_B14_COMMIT: '64f81bba6ee3cefe28f74cab4c7440bdb2141647'
-  MAPGYVER_B14_RUN: '49111517855'
-  MAPGYVER_B14_ARTIFACTS: '16676241980,16676060960,16676001168,16675852735'
+  MAPGYVER_RELEASE_TAG: ${{ inputs.recover_beta_15 && '1.0.0b15' || github.ref_name }}
+  MAPGYVER_B15_COMMIT: 'c68df4a19348ff7184ae594c7e5e8ca5454dbcbf'
+  MAPGYVER_B15_RUN: '49428950958'
 
 concurrency:
-  group: mapgyver-release-${{ startsWith(github.ref_name, 'mapgyver-b14-recovery-') && '1.0.0b14' || github.ref_name }}
+  group: mapgyver-release-${{ inputs.recover_beta_15 && '1.0.0b15' || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  source:
-    name: Verify the original beta tag and reusable packages
+  desktop:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/mapgyver-platform.yml
+
+  linux-arm:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/mapgyver-linux-arm.yml
+
+  windows-arm64:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/mapgyver-windows-arm64.yml
+
+  verify-beta-15:
+    if: inputs.recover_beta_15 && github.ref == 'refs/heads/main'
+    name: Verify the original beta 15 build and artifacts
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -27,57 +45,85 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v6
-        if: startsWith(github.ref_name, 'mapgyver-b14-recovery-')
-      - name: Confirm release source and previously verified platform jobs
-        if: startsWith(github.ref_name, 'mapgyver-b14-recovery-')
+        with:
+          ref: refs/tags/1.0.0b15
+
+      - name: Confirm the tag, source run and retained packages
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          git fetch --no-tags --depth=1 origin "refs/tags/$MAPGYVER_RELEASE_TAG:refs/tags/$MAPGYVER_RELEASE_TAG"
-          tag_commit=$(git rev-parse "refs/tags/$MAPGYVER_RELEASE_TAG^{commit}")
-          test "$tag_commit" = "$MAPGYVER_B14_COMMIT"
-          git diff --exit-code "$tag_commit" HEAD -- . \
-            ':(exclude).github/workflows/mapgyver-platform.yml' \
-            ':(exclude).github/workflows/mapgyver-release.yml' \
-            ':(exclude).github/workflows/mapgyver-windows-arm64.yml' \
-            ':(exclude)tools/mapgyver/ffmpeg/build-encoder-dependencies.py' \
-            ':(exclude)tools/mapgyver/ffmpeg/build-windows-arm64.sh' \
-            ':(exclude)tools/mapgyver/ffmpeg/prepare-macos.sh' \
-            ':(exclude)tools/mapgyver/ffmpeg/tests/macos-cache.sh'
-          run="repos/$GITHUB_REPOSITORY/actions/runs/$MAPGYVER_B14_RUN"
-          gh api "$run" | jq -e --arg sha "$tag_commit" --arg tag "$MAPGYVER_RELEASE_TAG" \
-            '.head_sha == $sha and .head_branch == $tag and .event == "push"'
+          test "$(git rev-parse HEAD)" = "$MAPGYVER_B15_COMMIT"
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$MAPGYVER_B15_RUN"
+          gh api "$run" | jq -e --arg sha "$MAPGYVER_B15_COMMIT" \
+            '.head_sha == $sha and .head_branch == "1.0.0b15" and .event == "push" and .path == ".github/workflows/mapgyver-release.yml"'
           jobs=$(gh api "$run/attempts/1/jobs")
           for job in \
+            'desktop / MapGyver macOS bundle (arm64)' \
+            'desktop / MapGyver macOS bundle (x86_64)' \
             'desktop / MapGyver Debian package, desktop and preview (Linux x86_64)' \
             'desktop / MapGyver Windows x64 installer' \
             'linux-arm / Build and test the Debian 13 arm64 package' \
-            'linux-arm / Build and test the Debian 13 armhf package'; do
+            'linux-arm / Build and test the Debian 13 armhf package' \
+            'windows-arm64 / Verify FFmpeg with native Windows ARM64'; do
             jq -e --arg name "$job" '.jobs | any(.name == $name and .conclusion == "success")' <<< "$jobs"
           done
-          gh api "$run/artifacts" | jq -e --arg ids "$MAPGYVER_B14_ARTIFACTS" \
+          jq -e '.jobs | any(.name == "windows-arm64 / Build and install the Windows ARM64 app" and
+            any(.steps[]; .name == "Run actions/upload-artifact@v7" and .conclusion == "success"))' <<< "$jobs"
+          gh api "$run/artifacts" | jq -e \
+            --arg ids '16831400848,16831230799,16829517008,16829413036,16829327826,16828741669,16828182098,16828565133' \
             '[.artifacts[] | select(.expired == false and .size_in_bytes > 0) | .id | tostring] as $available
             | ($ids | split(",")) - $available == []'
 
-  desktop:
-    needs: source
-    uses: ./.github/workflows/mapgyver-platform.yml
-    with:
-      macos_only: ${{ startsWith(github.ref_name, 'mapgyver-b14-recovery-') }}
+  recover-beta-15:
+    needs: verify-beta-15
+    name: Smoke-test the original beta 15 Windows ARM64 installer
+    runs-on: windows-11-arm
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/1.0.0b15
 
-  linux-arm:
-    if: ${{ !startsWith(github.ref_name, 'mapgyver-b14-recovery-') }}
-    uses: ./.github/workflows/mapgyver-linux-arm.yml
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: '16829413036'
+          path: ${{ runner.temp }}/mapgyver-installer
+          run-id: ${{ env.MAPGYVER_B15_RUN }}
+          github-token: ${{ github.token }}
 
-  windows-arm64:
-    needs: source
-    uses: ./.github/workflows/mapgyver-windows-arm64.yml
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: '16828565133'
+          path: ${{ runner.temp }}/mapgyver-ffmpeg-arm64
+          run-id: ${{ env.MAPGYVER_B15_RUN }}
+          github-token: ${{ github.token }}
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          architecture: arm64
+
+      - name: Smoke-test silent install, startup and uninstall
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $installers = @(Get-ChildItem "$env:RUNNER_TEMP/mapgyver-installer/*-setup.exe")
+          if ($installers.Count -ne 1) { throw 'Expected one MapGyver ARM64 installer.' }
+          ./apps/mapgyver/tests/package/silent-install.ps1 -Installer $installers[0].FullName `
+            -Arm64FfmpegSdk (Join-Path $env:RUNNER_TEMP 'mapgyver-ffmpeg-arm64')
 
   publish:
     name: Publish the CI-verified installers
-    needs: [desktop, linux-arm, windows-arm64]
-    if: ${{ !cancelled() && needs.desktop.result == 'success' && needs.windows-arm64.result == 'success' && (needs.linux-arm.result == 'success' || (startsWith(github.ref_name, 'mapgyver-b14-recovery-') && needs.linux-arm.result == 'skipped')) }}
+    needs: [desktop, linux-arm, windows-arm64, recover-beta-15]
+    if: >-
+      ${{ !cancelled() && (inputs.recover_beta_15 && needs.recover-beta-15.result == 'success' ||
+      !inputs.recover_beta_15 && needs.desktop.result == 'success' &&
+      needs.linux-arm.result == 'success' && needs.windows-arm64.result == 'success') }}
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -85,19 +131,20 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          submodules: recursive
+          ref: ${{ inputs.recover_beta_15 && 'refs/tags/1.0.0b15' || github.sha }}
 
       - uses: actions/download-artifact@v8
+        if: ${{ !inputs.recover_beta_15 }}
         with:
           pattern: mapgyver*
           path: packages-to-publish
 
       - uses: actions/download-artifact@v8
-        if: startsWith(github.ref_name, 'mapgyver-b14-recovery-')
+        if: inputs.recover_beta_15
         with:
-          artifact-ids: ${{ env.MAPGYVER_B14_ARTIFACTS }}
+          artifact-ids: '16831400848,16831230799,16829517008,16829413036,16829327826,16828741669,16828182098'
           path: packages-to-publish
-          run-id: ${{ env.MAPGYVER_B14_RUN }}
+          run-id: ${{ env.MAPGYVER_B15_RUN }}
           github-token: ${{ github.token }}
 
       - uses: actions/setup-node@v6
@@ -162,16 +209,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$MAPGYVER_RELEASE_TAG
-          release_commit=$GITHUB_SHA
+          release_commit=$(git rev-parse HEAD)
           notes="apps/mapgyver/releases/$tag.md"
-          if [[ "$GITHUB_REF_NAME" != "$tag" ]]; then
-            release_commit=$MAPGYVER_B14_COMMIT
-            original_notes="$notes"
-            notes=$(mktemp)
-            cp "$original_notes" "$notes"
-            printf '\nThe macOS and Windows ARM64 installers include packaging fixes from [commit %s](https://github.com/%s/commit/%s). The other installers passed qualification in the [original beta 14 run](https://github.com/%s/actions/runs/%s).\n' \
-              "${GITHUB_SHA:0:9}" "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$MAPGYVER_B14_RUN" >> "$notes"
-          fi
           remote_commit=$(git ls-remote --exit-code origin "refs/tags/$tag^{}" | cut -f1)
           test "$remote_commit" = "$release_commit"
           expected=$(find release -maxdepth 1 -type f -printf '%f\n' | sort)

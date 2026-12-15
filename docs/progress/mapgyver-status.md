@@ -1,6 +1,6 @@
 # MapGyver status
 
-Updated 14 December 2026. Only accepted gates count toward delivery.
+Updated 15 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
@@ -25,6 +25,7 @@ Updated 14 December 2026. Only accepted gates count toward delivery.
 | [Preset Matrix header load controls](evidence/presets-matrix-header-load-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Presets navigation](evidence/presets-navigation-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Overlapping preset load progress](evidence/presets-overlap-progress-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
+| [Release CI](#release-ci) | `???` **0%** | 0 / 3 gates |
 
 ## Past
 
@@ -380,6 +381,21 @@ without drawing a focus outline around the viewport.
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/ec08e7250faccd195a2c61f0b0b05da4bdfaacce)
 
 ## Current
+
+### Release CI
+
+Beta 15 produced all seven installers. The Windows ARM64 package took 15m 44s.
+The separate Spout receiver build took 12m 4s and the runner lost communication
+during qualification. Windows x64 ran without a Rust or FFmpeg cache. Its build
+step took 43 minutes, including 26 minutes in Cargo. Intel macOS spent 36m 29s
+in Cargo with an FFmpeg cache hit.
+[Original beta run](https://github.com/Golden-Geek/MapGyver2/actions/runs/49428950958) ?
+[ARM64 runner failure](https://github.com/Golden-Geek/MapGyver2/actions/runs/49428950958/job/152149977038)
+
+The first gate recovers beta 15 at its published tag by verifying the retained
+ARM64 installer on a fresh runner and publishing the original packages. The
+second gate validates the fast release path and the manual qualification entry
+point. The third measures a complete hosted package run.
 
 ### Overlapping preset load progress
 
