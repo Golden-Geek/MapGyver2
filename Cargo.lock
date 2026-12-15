@@ -2217,6 +2217,7 @@ dependencies = [
  "golden_application",
  "golden_context",
  "golden_core_macros",
+ "golden_extensions",
  "golden_io",
  "golden_model",
  "golden_parameters",
@@ -2229,6 +2230,20 @@ dependencies = [
  "serde",
  "serde_json",
  "slotmap",
+ "ts-rs",
+ "uuid",
+]
+
+[[package]]
+name = "golden_extensions"
+version = "0.1.0"
+dependencies = [
+ "golden_parameters",
+ "semver",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.18",
  "ts-rs",
  "uuid",
 ]
