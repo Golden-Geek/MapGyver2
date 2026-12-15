@@ -413,8 +413,17 @@ seven optimized packages and warms the release dependency caches for tag runs.
 The workflow definitions passed actionlint, the pinned Cargo metadata and
 formatting checks and the MapGyver UI check. The new startup smoke passed
 locally with the published beta 15 package in clean Ubuntu 24.04 using pinned
-Node. GitHub admitted all seven release targets and the selected ARM64
-qualification job. Hosted smoke results, qualification and timings are pending.
+Node. The same package passed the manual authoring, history and Save/New/Load
+checks when qualification was enabled.
+
+Hosted Windows ARM64 passed in 12m 05s, with an 18-second install, startup and
+uninstall check. It restored the pinned FFmpeg SDK in the eight-second SDK job
+and skipped the independent Spout receiver build. Debian arm64 passed in
+13m 31s and Debian armhf in 19m 43s, including clean package installation and
+startup. The separately dispatched Windows ARM64 qualification reached the
+Spout receiver build. The remaining platform timings and native results are
+pending.
+[Windows ARM64 release smoke](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437919429)
 [Fast package run](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650) ·
 [Manual ARM64 qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514583664)
 

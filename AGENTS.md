@@ -9,6 +9,7 @@
 - Update the `golden/` pin only to a published, verified commit. Test ordinary authoring through the product's existing startup and automation entry points. Qualify installers and native hardware after the software checks pass.
 - Stay on `main` in Golden unless the work needs a separate branch. When branch work is done, merge it into `main` and delete the temporary branch locally and remotely. Keep MapGyver pins fetchable.
 - Run locked Cargo and npm checks with the pinned platform tools. Use `cargo fmt --all` for MapGyver and check Golden's formatting separately when changing the pin. Keep test code and fixtures under `tests/`.
+- Keep tag-triggered CI to packaging, package smoke checks, signing, and publishing. Put feature-specific checks and independent native probes in the [manual qualification workflow](.github/workflows/mapgyver-qualification.yml).
 - When pushing a new beta or committing and pushing all changes, clean the checkout's disposable build targets after the final local checks and before pushing. Preview with `npm run clean:preview`, then run `npm run clean` to retain installed dependencies and prepared SDKs. Keep required release artifacts and test evidence outside the targets before cleanup. Leave active builds and other worktrees alone, and report any deferred cleanup.
 
 ## Implementing plans in goal mode
