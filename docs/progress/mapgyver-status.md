@@ -25,7 +25,7 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 | [Preset Matrix header load controls](evidence/presets-matrix-header-load-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Presets navigation](evidence/presets-navigation-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Overlapping preset load progress](evidence/presets-overlap-progress-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
-| [Release CI](#release-ci) | `???` **0%** | 0 / 3 gates |
+| [Release CI](#release-ci) | `??????????` **33%** | 1 / 3 gates |
 
 ## Past
 
@@ -392,10 +392,13 @@ in Cargo with an FFmpeg cache hit.
 [Original beta run](https://github.com/Golden-Geek/MapGyver2/actions/runs/49428950958) ?
 [ARM64 runner failure](https://github.com/Golden-Geek/MapGyver2/actions/runs/49428950958/job/152149977038)
 
-The first gate recovers beta 15 at its published tag by verifying the retained
-ARM64 installer on a fresh runner and publishing the original packages. The
-second gate validates the fast release path and the manual qualification entry
-point. The third measures a complete hosted package run.
+The beta 15 recovery gate is accepted. A fresh Windows ARM64 runner verified
+silent install, runtime integrity, packaged startup and uninstall. The recovery
+workflow took 1m 46s and published the original tag with all seven platform
+downloads, the FFmpeg source archive, both macOS updater bundles and a signed
+manifest for four desktop targets.
+[Recovery evidence](https://github.com/Golden-Geek/MapGyver2/actions/runs/49512727901) ?
+[Published beta 15](https://github.com/Golden-Geek/MapGyver2/releases/tag/1.0.0b15)
 
 ### Overlapping preset load progress
 
@@ -410,4 +413,11 @@ The Preset Plan's seven gates are accepted.
 
 ## Next
 
+- Release CI gate 2. Keep packaging, bounded startup and package-integrity
+  checks, signing and publishing on the release path. Move authoring, browser,
+  native output, particle and Windows ARM64 Spout receiver qualification to a
+  manual workflow. Stop duplicate platform builds on pushes to main and use
+  the default branch to warm reusable SDK and release compilation caches.
+- Release CI gate 3. Run all seven fast package jobs on GitHub, verify their
+  artifacts and smoke checks, and compare the hosted timings with beta 15.
 - [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) tracks the extension work.
