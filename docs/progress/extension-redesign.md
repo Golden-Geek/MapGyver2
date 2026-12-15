@@ -561,3 +561,33 @@ node crates/golden_core/tests/fixtures/extension_host_app/verify-level.mjs targe
 ```
 
 The Level runner also accepts `desktop` and `script` for the other lanes.
+
+## X13 starters and offline tools checkpoint
+
+The portable Windows x64 tool ran both starters outside the checkouts using
+its bundled Node 26.5.0 and with Rust removed from `PATH`. Two independent
+assemblies matched across 176 files. A generated project's SDK installed with
+`npm ci --offline --ignore-scripts` from its vendor tarball and a fresh cache.
+The portable bundle includes the [pinned Node release license](https://raw.githubusercontent.com/nodejs/node/v26.5.0/LICENSE).
+
+Explicit author tests checked typed inputs and results in fresh QuickJS
+runtimes. Clock assertions, a mismatched result and an infinite handler
+exercised the fixed clock, diagnostics and the real execution deadline.
+Inspection succeeded on source that threw during explicit test preparation. The Level starter
+produced the X12 archive digest and its ordinary headless run matched the X11
+semantics trace. The greeting starter published a typed proposal and a
+Greeting node declaration with a Golden string parameter.
+
+The locked Golden workspace check, 33 focused Rust tests, 447 Golden UI tests
+and both UI checks passed. Bundled MapGyver passed the Source Inspector,
+catalog and Save, New and Open smoke checks. Tool inventories, archives,
+trace and logs are stored with the X00 evidence under
+`x13-starter-accepted-checkpoint`.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/ab1c461ba8e01570ca72a729fbbe36dcf80cd182)
+
+Use the [Golden packaging instructions](https://github.com/Golden-Geek/GoldenCore/tree/ab1c461ba8e01570ca72a729fbbe36dcf80cd182/tools/extension-tool)
+to build two bundles. From Golden, run `verify-starter.mjs` with both bundle
+paths, the Level fixture binary and a new evidence directory.
+
+Development session authorization, watching and replacing a running
+candidate, and the in-app Create action remain open for X13.

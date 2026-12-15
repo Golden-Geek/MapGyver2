@@ -22,8 +22,8 @@ Phases 0 through 2 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X12 accepted. The public CLI builds, inspects and validates extensions. [Verification](extension-redesign.md#x12-public-author-cli)
+- X13 checkpoint. Starter generation, isolated author tests and the portable tool bundle verified. [Verification](extension-redesign.md#x13-starters-and-offline-tools-checkpoint)
 
 ## Next
 
-- X13 starter generation, author tests, live development and offline tool distribution.
+- Finish X13 with authorized live reload and the in-app Create action.
