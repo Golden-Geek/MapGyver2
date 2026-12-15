@@ -1170,8 +1170,8 @@ identifies the app, receiver, project files, host architecture and observed GPU.
 retains the aggregate receipt and failure details without changing the default installer check.
 
 After the candidate revision is available on GitHub, dispatch the test with
-`gh workflow run mapgyver-qualification.yml --ref <candidate> -f platform=windows-arm64`.
-Use the `mapgyver-windows-arm64-install-evidence` artifact to verify Media Preview and Screen
+`gh workflow run mapgyver-qualification.yml --ref <candidate> -f platform=windows-arm64 -f arm64_particle_performance=true`.
+Use the `mapgyver-windows-arm64-install-evidence-<attempt>` artifact to verify Media Preview and Screen
 fan-out, the six 1080p and 4K cohorts, and live retirement after repeated create and delete.
 The earlier hosted ARM64 run exercised Spout color and video output, not particles.
 [Prior ARM64 installer run](https://github.com/Golden-Geek/MapGyver2/actions/runs/48497066296)
