@@ -462,3 +462,32 @@ with the X00 evidence.
 cargo build --locked -p golden_extension_host_fixture --bin golden_level_host_fixture
 node crates/golden_core/tests/fixtures/extension_host_app/verify-level.mjs target/debug/golden_level_host_fixture.exe ../../MapGyver2-extension-evidence/x11-headless-check headless
 ```
+
+## X11 script and desktop parity
+
+The same Level fixture ran in four lanes on Windows 11 x64. Headless startup and
+the visible desktop WebView each exercised HTTP/WebSocket automation and an
+ordinary project script using `gc.invokeAppOperation`. All four produced the
+same ten-step trace and saved values, including one value event per committed
+change, rejection of 12 and a held reply rejected after the Triple update.
+The WebView authenticated and sent its own HTTP and WebSocket requests.
+
+The normalized traces matched at SHA-256
+`3baf886050911eb356956bd5a90c29f582cfcf2094cec1801db6163290fa5a67`.
+All four reopened projects reported value 9 with the same requested choice.
+The projects, host logs, raw script receipts and saved values are stored with
+the X00 evidence under `x11-accepted-*`.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/9aba31a014f1b87ca6721f55616b0d84d37af287)
+[Fixture and runner](https://github.com/Golden-Geek/GoldenCore/tree/9aba31a014f1b87ca6721f55616b0d84d37af287/crates/golden_core/tests/fixtures/extension_host_app)
+
+The script ownership test removed the requesting script while its decision
+reply was parked. The worker returned cancellation and left the parameter,
+history and event cursor intact.
+
+The locked Golden workspace check, 53 focused Rust tests, 447 Golden UI tests
+and both UI checks passed. The bundled MapGyver build passed Source Inspector,
+catalog and Save, New and Open. The build hashes are stored with the X00 evidence.
+
+From Golden, build `golden_level_host_fixture` as shown above. Run
+`verify-level.mjs` with a fresh evidence directory for each combination of
+`headless` or `desktop` and `automation` or `script`.

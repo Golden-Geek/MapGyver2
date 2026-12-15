@@ -4,10 +4,10 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `████░░░░░░` **44%** | 11 / 25 gates |
+| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `█████░░░░░` **48%** | 12 / 25 gates |
 | [Phase 0 · Remove the experiment](extension-redesign.md) | `██████████` **100%** | 2 / 2 gates |
 | [Phase 1 · Golden foundation](extension-redesign.md#x02-portable-contracts) | `██████████` **100%** | 5 / 5 gates |
-| [Phase 2 · First behavior loop](extension-redesign.md#x07-generic-authored-objects) | `████████░░` **80%** | 4 / 5 gates |
+| [Phase 2 · First behavior loop](extension-redesign.md#x07-generic-authored-objects) | `██████████` **100%** | 5 / 5 gates |
 | Phase 3 · Developer experience | `░░░░░░░░░░` **0%** | 0 / 2 gates |
 | Phase 4 · Workbench | `░░░░░░░░░░` **0%** | 0 / 2 gates |
 | Phase 5 · Execution and modules | `░░░░░░░░░░` **0%** | 0 / 4 gates |
@@ -18,12 +18,12 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 
 [Presets and release CI status before the redesign](https://github.com/Golden-Geek/MapGyver2/blob/bb9c1ab236862b9788ec559c4a696c1efff9016d/docs/progress/mapgyver-status.md)
 
-Phases 0 and 1 accepted. [Verification ledger](extension-redesign.md)
+Phases 0 through 2 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X11 checkpoint verifies the Level loop through headless HTTP and WebSocket automation. [Verification](extension-redesign.md#x11-headless-automation-checkpoint)
+- X11 accepted. Level command parity verified across scripts, automation and desktop. [Verification](extension-redesign.md#x11-script-and-desktop-parity)
 
 ## Next
 
-- Finish X11 with script parity and the desktop WebView smoke.
+- X12 host and publisher SDK exports and package tooling.
