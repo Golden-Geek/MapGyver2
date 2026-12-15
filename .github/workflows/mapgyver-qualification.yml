@@ -8,6 +8,10 @@ on:
         type: choice
         default: all
         options: [all, desktop, linux-arm, windows-arm64]
+      arm64_particle_performance:
+        description: Include hardware particle performance measurements on Windows ARM64
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -30,3 +34,4 @@ jobs:
     uses: ./.github/workflows/mapgyver-windows-arm64.yml
     with:
       qualification: true
+      particle_qualification: ${{ inputs.arm64_particle_performance }}

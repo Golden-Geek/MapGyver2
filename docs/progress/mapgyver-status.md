@@ -427,7 +427,13 @@ with a cold Rust cache, including 44m 20s to build and 13 seconds to check the
 relocated bundle and packaged startup. It saved the release Rust cache.
 The manual Windows ARM64 job passed the native FFmpeg import check, built
 the Spout receiver in 12m 10s and saved it to the cache in three seconds
-before starting native fixtures.
+before starting native fixtures. Its hosted Windows runner continued to report
+the native test step as running past the step timeout. The manual workflow
+now runs qualification on a separate runner with the installer from the
+package job, so a failed qualification can be retried without rebuilding the
+installer. The hardware particle benchmark again has an explicit manual
+switch. The release package and smoke steps are identical to the warm run.
+Actionlint and the PowerShell parser passed for the revised job.
 [Apple Silicon package](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795161) ·
 [Windows x64 package](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795608) ·
 [Intel macOS package](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795710)
