@@ -22,8 +22,8 @@ Phases 0 through 2 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X13 checkpoint. Starter generation, isolated author tests and the portable tool bundle verified. [Verification](extension-redesign.md#x13-starters-and-offline-tools-checkpoint)
+- X13 checkpoint. Authorized development revisions and installed revision restoration verified. [Verification](extension-redesign.md#x13-development-manager-checkpoint)
 
 ## Next
 
-- Finish X13 with authorized live reload and the in-app Create action.
+- Connect the author CLI watcher to local development sessions and add the in-app Create action.

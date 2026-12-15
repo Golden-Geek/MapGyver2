@@ -591,3 +591,32 @@ paths, the Level fixture binary and a new evidence directory.
 
 Development session authorization, watching and replacing a running
 candidate, and the in-app Create action remain open for X13.
+
+## X13 development manager checkpoint
+
+The local manager authorizes one attachment lifetime and explicit scopes per
+package. Its development archive and grants live separately from the
+installed profile. Tests covered a package with no installed revision,
+same-digest installed and development grants, a superseded preparation, failed
+activation, stale authorization and restoration of the installed selection.
+
+The fixture opened the development session through the trusted local manager.
+Its ordinary headless and desktop lanes exercised automation and project
+scripts during cutover. The parked reply was rejected, failed development
+activation kept Triple, disconnect restored Double, and a fresh attachment
+restored Triple. The installed profile stayed byte-identical.
+
+The four development semantics traces matched at SHA-256
+`e3260ac5d378655916af0deb61e60d84704d77d551efeaf5a3caf9e81feaf5b8`.
+The installed regression matched X11. The traces and test logs are stored
+with the X00 evidence under `x13-manager-development-*` and
+`x13-manager-installed-regression`.
+
+The locked Golden workspace check, 39 focused Rust tests, 447 Golden UI tests
+and both UI checks passed. Bundled MapGyver passed the Source Inspector,
+catalog and Save, New and Open smoke checks.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/3e0dde3cfaab75233defa6daad16891208c153ad)
+
+From Golden, run `verify-level.mjs` with the fixture binary, a new evidence
+directory, a lane and surface, the verified X13 Level archive, and
+`development` as the final argument.
