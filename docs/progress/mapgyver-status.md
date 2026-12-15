@@ -444,11 +444,16 @@ package before the separately retryable smoke job. The clean container uses
 the runner's Ubuntu mirror list with bounded APT network waits. A local
 Ubuntu 24.04 container fell back from a deliberately unavailable first mirror
 and then passed package startup, encoder and shutdown checks with beta 15.
-All seven targets in the corrected hosted run have started. The Intel macOS and
-Windows x64 Rust caches and the Windows x64 FFmpeg cache were read after
-that run started. The corrected run and native qualification are in progress.
+On the corrected hosted run, the clean Ubuntu installer check downloaded
+the saved package and passed in 51 seconds using the runner's Azure mirror.
+The Apple Silicon warm job passed in 17m 22s and Windows ARM64 passed in
+16m 46s, with a nine-second installer smoke check. Both Debian ARM packages
+also passed. Intel macOS and Windows x64 read their release caches and are
+still compiling. The revised on-demand ARM64 run has started its package job.
 [First Ubuntu smoke timeout](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795961)
-[Corrected package check](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998)
+[Corrected package check](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998) ·
+[Corrected Ubuntu verification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998/job/152476665998)
+[Revised ARM64 qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49526145383)
 
 [Windows ARM64 release smoke](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437919429)
 [Fast package run](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650) ·
