@@ -22,8 +22,8 @@ Phases 0 and 1 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X07 verified authored objects, bounded collections and exact-schema binding. [Verification](extension-redesign.md#x07-generic-authored-objects)
+- X08 checkpoint verified isolated QuickJS activation and typed proposals. [Verification](extension-redesign.md#x08-isolated-quickjs-checkpoint)
 
 ## Next
 
-- X08 adds isolated QuickJS execution and atomic edit receipts.
+- Finish X08's guarded Apply command and atomic edit receipts.

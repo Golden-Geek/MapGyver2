@@ -244,3 +244,18 @@ definition cleared the warning and rebound the same objects.
 checks passed. Nine Rust tests were ignored by the suites.
 MapGyver's bundled build passed Source Inspector, catalog and headless
 Save, New and Open checks. Logs and hashes are stored with the X00 evidence.
+
+## X08 isolated QuickJS checkpoint
+
+The production fixture loaded the plan's Double package and returned 6 for
+input 3. Identity remained the default. Failed activation kept the working
+generation, and both an invalid result and a runaway guest left ordinary
+editing available. X08 acceptance still requires the guarded Apply command
+and atomic edit receipts.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/1f278bc7f0803724ae23485a2996a6cec16437ef)
+
+Rerun in Golden with
+`cargo test-fast --locked -p golden_script -p golden_core --test extension_behavior --test extension_host`.
+All six tests passed, along with Golden's locked workspace check, MapGyver's
+locked library check and both repositories' UI checks. Logs are stored with
+the X00 evidence.
