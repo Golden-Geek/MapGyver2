@@ -350,3 +350,26 @@ Golden's locked workspace check and both UI checks passed. The second
 generation of the TypeScript bindings reproduced all 351 files byte for byte.
 MapGyver's bundled build passed the Source Inspector, catalog and Save, New
 and Open checks. Logs and the build hash are stored with the X00 evidence.
+
+## X09 observations and published services
+
+The publisher fixture staged the packages out of order. The palette publisher
+discovered the blender's contribution from QuickJS, and the blender awaited the
+palette service. The optional consumer kept working through disable and provider
+fault and received availability updates. Restore required a fresh handle, a
+failed update retained the live registry, and the unrelated package kept its
+generation and counter. The host rejected reentry and a ninth nested call before
+dispatch. A cancelled wait released its pending work, and a reply across disable
+was rejected.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/91e7d74be01b81caabed6ce5d07cc987802ebdd6)
+[Publisher fixture](https://github.com/Golden-Geek/GoldenCore/blob/91e7d74be01b81caabed6ce5d07cc987802ebdd6/crates/golden_core/tests/extension_publisher.rs#L156)
+[Cancellation fixture](https://github.com/Golden-Geek/GoldenCore/blob/91e7d74be01b81caabed6ce5d07cc987802ebdd6/crates/golden_core/runtime/script/tests/extension_behavior.rs#L146)
+
+The verification run passed 22 runtime tests and 27 portable contract, package
+and resolution tests. Rerun the publisher fixture with
+`cargo test-fast --locked -p golden_core --test extension_publisher`.
+All four publisher tests also passed 20 consecutive runs. Golden's locked
+workspace check and both UI checks passed, and the second codegen run reproduced
+all 353 generated TypeScript files byte for byte.
+MapGyver's bundled build passed the Source Inspector, catalog and Save, New
+and Open checks. Logs and the build hash are stored with the X00 evidence.

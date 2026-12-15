@@ -4,10 +4,10 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `████░░░░░░` **36%** | 9 / 25 gates |
+| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `████░░░░░░` **40%** | 10 / 25 gates |
 | [Phase 0 · Remove the experiment](extension-redesign.md) | `██████████` **100%** | 2 / 2 gates |
 | [Phase 1 · Golden foundation](extension-redesign.md#x02-portable-contracts) | `██████████` **100%** | 5 / 5 gates |
-| [Phase 2 · First behavior loop](extension-redesign.md#x07-generic-authored-objects) | `████░░░░░░` **40%** | 2 / 5 gates |
+| [Phase 2 · First behavior loop](extension-redesign.md#x07-generic-authored-objects) | `██████░░░░` **60%** | 3 / 5 gates |
 | Phase 3 · Developer experience | `░░░░░░░░░░` **0%** | 0 / 2 gates |
 | Phase 4 · Workbench | `░░░░░░░░░░` **0%** | 0 / 2 gates |
 | Phase 5 · Execution and modules | `░░░░░░░░░░` **0%** | 0 / 4 gates |
@@ -22,8 +22,8 @@ Phases 0 and 1 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X09 checkpoint verified package-published services and host-side calls. [Verification](extension-redesign.md#x09-read-only-service-checkpoint)
+- X09 accepted. Verified scoped behavior and package-published decisions and services. [Verification](extension-redesign.md#x09-observations-and-published-services)
 
 ## Next
 
-- Complete X09's QuickJS service calls, availability notifications and cycle and cancellation checks.
+- X10 candidate cutover, retirement, rollback and durable confirmation.
