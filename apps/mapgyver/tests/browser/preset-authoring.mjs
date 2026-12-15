@@ -216,13 +216,52 @@ try {
 	await tab('Presets').click();
 	await presetButton().click();
 
+	stage = 'create and organize folders in the shared Members list';
+	await row(presetList, group).getByRole('button', { name: group.meta.label, exact: true }).click();
 	const memberRoot = child(await snapshot(), group, 'members');
-	const { created_node: memberFolder } = await intent({
-		kind: 'createUserItem', parent: memberRoot.node_id, node_type: 'folder',
-		label: 'Look controls', initial_params: []
-	});
-	await intent({ kind: 'moveNode', node: member.node_id, new_parent: memberFolder.node_id });
+	async function addFolder(label) {
+		await memberList.getByRole('button', { name: 'Add folder', exact: true }).click();
+		const folder = await wait(async () => {
+			const nodes = (await snapshot()).nodes;
+			const root = nodes.find((node) => node.uuid === memberRoot.uuid);
+			return nodes.find((node) => root.children.includes(node.node_id) && node.node_type === 'folder' && node.meta.label === 'Folder');
+		});
+		await intent({ kind: 'patchMeta', node: folder.node_id, patch: { label } });
+		await memberList.getByRole('button', { name: label, exact: true }).waitFor();
+		return folder;
+	}
+	const memberFolder = await addFolder('Look controls');
+	const nestedFolder = await addFolder('Rendering');
+	const memberRow = (node) => memberList.locator(`[data-member-node="${node.node_id}"]`);
+	async function moveInto(node, folder) {
+		const sourceRow = memberRow(node);
+		const targetRow = memberRow(folder);
+		await targetRow.scrollIntoViewIfNeeded();
+		const target = await targetRow.boundingBox();
+		const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
+		try {
+			const event = { dataTransfer, clientY: target.y + target.height / 2, bubbles: true, cancelable: true };
+			await sourceRow.dispatchEvent('dragstart', event);
+			await targetRow.dispatchEvent('dragover', event);
+			assert.match(await targetRow.getAttribute('class'), /drop-on/);
+			await targetRow.dispatchEvent('drop', event);
+		} finally {
+			await sourceRow.dispatchEvent('dragend');
+			await dataTransfer.dispose();
+		}
+		await wait(async () =>
+			(await snapshot()).nodes.find((candidate) => candidate.uuid === folder.uuid)?.children?.includes(node.node_id)
+		);
+	}
+	await moveInto(nestedFolder, memberFolder);
+	await moveInto(member, nestedFolder);
+	await memberList.getByRole('button', { name: 'Collapse Look controls', exact: true }).click();
+	await memberRow(member).waitFor({ state: 'detached' });
+	await memberList.getByRole('button', { name: 'Expand Look controls', exact: true }).click();
+	await memberRow(member).waitFor();
+	await presetButton().click();
 	await memberList.getByText('Look controls', { exact: true }).waitFor();
+	await memberList.getByText('Rendering', { exact: true }).waitFor();
 	await memberList.locator('.row.local').waitFor();
 
 	stage = 'group and preset load modes follow the source value type';
@@ -397,7 +436,7 @@ try {
 		const graph = await snapshot();
 		const parent = graph.nodes.find((node) => node.uuid === preset.uuid);
 		return graph.nodes.find(
-			(node) => node.node_type === 'preset' && parent.children.includes(node.node_id)
+			(node) => node.node_type === 'preset' && parent?.children?.includes(node.node_id)
 		);
 	});
 	const variationRow = row(presetList, variation);
@@ -452,7 +491,7 @@ try {
 		const graph = await snapshot();
 		const parent = graph.nodes.find((node) => node.uuid === secondPresetRoot.uuid);
 		return graph.nodes.find(
-			(node) => node.node_type === 'preset' && parent.children.includes(node.node_id)
+			(node) => node.node_type === 'preset' && parent?.children?.includes(node.node_id)
 		);
 	});
 	await row(presetList, secondPreset).getByRole('button', { name: secondPreset.meta.label, exact: true }).click();
@@ -605,12 +644,17 @@ try {
 	assert(!(await snapshot()).nodes.some((node) => node.uuid === command.uuid));
 	await post('project-load', { path: document });
 	const restored = await snapshot();
-	for (const item of [managers[0], group, memberFolder, member, preset, variation, command, secondPreset]) {
+	for (const item of [managers[0], group, memberFolder, nestedFolder, member, preset, variation, command, secondPreset]) {
 		assert(
 			restored.nodes.some((node) => node.uuid === item.uuid),
 			`Missing restored ${item.node_type}`
 		);
 	}
+	const restoredFolder = restored.nodes.find((node) => node.uuid === memberFolder.uuid);
+	const restoredNested = restored.nodes.find((node) => node.uuid === nestedFolder.uuid);
+	const restoredMember = restored.nodes.find((node) => node.uuid === member.uuid);
+	assert(restoredFolder.children.includes(restoredNested.node_id));
+	assert(restoredNested.children.includes(restoredMember.node_id));
 	const restoredCommand = restored.nodes.find((node) => node.uuid === command.uuid);
 	assert.equal(
 		child(restored, restoredCommand, 'preset').data.param.value.Reference.uuid,
@@ -631,6 +675,7 @@ try {
 				manager: managers[0].uuid,
 				group: group.uuid,
 				member: member.uuid,
+				nestedMemberFolders: true,
 				preset: preset.uuid,
 				command: command.uuid,
 				source: source.uuid

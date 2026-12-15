@@ -69,10 +69,10 @@ struct Options {
 fn options() -> [PresetOption; 7] {
     [
         toggle("ordering", "Ordering", true),
-        toggle("enablement", "Enablement", true),
+        toggle("enablement", "Enablement", false),
         toggle("loaded", "Loaded state", false),
-        toggle("transitions", "Transitions", true),
-        toggle("appearance", "Appearance", true),
+        toggle("transitions", "Transitions", false),
+        toggle("appearance", "Appearance", false),
         toggle("additional", "Additional parameters", false),
         PresetOption {
             name: LOADED_TRANSITION,
@@ -445,7 +445,16 @@ fn ordering(context: PresetContext<'_>, root: NodeId, rows: &[&ResolvedPresetTar
 
 impl PresetProvider for MatrixProvider {
     fn declare(&self, context: PresetContext<'_>) -> Result<PresetDeclaration, String> {
-        Ok(slots(context, false)?.declaration)
+        let mut declaration = slots(context, false)?.declaration;
+        declaration.value_editor_targets = Some(
+            declaration
+                .targets
+                .iter()
+                .filter(|slot| slot.target.aspect.as_deref() != Some(ORDER))
+                .map(|slot| slot.target.clone())
+                .collect(),
+        );
+        Ok(declaration)
     }
 
     fn capture(&self, context: PresetContext<'_>) -> Result<Vec<PresetCapture>, String> {

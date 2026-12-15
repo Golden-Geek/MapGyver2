@@ -307,7 +307,7 @@ export async function verifyMatrixParametersUi({ base, edit, page: nativePage = 
 		const color = parameter('Color');
 		await color.locator('.cp-preview').click();
 		await color.locator('.cp-input-hex').fill('ff0000');
-		await color.locator('.cp-input-hex').press('Tab');
+		await color.getByRole('button', { name: 'Done' }).click();
 		await wait(readOwned, (rgba) => isDeepStrictEqual(rgba, [1, 0, 0, 1]));
 		await page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
 		await wait(readOwned, (rgba) => isDeepStrictEqual(rgba, [1, 1, 1, 1]));

@@ -93,9 +93,7 @@ export async function verifyChannelsUi({ base, edit, inspectMedia }) {
 		);
 		await mediaRow.getByRole('button', { name: 'Channel review', exact: true }).click();
 		await channels.locator(':scope > .node-header > .node-title').click({ button: 'right' });
-		await page.getByRole('menuitem', { name: /^Add(?:\s|$)/ }).waitFor();
-		await page.getByRole('menuitem', { name: /^Add(?:\s|$)/ }).hover();
-		await page.getByRole('menuitem', { name: 'Channel', exact: true }).waitFor();
+		await page.getByRole('menuitem', { name: 'Add Channel', exact: true }).waitFor();
 		await page.keyboard.press('Escape');
 		const entries = channels.locator(
 			':scope > .node-inspector-content > .node-inspector-children > .node-inspector-children-wrapper > .node-inspector'
@@ -123,7 +121,7 @@ export async function verifyChannelsUi({ base, edit, inspectMedia }) {
 		stage = 'generic typed variant editing and history';
 		await color.locator('.cp-preview').click();
 		await color.locator('.cp-input-hex').fill('ff0000');
-		await color.locator('.cp-input-hex').press('Tab');
+		await color.getByRole('button', { name: 'Done' }).click();
 		const red = (media) =>
 			media.channels.find((channel) => channel.reference.channel === first.channel);
 		await wait((media) => JSON.stringify(red(media).definition.source.rgba) === '[1,0,0,1]');

@@ -63,7 +63,7 @@ export async function verifyNativeCompactChannels({ page, edit, nativePid }) {
 		.filter({ has: page.getByText('Color', { exact: true }) });
 	await color.locator('.cp-preview').click();
 	await color.locator('.cp-input-hex').fill('ff0000');
-	await color.locator('.cp-input-hex').press('Tab');
+	const picker = color.getByRole('dialog', { name: 'Color picker' });
 	const red = (page) =>
 		page.channels.find((channel) => channel.reference.channel === reference.channel);
 	await wait(read, (page) => JSON.stringify(red(page).definition.source.rgba) === '[1,0,0,1]');
@@ -74,29 +74,31 @@ export async function verifyNativeCompactChannels({ page, edit, nativePid }) {
 	);
 	await page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
 	await wait(read, (page) => JSON.stringify(red(page).definition.source.rgba) === '[1,1,1,1]');
+	await color.locator('.cp-dialog').waitFor({ state: 'detached' });
 	await page.getByTitle('Ctrl/Cmd+Shift+Z or Ctrl+Y', { exact: true }).click();
 	await wait(read, (page) => JSON.stringify(red(page).definition.source.rgba) === '[1,0,0,1]');
-	for (const [id, value] of [
-		['r', '.25'],
-		['g', '.5'],
-		['b', '.75'],
-		['a', '.5']
+	await color.locator('.cp-preview').click();
+	for (const [channel, value] of [
+		['R', '.25'],
+		['G', '.5'],
+		['B', '.75'],
+		['A', '.5']
 	]) {
-		await color.locator(`#cp-${id}`).fill(value);
-		await color.locator(`#cp-${id}`).press('Tab');
+		await picker.getByLabel(channel, { exact: true }).fill(value);
+		await picker.getByLabel(channel, { exact: true }).press('Tab');
 	}
 	await wait(
 		read,
 		(page) => JSON.stringify(red(page).definition.source.rgba) === '[0.25,0.5,0.75,0.5]'
 	);
-	await color.locator('#cp-a').fill('1');
-	await color.locator('#cp-a').press('Tab');
+	await picker.getByLabel('A', { exact: true }).fill('1');
+	await picker.getByLabel('A', { exact: true }).press('Tab');
 	await wait(
 		read,
 		(page) => JSON.stringify(red(page).definition.source.rgba) === '[0.25,0.5,0.75,1]'
 	);
 	await color.locator('.cp-input-hex').fill('ff0000');
-	await color.locator('.cp-input-hex').press('Tab');
+	await picker.getByRole('button', { name: 'Done' }).click();
 	await wait(read, (page) => JSON.stringify(red(page).definition.source.rgba) === '[1,0,0,1]');
 	await page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
 	await wait(

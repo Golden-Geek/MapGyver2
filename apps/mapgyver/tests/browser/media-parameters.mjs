@@ -53,7 +53,7 @@ export async function verifyMediaParameters({
 	const color = parameter('Color');
 	await color.locator('.cp-preview').click();
 	await color.locator('.cp-input-hex').fill('ff0000');
-	await color.locator('.cp-input-hex').press('Tab');
+	await color.getByRole('button', { name: 'Done' }).click();
 	const changed = await wait(
 		() => channel(original.reference),
 		(value) => JSON.stringify(value.definition.source.rgba.slice(0, 3)) === '[1,0,0]'

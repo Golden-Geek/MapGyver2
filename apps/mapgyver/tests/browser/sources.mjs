@@ -164,15 +164,17 @@ export async function verifySourcesUi({ base, inspect }) {
 			.locator('.parameter-inspector')
 			.filter({ has: page.getByText('Color', { exact: true }) });
 		await color.locator('.cp-preview').click();
-		for (const [id, value] of [
-			['r', '.25'],
-			['g', '.5'],
-			['b', '.75'],
-			['a', '.5']
+		const picker = color.getByRole('dialog', { name: 'Color picker' });
+		for (const [channel, value] of [
+			['R', '.25'],
+			['G', '.5'],
+			['B', '.75'],
+			['A', '.5']
 		]) {
-			await color.locator(`#cp-${id}`).fill(value);
-			await color.locator(`#cp-${id}`).press('Tab');
+			await picker.getByLabel(channel, { exact: true }).fill(value);
+			await picker.getByLabel(channel, { exact: true }).press('Tab');
 		}
+		await picker.getByRole('button', { name: 'Done' }).click();
 		await state(solid.id, (value) =>
 			isDeepStrictEqual(
 				value.channels.find((channel) => channel.reference.channel === secondary.reference.channel)

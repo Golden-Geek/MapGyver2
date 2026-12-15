@@ -279,7 +279,7 @@ fn authored_matrix_recall_preserves_current_parents_and_uncaptured_sibling_slots
         },
     );
     let (preset, member) = preset_tools::new(&mut engine, matrix.0);
-    preset_tools::option(&mut engine, preset, member, "appearance", json!({"Bool":false}));
+    preset_tools::option(&mut engine, preset, member, "enablement", json!({"Bool":true}));
     let captured = preset_tools::edit(
         &mut engine,
         json!({"kind":"capture","preset":preset,"mode":{"kind":"includeAll"}}),
