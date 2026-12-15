@@ -1,5 +1,5 @@
 name: Publish MapGyver 2 beta
-run-name: ${{ github.ref_type == 'tag' && format('Publish MapGyver 2 {0}', github.ref_name) || 'Check MapGyver 2 release packages' }}
+run-name: ${{ github.event_name == 'push' && format('Publish MapGyver 2 {0}', github.ref_name) || 'Check MapGyver 2 release packages' }}
 
 on:
   push:
@@ -43,7 +43,7 @@ jobs:
         with:
           node-version-file: .nvmrc
 
-      - name: Collect release files and validate release notes
+      - name: Collect release files and fill in download sizes
         shell: bash
         env:
           MAPGYVER_UPDATE_PUBLIC_KEY: ${{ vars.MAPGYVER_UPDATE_PUBLIC_KEY }}
@@ -53,9 +53,10 @@ jobs:
           tag="${BASH_REMATCH[1]}b${BASH_REMATCH[2]}"
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             test "$GITHUB_REF_NAME" = "$tag"
-            notes="apps/mapgyver/releases/$tag.md"
-            test "$(head -n 1 "$notes")" = '| Download | Target |'
           fi
+          notes="apps/mapgyver/releases/$tag.md"
+          test "$(head -n 1 "$notes")" = '| Download | Target | Size |'
+          cp -- "$notes" release-notes.md
           mkdir release
           shopt -s nullglob
           collect() {
@@ -64,12 +65,24 @@ jobs:
             test "${#files[@]}" -eq 1
             test -s "${files[0]}"
             local asset="MapGyver2-$tag-$suffix"
-            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-              case "$suffix" in
-                *.zip|*.deb|*-setup.exe)
-                  grep -Fq "](https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset)" "$notes" ;;
-              esac
-            fi
+            case "$suffix" in
+              *.zip|*.deb|*-setup.exe)
+                local link="](https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset)"
+                local size
+                size=$(LC_ALL=C awk -v bytes="$(stat -c %s -- "${files[0]}")" 'BEGIN { printf "%.1f MiB", bytes / 1048576 }')
+                awk -F '|' -v OFS='|' -v link="$link" -v size="$size" '
+                  /^[[:space:]]*$/ { table_ended = 1 }
+                  !table_ended && NF == 5 && index($2, link) { $4 = " " size " "; found++ }
+                  { print }
+                  END { if (found != 1) exit 1 }
+                ' release-notes.md > release-notes.next || {
+                  printf 'Expected one download table row for %s\n' "$asset" >&2
+                  return 1
+                }
+                mv -- release-notes.next release-notes.md
+                printf '%s is %s\n' "$asset" "$size"
+                ;;
+            esac
             cp -- "${files[0]}" "release/$asset"
           }
           collect mapgyver2-macos-arm64-release '*.zip' macos-arm64.zip
@@ -114,20 +127,19 @@ jobs:
         run: |
           tag=$GITHUB_REF_NAME
           release_commit=$(git rev-parse HEAD)
-          notes="apps/mapgyver/releases/$tag.md"
           remote_commit=$(git ls-remote --exit-code origin "refs/tags/$tag^{}" | cut -f1)
           test "$remote_commit" = "$release_commit"
           expected=$(find release -maxdepth 1 -type f -printf '%f\n' | sort)
           if ! draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
             gh release create "$tag" --verify-tag --draft --latest=false \
-              --title "MapGyver 2 $tag" --notes-file "$notes"
+              --title "MapGyver 2 $tag" --notes-file release-notes.md
             draft=true
           fi
           if [[ "$draft" == true ]]; then
             gh release upload "$tag" release/* --clobber
             uploaded=$(gh release view "$tag" --json assets --jq '.assets[].name' | sort)
             test "$uploaded" = "$expected"
-            gh release edit "$tag" --draft=false --prerelease=false --latest
+            gh release edit "$tag" --draft=false --prerelease=false --latest --notes-file release-notes.md
           fi
           published=$(gh release view "$tag" --json isDraft,isPrerelease,assets \
             --jq 'if .isDraft or .isPrerelease then error("Unexpected release state") else .assets[].name end' | sort)
