@@ -57,9 +57,8 @@ Next, detach the MapGyver prototype consumers against the recorded Golden pin.
 MapGyver's catalog, media and Sequence authoring, capture and render paths,
 editor hooks, examples and permissions no longer consume the prototype. The
 ordinary Recorder fixture checks resized Media and Screen tracks using
-built-in sources. Golden remains pinned to `6653900cb0140357d987445203a0bfd56734325b`
-for this checkpoint. The X01 gate stays open for Golden's removal and the
-consumer rebuild at the published revision.
+built-in sources. This checkpoint used Golden
+`6653900cb0140357d987445203a0bfd56734325b`.
 
 From the MapGyver root with the X00 toolchain and prepared FFmpeg SDK:
 
@@ -100,3 +99,46 @@ node apps/mapgyver/tests/headless/recorder.mjs --packaged
   manager and Text source. The earlier attempts were stopped in the deep
   Composition and 10,000-media catalog fixtures. Those two scale cases remain
   unverified. Logs and generated file hashes are stored with the X00 evidence.
+
+## X01 Golden retirement and product pin
+
+Golden `7ba1904775175bb0a6cc35305abf698b61840f1f` removes the experimental archive
+format, CLI, node and worker adapters, host routes, workbench panels and SDK
+fixtures. The shared UI contract is version 0.17.0.
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/7ba1904775175bb0a6cc35305abf698b61840f1f)
+
+From `golden/` with the pinned Windows toolchain:
+
+```powershell
+cargo fmt --all -- --check
+cargo check --locked --workspace
+cargo test-fast --locked -p golden_transport_server -p golden_host_desktop -p golden_protocol -- --test-threads=1
+cargo test-fast --locked -p golden_engine --config 'profile.dev.package.golden_engine.opt-level=0' -- --test-threads=1
+npm run codegen
+npm run codegen
+npm run check
+npm test
+```
+
+- The locked workspace check, Svelte checks and 619 UI tests passed. Both
+  code generation passes produced 233 files with identical names and bytes.
+- Chataigne `975e18615` passed `cargo check --locked -p Chataigne2
+  --no-default-features` in a temporary worktree using the candidate Golden
+  source, the current Wry vendor path and a scratch lockfile. The check used
+  `GC_SKIP_UI_BUILD=1`.
+- MapGyver's candidate build passed the Source and catalog browser checks,
+  headless authoring and Save/New/Load, MCP and the built-in Recorder fixture.
+  The broad workbench reproduced the X00 Channel 1 timeout.
+- The first Rust run found a stale Presets test lookup after the manager was
+  renamed. The fixture now selects the collection under its group. Subsequent
+  Rust runs passed 803 engine tests and 163 host and protocol tests, with 12
+  ignored across both runs.
+- After verifying the published Golden revision, MapGyver passed `npm run check`,
+  `cargo build --locked -p MapGyver --bin MapGyver`,
+  `node apps/mapgyver/tests/headless/media.mjs --source-ui --catalog-ui`,
+  `node apps/mapgyver/tests/headless/mcp.mjs` and
+  `node apps/mapgyver/tests/headless/recorder.mjs --packaged`. The verified
+  MapGyver executable SHA-256 was
+  `23052faeee54cf9203ec9b7c1cea5231a6131b31cddfc826e0164d3dfe86cf5d`.
+
+X01 accepted. Logs and receipts are stored with the X00 evidence.

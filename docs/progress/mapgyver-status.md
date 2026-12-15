@@ -4,8 +4,8 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `░░░░░░░░░░` **4%** | 1 / 25 gates |
-| [Phase 0 · Remove the experiment](extension-redesign.md#x00-baseline) | `█████░░░░░` **50%** | 1 / 2 gates |
+| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `█░░░░░░░░░` **8%** | 2 / 25 gates |
+| [Phase 0 · Remove the experiment](extension-redesign.md) | `██████████` **100%** | 2 / 2 gates |
 | Phase 1 · Golden foundation | `░░░░░░░░░░` **0%** | 0 / 5 gates |
 | Phase 2 · First behavior loop | `░░░░░░░░░░` **0%** | 0 / 5 gates |
 | Phase 3 · Developer experience | `░░░░░░░░░░` **0%** | 0 / 2 gates |
@@ -20,8 +20,8 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 
 ## Current
 
-- X01 MapGyver removal verified. [Verification ledger](extension-redesign.md#x01-mapgyver-detachment)
+- Phase 0 accepted. [Verification ledger](extension-redesign.md#x01-golden-retirement-and-product-pin)
 
 ## Next
 
-- Retire the Golden prototype and verify the published pin to close X01.
+- X02 defines Golden’s extension IDs, schemas and generated contracts.
