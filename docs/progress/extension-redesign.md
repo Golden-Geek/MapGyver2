@@ -142,3 +142,20 @@ npm test
   `23052faeee54cf9203ec9b7c1cea5231a6131b31cddfc826e0164d3dfe86cf5d`.
 
 X01 accepted. Logs and receipts are stored with the X00 evidence.
+
+## X02 portable contracts
+
+Golden defines validated extension IDs, bounded wire schemas, structured
+diagnostics, canonical SHA-256 hashes and authored type fingerprints using
+Golden parameters. Rust generates the TypeScript contracts.
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/4dc2f3e3fe4235a0ea054b0e499edf7308fb11c7)
+
+- 30 Rust tests passed across the extension contracts and code generator.
+  Windows workspace checks, strict checking of the generated TypeScript and
+  619 UI tests passed. Two generation runs produced 290 byte-identical files.
+- The fixture Level export matched the independently computed SHA-256
+  `06b6d553c0940c94b579aadbc2ef142f233ced73c5d65cb5c6729750f3e94cfa`.
+  [Fixture and vectors](https://github.com/Golden-Geek/GoldenCore/tree/4dc2f3e3fe4235a0ea054b0e499edf7308fb11c7/crates/golden_extensions/tests)
+- MapGyver passed the locked library check with the prepared FFmpeg SDK and
+  both Svelte checks. Logs and generated file hashes are stored with the X00
+  evidence.
