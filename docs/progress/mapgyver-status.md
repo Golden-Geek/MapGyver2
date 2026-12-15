@@ -431,6 +431,7 @@ Ubuntu 24.04 container fell back from a deliberately unavailable first mirror
 and then passed package startup, encoder and shutdown checks with beta 15.
 The corrected hosted package check and native qualification are still pending.
 [First Ubuntu smoke timeout](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795961)
+[Corrected package check](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998)
 
 [Windows ARM64 release smoke](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437919429)
 [Fast package run](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650) ·
