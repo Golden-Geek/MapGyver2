@@ -389,7 +389,7 @@ The separate Spout receiver build took 12m 4s and the runner lost communication
 during qualification. Windows x64 ran without a Rust or FFmpeg cache. Its build
 step took 43 minutes, including 26 minutes in Cargo. Intel macOS spent 36m 29s
 in Cargo with an FFmpeg cache hit.
-[Original beta run](https://github.com/Golden-Geek/MapGyver2/actions/runs/49428950958) ?
+[Original beta run](https://github.com/Golden-Geek/MapGyver2/actions/runs/49428950958) ·
 [ARM64 runner failure](https://github.com/Golden-Geek/MapGyver2/actions/runs/49428950958/job/152149977038)
 
 The beta 15 recovery gate is accepted. A fresh Windows ARM64 runner verified
@@ -397,11 +397,13 @@ silent install, runtime integrity, packaged startup and uninstall. The recovery
 workflow took 1m 46s and published the original tag with all seven platform
 downloads, the FFmpeg source archive, both macOS updater bundles and a signed
 manifest for four desktop targets.
-[Recovery evidence](https://github.com/Golden-Geek/MapGyver2/actions/runs/49512727901) ?
+[Recovery evidence](https://github.com/Golden-Geek/MapGyver2/actions/runs/49512727901) ·
 [Published beta 15](https://github.com/Golden-Geek/MapGyver2/releases/tag/1.0.0b15)
 
-Beta 15 is the regular Latest release with seven direct download links above its
-notes. The release skill and workflow use that format for future betas.
+Beta 15 is the regular Latest release with seven direct download links and
+file sizes above its notes. The release skill supplies the table and CI renders
+its sizes in MiB from the finished packages. The release collection check
+reproduced the seven published sizes and rejected notes missing an installer row.
 
 Release packaging now uses only package integrity, installed startup and
 updater checks. Feature tests run through the manual qualification workflow.
@@ -409,9 +411,10 @@ The independent Windows ARM64 Spout receiver is built and cached during
 qualification. A manual run of the release workflow on main exercises the
 seven optimized packages and warms the release dependency caches for tag runs.
 The workflow definitions passed actionlint, the pinned Cargo metadata and
-formatting checks and the MapGyver UI check. GitHub admitted all seven release
-targets and the selected ARM64 qualification job. Hosted smoke results,
-qualification and timing evidence are pending.
+formatting checks and the MapGyver UI check. The new startup smoke passed
+locally with the published beta 15 package in clean Ubuntu 24.04 using pinned
+Node. GitHub admitted all seven release targets and the selected ARM64
+qualification job. Hosted smoke results, qualification and timings are pending.
 [Fast package run](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650) ·
 [Manual ARM64 qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514583664)
 
