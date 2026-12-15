@@ -280,3 +280,20 @@ Eleven Rust integration tests, Golden's locked workspace check, MapGyver's
 locked library check and both repositories' UI checks passed.
 MapGyver's bundled build passed the Source Inspector, catalog and Save, New
 and Open checks. Logs and the build hash are stored with the X00 evidence.
+
+## X09 causal reaction checkpoint
+
+The production fixtures verified scoped reactions across packages.
+The host dropped a package's own echo, rejected A → B → A and the ninth hop,
+and shared the 64-edit budget across descendants. Undo started a fresh cause.
+A rejected suffix, a cancelled command and an out-of-scope write left no
+committed edits or events.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/daa995de00bf5c956b0d7e340cd84db49c7b61f5)
+[Observation and reaction fixture](https://github.com/Golden-Geek/GoldenCore/blob/daa995de00bf5c956b0d7e340cd84db49c7b61f5/crates/golden_core/tests/extension_observation.rs)
+
+Rerun in Golden with
+`cargo test-fast --locked -p golden_core --test extension_observation`.
+Thirteen Rust integration tests, Golden's locked workspace check and both
+repositories' UI checks passed.
+MapGyver's bundled build passed the Source Inspector, catalog and Save, New
+and Open checks. Logs and the build hash are stored with the X00 evidence.

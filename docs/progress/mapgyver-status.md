@@ -22,8 +22,8 @@ Phases 0 and 1 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X09 checkpoint verified scoped parameter observations, replay recovery and attachment lifetimes. [Verification](extension-redesign.md#x09-scoped-observation-checkpoint)
+- X09 checkpoint verified scoped reactions, cancellation before commit and feedback limits. [Verification](extension-redesign.md#x09-causal-reaction-checkpoint)
 
 ## Next
 
-- Continue X09 with causal tracking, gestures, cancellation and service publishing.
+- Continue X09 with gesture ownership, disconnect cancellation and service publishing.
