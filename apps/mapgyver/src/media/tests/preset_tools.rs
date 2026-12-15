@@ -55,3 +55,38 @@ pub(crate) fn option(engine: &mut AppEngine, preset: NodeUuid, member: NodeUuid,
         "option":{"kind":"provider","name":name},"value":value}),
     );
 }
+
+pub(crate) fn capture_color(
+    engine: &mut AppEngine,
+    reference: crate::media::protocol::ChannelReference,
+    color: [f32; 4],
+) -> NodeUuid {
+    super::apply(
+        engine,
+        super::MediaEdit::ConfigureChannel {
+            reference,
+            source: super::ChannelSource::SolidColor { rgba: color },
+        },
+    );
+    let parameter = color_parameter(engine, reference);
+    let parameter = engine.nodes.get(parameter).unwrap().node_data().meta.uuid;
+    let (preset, _) = new(engine, parameter);
+    let captured = edit(
+        engine,
+        json!({"kind":"capture","preset":preset,"mode":{"kind":"includeAll"}}),
+    );
+    assert_eq!(captured["written"], 1);
+    preset
+}
+
+pub(crate) fn color_parameter(
+    engine: &AppEngine,
+    reference: crate::media::protocol::ChannelReference,
+) -> golden_core::node::NodeId {
+    let channel = engine.node_id_by_uuid(reference.channel.0).unwrap();
+    let folder = super::super::source_parameters::parameters(engine, channel).unwrap();
+    super::super::source_parameters::children(engine, folder)
+        .find(|node| node.node_data().meta.decl_id.0 == "parameters/rgba")
+        .unwrap()
+        .id()
+}

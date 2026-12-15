@@ -11,6 +11,7 @@ pub(crate) struct Configuration {
     pub cell_nodes: HashMap<(LayerId, ColumnId), NodeId>,
     pub(super) column_cells: HashMap<ColumnId, Vec<(LayerId, NodeUuid)>>,
     pub(super) osc_columns: Vec<(u32, ColumnId)>,
+    pub(super) preset_columns: Vec<(u32, ColumnId)>,
     pub(super) column_positions: HashMap<ColumnId, u32>,
     extensions: Extensions,
     media_cells: HashSet<(LayerId, ColumnId)>,
@@ -181,6 +182,19 @@ pub(crate) fn index(
         cell_nodes: document.cells,
         column_cells,
         osc_columns,
+        preset_columns: document
+            .snapshot
+            .columns
+            .iter()
+            .filter_map(|column| {
+                let AppNode::MatrixColumn(node) = engine.nodes.get(document.columns[&column.id])? else {
+                    return None;
+                };
+                node.preset_link()
+                    .is_some_and(|(_, continues)| continues)
+                    .then_some((column.axis_index, column.id))
+            })
+            .collect(),
         column_positions: document
             .snapshot
             .columns

@@ -29,15 +29,57 @@ async function post(route, body) {
 	assert(response.ok, JSON.stringify(result));
 	return result;
 }
-async function edit(payload, namespace = 'media') {
-	const ack = await post('/api/ui/intent', {
-		kind: 'invokeAppOperation',
-		namespace: `mapgyver.${namespace}`,
-		operation: 'edit',
-		payload
-	});
+async function intent(request) {
+	const ack = await post('/api/ui/intent', request);
 	assert(ack.success, JSON.stringify(ack));
-	return ack.result.value;
+	return ack;
+}
+const operation = async (namespace, payload) =>
+	(await intent({ kind: 'invokeAppOperation', namespace, operation: 'edit', payload })).result
+		.value;
+const edit = (payload, namespace = 'media') => operation(`mapgyver.${namespace}`, payload);
+
+async function linkColorPreset(column, reference) {
+	const graph = async () => (await post('/api/ui/snapshot', { scope: 'wholeGraph' })).nodes;
+	const child = (nodes, parent, decl) => {
+		const node = nodes.find(
+			(node) => parent.children.includes(node.node_id) && node.decl_id === decl
+		);
+		assert(node, `Missing ${decl}`);
+		return node;
+	};
+	const configure = (rgba) =>
+		edit({ kind: 'ConfigureChannel', reference, source: { kind: 'SolidColor', rgba } });
+	await configure([1, 0, 0, 1]);
+	const nodes = await graph();
+	const channel = nodes.find((node) => node.uuid === reference.channel);
+	const color = child(nodes, child(nodes, channel, 'parameters'), 'parameters/rgba');
+	const { membership } = await operation('golden.presets', {
+		kind: 'addMember',
+		source: color.uuid,
+		destination: { kind: 'newGroup', label: 'Line test cues' }
+	});
+	const updated = await graph();
+	const group = updated.find((node) => node.uuid === membership.group);
+	const { created_node: preset } = await intent({
+		kind: 'createUserItem',
+		parent: child(updated, group, 'presets').node_id,
+		node_type: 'preset',
+		label: 'Fade color'
+	});
+	await operation('golden.presets', {
+		kind: 'capture',
+		preset: preset.uuid,
+		mode: { kind: 'includeAll' }
+	});
+	await configure([0, 1, 0, 1]);
+	const owner = nodes.find((node) => node.uuid === column);
+	await intent({
+		kind: 'setParam',
+		node: child(nodes, child(nodes, owner, 'preset_link'), 'preset_link/preset').node_id,
+		value: { Reference: { uuid: preset.uuid } },
+		behaviour: 'Append'
+	});
 }
 async function wait(read, ready, label) {
 	const deadline = Date.now() + 8000;
@@ -100,6 +142,16 @@ try {
 			definition: { transition: { duration_ms, curve } }
 		});
 	}
+	await linkColorPreset(b, sources[1]);
+	const tab = (name) => page.getByRole('tab').filter({ hasText: name });
+	await tab(/^Medias$/).click();
+	await page
+		.getByRole('region', { name: 'Medias', exact: true })
+		.getByRole('button', { name: 'Line Test', exact: true })
+		.click();
+	await tab(/^Matrix(?::|$)/).click();
+	const grid = page.locator('[data-panel-id="matrix"]').getByRole('grid');
+	await grid.waitFor();
 	await page.evaluate(async () => {
 		const host = window.__TAURI_INTERNALS__;
 		window.__matrixLineStatuses = [];
@@ -109,22 +161,17 @@ try {
 			handler: host.transformCallback((event) => (window.__matrixLineStatuses = event.payload))
 		});
 	});
-	const tab = (name) => page.getByRole('tab').filter({ hasText: name });
-	await tab(/^Medias$/).click();
-	await page
-		.getByRole('region', { name: 'Medias', exact: true })
-		.getByRole('button', { name: 'Line Test', exact: true })
-		.click();
-	await tab(/^Matrix(?::|$)/).click();
-	const grid = page.locator('[data-panel-id="matrix"]').getByRole('grid');
 	const read = (layer) =>
 		grid.evaluate(
 			(element, { layer, columns, reference }) => {
 				const readLines = (container) => {
 					const lines = { incoming: 0, outgoing: 0, anchored: true, insideCard: true };
 					if (!container) return null;
-					const rail = container.querySelector('.playback-rail');
-					if (!rail) return lines;
+					const column = container.matches('[role="columnheader"]');
+					const rail = container.querySelector(column ? '.column-playback' : '.playback-rail');
+					if (column && container.querySelector('.playback-rail'))
+						throw new Error('Column mounted a second progress rail');
+					if (!rail || getComputedStyle(rail).opacity === '0') return lines;
 					const bounds = rail.getBoundingClientRect();
 					const card = container.getBoundingClientRect();
 					const style = getComputedStyle(container);
@@ -135,11 +182,14 @@ try {
 						faceBottom += lift - parseFloat(face.bottom) - parseFloat(face.borderBottomWidth);
 					}
 					const caption = container.querySelector('.source-label:not(:empty)');
-					lines.insideCard =
-						bounds.left - card.left >= parseFloat(style.borderTopLeftRadius) &&
-						card.right - bounds.right >= parseFloat(style.borderTopRightRadius) &&
-						bounds.bottom < faceBottom &&
-						(!caption || caption.getBoundingClientRect().bottom <= bounds.top);
+					lines.insideCard = column
+						? bounds.left >= card.left &&
+							bounds.right <= card.right &&
+							bounds.bottom <= faceBottom + 0.5
+						: bounds.left - card.left >= parseFloat(style.borderTopLeftRadius) &&
+							card.right - bounds.right >= parseFloat(style.borderTopRightRadius) &&
+							bounds.bottom < faceBottom &&
+							(!caption || caption.getBoundingClientRect().bottom <= bounds.top);
 					for (const bar of rail.querySelectorAll('[data-matrix-weight]')) {
 						const rect = bar.getBoundingClientRect();
 						const side = bar.dataset.matrixWeight;
@@ -194,7 +244,7 @@ try {
 		'a tiled editor observes playback without submitting a Final output'
 	);
 	assert(samples.first.headers[0].insideCard && samples.first.cells[0].insideCard);
-	checks.push('editor-only playback and full-width inset Cut on a selected Cell and its Column');
+	checks.push('editor-only playback and a full line on a selected Cell and its Column after Cut');
 
 	await matrix(input(b));
 	samples.fade = await wait(
@@ -212,7 +262,9 @@ try {
 	assert(Math.abs(outgoing.outgoing + incoming.incoming - 1) < 0.03);
 	assert(Math.abs(samples.fade.cells[0].outgoing - outgoing.outgoing) < 0.03);
 	assert(Math.abs(samples.fade.cells[1].incoming - incoming.incoming) < 0.03);
-	checks.push('left/right anchors and complementary Cell and Column weights');
+	checks.push(
+		'one Column line with complementary Cell and Column weights during linked preset recall'
+	);
 
 	await matrix(input(c));
 	samples.interrupted = await wait(
@@ -256,7 +308,7 @@ try {
 		'Cut clears interrupted lines'
 	);
 	assert(samples.cut.cells.slice(1).every((line) => line.outgoing === 0 && line.incoming === 0));
-	checks.push('Cut clears all interrupted contributions immediately');
+	checks.push('Cut clears interrupted Cell contributions and fades out their Column lines');
 	const { screen, surface } = await edit(
 		{ kind: 'CreateScreen', label: 'Matrix line output' },
 		'screens'

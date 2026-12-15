@@ -3,6 +3,9 @@
 		FileDropFeedback,
 		IconButton,
 		appState,
+		beginNodeDrag,
+		completeNodeDrop,
+		previewNodeDrop,
 		registerCommandHandler,
 		selectOnPress,
 		viewportContour,
@@ -232,7 +235,18 @@
 		event.stopPropagation();
 		dragging = value;
 		event.dataTransfer.effectAllowed = 'move';
+		if (value.kind === 'Column') {
+			const column = session?.graph.state.nodesById.getByUuid(value.column);
+			if (column) beginNodeDrag(event, column, session);
+		}
 		event.dataTransfer.setData('application/x-mapgyver-matrix-drag', JSON.stringify(value));
+	}
+	function columnNodeDrop(event: DragEvent) {
+		if (disabled || !(event.target instanceof Element)) return null;
+		const header = event.target.closest<HTMLElement>('[data-matrix-drop="Column"]');
+		const id = header?.dataset.columnId;
+		const column = id ? session?.graph.state.nodesById.getByUuid(id) : null;
+		return header && column ? { header, column } : null;
 	}
 	function startCellDrag(event: DragEvent, cell: string) {
 		const source = disabled ? null : cellSource(cell);
@@ -788,6 +802,13 @@
 			}}
 			oncontextmenu={context}
 			ondragover={(event) => {
+				const nodeDrop = columnNodeDrop(event);
+				if (nodeDrop && previewNodeDrop(event, nodeDrop.column, session)) {
+					clearDropHint();
+					highlighted = nodeDrop.header;
+					highlighted.setAttribute('data-matrix-drop-position', 'inside');
+					return;
+				}
 				const cell = cellTarget(event);
 				if (cell) {
 					clearDropHint();
@@ -816,6 +837,11 @@
 					clearDropHint();
 			}}
 			ondrop={(event) => {
+				const nodeDrop = columnNodeDrop(event);
+				if (nodeDrop && completeNodeDrop(event, nodeDrop.column, session)) {
+					endDrag();
+					return;
+				}
 				const cell = cellTarget(event);
 				if (event.dataTransfer?.types.includes(CELL_DRAG_TYPE)) {
 					const source = readCellDrag(event.dataTransfer.getData(CELL_DRAG_TYPE));
@@ -931,7 +957,6 @@
 							}}
 							aria-colindex={column.axis_index + 2}
 							class:requested={snapshot.playback.desired_column === column.id}
-							class:installed={observation?.installed?.columns.includes(column.id) === true}
 							class:submitted={observation?.submitted?.columns.includes(column.id) === true}
 							style:top={`${projection.top + projection.groupHeight}rem`}
 							style:left={`${projection.columnOrigin + column.axis_index * projection.column}rem`}>
@@ -958,22 +983,8 @@
 									label={`Stop ${column.label}`}
 									disabled={transportDisabled}
 									tinted />
-								{#if snapshot.playback.desired_column === column.id}
-									<span
-										class="request-marker"
-										role="img"
-										aria-label="Requested column"
-										title="Requested column"></span>
-								{/if}
-								{#if observation?.submitted?.columns.includes(column.id)}
-									<span
-										class="submit-marker"
-										role="img"
-										aria-label="Renderer submitted this mix"
-										title="Renderer submitted this mix"></span>
-								{/if}
 							</div>
-							{#if lines}<PlaybackLine {lines} {time} />{/if}
+							<PlaybackLine {lines} {time} column />
 						</div>
 					{/each}
 				</div>
@@ -1039,9 +1050,13 @@
 								!cell?.audio_only &&
 								!extending}
 							{@const lines =
-								(cell || extending) && isEnabled(row.item.id.id)
+								(cell || authoredExtension) &&
+								isEnabled(row.item.id.id) &&
+								(!cell || isEnabled(cell.cell.id)) &&
+								(!authoredExtension || cell?.cell.media || isEnabled(authoredExtension.origin))
 									? weights.cell(row.item.id.id, column.id)
 									: undefined}
+							{@const active = lines !== undefined}
 							{@const requested =
 								(layerRequests.has(row.item.id.id)
 									? layerRequests.get(row.item.id.id)?.column
@@ -1098,19 +1113,15 @@
 									}}
 									data-requested={requested}
 									data-submitted={submitted}
+									data-active={active}
 									title={`${row.item.label} / ${column.label}`}>
-									{#if requested && !submitted}<span class="cell-request-marker" aria-hidden="true"
-										></span
-										>{/if}
 									{#if cell}<span class="cell-lifecycle"
 											><OscQueryStatus owner={cell.cell.definition.application} hideOffline /></span
 										>{/if}
 									{#if cell?.source_video}
-										<CellMediaProgress
-											media={cell.source_video}
-											active={isEnabled(cell.cell.id) && (lines != null || requested)} />
+										<CellMediaProgress media={cell.source_video} {active} />
 									{/if}
-									{#if extendPreview || removingExtension}<span
+									{#if row.item.id.kind === 'Layer'}<span
 											class="extend-preview-fill"
 											aria-hidden="true"></span
 										>{/if}
@@ -1354,21 +1365,25 @@
 	.heading {
 		margin-inline: var(--heading-inset, var(--matrix-gap));
 		width: calc(var(--column) - 2 * var(--heading-inset, var(--matrix-gap)));
+		padding-inline: 0.3rem;
 		display: flex;
 		align-items: center;
 		gap: 0.2rem;
-		flex-wrap: wrap;
 	}
 	.column-state {
 		display: flex;
+		flex: none;
 		align-items: center;
-		gap: 0.2rem;
+		gap: 0.08rem;
+	}
+	.column-state > :global(.gc-icon-button) {
+		inline-size: 1.35rem;
+		padding-inline: 0.07rem;
 	}
 	.column-label {
 		display: flex;
+		flex: 1 1 0;
 		align-items: center;
-		gap: 0.2rem;
-		width: 100%;
 		min-width: 0;
 	}
 	.cell-lifecycle {
@@ -1376,27 +1391,11 @@
 		inset-block-end: calc(var(--preview-label-height) + 0.55rem);
 		inset-inline-end: 0.2rem;
 	}
-	.request-marker,
-	.submit-marker {
-		width: 0.35rem;
-		height: 0.35rem;
-		border: 0.08rem solid var(--gc-color-focus);
-		border-radius: 50%;
-		flex: none;
-	}
-	.submit-marker {
-		background: var(--gc-color-node-enabled);
-		border-color: var(--gc-color-node-enabled);
-	}
 	.heading :global(button) {
 		max-width: 100%;
 	}
 	.requested {
 		background: color-mix(in srgb, var(--gc-color-selection) 14%, var(--heading-fill));
-	}
-	.installed {
-		--matrix-header-state-shadow:
-			inset 0 -0.15rem var(--gc-color-node-inactive), var(--matrix-shadow);
 	}
 	.row {
 		position: absolute;
@@ -1438,11 +1437,17 @@
 		border: 0.0625rem solid;
 		border-color: inherit;
 		border-radius: inherit;
-		background-color: var(--cell-fill, var(--matrix-card));
+		background-color: color-mix(
+			in srgb,
+			var(--cell-fill, var(--matrix-card)),
+			var(--matrix-extended-card) var(--matrix-extension-fill, 0%)
+		);
 		pointer-events: none;
 	}
 	.cell.empty-cell {
 		--gc-viewport-contour-idle: color-mix(in srgb, var(--gc-color-text) 10%, transparent);
+	}
+	.cell:is(.empty-cell, .extending) {
 		--cell-fill: color-mix(in srgb, var(--gc-color-panel) 65%, transparent);
 	}
 	.cell:hover:not(:disabled),
@@ -1453,29 +1458,18 @@
 		--cell-fill: color-mix(in srgb, var(--gc-color-text) 4%, transparent);
 		--gc-viewport-contour-idle: transparent;
 	}
-	.cell-request-marker {
-		position: absolute;
-		inset: 0.34rem auto auto 50%;
-		transform: translateX(-50%);
-		background: var(--gc-color-panel);
-		pointer-events: none;
-		width: 0.35rem;
-		height: 0.35rem;
-		border: 0.08rem solid var(--gc-color-focus);
-		border-radius: 50%;
-	}
 	.cell.custom-color {
 		--cell-fill: color-mix(in srgb, var(--matrix-item-color) 16%, var(--matrix-card));
 	}
 	.cell.has-preview {
 		--cell-fill: transparent;
 	}
-	.cell:is(.video-cell, [data-requested='true']) {
-		/* Keep transport and playback marks above the sibling thumbnail layer. */
+	.cell.video-cell {
+		/* Keep video progress above the sibling thumbnail layer. */
 		z-index: 1;
 	}
-	.cell.extending {
-		--cell-fill: color-mix(in srgb, var(--gc-color-focus) 10%, var(--gc-color-panel));
+	.cell.extending::before {
+		--matrix-extension-fill: 100%;
 	}
 	.cell.extending:not([aria-selected='true'])::before {
 		border-inline-start: 0.15rem solid var(--gc-color-focus);
@@ -1507,7 +1501,7 @@
 		background: var(--gc-color-focus);
 		color: var(--gc-color-panel);
 		opacity: 0;
-		transition: opacity 100ms ease;
+		transition: opacity var(--matrix-extension-transition);
 	}
 	.extend-arrow {
 		width: 1.25rem;
@@ -1542,18 +1536,32 @@
 	.cell[data-extend-preview='removed'] {
 		--extend-preview-color: var(--gc-color-border);
 	}
-	.cell[data-extend-preview]::before {
-		border-block-end: 0.22rem solid var(--extend-preview-color);
-	}
-	.cell[data-extend-preview='removed']::before {
-		border-block-end-style: dashed;
-	}
 	.extend-preview-fill {
+		/* Keep the preview on each mounted Layer cell so retreat and cancel can fade out. */
 		position: absolute;
 		inset: 0.08rem;
 		border-radius: inherit;
-		background: color-mix(in srgb, var(--extend-preview-color) 20%, transparent);
+		border-block-end: 0.22rem solid transparent;
+		background-color: color-mix(in srgb, var(--extend-preview-color, transparent) 20%, transparent);
 		pointer-events: none;
+		transition:
+			background-color var(--matrix-extension-transition),
+			border-block-end-color var(--matrix-extension-transition);
+	}
+	.cell:is([data-extend-preview='span'], [data-extend-preview='override']) .extend-preview-fill {
+		border-block-end-color: var(--extend-preview-color);
+	}
+	.extend-preview-fill::after {
+		content: '';
+		position: absolute;
+		inset: 0 0 -0.22rem;
+		border-radius: inherit;
+		border-block-end: 0.22rem dashed var(--gc-color-border);
+		opacity: 0;
+		transition: opacity var(--matrix-extension-transition);
+	}
+	.cell[data-extend-preview='removed'] .extend-preview-fill::after {
+		opacity: 1;
 	}
 	.extension-tag {
 		position: absolute;

@@ -884,6 +884,9 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
             AppNode::SequencePresetLayer(_) | AppNode::SequencePresetBlock(_) => {
                 super::sequence::preset_layers::validate_project_node(engine, node)?;
             }
+            AppNode::SequenceGoldenPresetLayer(_) | AppNode::SequenceGoldenPresetBlock(_) => {
+                super::sequence::preset_track::validate_project_node(engine, node)?;
+            }
             AppNode::SequenceAudioBlock(block) => {
                 if !matches!(
                     block.node_data().parent.and_then(|id| engine.nodes.get(id)),

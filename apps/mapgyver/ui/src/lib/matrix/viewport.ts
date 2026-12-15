@@ -18,7 +18,7 @@ export const gridSize = {
 	group: 2.1,
 	column: 7.5,
 	label: 14,
-	header: 3.5,
+	header: 2.5,
 	previewLabel: 2.2,
 	creation: 2.25,
 	maximum: 50000

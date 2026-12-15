@@ -45,6 +45,8 @@ test('Cell and heading lines follow the actual Layer envelopes after an interrup
 	assert.ok(Math.abs(lineWeight(lines.cell('slow', 'old')!.outgoing, 700) - 0.3) < 1e-9);
 	assert.equal(lineWeight(lines.columns.get('old')!.outgoing, 1200), 0);
 	assert.equal(lineWeight(lines.cell('independent', 'solo')!.incoming, 100), 1);
+	assert.equal(lines.cell('independent', 'new'), undefined);
+	assert.equal(lines.cell('unassigned', 'new'), undefined);
 	assert.equal(lines.columns.has('solo'), false);
 });
 
@@ -60,6 +62,7 @@ test('a custom launch shares its nonmonotone curve across the heading and Cell l
 		curves: { fade: [0, 0.8, 0.2, 0.6, 1] }
 	});
 	assert.equal(lineWeight(lines.columns.get('next')!.incoming, 200), 0.8);
+	assert.equal(lineWeight(lines.cell('unassigned', 'next')!.incoming, 200), 0.8);
 	assert.equal(lineWeight(lines.cell('a', 'next')!.incoming, 300), 0.2);
 	assert.ok(Math.abs(lineWeight(lines.cell('a', 'next')!.incoming, 350) - 0.4) < 1e-9);
 	assert.equal(lineWeight(lines.cell('a', 'next')!.incoming, 500), 1);

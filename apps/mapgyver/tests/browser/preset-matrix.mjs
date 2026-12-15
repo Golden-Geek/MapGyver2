@@ -406,7 +406,7 @@ try {
 	await manager.getByRole('button', { name: group.meta.label, exact: true }).click();
 	await grid.getByRole('columnheader', { name: 'Scene base' }).waitFor();
 
-	stage = 'group Matrix members in their authored nested folders';
+	stage = 'drag Matrix members and folders into nested folders and show folder colors';
 	const memberRoot = (await snapshot()).nodes.find(
 		(node) => group.children.includes(node.node_id) && node.decl_id === 'members'
 	);
@@ -415,15 +415,44 @@ try {
 		return ack.created_node;
 	}
 	const controlsFolder = await createFolder(memberRoot.node_id, 'Controls');
-	const renderingFolder = await createFolder(controlsFolder.node_id, 'Rendering');
-	const memberNode = (await snapshot()).nodes.find((node) => node.uuid === membership.member);
-	await intent({ kind: 'moveNode', node: memberNode.node_id, new_parent: renderingFolder.node_id });
+	const renderingFolder = await createFolder(memberRoot.node_id, 'Rendering');
+	const memberGraph = await snapshot();
+	const memberNode = memberGraph.nodes.find((node) => node.uuid === membership.member);
+	const controlsPresentation = memberGraph.nodes.find((node) => node.node_id === controlsFolder.node_id).meta.presentation;
 	await intent({ kind: 'moveNode', node: controlsFolder.node_id, new_parent: memberRoot.node_id });
+	await intent({
+		kind: 'moveNode', node: renderingFolder.node_id, new_parent: memberRoot.node_id,
+		new_prev_sibling: controlsFolder.node_id
+	});
 	const controlsHeader = grid.getByRole('rowheader', { name: 'Controls', exact: true });
 	const renderingHeader = grid.getByRole('rowheader', { name: 'Rendering', exact: true });
 	const sourceHeader = grid.getByRole('rowheader', { name: source.meta.label, exact: true });
 	const rowFor = (name) => grid.getByRole('row').filter({ has: page.getByRole('rowheader', { name, exact: true }) });
 	await controlsHeader.waitFor();
+	const draggable = (header) => header.locator('[draggable=true]');
+	async function dragToRow(source, target) {
+		const box = await target.boundingBox();
+		await draggable(source).dragTo(target, { targetPosition: { x: 25, y: box.height / 2 } });
+	}
+	await dragToRow(renderingHeader, controlsHeader);
+	await controlsHeader.getByRole('button', { name: 'Collapse Controls', exact: true }).waitFor();
+	await dragToRow(sourceHeader, renderingHeader);
+	await renderingHeader.getByRole('button', { name: 'Collapse Rendering', exact: true }).waitFor();
+	const movedGraph = await snapshot();
+	const controlsChildren = movedGraph.nodes.find((node) => node.node_id === controlsFolder.node_id).children;
+	const renderingChildren = movedGraph.nodes.find((node) => node.node_id === renderingFolder.node_id).children;
+	assert(controlsChildren.includes(renderingFolder.node_id));
+	assert(renderingChildren.includes(memberNode.node_id));
+	const neutralBand = await controlsHeader.evaluate((element) => getComputedStyle(element).backgroundColor);
+	await intent({
+		kind: 'patchMeta', node: controlsFolder.node_id,
+		patch: {
+			presentation: { ...controlsPresentation, color: { r: 0.22, g: 0.65, b: 0.88, a: 1 } }
+		}
+	});
+	await controlsHeader.and(grid.locator('[style*="--folder-color"]')).waitFor();
+	assert.notEqual(await controlsHeader.evaluate((element) => getComputedStyle(element).backgroundColor), neutralBand);
+	assert.equal(await renderingHeader.evaluate((element) => getComputedStyle(element).backgroundColor), neutralBand);
 	assert.equal(await rowFor('Controls').getAttribute('aria-rowindex'), '2');
 	assert.equal(await rowFor('Rendering').getAttribute('aria-rowindex'), '3');
 	assert.equal(await rowFor(source.meta.label).getAttribute('aria-rowindex'), '4');
@@ -431,12 +460,141 @@ try {
 	assert.equal(await rowFor('Rendering').getByRole('gridcell').count(), 0);
 	await cell(4, 3).locator('.inherited').waitFor();
 	assert.equal(await cell(4, 3).getByRole('combobox').inputValue(), capturedValue.Enum);
-	await controlsHeader.getByRole('button', { name: 'Collapse Controls', exact: true }).click();
+	const folderFrames = grid.locator('.folder-frame');
+	assert.equal(await folderFrames.count(), 2);
+	const outerFrame = await folderFrames.nth(0).boundingBox();
+	const innerFrame = await folderFrames.nth(1).boundingBox();
+	const childBox = await sourceHeader.boundingBox();
+	assert(outerFrame.x < innerFrame.x && outerFrame.y < innerFrame.y);
+	assert(outerFrame.x + outerFrame.width > innerFrame.x + innerFrame.width);
+	assert(innerFrame.y + innerFrame.height >= childBox.y + childBox.height - 2);
+	assert(outerFrame.y + outerFrame.height >= innerFrame.y + innerFrame.height);
+
+	const collapse = controlsHeader.getByRole('button', { name: 'Collapse Controls', exact: true });
+	await collapse.hover();
+	await page.mouse.down();
+	assert.equal(await controlsHeader.evaluate((element) => getComputedStyle(element).boxShadow), 'none');
+	await page.mouse.move(outerFrame.x + 40, outerFrame.y + 10);
+	await page.mouse.up();
+
+	async function sampleFolderHeight(button) {
+		return button.evaluate(async (element) => {
+			const frame = element.closest('.canvas').querySelector('.folder-frame');
+			const heights = [frame.getBoundingClientRect().height];
+			const start = performance.now();
+			element.click();
+			while (performance.now() - start < 230) {
+				await new Promise(requestAnimationFrame);
+				heights.push(frame.getBoundingClientRect().height);
+			}
+			return heights;
+		});
+	}
+	const closing = await sampleFolderHeight(collapse);
+	const folded = closing.at(-1);
+	assert(closing.some((height) => height < closing[0] - 1 && height > folded + 1));
 	await renderingHeader.waitFor({ state: 'detached' });
 	await sourceHeader.waitFor({ state: 'detached' });
-	await grid.press('Enter');
+	const expand = controlsHeader.getByRole('button', { name: 'Expand Controls', exact: true });
+	const opening = await sampleFolderHeight(expand);
+	assert.equal(opening.at(-1), closing[0]);
+	assert(opening.some((height) => height > folded + 1 && height < opening.at(-1) - 1));
 	await renderingHeader.waitFor();
 	await cell(4, 3).locator('.inherited').waitFor();
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await grid.press('Enter');
+	await renderingHeader.waitFor({ state: 'detached' });
+	await grid.press('Enter');
+	await renderingHeader.waitFor();
+
+	stage = 'drag a member out of its folder and undo the move';
+	const rootHeader = grid.locator('.corner');
+	await draggable(sourceHeader).dragTo(rootHeader, { targetPosition: { x: 24, y: 16 } });
+	await sourceHeader.waitFor({ state: 'detached' });
+	assert((await snapshot()).nodes.find((node) => node.node_id === memberRoot.node_id).children.includes(memberNode.node_id));
+	await intent({ kind: 'undo' });
+	await sourceHeader.waitFor();
+	assert((await snapshot()).nodes.find((node) => node.node_id === renderingFolder.node_id).children.includes(memberNode.node_id));
+
+	stage = 'reorder and nest preset columns, then drag one back to the root';
+	const sceneOne = grid.getByRole('columnheader', { name: 'Scene 1', exact: true });
+	const sceneTwo = grid.getByRole('columnheader', { name: 'Scene 2', exact: true });
+	const sceneOneId = Number(await sceneOne.getAttribute('data-node-id'));
+	const sceneTwoId = Number(await sceneTwo.getAttribute('data-node-id'));
+	const sceneOneBox = await sceneOne.boundingBox();
+	await draggable(sceneTwo).dragTo(sceneOne, { targetPosition: { x: 5, y: sceneOneBox.height / 2 } });
+	await page.waitForFunction(([one, two]) => {
+		const column = (id) => document.querySelector(`.column-header[data-node-id="${id}"]`);
+		return Number(column(two)?.getAttribute('aria-colindex')) < Number(column(one)?.getAttribute('aria-colindex'));
+	}, [sceneOneId, sceneTwoId]);
+	await draggable(sceneTwo).dragTo(sceneOne);
+	await sceneTwo.and(grid.locator('[aria-describedby]')).waitFor();
+	assert((await snapshot()).nodes.find((node) => node.node_id === sceneOneId).children.includes(sceneTwoId));
+	await draggable(sceneTwo).dragTo(rootHeader, { targetPosition: { x: 24, y: 16 } });
+	await sceneTwo.waitFor({ state: 'detached' });
+	assert((await snapshot()).nodes.find((node) => node.node_id === folder.node_id).children.includes(sceneTwoId));
+
+	stage = 'drag Inspector parameters and nodes into presets';
+	const presetManager = (await snapshot()).nodes.find((node) => node.node_type === 'preset_manager');
+	const inspectorGroup = (await intent({
+		kind: 'createUserItem', parent: presetManager.node_id, node_type: 'preset_group',
+		label: 'Inspector drops', initial_params: []
+	})).created_node;
+	const inspectorGraph = await snapshot();
+	const inspectorGroupChildren = inspectorGraph.nodes.find((node) => node.node_id === inspectorGroup.node_id).children;
+	const inspectorPresets = inspectorGraph.nodes.find((node) =>
+		inspectorGroupChildren.includes(node.node_id) && node.decl_id === 'presets'
+	);
+	const inspectorPreset = await preset(inspectorPresets.node_id, 'Inspector capture');
+	await search.fill('Inspector drops');
+	await manager.getByRole('button', { name: 'Inspector drops', exact: true }).click();
+	const inspectorCapture = grid.getByRole('columnheader', { name: 'Inspector capture', exact: true });
+	await inspectorCapture.waitFor();
+	assert.equal(await grid.getByRole('rowheader').count(), 0);
+
+	async function inspectOutlinerNode(node) {
+		await page.getByRole('tab').filter({ hasText: /^Outliner$/ }).click();
+		await page.locator('.outliner-panel').getByPlaceholder('Search...').fill(node.meta.label);
+		await outliner.locator(`.outliner-item-content[data-node-id="${node.node_id}"]`)
+			.getByRole('button', { name: node.meta.label, exact: true }).click();
+	}
+	const liveSource = (await snapshot()).nodes.find((node) => node.uuid === source.uuid);
+	await inspectOutlinerNode(liveSource);
+	await field.locator('[draggable=true]').dragTo(inspectorCapture);
+	await sourceHeader.waitFor();
+	const parameterCapture = (await operation('inspect', {
+		kind: 'preset', preset: inspectorPreset.uuid, after: null, limit: 32
+	})).result.value;
+	assert.equal(parameterCapture.localCount, 1);
+	assert.equal(parameterCapture.rows[0].target.node, source.uuid);
+	assert.deepEqual(parameterCapture.rows[0].value, liveSource.data.param.value);
+
+	await intent({
+		kind: 'invokeAppOperation', namespace: 'mapgyver.media', operation: 'edit',
+		payload: { kind: 'CreateMedia', media_kind: 'Video', label: 'Inspector preset video' }
+	});
+	const video = (await snapshot()).nodes.find((node) => node.meta.label === 'Inspector preset video');
+	await inspectOutlinerNode(video);
+	const videoTitle = page.locator(`.inspector[data-inspected-uuid="${video.uuid}"] .inspector-header .title-text[draggable=true]`);
+	await videoTitle.dragTo(rootHeader, { targetPosition: { x: 24, y: 16 } });
+	await grid.getByRole('rowheader', { name: video.meta.label, exact: true }).waitFor();
+	const membershipOnly = (await operation('inspect', {
+		kind: 'preset', preset: inspectorPreset.uuid, after: null, limit: 32
+	})).result.value;
+	assert.equal(membershipOnly.localCount, 1);
+	const videoMembership = (await operation('inspect', {
+		kind: 'forSource', source: video.uuid
+	})).result.value.memberships.find((item) => item.group === inspectorGroup.uuid);
+	assert(videoMembership);
+	await videoTitle.dragTo(inspectorCapture);
+	await rowFor(video.meta.label).getByText(/^\d+ values?$/).waitFor();
+	const videoCapture = (await operation('inspect', {
+		kind: 'preset', preset: inspectorPreset.uuid, after: null, limit: 32
+	})).result.value;
+	assert(videoCapture.rows.some((item) => item.origin.member === videoMembership.member));
+	assert.equal((await operation('inspect', {
+		kind: 'forSource', source: video.uuid
+	})).result.value.memberships.filter((item) => item.group === inspectorGroup.uuid).length, 1);
 
 	stage = 'clear Matrix data on project replacement';
 	await post('project-new', {});

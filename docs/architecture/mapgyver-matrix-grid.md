@@ -91,10 +91,11 @@ transitions. Populated Cells use the same card elevation as the headers. Empty a
 use a quieter inset face with no resting shadow. Golden's DOM contour action reads optional `--gc-viewport-contour-idle`,
 `-hover`, `-selected` and `-invalid` colors, retaining its established fallbacks elsewhere;
 SVG/native contour paint is unchanged. Hover changes the contour without lifting the card or
-shifting its contents. A Cell's card face lifts slightly and casts a stronger shadow when the
-renderer submits that Layer/Column address, never the whole-Column union. The request dot is
-only shown while the address is pending. Reduced motion removes transitions. Cell contours
-paint on an inset face without changing the full-slot hit bounds.
+shifting its contents. A Cell's card face lifts slightly and casts a stronger shadow while its
+address participates in the Layer's effective playback mix. Direct Cell launches and shared
+Column launches use the same elevation, including when the editor observes playback without
+a Final output. Reduced motion removes transitions. Cell contours paint on an inset face without
+changing the full-slot hit bounds.
 Rounded thumbnail clipping does not change tile geometry or preview ownership.
 
 Layer and Group sibling order in the document and grid is front to back. The Matrix capture

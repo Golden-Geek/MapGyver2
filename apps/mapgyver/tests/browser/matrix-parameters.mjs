@@ -64,6 +64,8 @@ export async function verifyMatrixParametersUi({ base, edit, page: nativePage = 
 			.locator(`[role="columnheader"][data-column-id="${column.id}"] .column-label button`)
 			.click();
 		await heading('Column Parameters').waitFor();
+		await heading('Preset Link').waitFor();
+		await parameter('Preset').locator('button.picker-trigger').waitFor();
 		for (const item of [groups[0], layers[0]]) {
 			const row = (await inspect()).items.find((row) => row.id.id === item.id);
 			await grid.locator(`[role="rowheader"][data-row-id="${row.id.id}"]`).click();

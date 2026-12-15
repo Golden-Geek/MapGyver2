@@ -55,6 +55,7 @@
 	const isMatrix = $derived(mediaIconKind(node, (id) => session?.getNodeData(id)) === 'Matrix');
 	const parametersOnly = (child: UiNodeDto) =>
 		(child.decl_id === 'parameters' && !isEffect) ||
+		(child.decl_id === 'preset_link' && node.node_type === 'mapgyver.matrix.column') ||
 		(child.decl_id === 'app_control' && (node.node_type !== 'mapgyver.media' || isMatrix)) ||
 		['mapgyver.composition.placement', 'mapgyver.ndi.audio_route', textEffectsType].includes(
 			child.node_type

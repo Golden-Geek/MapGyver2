@@ -43,6 +43,8 @@ golden_core::define_node_enum!(
         SequenceMediaBlock(crate::media::sequence::MediaBlockNode),
         SequencePresetLayer(crate::media::sequence::preset_layers::LayerNode),
         SequencePresetBlock(crate::media::sequence::preset_layers::PresetBlockNode),
+        SequenceGoldenPresetLayer(crate::media::sequence::preset_track::PresetLayerNode),
+        SequenceGoldenPresetBlock(crate::media::sequence::preset_track::PresetBlockNode),
         SequenceFileAudioLayer(crate::media::sequence::audio_clip::AudioLayerNode),
         SequenceAudioBlock(crate::media::sequence::audio_clip::AudioBlockNode),
         SequenceAnimationLane(crate::media::sequence::animation::AnimationLane),

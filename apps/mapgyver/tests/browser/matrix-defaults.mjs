@@ -49,7 +49,7 @@ export async function verifyMatrixDefaultsUi({ base, edit, inspectMedia }) {
 			original.columns.map((column) => column.label),
 			['Column 1', 'Column 2', 'Column 3']
 		);
-		assert.equal(media.channels.length, 4);
+		assert.deepEqual(media.channels.map((channel) => channel.label), ['Final']);
 		await manager.getByRole('button', { name: media.label, exact: true }).click();
 		await page
 			.getByRole('tab')
@@ -58,9 +58,9 @@ export async function verifyMatrixDefaultsUi({ base, edit, inspectMedia }) {
 		const grid = page.getByRole('grid', { name: 'Scrollable Matrix grid', exact: true });
 		await wait(
 			() => grid.getAttribute('aria-rowcount'),
-			(count) => count === '4'
+			(count) => count === '5'
 		);
-		assert.equal(await grid.getAttribute('aria-colcount'), '4');
+		assert.equal(await grid.getAttribute('aria-colcount'), '5');
 		assert.equal(await grid.getByRole('gridcell').count(), 9);
 		for (const column of original.columns)
 			await grid.getByRole('button', { name: `Launch ${column.label}`, exact: true }).waitFor();
@@ -81,7 +81,7 @@ export async function verifyMatrixDefaultsUi({ base, edit, inspectMedia }) {
 			JSON.stringify({
 				result: 'pass',
 				scope:
-					'Actual catalog creation, 3x3 grid, sparse addresses, four outputs, one-step Undo/Redo with stable identities and no launch'
+					'Actual catalog creation, 3x3 grid, sparse addresses, Final output, one-step Undo/Redo with stable identities and no launch'
 			})
 		);
 	} finally {

@@ -753,6 +753,9 @@ pub(super) fn launch(
     let osc_playback = super::oscquery_playback::column(engine, media, &control, &index, &desired, column, launch);
     let event = CustomEvent::from_latest_payload(MATRIX_PLAYBACK_EVENT, Some(parent), &desired)
         .map_err(|error| error.to_string())?;
+    let transition = column_launch_transition(&desired, column, launch)
+        .unwrap_or_else(|| selected_transition(column_definition.transition.unwrap_or(index.layer_base), mode));
+    super::preset_link::recall(engine, media, &index, column, transition)?;
     engine.edits.push(Edit::EmitCustomEvent { event });
     control.stage_request(
         desired.clone(),
@@ -869,6 +872,20 @@ fn selected_transition(mut transition: TransitionDefinition, mode: LaunchMode) -
         transition.duration_ms = 0;
     }
     transition
+}
+
+pub(super) fn column_launch_transition(
+    desired: &MatrixPlaybackSnapshot,
+    column: ColumnId,
+    launch: uuid::Uuid,
+) -> Option<TransitionDefinition> {
+    desired
+        .layers
+        .iter()
+        .filter(|request| request.launch_id == Some(launch) && request.column == Some(column))
+        .map(|request| request.transition)
+        .chain((desired.transition.duration_ms > 0).then_some(desired.transition))
+        .max_by_key(|transition| transition.duration_ms)
 }
 
 pub(super) fn launch_cell(

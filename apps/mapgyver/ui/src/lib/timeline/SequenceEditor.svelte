@@ -80,9 +80,11 @@
 		isFileBlock,
 		isFileLayer,
 		mediaLayer,
-		presetBlock,
-		presetLayer
+		isPresetBlock,
+		isPresetLayer,
+		presetBlockType
 	} from './block-layers';
+	import presetIcon from 'golden_ui/style/icons/node/preset.svg';
 	type ParameterEdit = Extract<UiEditIntent, { kind: 'setParam' }>;
 	type EditPhase = 'drag' | 'commit' | 'cancel';
 	let { sequence, session }: { sequence: UiNodeDto; session: WorkbenchSession } = $props();
@@ -295,9 +297,7 @@
 				const blocks = children(node)
 					.filter(
 						(n) =>
-							n.node_type === genericBlock ||
-							n.node_type === presetBlock ||
-							isFileBlock(n.node_type)
+							n.node_type === genericBlock || isPresetBlock(n.node_type) || isFileBlock(n.node_type)
 					)
 					.map((block) => {
 						const n = timingNode(block);
@@ -499,7 +499,7 @@
 	function addPresetAt(layer: UiNodeDto, event: MouseEvent) {
 		if ((event.target as Element).closest('.block')) return;
 		const start = positionAt(event);
-		if (start != null) create(layer, presetBlock, 'timing/start_ms', start);
+		if (start != null) create(layer, presetBlockType(layer.node_type), 'timing/start_ms', start);
 	}
 	function set(node: UiNodeDto, key: string, value: ParamValue): ParameterEdit {
 		const parameter = param(node, key);
@@ -1491,7 +1491,13 @@
 							timelineDuration={duration}
 							{view}
 							label={block.node.meta.label}
-							labelIcon={audio ? audioIcon : mediaKind ? mediaIcons[mediaKind] : undefined}
+							labelIcon={audio
+								? audioIcon
+								: isPresetBlock(block.node.node_type)
+									? presetIcon
+									: mediaKind
+										? mediaIcons[mediaKind]
+										: undefined}
 							{width}
 							{magnet}
 							{fps}
@@ -1594,11 +1600,7 @@
 					create(
 						row.node,
 						type,
-						type === presetBlock
-							? 'timing/start_ms'
-							: type === genericBlock
-								? 'start_ms'
-								: undefined
+						isPresetBlock(type) ? 'timing/start_ms' : type === genericBlock ? 'start_ms' : undefined
 					)}>
 				{#if isFileLayer(row.node.node_type)}
 					<SourceDropZone
@@ -1613,7 +1615,7 @@
 							: undefined}>
 						{@render contents()}
 					</SourceDropZone>
-				{:else if row.node.node_type === presetLayer}
+				{:else if isPresetLayer(row.node.node_type)}
 					<div
 						class="preset-track"
 						role="presentation"

@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-15",
+  "platform": "Windows x64",
+  "goldenCommit": "6653900cb0140357d987445203a0bfd56734325b",
+  "focusedChecks": {
+    "rustFormatting": "pass in both repositories",
+    "goldenUiTestsPassed": 447,
+    "goldenInspectorBrowser": "pass",
+    "uiTypeChecks": "0 errors, 0 warnings in Golden UI, MapGyver UI and the native probe UI",
+    "lockedMapGyverDesktopBuild": "pass with the prepared FFmpeg runtime on PATH",
+    "mapGyverRustPresetTestsPassed": 8,
+    "matrixPlaybackUiUnitTestsPassed": 2,
+    "matrixGridAppearanceBrowser": "pass",
+    "bundledPresetAuthoring": "pass",
+    "bundledPresetMatrix": "pass with 56 rows and 38 columns",
+    "bundledBidirectionalColumnPresetLinks": "pass, including scope preservation and undo/redo",
+    "bundledCellExtend": "pass, including endpoint drag, cancel, keyboard, history and reload",
+    "desktopTransitionLines": "pass for linked presets, interruptions, virtual Cells and an active Spout output"
+  },
+  "broaderChecks": {
+    "matrixBrowserChecklist": "Matrix defaults passed. The existing empty Cell primary-down selection assertion failed on the earlier and current builds.",
+    "mapGyverRustSuite": {
+      "result": "Stopped during the 4,096-deep Composition forest test after more than seven minutes of execution.",
+      "assertionFailuresReproducedOnEarlierLocalBuild": [
+        "Default project root count was 6 instead of 5.",
+        "Shared media catalog fixture count was 15 instead of 14."
+      ]
+    }
+  }
+}

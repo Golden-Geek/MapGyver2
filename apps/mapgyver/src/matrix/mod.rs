@@ -32,6 +32,7 @@ pub(crate) mod outputs;
 mod placement;
 pub(crate) mod playback;
 pub(crate) mod preset;
+mod preset_link;
 mod projection;
 pub mod protocol;
 mod stops;

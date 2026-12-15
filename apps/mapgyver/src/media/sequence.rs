@@ -5,6 +5,7 @@ pub(crate) mod audio;
 pub(crate) mod audio_clip;
 mod block_layers;
 pub(crate) mod preset_layers;
+pub(crate) mod preset_track;
 #[cfg(feature = "video-files")]
 mod video_lengths;
 pub(super) mod waveforms;
@@ -60,6 +61,11 @@ pub(super) fn timeline() -> SequenceNode {
                 },
                 _ => *layer,
             })
+            .chain([LayerFactory {
+                node_type: preset_track::LAYER,
+                label: "Preset Layer",
+                create: || Box::new(preset_track::PresetLayerNode::new()),
+            }])
             .collect()
     }))
 }
@@ -603,6 +609,10 @@ pub(super) fn capture(
         }
     };
     let position = timeline.frame_position_ns(position);
+    let mut sequence_values = instances.values(parent).clone();
+    if !preset_track::sample(engine, timeline.id(), position, budget, &mut sequence_values)? {
+        return Ok(None);
+    }
     let Some(preset_layers) = preset_layers::sample(engine, timeline.id(), position, budget)? else {
         return Ok(None);
     };
@@ -633,7 +643,7 @@ pub(super) fn capture(
         let Some(AppNode::SequenceMediaLayer(node)) = engine.nodes.get(layer) else {
             continue;
         };
-        let layer_placement = placement(engine, node.positioning.current_id(), canvas, instances.values(parent))?;
+        let layer_placement = placement(engine, node.positioning.current_id(), canvas, &sequence_values)?;
         let mut content = VisualInstances::default();
         golden_timeline::BlockLayer::new(blocks)?.sample(position, &mut samples);
         // Front-first within each layer, preserving front-first authored layer order.
@@ -644,7 +654,7 @@ pub(super) fn capture(
                 let elapsed = position - timing.start;
                 let time = instances::BlockTime::new(parent, sample.id, sample.source_time, elapsed);
                 let phase = elapsed as f64 / timing.length.max(1) as f64;
-                let mut values = instances.values(parent).clone();
+                let mut values = sequence_values.clone();
                 if !preset_layers.is_empty()
                     && let Some(media) = instances.extension_media(source)?
                 {

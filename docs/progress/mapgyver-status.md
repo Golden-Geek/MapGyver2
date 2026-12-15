@@ -25,6 +25,7 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 | [Preset Matrix header load controls](evidence/presets-matrix-header-load-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Presets navigation](evidence/presets-navigation-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Overlapping preset load progress](evidence/presets-overlap-progress-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
+| [Matrix preset links and Sequence preset layers](evidence/matrix-sequence-presets-2026-12-15.json) | `██████████` **100%** | 1 / 1 gate |
 | [Release CI](#release-ci) | `██████████` **100%** | 3 / 3 gates |
 
 ## Past
@@ -381,6 +382,21 @@ without drawing a focus outline around the viewport.
 [Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/ec08e7250faccd195a2c61f0b0b05da4bdfaacce)
 
 ## Current
+
+### Matrix preset links and Sequence preset layers
+
+Matrix Columns can link to Golden presets from either the Presets panel or the
+Preset Matrix. A Column launch recalls its linked preset with the launch transition
+and the configured scope. Sequence Preset Layers sample typed values from a Base
+Preset and timed Preset Blocks while the playhead advances. Matrix playback lines
+and Cell styling follow the effective mix, including Cell Extend regions.
+
+The focused Windows checks passed for typed preset playback, bidirectional links
+and Undo/Redo, Sequence crossfades, Cell Extend, and playback lines with an active
+Spout output. The broader Matrix browser checklist still stops at the existing
+empty Cell selection expectation. Two app catalog count assertions also failed in
+the earlier local Rust test executable.
+[Verification evidence](evidence/matrix-sequence-presets-2026-12-15.json)
 
 ### Release CI
 

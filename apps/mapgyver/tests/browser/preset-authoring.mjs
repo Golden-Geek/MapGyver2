@@ -191,9 +191,32 @@ try {
 	});
 	assert.equal(stored.rows[0].target.node, source.uuid);
 	assert.deepEqual(stored.rows[0].value, initialValue);
+
+	stage = 'retain and identify the Members pane when selection moves';
+	const shownPreset = memberList.getByRole('heading', { name: `${group.meta.label} / ${preset.meta.label}`, exact: true });
+	await shownPreset.waitFor();
+	await presetButton().click({ modifiers: ['ControlOrMeta'] });
+	assert.equal(await row(presetList, preset).and(presetList.locator('.selected')).count(), 0);
+	await shownPreset.waitFor();
+	await memberList.locator('.row.local').waitFor();
+	const groupRow = row(presetList, group);
+	const groupButton = groupRow.getByRole('button', { name: group.meta.label, exact: true });
+	await groupButton.click();
+	const shownGroup = memberList.getByRole('heading', { name: group.meta.label, exact: true });
+	await shownGroup.waitFor();
+	await groupButton.click({ modifiers: ['ControlOrMeta'] });
+	assert.equal(await groupRow.and(presetList.locator('.selected')).count(), 0);
+	await shownGroup.waitFor();
+	await memberList.getByRole('button', { name: 'Add folder', exact: true }).waitFor();
+	await presetButton().click();
+	await tab('Outliner').click();
+	const dragSource = row(outliner, source).getByRole('button', { name: source.meta.label, exact: true });
+	await dragSource.click();
+	await tab('Presets').click();
+	await shownPreset.waitFor();
+	assert.equal(await row(presetList, preset).and(presetList.locator('.selected')).count(), 0);
 	await tab('Outliner').click();
 	await intent({ kind: 'setParam', node: source.node_id, value: alternateValue, behaviour: 'Append' });
-	const dragSource = row(outliner, source).getByRole('button', { name: source.meta.label, exact: true });
 	const dragPreset = row(outliner, preset).getByRole('button', { name: preset.meta.label, exact: true });
 	await dragPreset.scrollIntoViewIfNeeded();
 	stage = 'drag the current parameter value onto a preset row';
@@ -216,23 +239,45 @@ try {
 	await tab('Presets').click();
 	await presetButton().click();
 
-	stage = 'create and organize folders in the shared Members list';
+	stage = 'create, rename and organize folders in the shared Members list';
 	await row(presetList, group).getByRole('button', { name: group.meta.label, exact: true }).click();
 	const memberRoot = child(await snapshot(), group, 'members');
-	async function addFolder(label) {
+	async function addFolder(list, label) {
 		await memberList.getByRole('button', { name: 'Add folder', exact: true }).click();
 		const folder = await wait(async () => {
 			const nodes = (await snapshot()).nodes;
 			const root = nodes.find((node) => node.uuid === memberRoot.uuid);
 			return nodes.find((node) => root.children.includes(node.node_id) && node.node_type === 'folder' && node.meta.label === 'Folder');
 		});
-		await intent({ kind: 'patchMeta', node: folder.node_id, patch: { label } });
+		const folderRow = list.locator(`[data-member-node="${folder.node_id}"]`);
+		const folderButton = folderRow.getByRole('button', { name: 'Folder', exact: true });
+		const editor = folderRow.getByRole('textbox', { name: 'Rename Folder', exact: true });
+		await folderButton.click();
+		assert.equal(await editor.count(), 0);
+		assert.equal(await inspector.getByRole('button', { name: 'Add folder', exact: true }).count(), 1);
+		await folderButton.dblclick();
+		await editor.fill(label);
+		await editor.press('Enter');
 		await memberList.getByRole('button', { name: label, exact: true }).waitFor();
 		return folder;
 	}
-	const memberFolder = await addFolder('Look controls');
-	const nestedFolder = await addFolder('Rendering');
+	const memberFolder = await addFolder(inspector, 'Look controls');
+	const nestedFolder = await addFolder(memberList, 'Rendering');
 	const memberRow = (node) => memberList.locator(`[data-member-node="${node.node_id}"]`);
+	const folderColor = { r: 0.85, g: 0.24, b: 0.48, a: 1 };
+	await intent({
+		kind: 'patchMeta', node: memberFolder.node_id,
+		patch: { presentation: { ...memberFolder.meta.presentation, color: folderColor } }
+	});
+	for (const list of [memberList, inspector]) {
+		const coloredFolder = list.locator(`[data-member-node="${memberFolder.node_id}"] .folder[style*="--folder-color"]`);
+		await coloredFolder.waitFor();
+		const neutralFolder = list.locator(`[data-member-node="${nestedFolder.node_id}"] .folder`);
+		assert.notEqual(
+			await coloredFolder.evaluate((element) => getComputedStyle(element).backgroundColor),
+			await neutralFolder.evaluate((element) => getComputedStyle(element).backgroundColor)
+		);
+	}
 	async function moveInto(node, folder) {
 		const sourceRow = memberRow(node);
 		const targetRow = memberRow(folder);
@@ -262,6 +307,18 @@ try {
 	await presetButton().click();
 	await memberList.getByText('Look controls', { exact: true }).waitFor();
 	await memberList.getByText('Rendering', { exact: true }).waitFor();
+	for (const list of [memberList, inspector]) {
+		const folder = list.locator(`[data-member-node="${nestedFolder.node_id}"]`);
+		const folderButton = folder.getByRole('button', { name: 'Rendering', exact: true });
+		const folderEditor = folder.getByRole('textbox', { name: 'Rename Rendering', exact: true });
+		await folderButton.click();
+		assert.equal(await folderEditor.count(), 0);
+		assert.equal(await inspector.getByRole('button', { name: 'Rendering', exact: true }).count(), 1);
+		await folderButton.dblclick();
+		await folderEditor.fill('Discard this name');
+		await folderEditor.press('Escape');
+		await folderButton.waitFor();
+	}
 	await memberList.locator('.row.local').waitFor();
 
 	stage = 'group and preset load modes follow the source value type';
@@ -654,6 +711,9 @@ try {
 	const restoredNested = restored.nodes.find((node) => node.uuid === nestedFolder.uuid);
 	const restoredMember = restored.nodes.find((node) => node.uuid === member.uuid);
 	assert(restoredFolder.children.includes(restoredNested.node_id));
+	assert.equal(restoredFolder.meta.label, 'Look controls');
+	assert.deepEqual(restoredFolder.meta.presentation.color, folderColor);
+	assert.equal(restoredNested.meta.label, 'Rendering');
 	assert(restoredNested.children.includes(restoredMember.node_id));
 	const restoredCommand = restored.nodes.find((node) => node.uuid === command.uuid);
 	assert.equal(
