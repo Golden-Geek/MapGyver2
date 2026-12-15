@@ -4,9 +4,9 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `██░░░░░░░░` **20%** | 5 / 25 gates |
+| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `██░░░░░░░░` **24%** | 6 / 25 gates |
 | [Phase 0 · Remove the experiment](extension-redesign.md) | `██████████` **100%** | 2 / 2 gates |
-| [Phase 1 · Golden foundation](extension-redesign.md#x02-portable-contracts) | `██████░░░░` **60%** | 3 / 5 gates |
+| [Phase 1 · Golden foundation](extension-redesign.md#x02-portable-contracts) | `████████░░` **80%** | 4 / 5 gates |
 | Phase 2 · First behavior loop | `░░░░░░░░░░` **0%** | 0 / 5 gates |
 | Phase 3 · Developer experience | `░░░░░░░░░░` **0%** | 0 / 2 gates |
 | Phase 4 · Workbench | `░░░░░░░░░░` **0%** | 0 / 2 gates |
@@ -22,8 +22,8 @@ Phase 0 accepted. [Verification ledger](extension-redesign.md#x01-golden-retirem
 
 ## Current
 
-- X04 accepted. [Archives, local store and offline inspection](extension-redesign.md#x04-package-archives-and-local-store)
+- X05 accepted. [Dependency resolution and feature policy](extension-redesign.md#x05-dependency-resolution-and-feature-policy)
 
 ## Next
 
-- X05 resolves dependencies, modifier order, selection and fallback.
+- X06 adds the host manager, actor publication and leases.

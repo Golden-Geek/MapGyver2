@@ -194,3 +194,21 @@ approvals. Failed or competing confirmations preserve the confirmed revision.
 - Golden's locked workspace and MapGyver's locked library checks passed.
   Both Svelte checks and strict TypeScript checking passed. Log files and
   generated file hashes are stored with the X00 evidence.
+
+## X05 dependency resolution and feature policy
+
+Golden resolves exact selected revisions, explicit development attachments,
+permissions, and required and optional dependencies into a candidate plan.
+The plan orders modifiers per scope and identifies which packages to prepare,
+retire, or disable.
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/8df480a9579ebc7b87edb4fa4ae56900c29db59d)
+
+- Ten input permutations produced identical plans and diagnostics. Tests
+  covered cycle paths, optional absence, conflicting publishers, transitive
+  preparation and separate development approvals. The headless Level fixture
+  verified that a missing selected provider uses the declared default and a
+  missing keyed request is rejected.
+- 27 Rust tests and 619 Golden UI tests passed. Two generation runs produced
+  325 byte-identical files. Golden's locked workspace check, MapGyver's
+  locked library check, both Svelte checks and strict generated TypeScript
+  checking passed. Logs and hashes are stored with the X00 evidence.
