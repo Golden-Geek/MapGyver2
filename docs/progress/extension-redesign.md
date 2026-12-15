@@ -314,3 +314,21 @@ Seventeen Rust tests, Golden's locked workspace check and both repositories'
 UI checks passed.
 MapGyver's bundled build passed the Source Inspector, catalog and Save, New
 and Open checks. Logs and the build hash are stored with the X00 evidence.
+
+## X09 published decision checkpoint
+
+The production fixture loaded separate publisher and provider archives and
+called the palette decision through its published schema. It verified typed
+input and output rejection, optional absence, disable and restore, and a
+failed publisher update. Restart restored the selected provider. An unrelated
+package kept its generation and JavaScript counter as the publisher and
+provider changed.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/fc3a20bc5459fbcf75108570033bd97ad854c98e)
+[Publisher fixture](https://github.com/Golden-Geek/GoldenCore/blob/fc3a20bc5459fbcf75108570033bd97ad854c98e/crates/golden_core/tests/extension_publisher.rs)
+
+Rerun in Golden with
+`cargo test-fast --locked -p golden_core --test extension_publisher`.
+Eighteen runtime tests, 25 portable contract and package tests, Golden's
+locked workspace check and both repositories' UI checks passed.
+MapGyver's bundled build passed the Source Inspector, catalog and Save, New
+and Open checks. Logs and the build hash are stored with the X00 evidence.

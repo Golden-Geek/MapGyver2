@@ -22,8 +22,8 @@ Phases 0 and 1 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X09 checkpoint verified scoped gestures and finalization on disconnect and retirement. [Verification](extension-redesign.md#x09-scoped-gesture-checkpoint)
+- X09 checkpoint verified package-published decisions and dependency recovery. [Verification](extension-redesign.md#x09-published-decision-checkpoint)
 
 ## Next
 
-- Continue X09 with contract and service publishing and the publisher fixture.
+- Complete X09's read-only service publishing and service lifecycle fixture.
