@@ -297,3 +297,20 @@ Thirteen Rust integration tests, Golden's locked workspace check and both
 repositories' UI checks passed.
 MapGyver's bundled build passed the Source Inspector, catalog and Save, New
 and Open checks. Logs and the build hash are stored with the X00 evidence.
+
+## X09 scoped gesture checkpoint
+
+The production fixture verified that each gesture owns one existing Golden
+edit session. Invalid updates rolled back, disconnect and retirement each
+finalized the accepted prefix as one undo step, and delayed cleanup left the
+replacement gesture active. Explicit End and a dropped empty gesture released
+the session.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/465466ef10f1d8a27fe41740a9658b89af2da4b9)
+[Gesture fixture](https://github.com/Golden-Geek/GoldenCore/blob/465466ef10f1d8a27fe41740a9658b89af2da4b9/crates/golden_core/tests/extension_observation.rs)
+
+Rerun in Golden with
+`cargo test-fast --locked -p golden_core --test extension_observation scoped_gestures`.
+Seventeen Rust tests, Golden's locked workspace check and both repositories'
+UI checks passed.
+MapGyver's bundled build passed the Source Inspector, catalog and Save, New
+and Open checks. Logs and the build hash are stored with the X00 evidence.

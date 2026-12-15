@@ -22,8 +22,8 @@ Phases 0 and 1 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X09 checkpoint verified scoped reactions, cancellation before commit and feedback limits. [Verification](extension-redesign.md#x09-causal-reaction-checkpoint)
+- X09 checkpoint verified scoped gestures and finalization on disconnect and retirement. [Verification](extension-redesign.md#x09-scoped-gesture-checkpoint)
 
 ## Next
 
-- Continue X09 with gesture ownership, disconnect cancellation and service publishing.
+- Continue X09 with contract and service publishing and the publisher fixture.
