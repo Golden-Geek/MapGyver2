@@ -177,3 +177,20 @@ project startup and preserves an existing destination.
   Save/New/Load and both MCP adapters. The export listed zero extension
   contracts for MapGyver and created no profile. Logs and SHA-256 receipts are
   stored with the X00 evidence.
+
+## X04 package archives and local store
+
+Golden reads and writes deterministic `golden.package/1` archives. Offline
+inspection checks a selected host, exact dependency revisions and local
+approvals. Failed or competing confirmations preserve the confirmed revision.
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/95cbb7d1eb713827e0689d47b95cfb742b3b7c1b)
+
+- The 921-byte Level archive matched the independent ZIP vector and SHA-256
+  `48029c1b3d276c2d9037e081d4364d0d5985c7c28a7b61a4dfbcc503dabc4210`.
+  [Fixture and verification tests](https://github.com/Golden-Geek/GoldenCore/tree/95cbb7d1eb713827e0689d47b95cfb742b3b7c1b/crates/golden_extensions/tests)
+- 19 Rust tests passed across the portable contracts, packages and real
+  headless host. Two generation runs produced 307 byte-identical files.
+  The new export includes platform and archive limits.
+- Golden's locked workspace and MapGyver's locked library checks passed.
+  Both Svelte checks and strict TypeScript checking passed. Log files and
+  generated file hashes are stored with the X00 evidence.
