@@ -245,17 +245,22 @@ checks passed. Nine Rust tests were ignored by the suites.
 MapGyver's bundled build passed Source Inspector, catalog and headless
 Save, New and Open checks. Logs and hashes are stored with the X00 evidence.
 
-## X08 isolated QuickJS checkpoint
+## X08 isolated execution and atomic edit receipts
 
-The production fixture loaded the plan's Double package and returned 6 for
-input 3. Identity remained the default. Failed activation kept the working
-generation, and both an invalid result and a runaway guest left ordinary
-editing available. X08 acceptance still requires the guarded Apply command
-and atomic edit receipts.
-[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/1f278bc7f0803724ae23485a2996a6cec16437ef)
+The headless host passed steps 1–5 of the Level fixture using the exact Double
+archive. Identity left history unchanged. Selecting Double created a separate
+undo step, and Apply wrote 6 in one edit with one value event. The proposal of
+12 and a batch with a rejected final edit left the value, history and event
+cursor unchanged. Undo, Save and Open preserved the selected route for another
+headless Apply. Failed activation, invalid results and runaway scripts left
+ordinary editing available.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/1b6a1a320c6916b4669a6a6c9aa8ae30a6bb9ca9)
+[Headless fixture](https://github.com/Golden-Geek/GoldenCore/blob/1b6a1a320c6916b4669a6a6c9aa8ae30a6bb9ca9/crates/golden_core/tests/extension_command.rs)
 
-Rerun in Golden with
-`cargo test-fast --locked -p golden_script -p golden_core --test extension_behavior --test extension_host`.
-All six tests passed, along with Golden's locked workspace check, MapGyver's
-locked library check and both repositories' UI checks. Logs are stored with
-the X00 evidence.
+Seven focused Rust tests passed. Rerun in Golden with
+`cargo test-fast --locked -p golden_script -p golden_core --test extension_behavior --test extension_command --test extension_host`.
+Golden's locked workspace check and both repositories' UI checks passed.
+MapGyver's bundled build passed
+`node apps/mapgyver/tests/headless/media.mjs --source-ui --catalog-ui`,
+including Save, New and Open. Logs and the build hash are stored with the X00
+evidence.
