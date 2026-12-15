@@ -1,33 +1,9 @@
-name: MapGyver platform checks
+name: MapGyver desktop packages
 
 on:
-  push:
-    branches: [main, migration/repository-split]
-  pull_request:
-    paths:
-      - '.cargo/**'
-      - '.github/workflows/mapgyver-platform.yml'
-      - 'apps/mapgyver/**'
-      - 'golden'
-      - '.gitmodules'
-      - 'tools/bootstrap/**'
-      - 'tools/mapgyver/**'
-      - 'tools/product-gate/hooks/**'
-      - 'tools/release/**'
-      - 'vendor/**'
-      - 'Cargo.*'
-      - 'package*.json'
-      - '.nvmrc'
-  workflow_dispatch:
-    inputs:
-      profile:
-        description: Desktop build profile
-        type: choice
-        default: debug
-        options: [debug, release]
   workflow_call:
     inputs:
-      macos_only:
+      qualification:
         type: boolean
         default: false
 
@@ -35,13 +11,8 @@ permissions:
   contents: read
 
 env:
-  MAPGYVER_PROFILE: ${{ (github.ref_type == 'tag' || github.ref_name == 'migration/repository-split' || (github.event_name == 'workflow_dispatch' && inputs.profile == 'release')) && 'release' || 'debug' }}
   MAPGYVER_PACKAGE_ID: ${{ github.ref_type == 'tag' && github.ref_name || github.sha }}
-
-concurrency:
-  group: mapgyver-platform-${{ github.ref }}
-  # Let a running platform qualification finish before the next mapgyver milestone starts.
-  cancel-in-progress: ${{ github.ref != 'refs/heads/migration/repository-split' }}
+  MAPGYVER_UPDATE_PUBLIC_KEY: ${{ vars.MAPGYVER_UPDATE_PUBLIC_KEY }}
 
 jobs:
   macos-workbench:
@@ -55,7 +26,7 @@ jobs:
             architecture: arm64
           - runner: macos-15-intel
             architecture: x86_64
-    timeout-minutes: 105
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
         with:
@@ -87,8 +58,69 @@ jobs:
           fi
           if (( ${#tools[@]} )); then HOMEBREW_NO_AUTO_UPDATE=1 brew install "${tools[@]}"; fi
 
+      - name: Identify the macOS FFmpeg SDK
+        id: ffmpeg
+        run: |
+          key=$(bash tools/mapgyver/ffmpeg/prepare-macos.sh --cache-key)
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
+
+      - name: Check FFmpeg SDK cache reuse and invalidation
+        if: inputs.qualification && matrix.architecture == 'arm64'
+        run: bash tools/mapgyver/ffmpeg/tests/macos-cache.sh
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref_name == github.event.repository.default_branch && !inputs.qualification }}
+          shared-key: mapgyver-macos-bundle-${{ matrix.architecture }}-release
+          key: ${{ steps.ffmpeg.outputs.key }}
+
+      - uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/mapgyver-ffmpeg-macos/${{ steps.ffmpeg.outputs.key }}
+          key: mapgyver-ffmpeg-macos-${{ matrix.architecture }}-${{ steps.ffmpeg.outputs.key }}
+
+      - name: Build the native app and its pinned FFmpeg libraries
+        shell: bash
+        env:
+          MAPGYVER_MACOS_FFMPEG_CACHE: ${{ runner.temp }}/mapgyver-ffmpeg-macos
+        run: npm run package:mapgyver:macos
+
+      - name: Verify the relocated bundle and packaged startup
+        timeout-minutes: 4
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          relocated="$RUNNER_TEMP/MapGyver QA/MapGyver 2.app"
+          ditto "target/release/bundle/macos/MapGyver 2.app" "$relocated"
+          binary=$(bash apps/mapgyver/tests/native_output/check-macos-bundle.sh "$relocated" "$ARCHITECTURE")
+          example="$relocated/Contents/Resources/examples/particle-spirals.mapgyver"
+          cmp apps/mapgyver/examples/particle-spirals.mapgyver "$example"
+          node apps/mapgyver/tests/package/startup.mjs "$binary"
+          printf 'MAPGYVER_TEST_BINARY=%s\n' "$binary" >> "$GITHUB_ENV"
+          printf 'MAPGYVER_PARTICLE_EXAMPLE=%s\n' "$example" >> "$GITHUB_ENV"
+
+      - name: Check project authoring, history and Save/New/Load
+        if: inputs.qualification
+        run: node apps/mapgyver/tests/headless/media.mjs
+
+      - name: Start the native desktop and verify workbench readiness
+        if: inputs.qualification
+        shell: pwsh
+        run: |
+          . ./tools/product-gate/hooks/smoke-common.ps1
+          $env:XDG_DATA_HOME = Join-Path $env:RUNNER_TEMP 'mapgyver-desktop-data'
+          $mapgyver = $env:MAPGYVER_TEST_BINARY
+          $shutdown = Join-Path $env:RUNNER_TEMP 'mapgyver-desktop.stop'
+          Invoke-RootCommandSmoke `
+            -Id 'mapgyver-macos-workbench' `
+            -Command $mapgyver `
+            -CommandArguments @('--no-remote', '--automation-shutdown-file', ('"' + $shutdown + '"')) `
+            -FrontendUri 'http://127.0.0.1:7010/' `
+            -Ports @(7010) `
+            -ShutdownFile $shutdown
+
       - name: Prepare the pinned Intel FFmpeg test command
-        if: matrix.architecture == 'x86_64'
+        if: inputs.qualification && matrix.architecture == 'x86_64'
         shell: bash
         run: |
           # This command only creates and reads test clips. The app still ships its own pinned libraries.
@@ -105,71 +137,12 @@ jobs:
             -c:v libx264 -y "$fixture_bin/check.mp4"
           printf '%s\n' "$fixture_bin" >> "$GITHUB_PATH"
 
-      - name: Identify the macOS FFmpeg SDK
-        id: ffmpeg
-        run: |
-          key=$(bash tools/mapgyver/ffmpeg/prepare-macos.sh --cache-key)
-          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
-
-      - name: Check FFmpeg SDK cache reuse and invalidation
-        if: matrix.architecture == 'arm64'
-        run: bash tools/mapgyver/ffmpeg/tests/macos-cache.sh
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: mapgyver-macos-bundle-${{ matrix.architecture }}-${{ env.MAPGYVER_PROFILE }}
-          key: ${{ steps.ffmpeg.outputs.key }}
-
-      - uses: actions/cache@v5
-        with:
-          path: ${{ runner.temp }}/mapgyver-ffmpeg-macos/${{ steps.ffmpeg.outputs.key }}
-          key: mapgyver-ffmpeg-macos-${{ matrix.architecture }}-${{ steps.ffmpeg.outputs.key }}
-
-      - name: Build the native app and its pinned FFmpeg libraries
-        shell: bash
-        env:
-          MAPGYVER_MACOS_FFMPEG_CACHE: ${{ runner.temp }}/mapgyver-ffmpeg-macos
-          MAPGYVER_UPDATE_PUBLIC_KEY: ${{ github.ref_type == 'tag' && vars.MAPGYVER_UPDATE_PUBLIC_KEY || '' }}
-        run: |
-          args=()
-          if [[ "$MAPGYVER_PROFILE" == debug ]]; then args=(-- --debug); fi
-          npm run package:mapgyver:macos "${args[@]}"
-
-      - name: Relocate and validate the signed bundle
-        env:
-          ARCHITECTURE: ${{ matrix.architecture }}
-        run: |
-          relocated="$RUNNER_TEMP/MapGyver QA/MapGyver 2.app"
-          ditto "target/$MAPGYVER_PROFILE/bundle/macos/MapGyver 2.app" "$relocated"
-          binary=$(bash apps/mapgyver/tests/native_output/check-macos-bundle.sh "$relocated" "$ARCHITECTURE")
-          example="$relocated/Contents/Resources/examples/particle-spirals.mapgyver"
-          cmp apps/mapgyver/examples/particle-spirals.mapgyver "$example"
-          printf 'MAPGYVER_TEST_BINARY=%s\n' "$binary" >> "$GITHUB_ENV"
-          printf 'MAPGYVER_PARTICLE_EXAMPLE=%s\n' "$example" >> "$GITHUB_ENV"
-
-      - name: Check project authoring, history and Save/New/Load
-        run: node apps/mapgyver/tests/headless/media.mjs
-
-      - name: Start the native desktop and verify workbench readiness
-        shell: pwsh
-        run: |
-          . ./tools/product-gate/hooks/smoke-common.ps1
-          $env:XDG_DATA_HOME = Join-Path $env:RUNNER_TEMP 'mapgyver-desktop-data'
-          $mapgyver = $env:MAPGYVER_TEST_BINARY
-          $shutdown = Join-Path $env:RUNNER_TEMP 'mapgyver-desktop.stop'
-          Invoke-RootCommandSmoke `
-            -Id 'mapgyver-macos-workbench' `
-            -Command $mapgyver `
-            -CommandArguments @('--no-remote', '--automation-shutdown-file', ('"' + $shutdown + '"')) `
-            -FrontendUri 'http://127.0.0.1:7010/' `
-            -Ports @(7010) `
-            -ShutdownFile $shutdown
-
       - name: Install the FFmpeg command used to create test clips
-        if: matrix.architecture == 'arm64'
+        if: inputs.qualification && matrix.architecture == 'arm64'
         run: brew install ffmpeg
 
       - name: Check particle output from the relocated app
+        if: inputs.qualification
         shell: bash
         env:
           ARCHITECTURE: ${{ matrix.architecture }}
@@ -181,22 +154,23 @@ jobs:
             tee -a "$log"
 
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: inputs.qualification && !cancelled()
         with:
           name: mapgyver-macos-${{ matrix.architecture }}-particle-evidence
           path: ${{ runner.temp }}/mapgyver-particles-${{ matrix.architecture }}.log
           if-no-files-found: ignore
 
       - name: Check bundled media decoding, Media Preview and Screen Warping
+        if: inputs.qualification
         env:
           GC_UI_BROWSER_CHANNEL: chrome
         run: node apps/mapgyver/tests/browser/portable-preview.mjs
 
       - name: Check native Rectangle and Fullscreen Screen pixels
+        if: inputs.qualification
         run: node apps/mapgyver/tests/browser/portable-rectangle.mjs
 
       - name: Archive the release app bundle
-        if: env.MAPGYVER_PROFILE == 'release'
         run: |
           ditto -c -k --sequesterRsrc --keepParent \
             'target/release/bundle/macos/MapGyver 2.app' \
@@ -207,20 +181,18 @@ jobs:
           fi
         env:
           ARCHITECTURE: ${{ matrix.architecture }}
-          MAPGYVER_UPDATE_PUBLIC_KEY: ${{ github.ref_type == 'tag' && vars.MAPGYVER_UPDATE_PUBLIC_KEY || '' }}
 
       - uses: actions/upload-artifact@v7
-        if: env.MAPGYVER_PROFILE == 'release'
         with:
           name: mapgyver2-macos-${{ matrix.architecture }}-release
           path: |
             target/MapGyver2-*-macos-${{ matrix.architecture }}.zip
             target/MapGyver2-*-macos-${{ matrix.architecture }}.app.tar.gz
+          compression-level: 0
           if-no-files-found: error
 
   linux-workbench:
-    if: ${{ !inputs.macos_only }}
-    name: MapGyver Debian package, desktop and preview (Linux x86_64)
+    name: MapGyver Ubuntu x64 package
     runs-on: ubuntu-24.04
     timeout-minutes: 45
 
@@ -239,7 +211,8 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: mapgyver-linux-workbench-${{ env.MAPGYVER_PROFILE }}
+          save-if: ${{ github.ref_name == github.event.repository.default_branch && !inputs.qualification }}
+          shared-key: mapgyver-linux-workbench-release
           key: ${{ hashFiles('tools/mapgyver/install-linux-build-dependencies.sh') }}
 
       - name: Install the Linux desktop, audio and video dependencies
@@ -249,16 +222,15 @@ jobs:
         run: npm ci
 
       - name: Build the native Debian package
-        shell: bash
-        run: |
-          args=()
-          if [[ "$MAPGYVER_PROFILE" == debug ]]; then args=(-- --debug); fi
-          npm run package:mapgyver:linux "${args[@]}"
+        run: npm run package:mapgyver:linux
 
       - name: Install and check the package in clean Ubuntu
+        timeout-minutes: 5
+        env:
+          MAPGYVER_PACKAGE_QUALIFICATION: ${{ inputs.qualification }}
         run: |
           shopt -s nullglob
-          packages=(target/"$MAPGYVER_PROFILE"/bundle/deb/*.deb)
+          packages=(target/release/bundle/deb/*.deb)
           test "${#packages[@]}" -eq 1
           package=$(realpath "${packages[0]}")
           bash apps/mapgyver/tests/native_output/check-linux-install.sh "$package" ubuntu:24.04
@@ -267,16 +239,17 @@ jobs:
       - name: Save the install-checked test package
         uses: actions/upload-artifact@v7
         with:
-          name: mapgyver2-ubuntu-24.04-amd64-${{ env.MAPGYVER_PROFILE }}
-          path: target/${{ env.MAPGYVER_PROFILE }}/bundle/deb/*.deb
+          name: mapgyver2-ubuntu-24.04-amd64-release
+          path: target/release/bundle/deb/*.deb
+          compression-level: 0
           if-no-files-found: error
 
       - name: Verify workbench, media and display output in clean Ubuntu
+        if: inputs.qualification
         run: bash apps/mapgyver/tests/native_output/check-linux-desktop.sh "$MAPGYVER_TEST_PACKAGE" ubuntu:24.04
 
   windows-x64-release:
     name: MapGyver Windows x64 installer
-    if: ${{ !inputs.macos_only && (github.ref_type == 'tag' || github.ref_name == 'migration/repository-split' || (github.event_name == 'workflow_dispatch' && inputs.profile == 'release' && github.ref_name == github.event.repository.default_branch)) }}
     runs-on: windows-latest
     timeout-minutes: 75
     steps:
@@ -305,6 +278,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref_name == github.event.repository.default_branch && !inputs.qualification }}
           shared-key: mapgyver-windows-x64-release
           key: ${{ hashFiles('tools/mapgyver/ffmpeg/source-build.json', 'tools/mapgyver/ffmpeg/windows-x64.json') }}
 
@@ -325,7 +299,6 @@ jobs:
         shell: pwsh
         env:
           GC_UI_ASSUME_BUILT: '1'
-          MAPGYVER_UPDATE_PUBLIC_KEY: ${{ github.ref_type == 'tag' && vars.MAPGYVER_UPDATE_PUBLIC_KEY || '' }}
         run: |
           npm ci
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -336,6 +309,7 @@ jobs:
           ./tools/mapgyver/ffmpeg/with-ffmpeg.ps1 @packageArguments
 
       - name: Verify the installer and archive corresponding source
+        timeout-minutes: 8
         shell: pwsh
         run: |
           $installers = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe)
@@ -351,4 +325,5 @@ jobs:
           path: |
             target/MapGyver2-*-windows-x64-setup.exe
             target/MapGyver2-*-ffmpeg-source.tar.gz
+          compression-level: 0
           if-no-files-found: error

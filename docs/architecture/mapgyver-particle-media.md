@@ -1170,7 +1170,7 @@ identifies the app, receiver, project files, host architecture and observed GPU.
 retains the aggregate receipt and failure details without changing the default installer check.
 
 After the candidate revision is available on GitHub, dispatch the test with
-`gh workflow run mapgyver-windows-arm64.yml --ref <candidate> -f particle_qualification=true`.
+`gh workflow run mapgyver-qualification.yml --ref <candidate> -f platform=windows-arm64`.
 Use the `mapgyver-windows-arm64-install-evidence` artifact to verify Media Preview and Screen
 fan-out, the six 1080p and 4K cohorts, and live retirement after repeated create and delete.
 The earlier hosted ARM64 run exercised Spout color and video output, not particles.
@@ -1219,7 +1219,7 @@ Debian package on X11 and Wayland. The two macOS jobs previously passed generic 
 checks, but the particle step in this revision has not run on either architecture.
 [Earlier macOS platform run](https://github.com/Golden-Geek/MapGyver2/actions/runs/48319643406)
 
-On the published candidate, dispatch `mapgyver-platform.yml` with `profile=debug` and inspect the
+On the published candidate, dispatch `mapgyver-qualification.yml` with `platform=desktop` and inspect the
 `mapgyver-macos-*-particle-evidence` artifacts. These checks cover native pixels, GLSL recovery,
 camera independence, and project reload. Metal timing and memory qualification still require a
 hardware measurement.

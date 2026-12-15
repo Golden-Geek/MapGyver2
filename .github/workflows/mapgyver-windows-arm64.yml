@@ -1,33 +1,14 @@
-name: MapGyver Windows ARM64
+name: MapGyver Windows ARM64 packages
 
 on:
-  push:
-    branches: [main, migration/repository-split]
-    paths:
-      - '.cargo/**'
-      - '.github/workflows/mapgyver-windows-arm64.yml'
-      - 'apps/mapgyver/**'
-      - 'golden'
-      - '.gitmodules'
-      - 'tools/mapgyver/**'
-      - 'tools/release/**'
-      - 'vendor/**'
-      - 'Cargo.*'
-      - 'package-lock.json'
-  workflow_dispatch:
+  workflow_call:
     inputs:
-      particle_qualification:
-        description: Run the installed particle and GPU performance qualification
+      qualification:
         type: boolean
         default: false
-  workflow_call:
 
 permissions:
   contents: read
-
-concurrency:
-  group: mapgyver-windows-arm64-${{ github.ref }}
-  cancel-in-progress: false
 
 jobs:
   build-ffmpeg:
@@ -36,8 +17,6 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
-        with:
-          submodules: recursive
 
       - uses: actions/cache@v5
         id: ffmpeg
@@ -55,50 +34,11 @@ jobs:
           path: ${{ runner.temp }}/mapgyver-ffmpeg-arm64
           if-no-files-found: error
 
-  verify-ffmpeg:
-    name: Verify FFmpeg with native Windows ARM64
-    needs: build-ffmpeg
-    runs-on: windows-11-arm
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          submodules: recursive
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: mapgyver-ffmpeg-windows-arm64
-          path: ${{ runner.temp }}/mapgyver-ffmpeg-arm64
-
-      - uses: actions/setup-python@v6
-        with:
-          python-version: '3.14'
-          architecture: arm64
-
-      - uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: arm64
-
-      - name: Link against the import libraries and run on ARM64
-        shell: pwsh
-        run: |
-          $sdk = Join-Path $env:RUNNER_TEMP 'mapgyver-ffmpeg-arm64'
-          $probe = Join-Path $env:RUNNER_TEMP 'mapgyver-ffmpeg-import-test.exe'
-          $object = Join-Path $env:RUNNER_TEMP 'mapgyver-ffmpeg-import-test.obj'
-          cl.exe /nologo "/I$sdk/include" "/Fo$object" "/Fe$probe" `
-            tools/mapgyver/ffmpeg/tests/windows-arm64-imports.c /link "/LIBPATH:$sdk/lib" `
-            avcodec.lib avformat.lib avutil.lib swresample.lib swscale.lib
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $env:PATH = "$sdk/bin;$env:PATH"
-          & $probe
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tools/mapgyver/ffmpeg/tests/source_sdk.py $sdk --pin "$sdk/source-build.json"
-
   package-mapgyver:
     name: Build and install the Windows ARM64 app
-    needs: verify-ffmpeg
+    needs: build-ffmpeg
     runs-on: windows-11-arm
-    timeout-minutes: 100
+    timeout-minutes: ${{ inputs.qualification && 105 || 65 }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -125,6 +65,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref_name == github.event.repository.default_branch && !inputs.qualification }}
           key: mapgyver-windows-arm64-${{ hashFiles('tools/bootstrap/toolchain.json', 'tools/mapgyver/ffmpeg/source-build.json', 'tools/mapgyver/ffmpeg/windows-arm64.json', 'tools/mapgyver/ffmpeg/build-windows-arm64.sh') }}
 
       - name: Build the workbench and ARM64 NSIS installer
@@ -132,7 +73,7 @@ jobs:
         env:
           MAPGYVER_FFMPEG_ARM64_SDK: ${{ runner.temp }}/mapgyver-ffmpeg-arm64
           GC_UI_ASSUME_BUILT: '1'
-          MAPGYVER_UPDATE_PUBLIC_KEY: ${{ github.ref_type == 'tag' && vars.MAPGYVER_UPDATE_PUBLIC_KEY || '' }}
+          MAPGYVER_UPDATE_PUBLIC_KEY: ${{ vars.MAPGYVER_UPDATE_PUBLIC_KEY }}
         run: |
           npm ci
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -141,13 +82,66 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/mapgyver/ffmpeg/with-ffmpeg.ps1 `
             --tauri build --target aarch64-pc-windows-msvc --bundles nsis -- --locked
 
+      - name: Smoke-test silent install, startup and uninstall
+        if: ${{ !inputs.qualification }}
+        shell: pwsh
+        timeout-minutes: 6
+        run: |
+          $installers = @(Get-ChildItem target/aarch64-pc-windows-msvc/release/bundle/nsis/*-setup.exe)
+          if ($installers.Count -ne 1) { throw 'Expected one MapGyver ARM64 installer.' }
+          ./apps/mapgyver/tests/package/silent-install.ps1 -Installer $installers[0].FullName `
+            -Arm64FfmpegSdk (Join-Path $env:RUNNER_TEMP 'mapgyver-ffmpeg-arm64')
+
       - uses: actions/upload-artifact@v7
         with:
-          name: mapgyver-windows-arm64-installer
-          path: target/aarch64-pc-windows-msvc/release/bundle/nsis/*.exe
+          name: mapgyver2-windows-arm64-release
+          path: target/aarch64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          compression-level: 0
           if-no-files-found: error
 
+      - uses: actions/setup-python@v6
+        if: inputs.qualification
+        with:
+          python-version: '3.14'
+          architecture: arm64
+
+      - name: Link against the import libraries and run on ARM64
+        if: inputs.qualification
+        shell: pwsh
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP 'mapgyver-ffmpeg-arm64'
+          $probe = Join-Path $env:RUNNER_TEMP 'mapgyver-ffmpeg-import-test.exe'
+          $object = Join-Path $env:RUNNER_TEMP 'mapgyver-ffmpeg-import-test.obj'
+          cl.exe /nologo "/I$sdk/include" "/Fo$object" "/Fe$probe" `
+            tools/mapgyver/ffmpeg/tests/windows-arm64-imports.c /link "/LIBPATH:$sdk/lib" `
+            avcodec.lib avformat.lib avutil.lib swresample.lib swscale.lib
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PATH = "$sdk/bin;$env:PATH"
+          & $probe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/mapgyver/ffmpeg/tests/source_sdk.py $sdk --pin "$sdk/source-build.json"
+
+      - name: Identify the ARM64 Spout receiver inputs
+        if: inputs.qualification
+        id: receiver
+        shell: pwsh
+        env:
+          SDK_KEY: ${{ hashFiles('tools/mapgyver/ffmpeg/**', 'tools/mapgyver/spout/**') }}
+        run: |
+          $trees = git rev-parse HEAD:apps/mapgyver HEAD:golden HEAD:vendor
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          "key=$($trees -join '-')-$env:SDK_KEY" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/cache/restore@v5
+        if: inputs.qualification
+        id: receiver-cache
+        with:
+          path: ${{ runner.temp }}/mapgyver-spout-receiver
+          key: mapgyver-spout-receiver-arm64-${{ steps.receiver.outputs.key }}-${{ hashFiles('Cargo.toml', 'Cargo.lock', '.cargo/config.toml', 'package-lock.json', '.nvmrc', 'tools/bootstrap/rust-version') }}
+
       - name: Build the independent ARM64 Spout receiver
+        if: inputs.qualification && steps.receiver-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 30
         shell: pwsh
         env:
           MAPGYVER_FFMPEG_ARM64_SDK: ${{ runner.temp }}/mapgyver-ffmpeg-arm64
@@ -159,19 +153,25 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File tools/mapgyver/ffmpeg/with-ffmpeg.ps1 `
             build --release --locked --target aarch64-pc-windows-msvc --package MapGyver `
             --no-default-features --features native-qualification --bin native_qualification
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $receiverDir = Join-Path $env:RUNNER_TEMP 'mapgyver-spout-receiver'
+          New-Item -ItemType Directory -Force $receiverDir | Out-Null
+          Copy-Item target/aarch64-pc-windows-msvc/release/native_qualification.exe $receiverDir
 
-      - uses: actions/setup-python@v6
+      - uses: actions/cache/save@v5
+        if: inputs.qualification && steps.receiver-cache.outputs.cache-hit != 'true'
         with:
-          python-version: '3.14'
-          architecture: arm64
+          path: ${{ runner.temp }}/mapgyver-spout-receiver
+          key: ${{ steps.receiver-cache.outputs.cache-primary-key }}
 
       - name: Install the desktop pixel capture dependency
+        if: inputs.qualification
         run: 'python -m pip install --only-binary=:all: Pillow==13.0.0'
 
       - name: Verify installed ARM64 startup, authoring and native output
+        if: inputs.qualification
         shell: pwsh
-        env:
-          MAPGYVER_QUALIFY_PARTICLES: ${{ inputs.particle_qualification && 'true' || 'false' }}
+        timeout-minutes: 25
         run: |
           $installers = @(Get-ChildItem target/aarch64-pc-windows-msvc/release/bundle/nsis/*.exe)
           if ($installers.Count -ne 1) { throw 'Expected one MapGyver ARM64 installer.' }
@@ -181,7 +181,7 @@ jobs:
             $env:MAPGYVER_TEST_BINARY = $binary
             $env:LOCALAPPDATA = Join-Path $evidence 'desktop-localappdata'
             $env:MAPGYVER_VIDEO_RUNTIME_PIN = $runtimePin
-            $receiver = 'target/aarch64-pc-windows-msvc/release/native_qualification.exe'
+            $receiver = Join-Path $env:RUNNER_TEMP 'mapgyver-spout-receiver/native_qualification.exe'
 
             node apps/mapgyver/tests/headless/media.mjs 2>&1 | Tee-Object (Join-Path $evidence 'headless-authoring.log')
             if ($LASTEXITCODE) { throw "Headless authoring exited with code $LASTEXITCODE." }
@@ -195,17 +195,15 @@ jobs:
               Tee-Object (Join-Path $evidence 'spout-video.log')
             if ($LASTEXITCODE) { throw "Native Spout video exited with code $LASTEXITCODE." }
 
-            if ($env:MAPGYVER_QUALIFY_PARTICLES -eq 'true') {
-              $env:MAPGYVER_NATIVE_QUALIFICATION_BINARY = $env:MAPGYVER_TEST_SPOUT_RECEIVER
-              $env:MAPGYVER_PARTICLE_EXAMPLE = Join-Path (Split-Path -Parent $binary) 'examples/particle-spirals.mapgyver'
-              node apps/mapgyver/tests/browser/native-particle-qualification.mjs (Join-Path $evidence 'particles') 2>&1 |
-                Tee-Object (Join-Path $evidence 'particles.log')
-              if ($LASTEXITCODE) { throw "Native particle qualification exited with code $LASTEXITCODE." }
-            }
+            $env:MAPGYVER_NATIVE_QUALIFICATION_BINARY = $env:MAPGYVER_TEST_SPOUT_RECEIVER
+            $env:MAPGYVER_PARTICLE_EXAMPLE = Join-Path (Split-Path -Parent $binary) 'examples/particle-spirals.mapgyver'
+            node apps/mapgyver/tests/browser/native-particle-qualification.mjs (Join-Path $evidence 'particles') 2>&1 |
+              Tee-Object (Join-Path $evidence 'particles.log')
+            if ($LASTEXITCODE) { throw "Native particle qualification exited with code $LASTEXITCODE." }
           }
 
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: inputs.qualification && !cancelled()
         with:
           name: mapgyver-windows-arm64-install-evidence
           path: |
