@@ -520,5 +520,44 @@ cargo build --locked -p golden_extensions --bin golden_extension_archive -p gold
 node crates/golden_extensions/tests/verify-sdk.mjs target/debug/golden_extension_archive.exe target/debug/golden_level_host_fixture.exe ../../MapGyver2-extension-evidence/x12-offline-check
 ```
 
-Static metadata extraction, behavior and browser bundling, and the public CLI
-remain open for X12.
+## X12 public author CLI
+
+The public CLI compiled the plan's Level source unchanged. The tool and SDK
+were installed from npm tarballs offline outside both checkouts. The tests
+ran with Rust removed from `PATH` and the archive backend beside the tool.
+Invalid handlers, return types, imports and dynamic declarations produced
+source diagnostics. Inspection and validation succeeded with a top-level
+throw in the source and confirmed structure, compatibility and unverified
+preparation independently. The build ignored the author's package scripts.
+
+The release Level archive and debug publisher archive each matched across
+different directory depths. The publisher's browser module ran in Chromium
+and its exported schema typed a separate consumer. The compiler-generated
+Level package passed all four ordinary headless and desktop lanes. Its
+semantics trace matched X11 and all four saved-value files were identical.
+
+The Level archive SHA-256 was
+`6c66915e8c64325d4413652a35c2140452fbcd615b1f12ad1d72ed26aeb7b59d`.
+The packages, source diagnostics, browser proof and Level traces are stored
+with the X00 evidence under `x12-cli-accepted` and `x12-compiled-*`.
+
+The locked Golden workspace check, 41 focused Rust tests and 447 Golden UI
+tests passed. Both code generation runs matched across 344 files. Bundled
+MapGyver passed the Source Inspector, catalog and Save, New and Open smoke
+checks and reproduced its standalone host export through the SDK command.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/46902c742ee15d86eed1f393f55ba8e82bb8c53b)
+
+From Golden, build the two binaries as above. Install the two tool workspaces
+in a clean offline directory and put the native archive binary in the tool's
+`bin` directory. Run the verifier with its CLI entry and a new evidence path.
+
+```powershell
+$evidence = (Resolve-Path ../../MapGyver2-extension-evidence).Path
+$tool = Join-Path $evidence 'x12-standalone/node_modules/@golden/extension-tool/cli.mjs'
+$probe = Join-Path $evidence ('x12-recheck-' + [guid]::NewGuid())
+$hostRun = $probe + '-host'
+node crates/golden_extensions/tests/verify-author-cli.mjs $tool target/debug/golden_level_host_fixture.exe $probe
+node crates/golden_core/tests/fixtures/extension_host_app/verify-level.mjs target/debug/golden_level_host_fixture.exe $hostRun headless automation (Join-Path $probe 'level.golden-extension')
+```
+
+The Level runner also accepts `desktop` and `script` for the other lanes.
