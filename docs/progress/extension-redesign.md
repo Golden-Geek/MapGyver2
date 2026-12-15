@@ -231,13 +231,16 @@ tree no longer displays. Logs and hashes are stored with the X00 evidence.
 
 ## X07 generic authored objects
 
-The checkpoint verified ordinary creation, move, duplication with remapped
-references, delete, undo and redo. Save and reopen preserved typed fields and
-the selected choice without the package. A different schema stayed
-unavailable, and the exact definition rebound the same object. Collection row
-editing is still open, so this checkpoint adds no accepted gate.
-[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/2c2315ce91521a34ed173750df6e93024e5a88b6)
-[Authored fixture tests](https://github.com/Golden-Geek/GoldenCore/blob/2c2315ce91521a34ed173750df6e93024e5a88b6/crates/golden_core/tests/extension_authored.rs)
+Golden's ordinary item operations create, move, duplicate, delete, undo and
+redo typed objects and nested collection rows. The fixture verified reference
+remapping, atomic rejection at the row bounds, and preservation of row UUIDs,
+order, values and choices after reopening without the package. A mismatched
+schema showed a warning and stayed unavailable. Restoring the exact
+definition cleared the warning and rebound the same objects.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/f222c9cd74f1a6f6f08f1a7429c267339c8c0346)
+[Authored fixture tests](https://github.com/Golden-Geek/GoldenCore/blob/f222c9cd74f1a6f6f08f1a7429c267339c8c0346/crates/golden_core/tests/extension_authored.rs)
 
-12 focused Rust tests, Golden's locked workspace and UI checks, and
-MapGyver's locked library check passed. Logs are stored with the X00 evidence.
+941 Rust tests, Golden's locked workspace check and both repositories' UI
+checks passed. Nine Rust tests were ignored by the suites.
+MapGyver's bundled build passed Source Inspector, catalog and headless
+Save, New and Open checks. Logs and hashes are stored with the X00 evidence.
