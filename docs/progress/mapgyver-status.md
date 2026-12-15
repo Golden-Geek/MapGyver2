@@ -22,8 +22,8 @@ Phases 0 through 2 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X11 accepted. Level command parity verified across scripts, automation and desktop. [Verification](extension-redesign.md#x11-script-and-desktop-parity)
+- X12 checkpoint. SDK exports, offline archive tooling and strict author types verified. [Verification](extension-redesign.md#x12-sdk-and-archive-checkpoint)
 
 ## Next
 
-- X12 host and publisher SDK exports and package tooling.
+- Finish X12 with static metadata extraction, bundling and the public author CLI.

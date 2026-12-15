@@ -491,3 +491,34 @@ catalog and Save, New and Open. The build hashes are stored with the X00 evidenc
 From Golden, build `golden_level_host_fixture` as shown above. Run
 `verify-level.mjs` with a fresh evidence directory for each combination of
 `headless` or `desktop` and `automation` or `script`.
+
+## X12 SDK and archive checkpoint
+
+The Level fixture and bundled MapGyver both exported an SDK whose `sdk.json`
+matched the standalone host export byte for byte. Offline generation matched
+the Level host SDK. The local manager exported the exact staged publisher
+revision without activating it. An independent publisher SDK supplied typed
+feature and service declarations to a strict TypeScript project outside both
+checkouts. The plan's Level source type-checked without edits. Incorrect
+handler names and return types failed on the binding line.
+
+The archive backend reproduced the frozen X04 Level digest in two directories.
+It rejected malformed payloads and preserved the preceding archive on pack
+failure. Inspection, validation and SDK export succeeded for an archive whose
+top-level behavior throws. With an explicit host and selected dependencies,
+reports included compatibility, exact dependency versions and digests.
+
+The locked Golden workspace check, 43 focused Rust tests, 447 Golden UI tests
+and both UI checks passed. Two code generation runs produced identical paths
+and bytes for 342 generated files. Bundled MapGyver passed the Source Inspector,
+catalog and Save, New and Open checks. SDKs, TypeScript diagnostic receipts,
+archive hashes and check logs are stored with the X00 evidence.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/e111264e469e5eaa1f2c2ed97ad182d3dd3cd32f)
+
+```powershell
+cargo build --locked -p golden_extensions --bin golden_extension_archive -p golden_extension_host_fixture --bin golden_level_host_fixture
+node crates/golden_extensions/tests/verify-sdk.mjs target/debug/golden_extension_archive.exe target/debug/golden_level_host_fixture.exe ../../MapGyver2-extension-evidence/x12-offline-check
+```
+
+Static metadata extraction, behavior and browser bundling, and the public CLI
+remain open for X12.
