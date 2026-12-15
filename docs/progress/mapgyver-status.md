@@ -427,13 +427,14 @@ with a cold Rust cache, including 44m 20s to build and 13 seconds to check the
 relocated bundle and packaged startup. It saved the release Rust cache.
 The manual Windows ARM64 job passed the native FFmpeg import check, built
 the Spout receiver in 12m 10s and saved it to the cache in three seconds
-before starting native fixtures. Its hosted Windows runner continued to report
-the native test step as running past the step timeout. The manual workflow
-now runs qualification on a separate runner with the installer from the
-package job, so a failed qualification can be retried without rebuilding the
-installer. The hardware particle benchmark again has an explicit manual
-switch. The release package and smoke steps are identical to the warm run.
-Actionlint and the PowerShell parser passed for the revised job.
+before starting native fixtures. GitHub reported that the hosted Windows
+runner lost communication during the native test step. The revised manual
+workflow packaged the installer in 16m 34s and its separate qualification
+runner downloaded that installer and the FFmpeg SDK from the same run.
+Qualification can be retried independently of packaging. The hardware
+particle benchmark has an explicit manual switch. The release package and
+smoke steps are identical to the warm run. Actionlint and the PowerShell
+parser passed for the revised job.
 [Apple Silicon package](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795161) ·
 [Windows x64 package](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795608) ·
 [Intel macOS package](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795710)
@@ -471,7 +472,7 @@ on-demand ARM64 workflow is running independently.
 [Corrected package check](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998) ·
 [Corrected Ubuntu verification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998/job/152476665998) ·
 [Verified package collection](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998/job/152483561522)
-[Revised ARM64 qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49526145383)
+[Separate ARM64 qualification job](https://github.com/Golden-Geek/MapGyver2/actions/runs/49526145383/job/152488424429)
 
 [Windows ARM64 release smoke](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437919429)
 [Fast package run](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650) ·
