@@ -373,3 +373,24 @@ workspace check and both UI checks passed, and the second codegen run reproduced
 all 353 generated TypeScript files byte for byte.
 MapGyver's bundled build passed the Source Inspector, catalog and Save, New
 and Open checks. Logs and the build hash are stored with the X00 evidence.
+
+## X10 update, removal and confirmation checkpoint
+
+Update prepares an exact installed revision alongside the working one. The profile
+journal preserves the last confirmed selection after an interrupted update and
+keeps an interrupted disable off on restart. Confirmation runs after cutover and
+can be retried without another registry publication. Removal disables the package,
+waits for its workers to release their resources, and collects its managed archives.
+The host exposes update and removal through its local launch options.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/c52510ee2754c1c130fe92ce3bf0ee29ccb4cdab)
+[Confirmation fixture](https://github.com/Golden-Geek/GoldenCore/blob/c52510ee2754c1c130fe92ce3bf0ee29ccb4cdab/crates/golden_core/engine/src/application/tests/extension_publication.rs#L12)
+[Removal fixture](https://github.com/Golden-Geek/GoldenCore/blob/c52510ee2754c1c130fe92ce3bf0ee29ccb4cdab/crates/golden_core/tests/extension_behavior.rs#L35)
+
+Forty-nine Rust tests passed. The injected confirmation failure preserved the
+live epoch, recovered the previous selection on restart, and retried without
+changing the project generation or history. The removal fixtures verified archive
+retirement, retry of failed file collection, and preservation of the author’s
+archive. MapGyver’s bundled build passed Source Inspector, catalog and Save, New
+and Open checks. Logs and the build hash are stored with the X00 evidence.
+Golden’s locked workspace check and both UI checks passed, and the second codegen
+run reproduced all 353 generated TypeScript files byte for byte.

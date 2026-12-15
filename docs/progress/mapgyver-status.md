@@ -22,8 +22,8 @@ Phases 0 and 1 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X09 accepted. Verified scoped behavior and package-published decisions and services. [Verification](extension-redesign.md#x09-observations-and-published-services)
+- X10 checkpoint covers explicit updates and removal, retirement, and profile confirmation. [Verification](extension-redesign.md#x10-update-removal-and-confirmation-checkpoint)
 
 ## Next
 
-- X10 candidate cutover, retirement, rollback and durable confirmation.
+- Finish X10’s in-flight cutover and grant revocation tests and modifier composition.
