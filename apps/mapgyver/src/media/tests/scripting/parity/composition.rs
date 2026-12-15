@@ -14,7 +14,7 @@ struct Scene {
 fn owned_creation_uses_the_named_method_and_atomic_boundary_for_every_caller() {
     let scene = scene();
     for caller in CALLERS {
-        for choice in crate::media::creation::media_choices(&loaded(&scene.document)) {
+        for choice in crate::media::creation::media_choices() {
             let mut engine = loaded(&scene.document);
             let reply = run(
                 &mut engine,

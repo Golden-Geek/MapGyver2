@@ -45,8 +45,6 @@
 	import { registerMatrixPresetLinkDrop } from '../lib/matrix/preset-link-drag';
 	import { registerMediaContextMenus } from '../lib/media/context-menu';
 	import { mediaEditors } from '../lib/media/editors';
-	import { loadExtensionEditors, provideMediaExtensionFrames } from '../lib/media/extension-editors.svelte';
-	import ExtensionMediaMenus from '../lib/media/ExtensionMediaMenus.svelte';
 	import { registerCompositionContextMenu } from '../lib/composition/context-menu';
 	import removeIcon from 'golden_ui/style/icons/panels/close.svg';
 	import '../lib/workbench.css';
@@ -58,7 +56,6 @@
 	const host = useApplicationHost(),
 		preview = usePreview();
 	provideDocumentSelection();
-	provideMediaExtensionFrames();
 	provideThumbnailSize();
 	provideRecorder();
 	provideVideoStatus();
@@ -98,11 +95,6 @@
 	);
 	for (const type of ['mapgyver.sequence.media_layer', 'golden.timeline.group'])
 		registerNodeInspector(type, { childFilter: (child) => child.decl_id !== 'channel_output' });
-	$effect(() => {
-		const session = appState.session;
-		if (session?.status === 'connected' && !session.loading.visible)
-			return untrack(() => loadExtensionEditors(session));
-	});
 	let lastSourceRequest: { session: typeof appState.session; sequence: number } | null = null;
 	$effect(() => {
 		const session = appState.session;
@@ -299,7 +291,6 @@
 		nodeIcons={treeIcons}
 		httpBaseUrl={host.endpoints.httpBaseUrl}
 		wsUrl={host.endpoints.wsUrl}>
-		{#snippet headerMenus()}<ExtensionMediaMenus />{/snippet}
 		{#snippet header()}
 			<RecorderToolbar />
 			{#if !hasDesktopHost()}<BrowserPreviewQuality />{/if}

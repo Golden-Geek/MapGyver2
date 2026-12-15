@@ -128,7 +128,7 @@ pub(crate) fn apply(
             canvas,
             position,
             super::creation::Child::Media {
-                kind: super::super::creation::MediaType::BuiltIn(media_kind),
+                kind: media_kind,
                 label,
             },
         ),
@@ -143,7 +143,7 @@ pub(crate) fn apply(
             canvas,
             position,
             super::creation::Child::Media {
-                kind: super::super::creation::MediaType::from_catalog(&media_type)?,
+                kind: super::super::creation::catalog_kind(&media_type)?,
                 label,
             },
         ),

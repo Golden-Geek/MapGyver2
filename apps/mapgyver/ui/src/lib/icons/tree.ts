@@ -29,7 +29,6 @@ import particle from './nodes/particle.svg';
 import web from './nodes/web.svg';
 import { particleNodeIcons, resolveParticleIcon } from './particle';
 import { fxNodeIcons } from './fx';
-import { extensionMediaIcon } from '../media/extension-editors.svelte';
 
 export const mediaIcons = {
 	Reference: reference,
@@ -48,7 +47,6 @@ export const mediaIcons = {
 	Web: web,
 	KinectV2: video,
 	Webcam: webcam,
-	Extension: media,
 	Media: media
 };
 export const panelIcons = { media, screen, surface, recorder };
@@ -59,7 +57,6 @@ export const treeIcons: NodeIconSet = {
 		const particle = resolveParticleIcon(node, lookup);
 		if (particle) return particle;
 		const kind = mediaIconKind(node, lookup);
-		if (kind === 'Extension' && session) return extensionMediaIcon(session, node) ?? media;
 		return kind ? mediaIcons[kind] : null;
 	},
 	categories: {
@@ -67,8 +64,7 @@ export const treeIcons: NodeIconSet = {
 		Generators: solidColor,
 		Inputs: webcam,
 		Compositing: composition,
-		Simulation: particle,
-		Extensions: media
+		Simulation: particle
 	},
 	nodeTypes: {
 		...particleNodeIcons,

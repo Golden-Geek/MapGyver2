@@ -64,7 +64,6 @@
 	import { useDocumentSelection } from '../selection.svelte';
 	import type { MediaEdit } from '../media/generated/MediaEdit';
 	import type { AnimationTarget } from '../media/generated/AnimationTarget';
-	import type { SequencePresetLayerChoice } from '../media/generated/SequencePresetLayerChoice';
 	import magnetIcon from '../screens/icons/magnet.svg';
 	import envelopeIcon from '../icons/nodes/curve-layer.svg';
 	import animationRemoveIcon from '../icons/animation-remove.svg';
@@ -82,7 +81,7 @@
 		mediaLayer,
 		isPresetBlock,
 		isPresetLayer,
-		presetBlockType
+		presetBlock
 	} from './block-layers';
 	import presetIcon from 'golden_ui/style/icons/node/preset.svg';
 	type ParameterEdit = Extract<UiEditIntent, { kind: 'setParam' }>;
@@ -452,54 +451,19 @@
 	const layerParent = $derived(
 		rows.find((row) => row.group && row.node.node_id === selectedId)?.node ?? sequence
 	);
-	let extensionLayers = $state<SequencePresetLayerChoice[]>([]);
-	$effect(() => {
-		const generation = session.snapshotGeneration;
-		let active = true;
-		void invokeMediaEdit(session, { kind: 'InspectSequencePresetLayers' }).then(
-			(result) => {
-				if (
-					active &&
-					generation === session.snapshotGeneration &&
-					result.kind === 'SequencePresetLayers'
-				)
-					extensionLayers = result.layers;
-			},
-			() => {}
-		);
-		return () => {
-			active = false;
-		};
-	});
-	const choices = $derived([
-		...(layerParent.creatable_user_items ?? []).filter(
+	const choices = $derived(
+		(layerParent.creatable_user_items ?? []).filter(
 			(item) =>
 				item.item_kind === 'golden.timeline.layer' || item.item_kind === 'golden.timeline.group'
-		),
-		...extensionLayers.map(({ id, label }) => ({
-			node_type: id,
-			item_kind: 'golden.timeline.layer',
-			label,
-			menu_path: [],
-			initial_params: [],
-			select_when_created: false
-		}))
-	]);
+		)
+	);
 	function addLayer(type: string) {
-		const parent = layerParent;
-		if (isTimelineLocked(parent.node_id)) return;
-		if (extensionLayers.some((layer) => layer.id === type)) {
-			void authorMedia({
-				kind: 'CreateSequencePresetLayer',
-				parent: parent.uuid,
-				contribution: type
-			});
-		} else create(parent, type);
+		create(layerParent, type);
 	}
 	function addPresetAt(layer: UiNodeDto, event: MouseEvent) {
 		if ((event.target as Element).closest('.block')) return;
 		const start = positionAt(event);
-		if (start != null) create(layer, presetBlockType(layer.node_type), 'timing/start_ms', start);
+		if (start != null) create(layer, presetBlock, 'timing/start_ms', start);
 	}
 	function set(node: UiNodeDto, key: string, value: ParamValue): ParameterEdit {
 		const parameter = param(node, key);

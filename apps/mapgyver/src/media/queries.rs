@@ -63,9 +63,6 @@ pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Val
         edit => edit,
     };
     let result = match edit {
-        MediaEdit::InspectSequencePresetLayers => Ok(MediaEditResult::SequencePresetLayers {
-            layers: super::sequence::preset_layers::choices(engine),
-        }),
         MediaEdit::InspectWebcam { reference, refresh } => super::webcam::inspect(engine, reference, refresh),
         MediaEdit::InspectWebControls { reference } => super::web::inspect_controls(engine, reference),
         MediaEdit::InspectShaderUniforms { reference } => super::shader::uniforms::inspect(engine, reference),
@@ -89,10 +86,6 @@ pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Val
             super::picture_file::inspect(engine, reference).map(|binding| MediaEditResult::PictureFile { binding })
         }
         MediaEdit::InspectChannel { reference } => channel_result(engine, reference),
-        MediaEdit::InspectExtensionEditors => Ok(MediaEditResult::ExtensionEditors {
-            editors: super::extensions::editors(engine),
-            menus: super::extensions::menus(engine),
-        }),
         MediaEdit::InspectManager => {
             super::catalog::inspect(engine).map(|snapshot| MediaEditResult::Manager { snapshot })
         }

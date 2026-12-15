@@ -52,7 +52,7 @@ fn removing_owned_cell_media_restores_a_sparse_empty_address_and_undo_restores_t
 
 #[test]
 fn contextual_cell_media_creation_uses_shared_defaults_preserves_settings_and_is_atomic_through_history_copy_project() {
-    for choice in crate::media::creation::media_choices(&fixture()) {
+    for choice in crate::media::creation::media_choices() {
         let mut engine = fixture();
         let matrix = create(&mut engine, MediaKind::Matrix);
         let row = layer(layers(&mut engine, matrix.media, None, 1)[0]);

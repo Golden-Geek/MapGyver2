@@ -32,7 +32,6 @@ png = "=0.18.1"
 polysmelt = { version = "=0.24.1", default-features = false, features = ["fs", "fbx", "obj", "stl", "gltf", "draco"] }
 qcms = { version = "=0.3.0", default-features = false }
 golden_core.workspace = true
-golden_extension_runtime = { path = "../../golden/crates/golden_extension_runtime" }
 golden_audio.workspace = true
 golden_io.workspace = true
 uuid.workspace = true

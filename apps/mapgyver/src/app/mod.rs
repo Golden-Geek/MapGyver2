@@ -1,5 +1,4 @@
 use golden_core::app::{DesktopHostConfig, FrontendDevServerConfig, ProjectFileSpec, ProjectLifecycle, UiServerConfig};
-use golden_core::extensions::ExtensionNode;
 
 pub(crate) mod labels;
 pub(crate) mod render_quality;
@@ -7,7 +6,6 @@ mod updates;
 
 golden_core::define_node_enum!(
     pub enum AppNode {
-        ExtensionNode(ExtensionNode),
         MediaManager(crate::media::MediaManagerNode),
         MediaFolder(crate::media::MediaFolderNode),
         Media(crate::media::MediaNode),
@@ -41,8 +39,6 @@ golden_core::define_node_enum!(
         SequenceBlock(golden_timeline::nodes::BlockNode),
         SequenceMediaLayer(crate::media::sequence::MediaLayerNode),
         SequenceMediaBlock(crate::media::sequence::MediaBlockNode),
-        SequencePresetLayer(crate::media::sequence::preset_layers::LayerNode),
-        SequencePresetBlock(crate::media::sequence::preset_layers::PresetBlockNode),
         SequenceGoldenPresetLayer(crate::media::sequence::preset_track::PresetLayerNode),
         SequenceGoldenPresetBlock(crate::media::sequence::preset_track::PresetBlockNode),
         SequenceFileAudioLayer(crate::media::sequence::audio_clip::AudioLayerNode),
@@ -135,10 +131,6 @@ impl ProjectLifecycle for AppNode {
         }
     }
 
-    fn extension_capabilities() -> Option<golden_core::extensions::HostCapabilities> {
-        Some(crate::media::extensions::capabilities())
-    }
-
     fn application_id() -> &'static str {
         "mapgyver"
     }
@@ -193,7 +185,6 @@ impl ProjectLifecycle for AppNode {
     fn project_opened(engine: &mut AppEngine) -> Result<(), String> {
         // New candidates may still hold their initialization forest as queued edits.
         engine.apply_edits().map_err(|error| error.to_string())?;
-        crate::media::extensions::configure(engine)?;
         render_quality::restore_group_metadata(engine)?;
         crate::recording::ensure(engine)?;
         crate::screens::host_inventory::prepare(engine)?;

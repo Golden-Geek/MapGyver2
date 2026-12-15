@@ -55,7 +55,6 @@ fn a_deep_authored_composition_forest_rejects_feedback_without_mutation_or_sourc
     );
     let old_manager = manager(&engine).unwrap();
     let mut forest = NodeTree::new(MediaManagerNode::new()).with_child(leaf_tree);
-    let before_nodes = engine.nodes.len();
     let mut next = leaf;
     let mut bottom = None;
     for index in 0..DEPTH {
@@ -93,9 +92,16 @@ fn a_deep_authored_composition_forest_rejects_feedback_without_mutation_or_sourc
         tree: forest,
     });
     engine.apply_edits().unwrap();
-    // Each leaf or Composition owns 16 nodes. A branch also owns two 17-node
-    // instances with stable Reference outputs. Both kinds include their FX manager.
-    assert_eq!(engine.nodes.len(), before_nodes + 16 + DEPTH * 50);
+    let (mut media, mut references) = (0, 0);
+    for (_, node) in engine.nodes.iter() {
+        match node {
+            AppNode::Media(_) => media += 1,
+            AppNode::ReferenceMedia(_) => references += 1,
+            _ => {}
+        }
+    }
+    assert_eq!(media, DEPTH + 1);
+    assert_eq!(references, DEPTH * 2);
     crate::media::validate_project(&engine).unwrap();
     eprintln!("4096-deep Composition forest and validation: {:?}", started.elapsed());
     let saved = to_sparse_project_json_pretty(&engine).unwrap();

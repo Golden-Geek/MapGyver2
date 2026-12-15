@@ -3,7 +3,6 @@ import { getPanelById, showPanel } from 'golden_ui/store/ui-panels';
 import { mediaIconKind } from '../icons/media-kind';
 import { mediaIcons } from '../icons/tree';
 import type { MediaKind } from './generated/MediaKind';
-import { extensionEditorFor } from './extension-editors.svelte';
 
 export { default as openEditorIcon } from '../icons/open-editor.svg';
 
@@ -26,11 +25,7 @@ const editorsByKind: Partial<Record<MediaKind, ReturnType<typeof editor>>> = med
 
 export function mediaEditorFor(session: WorkbenchSession, node: UiNodeDto) {
 	const kind = mediaIconKind(node, (id) => session.getNodeData(id));
-	return kind === 'Extension'
-		? extensionEditorFor(session, node)
-		: kind
-			? editorsByKind[kind]
-			: undefined;
+	return kind ? editorsByKind[kind] : undefined;
 }
 
 export function openMediaEditor(session: WorkbenchSession, node: UiNodeDto) {
@@ -41,13 +36,10 @@ export function openMediaEditor(session: WorkbenchSession, node: UiNodeDto) {
 	if (session.selectedNodeId !== current.node_id) session.selectNode(current.node_id);
 	const { panelId, panelType } = editor;
 	const panel = getPanelById(panelId);
-	const extension = 'request' in editor ? editor.request : undefined;
 	if (panel) {
-		if (extension?.title) panel.setTitle(extension.title);
 		panel.setActive();
 	} else {
 		showPanel({
-			...extension,
 			panelId,
 			panelType,
 			position: { referencePanelId: 'screen-warp', direction: 'within' }

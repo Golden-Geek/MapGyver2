@@ -49,7 +49,7 @@ type ShaderStatus = ();
 #[children(
     folder(parameters, label = "Channel Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
         source_kind: Enum = "SolidColor" (label = "Source kind", read_only = true, persist_read_only_value = true,
-            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "Text", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence", "ParticleSystem", "Extension"]));
+            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "Text", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence", "ParticleSystem"]));
         webcam_device: Enum = "" (label = "Camera", dependency = |node: &Self| node.kind() == MediaKind::Webcam,
             enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open, enum_options = self.webcam_device_options());
         webcam_capture_mode: Enum = "" (label = "Capture Resolution", dependency = |node: &Self| node.kind() == MediaKind::Webcam,
@@ -475,12 +475,7 @@ impl ChannelNode {
                     File::new(file.as_ref().map(super::assets::locator_path).unwrap_or_default())
                 );
             }
-            ChannelSource::Composition { .. }
-            | ChannelSource::Sequence { .. }
-            | ChannelSource::ParticleSystem
-            | ChannelSource::Extension { .. }
-            | ChannelSource::ExtensionCanvas
-            | ChannelSource::ExtensionCompute { .. } => {}
+            ChannelSource::Composition { .. } | ChannelSource::Sequence { .. } | ChannelSource::ParticleSystem => {}
             ChannelSource::Spout { sender } => {
                 let name = sender.unwrap_or_default();
                 seed!(sender, name.clone());
@@ -620,7 +615,6 @@ impl ChannelNode {
                     rgba: [c.red as f32, c.green as f32, c.blue as f32, c.alpha as f32],
                 }
             }
-            "Extension" => ChannelSource::Extension { rgba: None },
             kind @ ("SharedTexture" | "Ndi" | "Omt") => {
                 let name = self.sender_name(media.sender_selection().unwrap());
                 let sender = (!name.is_empty()).then_some(name);
@@ -765,9 +759,6 @@ impl ChannelNode {
             | ChannelSource::Composition { .. }
             | ChannelSource::Sequence { .. }
             | ChannelSource::ParticleSystem
-            | ChannelSource::Extension { .. }
-            | ChannelSource::ExtensionCanvas
-            | ChannelSource::ExtensionCompute { .. }
             | ChannelSource::Matrix { .. } => {
                 return Err("derived outputs have no authored channel settings".into());
             }
@@ -1565,7 +1556,6 @@ impl Node for ChannelNode {
                     "Matrix",
                     "Sequence",
                     "ParticleSystem",
-                    "Extension",
                 ][..],
             ),
             (self.output_kind.get_ref().as_str(), &["Final", "Layer", "Group"][..]),

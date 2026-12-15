@@ -79,21 +79,6 @@ impl<'a> PlaybackChannels<'a> {
         }
     }
 
-    pub(super) fn extension_media(
-        &mut self,
-        source: ChannelReference,
-    ) -> Result<Option<&'a super::super::MediaNode>, String> {
-        let media = self
-            .resolver
-            .leaf(source.media)?
-            .and_then(|leaf| self.engine.node_id_by_uuid(leaf.0))
-            .and_then(|id| self.engine.nodes.get(id));
-        Ok(match media {
-            Some(AppNode::Media(media)) if media.kind() == MediaKind::Extension => Some(media.as_ref()),
-            _ => None,
-        })
-    }
-
     pub fn resolve(&self, output: ChannelReference) -> (ChannelReference, Option<BlockTime>) {
         self.aliases
             .get(&output)
@@ -131,11 +116,7 @@ impl<'a> PlaybackChannels<'a> {
         if self.values(Some(time)).is_empty()
             && !matches!(
                 media.kind(),
-                MediaKind::Sequence
-                    | MediaKind::Video
-                    | MediaKind::Composition
-                    | MediaKind::Shader
-                    | MediaKind::Extension
+                MediaKind::Sequence | MediaKind::Video | MediaKind::Composition | MediaKind::Shader
             )
         {
             return Ok(source);

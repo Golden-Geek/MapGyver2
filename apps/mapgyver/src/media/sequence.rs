@@ -4,7 +4,6 @@ pub(crate) mod animation;
 pub(crate) mod audio;
 pub(crate) mod audio_clip;
 mod block_layers;
-pub(crate) mod preset_layers;
 pub(crate) mod preset_track;
 #[cfg(feature = "video-files")]
 mod video_lengths;
@@ -613,9 +612,6 @@ pub(super) fn capture(
     if !preset_track::sample(engine, timeline.id(), position, budget, &mut sequence_values)? {
         return Ok(None);
     }
-    let Some(preset_layers) = preset_layers::sample(engine, timeline.id(), position, budget)? else {
-        return Ok(None);
-    };
     let mut active = VisualInstances {
         #[cfg(feature = "video-files")]
         video_warmup: {
@@ -655,11 +651,6 @@ pub(super) fn capture(
                 let time = instances::BlockTime::new(parent, sample.id, sample.source_time, elapsed);
                 let phase = elapsed as f64 / timing.length.max(1) as f64;
                 let mut values = sequence_values.clone();
-                if !preset_layers.is_empty()
-                    && let Some(media) = instances.extension_media(source)?
-                {
-                    preset_layers::apply(engine, &preset_layers, media, &mut values);
-                }
                 animation::samples(engine, block, phase, &mut values, guards);
                 let Some(AppNode::SequenceMediaBlock(node)) = engine.nodes.get(block) else {
                     continue;
