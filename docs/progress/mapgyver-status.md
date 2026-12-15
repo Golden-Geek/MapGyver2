@@ -18,12 +18,12 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 
 [Presets and release CI status before the redesign](https://github.com/Golden-Geek/MapGyver2/blob/bb9c1ab236862b9788ec559c4a696c1efff9016d/docs/progress/mapgyver-status.md)
 
-Phase 0 accepted. [Verification ledger](extension-redesign.md#x01-golden-retirement-and-product-pin)
+Phases 0 and 1 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- Phase 1 complete with X06. [Live host manager verification](extension-redesign.md#x06-live-host-manager)
+- X07 checkpoint verified typed objects, persistence and exact-schema binding. [Verification](extension-redesign.md#x07-generic-authored-objects)
 
 ## Next
 
-- X07 adds generic authored types with typed fields and missing-definition handling.
+- Finish bounded collection row editing and verify X07.

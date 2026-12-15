@@ -228,3 +228,16 @@ generation runs produced 332 byte-identical TypeScript files. The bundled
 MapGyver build passed headless authoring and the Source Inspector and catalog
 smokes. The older workbench smoke timed out on a channel row that the Medias
 tree no longer displays. Logs and hashes are stored with the X00 evidence.
+
+## X07 generic authored objects
+
+The checkpoint verified ordinary creation, move, duplication with remapped
+references, delete, undo and redo. Save and reopen preserved typed fields and
+the selected choice without the package. A different schema stayed
+unavailable, and the exact definition rebound the same object. Collection row
+editing is still open, so this checkpoint adds no accepted gate.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/2c2315ce91521a34ed173750df6e93024e5a88b6)
+[Authored fixture tests](https://github.com/Golden-Geek/GoldenCore/blob/2c2315ce91521a34ed173750df6e93024e5a88b6/crates/golden_core/tests/extension_authored.rs)
+
+12 focused Rust tests, Golden's locked workspace and UI checks, and
+MapGyver's locked library check passed. Logs are stored with the X00 evidence.
