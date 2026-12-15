@@ -415,3 +415,26 @@ Fifty-four Rust tests passed. The eight Level and catalog tests also passed 20
 consecutive runs. Golden’s locked workspace check and both UI checks passed.
 MapGyver’s bundled build passed Source Inspector, catalog and Save, New and Open
 checks. Logs and the build hash are stored with the X00 evidence.
+
+## X10 grant revocation and retirement under load
+
+The runtime withdrew an exact revision’s approval while a consumer awaited a
+QuickJS service reply. The old reply was rejected, required consumers stopped,
+and optional consumers rebound without the service. When profile storage failed,
+the affected generation stayed fenced until a durable retry. Revocation also
+survived failed catalog preflight and allowed an interrupted update’s selection
+to be confirmed without restoring its approval.
+
+With 64 admitted calls and one worker held at reply, the next call returned
+`Busy`. An update completed while the worker was held. A further update returned
+`Deferred`, the control actor answered, and the update succeeded after the old
+worker exited.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/632d0c2c0426dd68bf0aeab0f96753364636eb21)
+[Publication fixtures](https://github.com/Golden-Geek/GoldenCore/blob/632d0c2c0426dd68bf0aeab0f96753364636eb21/crates/golden_core/engine/src/application/tests/extension_publication.rs)
+[Catalog fixture](https://github.com/Golden-Geek/GoldenCore/blob/632d0c2c0426dd68bf0aeab0f96753364636eb21/crates/golden_core/tests/extension_catalog.rs)
+
+Sixty-two Rust tests and 447 Golden UI tests passed. The 11 publication and
+catalog tests passed 20 consecutive runs. Golden’s locked workspace check and
+both UI checks passed, and all 353 generated TypeScript files reproduced byte for
+byte. MapGyver’s bundled build passed Source Inspector, catalog and Save, New
+and Open checks. Logs and the build hash are stored with the X00 evidence.

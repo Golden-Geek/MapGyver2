@@ -4,10 +4,10 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `████░░░░░░` **40%** | 10 / 25 gates |
+| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `████░░░░░░` **44%** | 11 / 25 gates |
 | [Phase 0 · Remove the experiment](extension-redesign.md) | `██████████` **100%** | 2 / 2 gates |
 | [Phase 1 · Golden foundation](extension-redesign.md#x02-portable-contracts) | `██████████` **100%** | 5 / 5 gates |
-| [Phase 2 · First behavior loop](extension-redesign.md#x07-generic-authored-objects) | `██████░░░░` **60%** | 3 / 5 gates |
+| [Phase 2 · First behavior loop](extension-redesign.md#x07-generic-authored-objects) | `████████░░` **80%** | 4 / 5 gates |
 | Phase 3 · Developer experience | `░░░░░░░░░░` **0%** | 0 / 2 gates |
 | Phase 4 · Workbench | `░░░░░░░░░░` **0%** | 0 / 2 gates |
 | Phase 5 · Execution and modules | `░░░░░░░░░░` **0%** | 0 / 4 gates |
@@ -22,8 +22,8 @@ Phases 0 and 1 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X10 checkpoint verifies authored modifier order and live cutover races. [Verification](extension-redesign.md#x10-modifier-composition-and-cutover-checkpoint)
+- X10 accepted. Live revocation and stalled worker retirement verified. [Verification](extension-redesign.md#x10-grant-revocation-and-retirement-under-load)
 
 ## Next
 
-- Finish X10’s grant revocation and retirement under load.
+- X11 parity across headless startup, scripts, automation and desktop.
