@@ -438,3 +438,27 @@ catalog tests passed 20 consecutive runs. Golden’s locked workspace check and
 both UI checks passed, and all 353 generated TypeScript files reproduced byte for
 byte. MapGyver’s bundled build passed Source Inspector, catalog and Save, New
 and Open checks. Logs and the build hash are stored with the X00 evidence.
+
+## X11 headless automation checkpoint
+
+The Level fixture used the production headless startup and ordinary authenticated
+HTTP and WebSocket intents. The trace covered default identity, Double to 6,
+atomic rejection of 12, undo and save/reopen, Triple to 9, failed update,
+disabled fallback and restore. It checked the requested implementation, value,
+undo delta and committed value events. A snapshot on the same WebSocket returned
+while a decision reply was held.
+
+Five repeated headless processes reproduced the same trace. Script and desktop
+parity remain open for X11.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/60ad1fd7a2d8af556df0ce55928622fb4833066e)
+[Host fixture and runner](https://github.com/Golden-Geek/GoldenCore/tree/60ad1fd7a2d8af556df0ce55928622fb4833066e/crates/golden_core/tests/fixtures/extension_host_app)
+
+The locked Golden workspace check, 25 extension tests, 69 transport tests and
+447 Golden UI tests passed. MapGyver’s bundled build passed Source Inspector,
+catalog and Save, New and Open checks. Logs, the trace and hashes are stored
+with the X00 evidence.
+
+```powershell
+cargo build --locked -p golden_extension_host_fixture --bin golden_level_host_fixture
+node crates/golden_core/tests/fixtures/extension_host_app/verify-level.mjs target/debug/golden_level_host_fixture.exe ../../MapGyver2-extension-evidence/x11-headless-check headless
+```

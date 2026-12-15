@@ -22,8 +22,8 @@ Phases 0 and 1 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X10 accepted. Live revocation and stalled worker retirement verified. [Verification](extension-redesign.md#x10-grant-revocation-and-retirement-under-load)
+- X11 checkpoint verifies the Level loop through headless HTTP and WebSocket automation. [Verification](extension-redesign.md#x11-headless-automation-checkpoint)
 
 ## Next
 
-- X11 parity across headless startup, scripts, automation and desktop.
+- Finish X11 with script parity and the desktop WebView smoke.
