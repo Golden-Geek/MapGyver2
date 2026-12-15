@@ -394,3 +394,24 @@ archive. MapGyver’s bundled build passed Source Inspector, catalog and Save, N
 and Open checks. Logs and the build hash are stored with the X00 evidence.
 Golden’s locked workspace check and both UI checks passed, and the second codegen
 run reproduced all 353 generated TypeScript files byte for byte.
+
+## X10 modifier composition and cutover checkpoint
+
+The Level command ran input modifiers in authored order before the selected
+implementation and output modifiers after it. The fixture rejected 12 without
+changing the value, history or events, produced 10 after reordering, and preserved
+that order after a cyclic update and after reopening the project. Disable kept the
+stored provider choice and used the declared identity fallback.
+
+Held replies were rejected after a package update, target removal and undo, and
+project replacement. A newer candidate finished while an older preflight was
+paused. Failure in the second consumer's preflight preserved all live bindings
+and left the unrelated package’s generation intact.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/e0be3d1a64a5cb081ac33c72a32d778d315b1aeb)
+[Level fixtures](https://github.com/Golden-Geek/GoldenCore/blob/e0be3d1a64a5cb081ac33c72a32d778d315b1aeb/crates/golden_core/tests/extension_command.rs#L240)
+[Candidate fixtures](https://github.com/Golden-Geek/GoldenCore/blob/e0be3d1a64a5cb081ac33c72a32d778d315b1aeb/crates/golden_core/tests/extension_catalog.rs#L22)
+
+Fifty-four Rust tests passed. The eight Level and catalog tests also passed 20
+consecutive runs. Golden’s locked workspace check and both UI checks passed.
+MapGyver’s bundled build passed Source Inspector, catalog and Save, New and Open
+checks. Logs and the build hash are stored with the X00 evidence.

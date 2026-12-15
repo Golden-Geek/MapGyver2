@@ -22,8 +22,8 @@ Phases 0 and 1 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X10 checkpoint covers explicit updates and removal, retirement, and profile confirmation. [Verification](extension-redesign.md#x10-update-removal-and-confirmation-checkpoint)
+- X10 checkpoint verifies authored modifier order and live cutover races. [Verification](extension-redesign.md#x10-modifier-composition-and-cutover-checkpoint)
 
 ## Next
 
-- Finish X10’s in-flight cutover and grant revocation tests and modifier composition.
+- Finish X10’s grant revocation and retirement under load.
