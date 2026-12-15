@@ -4,7 +4,7 @@ import path from 'node:path';
 import { clearMatrixScene } from './matrix-scene.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 
-export async function verifyMatrixCellExtend({ base, edit, post, directory }) {
+export async function verifyMatrixCellExtend({ base, edit, post, directory, page: nativePage }) {
 	const { reference } = await edit({
 		kind: 'CreateMedia',
 		media_kind: 'Matrix',
@@ -28,11 +28,12 @@ export async function verifyMatrixCellExtend({ base, edit, post, directory }) {
 	const { snapshot: before } = await matrix({ kind: 'Inspect' });
 	const original = before.cells.find((cell) => cell.definition.column === columns[0]);
 	const override = before.cells.find((cell) => cell.definition.column === columns[2]);
-	const browser = await chromium.launch({ headless: true });
+	const browser = nativePage ? null : await chromium.launch({ headless: true });
 	try {
-		const page = await browser.newPage({ viewport: { width: 1600, height: 1200 } });
+		const page = nativePage ?? (await browser.newPage({ viewport: { width: 1600, height: 1200 } }));
 		page.setDefaultTimeout(7000);
-		await page.goto(base);
+		if (nativePage) await page.setViewportSize({ width: 1600, height: 1200 });
+		else await page.goto(base);
 		await page
 			.getByRole('tab')
 			.filter({ hasText: /^Medias$/ })
@@ -65,13 +66,17 @@ export async function verifyMatrixCellExtend({ base, edit, post, directory }) {
 			await page.mouse.move(box.x - 12, y);
 			return { x: box.x + box.width / 2, y };
 		};
-		const dragTo = async (index) => {
-			const start = await hoverHandle();
+		const moveTo = async (index, y) => {
 			const end = await tile(index).boundingBox();
 			assert(end);
+			await page.mouse.move(end.x + end.width / 2, y, { steps: 6 });
+		};
+		const dragTo = async (index) => {
+			const start = await hoverHandle();
 			await page.mouse.move(start.x, start.y);
 			await page.mouse.down();
-			await page.mouse.move(end.x + end.width / 2, start.y, { steps: 6 });
+			await moveTo(index, start.y);
+			return start.y;
 		};
 		await tile(0).click({ button: 'right', position: { x: 8, y: 35 } });
 		await page.getByRole('menuitem', { name: 'Inspect Cell settings', exact: true }).click();
@@ -91,10 +96,48 @@ export async function verifyMatrixCellExtend({ base, edit, post, directory }) {
 			(handle) => getComputedStyle(handle).opacity === '1',
 			await grip.elementHandle()
 		);
-		await dragTo(3);
+		const endTile = tile(3);
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+		assert.deepEqual(
+			await endTile.evaluate((node) => [
+				getComputedStyle(node, '::before').transitionDuration,
+				getComputedStyle(node.querySelector('.extend-preview-fill')).transitionDuration
+			]),
+			['0s', '0s, 0s']
+		);
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await endTile.evaluate((node) => {
+			node.addEventListener('transitionend', (event) => {
+				const target = event.target;
+				if (
+					target === node &&
+					event.pseudoElement === '::before' &&
+					event.propertyName === '--matrix-extension-fill'
+				) {
+					node.dataset.faceTransitions = String(Number(node.dataset.faceTransitions ?? 0) + 1);
+				}
+				if (
+					target === node.querySelector('.extend-preview-fill') &&
+					event.propertyName === 'background-color'
+				) {
+					node.dataset.previewTransitions = String(Number(node.dataset.previewTransitions ?? 0) + 1);
+				}
+			});
+		});
+		const waitForColors = (count) =>
+			endTile
+				.and(grid.locator(`[data-face-transitions="${count}"][data-preview-transitions="${count}"]`))
+				.waitFor();
+		const dragY = await dragTo(3);
 		await tile(2).and(grid.locator('[data-extend-preview="override"]')).waitFor();
-		await tile(3).and(grid.locator('[data-extend-preview="span"]')).waitFor();
-		await tile(3).getByText('From Column 1', { exact: true }).waitFor();
+		await endTile.and(grid.locator('[data-extend-preview="span"]')).waitFor();
+		await waitForColors(1);
+		await moveTo(1, dragY);
+		await endTile.and(grid.locator(':not([data-extend-preview])')).waitFor();
+		await waitForColors(2);
+		await moveTo(3, dragY);
+		await waitForColors(3);
+		await endTile.getByText('From Column 1', { exact: true }).waitFor();
 		await handleAt(3).getByText('+3', { exact: true }).waitFor();
 		assert.equal(await extend.inputValue(), '0', 'the drag previews before writing');
 		await page.mouse.up();
@@ -265,6 +308,6 @@ export async function verifyMatrixCellExtend({ base, edit, post, directory }) {
 			'Matrix Extend hover, endpoint drag, offscreen origin, conflict preview, cancel, keyboard, history, Play, project reload and Delete passed'
 		);
 	} finally {
-		await browser.close();
+		await browser?.close();
 	}
 }

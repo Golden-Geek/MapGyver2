@@ -35,6 +35,136 @@ fn add(engine: &mut AppEngine, parent: NodeId, kind: &str) -> NodeId {
     ack.created_node.unwrap().node_id
 }
 
+#[test]
+fn golden_preset_blocks_crossfade_to_other_blocks_and_back_to_base() {
+    use super::preset_tools;
+    use golden_core::{
+        node::{DeclId, NodeReference},
+        ui_sync::UiCreateUserItemInitialParam,
+    };
+
+    let mut engine = fixture();
+    let source = create(&mut engine, MediaKind::SolidColor);
+    let base = preset_tools::capture_color(&mut engine, source, [0.0, 0.0, 0.0, 1.0]);
+    let red = preset_tools::capture_color(&mut engine, source, [1.0, 0.0, 0.0, 1.0]);
+    let green = preset_tools::capture_color(&mut engine, source, [0.0, 1.0, 0.0, 1.0]);
+    let sequence = create(&mut engine, MediaKind::Sequence);
+    let timeline = child(&engine, engine.node_id_by_uuid(sequence.media.0).unwrap(), "timeline");
+    let group = add(&mut engine, timeline, "golden.timeline.group");
+    let media_layer = add(&mut engine, group, MEDIA_LAYER);
+    let preset_layer = add(&mut engine, group, "mapgyver.sequence.golden_preset_layer");
+    let set = |engine: &mut AppEngine, node, value| {
+        let ack = apply_project_intent(
+            engine,
+            UiEditIntent::SetParam {
+                node,
+                value,
+                behaviour: ParameterEventBehaviour::Append,
+            },
+        );
+        assert!(ack.success, "{ack:?}");
+    };
+    let base_parameter = child(&engine, preset_layer, "base_preset");
+    set(
+        &mut engine,
+        base_parameter,
+        ParamValue::Reference(NodeReference::new(base)),
+    );
+    let layer = engine.nodes.get(media_layer).unwrap().node_data().meta.uuid;
+    apply(
+        &mut engine,
+        MediaEdit::DropSequenceSource {
+            layer,
+            source: source.channel.0,
+            start_ms: 0.0,
+            copy: false,
+        },
+    );
+    let block = engine.nodes.get(media_layer).unwrap().node_data().last_child.unwrap();
+    let block = engine.nodes.get(block).unwrap().node_data().meta.uuid;
+    apply(
+        &mut engine,
+        MediaEdit::SetSequenceBlockTiming {
+            block,
+            start_ms: None,
+            length_ms: Some(5_000.0),
+            offset_ms: None,
+            fade_in_ms: None,
+            fade_out_ms: None,
+        },
+    );
+    for (preset, start) in [(red, 500.0), (green, 2_000.0)] {
+        let ack = apply_project_intent(
+            &mut engine,
+            UiEditIntent::CreateUserItem {
+                parent: preset_layer,
+                node_type: "mapgyver.sequence.golden_preset_block".into(),
+                label: None,
+                initial_params: [
+                    ("preset", ParamValue::Reference(NodeReference::new(preset))),
+                    ("timing/start_ms", ParamValue::Float(start)),
+                    ("timing/length_ms", ParamValue::Float(2_000.0)),
+                    ("timing/fade_in_ms", ParamValue::Float(500.0)),
+                    ("timing/fade_out_ms", ParamValue::Float(500.0)),
+                ]
+                .into_iter()
+                .map(|(decl_id, value)| UiCreateUserItemInitialParam {
+                    decl_id: DeclId(decl_id.into()),
+                    value,
+                })
+                .collect(),
+            },
+        );
+        assert!(ack.success, "{ack:?}");
+    }
+
+    let check = |engine: &mut AppEngine, time, expected| {
+        let owner = engine.node_id_by_uuid(sequence.media.0).unwrap();
+        let position = child(engine, child(engine, owner, "timeline"), "position_ms");
+        set(engine, position, ParamValue::Float(time));
+        let frame = capture_channels(engine, &[sequence, source], 64).unwrap();
+        let channel = |reference| {
+            frame
+                .channels
+                .iter()
+                .find(|channel| channel.reference == reference)
+                .unwrap()
+        };
+        let mut instance = channel(sequence).instances.as_ref().unwrap()[0].source.unwrap();
+        while let ChannelSource::Reference { target: Some(target) } =
+            channel(instance).definition.as_ref().unwrap().source
+        {
+            instance = target;
+        }
+        assert_ne!(instance, source);
+        assert_eq!(
+            channel(instance).definition.as_ref().unwrap().source,
+            ChannelSource::SolidColor { rgba: expected }
+        );
+        assert_eq!(
+            channel(source).definition.as_ref().unwrap().source,
+            ChannelSource::SolidColor {
+                rgba: [0.0, 1.0, 0.0, 1.0]
+            }
+        );
+    };
+    for (time, color) in [
+        (0.0, [0.0, 0.0, 0.0, 1.0]),
+        (750.0, [0.5, 0.0, 0.0, 1.0]),
+        (1_500.0, [1.0, 0.0, 0.0, 1.0]),
+        (2_250.0, [0.5, 0.5, 0.0, 1.0]),
+        (3_000.0, [0.0, 1.0, 0.0, 1.0]),
+        (3_750.0, [0.0, 0.5, 0.0, 1.0]),
+        (4_250.0, [0.0, 0.0, 0.0, 1.0]),
+    ] {
+        check(&mut engine, time, color);
+    }
+    let document = to_sparse_project_json_pretty(&engine).unwrap();
+    let mut reopened = from_sparse_project_json::<AppNode>(&document).unwrap();
+    golden_core::app::prepare_engine_for_runtime(&mut reopened).unwrap();
+    check(&mut reopened, 2_250.0, [0.5, 0.5, 0.0, 1.0]);
+}
+
 #[cfg(particle_gpu)]
 #[test]
 fn installed_slime_presets_crossfade_without_changing_the_media() {

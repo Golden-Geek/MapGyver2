@@ -3,13 +3,15 @@ use super::protocol::{ColumnDefinition, TransitionCurve, TransitionDefinition};
 use golden_core::{
     edit::Edit,
     node,
-    node::{Node, NodeId, ParameterHandle, ParameterValidationContext},
-    parameter::{Enum, ParamValue, ParameterEventBehaviour},
+    node::{Node, NodeId, NodeReference, NodeUuid, ParameterHandle, ParameterValidationContext},
+    parameter::{Enum, ParamValue, ParameterEventBehaviour, ReferenceTargetKind},
+    presets::PRESET_TYPE,
     process_ctx::ProcessCtx,
 };
 use std::sync::OnceLock;
 
 pub const COLUMN_TYPE: &str = "mapgyver.matrix.column";
+const PRESET_SCOPES: &[&str] = &["This column only", "Starting this column"];
 
 #[node("mapgyver.matrix.column", label = "Column", user_permissions = golden_core::node::NodeUserPermissions {
     can_edit_name: true, can_edit_color: true, can_remove_and_duplicate: true, ..Default::default()
@@ -28,6 +30,10 @@ pub const COLUMN_TYPE: &str = "mapgyver.matrix.column";
         );
         curve: Enum = "Smooth" (label = "Transition curve", enum_options = crate::parameters::enum_options(&["Linear", "Smooth"]));
     }
+    folder(preset_link, label = "Preset Link", can_be_disabled = false) {
+        preset: NodeReference = NodeReference::empty() (label = "Preset", reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = vec![PRESET_TYPE.into()], description = "Recall this preset when the full column launches.");
+        preset_scope: Enum = "This column only" (label = "Scope", enum_options = crate::parameters::enum_options(PRESET_SCOPES), constraint_policy = "reject", dependency = |node: &Self| !node.preset.get_ref().is_empty());
+    }
     node app_control: crate::applications::AppControlNode = (self.create_app_control()) (label = "App control");
 )]
 pub struct ColumnNode {
@@ -42,6 +48,11 @@ pub struct ColumnNode {
     audio_enabled: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 impl ColumnNode {
+    pub(super) fn preset_link(&self) -> Option<(NodeUuid, bool)> {
+        let preset = self.preset.get_ref();
+        (!preset.is_empty()).then(|| (preset.uuid, self.preset_scope.get_ref().as_str() == PRESET_SCOPES[1]))
+    }
+
     pub(super) fn navigation_wait(&self) -> Option<super::controls::WaitMode> {
         let value = self.navigation_wait.get_ref().as_str();
         (value != "Inherit").then(|| super::controls::WaitMode::from_parameter(value))

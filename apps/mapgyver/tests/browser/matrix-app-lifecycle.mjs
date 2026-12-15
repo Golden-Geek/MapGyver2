@@ -246,7 +246,7 @@ try {
 		await delay(35);
 	}
 	await matrix({ kind: 'LaunchColumn', column: otherNeutral.id, mode: 'Cut' });
-	await columnHeader(otherNeutral).getByRole('img', { name: 'Requested column' }).waitFor();
+	await columnHeader(otherNeutral).and(grid.locator('.requested')).waitFor();
 	for (let sample = 0; sample < 5; sample++) {
 		await delay(80);
 		const process = await matrixProcess();

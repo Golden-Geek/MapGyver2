@@ -1,5 +1,6 @@
 import { appState, type NodeIconSet } from 'golden_ui';
 import trigger from 'golden_ui/style/icons/parameter/trigger.svg';
+import preset from 'golden_ui/style/icons/node/preset.svg';
 import curve from './nodes/curve-layer.svg';
 import audio from './nodes/audio-layer.svg';
 import sequence from './nodes/sequence.svg';
@@ -83,6 +84,8 @@ export const treeIcons: NodeIconSet = {
 		'mapgyver.sequence.audio_block': audio,
 		'golden.timeline.video': video,
 		'mapgyver.sequence.media_layer': media,
+		'mapgyver.sequence.golden_preset_layer': preset,
+		'mapgyver.sequence.golden_preset_block': preset,
 		'mapgyver.media.solid_color': mediaIcons.SolidColor,
 		'mapgyver.media.text': mediaIcons.Text,
 		'mapgyver.media.picture': mediaIcons.Picture,

@@ -62,14 +62,7 @@ pub(super) fn column(
     if actions.is_empty() && recipients.is_empty() && !control.has_osc_playback() {
         return None;
     }
-    let transition = desired
-        .layers
-        .iter()
-        .filter(|request| request.launch_id == Some(launch) && request.column == Some(column))
-        .map(|request| request.transition)
-        .chain([desired.transition])
-        .max_by_key(|transition| transition.duration_ms)
-        .unwrap_or_default();
+    let transition = super::playback::column_launch_transition(desired, column, launch).unwrap_or(desired.transition);
     Some(Prepared {
         link: link(engine, media, control)?,
         column: Some(ColumnLaunch {

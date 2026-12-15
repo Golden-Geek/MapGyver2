@@ -30,7 +30,7 @@ function byColumn(mix: MatrixMix, includeIndependent: boolean, curves: MatrixPla
 export function playbackLines(mix: MatrixPlaybackMix | null | undefined) {
 	const columns = new Map<string, PlaybackLines>();
 	const layers = new Map<string, Map<string, PlaybackLines>>();
-	const base = mix ? byColumn(mix.base, true, mix.curves) : new Map<string, PlaybackLines>();
+	const base = mix?.base_in_use ? byColumn(mix.base, true, mix.curves) : undefined;
 	let until = 0;
 	if (mix) {
 		const heading = new Map<string, Map<string, Envelope>>();
@@ -62,7 +62,7 @@ export function playbackLines(mix: MatrixPlaybackMix | null | undefined) {
 	return {
 		columns,
 		until,
-		cell: (layer: string, column: string) => (layers.get(layer) ?? base).get(column)
+		cell: (layer: string, column: string) => (layers.get(layer) ?? base)?.get(column)
 	};
 }
 

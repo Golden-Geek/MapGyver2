@@ -172,6 +172,7 @@
 			};
 		}
 	}
+	byUuid.get('layer-1')!.meta.enabled = false;
 	for (const cell of snapshot.cells) node(cell.cell.id, 'Cell', byUuid.get(cell.cell.layer)!);
 	fixture.loadNodes(nodes);
 	// The shared fixture deliberately issues fresh UUIDs on load. Project them into app DTOs.
@@ -217,8 +218,14 @@
 	let disabled = $state(false),
 		comparison = $state(false);
 	let inherited = $state(false);
+	let launch = $state<'Cell' | 'Column' | null>(null);
 	const gridSnapshot = $derived<MatrixViewportSnapshot>({
 		...snapshot,
+		playback: {
+			...snapshot.playback,
+			desired_column: launch === 'Column' ? snapshot.columns[0].id : null
+		},
+		requested_column_groups: launch === 'Column' ? [snapshot.column_groups[0].id] : [],
 		cell_extensions: inherited
 			? [
 					{
@@ -230,7 +237,6 @@
 				]
 			: []
 	});
-	let active = $state(false);
 	const plan = {
 		revision: 1,
 		playback: snapshot.playback,
@@ -245,23 +251,22 @@
 			}
 		]
 	};
+	const columnPlan = { ...plan, layers: [] };
+	const steadyMix = (individual: boolean) => ({
+		interval: null,
+		weights: [{ column: plan.columns[0], from: 1, to: 1, individual }]
+	});
 	const observation = $derived<MatrixRenderStatus | null>(
-		active
+		launch
 			? {
 					project: snapshot.project,
-					desired: plan,
-					installed: plan,
-					submitted: plan,
+					desired: launch === 'Cell' ? plan : columnPlan,
+					installed: launch === 'Cell' ? plan : null,
+					submitted: launch === 'Cell' ? plan : null,
 					mix: {
-						base: { interval: null, weights: [] },
-						base_in_use: false,
-						layers: plan.layers.map(({ layer }) => ({
-							layer,
-							mix: {
-								interval: null,
-								weights: [{ column: plan.columns[0], from: 1, to: 1, individual: false }]
-							}
-						}))
+						base: launch === 'Column' ? steadyMix(false) : { interval: null, weights: [] },
+						base_in_use: launch === 'Column',
+						layers: launch === 'Cell' ? [{ layer: plan.layers[0].layer, mix: steadyMix(true) }] : []
 					},
 					observed_at_ms: null,
 					stage: 'Published',
@@ -328,10 +333,9 @@
 					});
 				}}>Toggle {alias} enabled</button>
 		{/each}
-		<button
-			onclick={() => {
-				active = !active;
-			}}>Toggle submitted Cell</button>
+		<button onclick={() => (launch = launch === 'Cell' ? null : 'Cell')}>Toggle Cell launch</button>
+		<button onclick={() => (launch = launch === 'Column' ? null : 'Column')}
+			>Toggle Column launch</button>
 		<button onclick={() => (inherited = !inherited)}>Toggle inherited Cell</button>
 		<button onclick={() => fixture.session.selectNode(byUuid.get('layer-1')!.node_id, 'REPLACE')}
 			>Select Layer B externally</button>

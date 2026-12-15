@@ -4,6 +4,7 @@ import { verifyMatrixDefaultsUi } from './matrix-defaults.mjs';
 import { verifyMatrixGridUi } from './matrix-grid.mjs';
 import { verifyMatrixDragUi } from './matrix-drag.mjs';
 import { verifyMatrixParametersUi } from './matrix-parameters.mjs';
+import { verifyMatrixPresetLinksUi } from './matrix-preset-links.mjs';
 import { verifyMatrixOwnedMediaUi } from './matrix-owned-media.mjs';
 import { verifyMatrixViewportUi } from './matrix-viewport.mjs';
 
@@ -13,6 +14,7 @@ export async function verifyMatrixUi(options) {
 		['square grid/context creation/rename/structure/history', verifyMatrixGridUi],
 		['row/group/Column drag and virtualized source lifetime', verifyMatrixDragUi],
 		['typed settings and offscreen shared Inspector/history', verifyMatrixParametersUi],
+		['two-way preset linking in the Presets panel and Preset Matrix', verifyMatrixPresetLinksUi],
 		[
 			'Reference/Alt-copy, cyclic rejection, missing/recovery and replacement',
 			verifyMatrixOwnedMediaUi

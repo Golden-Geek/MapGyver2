@@ -4,6 +4,133 @@ use golden_core::node::Node;
 use serde_json::json;
 
 #[test]
+fn column_preset_links_follow_column_scope_and_persist() {
+    use super::controls::{current, pulse};
+    use golden_core::parameter::{NodeReference, ParamValue, ParameterEventBehaviour};
+
+    let mut engine = fixture();
+    let matrix = create(&mut engine, MediaKind::Matrix).media;
+    let [first, temporary, later] = columns(&mut engine, matrix, 3).try_into().unwrap();
+    let source = create(&mut engine, MediaKind::SolidColor);
+    let red = preset_tools::capture_color(&mut engine, source, [1.0, 0.0, 0.0, 1.0]);
+    let green = preset_tools::capture_color(&mut engine, source, [0.0, 1.0, 0.0, 1.0]);
+    let write = |engine: &mut AppEngine, column: ColumnId, field: &str, value| {
+        let owner = engine.node_id_by_uuid(column.0).unwrap();
+        let node = engine
+            .nodes
+            .iter()
+            .find_map(|(id, node)| {
+                (node.node_data().meta.decl_id.0 == format!("preset_link/{field}")
+                    && node
+                        .node_data()
+                        .parent
+                        .and_then(|id| engine.nodes.get(id))
+                        .is_some_and(|parent| parent.node_data().parent == Some(owner)))
+                .then_some(id)
+            })
+            .unwrap();
+        let ack = apply_project_intent(
+            engine,
+            UiEditIntent::SetParam {
+                node,
+                value,
+                behaviour: ParameterEventBehaviour::Append,
+            },
+        );
+        assert!(ack.success, "{ack:?}");
+    };
+    for (column, preset) in [(first, red), (temporary, green)] {
+        write(
+            &mut engine,
+            column,
+            "preset",
+            ParamValue::Reference(NodeReference::new(preset)),
+        );
+    }
+    write(
+        &mut engine,
+        first,
+        "preset_scope",
+        ParamValue::Enum("Starting this column".into()),
+    );
+    let verify = |engine: &mut AppEngine, column: ColumnId, value| {
+        pulse(engine, column.0, "cut");
+        assert_eq!(current(engine, matrix).desired_column, Some(column));
+        let id = preset_tools::color_parameter(engine, source);
+        assert_eq!(
+            engine.nodes.get(id).unwrap().engine_param_snapshot().unwrap().value,
+            value
+        );
+    };
+    let red_value = ParamValue::Color(1.0, 0.0, 0.0, 1.0);
+    let green_value = ParamValue::Color(0.0, 1.0, 0.0, 1.0);
+    // Jumping straight to a later column still resolves an earlier link.
+    verify(&mut engine, later, red_value.clone());
+    verify(&mut engine, temporary, green_value.clone());
+    verify(&mut engine, later, red_value.clone());
+
+    edit(
+        &mut engine,
+        matrix,
+        MatrixEdit::ConfigureColumn {
+            column: temporary,
+            definition: ColumnDefinition {
+                transition: Some(TransitionDefinition {
+                    duration_ms: 800,
+                    curve: TransitionCurve::Linear,
+                }),
+            },
+        },
+    );
+    pulse(&mut engine, temporary.0, "play");
+    let id = preset_tools::color_parameter(&engine, source);
+    engine.run_tick(std::time::Duration::from_millis(200)).unwrap();
+    assert_eq!(
+        engine.nodes.get(id).unwrap().engine_param_snapshot().unwrap().value,
+        ParamValue::Color(0.75, 0.25, 0.0, 1.0)
+    );
+    engine.run_tick(std::time::Duration::from_millis(600)).unwrap();
+    assert_eq!(
+        engine.nodes.get(id).unwrap().engine_param_snapshot().unwrap().value,
+        green_value
+    );
+    verify(&mut engine, later, red_value.clone());
+
+    let row = layer(layers(&mut engine, matrix, None, 1)[0]);
+    edit(
+        &mut engine,
+        matrix,
+        MatrixEdit::SetCells {
+            assignments: vec![CellAssignment {
+                layer: row,
+                column: temporary,
+                source: Some(source),
+            }],
+        },
+    );
+    edit(
+        &mut engine,
+        matrix,
+        MatrixEdit::LaunchCell {
+            layer: row,
+            column: temporary,
+            mode: LaunchMode::Cut,
+        },
+    );
+    let id = preset_tools::color_parameter(&engine, source);
+    assert_eq!(
+        engine.nodes.get(id).unwrap().engine_param_snapshot().unwrap().value,
+        red_value
+    );
+
+    let document = to_sparse_project_json_pretty(&engine).unwrap();
+    let mut reopened = from_sparse_project_json::<AppNode>(&document).unwrap();
+    golden_core::app::prepare_engine_for_runtime(&mut reopened).unwrap();
+    verify(&mut reopened, temporary, green_value);
+    verify(&mut reopened, later, red_value);
+}
+
+#[test]
 fn loaded_matrix_recall_restores_scoped_launches_and_reopens_at_play_at_load() {
     use super::{
         controls::{current, pulse},

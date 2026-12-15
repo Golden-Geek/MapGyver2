@@ -157,18 +157,6 @@
 							label={`Stop ${group.label}`}
 							disabled={transportDisabled}
 							tinted />
-						{#if requested.includes(group.id)}<span
-								class="marker requested"
-								role="img"
-								aria-label="Requested group"
-								title="Requested group"></span
-							>{/if}
-						{#if observation?.submitted?.column_groups.includes(group.id)}<span
-								class="marker submitted"
-								role="img"
-								aria-label="Renderer submitted group content"
-								title="Renderer submitted group content"></span
-							>{/if}
 					</div>
 				{/each}
 			</div>
@@ -179,18 +167,6 @@
 <style>
 	.band[data-group-requested='true'] {
 		background: color-mix(in srgb, var(--gc-color-selection) 15%, var(--column-group-background));
-	}
-	.marker {
-		width: 0.35rem;
-		height: 0.35rem;
-		flex: none;
-		margin-inline-start: 0.3rem;
-		border: 0.08rem solid var(--gc-color-focus);
-		border-radius: 50%;
-	}
-	.submitted {
-		background: var(--gc-color-node-enabled);
-		border-color: var(--gc-color-node-enabled);
 	}
 	.group-headers {
 		position: absolute;

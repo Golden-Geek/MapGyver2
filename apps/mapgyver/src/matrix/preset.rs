@@ -552,7 +552,7 @@ impl PresetProvider for MatrixProvider {
     }
 }
 
-fn loaded_target(target: &PresetTarget) -> bool {
+pub(super) fn loaded_target(target: &PresetTarget) -> bool {
     matches!(target.aspect.as_deref(), Some(LOADED_COLUMN | LOADED_LAYER))
 }
 

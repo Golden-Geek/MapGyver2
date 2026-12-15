@@ -98,10 +98,6 @@
 		padding-inline-end: 0.25rem;
 		box-sizing: border-box;
 	}
-	.transport-row[data-matrix-navigation-row='columns'] {
-		/* The Column labels occupy the upper line. Align with their transport controls. */
-		padding-block-start: 1.5rem;
-	}
 	.transport-row :global(.matrix-depth-trigger img) {
 		display: none;
 	}

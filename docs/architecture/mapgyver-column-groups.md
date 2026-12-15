@@ -65,9 +65,9 @@ markers complete the [M12/4 functional acceptance audit](https://github.com/Gold
 
 Requested group IDs are projected from committed Column-origin playback requests. Renderer
 plan stamps carry their own group ancestry through installation and submission; a later
-request cannot rewrite an older submitted stamp. The grid shows requested and submitted
-content separately from stopping/retirement-unverified process observations. One shared
-application runtime reader serves Matrix groups; rows do not poll independently.
+request cannot rewrite an older submitted stamp. The grid tints requested Group headers and
+shows application lifecycle status when configured. One shared application runtime reader
+serves Matrix groups; rows do not poll independently.
 
 The application runtime retains released consumer identities as observation-only `Retained`
 entries while the owned process retires, and removes them after ownership is fully released.

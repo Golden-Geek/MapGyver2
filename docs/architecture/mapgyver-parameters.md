@@ -294,8 +294,8 @@ admission, so many Layers holding one Column do not consume duplicate demand cap
 Column anchor continues to own clamped neighbor preparation independently of these Layer holds.
 
 Rust-generated request identity and per-Layer stamps distinguish requested from submitted mixes.
-Double-clicking an actual Layer Cell invokes the backend intent; the grid only presents selection,
-requested/submitted markers and typed responses. Playback requests never enter project/history.
+Double-clicking an actual Layer Cell invokes the backend intent. The grid presents selection and
+playback feedback from typed responses. Playback requests never enter project/history.
 M08/2's configuration/demand matrix is accepted: render-disabled/transparent Layers, independent
 outgoing deadlines, interruption, reorder/deletion/Undo, project replacement and completion-based
 process retention. Complete revised Matrix model/grid/native/scale and aggregate runtime/access/

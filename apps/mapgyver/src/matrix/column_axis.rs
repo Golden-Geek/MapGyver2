@@ -67,10 +67,11 @@ pub(super) fn load(engine: &AppEngine, root: NodeId) -> Result<Axis, String> {
         match node {
             AppNode::MatrixColumn(column) => {
                 let column_id = ColumnId(uuid);
-                if children(engine, id)?
-                    .into_iter()
-                    .any(|child| Some(child) != column.application_node())
-                {
+                if children(engine, id)?.into_iter().any(|child| {
+                    Some(child) != column.application_node()
+                        && !matches!(engine.nodes.get(child), Some(AppNode::Folder(folder))
+                            if folder.node_data().meta.decl_id.0 == "preset_link")
+                }) {
                     return Err("Column children must be its declared settings".into());
                 }
                 axis.column_nodes.insert(column_id, id);

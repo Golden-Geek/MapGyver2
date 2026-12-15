@@ -42,6 +42,7 @@
 	import { registerMediaTargetPicker } from '../lib/media/target-picker';
 	import { ASSET_NODE_TYPE } from '../lib/media/generated/constants';
 	import { registerMatrixContextMenu } from '../lib/matrix/context-menu';
+	import { registerMatrixPresetLinkDrop } from '../lib/matrix/preset-link-drag';
 	import { registerMediaContextMenus } from '../lib/media/context-menu';
 	import { mediaEditors } from '../lib/media/editors';
 	import { loadExtensionEditors, provideMediaExtensionFrames } from '../lib/media/extension-editors.svelte';
@@ -65,6 +66,7 @@
 	registerSenderAdornment();
 	registerMediaTargetPicker();
 	registerMatrixContextMenu();
+	registerMatrixPresetLinkDrop();
 	registerMediaContextMenus();
 	registerCompositionContextMenu();
 	registerActionIcon('remove', removeIcon);

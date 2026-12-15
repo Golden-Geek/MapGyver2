@@ -1,11 +1,19 @@
+@property --matrix-extension-fill {
+	syntax: '<percentage>';
+	inherits: false;
+	initial-value: 0%;
+}
+
 .matrix-viewport-shell {
 	--matrix-bed: color-mix(in srgb, var(--gc-color-header) 55%, var(--gc-color-panel));
 	--matrix-card: color-mix(in srgb, var(--gc-color-text) 7%, var(--gc-color-panel));
+	--matrix-extended-card: color-mix(in srgb, var(--gc-color-focus) 10%, var(--gc-color-panel));
 	--matrix-edge: color-mix(in srgb, var(--gc-color-text) 14%, transparent);
 	--matrix-radius: 0.44rem;
 	--matrix-wrap-radius: 0.5rem;
 	--matrix-gap: 0.14rem;
 	--matrix-playback-height: 0.125rem;
+	--matrix-extension-transition: 140ms ease-out;
 	--matrix-shadow: 0 0.12rem 0.36rem rgb(0 0 0 / 22%), 0 0.05rem 0.12rem rgb(0 0 0 / 16%);
 	--matrix-playing-shadow: 0 0.42rem 0.84rem rgb(0 0 0 / 42%), 0 0.1rem 0.24rem rgb(0 0 0 / 24%);
 	--gc-viewport-contour-idle: var(--matrix-edge);
@@ -40,7 +48,9 @@
 	transition:
 		box-shadow 120ms ease,
 		border-color 120ms ease,
-		transform 150ms ease-out;
+		transform 150ms ease-out,
+		--matrix-extension-fill var(--matrix-extension-transition),
+		border-inline-start-width var(--matrix-extension-transition);
 }
 
 .matrix-viewport-shell .cell::before {
@@ -52,17 +62,15 @@
 	--matrix-cell-shadow: var(--matrix-shadow);
 }
 
-.matrix-viewport-shell .cell:is([aria-selected='true'], [data-submitted='true']) {
+.matrix-viewport-shell .cell:is([aria-selected='true'], [data-active='true']) {
 	z-index: 1;
 }
 
 .matrix-viewport-shell .cell[aria-selected='true']::before {
-	--matrix-selection-tint: color-mix(in srgb, var(--gc-color-selection) 16%, transparent);
-	background-image: linear-gradient(var(--matrix-selection-tint), var(--matrix-selection-tint));
 	border-width: 0.1rem;
 }
 
-.matrix-viewport-shell .cell[data-submitted='true']::before {
+.matrix-viewport-shell .cell[data-active='true']::before {
 	/* Lift only the card face. The button, controls and preview tiles keep their bounds. */
 	box-shadow: var(--matrix-playing-shadow);
 	transform: translateY(-0.15rem);
@@ -77,6 +85,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+	.matrix-viewport-shell {
+		--matrix-extension-transition: 0s;
+	}
+
 	.matrix-viewport-shell :is(.row-label, .heading, .band),
 	.matrix-viewport-shell .cell::before {
 		transition: none;
