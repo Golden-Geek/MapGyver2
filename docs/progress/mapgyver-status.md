@@ -25,7 +25,7 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 | [Preset Matrix header load controls](evidence/presets-matrix-header-load-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Presets navigation](evidence/presets-navigation-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Overlapping preset load progress](evidence/presets-overlap-progress-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
-| [Release CI](#release-ci) | `███░░░░░░░` **33%** | 1 / 3 gates |
+| [Release CI](#release-ci) | `███████░░░` **67%** | 2 / 3 gates |
 
 ## Past
 
@@ -444,15 +444,33 @@ package before the separately retryable smoke job. The clean container uses
 the runner's Ubuntu mirror list with bounded APT network waits. A local
 Ubuntu 24.04 container fell back from a deliberately unavailable first mirror
 and then passed package startup, encoder and shutdown checks with beta 15.
-On the corrected hosted run, the clean Ubuntu installer check downloaded
-the saved package and passed in 51 seconds using the runner's Azure mirror.
-The Apple Silicon warm job passed in 17m 22s and Windows ARM64 passed in
-16m 46s, with a nine-second installer smoke check. Both Debian ARM packages
-also passed. Intel macOS and Windows x64 read their release caches and are
-still compiling. The revised on-demand ARM64 run has started its package job.
+The hosted release package gate is accepted. All seven platform packages
+passed in 24m 09s from the first runner assignment. The run queued behind
+the cache-warming build for 22m 21s. Its final job verified the complete
+package set, both macOS updater bundles, the FFmpeg source archive and all
+seven rendered download sizes. The tag workflow signs and publishes after
+those checks. Beta 15's initial tag run lasted 77m 01s before failing.
+
+| Platform package | Verified job time |
+| --- | ---: |
+| Intel macOS | 23m 46s |
+| Windows x64 | 23m 11s |
+| Apple Silicon macOS | 17m 22s |
+| Windows ARM64 | 16m 46s |
+| Debian armhf | 14m 06s |
+| Ubuntu x64 with clean-container verification | 13m 46s |
+| Debian arm64 | 13m 47s |
+
+Intel macOS restored its Rust and FFmpeg caches. Windows x64 restored both
+caches and verified silent install, startup and uninstall. Windows ARM64
+restored the pinned FFmpeg SDK and completed its installer smoke in nine
+seconds. The separate Ubuntu installer step downloaded the saved package,
+used the runner's Azure mirror and passed in 51 seconds. The revised
+on-demand ARM64 workflow is running independently.
 [First Ubuntu smoke timeout](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795961)
 [Corrected package check](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998) ·
-[Corrected Ubuntu verification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998/job/152476665998)
+[Corrected Ubuntu verification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998/job/152476665998) ·
+[Verified package collection](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998/job/152483561522)
 [Revised ARM64 qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49526145383)
 
 [Windows ARM64 release smoke](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437919429)
@@ -472,11 +490,7 @@ The Preset Plan's seven gates are accepted.
 
 ## Next
 
-- Release CI gate 2. Keep packaging, bounded startup and package-integrity
-  checks, signing and publishing on the release path. Move authoring, browser,
-  native output, particle and Windows ARM64 Spout receiver qualification to a
-  manual workflow. Stop duplicate platform builds on pushes to main and use
-  the default branch to warm reusable SDK and release compilation caches.
-- Release CI gate 3. Run all seven fast package jobs on GitHub, verify their
-  artifacts and smoke checks, and compare the hosted timings with beta 15.
+- Verify the manually dispatched Windows ARM64 qualification job against its
+  upstream installer artifact. Its result completes the remaining release
+  CI gate.
 - [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) tracks the extension work.
