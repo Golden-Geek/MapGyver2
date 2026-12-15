@@ -159,3 +159,21 @@ Golden parameters. Rust generates the TypeScript contracts.
 - MapGyver passed the locked library check with the prepared FFmpeg SDK and
   both Svelte checks. Logs and generated file hashes are stored with the X00
   evidence.
+
+## X03 typed host registration
+
+Golden composes typed Rust decisions into an immutable host registry.
+`--export-extension-host PATH` writes its canonical description before
+project startup and preserves an existing destination.
+[Published Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/6216c685d0031bedb3611e37b3255fce7d9bed89)
+
+- The real headless Level operation kept 3 under Identity, committed 6 once
+  under Double, rejected 12 before mutation and undid to 3. Duplicate defaults
+  and unsupported execution classes were rejected. Project replacement
+  retained the same host registry.
+- The locked Golden workspace check and 170 Rust tests passed, with 5 ignored.
+  Golden and MapGyver Svelte checks passed.
+- The locked MapGyver build passed host export, startup, Source and catalog UI,
+  Save/New/Load and both MCP adapters. The export listed zero extension
+  contracts for MapGyver and created no profile. Logs and SHA-256 receipts are
+  stored with the X00 evidence.
