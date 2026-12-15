@@ -7,6 +7,7 @@ node=$(realpath "$(command -v node)")
 tests=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
 docker run --rm -i \
+    -e MAPGYVER_PACKAGE_QUALIFICATION="${MAPGYVER_PACKAGE_QUALIFICATION:-true}" \
     -v "$archive:/tmp/mapgyver.deb:ro" \
     -v "$node:/usr/local/bin/node:ro" \
     -v "$tests:/tests:ro" \
@@ -51,5 +52,8 @@ if grep -E 'not found|undefined symbol' <<< "$linkage"; then
     exit 1
 fi
 node /tests/package/recorder-encoders.mjs "${ffmpeg[@]}"
-MAPGYVER_TEST_BINARY="$test_binary" node /tests/headless/media.mjs
+node /tests/package/startup.mjs "$test_binary"
+if [[ $MAPGYVER_PACKAGE_QUALIFICATION == true ]]; then
+    MAPGYVER_TEST_BINARY="$test_binary" node /tests/headless/media.mjs
+fi
 CONTAINER

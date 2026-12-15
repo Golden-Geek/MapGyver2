@@ -25,7 +25,7 @@ Updated 15 December 2026. Only accepted gates count toward delivery.
 | [Preset Matrix header load controls](evidence/presets-matrix-header-load-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Presets navigation](evidence/presets-navigation-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
 | [Overlapping preset load progress](evidence/presets-overlap-progress-2026-12-14.json) | `██████████` **100%** | 1 / 1 gate |
-| [Release CI](#release-ci) | `??????????` **33%** | 1 / 3 gates |
+| [Release CI](#release-ci) | `███░░░░░░░` **33%** | 1 / 3 gates |
 
 ## Past
 
@@ -399,6 +399,16 @@ downloads, the FFmpeg source archive, both macOS updater bundles and a signed
 manifest for four desktop targets.
 [Recovery evidence](https://github.com/Golden-Geek/MapGyver2/actions/runs/49512727901) ?
 [Published beta 15](https://github.com/Golden-Geek/MapGyver2/releases/tag/1.0.0b15)
+
+Beta 15 is the regular Latest release with seven direct download links above its
+notes. The release skill and workflow use that format for future betas.
+
+Release packaging now uses only package integrity, installed startup and
+updater checks. Feature tests run through the manual qualification workflow.
+The independent Windows ARM64 Spout receiver is built and cached during
+qualification. A manual run of the release workflow on main exercises the
+seven optimized packages and warms the release dependency caches for tag runs.
+The hosted runs are pending qualification and timing evidence.
 
 ### Overlapping preset load progress
 

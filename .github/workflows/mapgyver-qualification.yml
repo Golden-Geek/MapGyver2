@@ -1,0 +1,32 @@
+name: Qualify MapGyver 2
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Platforms to qualify
+        type: choice
+        default: all
+        options: [all, desktop, linux-arm, windows-arm64]
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    if: inputs.platform == 'all' || inputs.platform == 'desktop'
+    uses: ./.github/workflows/mapgyver-platform.yml
+    with:
+      qualification: true
+
+  linux-arm:
+    if: inputs.platform == 'all' || inputs.platform == 'linux-arm'
+    uses: ./.github/workflows/mapgyver-linux-arm.yml
+    with:
+      qualification: true
+
+  windows-arm64:
+    if: inputs.platform == 'all' || inputs.platform == 'windows-arm64'
+    uses: ./.github/workflows/mapgyver-windows-arm64.yml
+    with:
+      qualification: true

@@ -1,166 +1,61 @@
 name: Publish MapGyver 2 beta
+run-name: ${{ github.ref_type == 'tag' && format('Publish MapGyver 2 {0}', github.ref_name) || 'Check MapGyver 2 release packages' }}
 
 on:
   push:
     tags: ['1.0.0b*']
   workflow_dispatch:
-    inputs:
-      recover_beta_15:
-        description: Verify and publish the installers retained by the original beta 15 run
-        type: boolean
-        default: true
 
 permissions:
   contents: read
 
-env:
-  MAPGYVER_RELEASE_TAG: ${{ inputs.recover_beta_15 && '1.0.0b15' || github.ref_name }}
-  MAPGYVER_B15_COMMIT: 'c68df4a19348ff7184ae594c7e5e8ca5454dbcbf'
-  MAPGYVER_B15_RUN: '49428950958'
-
 concurrency:
-  group: mapgyver-release-${{ inputs.recover_beta_15 && '1.0.0b15' || github.ref_name }}
+  group: mapgyver-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   desktop:
-    if: github.event_name == 'push'
     uses: ./.github/workflows/mapgyver-platform.yml
 
   linux-arm:
-    if: github.event_name == 'push'
     uses: ./.github/workflows/mapgyver-linux-arm.yml
 
   windows-arm64:
-    if: github.event_name == 'push'
     uses: ./.github/workflows/mapgyver-windows-arm64.yml
 
-  verify-beta-15:
-    if: inputs.recover_beta_15 && github.ref == 'refs/heads/main'
-    name: Verify the original beta 15 build and artifacts
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: refs/tags/1.0.0b15
-
-      - name: Confirm the tag, source run and retained packages
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$MAPGYVER_B15_COMMIT"
-          run="repos/$GITHUB_REPOSITORY/actions/runs/$MAPGYVER_B15_RUN"
-          gh api "$run" | jq -e --arg sha "$MAPGYVER_B15_COMMIT" \
-            '.head_sha == $sha and .head_branch == "1.0.0b15" and .event == "push" and .path == ".github/workflows/mapgyver-release.yml"'
-          jobs=$(gh api "$run/attempts/1/jobs")
-          for job in \
-            'desktop / MapGyver macOS bundle (arm64)' \
-            'desktop / MapGyver macOS bundle (x86_64)' \
-            'desktop / MapGyver Debian package, desktop and preview (Linux x86_64)' \
-            'desktop / MapGyver Windows x64 installer' \
-            'linux-arm / Build and test the Debian 13 arm64 package' \
-            'linux-arm / Build and test the Debian 13 armhf package' \
-            'windows-arm64 / Verify FFmpeg with native Windows ARM64'; do
-            jq -e --arg name "$job" '.jobs | any(.name == $name and .conclusion == "success")' <<< "$jobs"
-          done
-          jq -e '.jobs | any(.name == "windows-arm64 / Build and install the Windows ARM64 app" and
-            any(.steps[]; .name == "Run actions/upload-artifact@v7" and .conclusion == "success"))' <<< "$jobs"
-          gh api "$run/artifacts" | jq -e \
-            --arg ids '16831400848,16831230799,16829517008,16829413036,16829327826,16828741669,16828182098,16828565133' \
-            '[.artifacts[] | select(.expired == false and .size_in_bytes > 0) | .id | tostring] as $available
-            | ($ids | split(",")) - $available == []'
-
-  recover-beta-15:
-    needs: verify-beta-15
-    name: Smoke-test the original beta 15 Windows ARM64 installer
-    runs-on: windows-11-arm
-    timeout-minutes: 12
-    permissions:
-      actions: read
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: refs/tags/1.0.0b15
-
-      - uses: actions/download-artifact@v8
-        with:
-          artifact-ids: '16829413036'
-          path: ${{ runner.temp }}/mapgyver-installer
-          run-id: ${{ env.MAPGYVER_B15_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/download-artifact@v8
-        with:
-          artifact-ids: '16828565133'
-          path: ${{ runner.temp }}/mapgyver-ffmpeg-arm64
-          run-id: ${{ env.MAPGYVER_B15_RUN }}
-          github-token: ${{ github.token }}
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version-file: .nvmrc
-          architecture: arm64
-
-      - name: Smoke-test silent install, startup and uninstall
-        shell: pwsh
-        timeout-minutes: 6
-        run: |
-          $installers = @(Get-ChildItem "$env:RUNNER_TEMP/mapgyver-installer/*-setup.exe")
-          if ($installers.Count -ne 1) { throw 'Expected one MapGyver ARM64 installer.' }
-          ./apps/mapgyver/tests/package/silent-install.ps1 -Installer $installers[0].FullName `
-            -Arm64FfmpegSdk (Join-Path $env:RUNNER_TEMP 'mapgyver-ffmpeg-arm64')
-
   publish:
-    name: Publish the CI-verified installers
-    needs: [desktop, linux-arm, windows-arm64, recover-beta-15]
-    if: >-
-      ${{ !cancelled() && (inputs.recover_beta_15 && needs.recover-beta-15.result == 'success' ||
-      !inputs.recover_beta_15 && needs.desktop.result == 'success' &&
-      needs.linux-arm.result == 'success' && needs.windows-arm64.result == 'success') }}
+    name: Collect and publish the verified packages
+    needs: [desktop, linux-arm, windows-arm64]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
-      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v6
-        with:
-          ref: ${{ inputs.recover_beta_15 && 'refs/tags/1.0.0b15' || github.sha }}
 
       - uses: actions/download-artifact@v8
-        if: ${{ !inputs.recover_beta_15 }}
         with:
-          pattern: mapgyver*
+          pattern: mapgyver2-*
           path: packages-to-publish
-
-      - uses: actions/download-artifact@v8
-        if: inputs.recover_beta_15
-        with:
-          artifact-ids: '16831400848,16831230799,16829517008,16829413036,16829327826,16828741669,16828182098'
-          path: packages-to-publish
-          run-id: ${{ env.MAPGYVER_B15_RUN }}
-          github-token: ${{ github.token }}
 
       - uses: actions/setup-node@v6
+        if: github.event_name == 'push'
         with:
           node-version-file: .nvmrc
 
-      - name: Verify the tag and collect release files
+      - name: Collect release files and validate release notes
         shell: bash
         env:
           MAPGYVER_UPDATE_PUBLIC_KEY: ${{ vars.MAPGYVER_UPDATE_PUBLIC_KEY }}
         run: |
-          tag=$MAPGYVER_RELEASE_TAG
-          [[ "$tag" =~ ^([0-9]+\.[0-9]+\.[0-9]+)b([1-9][0-9]*)$ ]]
-          version="${BASH_REMATCH[1]}-beta.${BASH_REMATCH[2]}"
-          test "$(jq -r .version apps/mapgyver/tauri.conf.json)" = "$version"
-          test -s "apps/mapgyver/releases/$tag.md"
+          version=$(jq -r .version apps/mapgyver/tauri.conf.json)
+          [[ "$version" =~ ^([0-9]+\.[0-9]+\.[0-9]+)-beta\.([1-9][0-9]*)$ ]]
+          tag="${BASH_REMATCH[1]}b${BASH_REMATCH[2]}"
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            test "$GITHUB_REF_NAME" = "$tag"
+            notes="apps/mapgyver/releases/$tag.md"
+            test "$(head -n 1 "$notes")" = '| Download | Target |'
+          fi
           mkdir release
           shopt -s nullglob
           collect() {
@@ -168,7 +63,14 @@ jobs:
             local files=(packages-to-publish/"$artifact"/$pattern)
             test "${#files[@]}" -eq 1
             test -s "${files[0]}"
-            cp -- "${files[0]}" "release/MapGyver2-$tag-$suffix"
+            local asset="MapGyver2-$tag-$suffix"
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              case "$suffix" in
+                *.zip|*.deb|*-setup.exe)
+                  grep -Fq "](https://github.com/$GITHUB_REPOSITORY/releases/download/$tag/$asset)" "$notes" ;;
+              esac
+            fi
+            cp -- "${files[0]}" "release/$asset"
           }
           collect mapgyver2-macos-arm64-release '*.zip' macos-arm64.zip
           collect mapgyver2-macos-x86_64-release '*.zip' macos-x86_64.zip
@@ -177,13 +79,14 @@ jobs:
           collect mapgyver2-debian-13-armhf '*.deb' debian-13-armhf.deb
           collect mapgyver2-windows-x64-release '*-setup.exe' windows-x64-setup.exe
           collect mapgyver2-windows-x64-release '*.tar.gz' ffmpeg-source.tar.gz
-          collect mapgyver-windows-arm64-installer '*-setup.exe' windows-arm64-setup.exe
+          collect mapgyver2-windows-arm64-release '*-setup.exe' windows-arm64-setup.exe
           if [[ -n "$MAPGYVER_UPDATE_PUBLIC_KEY" ]]; then
             collect mapgyver2-macos-arm64-release '*.app.tar.gz' macos-arm64.app.tar.gz
             collect mapgyver2-macos-x86_64-release '*.app.tar.gz' macos-x86_64.app.tar.gz
           fi
 
       - name: Sign updater packages and write the release manifest
+        if: github.event_name == 'push'
         shell: bash
         env:
           MAPGYVER_UPDATE_PUBLIC_KEY: ${{ vars.MAPGYVER_UPDATE_PUBLIC_KEY }}
@@ -201,21 +104,22 @@ jobs:
             # Use a signer that records the version in the authenticated signature comment.
             npx --yes --package=@tauri-apps/cli@2.13.0 -- tauri signer sign --app-version "$version" "$file"
           done
-          node tools/release/mapgyver-update.mjs release "$MAPGYVER_RELEASE_TAG" "$GITHUB_REPOSITORY" "$version"
+          node tools/release/mapgyver-update.mjs release "$GITHUB_REF_NAME" "$GITHUB_REPOSITORY" "$version"
 
-      - name: Publish the GitHub prerelease
+      - name: Publish the GitHub release
+        if: github.event_name == 'push'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag=$MAPGYVER_RELEASE_TAG
+          tag=$GITHUB_REF_NAME
           release_commit=$(git rev-parse HEAD)
           notes="apps/mapgyver/releases/$tag.md"
           remote_commit=$(git ls-remote --exit-code origin "refs/tags/$tag^{}" | cut -f1)
           test "$remote_commit" = "$release_commit"
           expected=$(find release -maxdepth 1 -type f -printf '%f\n' | sort)
           if ! draft=$(gh release view "$tag" --json isDraft --jq .isDraft); then
-            gh release create "$tag" --verify-tag --draft --prerelease --latest=false \
+            gh release create "$tag" --verify-tag --draft --latest=false \
               --title "MapGyver 2 $tag" --notes-file "$notes"
             draft=true
           fi
@@ -223,8 +127,8 @@ jobs:
             gh release upload "$tag" release/* --clobber
             uploaded=$(gh release view "$tag" --json assets --jq '.assets[].name' | sort)
             test "$uploaded" = "$expected"
-            gh release edit "$tag" --draft=false --prerelease --latest=false
+            gh release edit "$tag" --draft=false --prerelease=false --latest
           fi
           published=$(gh release view "$tag" --json isDraft,isPrerelease,assets \
-            --jq 'if .isDraft or (.isPrerelease | not) then error("Unexpected release state") else .assets[].name end' | sort)
+            --jq 'if .isDraft or .isPrerelease then error("Unexpected release state") else .assets[].name end' | sort)
           test "$published" = "$expected"

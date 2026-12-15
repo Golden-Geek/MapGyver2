@@ -1,34 +1,18 @@
-name: MapGyver Linux ARM packages
+name: MapGyver Debian ARM packages
 
 on:
-  push:
-    branches: [main, migration/repository-split]
-    paths:
-      - '.github/workflows/mapgyver-linux-arm.yml'
-      - '.cargo/**'
-      - 'apps/mapgyver/**'
-      - 'golden'
-      - '.gitmodules'
-      - 'tools/bootstrap/**'
-      - 'tools/mapgyver/**'
-      - 'tools/product-gate/hooks/**'
-      - 'vendor/**'
-      - 'Cargo.*'
-      - 'package*.json'
-      - '.nvmrc'
-  workflow_dispatch:
   workflow_call:
+    inputs:
+      qualification:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-concurrency:
-  group: mapgyver-linux-arm-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   package:
-    name: Build and test the Debian 13 ${{ matrix.architecture }} package
+    name: Build and verify the Debian 13 ${{ matrix.architecture }} package
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -120,7 +104,9 @@ jobs:
           printf 'path=%s\n' "${packages[0]}" >> "$GITHUB_OUTPUT"
 
       - name: Install and verify the package in clean Debian 13
+        timeout-minutes: 5
         env:
+          MAPGYVER_PACKAGE_QUALIFICATION: ${{ inputs.qualification }}
           MAPGYVER_TEST_PACKAGE: ${{ steps.package.outputs.path }}
         run: bash apps/mapgyver/tests/native_output/check-linux-install.sh "$MAPGYVER_TEST_PACKAGE" debian:trixie
 
@@ -129,11 +115,11 @@ jobs:
         with:
           name: mapgyver2-debian-13-${{ matrix.architecture }}
           path: ${{ steps.package.outputs.path }}
+          compression-level: 0
           if-no-files-found: error
 
       - name: Verify workbench, media and display output in clean Debian 13
-        # Armhf install and headless authoring run above. Use a manual run for the QEMU desktop probe.
-        if: matrix.architecture != 'armhf' || github.event_name == 'workflow_dispatch'
+        if: inputs.qualification
         env:
           MAPGYVER_TEST_PACKAGE: ${{ steps.package.outputs.path }}
         run: |
