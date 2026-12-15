@@ -420,8 +420,13 @@ Hosted Windows ARM64 passed in 12m 05s, with an 18-second install, startup and
 uninstall check. It restored the pinned FFmpeg SDK in the eight-second SDK job
 and skipped the independent Spout receiver build. Debian arm64 passed in
 13m 31s and Debian armhf in 19m 43s, including clean package installation and
-startup. The separately dispatched Windows ARM64 qualification reached the
-Spout receiver build.
+startup. The Apple Silicon package passed in 20m 55s after runner assignment,
+including a six-second startup check. The cold Windows x64 job passed in
+35m 12s and saved its Rust and FFmpeg caches. The manual Windows ARM64 job
+passed the native FFmpeg import check, built the Spout receiver in 12m 10s
+and saved it to the cache in three seconds before starting native fixtures.
+[Apple Silicon package](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795161) ·
+[Windows x64 package](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795608)
 
 The first Ubuntu x64 job built its package, then hit the clean-container
 timeout before install verification produced output. Ubuntu now saves the
