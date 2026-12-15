@@ -620,3 +620,34 @@ catalog and Save, New and Open smoke checks.
 From Golden, run `verify-level.mjs` with the fixture binary, a new evidence
 directory, a lane and surface, the verified X13 Level archive, and
 `development` as the final argument.
+
+## X13 author CLI live reload checkpoint
+
+The desktop and headless hosts explicitly authorized one package on a
+dedicated loopback channel. An incorrect credential returned no session
+data. The portable Windows x64 CLI used the channel with Rust removed from
+`PATH`. Its watcher invalidated older candidates when an input changed and
+debounced builds by 75 ms.
+
+The six-step trace matched in both hosts. The installed Level package returned
+6, development returned 9, an imported file's syntax error left 9 active, and
+the correction returned 7.5 without a host restart. Disconnect restored 6 and
+reconnecting created a fresh attachment lifetime. The installed profile and
+archive stayed byte-identical.
+
+The corrected live archive matched the independently packed debug archive at
+SHA-256 `e70a9a4b3201b69a7906a0bf2d55fa5f91084b7c52bcfbb6e25b7f725d4b6036`
+and contained the behavior source map. The trace, source diagnostic, portable
+bundles and starter regressions are stored under
+`x13-live-accepted-checkpoint` with the X00 evidence.
+
+From Golden, run `verify-development-cli.mjs` with the Level fixture binary,
+the portable tool directory, the verified Level archive, a new evidence
+directory, and `headless` or `desktop`.
+
+The locked Golden workspace check, 17 focused Rust tests, 447 Golden UI tests
+and both UI checks passed. Bundled MapGyver passed the Source Inspector,
+catalog and Save, New and Open smoke checks.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/5229177b2968658338cf56b677c9782004232715)
+
+The in-app Create action remains open for X13.

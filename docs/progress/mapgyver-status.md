@@ -1,6 +1,6 @@
 # MapGyver status
 
-Updated 15 December 2026. Only accepted gates count toward delivery.
+Updated 16 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
@@ -22,8 +22,8 @@ Phases 0 through 2 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X13 checkpoint. Authorized development revisions and installed revision restoration verified. [Verification](extension-redesign.md#x13-development-manager-checkpoint)
+- X13 checkpoint. The authorized CLI watcher reloads extensions on the running host. [Verification](extension-redesign.md#x13-author-cli-live-reload-checkpoint)
 
 ## Next
 
-- Connect the author CLI watcher to local development sessions and add the in-app Create action.
+- Add the in-app Create action and finish X13 verification.
