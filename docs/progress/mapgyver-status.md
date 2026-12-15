@@ -422,11 +422,15 @@ and skipped the independent Spout receiver build. Debian arm64 passed in
 13m 31s and Debian armhf in 19m 43s, including clean package installation and
 startup. The Apple Silicon package passed in 20m 55s after runner assignment,
 including a six-second startup check. The cold Windows x64 job passed in
-35m 12s and saved its Rust and FFmpeg caches. The manual Windows ARM64 job
-passed the native FFmpeg import check, built the Spout receiver in 12m 10s
-and saved it to the cache in three seconds before starting native fixtures.
+35m 12s and saved its Rust and FFmpeg caches. Intel macOS passed in 49m 10s
+with a cold Rust cache, including 44m 20s to build and 13 seconds to check the
+relocated bundle and packaged startup. It saved the release Rust cache.
+The manual Windows ARM64 job passed the native FFmpeg import check, built
+the Spout receiver in 12m 10s and saved it to the cache in three seconds
+before starting native fixtures.
 [Apple Silicon package](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795161) ·
-[Windows x64 package](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795608)
+[Windows x64 package](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795608) ·
+[Intel macOS package](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795710)
 
 The first Ubuntu x64 job built its package, then hit the clean-container
 timeout before install verification produced output. Ubuntu now saves the
@@ -434,7 +438,9 @@ package before the separately retryable smoke job. The clean container uses
 the runner's Ubuntu mirror list with bounded APT network waits. A local
 Ubuntu 24.04 container fell back from a deliberately unavailable first mirror
 and then passed package startup, encoder and shutdown checks with beta 15.
-The corrected hosted package check and native qualification are still pending.
+All seven targets in the corrected hosted run have started. The Intel macOS and
+Windows x64 Rust caches and the Windows x64 FFmpeg cache were read after
+that run started. The corrected run and native qualification are in progress.
 [First Ubuntu smoke timeout](https://github.com/Golden-Geek/MapGyver2/actions/runs/49514577650/job/152437795961)
 [Corrected package check](https://github.com/Golden-Geek/MapGyver2/actions/runs/49519470998)
 
