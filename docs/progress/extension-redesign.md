@@ -1318,3 +1318,23 @@ with three calls in flight, explicit restart, and retirement at host exit.
 MapGyver startup and ordinary authoring also passed. Local evidence uses the
 `x19-native-local-trust-` and `x19-payload-audit-` prefixes with the X00 logs.
 [Manual Windows qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49914511474)
+
+## X19 external GPU editor acceptance
+
+Color Surface builds outside both workspaces against published Golden APIs and
+ships as a Windows x64 native package. Its Win32 presets and RGB sliders edit
+frames that it renders on the host's negotiated D3D11 adapter. Golden's
+production renderer read back the edited pixels on the NVIDIA GeForce RTX 5080
+Laptop GPU with driver `32.0.16.1656`. Closing the editor preserved the final
+color. Revocation, forced helper exit, and host shutdown withdrew the image
+and retired the process, window, and charged GPU storage.
+[Golden change](https://github.com/Golden-Geek/GoldenCore/commit/98b4b9258fb8ee6cfe5e8941c5189df914d7ac52)
+· [Standalone package](../../golden/crates/golden_core/engine/tests/external/color-surface/README.md)
+· [Hardware proof](../../golden/crates/golden_core/engine/tests/fixtures/native_d3d11_external.rs)
+
+Together with [Payload Audit](#x19-external-native-service-checkpoint) and the
+platform ownership and mapping evidence above, this completes X19. The fresh
+Windows runner built and packed Color Surface and passed the session and stream
+tests. MapGyver startup and authoring passed locally. Local evidence uses the
+`x19-color-surface-` prefix with the X00 logs.
+[Manual Windows qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49922656956)
