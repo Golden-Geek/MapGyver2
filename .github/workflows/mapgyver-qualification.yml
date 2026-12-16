@@ -7,7 +7,7 @@ on:
         description: Platforms to qualify
         type: choice
         default: all
-        options: [all, desktop, linux-arm, windows-arm64, extension-video, extension-audio, extension-timeline, extension-graph, extension-native-control, extension-native-linux]
+        options: [all, desktop, linux-arm, windows-arm64, extension-video, extension-audio, extension-timeline, extension-graph, extension-native-control, extension-native-linux, extension-native-macos]
       arm64_particle_performance:
         description: Include hardware particle performance measurements on Windows ARM64
         type: boolean
@@ -192,3 +192,31 @@ jobs:
             --working-directory="$PWD" --setenv=PATH="$PATH" --setenv=CARGO_PROFILE_DEV_STRIP=debuginfo \
             /bin/bash -ec 'cargo test-fast --locked -p golden_io --lib --test linux_owned_process
               cargo test-fast --locked -p golden_engine --test extension_native_manager'
+
+  extension-native-macos:
+    if: inputs.platform == 'extension-native-macos'
+    name: Native helper ownership on macOS (${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            architecture: arm64
+          - runner: macos-15-intel
+            architecture: x86_64
+    timeout-minutes: 30
+    env:
+      CARGO_PROFILE_DEV_STRIP: debuginfo
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Install the pinned Rust toolchain
+        run: sh ./tools/bootstrap/install-rust-toolchain.sh
+      - name: Verify the macOS process limit, private transport, and owner death
+        working-directory: golden
+        run: cargo test-fast --locked -p golden_io --lib --test macos_owned_process
+      - name: Verify macOS native launch, typed routes, and retirement
+        working-directory: golden
+        run: cargo test-fast --locked -p golden_engine --test extension_native_manager
