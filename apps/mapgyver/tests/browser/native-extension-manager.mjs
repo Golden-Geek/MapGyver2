@@ -4,13 +4,14 @@ import { once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { openNativeEditor } from './native-editor.mjs';
 
 const execute = promisify(execFile);
-const [toolDirectory, evidenceDirectory] = process.argv.slice(2);
+const [toolDirectory, evidenceDirectory, mode] = process.argv.slice(2);
 assert(
 	toolDirectory && evidenceDirectory,
 	'Supply a portable author tool and a fresh evidence directory.'
@@ -41,6 +42,97 @@ const cli = async (...args) =>
 		).stdout
 	);
 const readProfile = async () => JSON.parse(await readFile(profilePath, 'utf8'));
+
+async function verifyDevelopment(dialog, updateDigest) {
+	const button = (name) => dialog.getByRole('button', { name, exact: true });
+	await button(`${id} Active`).click();
+	await dialog.getByRole('heading', { name: 'Greeting 2.0.0' }).waitFor();
+	await button('Development').click();
+	assert.equal(await dialog.getByRole('textbox', { name: 'Package ID' }).inputValue(), id);
+	await dialog.getByRole('checkbox', { name: /project read.*read-level/ }).check();
+	await button('Start Development').click();
+	const address = dialog.getByRole('textbox', { name: 'Connection address' });
+	await address.waitFor();
+	const connect = await address.inputValue();
+	assert(/^golden-dev:\/\/127\.0\.0\.1:\d+\/[a-f0-9]{32}$/.test(connect), 'Expected a local development address');
+	const installedProfile = await readFile(profilePath, 'utf8');
+	const liveSource = (await readFile(entry, 'utf8')).replace('version: "2.0.0"', 'version: "3.0.0"');
+	await writeFile(entry, liveSource);
+	const env = { ...process.env, PATH: system };
+	for (const name of ['NODE_OPTIONS', 'NODE_PATH', 'GOLDEN_EXTENSION_ARCHIVE', 'GOLDEN_EXTENSION_TEST', 'GOLDEN_EXTENSION_SDK_ARCHIVE'])
+		delete env[name];
+	const author = spawn(path.join(tool, 'bin', 'node.exe'), [
+		path.join(tool, 'node_modules', '@golden', 'extension-tool', 'cli.mjs'),
+		'dev', source, '--connect', connect, '--json'
+	], { cwd: directory, windowsHide: true, env });
+	const exited = once(author, 'close');
+	exited.catch(() => {});
+	const events = [];
+	const output = createInterface({ input: author.stdout });
+	output.on('line', (line) => events.push(JSON.parse(line)));
+	let stderr = '';
+	author.stderr.on('data', (data) => { stderr += data; });
+	const watchdog = setTimeout(() => author.kill(), 45_000);
+	const status = dialog.getByRole('status', { name: 'Development status' });
+	const expectPhase = (message) => status.filter({ hasText: message }).waitFor({ timeout: 12_000 });
+	const activeDigest = async (origin) => {
+		const active = dialog.getByText(`Active ${origin} archive`);
+		await active.waitFor();
+		return active.locator('code').textContent();
+	};
+	try {
+		await expectPhase('Development revision applied');
+		const first = await activeDigest('development');
+		assert.notEqual(first, updateDigest.slice(0, 12));
+		assert.equal(await readFile(profilePath, 'utf8'), installedProfile);
+
+		await writeFile(entry, 'const broken: = 1;\n' + liveSource);
+		await expectPhase('Development revision failed');
+		await dialog.getByText('Diagnostic details', { exact: true }).click();
+		const location = dialog.getByText(/^extension\.ts:1:\d+$/).first();
+		await location.waitFor();
+		const sourceLocation = await location.textContent();
+		await dialog.getByText('Correct the TypeScript syntax.', { exact: true }).waitFor();
+		assert.equal(await activeDigest('development'), first);
+
+		await writeFile(entry, liveSource.replace('activate(ctx) {', 'activate(ctx) { throw new Error("Broken activation");'));
+		await dialog.getByRole('alert').filter({ hasText: /extension behavior/i }).waitFor();
+		assert.equal(await activeDigest('development'), first);
+
+		await writeFile(entry, liveSource.replace('version: "3.0.0"', 'version: "3.0.1"'));
+		await expectPhase('Development revision applied');
+		const recovered = await activeDigest('development');
+		assert.notEqual(recovered, first);
+		assert.equal(await readFile(profilePath, 'utf8'), installedProfile);
+
+		// The session belongs to the host, so the dialog can close while the watcher runs.
+		await button('Close').click();
+		const page = dialog.page();
+		await page.getByRole('button', { name: 'Open File menu' }).click();
+		await page.getByRole('menuitem', { name: 'Manage Extensions…' }).click();
+		await button('Development').click();
+		await expectPhase('Development revision applied');
+		assert.equal(await activeDigest('development'), recovered);
+		await button('Stop Development').click();
+		await button('Start Development').waitFor();
+		assert.deepEqual(await exited, [0, null], stderr);
+		assert(events.some(({ event }) => event === 'buildFailed'));
+		assert(events.some(({ event }) => event === 'rejected'));
+		assert.equal(events.at(-1)?.event, 'detached');
+		assert.equal(await readFile(profilePath, 'utf8'), installedProfile);
+		await button('Packages').click();
+		await button(`${id} Active`).waitFor();
+		return { first, recovered, sourceLocation, restored: updateDigest, authorDetached: true };
+	} catch (error) {
+		await writeFile(path.join(directory, 'development-failure.txt'), await dialog.innerText());
+		await writeFile(path.join(directory, 'author-events.json'), JSON.stringify(events, null, 2));
+		throw error;
+	} finally {
+		clearTimeout(watchdog);
+		if (author.exitCode === null && author.signalCode === null) author.kill();
+		await exited;
+	}
+}
 
 async function post(base, route, body, token) {
 	const response = await fetch(base + route, {
@@ -165,7 +257,7 @@ const v2 = (await cli('pack', source, '--host', sdk, '--out', update)).inspectio
 const sdkDirectory = path.join(directory, 'golden-host-sdk');
 
 const desktop = await openManager();
-let desktopCandidates;
+let desktopCandidates, development;
 try {
 	const { dialog, app, base } = desktop;
 	const button = (name) => dialog.getByRole('button', { name, exact: true });
@@ -199,6 +291,7 @@ try {
 	await dialog.getByText(sdkDirectory, { exact: true }).waitFor();
 	assert.deepEqual(await readFile(path.join(sdkDirectory, 'sdk.json')), await readFile(sdk));
 	assert.deepEqual((await readProfile()).confirmed, { [id]: v2 });
+	if (mode === '--development') development = await verifyDevelopment(dialog, v2);
 	const after = await snapshot(base);
 	assert.equal(after.history.current_history_state_id, before.history.current_history_state_id);
 	await button('Registry').click();
@@ -254,6 +347,7 @@ const report = {
 	v2,
 	contract,
 	desktopCandidates,
+	development,
 	headless: headless.status.active[id],
 	revoked: true,
 	removed: true

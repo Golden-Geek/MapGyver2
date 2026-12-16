@@ -853,3 +853,27 @@ tests and MapGyver's Source Inspector, catalog and Save, New and Load checks
 passed. Repeated code generation reproduced the contracts. Development
 feedback remains in X15.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/55b830d90ff063558dfcc7b97df208622b96313f)
+
+## X15 desktop development feedback checkpoint
+
+The Extension Manager starts and stops a local author session for one package.
+The session uses its own approvals. The Development tab shows the active
+archive, build progress and diagnostics with the source location and recovery
+hint when available.
+
+The portable CLI preserved the last good revision through a syntax error
+and applied the correction in both desktop and headless hosts. Disconnect
+restored the installed release. The native scoped viewport regression passed.
+
+The bundled MapGyver manager displayed the syntax error at `extension.ts:1:15`
+and preserved the active revision through a failed activation. Closing and
+reopening the dialog kept development attached. Stop detached the author tool
+and restored the installed release. The profile stayed byte-identical.
+
+Run the [native manager test](../../apps/mapgyver/tests/browser/native-extension-manager.mjs)
+with the portable tool, a fresh evidence directory and `--development`.
+Reports use the `x15-development-` prefix with the X00 evidence. Locked Cargo
+checks and tests, 451 Golden UI tests, repeated code generation and the MapGyver
+Source Inspector, catalog and Save, New and Load checks passed. Source-mapped
+runtime diagnostics and the final interaction proof remain in X15.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/01e5bee5f158ff2c2fedc84aad8cc8f0fbb0e970)

@@ -9,7 +9,7 @@ Updated 16 December 2026. Only accepted gates count toward delivery.
 | [Phase 1 · Golden foundation](extension-redesign.md#x02-portable-contracts) | `██████████` **100%** | 5 / 5 gates |
 | [Phase 2 · First behavior loop](extension-redesign.md#x07-generic-authored-objects) | `██████████` **100%** | 5 / 5 gates |
 | [Phase 3 · Developer experience](extension-redesign.md#x12-public-author-cli) | `██████████` **100%** | 2 / 2 gates |
-| [Phase 4 · Workbench](extension-redesign.md#x15-scoped-viewport-edits-checkpoint) | `█████░░░░░` **50%** | 1 / 2 gates |
+| [Phase 4 · Workbench](extension-redesign.md#x15-desktop-development-feedback-checkpoint) | `█████░░░░░` **50%** | 1 / 2 gates |
 | Phase 5 · Execution and modules | `░░░░░░░░░░` **0%** | 0 / 4 gates |
 | Phase 6 · MapGyver adoption | `░░░░░░░░░░` **0%** | 0 / 3 gates |
 | Phase 7 · Qualification | `░░░░░░░░░░` **0%** | 0 / 2 gates |
@@ -22,8 +22,8 @@ Phases 0 through 3 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X15 checkpoint. Scoped viewport edits and Undo verified. [Verification](extension-redesign.md#x15-scoped-viewport-edits-checkpoint)
+- X15 checkpoint. Desktop development controls and build feedback verified. [Verification](extension-redesign.md#x15-desktop-development-feedback-checkpoint)
 
 ## Next
 
-- Finish X15 development feedback and workbench acceptance.
+- Finish source-mapped runtime diagnostics and X15 workbench acceptance.
