@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X17 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X19 protocol review and in-memory handshake verified. [Verification](extension-redesign.md#x19-native-control-checkpoint)
+- X19 request lifecycle, bidirectional credit and cancellation verified in memory. [Verification](extension-redesign.md#x19-request-lifecycle-checkpoint)
 
 ## Next
 
-- X19 fake request lifecycle, credit accounting and cancellation.
+- X19 heartbeat and graceful shutdown before platform owner integration.

@@ -1062,3 +1062,13 @@ includes the native control tests. Locked Rust tests, SDK generation and
 MapGyver startup checks passed. Evidence uses the `x19-native-contract-` prefix
 with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/95db8143579f1fb8baa65ff354b0d1595dcff4fc)
+
+## X19 request lifecycle checkpoint
+
+The [in-memory session tests](../../golden/crates/golden_extensions/tests/native_session.rs)
+verify both directions of request credit, reply reservations, ordered event
+credit, cancellation, deadline races and terminal reporting after transport
+failure. The updated SDK types carry the reply reservation in each request.
+Locked Rust and UI checks, repeat code generation and MapGyver startup checks
+passed. Evidence uses the `x19-session-` prefix with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/3b864506d9fbf9253033c0683ec9921acdfb6481)
