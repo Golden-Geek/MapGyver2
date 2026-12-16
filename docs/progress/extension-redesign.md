@@ -1084,3 +1084,15 @@ the terminal report for platform retirement.
 Locked Rust and UI checks and MapGyver startup checks passed. SDK generation
 matched the tracked output. Evidence uses the `x19-lifecycle-` prefix with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/fc0d10beed2b23331a54c538a0a2e43362534006)
+
+## X19 Windows transport checkpoint
+
+The [Windows fixture](../../golden/crates/golden_extensions/tests/native_owned_transport.rs)
+ran the real handshake, request and shutdown over the inherited duplex pipe.
+It verified selective inheritance, read and write deadlines, rejection of a
+truncated frame and separate retirement of a live descendant after shutdown
+acknowledgment. The [manual qualification workflow](../../.github/workflows/mapgyver-qualification.yml)
+includes the fixture and post-create rejection checks. Locked Rust and UI
+checks and MapGyver startup passed. Evidence uses the `x19-windows-transport-`
+prefix with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/3ee7e02bd2d5b666abb51f9c4abaf4896601a757)

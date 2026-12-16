@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X17 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X19 heartbeat and graceful shutdown verified in memory. [Verification](extension-redesign.md#x19-heartbeat-and-shutdown-checkpoint)
+- X19 Windows inherited control channel and owned process retirement verified with a local helper. [Verification](extension-redesign.md#x19-windows-transport-checkpoint)
 
 ## Next
 
-- X19 Windows owned-process transport, then Linux and macOS ownership.
+- X19 Windows launch trust and manager integration, then Linux and macOS ownership.

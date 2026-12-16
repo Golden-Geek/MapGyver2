@@ -151,3 +151,12 @@ jobs:
         working-directory: golden
         shell: pwsh
         run: cargo test-fast --locked -p golden_extensions --test native_control --test native_session
+      - name: Verify the inherited Windows channel and owned process retirement
+        working-directory: golden
+        shell: pwsh
+        run: |
+          cargo test-fast --locked -p golden_extensions --test native_owned_transport -- --test-threads=1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked -p golden_io --features process-fixture --bin golden_io_process_fixture
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test-fast --locked -p golden_io --features process-fixture --lib native_post_create_rejection_returns_a_retirement_owner_without_executing_target_code -- --ignored
