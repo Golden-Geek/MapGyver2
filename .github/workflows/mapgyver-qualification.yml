@@ -7,7 +7,7 @@ on:
         description: Platforms to qualify
         type: choice
         default: all
-        options: [all, desktop, linux-arm, windows-arm64, extension-video]
+        options: [all, desktop, linux-arm, windows-arm64, extension-video, extension-audio]
       arm64_particle_performance:
         description: Include hardware particle performance measurements on Windows ARM64
         type: boolean
@@ -69,3 +69,25 @@ jobs:
           cargo test-fast --locked -p golden_core --features video-extensions-wgpu,video-extensions-d3d11 --test extension_video -- --ignored --test-threads=1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test-fast --locked -p golden_video --features extensions,d3d11,wgpu-backend --lib package_recovery -- --ignored --test-threads=1
+
+  extension-audio:
+    if: inputs.platform == 'extension-audio'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install the pinned Rust toolchain
+        shell: pwsh
+        run: ./tools/bootstrap/install-rust-toolchain.ps1
+      - name: Verify the selected gain in managed audio and its realtime ownership
+        working-directory: golden
+        shell: pwsh
+        run: |
+          cargo test-fast --locked -p golden_core --features audio-extensions --test extension_audio
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test-fast --locked -p golden_audio --no-default-features --test prepared_gain_trim

@@ -1001,3 +1001,19 @@ UI checks and MapGyver's Source Inspector, catalog and project lifecycle smoke
 checks passed on Windows. Evidence uses the `x17-registry-` and
 `x17-package-device-` prefixes with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/1ac9768530d96ae65667878cbedadc2076063104)
+
+## X18 audio checkpoint
+
+The [managed render test](../../golden/crates/golden_core/tests/extension_audio.rs)
+used a synthetic stereo signal to verify default gain, a selected package trim,
+and explicit silence. A rejected update preserved the active gain and registry
+epoch. Disabling the package restored the authored master gain on the next
+block through the existing generation guard. Hosts opt in to the Audio contract.
+
+The [realtime test](../../golden/crates/golden_audio/tests/prepared_gain_trim.rs)
+measured zero allocations and deallocations across block adoption and revocation.
+The [manual qualification workflow](../../.github/workflows/mapgyver-qualification.yml)
+includes both tests. Locked Rust and UI checks and MapGyver's Source Inspector,
+catalog and project lifecycle smoke checks passed on Windows. The evidence uses
+the `x18-audio-` prefix with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/0a74e45afe7519726917f035e251ba62c5c08230)

@@ -18,12 +18,12 @@ Updated 16 December 2026. Only accepted gates count toward delivery.
 
 [Presets and release CI status before the redesign](https://github.com/Golden-Geek/MapGyver2/blob/bb9c1ab236862b9788ec559c4a696c1efff9016d/docs/progress/mapgyver-status.md)
 
-Phases 0 through 4 accepted. [Verification ledger](extension-redesign.md)
+Phases 0 through 4 and X16–X17 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X17 accepted. Registry preparation and offscreen reload, revocation and recovery verified on wgpu and D3D11. [Verification](extension-redesign.md#x17-video-acceptance)
+- X18 Audio verified. Selected gain, silence and native fallback reached the managed output. [Verification](extension-redesign.md#x18-audio-checkpoint)
 
 ## Next
 
-- X18 Audio gain first, then Timeline sampling and Graph evaluation.
+- X18 Timeline sampling, then Graph evaluation.
