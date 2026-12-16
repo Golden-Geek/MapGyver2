@@ -877,3 +877,26 @@ checks and tests, 451 Golden UI tests, repeated code generation and the MapGyver
 Source Inspector, catalog and Save, New and Load checks passed. Source-mapped
 runtime diagnostics and the final interaction proof remain in X15.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/01e5bee5f158ff2c2fedc84aad8cc8f0fbb0e970)
+
+## X15 mapped behavior diagnostics checkpoint
+
+QuickJS exceptions use the debug map from their own archive. The Development
+tab shows a fault from the current behavior generation separately from the
+latest build result. The failed invocation leaves the project value and Undo
+history intact.
+
+The native Level workbench reported `fault.ts:2:9` and cleared the runtime
+fault after a corrected revision applied. The corrected command returned
+7.5. The standalone bounded author test reported the same source location.
+Bundled MapGyver reported an activation fault at `extension.ts:31:11` while
+keeping the previous revision active.
+
+Run the [native Level test](../../apps/mapgyver/tests/browser/native-extension-selector.mjs)
+with the Level fixture binary, installed Level archive, fresh evidence
+directory, `--runtime-diagnostics` and portable tool directory. Reports use
+the `x15-runtime-` prefix with the X00 evidence. Locked Cargo checks, the
+script and extension regressions, 451 Golden UI tests and the scoped viewport
+and text editor regressions passed. MapGyver passed the Source Inspector,
+catalog and Save, New and Load checks. Renderer diagnostics and the combined
+live view rebinding proof remain in X15.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/820688b87646da99387ffaa5fee985f0c0be86d3)

@@ -95,8 +95,17 @@ async function verifyDevelopment(dialog, updateDigest) {
 		await dialog.getByText('Correct the TypeScript syntax.', { exact: true }).waitFor();
 		assert.equal(await activeDigest('development'), first);
 
-		await writeFile(entry, liveSource.replace('activate(ctx) {', 'activate(ctx) { throw new Error("Broken activation");'));
+		const brokenActivation = liveSource.replace('activate(ctx) {', 'activate(ctx) {\n    throw new Error("Broken activation");');
+		const activationLine = brokenActivation.split('\n').findIndex((line) => line.includes('throw new Error')) + 1;
+		await writeFile(entry, brokenActivation);
 		await dialog.getByRole('alert').filter({ hasText: /extension behavior/i }).waitFor();
+		const activationDetails = dialog.getByText('Diagnostic details', { exact: true });
+		if (!(await activationDetails.evaluate((summary) => summary.parentElement.open))) {
+			await activationDetails.click();
+		}
+		const mappedActivation = dialog.getByText(new RegExp(`^extension\\.ts:${activationLine}:\\d+$`));
+		await mappedActivation.waitFor();
+		const activationLocation = await mappedActivation.textContent();
 		assert.equal(await activeDigest('development'), first);
 
 		await writeFile(entry, liveSource.replace('version: "3.0.0"', 'version: "3.0.1"'));
@@ -122,7 +131,7 @@ async function verifyDevelopment(dialog, updateDigest) {
 		assert.equal(await readFile(profilePath, 'utf8'), installedProfile);
 		await button('Packages').click();
 		await button(`${id} Active`).waitFor();
-		return { first, recovered, sourceLocation, restored: updateDigest, authorDetached: true };
+		return { first, recovered, sourceLocation, activationLocation, restored: updateDigest, authorDetached: true };
 	} catch (error) {
 		await writeFile(path.join(directory, 'development-failure.txt'), await dialog.innerText());
 		await writeFile(path.join(directory, 'author-events.json'), JSON.stringify(events, null, 2));

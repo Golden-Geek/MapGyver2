@@ -1,15 +1,16 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 import { openNativeEditor } from './native-editor.mjs';
 import { verifyAuthoredControls, readAuthoredControls } from './extension-authored-controls.mjs';
 
-const [fixture, levelArchive, evidenceDirectory, controlsFlag] = process.argv.slice(2);
+const [fixture, levelArchive, evidenceDirectory, mode, portableTool] = process.argv.slice(2);
 assert(
 	fixture && levelArchive && evidenceDirectory,
 	'Supply the Level fixture binary, archive, and a fresh evidence directory.'
@@ -32,7 +33,8 @@ const defaultProvider = 'fixture.core:identity';
 const double = 'studio.levels:double';
 const commandId = 'fixture.core:apply-level';
 const commandLabel = 'Apply Level transform';
-const withControls = controlsFlag === '--authored-controls';
+const withControls = mode === '--authored-controls';
+const withRuntimeDiagnostics = mode === '--runtime-diagnostics';
 
 async function post(base, route, body, token) {
 	const response = await fetch(`${base}/api/ui/${route}`, {
@@ -223,6 +225,89 @@ async function headlessApply() {
 	}
 }
 
+async function verifyRuntimeDiagnostics(dialog, client) {
+	assert(portableTool, 'Supply the portable author tool for the runtime diagnostic scenario.');
+	const tool = path.resolve(portableTool);
+	const node = path.join(tool, 'bin', 'node.exe');
+	const cli = path.join(tool, 'node_modules', '@golden', 'extension-tool', 'cli.mjs');
+	const project = path.join(directory, 'source');
+	const sdk = path.join(directory, 'host.json');
+	const entry = path.join(project, 'extension.ts');
+	const execute = promisify(execFile);
+	const env = { ...process.env, PATH: path.join(process.env.SystemRoot, 'System32') };
+	for (const name of ['NODE_OPTIONS', 'NODE_PATH', 'GOLDEN_EXTENSION_ARCHIVE', 'GOLDEN_EXTENSION_TEST', 'GOLDEN_EXTENSION_SDK_ARCHIVE'])
+		delete env[name];
+	const options = { cwd: directory, windowsHide: true, env, timeout: 25_000 };
+	await execute(executable, ['--export-extension-host', sdk], { ...options, env: { ...env, ...environment } });
+	await execute(node, [cli, 'create', project, '--id', 'studio.levels', '--host', sdk, '--starter', 'level'], options);
+	const original = await readFile(entry, 'utf8');
+	await writeFile(path.join(project, 'fault.ts'), 'export function fault(): never {\n  throw new Error("Runtime fixture");\n}\n');
+	await writeFile(entry, 'import { fault } from "./fault"\n' + original
+		.replace('version: "1.0.0"', 'version: "2.0.0"')
+		.replace('({ value }) => ({ value: value * 2 })', '() => fault()'));
+
+	const button = (name) => dialog.getByRole('button', { name, exact: true });
+	await button('Packages').click();
+	await button('studio.levels Active').click();
+	await dialog.getByText('Requested permissions', { exact: true }).waitFor();
+	await button('Development').click();
+	await button('Start Development').click();
+	const address = dialog.getByRole('textbox', { name: 'Connection address' });
+	await address.waitFor();
+	const author = spawn(node, [cli, 'dev', project, '--connect', await address.inputValue(), '--json'], {
+		cwd: directory, windowsHide: true, env
+	});
+	const exit = once(author, 'close');
+	exit.catch(() => {});
+	author.stdout.resume();
+	let errorLog = '';
+	author.stderr.on('data', (data) => { errorLog += data; });
+	const watchdog = setTimeout(() => author.kill(), 45_000);
+	const applied = dialog.getByRole('status', { name: 'Development status' })
+		.filter({ hasText: 'Development revision applied' });
+	try {
+		await applied.waitFor();
+		const active = dialog.getByText('Active development archive').locator('code');
+		const faultedDigest = await active.textContent();
+		assert(faultedDigest);
+		const graph = await client.snapshot();
+		const target = graph.nodes.find((node) => node.node_type === 'level');
+		const rejected = await client.request('intent', {
+			kind: 'invokeAppOperation',
+			namespace: 'golden.extension-command',
+			operation: 'invoke',
+			payload: { id: commandId, target: target.uuid }
+		});
+		assert.equal(rejected.success, false);
+		assert.equal(rejected.error_code, 'guest_fault');
+		assert.equal(rejected.history.undo_len, graph.history.undo_len);
+		await dialog.getByRole('alert', { name: 'Extension runtime error' }).waitFor();
+		await dialog.getByText('Runtime source location', { exact: true }).click();
+		const source = dialog.getByText(/^fault\.ts:2:\d+$/);
+		await source.waitFor();
+		const runtimeSource = await source.textContent();
+
+		await writeFile(entry, original.replace('version: "1.0.0"', 'version: "2.0.1"')
+			.replace('value * 2', 'value * 2.5'));
+		await active.filter({ hasNotText: faultedDigest }).waitFor();
+		await applied.waitFor();
+		await dialog.getByRole('alert', { name: 'Extension runtime error' }).waitFor({ state: 'detached' });
+		const repaired = await client.apply();
+		assert.equal(repaired.output.value, 7.5);
+		await client.intent({ kind: 'undo' });
+		await button('Stop Development').click();
+		await button('Start Development').waitFor();
+		assert.deepEqual(await exit, [0, null], errorLog);
+		await button('Packages').click();
+		await button('studio.levels Active').waitFor();
+		return { runtimeSource, failedWithoutEdit: true, recovered: repaired.output.value };
+	} finally {
+		clearTimeout(watchdog);
+		if (author.exitCode === null && author.signalCode === null) author.kill();
+		await exit;
+	}
+}
+
 await mkdir(directory);
 let frontend;
 let native;
@@ -230,6 +315,7 @@ let selected;
 let fallback;
 let commands;
 let controls;
+let runtimeDiagnostics;
 try {
 	native = await openNativeEditor({
 		executable,
@@ -313,6 +399,7 @@ try {
 	await openManager();
 	assert.equal(await choose.inputValue(), double);
 	assert.equal(await effective.textContent(), double);
+	if (withRuntimeDiagnostics) runtimeDiagnostics = await verifyRuntimeDiagnostics(dialog, client);
 	await button('Packages').click();
 	await button('studio.levels Active').click();
 	await button('Disable').click();
@@ -341,7 +428,10 @@ try {
 			path.join(directory, 'workbench-failure.txt'),
 			await native.page.locator('body').innerText()
 		);
-		await native.page.screenshot({ path: path.join(directory, 'workbench-failure.png') });
+		await native.page.screenshot({
+			path: path.join(directory, 'workbench-failure.png'),
+			mask: [native.page.getByRole('textbox', { name: 'Connection address' })]
+		});
 	}
 	throw error;
 } finally {
@@ -363,6 +453,7 @@ const report = {
 	digest,
 	commands,
 	controls,
+	runtimeDiagnostics,
 	selected,
 	fallback,
 	headless: headless.receipt
