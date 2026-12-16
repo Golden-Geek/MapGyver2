@@ -1211,3 +1211,21 @@ macOS 26. The Apple Silicon run used the same Golden pin and test commands after
 the macOS 15 runner hit a capacity limit. MapGyver startup, authoring, and UI
 checks passed. Golden SDK generation reproduced 395 files byte for byte. Local
 evidence uses the `x19-stream-admission-` prefix with the X00 logs.
+
+## X19 D3D11 stream checkpoint
+
+The v1.3 control protocol negotiates D3D11 texture slots separately from byte
+mappings. Golden Video bounds both the host-owned slots and the render pool,
+imports handles on the exact DXGI adapter, and returns the keyed mutex before
+wire release. The owned-helper fixture rendered and transferred pixels on an
+NVIDIA RTX 5080 Laptop GPU and verified adapter refusal, a ready frame crossing
+close, crash retirement, and storage held by a render consumer. Production GPU
+admission and independent package qualification remain open.
+[Golden change](https://github.com/Golden-Geek/GoldenCore/commit/03bb30f90ad1bf587d067a868b6ba69ec8211679)
+· [Hardware fixture](../../golden/crates/golden_video/tests/fixtures/native_d3d11_stream.rs)
+· [Wire fixture](../../golden/crates/golden_extensions/tests/fixtures/native-shared-stream-v1.json)
+
+Windows software and hardware checks, native streams on delegated Linux and
+both macOS 15 architectures, Golden SDK generation, and MapGyver startup and
+authoring passed. Local evidence uses the `x19-d3d11-stream-` prefix with the X00
+logs. [macOS qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49880760222)
