@@ -7,7 +7,7 @@ on:
         description: Platforms to qualify
         type: choice
         default: all
-        options: [all, desktop, linux-arm, windows-arm64, extension-video, extension-audio]
+        options: [all, desktop, linux-arm, windows-arm64, extension-video, extension-audio, extension-timeline]
       arm64_particle_performance:
         description: Include hardware particle performance measurements on Windows ARM64
         type: boolean
@@ -91,3 +91,22 @@ jobs:
           cargo test-fast --locked -p golden_core --features audio-extensions --test extension_audio
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test-fast --locked -p golden_audio --no-default-features --test prepared_gain_trim
+
+  extension-timeline:
+    if: inputs.platform == 'extension-timeline'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install the pinned Rust toolchain
+        shell: pwsh
+        run: ./tools/bootstrap/install-rust-toolchain.ps1
+      - name: Verify Timeline sampling and project provider selection
+        working-directory: golden
+        shell: pwsh
+        run: cargo test-fast --locked -p golden_timeline
