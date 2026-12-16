@@ -7,7 +7,7 @@ on:
         description: Platforms to qualify
         type: choice
         default: all
-        options: [all, desktop, linux-arm, windows-arm64, extension-video, extension-audio, extension-timeline, extension-graph, extension-resources, extension-native-control, extension-native-linux, extension-native-macos]
+        options: [all, desktop, linux-arm, windows-arm64, extension-video, extension-audio, extension-timeline, extension-graph, extension-resources, extension-native-control, extension-native-linux, extension-native-macos, extension-native-external]
       arm64_particle_performance:
         description: Include hardware particle performance measurements on Windows ARM64
         type: boolean
@@ -216,6 +216,50 @@ jobs:
         working-directory: golden
         shell: pwsh
         run: cargo test-fast --locked -p golden_extensions --test native_shared_mapping
+
+  extension-native-external:
+    if: inputs.platform == 'extension-native-external'
+    name: Independent native service package on Windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: golden
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: golden/package-lock.json
+      - name: Install the pinned Rust toolchain
+        working-directory: .
+        run: ./tools/bootstrap/install-rust-toolchain.ps1
+      - name: Build and export the public author toolkit
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked -p golden_extensions -p golden_extension_test -p golden_extension_host_fixture --bins
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          target/debug/golden_extension_host_fixture.exe --export-extension-host "$env:RUNNER_TEMP/author-host.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run pack:extension-tool -- ./target/debug/golden_extension_archive.exe ./target/debug/golden_extension_test.exe "$env:RUNNER_TEMP/author-tool"
+      - name: Build two revisions in an independent author workspace
+        run: node crates/golden_core/engine/tests/external/payload-audit/build-archives.mjs "$env:RUNNER_TEMP/payload-audit" "$env:RUNNER_TEMP/author-tool" "$env:RUNNER_TEMP/author-host.json"
+      - name: Verify native launch consent and the standalone service package
+        run: |
+          $env:GOLDEN_PAYLOAD_AUDIT_ARCHIVES = "$env:RUNNER_TEMP/payload-audit"
+          cargo test-fast --locked -p golden_host_desktop --lib launch_args
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test-fast --locked -p golden_transport_server --lib native_launch_approval_reopens_the_reviewed_archive_and_does_not_enable_it
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test-fast --locked -p golden_transport_server --lib standalone_payload_audit_delivers_events_and_fences_updates_and_shutdown -- --ignored --nocapture
 
   extension-native-linux:
     if: inputs.platform == 'extension-native-linux'
