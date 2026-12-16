@@ -10,7 +10,7 @@ Updated 16 December 2026. Only accepted gates count toward delivery.
 | [Phase 2 · First behavior loop](extension-redesign.md#x07-generic-authored-objects) | `██████████` **100%** | 5 / 5 gates |
 | [Phase 3 · Developer experience](extension-redesign.md#x12-public-author-cli) | `██████████` **100%** | 2 / 2 gates |
 | [Phase 4 · Workbench](extension-redesign.md#x15-workbench-acceptance) | `██████████` **100%** | 2 / 2 gates |
-| Phase 5 · Execution and modules | `░░░░░░░░░░` **0%** | 0 / 4 gates |
+| [Phase 5 · Execution and modules](extension-redesign.md#x16-wasm-runtime-checkpoint) | `░░░░░░░░░░` **0%** | 0 / 4 gates |
 | Phase 6 · MapGyver adoption | `░░░░░░░░░░` **0%** | 0 / 3 gates |
 | Phase 7 · Qualification | `░░░░░░░░░░` **0%** | 0 / 2 gates |
 
@@ -22,8 +22,8 @@ Phases 0 through 4 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X15 accepted. Live view rebinding, renderer diagnostics and headless recovery verified. [Verification](extension-redesign.md#x15-workbench-acceptance)
+- X16 checkpoint. Optional Wasm worker and structured decisions verified. [Verification](extension-redesign.md#x16-wasm-runtime-checkpoint)
 
 ## Next
 
-- X16 bounded Wasm execution and generated guest kit.
+- Finish X16 with the generated guest kit and declared packed numeric calls.

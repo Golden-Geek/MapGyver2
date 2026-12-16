@@ -924,3 +924,26 @@ Reports use the `x15-rebinding-` prefix with the X00 evidence. Locked Golden
 checks, extension, transport and UI tests and repeat code generation passed. Bundled MapGyver
 passed the Source Inspector, catalog and Save, New and Load checks.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/ce1f4bb8dcb2bec75f74cbfac7075fd6fa77731c)
+
+## X16 Wasm runtime checkpoint
+
+Golden's optional `wasm-extensions` feature executes import-free core Wasm on
+the package worker. Each call gets a fresh instance. Fuel covers
+initialization, allocation and execution, with 25,000 base fuel plus 25,000
+per remaining whole millisecond, capped at 10 million fuel and two seconds.
+The [runtime conformance suite](../../golden/crates/golden_core/runtime/wasm/tests/bounded_execution.rs)
+covers spans, sizes, fuel, fresh state, the compiled-code cap, a packed numeric
+workload, failure recovery and worker retirement. A separate
+[epoch test](../../golden/crates/golden_core/runtime/wasm/tests/support/deadline.rs)
+verifies interruption while a guest is executing.
+
+The [Level command test](../../golden/crates/golden_core/tests/extension_command.rs)
+verifies that a malformed update preserves the active generation, traps and
+invalid proposals leave history intact, and a subsequent valid proposal
+applies and can be undone. Locked Rust tests, generated extension contracts
+and Golden and MapGyver UI checks ran on Windows. MapGyver's default build
+keeps Wasm disabled and passed the bundled Source Inspector, catalog and
+project lifecycle smoke checks. Evidence uses the `x16-` prefix with the X00
+logs. X16 remains open for generated guest bindings and explicitly declared
+packed numeric calls.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/6fd16a22109fa2078630ef068ffa49f39e6cf27b)
