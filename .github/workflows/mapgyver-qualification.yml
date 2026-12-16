@@ -158,6 +158,10 @@ jobs:
           cargo test-fast --locked -p golden_extensions --test native_trust
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test-fast --locked -p golden_core --test extension_catalog native_review_is_separate_and_fenced_by_the_local_manager
+      - name: Verify native launch and retirement through the Windows extension manager
+        working-directory: golden
+        shell: pwsh
+        run: cargo test-fast --locked -p golden_engine --test extension_native_manager
       - name: Verify the inherited Windows channel and owned process retirement
         working-directory: golden
         shell: pwsh

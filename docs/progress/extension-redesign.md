@@ -1110,3 +1110,15 @@ includes these checks. Native process launch through the manager remains pending
 Locked Rust and UI checks, repeat SDK generation and MapGyver startup passed.
 Evidence uses the `x19-native-trust-` prefix with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/50d14bd0f1d796da3f85e53c0dc2ca03af773e8b)
+
+## X19 Windows manager checkpoint
+
+The [Windows manager fixture](../../golden/crates/golden_core/engine/tests/extension_native_manager.rs)
+verifies that an approved archive launches privately before publication. It exercises
+supersession, failed update rollback, startup with an independent failed helper,
+crash and explicit retry, revocation, and retirement of a helper with a live descendant.
+The [manual qualification workflow](../../.github/workflows/mapgyver-qualification.yml)
+includes the fixture. Typed routes and bulk resource ownership remain pending.
+Locked Rust and UI checks and MapGyver startup passed. Evidence uses the
+`x19-native-manager-` prefix with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/1202b4864ec3010c79596f1425cde717c0861f47)
