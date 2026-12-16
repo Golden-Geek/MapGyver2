@@ -650,4 +650,24 @@ and both UI checks passed. Bundled MapGyver passed the Source Inspector,
 catalog and Save, New and Open smoke checks.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/5229177b2968658338cf56b677c9782004232715)
 
-The in-app Create action remains open for X13.
+## X13 desktop Create
+
+The bundled Windows x64 workbench created `studio.greeting` through
+**File → Create Extension…** using the portable author bundle. The native
+flow rejected an invalid package ID, handled folder picker cancellation, and
+refused to overwrite the existing project on a second attempt.
+
+The generated project matched a CLI starter file for file, including its SDK
+snapshot, which matched the ordinary host export. The bundled CLI tested,
+packed and validated the project with Rust removed from `PATH`. All three
+reported archive digest
+`0b34a71b322ff674c8ae6024d527099b72a2b851fa307ffd6a6fe58fa4835`.
+
+Run `node apps/mapgyver/tests/browser/native-extension-create.mjs <portable-tool> <new-evidence-directory>`
+from the MapGyver root with a bundled Windows debug build. The report and
+archive are stored under `x13-create-accepted` with the X00 evidence.
+
+The locked Golden workspace check, eight desktop launch tests, 447 Golden UI
+tests and both UI checks passed. Bundled MapGyver passed the Source Inspector,
+catalog and Save, New and Open smoke checks.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/64a73558f2102930d8c2bdba96b450039b86b1a4)
