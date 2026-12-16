@@ -74,6 +74,11 @@ jobs:
         working-directory: golden
         shell: pwsh
         run: cargo test-fast --locked -p golden_video --features extensions,d3d11,wgpu-backend --lib native::frames::shared_texture_slots::tests::native_helper_gpu_slots_round_trip -- --ignored --exact --nocapture
+      - name: Verify managed native D3D11 streams through renderer output and revocation
+        if: inputs.video_offscreen
+        working-directory: golden
+        shell: pwsh
+        run: cargo test-fast --locked -p golden_engine --features native-d3d11-streams --test extension_native_manager -- --native-d3d11-hardware
 
   extension-audio:
     if: inputs.platform == 'extension-audio'
@@ -166,7 +171,7 @@ jobs:
       - name: Verify Windows native launch, typed routes, and retirement
         working-directory: golden
         shell: pwsh
-        run: cargo test-fast --locked -p golden_engine --test extension_native_manager
+        run: cargo test-fast --locked -p golden_engine --features native-d3d11-streams --test extension_native_manager
       - name: Verify the inherited Windows channel and owned process retirement
         working-directory: golden
         shell: pwsh

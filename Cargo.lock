@@ -2227,6 +2227,7 @@ dependencies = [
  "golden_script",
  "golden_script_contract",
  "golden_values",
+ "golden_video",
  "serde",
  "serde_json",
  "slotmap",
