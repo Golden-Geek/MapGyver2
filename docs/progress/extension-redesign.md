@@ -1266,3 +1266,21 @@ replacement, escape rejection, exhausted handle capacity, and lifetime fences.
 The SDK reproduced 395 generated files byte for byte. MapGyver startup and
 authoring passed. Local evidence uses the `x19-file-broker-` prefix with the X00
 logs. [Manual qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49893237600)
+
+## X19 network broker checkpoint
+
+The host binds a single HTTP(S) URL, peer and method to an exact package digest
+and declared network scope. A trusted local caller passes the scope to one
+QuickJS service call. POST requires the `localResource` effect. The broker bounds
+binary bodies and closes live connections on abandonment, withdrawal or timeout.
+[Golden change](https://github.com/Golden-Geek/GoldenCore/commit/62a5b6b9e42ced69de8bf3ba76f37f47b2f80c84)
+· [Private CA configuration](https://github.com/Golden-Geek/GoldenCore/commit/6de465656375fef51221138ca371778280ab64bb)
+· [Production fixture](../../golden/crates/golden_core/engine/tests/extension_network_broker.rs)
+
+Windows, Linux and Intel macOS verified the selected peer, redirect refusal,
+TLS trust and hostname checks, body limits and live socket cancellation. The
+initial Intel macOS run rejected the private CA through system trust. Using
+the selected CA as the endpoint's sole trust root passed on all three platforms.
+QuickJS, publisher, npm and SDK checks and MapGyver startup and authoring passed.
+Local evidence uses the `x19-network-broker-` prefix with the X00 logs.
+[Manual qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49901281971)
