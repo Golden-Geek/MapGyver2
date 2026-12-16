@@ -827,3 +827,29 @@ the viewport contracts, and packing from a second directory reproduced the
 fixture archive. Bundled MapGyver passed the Source Inspector, catalog and
 Save, New and Load checks.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/466db835b016e28e5adbefb83de952a004aec699)
+
+## X15 scoped viewport edits checkpoint
+
+An approved viewport tool maps a normalized pointer axis to one direct Float
+or Int parameter. The package declares the tool, field and range and requests
+command and project write approval for its view. Golden binds the edit session
+to the connection, package generation and target attachment. The renderer
+continues receiving bounded pointer samples for its preview.
+
+The native workbench verified preview before approval, one Undo entry per
+drag, Undo and Redo, and cancellation on Escape, panel close and target
+removal. The runtime verified integer edits, connection replacement, stale
+release and grant revocation. The previous viewport and text archives passed
+their regressions.
+
+Pack the [viewport fixture](https://github.com/Golden-Geek/GoldenCore/tree/55b830d90ff063558dfcc7b97df208622b96313f/crates/golden_extensions/tests/fixtures/viewport-view)
+with the Golden author tool and Level host SDK.
+Run the [native view proof](../../apps/mapgyver/tests/browser/native-extension-views.mjs)
+with the Level fixture binary, archive, fresh evidence directory and
+`--viewport-edit`. Reports are under `x15-edit-native-accepted`,
+`x15-edit-viewport-regression` and `x15-edit-text-regression` with the X00
+evidence. Locked Golden checks, package and runtime tests, 451 Golden UI
+tests and MapGyver's Source Inspector, catalog and Save, New and Load checks
+passed. Repeated code generation reproduced the contracts. Development
+feedback remains in X15.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/55b830d90ff063558dfcc7b97df208622b96313f)
