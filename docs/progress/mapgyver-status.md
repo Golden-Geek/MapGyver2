@@ -22,8 +22,8 @@ Phases 0 through 3 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X14 checkpoint. Desktop management, grant review and registry inspection verified. [Verification](extension-redesign.md#x14-local-manager-and-registry-checkpoint)
+- X14 checkpoint. Project provider selection, Undo and fallback verified. [Verification](extension-redesign.md#x14-project-provider-selector-checkpoint)
 
 ## Next
 
-- Continue X14 with selectors, commands, shortcuts and typed controls.
+- Continue X14 with command placement, shortcut conflicts, typed controls and gestures.

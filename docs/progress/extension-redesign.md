@@ -696,3 +696,29 @@ Repeated code generation produced identical files. Bundled MapGyver passed the
 Source Inspector, catalog and Save, New and Open smoke checks. The desktop
 Create Extension regression reproduced the X13 archive digest.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/7f7ffe35c89bebf7e98075d23329f69c08b7dfbe)
+
+## X14 project provider selector checkpoint
+
+The Registry workbench edits app-bound provider choices through their typed
+Project Settings parameters. The runtime projects the requested and effective
+providers and rejects unavailable providers, stale registry reviews and
+conflicting authored choices before applying the ordinary parameter edit.
+
+The native Golden workbench selected Double on the Level fixture and Apply
+returned 6. Keyboard Undo restored the default and Redo restored Double.
+Disabling the package kept Double selected and the Registry showed Identity as
+the fallback. Reset restored the default. The headless host reopened the saved
+project with the missing provider and returned the same fallback receipt and
+value of 3 as the desktop.
+
+Run `node apps/mapgyver/tests/browser/native-extension-selector.mjs <level-fixture-binary> <level-archive> <new-evidence-directory>`
+from the MapGyver root with a Windows debug build of `golden_level_host_fixture`.
+The receipt, saved project and screenshot are under `x14-selector-accepted`
+with the X00 evidence. The existing Level desktop automation and headless
+script traces also matched after normalizing the caller route.
+
+The locked Golden workspace check, six command tests, 447 Golden UI tests
+and both UI checks passed. Repeated code generation produced identical files.
+Bundled MapGyver passed the extension manager, Source Inspector, catalog and
+Save, New and Open regressions.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/f5dec46a41b97844511d204ac90ce746b23ffbf7)

@@ -29,6 +29,8 @@ export async function openNativeEditor({
 	allowPhysicalOutputs = false,
 	development = false,
 	prepareFrontend,
+	executable = path.resolve(process.env.MAPGYVER_TEST_BINARY ?? 'target/debug/MapGyver.exe'),
+	launchArguments = [],
 	watchdogMs = 10 * 60 * 1000
 } = {}) {
 	assert(
@@ -56,9 +58,10 @@ export async function openNativeEditor({
 	const cdp = `http://127.0.0.1:${cdpPort}`;
 	const frontend = await prepareFrontend?.(hostPort, directory);
 	const app = spawn(
-		path.resolve(process.env.MAPGYVER_TEST_BINARY ?? 'target/debug/MapGyver.exe'),
+		executable,
 		[
 			...(development ? ['--dev'] : []),
+			...launchArguments,
 			'--no-remote',
 			'--automation-shutdown-file',
 			shutdown,
