@@ -7,7 +7,7 @@ on:
         description: Platforms to qualify
         type: choice
         default: all
-        options: [all, desktop, linux-arm, windows-arm64, extension-video, extension-audio, extension-timeline, extension-graph, extension-resources, extension-native-control, extension-native-linux, extension-native-macos, extension-native-external]
+        options: [all, desktop, linux-arm, windows-arm64, extension-video, extension-audio, extension-timeline, extension-graph, extension-resources, extension-native-control, extension-native-linux, extension-native-macos, extension-native-external, extension-native-gpu]
       arm64_particle_performance:
         description: Include hardware particle performance measurements on Windows ARM64
         type: boolean
@@ -218,8 +218,8 @@ jobs:
         run: cargo test-fast --locked -p golden_extensions --test native_shared_mapping
 
   extension-native-external:
-    if: inputs.platform == 'extension-native-external'
-    name: Independent native service package on Windows
+    if: inputs.platform == 'extension-native-external' || inputs.platform == 'extension-native-gpu'
+    name: Independent native package on Windows (${{ inputs.platform }})
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -251,8 +251,16 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run pack:extension-tool -- ./target/debug/golden_extension_archive.exe ./target/debug/golden_extension_test.exe "$env:RUNNER_TEMP/author-tool"
       - name: Build two revisions in an independent author workspace
+        if: inputs.platform == 'extension-native-external'
         run: node crates/golden_core/engine/tests/external/payload-audit/build-archives.mjs "$env:RUNNER_TEMP/payload-audit" "$env:RUNNER_TEMP/author-tool" "$env:RUNNER_TEMP/author-host.json"
+      - name: Build and pack the independent D3D11 editor
+        if: inputs.platform == 'extension-native-gpu'
+        run: node crates/golden_core/engine/tests/external/color-surface/build-archive.mjs "$env:RUNNER_TEMP/color-surface" "$env:RUNNER_TEMP/author-tool" "$env:RUNNER_TEMP/author-host.json"
+      - name: Verify native session and stream negotiation in software
+        if: inputs.platform == 'extension-native-gpu'
+        run: cargo test-fast --locked -p golden_extensions --test native_session --test native_streams
       - name: Verify native launch consent and the standalone service package
+        if: inputs.platform == 'extension-native-external'
         run: |
           $env:GOLDEN_PAYLOAD_AUDIT_ARCHIVES = "$env:RUNNER_TEMP/payload-audit"
           cargo test-fast --locked -p golden_host_desktop --lib launch_args
