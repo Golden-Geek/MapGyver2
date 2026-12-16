@@ -18,12 +18,12 @@ Updated 16 December 2026. Only accepted gates count toward delivery.
 
 [Presets and release CI status before the redesign](https://github.com/Golden-Geek/MapGyver2/blob/bb9c1ab236862b9788ec559c4a696c1efff9016d/docs/progress/mapgyver-status.md)
 
-Phases 0 through 4 and X16–X17 accepted. [Verification ledger](extension-redesign.md)
+Phases 0 through 4 and X16–X18 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X19 Windows inherited control channel and owned process retirement verified with a local helper. [Verification](extension-redesign.md#x19-windows-transport-checkpoint)
+- X19 Windows x64 exact-revision native trust and package admission verified. [Verification](extension-redesign.md#x19-windows-trust-checkpoint)
 
 ## Next
 
-- X19 Windows launch trust and manager integration, then Linux and macOS ownership.
+- X19 Windows manager launch and retirement, then Linux and macOS ownership.

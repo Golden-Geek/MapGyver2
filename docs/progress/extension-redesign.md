@@ -1096,3 +1096,17 @@ includes the fixture and post-create rejection checks. Locked Rust and UI
 checks and MapGyver startup passed. Evidence uses the `x19-windows-transport-`
 prefix with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/3ee7e02bd2d5b666abb51f9c4abaf4896601a757)
+
+## X19 Windows trust checkpoint
+
+The [trust tests](../../golden/crates/golden_extensions/tests/native_trust.rs) verify
+approval of the exact archive, selected executable, private dependencies and declared
+privileges. Legacy grants, changed archives and revoked trust fail admission.
+The [manager tests](../../golden/crates/golden_core/tests/extension_catalog.rs)
+verify separate local approval and rejection of stale reviews.
+
+The [manual qualification workflow](../../.github/workflows/mapgyver-qualification.yml)
+includes these checks. Native process launch through the manager remains pending.
+Locked Rust and UI checks, repeat SDK generation and MapGyver startup passed.
+Evidence uses the `x19-native-trust-` prefix with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/50d14bd0f1d796da3f85e53c0dc2ca03af773e8b)
