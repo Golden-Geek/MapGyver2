@@ -1017,3 +1017,18 @@ includes both tests. Locked Rust and UI checks and MapGyver's Source Inspector,
 catalog and project lifecycle smoke checks passed on Windows. The evidence uses
 the `x18-audio-` prefix with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/0a74e45afe7519726917f035e251ba62c5c08230)
+
+## X18 timeline checkpoint
+
+The [Timeline tests](../../golden/crates/golden_timeline/tests/extension_sampling.rs)
+selected a prepared smoothstep fade through Project Settings and measured the
+resulting overlap opacity and weights. Undo and redo switched the sampled curve.
+An invalid update preserved the active fade and registry epoch. Disabling the
+package restored linear fades while retaining the authored choice and history.
+Hosts that omit registration lack the Timeline contract.
+
+Locked Timeline and shared extension tests passed, and repeat generation
+matched the SDK and UI contract types. MapGyver startup and UI checks passed.
+The [manual qualification workflow](../../.github/workflows/mapgyver-qualification.yml)
+includes the Timeline tests. Evidence uses the `x18-timeline-` prefix with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/f6f179679b3d068158d35c081786e9da22b62cf7)

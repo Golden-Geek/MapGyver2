@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X17 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X18 Audio verified. Selected gain, silence and native fallback reached the managed output. [Verification](extension-redesign.md#x18-audio-checkpoint)
+- X18 Audio and Timeline verified. Timeline samples follow the selected fade and return to linear when the package is disabled. [Verification](extension-redesign.md#x18-timeline-checkpoint)
 
 ## Next
 
-- X18 Timeline sampling, then Graph evaluation.
+- X18 Graph evaluation.
