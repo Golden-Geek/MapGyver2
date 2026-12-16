@@ -1229,3 +1229,22 @@ Windows software and hardware checks, native streams on delegated Linux and
 both macOS 15 architectures, Golden SDK generation, and MapGyver startup and
 authoring passed. Local evidence uses the `x19-d3d11-stream-` prefix with the X00
 logs. [macOS qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49880760222)
+
+## X19 production D3D11 checkpoint
+
+Golden's production runtime admits Windows x64 D3D11 streams for an exact
+published helper generation, an initialized renderer, and matching GPU,
+shared-stream, and external-handle grants. A separate GPU worker completes
+keyed handoffs while the control lane continues to serve the helper. Render
+plans withdraw old pixels on revocation or renderer loss. Input slots stay
+charged through detach or verified tree retirement and GPU completion.
+[Golden change](https://github.com/Golden-Geek/GoldenCore/commit/63da41a2f5da8f9f2385741468013e8926a46913)
+· [Production fixture](../../golden/crates/golden_core/engine/tests/fixtures/native_d3d11.rs)
+
+The managed fixture verified real offscreen pixels, scope refusal, budget
+pressure, withdrawal, and crash retirement on an NVIDIA RTX 5080 Laptop GPU.
+Windows software and hardware checks, delegated Linux and Intel macOS native
+regressions, and MapGyver startup and authoring passed. Apple Silicon macOS is
+deferred to broader qualification. Local evidence uses the
+`x19-d3d11-admission-` prefix with the X00 logs.
+[Intel macOS qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49886433519/job/153735543616)

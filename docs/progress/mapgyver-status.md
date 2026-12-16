@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X18 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X19 Windows GPU texture sharing verified between an owned helper and Golden Video. [Verification](extension-redesign.md#x19-d3d11-stream-checkpoint)
+- X19 production D3D11 streams enforce GPU grants, renderer lifetime, and memory budgets. [Verification](extension-redesign.md#x19-production-d3d11-checkpoint)
 
 ## Next
 
-- X19 production GPU admission, remaining resource brokers, and qualification with two external packages.
+- X19 remaining resource brokers and qualification with two external packages.
