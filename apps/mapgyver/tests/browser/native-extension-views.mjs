@@ -5,13 +5,104 @@ import { build, preview } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { openNativeEditor } from './native-editor.mjs';
 
-const [fixture, archive, evidence] = process.argv.slice(2);
+const [fixture, archive, evidence, mode] = process.argv.slice(2);
+const viewport = mode === '--viewport';
 assert(
 	fixture && archive && evidence,
 	'Supply the Level host, isolated-view archive and a fresh evidence directory.'
 );
 const directory = path.resolve(evidence);
 await mkdir(directory);
+
+async function beginViewportDrag(page, canvas) {
+	const box = await canvas.boundingBox();
+	assert(box && box.width > 40);
+	const at = (x) => ({ x: box.x + box.width * x, y: box.y + box.height * 0.5 });
+	await canvas.evaluate((element) => {
+		element.addEventListener(
+			'pointerdown',
+			(event) => {
+				element.dataset.probePointer = String(event.pointerId);
+			},
+			{ once: true }
+		);
+	});
+	const start = at(0.3);
+	await page.mouse.move(start.x, start.y);
+	await page.mouse.down();
+	return async (count, end = 0.7) => {
+		// Keep the real pointer captured while delivering a burst faster than the worker can prepare.
+		await canvas.evaluate((element, count) => {
+			const area = element.getBoundingClientRect();
+			for (let index = 1; index <= count; index += 1) {
+				element.dispatchEvent(
+					new PointerEvent('pointermove', {
+						bubbles: true,
+						pointerId: Number(element.dataset.probePointer),
+						buttons: 1,
+						clientX: area.left + area.width * (0.3 + (0.35 * index) / count),
+						clientY: area.top + area.height * 0.5
+					})
+				);
+			}
+		}, count);
+		const finish = at(end);
+		await page.mouse.move(finish.x, finish.y);
+		await page.mouse.up();
+	};
+}
+
+async function verifyViewport(page, output, canvas) {
+	const expect = (pattern) => output.filter({ hasText: pattern }).waitFor();
+	assert.equal(await canvas.locator('.overlay').count(), 2);
+	const latest = await beginViewportDrag(page, canvas);
+	await expect('position begin');
+	await latest(48);
+	await expect(/position end \| moves [1-9]\d? \| ordered true \| cancels 0 \| x 0.70/);
+	const latestMoves = Number((await output.textContent()).match(/moves (\d+)/)[1]);
+	assert(latestMoves < 48, 'Latest-value input replaces queued moves');
+
+	await page.getByRole('button', { name: 'Stroke', exact: true }).click();
+	const stroke = await beginViewportDrag(page, canvas);
+	await expect('stroke begin');
+	await stroke(18);
+	await expect('stroke end | moves 20 | ordered true | cancels 0');
+
+	await beginViewportDrag(page, canvas);
+	await expect('stroke begin');
+	await page.keyboard.press('Escape');
+	await page.mouse.up();
+	await expect('stroke cancel | moves 0 | ordered true | cancels 1');
+
+	const overload = await beginViewportDrag(page, canvas);
+	await expect('stroke begin');
+	await overload(90);
+	await expect(/stroke cancel \| moves [1-9]\d? \| ordered true \| cancels 2/);
+	const accepted = Number((await output.textContent()).match(/moves (\d+)/)[1]);
+	assert(accepted < 90, 'An overflowing stroke cancels after its ordered prefix');
+
+	await beginViewportDrag(page, canvas);
+	await expect('stroke begin');
+	await page.getByRole('button', { name: 'Open File menu' }).focus();
+	await page.mouse.up();
+	await expect('stroke cancel | moves 0 | ordered true | cancels 3');
+	const prior = await output.textContent();
+	const beforePan = await canvas.boundingBox();
+	assert(beforePan);
+	const panFrom = {
+		x: beforePan.x + beforePan.width * 0.3,
+		y: beforePan.y + beforePan.height * 0.5
+	};
+	await page.mouse.move(panFrom.x, panFrom.y);
+	await page.mouse.down({ button: 'middle' });
+	await page.mouse.move(panFrom.x + 30, panFrom.y);
+	await page.mouse.up({ button: 'middle' });
+	const afterPan = await canvas.boundingBox();
+	assert(afterPan && afterPan.x > beforePan.x + 20);
+	assert.equal(await output.textContent(), prior);
+	return { latestMoves, strokeMoves: 20, overloadPrefix: accepted, cancelled: 3, hostPan: true };
+}
+
 let frontend, native;
 try {
 	native = await openNativeEditor({
@@ -106,6 +197,7 @@ try {
 	const [descriptor] = await query('extension-views');
 	assert.equal(descriptor.id, 'studio.views:meter');
 	assert.deepEqual(descriptor.fields, ['gain']);
+	assert.equal(descriptor.surface, viewport ? 'viewport' : 'text');
 
 	const root = (await snapshot()).nodes.find((node) => node.node_type === 'level_workbench_root');
 	for (const [label, gain] of [
@@ -145,10 +237,14 @@ try {
 		page
 			.locator('[data-panel-type="extension-view"]')
 			.filter({ hasText: `Level Meter · ${node.meta.label}` });
-	const output = page.frameLocator('iframe[title="Level Meter"]:visible').getByRole('status');
+	const canvas = page.locator('[data-extension-viewport-canvas]:visible');
+	const output = viewport
+		? page.getByRole('status', { name: 'Extension viewport status' })
+		: page.frameLocator('iframe[title="Level Meter"]:visible').getByRole('status');
 	const show = async (node, gain) => {
 		await tab(node).click();
-		await output.filter({ hasText: `${node.meta.label} · Gain ${gain} · gain · worker network blocked` }).waitFor();
+		const expected = `${node.meta.label} · Gain ${gain} · gain${viewport ? ' |' : ' · worker network blocked'}`;
+		await output.filter({ hasText: expected }).waitFor();
 	};
 	const open = async (node, gain) => {
 		await row(node).click({ button: 'right' });
@@ -156,23 +252,27 @@ try {
 		await show(node, gain);
 	};
 	await open(alpha, 4);
-	const isolated = await output.evaluate(async (_, host) => {
-		let deniesParent = false;
-		try {
-			void parent.document;
-		} catch {
-			deniesParent = true;
-		}
-		const blocked = new Promise((resolve) => {
-			addEventListener('securitypolicyviolation', (event) => resolve(event.violatedDirective), {
-				once: true
-			});
-			setTimeout(() => resolve('no violation'), 1800);
-		});
-		void fetch(host + '/api/ui/health').catch(() => {});
-		return { origin: window.origin, deniesParent, network: await blocked };
-	}, base);
-	assert.deepEqual(isolated, { origin: 'null', deniesParent: true, network: 'connect-src' });
+	const checkedViewport = viewport ? await verifyViewport(page, output, canvas) : undefined;
+	const isolated = viewport
+		? undefined
+		: await output.evaluate(async (_, host) => {
+				let deniesParent = false;
+				try {
+					void parent.document;
+				} catch {
+					deniesParent = true;
+				}
+				const blocked = new Promise((resolve) => {
+					addEventListener('securitypolicyviolation', (event) => resolve(event.violatedDirective), {
+						once: true
+					});
+					setTimeout(() => resolve('no violation'), 1800);
+				});
+				void fetch(host + '/api/ui/health').catch(() => {});
+				return { origin: window.origin, deniesParent, network: await blocked };
+			}, base);
+	if (!viewport)
+		assert.deepEqual(isolated, { origin: 'null', deniesParent: true, network: 'connect-src' });
 	await open(beta, 7);
 	await show(alpha, 4);
 	assert.equal(await page.locator('[data-panel-type="extension-view"]').count(), 2);
@@ -182,12 +282,15 @@ try {
 	await edit({ kind: 'setParam', node: gain.node_id, value: { Float: 6 }, behaviour: 'Coalesce' });
 	await show(alpha, 6);
 	await page.screenshot({ path: path.join(directory, 'editor.png') });
+	if (viewport) await beginViewportDrag(page, canvas);
 	await edit({ kind: 'removeNode', node: alpha.node_id });
 	await page.getByText('The editor target is unavailable or inactive.', { exact: true }).waitFor();
+	if (viewport) await page.mouse.up();
 	assert.equal((await request('extension-view', follow)).ok, false);
 	await show(beta, 7);
 	await edit({ kind: 'undo' });
 	await show(alpha, 6);
+	if (viewport) await output.filter({ hasText: '| idle' }).waitFor();
 	assert.equal((await request('extension-view', follow)).ok, false);
 
 	await manager('Active');
@@ -219,6 +322,7 @@ try {
 	assert.deepEqual(violations, []);
 	const report = {
 		isolated,
+		viewport: checkedViewport,
 		view: descriptor.id,
 		targets: [alpha.uuid, beta.uuid],
 		rebound: replacement.generation
