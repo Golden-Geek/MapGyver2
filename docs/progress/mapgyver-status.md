@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X17 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X18 accepted. Audio, Timeline and Graph each verified selection, rejection and fallback. [Verification](extension-redesign.md#x18-graph-acceptance)
+- X19 protocol review and in-memory handshake verified. [Verification](extension-redesign.md#x19-native-control-checkpoint)
 
 ## Next
 
-- X19 native integration protocol review and fake transport.
+- X19 fake request lifecycle, credit accounting and cancellation.

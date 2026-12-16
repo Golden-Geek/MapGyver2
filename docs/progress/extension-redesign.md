@@ -1048,3 +1048,17 @@ and MapGyver startup checks passed. The [manual qualification workflow](../../.g
 includes the Graph evaluator and topology suites. Evidence uses the
 `x18-graph-` prefix with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/3074bf73ba81771d2a8f0e6778cb7c29e734f3fb)
+
+## X19 native control checkpoint
+
+The [protocol review](../../golden/docs/architecture/native-helper-control.md)
+records launch authority and platform ownership. The [in-memory tests](../../golden/crates/golden_extensions/tests/native_control.rs)
+verify length-prefixed framing, host-stamped identity, schema and version
+negotiation, credit windows, and rejection of malformed messages. The SDK
+types and the language-neutral fixture share the Rust wire contract.
+
+The [manual qualification workflow](../../.github/workflows/mapgyver-qualification.yml)
+includes the native control tests. Locked Rust tests, SDK generation and
+MapGyver startup checks passed. Evidence uses the `x19-native-contract-` prefix
+with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/95db8143579f1fb8baa65ff354b0d1595dcff4fc)
