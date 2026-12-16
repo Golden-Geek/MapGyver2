@@ -16,6 +16,7 @@ commands.allow = [
   "write_app_data_file",
   "write_file_in_directory",
   "create_extension",
+  "manage_extensions",
   "check_app_update",
   "download_app_update",
   "cancel_app_update_download",
