@@ -7,8 +7,9 @@ import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openNativeEditor } from './native-editor.mjs';
+import { verifyAuthoredControls, readAuthoredControls } from './extension-authored-controls.mjs';
 
-const [fixture, levelArchive, evidenceDirectory] = process.argv.slice(2);
+const [fixture, levelArchive, evidenceDirectory, controlsFlag] = process.argv.slice(2);
 assert(
 	fixture && levelArchive && evidenceDirectory,
 	'Supply the Level fixture binary, archive, and a fresh evidence directory.'
@@ -31,6 +32,7 @@ const defaultProvider = 'fixture.core:identity';
 const double = 'studio.levels:double';
 const commandId = 'fixture.core:apply-level';
 const commandLabel = 'Apply Level transform';
+const withControls = controlsFlag === '--authored-controls';
 
 async function post(base, route, body, token) {
 	const response = await fetch(`${base}/api/ui/${route}`, {
@@ -207,7 +209,9 @@ async function headlessApply() {
 		}
 		assert.equal((await client.request('project-load', { path: document })).path, document);
 		await waitForChoice(client, double);
-		return await client.apply();
+		const receipt = await client.apply();
+		const controls = withControls ? readAuthoredControls(await client.snapshot()) : undefined;
+		return { receipt, controls };
 	} finally {
 		await writeFile(stop, 'stop');
 		try {
@@ -225,6 +229,7 @@ let native;
 let selected;
 let fallback;
 let commands;
+let controls;
 try {
 	native = await openNativeEditor({
 		executable,
@@ -304,6 +309,7 @@ try {
 	await page.keyboard.press('Control+y');
 	await waitForChoice(client, double);
 	commands = await verifyCommandPlacements(page, client);
+	if (withControls) controls = await verifyAuthoredControls(page, client);
 	await openManager();
 	assert.equal(await choose.inputValue(), double);
 	assert.equal(await effective.textContent(), double);
@@ -350,7 +356,16 @@ try {
 }
 
 const headless = await headlessApply();
-assert.deepEqual(headless, fallback);
-const report = { contract, digest, commands, selected, fallback, headless };
+assert.deepEqual(headless.receipt, fallback);
+assert.deepEqual(headless.controls, controls?.saved);
+const report = {
+	contract,
+	digest,
+	commands,
+	controls,
+	selected,
+	fallback,
+	headless: headless.receipt
+};
 await writeFile(path.join(directory, 'verification.json'), JSON.stringify(report, null, 2) + '\n');
 console.log(JSON.stringify(report));
