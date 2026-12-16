@@ -900,3 +900,27 @@ and text editor regressions passed. MapGyver passed the Source Inspector,
 catalog and Save, New and Load checks. Renderer diagnostics and the combined
 live view rebinding proof remain in X15.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/820688b87646da99387ffaa5fee985f0c0be86d3)
+
+## X15 workbench acceptance
+
+The native Level workbench kept both target tabs through a failed author build
+and rebound them after a valid build during a captured drag. The unrelated
+package kept its generation. Camera, focus and tab order survived the reload.
+Golden finalized the accepted drag as one Undo entry and rejected later
+samples and requests tied to the retired renderer. Two close and reopen
+cycles preserved one running behavior instance, verified by three
+consecutive command results.
+
+The renderer failure mapped to `renderer-fault.ts:2:9` through the same
+attached revision. The test also covered pressure, Escape, target deletion,
+Undo and project reopen. The headless host reopened the saved project,
+retained gains of 6 and 7 and ran the same command. Earlier command, shortcut,
+typed control and isolation proofs cover the other workbench entry points.
+
+Run the [native view test](../../apps/mapgyver/tests/browser/native-extension-views.mjs)
+with the Level fixture binary, debug viewport archive, fresh evidence directory,
+`--workbench-reload`, portable tool directory and unrelated Level archive.
+Reports use the `x15-rebinding-` prefix with the X00 evidence. Locked Golden
+checks, extension, transport and UI tests and repeat code generation passed. Bundled MapGyver
+passed the Source Inspector, catalog and Save, New and Load checks.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/ce1f4bb8dcb2bec75f74cbfac7075fd6fa77731c)

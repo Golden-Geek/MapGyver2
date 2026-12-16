@@ -4,12 +4,12 @@ Updated 16 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `██████░░░░` **60%** | 15 / 25 gates |
+| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `██████░░░░` **64%** | 16 / 25 gates |
 | [Phase 0 · Remove the experiment](extension-redesign.md) | `██████████` **100%** | 2 / 2 gates |
 | [Phase 1 · Golden foundation](extension-redesign.md#x02-portable-contracts) | `██████████` **100%** | 5 / 5 gates |
 | [Phase 2 · First behavior loop](extension-redesign.md#x07-generic-authored-objects) | `██████████` **100%** | 5 / 5 gates |
 | [Phase 3 · Developer experience](extension-redesign.md#x12-public-author-cli) | `██████████` **100%** | 2 / 2 gates |
-| [Phase 4 · Workbench](extension-redesign.md#x15-mapped-behavior-diagnostics-checkpoint) | `█████░░░░░` **50%** | 1 / 2 gates |
+| [Phase 4 · Workbench](extension-redesign.md#x15-workbench-acceptance) | `██████████` **100%** | 2 / 2 gates |
 | Phase 5 · Execution and modules | `░░░░░░░░░░` **0%** | 0 / 4 gates |
 | Phase 6 · MapGyver adoption | `░░░░░░░░░░` **0%** | 0 / 3 gates |
 | Phase 7 · Qualification | `░░░░░░░░░░` **0%** | 0 / 2 gates |
@@ -18,12 +18,12 @@ Updated 16 December 2026. Only accepted gates count toward delivery.
 
 [Presets and release CI status before the redesign](https://github.com/Golden-Geek/MapGyver2/blob/bb9c1ab236862b9788ec559c4a696c1efff9016d/docs/progress/mapgyver-status.md)
 
-Phases 0 through 3 accepted. [Verification ledger](extension-redesign.md)
+Phases 0 through 4 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X15 checkpoint. Source-mapped behavior faults and recovery verified. [Verification](extension-redesign.md#x15-mapped-behavior-diagnostics-checkpoint)
+- X15 accepted. Live view rebinding, renderer diagnostics and headless recovery verified. [Verification](extension-redesign.md#x15-workbench-acceptance)
 
 ## Next
 
-- Finish renderer diagnostics and the live view rebinding proof for X15.
+- X16 bounded Wasm execution and generated guest kit.

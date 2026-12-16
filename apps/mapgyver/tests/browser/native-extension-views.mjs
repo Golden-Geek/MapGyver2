@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { build, preview } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { openNativeEditor } from './native-editor.mjs';
+import { verifyHeadlessReload, verifyViewReload } from './extension-view-reload.mjs';
 
-const [fixture, archive, evidence, mode] = process.argv.slice(2);
-const viewportEdit = mode === '--viewport-edit';
+const [fixture, archive, evidence, mode, portableTool, unrelatedArchive] = process.argv.slice(2);
+const workbenchReload = mode === '--workbench-reload';
+const viewportEdit = mode === '--viewport-edit' || workbenchReload;
 const viewport = mode === '--viewport' || viewportEdit;
 assert(
 	fixture && archive && evidence,
@@ -15,6 +17,12 @@ assert(
 );
 const directory = path.resolve(evidence);
 await mkdir(directory);
+const launchArguments = ['--install-extension', path.resolve(archive)];
+if (workbenchReload) {
+	assert(portableTool && unrelatedArchive, 'Supply the portable author tool and an unrelated Level archive.');
+	const digest = createHash('sha256').update(await readFile(unrelatedArchive)).digest('hex');
+	launchArguments.push('--install-extension', path.resolve(unrelatedArchive), '--enable-extension', 'studio.levels', digest);
+}
 
 async function beginViewportDrag(page, canvas) {
 	const box = await canvas.boundingBox();
@@ -111,11 +119,11 @@ async function verifyViewport(page, output, canvas) {
 	return { latestMoves, strokeMoves: 20, overloadPrefix: accepted, cancelled: 3, hostPan: true };
 }
 
-let frontend, native;
+let frontend, native, report;
 try {
 	native = await openNativeEditor({
 		executable: path.resolve(fixture),
-		launchArguments: ['--install-extension', path.resolve(archive)],
+		launchArguments,
 		appDataDirectory: path.join(directory, 'profile'),
 		environment: {
 			LOCALAPPDATA: path.join(directory, 'local'),
@@ -184,6 +192,7 @@ try {
 		assert(ack.success, JSON.stringify(ack));
 	};
 	assert.equal((await request('extension-views')).status, 401);
+	assert.equal((await request('extension-view/failure', {})).status, 401);
 	token = (await query('session', {})).token;
 	assert.deepEqual(await query('extension-views'), []);
 
@@ -398,6 +407,11 @@ try {
 	await show(alpha, 6);
 	if (viewport) await output.filter({ hasText: '| idle' }).waitFor();
 	assert.equal((await request('extension-view', follow)).ok, false);
+	const liveReload = workbenchReload ? await verifyViewReload({
+		page, directory, portableTool, alpha, beta, gainAt, query, request, edit, snapshot,
+		manager, button, dialog, tab, show, open, canvas, output, beginDrag: beginViewportDrag,
+		moveDrag: moveViewportDrag
+	}) : undefined;
 
 	await manager('Active');
 	await button('Disable').click();
@@ -426,24 +440,37 @@ try {
 	await tab(alpha).getByRole('button', { name: 'Close panel' }).click();
 	await page.locator('iframe[title="Level Meter"]').waitFor({ state: 'detached' });
 	assert.equal((await snapshot()).history.undo_len, graph.history.undo_len + 1);
+	if (liveReload) {
+		const document = path.join(directory, 'restored-viewport-project.json');
+		assert((await query('project-save', { path: document })).ok);
+		assert.equal((await query('project-load', { path: document })).path, document);
+		const reopened = await snapshot();
+		assert.notEqual(reopened.project_generation, graph.project_generation);
+		assert.equal(gainAt(reopened), 6);
+		assert.equal(gainAt(reopened, betaGain), 7);
+		assert.equal((await request('extension-view', follow)).ok, false);
+		liveReload.projectRestored = true;
+	}
 	assert.deepEqual(violations, []);
-	const report = {
+	report = {
 		isolated,
 		viewport: checkedViewport,
 		viewportEdit: checkedEdit,
+		liveReload,
 		view: descriptor.id,
 		targets: [alpha.uuid, beta.uuid],
 		rebound: replacement.generation
 	};
-	await writeFile(path.join(directory, 'verification.json'), JSON.stringify(report, null, 2));
-	console.log(JSON.stringify(report));
 } catch (error) {
 	if (native) {
 		await writeFile(
 			path.join(directory, 'workbench-failure.txt'),
 			await native.page.locator('body').innerText()
 		);
-		await native.page.screenshot({ path: path.join(directory, 'workbench-failure.png') });
+		await native.page.screenshot({
+			path: path.join(directory, 'workbench-failure.png'),
+			mask: [native.page.getByRole('textbox', { name: 'Connection address' })]
+		});
 	}
 	throw error;
 } finally {
@@ -456,3 +483,6 @@ try {
 		}
 	}
 }
+if (workbenchReload) report.headless = await verifyHeadlessReload(fixture, directory, report.targets);
+await writeFile(path.join(directory, 'verification.json'), JSON.stringify(report, null, 2));
+console.log(JSON.stringify(report));
