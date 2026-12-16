@@ -1181,3 +1181,16 @@ was byte-identical on the second run. UI checks and MapGyver startup and authori
 passed. The manual `extension-native-control` lane includes the software fixture.
 Local evidence uses the `x19-stream-control-` prefix with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/f81f9045d4eb4475fee96c77fdc0b01aa4dc4897)
+
+## X19 platform mapping checkpoint
+
+The owned-process fixture verified transfer to the intended helper, 300,033-byte
+frames, slot reuse, acknowledged detach, and retirement after helper exit with
+outstanding slots. The fixture ran on Windows x64, delegated Linux x64, and both
+macOS 15 architectures. [Native fixture](../../golden/crates/golden_extensions/tests/fixtures/native_shared_mapping.rs)
+· [macOS qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49866546092)
+· [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/0662029eb9342f87b258ca0975c7a33341189939)
+
+MapGyver startup, authoring, and UI checks passed. The local evidence uses the
+`x19-platform-mapping-` prefix with the X00 logs. Production admission and
+consumer routing, GPU sharing, and the independent external packages remain open.
