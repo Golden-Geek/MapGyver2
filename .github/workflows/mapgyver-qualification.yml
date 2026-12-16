@@ -7,7 +7,7 @@ on:
         description: Platforms to qualify
         type: choice
         default: all
-        options: [all, desktop, linux-arm, windows-arm64, extension-video, extension-audio, extension-timeline, extension-graph]
+        options: [all, desktop, linux-arm, windows-arm64, extension-video, extension-audio, extension-timeline, extension-graph, extension-native-control]
       arm64_particle_performance:
         description: Include hardware particle performance measurements on Windows ARM64
         type: boolean
@@ -132,3 +132,22 @@ jobs:
           cargo test-fast --locked -p golden_core --features graph-extensions --test extension_graph
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test-fast --locked -p golden_graph
+
+  extension-native-control:
+    if: inputs.platform == 'extension-native-control'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install the pinned Rust toolchain
+        shell: pwsh
+        run: ./tools/bootstrap/install-rust-toolchain.ps1
+      - name: Verify native control framing and negotiation in memory
+        working-directory: golden
+        shell: pwsh
+        run: cargo test-fast --locked -p golden_extensions --test native_control
