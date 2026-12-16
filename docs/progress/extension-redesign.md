@@ -1284,3 +1284,20 @@ the selected CA as the endpoint's sole trust root passed on all three platforms.
 QuickJS, publisher, npm and SDK checks and MapGyver startup and authoring passed.
 Local evidence uses the `x19-network-broker-` prefix with the X00 logs.
 [Manual qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49901281971)
+
+## X19 device broker checkpoint
+
+The host binds a live device connection and permitted access mode to an exact
+package digest and declared scope. QuickJS uses call-scoped handles for bounded
+events and commands. Writes also require the `localResource` service effect.
+The trusted device owner checks the command's authority and deadline at I/O.
+Disconnect, replacement, cancellation and revocation invalidate pending work.
+[Golden change](https://github.com/Golden-Geek/GoldenCore/commit/dc59224918a9e571646d97587a7d1d1ccb56e526)
+· [Production fixture](../../golden/crates/golden_core/engine/tests/extension_device_broker.rs)
+
+Windows, Linux and Intel macOS software fixtures verified binary events and
+commands, access refusals, event overrun, connection retirement and cancellation
+on the active device owner.
+QuickJS, publisher, npm and SDK checks and MapGyver startup and authoring passed.
+Local evidence uses the `x19-device-broker-` prefix with the X00 logs.
+[Manual qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49906516773)

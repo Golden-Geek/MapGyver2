@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X18 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X19 QuickJS services can use call-scoped HTTP(S) endpoints selected by the host. [Verification](extension-redesign.md#x19-network-broker-checkpoint)
+- X19 QuickJS services can receive events and send approved commands over host-selected device connections. [Verification](extension-redesign.md#x19-device-broker-checkpoint)
 
 ## Next
 
-- X19 device broker and qualification with two external packages.
+- X19 qualification with two external packages.
