@@ -87,7 +87,7 @@ try {
 			'-NoProfile',
 			'-NonInteractive',
 			'-File',
-			fileURLToPath(new URL('../native/select-extension-folder.ps1', import.meta.url)),
+			fileURLToPath(new URL('../native/select-extension-path.ps1', import.meta.url)),
 			'-ProcessId',
 			String(app.pid),
 			'-Title',

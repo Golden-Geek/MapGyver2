@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory = $true)][int]$ProcessId,
     [Parameter(Mandatory = $true)][string]$Title,
-    [string]$Folder
+    [string]$Folder,
+    [string]$FilePath
 )
 
 $ErrorActionPreference = 'Stop'
@@ -10,7 +11,7 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 
-public static class ExtensionFolderPicker
+public static class ExtensionPathPicker
 {
     [DllImport("user32.dll")]
     public static extern bool IsChild(IntPtr parent, IntPtr child);
@@ -41,42 +42,46 @@ do {
 if (!$dialog) { throw "Cannot find '$Title' in MapGyver process $ProcessId." }
 
 $controls = $dialog.FindAll($descendants, [System.Windows.Automation.Condition]::TrueCondition)
-$buttonId = if ($Folder) { '1' } else { '2' }
+$selectedPath = if ($FilePath) { $FilePath } else { $Folder }
+$buttonId = if ($selectedPath) { '1' } else { '2' }
 $button = $controls | Where-Object {
     $_.Current.AutomationId -eq $buttonId -and $_.Current.NativeWindowHandle
 } | Select-Object -First 1
 $inputField = $controls | Where-Object {
-    $_.Current.AutomationId -eq '1152' -and $_.Current.NativeWindowHandle
+    $_.Current.NativeWindowHandle -and (
+        ($FilePath -and $_.Current.ClassName -eq 'Edit' -and $_.Current.AutomationId -in @('1001', '1148')) -or
+        ($Folder -and $_.Current.AutomationId -eq '1152')
+    )
 } | Select-Object -First 1
 
-if (!$button -or ($Folder -and !$inputField)) {
+if (!$button -or ($selectedPath -and !$inputField)) {
     $available = $controls | Select-Object -First 60 | ForEach-Object {
-        "$($_.Current.Name) [$($_.Current.AutomationId), $($_.Current.ControlType.ProgrammaticName)]"
+        "$($_.Current.Name) [$($_.Current.AutomationId), $($_.Current.ClassName), $($_.Current.ControlType.ProgrammaticName)]"
     }
     throw "Cannot operate '$Title'. Available controls $($available -join ', ')"
 }
 $dialogHandle = [IntPtr]$dialog.Current.NativeWindowHandle
 $buttonHandle = [IntPtr]$button.Current.NativeWindowHandle
 # The common dialog may expose its edit and buttons as raw panes without UI Automation patterns.
-if (![ExtensionFolderPicker]::IsChild($dialogHandle, $buttonHandle)) {
-    throw "The folder picker button is outside the owned dialog."
+if (![ExtensionPathPicker]::IsChild($dialogHandle, $buttonHandle)) {
+    throw "The picker button is outside the owned dialog."
 }
-if ($Folder) {
+if ($selectedPath) {
     $inputHandle = [IntPtr]$inputField.Current.NativeWindowHandle
-    if (![ExtensionFolderPicker]::IsChild($dialogHandle, $inputHandle)) {
-        throw "The folder picker input is outside the owned dialog."
+    if (![ExtensionPathPicker]::IsChild($dialogHandle, $inputHandle)) {
+        throw "The picker input is outside the owned dialog."
     }
     $result = [UIntPtr]::Zero
     $setTextMessage = 0x000C # WM_SETTEXT
     $abortIfHung = 2 # SMTO_ABORTIFHUNG
-    $received = [ExtensionFolderPicker]::SetText(
-        $inputHandle, $setTextMessage, [UIntPtr]::Zero, $Folder, $abortIfHung, 2000, [ref]$result
+    $received = [ExtensionPathPicker]::SetText(
+        $inputHandle, $setTextMessage, [UIntPtr]::Zero, $selectedPath, $abortIfHung, 2000, [ref]$result
     )
     if ($received -eq [IntPtr]::Zero -or $result -eq [UIntPtr]::Zero) {
-        throw "Cannot set the folder picker input."
+        throw "Cannot set the picker input."
     }
 }
 $clickMessage = 0x00F5 # BM_CLICK
-if (![ExtensionFolderPicker]::PostMessage($buttonHandle, $clickMessage, [UIntPtr]::Zero, [IntPtr]::Zero)) {
-    throw "Cannot click the folder picker button."
+if (![ExtensionPathPicker]::PostMessage($buttonHandle, $clickMessage, [UIntPtr]::Zero, [IntPtr]::Zero)) {
+    throw "Cannot click the picker button."
 }

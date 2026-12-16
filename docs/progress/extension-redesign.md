@@ -671,3 +671,28 @@ The locked Golden workspace check, eight desktop launch tests, 447 Golden UI
 tests and both UI checks passed. Bundled MapGyver passed the Source Inspector,
 catalog and Save, New and Open smoke checks.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/64a73558f2102930d8c2bdba96b450039b86b1a4)
+
+## X14 local manager and registry checkpoint
+
+The bundled Windows workbench installed two revisions through **File → Manage
+Extensions…**. Installing staged each archive. The required read scope needed
+explicit approval, and saving it left the original release active until Apply
+Update. The unselected optional observe scope stayed unapproved. Revoking the
+read scope made the package unavailable. Disable and Remove then cleared its
+managed selection and archives. The project history stayed unchanged through
+the update. The exported SDK matched the ordinary host export.
+
+The Registry view showed `studio.manager-proof:greet` for
+`studio.manager-proof.greet@1`. The ordinary headless host reopened the same
+profile and reported the same provider, exact active archive, and scope through
+`--export-extension-registry`. Run
+`node apps/mapgyver/tests/browser/native-extension-manager.mjs <portable-tool> <new-evidence-directory>`
+from the MapGyver root with a bundled Windows debug build. The report, archives
+and registry JSON are stored under `x14-manager-native-2` with the X00 evidence.
+
+The locked Golden workspace check, seven catalog tests, nine launch tests,
+three development regressions, 447 Golden UI tests and both UI checks passed.
+Repeated code generation produced identical files. Bundled MapGyver passed the
+Source Inspector, catalog and Save, New and Open smoke checks. The desktop
+Create Extension regression reproduced the X13 archive digest.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/7f7ffe35c89bebf7e98075d23329f69c08b7dfbe)
