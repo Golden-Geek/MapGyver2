@@ -744,3 +744,29 @@ tests and both UI checks passed. Repeated code generation produced identical
 command contracts. Bundled MapGyver passed the Source Inspector, catalog and
 Save, New and Load checks.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/a003cf6d6d9b5f2dca3f73ac98e02882c3b8f5c1)
+
+## X14 typed controls and gestures
+
+X14 accepted with the [local manager and registry](#x14-local-manager-and-registry-checkpoint),
+[project provider selector](#x14-project-provider-selector-checkpoint) and
+[item commands](#x14-item-commands-checkpoint) proofs.
+
+The native workbench created Level Controls from the package catalog. A standard
+Golden Folder held its Float and Boolean parameters. A completed drag produced
+one Undo entry. Switching targets while an update was in flight finalized the
+admitted value and dropped later preview samples. Undo restored the previous
+value and a subsequent keyboard gesture could acquire a fresh edit session.
+Reset restored the declared default. The headless host reopened the same UUID
+and edited values after the package was disabled.
+
+Pack the [Level Controls fixture](https://github.com/Golden-Geek/GoldenCore/blob/22594ffb3e37c36e188b0cd5be128e8934aebd82/crates/golden_extensions/tests/fixtures/level-controls/extension.ts)
+with the portable author tool and the Level host SDK. Run the
+[native Level runner](../../apps/mapgyver/tests/browser/native-extension-selector.mjs)
+with the fixture binary, archive, fresh evidence directory and `--authored-controls`.
+The report is under `x14-controls-verified` with the X00 evidence. The locked
+Golden workspace check, 13 extension tests, 447 Golden UI tests and both UI
+checks passed. Bundled MapGyver passed the extension manager, Source Inspector,
+catalog and Save, New and Load checks. The Golden collection virtualization
+assertion and MapGyver Matrix Transition Time visibility assertion also failed
+with the published UI, reproducing both failures before the gesture change.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/22594ffb3e37c36e188b0cd5be128e8934aebd82)
