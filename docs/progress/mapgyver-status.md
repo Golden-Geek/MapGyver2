@@ -9,7 +9,7 @@ Updated 16 December 2026. Only accepted gates count toward delivery.
 | [Phase 1 · Golden foundation](extension-redesign.md#x02-portable-contracts) | `██████████` **100%** | 5 / 5 gates |
 | [Phase 2 · First behavior loop](extension-redesign.md#x07-generic-authored-objects) | `██████████` **100%** | 5 / 5 gates |
 | [Phase 3 · Developer experience](extension-redesign.md#x12-public-author-cli) | `██████████` **100%** | 2 / 2 gates |
-| [Phase 4 · Workbench](extension-redesign.md#x14-typed-controls-and-gestures) | `█████░░░░░` **50%** | 1 / 2 gates |
+| [Phase 4 · Workbench](extension-redesign.md#x15-isolated-editor-checkpoint) | `█████░░░░░` **50%** | 1 / 2 gates |
 | Phase 5 · Execution and modules | `░░░░░░░░░░` **0%** | 0 / 4 gates |
 | Phase 6 · MapGyver adoption | `░░░░░░░░░░` **0%** | 0 / 3 gates |
 | Phase 7 · Qualification | `░░░░░░░░░░` **0%** | 0 / 2 gates |
@@ -22,8 +22,8 @@ Phases 0 through 3 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X14 accepted. Typed controls, grouped gestures, Undo, Reset and headless reopen verified. [Verification](extension-redesign.md#x14-typed-controls-and-gestures)
+- X15 checkpoint. Isolated editors, target invalidation and tab rebinding verified. [Verification](extension-redesign.md#x15-isolated-editor-checkpoint)
 
 ## Next
 
-- X15. Isolated views and editor targeting.
+- Continue X15 with viewport overlays, interaction arbitration and development feedback.

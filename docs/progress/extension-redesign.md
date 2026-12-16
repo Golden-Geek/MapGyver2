@@ -770,3 +770,30 @@ catalog and Save, New and Load checks. The Golden collection virtualization
 assertion and MapGyver Matrix Transition Time visibility assertion also failed
 with the published UI, reproducing both failures before the gesture change.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/22594ffb3e37c36e188b0cd5be128e8934aebd82)
+
+## X15 isolated editor checkpoint
+
+Packages declare an editor for their authored type and request a read grant for
+the direct fields it projects. Golden opens the editor from the item's context
+menu in the ordinary dock. The first renderer returns text from a browser
+worker in an opaque sandbox. The workbench validates the package generation,
+project, target attachment and grant before handing it source or field values.
+
+The native Level host opened two meters with distinct values and confirmed
+that only the declared Gain field reached the renderer. The fixture observed
+parent document access denied and network fetches blocked in both the frame and
+the worker. Deleting a target removed its frame and invalidated the old read.
+Undo restored the item and rebound its tab. Disabling and enabling the package
+rebound both existing tabs to the new generation. Closing both removed their
+frames and opening the editors created no project history.
+
+Pack the [Isolated Views fixture](https://github.com/Golden-Geek/GoldenCore/tree/36b6ee74f25a32107595733d775ddff25345244c/crates/golden_extensions/tests/fixtures/isolated-view)
+with the Golden author tool and a Level host SDK.
+Run the [native view proof](../../apps/mapgyver/tests/browser/native-extension-views.mjs)
+with the Level fixture binary, archive and a fresh evidence directory. Evidence
+is under `x15-view-native-verified` with the X00 records. Locked Golden checks, 31
+extension package tests, 13 runtime tests and 447 Golden UI tests passed.
+The author CLI and X14 regressions passed. Bundled MapGyver passed the Source
+Inspector, catalog and Save, New and Load checks. Repeated code generation
+and packing reproduced the contracts and archive.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/36b6ee74f25a32107595733d775ddff25345244c)
