@@ -1,0 +1,270 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { openNativeEditor } from './native-editor.mjs';
+
+const [fixture, levelArchive, evidenceDirectory] = process.argv.slice(2);
+assert(
+	fixture && levelArchive && evidenceDirectory,
+	'Supply the Level fixture binary, archive, and a fresh evidence directory.'
+);
+const directory = path.resolve(evidenceDirectory);
+const executable = path.resolve(fixture);
+const archive = path.resolve(levelArchive);
+const digest = createHash('sha256')
+	.update(await readFile(archive))
+	.digest('hex');
+const environment = {
+	GOLDEN_LEVEL_WORKBENCH_FIXTURE: '1',
+	GOLDEN_EXTENSION_FIXTURE_GATE: directory,
+	APPDATA: path.join(directory, 'profile'),
+	LOCALAPPDATA: path.join(directory, 'local')
+};
+const document = path.join(directory, 'provider-choice.json');
+const contract = 'fixture.level.transform@1';
+const defaultProvider = 'fixture.core:identity';
+const double = 'studio.levels:double';
+
+async function post(base, route, body, token) {
+	const response = await fetch(`${base}/api/ui/${route}`, {
+		method: 'POST',
+		headers: {
+			'Content-Type': 'application/json',
+			...(token ? { Authorization: `Bearer ${token}` } : {})
+		},
+		body: JSON.stringify(body),
+		signal: AbortSignal.timeout(6000)
+	});
+	const result = await response.json();
+	assert(response.ok, `${route} returned ${response.status}: ${JSON.stringify(result)}`);
+	return result;
+}
+
+async function api(base) {
+	const session = await post(base, 'session', {});
+	const request = (route, body) => post(base, route, body, session.token);
+	const snapshot = () => request('snapshot', { scope: 'wholeGraph' });
+	const intent = async (value) => {
+		const ack = await request('intent', value);
+		assert(ack.success, JSON.stringify(ack));
+		return ack;
+	};
+	const apply = async () => {
+		const { nodes } = await snapshot();
+		const target = nodes.find((node) => node.node_type === 'level');
+		assert(target);
+		const ack = await intent({
+			kind: 'invokeAppOperation',
+			namespace: 'fixture',
+			operation: 'apply-level',
+			payload: { target: target.uuid }
+		});
+		return ack.result.value;
+	};
+	return { request, snapshot, intent, apply };
+}
+
+async function waitForChoice(client, expected, undoLength) {
+	const deadline = Date.now() + 8000;
+	for (;;) {
+		const graph = await client.snapshot();
+		const node = graph.nodes.find((entry) => entry.decl_id === 'level_transform');
+		if (
+			node?.data.param?.value.Enum === expected &&
+			(undoLength === undefined || graph.history.undo_len === undoLength)
+		)
+			return graph;
+		assert(
+			Date.now() < deadline,
+			`Timed out waiting for ${expected}: ${JSON.stringify(node?.data.param?.value)}`
+		);
+		await delay(40);
+	}
+}
+
+async function headlessApply() {
+	const listener = createServer().listen(0, '127.0.0.1');
+	await once(listener, 'listening');
+	const port = listener.address().port;
+	await new Promise((resolve) => listener.close(resolve));
+	const stop = path.join(directory, 'headless.stop');
+	const child = spawn(
+		executable,
+		['--headless', '--no-frontend', '--no-remote', '--automation-shutdown-file', stop],
+		{
+			windowsHide: true,
+			env: { ...process.env, ...environment, GC_UI_BIND: `127.0.0.1:${port}` },
+			stdio: ['ignore', 'pipe', 'pipe']
+		}
+	);
+	let log = '';
+	for (const stream of [child.stdout, child.stderr])
+		stream.on('data', (data) => {
+			log += data;
+		});
+	const exited = once(child, 'close');
+	const watchdog = setTimeout(() => child.kill(), 30_000);
+	try {
+		let client;
+		const deadline = Date.now() + 15_000;
+		while (!client) {
+			assert.equal(child.exitCode, null, log);
+			try {
+				client = await api(`http://127.0.0.1:${port}`);
+			} catch (error) {
+				if (Date.now() >= deadline) throw error;
+				await delay(40);
+			}
+		}
+		assert.equal((await client.request('project-load', { path: document })).path, document);
+		await waitForChoice(client, double);
+		return await client.apply();
+	} finally {
+		await writeFile(stop, 'stop');
+		try {
+			assert.deepEqual(await exited, [0, null], log);
+			await writeFile(path.join(directory, 'headless.log'), log);
+		} finally {
+			clearTimeout(watchdog);
+		}
+	}
+}
+
+await mkdir(directory);
+let frontend;
+let native;
+let selected;
+let fallback;
+try {
+	native = await openNativeEditor({
+		executable,
+		launchArguments: [
+			'--install-extension',
+			archive,
+			'--enable-extension',
+			'studio.levels',
+			digest
+		],
+		appDataDirectory: environment.APPDATA,
+		environment,
+		prepareFrontend: async (port) => {
+			const { build, preview } = await import('vite');
+			const { svelte } = await import('@sveltejs/vite-plugin-svelte');
+			const root = path.resolve('golden/packages/golden-ui/tests/browser/fixture');
+			const outDir = path.join(directory, 'frontend');
+			await build({
+				configFile: false,
+				root,
+				logLevel: 'warn',
+				plugins: [svelte({ configFile: false })],
+				define: { LEVEL_FIXTURE_BACKEND_PORT: JSON.stringify(port) },
+				build: {
+					outDir,
+					emptyOutDir: false,
+					rollupOptions: { input: path.join(root, 'project-provider.html') }
+				}
+			});
+			frontend = await preview({
+				configFile: false,
+				root,
+				logLevel: 'warn',
+				build: { outDir },
+				preview: { host: '127.0.0.1', port: 0, strictPort: true }
+			});
+			return `http://127.0.0.1:${frontend.httpServer.address().port}/project-provider.html`;
+		}
+	});
+	const { page, base } = native;
+	page.setDefaultTimeout(15_000);
+	const client = await api(base);
+	const dialog = page.getByRole('dialog', { name: 'Extensions', exact: true });
+	const button = (name) => dialog.getByRole('button', { name, exact: true });
+	const showRegistry = async () => {
+		await button('Registry').click();
+		await dialog.getByRole('button', { name: contract, exact: true }).click();
+	};
+	const openManager = async () => {
+		await page.getByRole('button', { name: 'Open File menu' }).click();
+		await page.getByRole('menuitem', { name: 'Manage Extensions…' }).click();
+		await showRegistry();
+	};
+	const choose = dialog.getByRole('combobox', { name: 'Requested provider' });
+	const effective = dialog
+		.locator('dt')
+		.filter({ hasText: /^Effective provider$/ })
+		.locator('xpath=following-sibling::dd[1]');
+	await openManager();
+	assert.equal(await choose.inputValue(), '');
+	assert.equal(await effective.textContent(), defaultProvider);
+	const baseline = (await client.snapshot()).history.undo_len;
+	await choose.selectOption(double);
+	assert.equal((await waitForChoice(client, double)).history.undo_len, baseline + 1);
+	selected = await client.apply();
+	assert.deepEqual(selected, {
+		requested: double,
+		implementation: double,
+		status: 'selected',
+		output: { value: 6 }
+	});
+	await button('Close').click();
+	await page.keyboard.press('Control+z');
+	await waitForChoice(client, double, baseline + 1);
+	await page.keyboard.press('Control+z');
+	await waitForChoice(client, 'default', baseline);
+	await page.keyboard.press('Control+y');
+	await waitForChoice(client, double);
+	await openManager();
+	assert.equal(await choose.inputValue(), double);
+	assert.equal(await effective.textContent(), double);
+	await button('Packages').click();
+	await button('studio.levels Active').click();
+	await button('Disable').click();
+	await button('studio.levels Installed · Disabled').waitFor();
+	await showRegistry();
+	await dialog
+		.getByText('The requested provider is unavailable. Using the default.', { exact: true })
+		.waitFor();
+	assert.equal(await choose.inputValue(), double);
+	assert.equal(await effective.textContent(), defaultProvider);
+	fallback = await client.apply();
+	assert.deepEqual(fallback, {
+		requested: double,
+		implementation: defaultProvider,
+		status: 'fallback',
+		output: { value: 3 }
+	});
+	assert((await client.request('project-save', { path: document })).ok);
+	await page.screenshot({ path: path.join(directory, 'provider-fallback.png') });
+	await choose.selectOption('');
+	await waitForChoice(client, 'default');
+	assert.equal((await client.apply()).status, 'default');
+} catch (error) {
+	if (native) {
+		await writeFile(
+			path.join(directory, 'workbench-failure.txt'),
+			await native.page.locator('body').innerText()
+		);
+		await native.page.screenshot({ path: path.join(directory, 'workbench-failure.png') });
+	}
+	throw error;
+} finally {
+	try {
+		await native?.close();
+	} finally {
+		if (frontend) {
+			frontend.httpServer.closeAllConnections();
+			await new Promise((resolve) => frontend.httpServer.close(resolve));
+		}
+	}
+}
+
+const headless = await headlessApply();
+assert.deepEqual(headless, fallback);
+const report = { contract, digest, selected, fallback, headless };
+await writeFile(path.join(directory, 'verification.json'), JSON.stringify(report, null, 2) + '\n');
+console.log(JSON.stringify(report));
