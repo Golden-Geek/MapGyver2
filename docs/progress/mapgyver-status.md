@@ -4,13 +4,13 @@ Updated 16 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `███████░░░` **68%** | 17 / 25 gates |
+| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `███████░░░` **72%** | 18 / 25 gates |
 | [Phase 0 · Remove the experiment](extension-redesign.md) | `██████████` **100%** | 2 / 2 gates |
 | [Phase 1 · Golden foundation](extension-redesign.md#x02-portable-contracts) | `██████████` **100%** | 5 / 5 gates |
 | [Phase 2 · First behavior loop](extension-redesign.md#x07-generic-authored-objects) | `██████████` **100%** | 5 / 5 gates |
 | [Phase 3 · Developer experience](extension-redesign.md#x12-public-author-cli) | `██████████` **100%** | 2 / 2 gates |
 | [Phase 4 · Workbench](extension-redesign.md#x15-workbench-acceptance) | `██████████` **100%** | 2 / 2 gates |
-| [Phase 5 · Execution and modules](extension-redesign.md#x17-video-admission-checkpoint) | `███░░░░░░░` **25%** | 1 / 4 gates |
+| [Phase 5 · Execution and modules](extension-redesign.md#x17-video-acceptance) | `█████░░░░░` **50%** | 2 / 4 gates |
 | Phase 6 · MapGyver adoption | `░░░░░░░░░░` **0%** | 0 / 3 gates |
 | Phase 7 · Qualification | `░░░░░░░░░░` **0%** | 0 / 2 gates |
 
@@ -22,8 +22,8 @@ Phases 0 through 4 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X17 checkpoint. Approved video packages rendered offscreen through wgpu and D3D11. [Verification](extension-redesign.md#x17-video-admission-checkpoint)
+- X17 accepted. Registry preparation and offscreen reload, revocation and recovery verified on wgpu and D3D11. [Verification](extension-redesign.md#x17-video-acceptance)
 
 ## Next
 
-- Connect Golden Video admission to registry preparation and test live updates and device recovery.
+- X18 Audio gain first, then Timeline sampling and Graph evaluation.

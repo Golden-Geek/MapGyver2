@@ -978,8 +978,26 @@ The Windows wgpu and D3D11 offscreen runs shared one step across two output
 extents. They cleared both outputs on revocation and seeded fresh state for
 the replacement generation. Locked software tests, generated types, UI
 checks and MapGyver startup regressions passed. Evidence uses the `x17-` prefix
-with the X00 logs. X17 remains open for registry-owned preparation, live
-updates and device recovery. The public author CLI packed the program and WGSL
+with the X00 logs. The public author CLI packed the program and WGSL
 with an offline fixture contract and rejected it against the default fixture
 host.
 [Golden preparation](https://github.com/Golden-Geek/GoldenCore/commit/c316572eece6389490129b0ce7fc3ba9a018d8ab) · [SDK typing](https://github.com/Golden-Geek/GoldenCore/commit/a71f0a81e7d8d8810b8a967193e18760942604f9)
+
+## X17 video acceptance
+
+The [registry fixture](../../golden/crates/golden_core/tests/extension_video.rs)
+used ordinary package staging, review and approval. A malformed update
+preserved the epoch and active renderer, and an unrelated package kept the
+same prepared program. A valid update changed both offscreen outputs after
+the previous generation cleared. Revoking the new approval cleared them again.
+Hosts that omit Video registration do not advertise the contract.
+
+The [recovery tests](../../golden/crates/golden_video/src/runtime/core/tests/package_recovery.rs)
+injected a device-loss status and rebuilt real wgpu and D3D11 resources.
+They verified fresh simulation state and rejected rebuild with a revoked owner.
+The [manual qualification workflow](../../.github/workflows/mapgyver-qualification.yml)
+has an `extension-video` lane with an optional offscreen run. Locked Rust and
+UI checks and MapGyver's Source Inspector, catalog and project lifecycle smoke
+checks passed on Windows. Evidence uses the `x17-registry-` and
+`x17-package-device-` prefixes with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/1ac9768530d96ae65667878cbedadc2076063104)
