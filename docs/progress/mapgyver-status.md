@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X18 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X19 Windows x64 manager launch, publication, and process-tree retirement verified. [Verification](extension-redesign.md#x19-windows-manager-checkpoint)
+- X19 Windows x64 typed native services and events verified. [Verification](extension-redesign.md#x19-windows-route-checkpoint)
 
 ## Next
 
-- X19 typed native service and event dispatch, then Linux and macOS ownership.
+- X19 Linux and macOS ownership, then bulk resources and external package qualification.

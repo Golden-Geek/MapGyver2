@@ -1122,3 +1122,15 @@ includes the fixture. Typed routes and bulk resource ownership remain pending.
 Locked Rust and UI checks and MapGyver startup passed. Evidence uses the
 `x19-native-manager-` prefix with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/1202b4864ec3010c79596f1425cde717c0861f47)
+
+## X19 Windows route checkpoint
+
+The [Windows route fixture](../../golden/crates/golden_core/engine/tests/fixtures/native_routes.rs)
+exercises a native service publisher and event stream through Golden's published
+service API, including a QuickJS relay. It verifies caller grants, schema checks, timeout and cancellation,
+and subscription revocation across generations. The [SDK proof](../../golden/crates/golden_extensions/tests/verify-sdk.mjs)
+packs a native service from its TypeScript entry and verifies the declared private
+dependency in the archive. Native resource streams and external qualification remain pending.
+Locked Rust and UI checks, repeat SDK generation, authoring, and MapGyver startup
+passed. Evidence uses the `x19-native-routes-` prefix with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/01d288543dc1988f40ddc87516d095db3c7020e2)
