@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { build, preview } from 'vite';
@@ -6,7 +7,8 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { openNativeEditor } from './native-editor.mjs';
 
 const [fixture, archive, evidence, mode] = process.argv.slice(2);
-const viewport = mode === '--viewport';
+const viewportEdit = mode === '--viewport-edit';
+const viewport = mode === '--viewport' || viewportEdit;
 assert(
 	fixture && archive && evidence,
 	'Supply the Level host, isolated-view archive and a fresh evidence directory.'
@@ -50,6 +52,12 @@ async function beginViewportDrag(page, canvas) {
 		await page.mouse.move(finish.x, finish.y);
 		await page.mouse.up();
 	};
+}
+
+async function moveViewportDrag(page, canvas, x) {
+	const box = await canvas.boundingBox();
+	assert(box);
+	await page.mouse.move(box.x + box.width * x, box.y + box.height * 0.5);
 }
 
 async function verifyViewport(page, output, canvas) {
@@ -194,10 +202,11 @@ try {
 	await button('Apply').click();
 	await button('studio.views Active').waitFor();
 	await button('Close').click();
-	const [descriptor] = await query('extension-views');
+	let [descriptor] = await query('extension-views');
 	assert.equal(descriptor.id, 'studio.views:meter');
 	assert.deepEqual(descriptor.fields, ['gain']);
 	assert.equal(descriptor.surface, viewport ? 'viewport' : 'text');
+	assert.equal(descriptor.editableTools, undefined);
 
 	const root = (await snapshot()).nodes.find((node) => node.node_type === 'level_workbench_root');
 	for (const [label, gain] of [
@@ -253,6 +262,7 @@ try {
 	};
 	await open(alpha, 4);
 	const checkedViewport = viewport ? await verifyViewport(page, output, canvas) : undefined;
+	assert.equal((await snapshot()).history.undo_len, graph.history.undo_len);
 	const isolated = viewport
 		? undefined
 		: await output.evaluate(async (_, host) => {
@@ -279,16 +289,112 @@ try {
 	const gain = graph.nodes.find(
 		(node) => alpha.children.includes(node.node_id) && node.decl_id === 'gain'
 	);
+	const gainAt = (current, node = gain) =>
+		current.nodes.find(({ uuid }) => uuid === node.uuid)?.data.param.value.Float;
+	const betaGain = graph.nodes.find(
+		(node) => beta.children.includes(node.node_id) && node.decl_id === 'gain'
+	);
+	let checkedEdit;
+	if (viewportEdit) {
+		assert.equal(gainAt(await snapshot()), 4);
+		await manager('Active');
+		await button('Disable').click();
+		await button('studio.views Installed · Disabled').click();
+		await dialog.getByRole('checkbox', { name: /command.*meter/i }).check();
+		await dialog.getByRole('checkbox', { name: /project write.*meter/i }).check();
+		await button('Save Approvals').click();
+		await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
+		await button('Apply').click();
+		await button('studio.views Active').waitFor();
+		await button('Close').click();
+		[descriptor] = await query('extension-views');
+		assert.deepEqual(descriptor.editableTools, ['position']);
+		await show(alpha, 4);
+
+		const attachment = (await query('extension-view', viewRequest(alpha))).attachment;
+		const denied = await query('intent', {
+			kind: 'invokeAppOperation',
+			namespace: 'golden.extension-viewport',
+			operation: 'gesture',
+			payload: {
+				phase: 'begin',
+				gesture: randomUUID(),
+				tool: 'position',
+				view: { ...viewRequest(alpha), attachment, includeSource: false }
+			}
+		});
+		assert.equal(denied.success, false);
+		assert.equal(denied.error_code, 'permission_denied');
+
+		async function waitGraph(predicate) {
+			const deadline = Date.now() + 6000;
+			let current;
+			do {
+				current = await snapshot();
+				if (predicate(current)) return current;
+				await new Promise((resolve) => setTimeout(resolve, 30));
+			} while (Date.now() < deadline);
+			throw new Error(`Viewport edit did not settle. Gain ${gainAt(current)}, undo ${current.history.undo_len}.`);
+		}
+		const changed = (current, value) => Math.abs(gainAt(current) - value) < 0.1;
+		const undoBefore = graph.history.undo_len;
+		const drag = await beginViewportDrag(page, canvas);
+		await drag(48);
+		const committed = await waitGraph(
+			(current) => changed(current, 7) && current.history.undo_len === undoBefore + 1
+		);
+		assert.equal(gainAt(committed, betaGain), 7);
+		await show(alpha, gainAt(committed));
+		await edit({ kind: 'undo' });
+		await show(alpha, 4);
+		await edit({ kind: 'redo' });
+		await show(alpha, gainAt(committed));
+		await edit({ kind: 'undo' });
+		await show(alpha, 4);
+
+		await beginViewportDrag(page, canvas);
+		await moveViewportDrag(page, canvas, 0.55);
+		const prefix = await waitGraph((current) => changed(current, 5.5));
+		await page.keyboard.press('Escape');
+		await moveViewportDrag(page, canvas, 0.9);
+		await page.mouse.up();
+		const cancelled = await waitGraph((current) => current.history.undo_len === undoBefore + 1);
+		assert.equal(gainAt(cancelled), gainAt(prefix));
+		await edit({ kind: 'undo' });
+		await show(alpha, 4);
+
+		await beginViewportDrag(page, canvas);
+		await moveViewportDrag(page, canvas, 0.65);
+		const closing = await waitGraph((current) => changed(current, 6.5));
+		await tab(alpha).getByRole('button', { name: 'Close panel' }).evaluate((button) => button.click());
+		await page.mouse.up();
+		const closed = await waitGraph((current) => current.history.undo_len === undoBefore + 1);
+		assert.equal(gainAt(closed), gainAt(closing));
+		await edit({ kind: 'undo' });
+		await open(alpha, 4);
+		checkedEdit = { gain: gainAt(committed), undoEntries: 1, escape: true, close: true, httpDenied: true };
+	}
 	await edit({ kind: 'setParam', node: gain.node_id, value: { Float: 6 }, behaviour: 'Coalesce' });
 	await show(alpha, 6);
 	await page.screenshot({ path: path.join(directory, 'editor.png') });
 	if (viewport) await beginViewportDrag(page, canvas);
+	if (viewportEdit) {
+		await moveViewportDrag(page, canvas, 0.8);
+		await output.filter({ hasText: /Gain 7\.9|Gain 8/ }).waitFor();
+	}
 	await edit({ kind: 'removeNode', node: alpha.node_id });
 	await page.getByText('The editor target is unavailable or inactive.', { exact: true }).waitFor();
 	if (viewport) await page.mouse.up();
 	assert.equal((await request('extension-view', follow)).ok, false);
 	await show(beta, 7);
 	await edit({ kind: 'undo' });
+	if (viewportEdit) {
+		const restored = await snapshot();
+		assert(Math.abs(gainAt(restored) - 8) < 0.1);
+		await edit({ kind: 'undo' });
+		assert.equal(gainAt(await snapshot()), 6);
+		checkedEdit.targetRemoval = true;
+	}
 	await show(alpha, 6);
 	if (viewport) await output.filter({ hasText: '| idle' }).waitFor();
 	assert.equal((await request('extension-view', follow)).ok, false);
@@ -302,6 +408,7 @@ try {
 	await page.locator('iframe[title="Level Meter"]').waitFor({ state: 'detached' });
 	await page
 		.getByText('The extension editor or its read grant is unavailable.', { exact: true })
+		.filter({ visible: true })
 		.first()
 		.waitFor();
 	await manager('Installed · Disabled');
@@ -323,6 +430,7 @@ try {
 	const report = {
 		isolated,
 		viewport: checkedViewport,
+		viewportEdit: checkedEdit,
 		view: descriptor.id,
 		targets: [alpha.uuid, beta.uuid],
 		rebound: replacement.generation
