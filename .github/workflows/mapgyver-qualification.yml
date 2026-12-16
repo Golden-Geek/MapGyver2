@@ -69,6 +69,11 @@ jobs:
           cargo test-fast --locked -p golden_core --features video-extensions-wgpu,video-extensions-d3d11 --test extension_video -- --ignored --test-threads=1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test-fast --locked -p golden_video --features extensions,d3d11,wgpu-backend --lib package_recovery -- --ignored --test-threads=1
+      - name: Verify native helper D3D11 texture sharing and retirement
+        if: inputs.video_offscreen
+        working-directory: golden
+        shell: pwsh
+        run: cargo test-fast --locked -p golden_video --features extensions,d3d11,wgpu-backend --lib native::frames::shared_texture_slots::tests::native_helper_gpu_slots_round_trip -- --ignored --exact --nocapture
 
   extension-audio:
     if: inputs.platform == 'extension-audio'
