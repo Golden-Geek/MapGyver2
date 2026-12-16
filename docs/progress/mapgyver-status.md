@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X18 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X19 QuickJS services can receive events and send approved commands over host-selected device connections. [Verification](extension-redesign.md#x19-device-broker-checkpoint)
+- X19 Payload Audit is built outside the host workspace and publishes checksum events after local native approval. [Verification](extension-redesign.md#x19-external-native-service-checkpoint)
 
 ## Next
 
-- X19 qualification with two external packages.
+- X19 qualification of an independent GPU producer with a native editor.

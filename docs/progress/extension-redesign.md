@@ -1301,3 +1301,20 @@ on the active device owner.
 QuickJS, publisher, npm and SDK checks and MapGyver startup and authoring passed.
 Local evidence uses the `x19-device-broker-` prefix with the X00 logs.
 [Manual qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49906516773)
+
+## X19 external native service checkpoint
+
+Payload Audit builds in a separate author workspace against published Golden
+APIs and packs through the public author tool. The trusted local launch
+commands review the exact archive and require confirmation of the executable
+digest before approval. MapGyver startup verified refusal, activation after
+approval, and orderly retirement in an isolated profile.
+[Golden change](https://github.com/Golden-Geek/GoldenCore/commit/0cb68307f4394462368c7d88a3591961197e2975)
+· [Standalone package](../../golden/crates/golden_core/engine/tests/external/payload-audit/README.md)
+
+Windows verified checksum events from both binaries, an unsupported platform
+variant, refusal of an unapproved update, grant revocation, a forced helper exit
+with three calls in flight, explicit restart, and retirement at host exit.
+MapGyver startup and ordinary authoring also passed. Local evidence uses the
+`x19-native-local-trust-` and `x19-payload-audit-` prefixes with the X00 logs.
+[Manual Windows qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49914511474)
