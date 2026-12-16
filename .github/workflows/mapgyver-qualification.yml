@@ -245,9 +245,9 @@ jobs:
         run: |
           npm ci
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo build --locked -p golden_extensions -p golden_extension_test -p golden_extension_host_fixture --bins
+          cargo build --locked -p golden_extensions -p golden_extension_test -p golden_extension_host_fixture --bin golden_extension_archive --bin golden_extension_test --bin golden_level_host_fixture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          target/debug/golden_extension_host_fixture.exe --export-extension-host "$env:RUNNER_TEMP/author-host.json"
+          ./target/debug/golden_level_host_fixture.exe --export-extension-host "$env:RUNNER_TEMP/author-host.json"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run pack:extension-tool -- ./target/debug/golden_extension_archive.exe ./target/debug/golden_extension_test.exe "$env:RUNNER_TEMP/author-tool"
       - name: Build two revisions in an independent author workspace
