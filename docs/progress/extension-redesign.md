@@ -1165,3 +1165,19 @@ fixtures passed staged launch, typed routes, rollback, revocation, and retiremen
 Windows and delegated Linux ownership regressions, locked UI checks, and
 MapGyver startup and authoring passed. Bounded shared streams, negotiated GPU
 sharing, and the two independent external package qualifications remain open.
+
+## X19 stream control checkpoint
+
+The v1.1 control session negotiates helper-to-host mapped streams. Tests with
+both wire peers and a fake mapping cover capacity, overflow, slot reuse,
+crossing shutdown, and reservations retained after disconnect or timeout.
+The generated SDK shares the typed signals. The production capability still
+requires platform mapping, grant enforcement, and a host-wide budget.
+[Protocol review](../../golden/docs/architecture/native-helper-control.md#shared-streams)
+· [Software fixture](../../golden/crates/golden_extensions/tests/native_streams.rs)
+
+Windows and delegated Linux passed the stream and manager tests. SDK generation
+was byte-identical on the second run. UI checks and MapGyver startup and authoring
+passed. The manual `extension-native-control` lane includes the software fixture.
+Local evidence uses the `x19-stream-control-` prefix with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/f81f9045d4eb4475fee96c77fdc0b01aa4dc4897)

@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X18 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X19 single-process native helpers verified on Apple Silicon and Intel macOS. [Verification](extension-redesign.md#x19-macos-ownership-checkpoint)
+- X19 bounded stream control passed software verification. [Verification](extension-redesign.md#x19-stream-control-checkpoint)
 
 ## Next
 
-- X19 bounded streams, GPU sharing, and qualification with two external packages.
+- X19 platform mappings, GPU sharing, and qualification with two external packages.

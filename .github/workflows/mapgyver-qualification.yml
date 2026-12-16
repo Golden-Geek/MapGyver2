@@ -147,10 +147,10 @@ jobs:
       - name: Install the pinned Rust toolchain
         shell: pwsh
         run: ./tools/bootstrap/install-rust-toolchain.ps1
-      - name: Verify native control framing, negotiation, requests and shutdown in memory
+      - name: Verify native framing, requests, stream ownership, and shutdown in memory
         working-directory: golden
         shell: pwsh
-        run: cargo test-fast --locked -p golden_extensions --test native_control --test native_session
+        run: cargo test-fast --locked -p golden_extensions --test native_control --test native_session --test native_streams
       - name: Verify exact local trust and native payload admission
         working-directory: golden
         shell: pwsh
