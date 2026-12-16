@@ -964,3 +964,22 @@ author CLI regressions, and Golden and MapGyver UI checks. MapGyver passed the
 Source Inspector, catalog and project lifecycle smoke checks. Evidence uses
 the `x16-guest-` prefix with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/1454eb2d953aba330d09b74bfa489c7e068d4085)
+
+## X17 video admission checkpoint
+
+Golden Video generates typed declarations for portable compute packages. The
+[admission fixture](../../golden/crates/golden_video/tests/fixtures/compute_extension.rs)
+checks exact archive GPU approvals, WGSL binding and dispatch limits, and
+explicit previous-tick feedback. The null backend forced a partial allocation
+failure and kept the active plan. Submitted resources stayed charged until
+their completion fence.
+
+The Windows wgpu and D3D11 offscreen runs shared one step across two output
+extents. They cleared both outputs on revocation and seeded fresh state for
+the replacement generation. Locked software tests, generated types, UI
+checks and MapGyver startup regressions passed. Evidence uses the `x17-` prefix
+with the X00 logs. X17 remains open for registry-owned preparation, live
+updates and device recovery. The public author CLI packed the program and WGSL
+with an offline fixture contract and rejected it against the default fixture
+host.
+[Golden preparation](https://github.com/Golden-Geek/GoldenCore/commit/c316572eece6389490129b0ce7fc3ba9a018d8ab) · [SDK typing](https://github.com/Golden-Geek/GoldenCore/commit/a71f0a81e7d8d8810b8a967193e18760942604f9)

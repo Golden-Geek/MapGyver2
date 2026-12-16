@@ -10,7 +10,7 @@ Updated 16 December 2026. Only accepted gates count toward delivery.
 | [Phase 2 · First behavior loop](extension-redesign.md#x07-generic-authored-objects) | `██████████` **100%** | 5 / 5 gates |
 | [Phase 3 · Developer experience](extension-redesign.md#x12-public-author-cli) | `██████████` **100%** | 2 / 2 gates |
 | [Phase 4 · Workbench](extension-redesign.md#x15-workbench-acceptance) | `██████████` **100%** | 2 / 2 gates |
-| [Phase 5 · Execution and modules](extension-redesign.md#x16-wasm-acceptance) | `███░░░░░░░` **25%** | 1 / 4 gates |
+| [Phase 5 · Execution and modules](extension-redesign.md#x17-video-admission-checkpoint) | `███░░░░░░░` **25%** | 1 / 4 gates |
 | Phase 6 · MapGyver adoption | `░░░░░░░░░░` **0%** | 0 / 3 gates |
 | Phase 7 · Qualification | `░░░░░░░░░░` **0%** | 0 / 2 gates |
 
@@ -22,8 +22,8 @@ Phases 0 through 4 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X16 accepted. Generated Rust guests and packed numeric calls verified through the production worker. [Verification](extension-redesign.md#x16-wasm-acceptance)
+- X17 checkpoint. Approved video packages rendered offscreen through wgpu and D3D11. [Verification](extension-redesign.md#x17-video-admission-checkpoint)
 
 ## Next
 
-- X17 Golden Video resource declarations, program admission and offscreen handoff.
+- Connect Golden Video admission to registry preparation and test live updates and device recovery.
