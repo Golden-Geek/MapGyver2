@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X18 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X19 Linux x64 native helpers verified in a delegated cgroup v2 scope. [Verification](extension-redesign.md#x19-linux-ownership-checkpoint)
+- X19 single-process native helpers verified on Apple Silicon and Intel macOS. [Verification](extension-redesign.md#x19-macos-ownership-checkpoint)
 
 ## Next
 
-- X19 macOS ownership, then bulk resources and external package qualification.
+- X19 bounded streams, GPU sharing, and qualification with two external packages.

@@ -1150,3 +1150,18 @@ scope. macOS ownership and external qualification remain pending.
 Locked ownership and manager tests, UI checks, and MapGyver startup passed.
 Evidence uses the `x19-linux-owner-` prefix with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/d5931bc10c5704049b4cba15c5e4bd6be37b9dd5)
+
+## X19 macOS ownership checkpoint
+
+On macOS 15, both architectures verified private control I/O, launch gating,
+read and write deadlines, and helper retirement after abrupt host death.
+Approved macOS helpers run in one process under ordinary user credentials.
+The hard process limit permits threads and rejects fork and spawn. The manager
+fixtures passed staged launch, typed routes, rollback, revocation, and retirement.
+[Apple Silicon results](https://github.com/Golden-Geek/MapGyver2/actions/runs/49857130158/job/153631772677)
+· [Intel results](https://github.com/Golden-Geek/MapGyver2/actions/runs/49857130158/job/153631772095)
+· [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/ec2150c4cbc85e756240c10dce8d98adb3bb4338)
+
+Windows and delegated Linux ownership regressions, locked UI checks, and
+MapGyver startup and authoring passed. Bounded shared streams, negotiated GPU
+sharing, and the two independent external package qualifications remain open.
