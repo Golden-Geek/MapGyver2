@@ -1032,3 +1032,19 @@ matched the SDK and UI contract types. MapGyver startup and UI checks passed.
 The [manual qualification workflow](../../.github/workflows/mapgyver-qualification.yml)
 includes the Timeline tests. Evidence uses the `x18-timeline-` prefix with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/f6f179679b3d068158d35c081786e9da22b62cf7)
+
+## X18 graph acceptance
+
+The [Graph tests](../../golden/crates/golden_core/tests/extension_graph.rs)
+authored and reopened a typed scalar graph. The selected product operator changed
+both downstream values. A rejected update preserved the graph result and registry
+epoch. Disabling the provider restored the native mean while retaining the
+requested choice. Incomplete, cyclic and oversized graphs were rejected.
+Hosts that omit Graph registration lack its extension contract.
+
+The [Audio](#x18-audio-checkpoint), [Timeline](#x18-timeline-checkpoint)
+and Graph results close X18. Locked Rust and UI checks, repeat code generation
+and MapGyver startup checks passed. The [manual qualification workflow](../../.github/workflows/mapgyver-qualification.yml)
+includes the Graph evaluator and topology suites. Evidence uses the
+`x18-graph-` prefix with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/3074bf73ba81771d2a8f0e6778cb7c29e734f3fb)

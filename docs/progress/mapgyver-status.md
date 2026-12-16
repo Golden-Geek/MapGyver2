@@ -4,13 +4,13 @@ Updated 16 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
-| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `███████░░░` **72%** | 18 / 25 gates |
+| [Golden Extensions redesign](../../Extension%20Redesign%20PLAN.md) | `████████░░` **76%** | 19 / 25 gates |
 | [Phase 0 · Remove the experiment](extension-redesign.md) | `██████████` **100%** | 2 / 2 gates |
 | [Phase 1 · Golden foundation](extension-redesign.md#x02-portable-contracts) | `██████████` **100%** | 5 / 5 gates |
 | [Phase 2 · First behavior loop](extension-redesign.md#x07-generic-authored-objects) | `██████████` **100%** | 5 / 5 gates |
 | [Phase 3 · Developer experience](extension-redesign.md#x12-public-author-cli) | `██████████` **100%** | 2 / 2 gates |
 | [Phase 4 · Workbench](extension-redesign.md#x15-workbench-acceptance) | `██████████` **100%** | 2 / 2 gates |
-| [Phase 5 · Execution and modules](extension-redesign.md#x17-video-acceptance) | `█████░░░░░` **50%** | 2 / 4 gates |
+| [Phase 5 · Execution and modules](extension-redesign.md#x18-graph-acceptance) | `████████░░` **75%** | 3 / 4 gates |
 | Phase 6 · MapGyver adoption | `░░░░░░░░░░` **0%** | 0 / 3 gates |
 | Phase 7 · Qualification | `░░░░░░░░░░` **0%** | 0 / 2 gates |
 
@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X17 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X18 Audio and Timeline verified. Timeline samples follow the selected fade and return to linear when the package is disabled. [Verification](extension-redesign.md#x18-timeline-checkpoint)
+- X18 accepted. Audio, Timeline and Graph each verified selection, rejection and fallback. [Verification](extension-redesign.md#x18-graph-acceptance)
 
 ## Next
 
-- X18 Graph evaluation.
+- X19 native integration protocol review and fake transport.
