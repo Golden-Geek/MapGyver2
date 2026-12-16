@@ -944,6 +944,23 @@ applies and can be undone. Locked Rust tests, generated extension contracts
 and Golden and MapGyver UI checks ran on Windows. MapGyver's default build
 keeps Wasm disabled and passed the bundled Source Inspector, catalog and
 project lifecycle smoke checks. Evidence uses the `x16-` prefix with the X00
-logs. X16 remains open for generated guest bindings and explicitly declared
-packed numeric calls.
+logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/6fd16a22109fa2078630ef068ffa49f39e6cf27b)
+
+## X16 Wasm acceptance
+
+The [guest kit test](../../golden/crates/golden_core/tests/extension_wasm.rs)
+generated typed Rust bindings, built two import-free core Wasm modules for
+`wasm32-unknown-unknown`, and packaged both with the public author CLI. The
+production worker rejected malformed spans and noncanonical JSON, recovered
+from a trap, then returned the expected 70,000 values over the declared
+little-endian array and the expected structured result. The contract tests
+checked the 1 MiB binary limit and the tighter structured control budget.
+The [SDK instructions](../../golden/packages/golden-sdk/README.md#core-wasm-guests)
+describe the authoring path.
+
+The Windows runs passed locked Rust tests, repeat code generation, the SDK and
+author CLI regressions, and Golden and MapGyver UI checks. MapGyver passed the
+Source Inspector, catalog and project lifecycle smoke checks. Evidence uses
+the `x16-guest-` prefix with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/1454eb2d953aba330d09b74bfa489c7e068d4085)
