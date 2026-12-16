@@ -1072,3 +1072,15 @@ failure. The updated SDK types carry the reply reservation in each request.
 Locked Rust and UI checks, repeat code generation and MapGyver startup checks
 passed. Evidence uses the `x19-session-` prefix with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/3b864506d9fbf9253033c0683ec9921acdfb6481)
+
+## X19 heartbeat and shutdown checkpoint
+
+The [in-memory session tests](../../golden/crates/golden_extensions/tests/native_session.rs)
+verify one-second heartbeat probes, retirement after three missed replies and
+the two-second shutdown deadline. Acknowledgment follows reply and credit
+drain, including when both peers initiate shutdown. The process owner will use
+the terminal report for platform retirement.
+
+Locked Rust and UI checks and MapGyver startup checks passed. SDK generation
+matched the tracked output. Evidence uses the `x19-lifecycle-` prefix with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/fc0d10beed2b23331a54c538a0a2e43362534006)

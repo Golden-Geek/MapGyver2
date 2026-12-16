@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X17 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X19 request lifecycle, bidirectional credit and cancellation verified in memory. [Verification](extension-redesign.md#x19-request-lifecycle-checkpoint)
+- X19 heartbeat and graceful shutdown verified in memory. [Verification](extension-redesign.md#x19-heartbeat-and-shutdown-checkpoint)
 
 ## Next
 
-- X19 heartbeat and graceful shutdown before platform owner integration.
+- X19 Windows owned-process transport, then Linux and macOS ownership.
