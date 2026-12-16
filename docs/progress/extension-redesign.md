@@ -1248,3 +1248,21 @@ regressions, and MapGyver startup and authoring passed. Apple Silicon macOS is
 deferred to broader qualification. Local evidence uses the
 `x19-d3d11-admission-` prefix with the X00 logs.
 [Intel macOS qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49886433519/job/153735543616)
+
+## X19 file broker checkpoint
+
+The host binds a selected directory and mode to an exact package digest and
+declared file scope. Trusted local calls supply scopes to QuickJS services.
+Read-only services stay read-only, writes require the `localResource` effect,
+and nested services receive no file authority. Handles expire with the call.
+Explicit close publishes a bounded draft atomically. Revocation or discard
+drops an uncommitted draft.
+[Golden change](https://github.com/Golden-Geek/GoldenCore/commit/51770ffe436873aa8e976059eb4cb70b969004b6)
+· [Production fixture](../../golden/crates/golden_core/engine/tests/extension_file_broker.rs)
+· [Filesystem fixture](../../golden/crates/golden_core/runtime/io/tests/scoped_file.rs)
+
+Windows, Linux, and Intel macOS fixtures verified scoped reads, atomic
+replacement, escape rejection, exhausted handle capacity, and lifetime fences.
+The SDK reproduced 395 generated files byte for byte. MapGyver startup and
+authoring passed. Local evidence uses the `x19-file-broker-` prefix with the X00
+logs. [Manual qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49893237600)

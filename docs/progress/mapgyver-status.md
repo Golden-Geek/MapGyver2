@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X18 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X19 production D3D11 streams enforce GPU grants, renderer lifetime, and memory budgets. [Verification](extension-redesign.md#x19-production-d3d11-checkpoint)
+- X19 QuickJS services can use explicitly selected file roots with scoped reads and atomic writes. [Verification](extension-redesign.md#x19-file-broker-checkpoint)
 
 ## Next
 
-- X19 remaining resource brokers and qualification with two external packages.
+- X19 network and device brokers and qualification with two external packages.
