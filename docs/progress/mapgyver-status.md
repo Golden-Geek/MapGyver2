@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X18 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X19 Windows x64 typed native services and events verified. [Verification](extension-redesign.md#x19-windows-route-checkpoint)
+- X19 Linux x64 native helpers verified in a delegated cgroup v2 scope. [Verification](extension-redesign.md#x19-linux-ownership-checkpoint)
 
 ## Next
 
-- X19 Linux and macOS ownership, then bulk resources and external package qualification.
+- X19 macOS ownership, then bulk resources and external package qualification.

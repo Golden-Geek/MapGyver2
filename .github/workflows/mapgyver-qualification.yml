@@ -7,7 +7,7 @@ on:
         description: Platforms to qualify
         type: choice
         default: all
-        options: [all, desktop, linux-arm, windows-arm64, extension-video, extension-audio, extension-timeline, extension-graph, extension-native-control]
+        options: [all, desktop, linux-arm, windows-arm64, extension-video, extension-audio, extension-timeline, extension-graph, extension-native-control, extension-native-linux]
       arm64_particle_performance:
         description: Include hardware particle performance measurements on Windows ARM64
         type: boolean
@@ -171,3 +171,24 @@ jobs:
           cargo build --locked -p golden_io --features process-fixture --bin golden_io_process_fixture
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test-fast --locked -p golden_io --features process-fixture --lib native_post_create_rejection_returns_a_retirement_owner_without_executing_target_code -- --ignored
+
+  extension-native-linux:
+    if: inputs.platform == 'extension-native-linux'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - name: Install the pinned Rust toolchain
+        shell: pwsh
+        run: ./tools/bootstrap/install-rust-toolchain.ps1
+      - name: Verify native ownership and typed routes in a delegated cgroup v2 service
+        working-directory: golden
+        shell: bash
+        run: |
+          sudo -n systemd-run --quiet --wait --pipe --collect \
+            --uid="$(id -u)" --gid="$(id -g)" --property=Delegate=yes \
+            --working-directory="$PWD" --setenv=PATH="$PATH" --setenv=CARGO_PROFILE_DEV_STRIP=debuginfo \
+            /bin/bash -ec 'cargo test-fast --locked -p golden_io --lib --test linux_owned_process
+              cargo test-fast --locked -p golden_engine --test extension_native_manager'

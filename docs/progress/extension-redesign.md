@@ -1134,3 +1134,19 @@ dependency in the archive. Native resource streams and external qualification re
 Locked Rust and UI checks, repeat SDK generation, authoring, and MapGyver startup
 passed. Evidence uses the `x19-native-routes-` prefix with the X00 logs.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/01d288543dc1988f40ddc87516d095db3c7020e2)
+
+## X19 Linux ownership checkpoint
+
+The [Linux ownership fixture](../../golden/crates/golden_core/runtime/io/tests/linux_owned_process.rs)
+verified cgroup attachment before execution, descriptor-pinned launch, bounded
+socket I/O, and retirement after a descendant detached or the owner was killed.
+An undelegated launch was refused before execution.
+
+The [native manager and route fixtures](../../golden/crates/golden_core/engine/tests/extension_native_manager.rs)
+passed on Linux x64 under a delegated WSL2 scope and on Windows x64. The
+[manual qualification workflow](../../.github/workflows/mapgyver-qualification.yml)
+includes an Ubuntu lane. Linux support requires a writable delegated cgroup v2
+scope. macOS ownership and external qualification remain pending.
+Locked ownership and manager tests, UI checks, and MapGyver startup passed.
+Evidence uses the `x19-linux-owner-` prefix with the X00 logs.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/d5931bc10c5704049b4cba15c5e4bd6be37b9dd5)
