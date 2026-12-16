@@ -722,3 +722,25 @@ and both UI checks passed. Repeated code generation produced identical files.
 Bundled MapGyver passed the extension manager, Source Inspector, catalog and
 Save, New and Open regressions.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/f5dec46a41b97844511d204ac90ce746b23ffbf7)
+
+## X14 item commands checkpoint
+
+Golden app owners can register item commands backed by typed extension decisions.
+The menu, toolbar, item context menu, shortcut, automation and project scripts
+invoke the same qualified command with a persistent target UUID. The runtime
+rechecks the target and applies accepted edits through ordinary project history.
+
+The native Level workbench applied Double from all three placements and from
+the keyboard, with one Undo entry per edit. It showed Ctrl+Z as already assigned
+to Undo, then saved Ctrl+J through explicit assignment. Ctrl+J survived a
+workbench reload and could be cleared. Desktop automation and headless script
+traces matched for successful edits, stale replies and provider fallback.
+
+Run the [native Level workbench proof](../../apps/mapgyver/tests/browser/native-extension-selector.mjs)
+with the Level fixture binary, archive and a fresh evidence directory. The report
+and shortcut screenshot are under `x14-command-native-accepted` with the X00
+evidence. The locked Golden workspace check, seven command tests, 447 Golden UI
+tests and both UI checks passed. Repeated code generation produced identical
+command contracts. Bundled MapGyver passed the Source Inspector, catalog and
+Save, New and Load checks.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/a003cf6d6d9b5f2dca3f73ac98e02882c3b8f5c1)

@@ -29,6 +29,8 @@ const document = path.join(directory, 'provider-choice.json');
 const contract = 'fixture.level.transform@1';
 const defaultProvider = 'fixture.core:identity';
 const double = 'studio.levels:double';
+const commandId = 'fixture.core:apply-level';
+const commandLabel = 'Apply Level transform';
 
 async function post(base, route, body, token) {
 	const response = await fetch(`${base}/api/ui/${route}`, {
@@ -60,9 +62,9 @@ async function api(base) {
 		assert(target);
 		const ack = await intent({
 			kind: 'invokeAppOperation',
-			namespace: 'fixture',
-			operation: 'apply-level',
-			payload: { target: target.uuid }
+			namespace: 'golden.extension-command',
+			operation: 'invoke',
+			payload: { id: commandId, target: target.uuid }
 		});
 		return ack.result.value;
 	};
@@ -85,6 +87,88 @@ async function waitForChoice(client, expected, undoLength) {
 		);
 		await delay(40);
 	}
+}
+
+async function verifyCommandPlacements(page, client) {
+	const initial = await client.snapshot();
+	const level = initial.nodes.find((node) => node.node_type === 'level');
+	assert(level);
+	const valueNode = initial.nodes.find(
+		(node) => level.children.includes(node.node_id) && node.decl_id === 'value'
+	);
+	assert(valueNode);
+	const baseline = initial.history.undo_len;
+	const waitForLevel = async (value, history) => {
+		const deadline = Date.now() + 8000;
+		for (;;) {
+			const graph = await client.snapshot();
+			const actual = graph.nodes.find((node) => node.uuid === valueNode.uuid)?.data.param?.value
+				.Float;
+			if (actual === value && graph.history.undo_len === history) return;
+			assert(
+				Date.now() < deadline,
+				`Level is ${actual} with ${graph.history.undo_len} undo entries`
+			);
+			await delay(40);
+		}
+	};
+	const toolbar = page
+		.getByRole('group', { name: 'Extension commands' })
+		.getByRole('button', { name: commandLabel });
+	await toolbar.waitFor();
+	assert(await toolbar.isDisabled());
+	const row = page.locator(`[data-tree-node-id="${level.node_id}"]`);
+	const menu = page.getByRole('button', { name: 'Open Commands menu' });
+	const command = page.getByRole('menuitem', { name: commandLabel, exact: false });
+	const verify = async (invoke) => {
+		await invoke();
+		await waitForLevel(6, baseline + 1);
+		await page.keyboard.press('Control+z');
+		await waitForLevel(3, baseline);
+	};
+	await verify(async () => {
+		await row.click({ button: 'right' });
+		await command.click();
+	});
+	await row.getByText(level.meta.label, { exact: true }).click();
+	await verify(() => toolbar.click());
+	await verify(async () => {
+		await menu.click();
+		await command.click();
+	});
+
+	const showShortcuts = async () => {
+		await menu.click();
+		await page.getByRole('menuitem', { name: 'Command Shortcuts…' }).click();
+	};
+	await showShortcuts();
+	const dialog = page.getByRole('dialog', { name: 'Command Shortcuts' });
+	const button = (name) => dialog.getByRole('button', { name, exact: true });
+	assert.equal(await dialog.getByRole('alert').textContent(), 'Ctrl+Z is assigned to Undo.');
+	assert(await button('Save Shortcut').isDisabled());
+	await page.screenshot({ path: path.join(directory, 'command-shortcut-conflict.png') });
+	await dialog.getByRole('textbox', { name: 'Shortcut' }).press('Control+j');
+	await button('Save Shortcut').click();
+	await dialog.getByText('Assigned Ctrl+J', { exact: true }).waitFor();
+	await button('Close').click();
+	await verify(() => page.keyboard.press('Control+j'));
+	await page.reload();
+	await toolbar.waitFor();
+	assert.equal(await toolbar.getAttribute('title'), `${commandLabel} (Ctrl+J)`);
+	await row.getByText(level.meta.label, { exact: true }).click();
+	await verify(() => page.keyboard.press('Control+j'));
+	await showShortcuts();
+	await button('Clear Shortcut').click();
+	await dialog.getByText('Assigned None', { exact: true }).waitFor();
+	await button('Close').click();
+	assert.equal(await toolbar.getAttribute('title'), commandLabel);
+	return {
+		id: commandId,
+		placements: ['nodeContext', 'toolbar', 'menu'],
+		conflict: 'Ctrl+Z',
+		assigned: 'Ctrl+J',
+		assignmentSurvivedReload: true
+	};
 }
 
 async function headlessApply() {
@@ -140,6 +224,7 @@ let frontend;
 let native;
 let selected;
 let fallback;
+let commands;
 try {
 	native = await openNativeEditor({
 		executable,
@@ -218,6 +303,7 @@ try {
 	await waitForChoice(client, 'default', baseline);
 	await page.keyboard.press('Control+y');
 	await waitForChoice(client, double);
+	commands = await verifyCommandPlacements(page, client);
 	await openManager();
 	assert.equal(await choose.inputValue(), double);
 	assert.equal(await effective.textContent(), double);
@@ -265,6 +351,6 @@ try {
 
 const headless = await headlessApply();
 assert.deepEqual(headless, fallback);
-const report = { contract, digest, selected, fallback, headless };
+const report = { contract, digest, commands, selected, fallback, headless };
 await writeFile(path.join(directory, 'verification.json'), JSON.stringify(report, null, 2) + '\n');
 console.log(JSON.stringify(report));
