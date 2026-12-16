@@ -1194,3 +1194,20 @@ macOS 15 architectures. [Native fixture](../../golden/crates/golden_extensions/t
 MapGyver startup, authoring, and UI checks passed. The local evidence uses the
 `x19-platform-mapping-` prefix with the X00 logs. Production admission and
 consumer routing, GPU sharing, and the independent external packages remain open.
+
+## X19 stream admission checkpoint
+
+The production runtime now opens scoped shared streams for trusted app consumers.
+The native manager fixture verifies permission refusal, legacy negotiation,
+host-wide budget retention until detach, ordered delivery, crash retirement,
+and grant revocation. A separate mapped fixture covers an offer that crosses
+shutdown. [Production fixture](../../golden/crates/golden_core/engine/tests/fixtures/native_streams.rs)
+· [Intel macOS 15](https://github.com/Golden-Geek/MapGyver2/actions/runs/49872604981/job/153686593627)
+· [Apple Silicon macOS 26](https://github.com/Golden-Geek/MapGyver2/actions/runs/49876501114/job/153700443563)
+· [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/4f60ce4d90a80a07454cd5fff7bda2c55dcd003e)
+
+The fixture passed on Windows, delegated Linux, Intel macOS 15, and Apple Silicon
+macOS 26. The Apple Silicon run used the same Golden pin and test commands after
+the macOS 15 runner hit a capacity limit. MapGyver startup, authoring, and UI
+checks passed. Golden SDK generation reproduced 395 files byte for byte. Local
+evidence uses the `x19-stream-admission-` prefix with the X00 logs.

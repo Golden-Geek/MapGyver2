@@ -22,8 +22,8 @@ Phases 0 through 4 and X16–X18 accepted. [Verification ledger](extension-redes
 
 ## Current
 
-- X19 real shared mappings verified on Windows, Linux, and both macOS architectures. [Verification](extension-redesign.md#x19-platform-mapping-checkpoint)
+- X19 production shared streams now enforce scope grants, budgets, and consumer lifetimes. [Verification](extension-redesign.md#x19-stream-admission-checkpoint)
 
 ## Next
 
-- X19 production stream admission, GPU sharing, and qualification with two external packages.
+- X19 GPU sharing, remaining resource brokers, and qualification with two external packages.
