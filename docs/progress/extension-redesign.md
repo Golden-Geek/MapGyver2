@@ -797,3 +797,33 @@ The author CLI and X14 regressions passed. Bundled MapGyver passed the Source
 Inspector, catalog and Save, New and Load checks. Repeated code generation
 and packing reproduced the contracts and archive.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/36b6ee74f25a32107595733d775ddff25345244c)
+
+## X15 viewport interaction checkpoint
+
+An extension can declare a viewport renderer. Its worker prepares an overlay
+and bounded hit rules for Golden's shared 2D viewport. The workbench keeps
+pointer capture and applies existing capture, the selected tool and the
+default tool in that order. The worker receives only the captured tool's
+normalized samples. Latest-value input coalesces pending moves. Stroke input
+keeps order and cancels at capacity after delivering the accepted prefix.
+
+The native fixture verified tool priority, movement past the initial hit area,
+stroke delivery and cancellation on Escape, focus loss and overload. Middle
+drag panned the Golden viewport without sending tool input. Deleting a target
+during a drag invalidated its view. Undo restored an idle viewport and the other
+tab kept its own values. The viewport checkpoint covers presentation and local
+input. Scoped authored edits and development feedback remain in X15.
+
+Pack the [viewport fixture](https://github.com/Golden-Geek/GoldenCore/tree/466db835b016e28e5adbefb83de952a004aec699/crates/golden_extensions/tests/fixtures/viewport-view)
+with the Golden author tool and a Level host SDK.
+Run the [native view proof](../../apps/mapgyver/tests/browser/native-extension-views.mjs)
+with the Level fixture binary, archive, fresh evidence directory and `--viewport`.
+The same runner without the flag covers the existing text editor.
+Reports are under `x15-viewport-native-accepted` and
+`x15-viewport-text-regression` with the X00 evidence. The locked Golden
+workspace check, 31 package tests, 13 runtime tests, 451 Golden UI tests and
+the shared viewport browser suite passed. Repeated code generation reproduced
+the viewport contracts, and packing from a second directory reproduced the
+fixture archive. Bundled MapGyver passed the Source Inspector, catalog and
+Save, New and Load checks.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/466db835b016e28e5adbefb83de952a004aec699)
