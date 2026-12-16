@@ -2287,6 +2287,7 @@ name = "golden_engine"
 version = "0.1.0"
 dependencies = [
  "arc-swap",
+ "base64 0.22.1",
  "golden_application",
  "golden_context",
  "golden_core_macros",
@@ -2301,9 +2302,11 @@ dependencies = [
  "golden_script_contract",
  "golden_values",
  "golden_video",
+ "reqwest",
  "serde",
  "serde_json",
  "slotmap",
+ "tokio",
  "ts-rs",
  "uuid",
 ]
@@ -2441,6 +2444,7 @@ dependencies = [
 name = "golden_script"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "golden_io",
  "golden_model",
  "golden_parameters",

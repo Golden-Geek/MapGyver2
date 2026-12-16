@@ -170,9 +170,9 @@ jobs:
       - name: Verify the scoped filesystem operations
         working-directory: golden
         run: cargo test-fast --locked -p golden_io --test scoped_file
-      - name: Verify production QuickJS file authority and retirement
+      - name: Verify production QuickJS file and network authority
         working-directory: golden
-        run: cargo test-fast --locked -p golden_engine --test extension_file_broker
+        run: cargo test-fast --locked -p golden_engine --test extension_file_broker --test extension_network_broker
 
   extension-native-control:
     if: inputs.platform == 'extension-native-control'
