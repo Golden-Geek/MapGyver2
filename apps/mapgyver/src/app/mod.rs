@@ -181,6 +181,7 @@ impl ProjectLifecycle for AppNode {
     }
 
     fn configure_engine(engine: &mut AppEngine) -> Result<(), String> {
+        crate::media::creation::register(engine);
         engine.register_reference_filter(
             crate::matrix::oscquery_actions::TARGET_FILTER,
             crate::matrix::oscquery_actions::filter_target,

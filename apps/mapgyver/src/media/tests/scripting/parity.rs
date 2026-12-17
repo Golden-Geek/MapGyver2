@@ -530,6 +530,7 @@ fn baseline() -> Baseline {
 }
 fn loaded(json: &str) -> AppEngine {
     let mut engine = from_sparse_project_json::<AppNode>(json).unwrap();
+    golden_core::app::configure_loaded_engine(&mut engine).unwrap();
     engine.apply_edits().unwrap();
     golden_core::app::prepare_engine_for_runtime(&mut engine).unwrap();
     engine
