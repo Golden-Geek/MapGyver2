@@ -62,9 +62,10 @@ async function preview(reference, label, positions, accept) {
 async function previewSource(source, label, positions, accept) {
 	let rgb;
 	const deadline = Date.now() + 15000;
+	const thumbnail = typeof source === 'string';
 	while (Date.now() < deadline) {
 		const result = await request('browser-preview', {
-			source: JSON.stringify(source), quality: 'high', refresh: true
+			source: thumbnail ? source : JSON.stringify(source), quality: thumbnail ? 'low' : 'high', refresh: !thumbnail
 		});
 		if (result.status === 200) {
 			const image = Buffer.from(await result.arrayBuffer());
@@ -149,6 +150,36 @@ async function pointerCheck(reference, otherField, settings, decay) {
 	assert.equal((await graph()).history.undo_len, start.history.undo_len);
 	await set(decay, { Float: 0.94 });
 	return seen;
+}
+
+async function thumbnailCheck(reference, composition, decay) {
+	await set(decay, { Float: 1 });
+	const canvas = await openField(reference);
+	const box = await canvas.boundingBox();
+	assert(box && box.width > 40);
+	const cdp = await page.context().newCDPSession(page);
+	const [x, y] = [0.72, 0.8];
+	const input = { x: box.x + box.width * x, y: box.y + box.height * y, button: 'left', clickCount: 1, pointerType: 'pen' };
+	await cdp.send('Input.dispatchMouseEvent', { ...input, type: 'mousePressed', buttons: 1, force: 0.9 });
+	const mark = ([r, g, b]) => r > 216 && g < 20 && b < 20;
+	await preview(reference, 'stamp a persistent trail below the automatic brush', [[x, y]], ([rgb]) => mark(rgb));
+	await cdp.send('Input.dispatchMouseEvent', { ...input, type: 'mouseReleased', buttons: 0, force: 0 });
+	await canvas.locator('.overlay').waitFor({ state: 'hidden' });
+	const direct = `media-thumbnail:trail-field:${JSON.stringify({ kind: 'Channel', reference })}`;
+	const nested = `matrix-thumbnail:trail-field:${JSON.stringify({ kind: 'Channel', reference: composition })}`;
+	const timed = `sequence-thumbnail:trail-field:2000000000:${JSON.stringify({ kind: 'Channel', reference })}`;
+	const frame = await previewSource(direct, 'media thumbnail samples the existing field after the pen is released', [[x, y]], ([rgb]) => mark(rgb));
+	const both = await previewSource(nested, 'Composition thumbnail samples the existing field twice', [[x * 0.5, y], [0.5 + x * 0.5, y]],
+		(rgb) => rgb.every(mark));
+	const film = await previewSource(timed, 'timed thumbnail of a live field uses the current simulation', [[x, y]], ([rgb]) => mark(rgb));
+	await set(decay, { Float: 0 });
+	await preview(reference, 'live field clears the persistent pen mark', [[x, y]], ([rgb]) => dark(rgb));
+	const frozen = await previewSource(direct, 'thumbnail stays on its first live frame', [[x, y]], ([rgb], digest) => mark(rgb) && digest === frame.digest);
+	await delay(2600);
+	const fresh = await previewSource(direct, 'new thumbnail lease samples the updated field', [[x, y]],
+		([rgb], digest) => dark(rgb) && digest !== frame.digest);
+	await set(decay, { Float: 0.94 });
+	return [frame, both, film, frozen, fresh];
 }
 
 async function sequenceCheck(reference, tint) {
@@ -270,12 +301,27 @@ async function sharedOutputCheck(reference, composition) {
 	const afterReload = (await recording.status()).frames;
 	await delay(850);
 	const saved = await recording.stop();
-	return { saved, screenExtent, takeExtent, before, after, beforeReload, afterReload };
+	const recorder = (await intent({ kind: 'invokeAppOperation', namespace: 'mapgyver.recorder', operation: 'inspect', payload: null })).recorder;
+	const recorderGraph = (await graph()).nodes;
+	const realtime = child(recorderGraph, recorderGraph.find(({ uuid }) => uuid === recorder), 'realtime');
+	await set(realtime, { Bool: false });
+	await intent({ kind: 'invokeAppOperation', namespace: 'mapgyver.recorder', operation: 'edit', payload: { kind: 'start', recorder } });
+	const deadline = Date.now() + 10000;
+	let offline = await recording.status();
+	while (offline.phase !== 'failed' && Date.now() < deadline) {
+		assert.notEqual(offline.phase, 'recording', 'Frame Perfect must never start a second field simulation');
+		await delay(50);
+		offline = await recording.status();
+	}
+	assert.equal(offline.phase, 'failed');
+	assert.match(offline.message, /live GPU field that needs Realtime recording/);
+	await set(realtime, { Bool: true });
+	return { saved, screenExtent, takeExtent, before, after, beforeReload, afterReload, framePerfect: offline.message };
 }
 
 const tokenKey = ({ device, serial }) => `${device.runtime}/${device.generation}/${serial}`;
 
-async function sharedOutputReceipt({ saved, screenExtent, takeExtent, before, after, beforeReload, afterReload }) {
+async function sharedOutputReceipt({ saved, screenExtent, takeExtent, before, after, beforeReload, afterReload, framePerfect }) {
 	const { frameTimeline, ...manifest } = JSON.parse(await readFile(path.join(saved.folder, 'take.json'), 'utf8'));
 	assert.deepEqual(manifest.resolution, [takeExtent.width, takeExtent.height]);
 	assert.equal(manifest.tracks[0].source.kind, 'Screen');
@@ -342,7 +388,7 @@ async function sharedOutputReceipt({ saved, screenExtent, takeExtent, before, af
 	assert(pictures.size >= 5, 'the take contains changing red Trail Field pixels');
 	return { screenExtent, takeExtent, before, after, recordedFrames: manifest.frameCount, distinctReadbacks,
 		sharedBatchesBeforeReload: beforeBatches.length, sharedBatchesAfterReload: afterBatches.length,
-		pass: passes[0], framesWithChangingTrail: pictures.size };
+		pass: passes[0], framesWithChangingTrail: pictures.size, framePerfect };
 }
 
 let report;
@@ -382,6 +428,8 @@ try {
 	const { reference: green } = await media({ kind: 'CreateMedia', media_kind: 'SolidColor', label: 'Field texture' });
 	await media({ kind: 'ConfigureChannel', reference: green, source: { kind: 'SolidColor', rgba: [0, 1, 0, 1] } });
 	await media({ kind: 'ConfigureMediaResolution', media: green.media, size: { kind: 'Fixed', extent: { width: 23, height: 37 } } });
+	observations.push(await previewSource(`media-thumbnail:solid:${JSON.stringify({ kind: 'Channel', reference: green })}`,
+		'ordinary stills render through the isolated thumbnail owner', [[0.5, 0.5]], ([[r, g, b]]) => g > 240 && r < 15 && b < 15));
 	const lower = [[0.5, 0.9]];
 	await set(texture, { Reference: { uuid: green.channel } });
 	observations.push(await preview(reference, 'upstream texture resampled into the field', lower, ([rgb]) => red(rgb)));
@@ -420,6 +468,7 @@ try {
 
 	const { reference: otherField } = await media({ ...source, label: 'Independent field' });
 	observations.push(...await pointerCheck(reference, otherField, settings, decay));
+	observations.push(...await thumbnailCheck(reference, composition, decay));
 	await set(texture, ref(green.channel));
 	observations.push(...await sequenceCheck(reference, tint));
 	await set(texture, ref('00000000-0000-0000-0000-000000000000'));

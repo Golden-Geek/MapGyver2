@@ -55,8 +55,7 @@ impl Service {
             .map(|reference| Route {
                 sink: Sink::Texture(project.clone()),
                 source: PreviewSource::Channel { reference },
-                thumbnail: false,
-                thumbnail_position: None,
+                thumbnail: None,
             })
             .collect();
         let result = (|| {

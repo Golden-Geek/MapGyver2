@@ -1532,3 +1532,26 @@ Local evidence is under `x22-field-editor/native-shared-124534117` and
 `3d-native-editor.log`. X22 remains open while the isolated thumbnail renderer
 is checked for duplicate live simulation.
 [Trail Field workbench test](../../apps/mapgyver/tests/browser/trail-field.mjs)
+
+## X22 Trail Field thumbnails and Recorder modes
+
+The thumbnail worker checks the captured dependency graph before submitting a
+plan. Requests that reach a live extension field take a still from the shared
+presentation renderer, including when the request names a Composition or a
+filmstrip time. The frame stays fixed for that preview lease. Frame Perfect
+recording reports that a live field needs Realtime before submitting its plan.
+
+The previous Windows build returned black at a retained pen mark in the
+field thumbnail. The new build sampled the mark in the media thumbnail,
+both Composition placements, and the timed thumbnail. The still stayed
+fixed while the live field cleared and refreshed after lease expiry. A solid
+color still continued through the isolated thumbnail renderer. The same run
+verified shared Realtime Recorder output across reload and checked the Frame
+Perfect admission message. Local evidence is under
+`x22-field-editor/thumb-native-125612867`. [Workbench test](../../apps/mapgyver/tests/browser/trail-field.mjs)
+
+The Pressure Marks desktop regression and three filmstrip tests passed. The
+native and wgpu builds passed their locked compile checks.
+
+The Web media texture bridge has a separate renderer that can still capture a
+live field. X22 remains open for that route.

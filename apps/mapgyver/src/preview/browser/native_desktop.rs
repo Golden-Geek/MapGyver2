@@ -14,7 +14,7 @@ use golden_video::{
     runtime::PlanIdentity,
 };
 
-use super::{Route, browser_capture_extent, publish_frame, routes, source_dependencies, source_extents};
+use super::{LiveStills, Route, browser_capture_extent, routes, source_dependencies, source_extents};
 use crate::{
     media::rendering::ChannelRenderer,
     preview::{
@@ -26,15 +26,22 @@ use crate::{
 
 /// A desktop host owns live browser routes. Headless keeps the browser worker as their owner.
 #[derive(Clone, Default)]
-pub(crate) struct DesktopRoutes(Arc<AtomicBool>);
+pub(crate) struct DesktopRoutes {
+    claimed: Arc<AtomicBool>,
+    live_stills: LiveStills,
+}
 
 impl DesktopRoutes {
     pub(crate) fn claim(&self) {
-        self.0.store(true, Ordering::Release);
+        self.claimed.store(true, Ordering::Release);
     }
 
     pub(super) fn claimed(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+        self.claimed.load(Ordering::Acquire)
+    }
+
+    pub(super) fn live_stills(&self) -> LiveStills {
+        self.live_stills.clone()
     }
 }
 
@@ -50,10 +57,14 @@ pub(in crate::preview) fn rates() -> impl Iterator<Item = (OutputId, RationalRat
     (0..SLOTS).map(move |slot| (output(slot), rate))
 }
 
-pub(in crate::preview) fn live_routes(previews: &BrowserPreviews, generation: u64) -> Vec<Route> {
-    routes(previews, generation)
+pub(in crate::preview) fn live_routes(
+    previews: &BrowserPreviews,
+    generation: u64,
+    desktop: &DesktopRoutes,
+) -> Vec<Route> {
+    routes(previews.active(generation), &desktop.live_stills)
         .into_iter()
-        .filter(|route| !route.thumbnail)
+        .filter(|route| !route.is_isolated())
         .collect()
 }
 
@@ -89,6 +100,7 @@ pub(in crate::preview) struct Frames {
 struct Installed {
     plan: PlanIdentity,
     extents: Vec<Extent2D>,
+    ready: Vec<bool>,
     dependencies: Arc<[UiBrowserPreviewDependency]>,
 }
 
@@ -137,6 +149,18 @@ impl Frames {
         self.installed = Some(Installed {
             plan,
             extents: source_extents(&self.routes, capture, renderer, browser_capture_extent()),
+            ready: self
+                .routes
+                .iter()
+                .map(|route| {
+                    route.thumbnail.is_none()
+                        || renderer.channels().iter().any(|channel| {
+                            Some(channel.reference) == route.source.reference()
+                                && channel.resolution.availability
+                                    == crate::media::resolution::ChannelAvailability::Ready
+                        })
+                })
+                .collect(),
             dependencies: source_dependencies(renderer),
         });
     }
@@ -145,16 +169,17 @@ impl Frames {
         let Some(installed) = &self.installed else {
             return Ok(());
         };
-        for ((route, &extent), frames) in self.routes.iter().zip(&installed.extents).zip(&self.frames) {
+        for (slot, (route, frames)) in self.routes.iter().zip(&self.frames).enumerate() {
             let Ok(frame) = frames.try_recv() else { continue };
-            if frame.plan == installed.plan
+            if installed.ready[slot]
+                && frame.plan == installed.plan
                 && let Some(stream) = route.stream()
             {
-                publish_frame(
+                route.publish(
                     stream,
                     &frame,
                     browser_capture_extent(),
-                    extent,
+                    installed.extents[slot],
                     &installed.dependencies,
                 )?;
             }

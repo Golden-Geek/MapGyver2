@@ -22,8 +22,8 @@ Phases 0 through 5 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X22 shared Trail Field output, playback reload, and the 3D fixture verified on Windows. [Verification](extension-redesign.md#x22-shared-trail-field-output-and-3d-fixture)
+- X22 live thumbnails and Recorder modes verified on Windows. [Verification](extension-redesign.md#x22-trail-field-thumbnails-and-recorder-modes)
 
 ## Next
 
-- X22 check thumbnail routing before accepting Phase 6.
+- X22 route Web media texture requests through the shared renderer.

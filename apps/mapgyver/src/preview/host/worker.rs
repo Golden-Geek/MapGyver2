@@ -367,6 +367,7 @@ fn create(
 pub(super) struct Input {
     pub runtime: ProductionRuntime<AppNode>,
     pub browser: golden_core::transport::BrowserPreviews,
+    pub browser_role: browser::DesktopRoutes,
     pub recording: RecordingDemand,
     pub window: tauri::WebviewWindow,
     pub hwnd: isize,
@@ -670,7 +671,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 let mut presentation_changed =
                     published.is_none_or(|(routing, _)| routing != layout.routing_generation);
                 let generation = input.runtime.current_project_generation().get();
-                let browser_routes = browser::live_routes(&input.browser, generation);
+                let browser_routes = browser::live_routes(&input.browser, generation, &input.browser_role);
                 let record_request = input.recording.request(generation);
                 let mut changed = presentation_changed
                     || capture.as_ref().is_none_or(|capture| !current(capture))

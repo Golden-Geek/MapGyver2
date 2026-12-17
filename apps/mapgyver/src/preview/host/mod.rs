@@ -70,6 +70,7 @@ pub(crate) fn presentation(
             worker::run(worker::Input {
                 runtime,
                 browser,
+                browser_role,
                 recording,
                 window,
                 hwnd,
