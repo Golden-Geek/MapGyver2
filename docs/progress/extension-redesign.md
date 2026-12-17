@@ -1553,5 +1553,30 @@ Perfect admission message. Local evidence is under
 The Pressure Marks desktop regression and three filmstrip tests passed. The
 native and wgpu builds passed their locked compile checks.
 
-The Web media texture bridge has a separate renderer that can still capture a
-live field. X22 remains open for that route.
+Web media texture requests remained on a separate renderer at this checkpoint.
+
+## X22 Shared Web textures and Phase 6 acceptance
+
+Web texture requests now add readback outputs to the same plan used by Preview,
+Composition, Screens, and Realtime Recorder. Each Web output uses the existing
+96 × 64 CEF bridge. The former standalone Web texture renderer was removed.
+
+The Windows test staged the real CEF helper, painted a persistent pen mark,
+released the pen, and then bound the field as a Web texture. With the previous
+MapGyver build, CEF drew the automatic brush and the pen location was black.
+The shared renderer produced `[241, 1, 2]` at that location. The same test
+verified clearing the live mark, replacing the source with a solid color,
+and unbinding the texture. It joined 84 of the 153 recorded readbacks to
+complete D3D11 batches across workbench reload and found one field compute
+pass in each. Pressure input, timeline presets, and thumbnails also passed.
+
+The helper built with the refreshed standalone Cargo lock and the pinned
+Windows tools. Locked native and wgpu compile checks and the MapGyver UI check
+passed. Evidence is under `x22-field-editor`, including
+`web-with-helper-baseline-130904907`, `web-shared-native-131001979`,
+`web-shared-native-131131729`, and `web-helper-short-path.log`. X22 closes
+Phase 6 with the earlier D3D11 and wgpu
+3D fixture results. Broader platform qualification follows in Phase 7.
+[Workbench test](../../apps/mapgyver/tests/browser/trail-field.mjs) ·
+[Helper build and staging](../../golden/tools/web-runtime/README.md) ·
+[Golden Web helper lock](https://github.com/Golden-Geek/GoldenCore/commit/3729db10c8fdf752b84007b4b03b763b6aac5989)

@@ -19,6 +19,9 @@ lease, and refresh after the lease expires. Trail Field recording uses
 Realtime to capture the running simulation. Put a full FFmpeg build on `PATH` to
 decode the take. If the app has no bundled Recorder encoder, point
 `MAPGYVER_RECORDER_FFMPEG` to the absolute path of a compatible FFmpeg build.
+For the Web texture checks, stage the Windows CEF helper and set
+`MAPGYVER_WEB_RUNTIME_EXE` to `golden_web_runtime.exe` in that staging directory.
+[Web runtime build and staging](../../../../../../golden/tools/web-runtime/README.md)
 
 ```powershell
 node apps/mapgyver/tests/browser/trail-field.mjs ./trail-field.golden-extension ./evidence
