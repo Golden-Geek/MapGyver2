@@ -54,7 +54,7 @@ fn webcam_flip_changes_horizontal_sampling_without_replacing_the_capture_stream(
             config().plan_limits,
             plan::Sources {
                 observations: &observations,
-                colors: &Default::default(),
+                paint: &Default::default(),
                 pictures: None,
                 #[cfg(particle_gpu)]
                 particles: None,

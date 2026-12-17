@@ -55,7 +55,7 @@ fn kinect_plan_rejects_a_previous_stream_mode_and_admits_native_depth_extent() {
             config().plan_limits,
             plan::Sources {
                 observations: &observations,
-                colors: &Default::default(),
+                paint: &Default::default(),
                 pictures: None,
                 #[cfg(particle_gpu)]
                 particles: None,

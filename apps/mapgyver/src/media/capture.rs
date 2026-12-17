@@ -81,7 +81,7 @@ pub(super) struct CapturedChannel {
     pub public_output: bool,
     pub reference: ChannelReference,
     pub definition: Option<ChannelDefinition>,
-    pub extension_color: Option<super::extensions::ColorSource>,
+    pub extension_source: Option<super::extensions::CapturedSource>,
     pub enabled: bool,
     /// Only actual Cell-owned media may outlive removal; external target deletion stays missing.
     pub owned: bool,
@@ -128,7 +128,7 @@ impl CapturedChannel {
                 size: super::protocol::SizePolicy::Fixed { extent: canvas },
                 fit_mode: super::protocol::MediaFitMode::Fit,
             }),
-            extension_color: None,
+            extension_source: None,
             enabled: true,
             owned: false,
             instances: Some(content.instances),
@@ -1029,11 +1029,11 @@ pub(crate) fn capture_channels_with_time(
             public_output: public_output && block_time.is_none(),
             owned,
             reference: output,
-            extension_color: match (&definition, media) {
+            extension_source: match (&definition, media) {
                 (Some(definition), Some(AppNode::Media(media))) if definition.source == ChannelSource::Extension => {
                     super::extensions::capture(engine, media, playback.values(block_time))
                 }
-                _ => frozen.and_then(|channel| channel.extension_color.clone()),
+                _ => frozen.and_then(|channel| channel.extension_source.clone()),
             },
             definition,
             enabled,
@@ -1071,7 +1071,7 @@ pub(crate) fn capture_channels_with_time(
             reference: *reference,
             public_output: false,
             definition: None,
-            extension_color: None,
+            extension_source: None,
             enabled: false,
             owned: false,
             instances: None,

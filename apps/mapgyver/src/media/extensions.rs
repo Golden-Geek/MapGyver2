@@ -20,6 +20,8 @@ use super::{
     sequence::animation::Samples,
 };
 
+pub(super) mod canvas;
+
 const SETTINGS: &str = "extension_settings";
 const MAX_CONTROLS: u32 = 32;
 
@@ -68,10 +70,11 @@ enum Icon {
     Media,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 enum Output {
     LinearRgba,
+    CanvasMarks,
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -85,6 +88,12 @@ enum Control {
 pub(super) struct ColorSource {
     pub renderer: QualifiedId,
     controls: Vec<Control>,
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) enum CapturedSource {
+    Color(ColorSource),
+    Canvas(canvas::Source),
 }
 
 impl ColorSource {
@@ -139,7 +148,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
                 field("category", keys(&["generators", "inputs"])),
                 field("icon", keys(&["color", "media"])),
                 field("settings", string(192)),
-                field("output", keys(&["linear-rgba"])),
+                field("output", keys(&["linear-rgba", "canvas-marks"])),
                 Field {
                     required: false,
                     ..field("editor", string(64))
@@ -220,7 +229,8 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
     builder.builtin(&color, solid_color_renderer(), |controls| match controls.as_slice() {
         [Control::Color { value, .. }] => Ok(*value),
         _ => Err("Solid Color requires exactly one Color control".into()),
-    })
+    })?;
+    canvas::register(builder)
 }
 
 pub(crate) fn prepare_catalog(
@@ -239,24 +249,37 @@ pub(crate) fn prepare_catalog(
         )
     })?;
     let fields = &settings.declaration().fields;
-    if fields.is_empty()
-        || fields.len() > MAX_CONTROLS as usize
-        || fields.iter().any(|field| {
-            !field.required
-                || !matches!(&field.definition, AuthoredDefinition::Parameter { default, .. }
-                    if control(field.id.clone(), default).is_some())
-        })
+    let key = match source.output {
+        Output::LinearRgba => {
+            if fields.is_empty()
+                || fields.len() > MAX_CONTROLS as usize
+                || fields.iter().any(|field| {
+                    !field.required
+                        || !matches!(&field.definition, AuthoredDefinition::Parameter { default, .. }
+                            if control(field.id.clone(), default).is_some())
+                })
+            {
+                return Err(invalid(
+                    DiagnosticPhase::Prepare,
+                    "a color renderer requires 1..32 direct Color or Float controls with valid defaults",
+                ));
+            }
+            color_key()
+        }
+        Output::CanvasMarks => {
+            canvas::validate_fields(fields)?;
+            canvas::key()
+        }
+    };
+    let renderer = source.renderer_id(&entry.key.implementation);
+    let binding = context.contribution(key, &renderer);
+    if binding.is_none()
+        || matches!(source.output, Output::CanvasMarks)
+            && binding.and_then(|entry| entry.declaration.execution_class()) != Some(ExecutionClass::Wasm)
     {
         return Err(invalid(
             DiagnosticPhase::Prepare,
-            "a color renderer requires 1..32 direct Color or Float controls with valid defaults",
-        ));
-    }
-    let renderer = source.renderer_id(&entry.key.implementation);
-    if context.contribution(color_key(), &renderer).is_none() {
-        return Err(invalid(
-            DiagnosticPhase::Prepare,
-            "media source renderer must be declared by the same package",
+            "media source must declare a compatible renderer in the same package",
         ));
     }
     if let Some(editor) = source.editor {
@@ -302,9 +325,7 @@ pub(crate) fn prepare_catalog(
 
 impl Source {
     fn renderer_id(&self, source: &QualifiedId) -> QualifiedId {
-        match self.output {
-            Output::LinearRgba => QualifiedId::new(source.owner().clone(), self.renderer.clone()),
-        }
+        QualifiedId::new(source.owner().clone(), self.renderer.clone())
     }
 }
 
@@ -320,7 +341,7 @@ pub(super) fn settings_node(engine: &AppEngine, media: NodeId) -> Option<NodeId>
         .map(Node::id)
 }
 
-pub(super) fn capture(engine: &AppEngine, media: &super::MediaNode, samples: &Samples) -> Option<ColorSource> {
+fn active_source(engine: &AppEngine, media: &super::MediaNode) -> Option<(NodeId, Source, QualifiedId)> {
     let identity = media.extension_source()?;
     let root = settings_node(engine, media.id())?;
     engine.authored_extension_lease(root).ok()?;
@@ -334,6 +355,20 @@ pub(super) fn capture(engine: &AppEngine, media: &super::MediaNode, samples: &Sa
     if engine.authored_extension_type(root)?.id != source.settings {
         return None;
     }
+    let renderer = source.renderer_id(&identity);
+    Some((root, source, renderer))
+}
+
+fn canvas_settings(engine: &AppEngine, media: &super::MediaNode) -> Option<NodeId> {
+    let (root, source, _) = active_source(engine, media)?;
+    matches!(source.output, Output::CanvasMarks).then_some(root)
+}
+
+pub(super) fn capture(engine: &AppEngine, media: &super::MediaNode, samples: &Samples) -> Option<CapturedSource> {
+    let (root, source, renderer) = active_source(engine, media)?;
+    if matches!(source.output, Output::CanvasMarks) {
+        return canvas::capture(engine, root, renderer, samples).map(CapturedSource::Canvas);
+    }
     let controls = super::source_parameters::children(engine, root)
         .map(|node| {
             let id = node.node_data().meta.decl_id.0.as_str().parse().ok()?;
@@ -341,10 +376,7 @@ pub(super) fn capture(engine: &AppEngine, media: &super::MediaNode, samples: &Sa
             control(id, samples.get(&node.id()).unwrap_or(&snapshot.value))
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(ColorSource {
-        renderer: source.renderer_id(&identity),
-        controls,
-    })
+    Some(CapturedSource::Color(ColorSource { renderer, controls }))
 }
 
 fn control(id: LocalId, value: &ParamValue) -> Option<Control> {

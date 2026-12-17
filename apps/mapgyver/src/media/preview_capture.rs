@@ -42,7 +42,7 @@ pub(crate) fn capture_editor_channels(
             public_output: true,
             reference,
             definition: None,
-            extension_color: None,
+            extension_source: None,
             enabled: false,
             owned: false,
             instances: None,

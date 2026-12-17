@@ -42,7 +42,7 @@ export async function runColorHost(directory, name, args, check) {
 			operation: 'edit',
 			payload
 		});
-	async function frame(label, reference, expected) {
+	async function frame(label, reference, expected, [x, y] = [0.5, 0.5]) {
 		const deadline = Date.now() + 15000;
 		let rgb;
 		while (Date.now() < deadline) {
@@ -52,6 +52,7 @@ export async function runColorHost(directory, name, args, check) {
 				refresh: true
 			});
 			if (response.status === 200) {
+				const image = Buffer.from(await response.arrayBuffer());
 				rgb = Array.from(
 					execFileSync(
 						ffmpeg,
@@ -63,7 +64,7 @@ export async function runColorHost(directory, name, args, check) {
 							'-i',
 							'pipe:0',
 							'-vf',
-							'crop=2:2,scale=1:1',
+							`crop=2:2:(iw-2)*${x}:(ih-2)*${y},scale=1:1`,
 							'-frames:v',
 							'1',
 							'-pix_fmt',
@@ -74,7 +75,7 @@ export async function runColorHost(directory, name, args, check) {
 							'rawvideo',
 							'pipe:1'
 						],
-						{ input: Buffer.from(await response.arrayBuffer()), timeout: 5000 }
+						{ input: image, timeout: 5000 }
 					)
 				);
 				if (
@@ -82,7 +83,7 @@ export async function runColorHost(directory, name, args, check) {
 					rgb.every((value, index) => Math.abs(value - expected[index]) <= 8)
 				) {
 					console.log(JSON.stringify({ label, rgb }));
-					return;
+					return image;
 				}
 			}
 			await delay(80);

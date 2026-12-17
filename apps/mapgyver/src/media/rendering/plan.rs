@@ -1,6 +1,6 @@
 #[cfg(all(windows, feature = "native-video"))]
 use super::shaders::passes::PreparationIssue;
-use super::{ChannelRoute, Entry, PreparedChannel, ScreenEntry, ScreenRoute, SourceObservations};
+use super::{ChannelRoute, Entry, PreparedChannel, ScreenEntry, ScreenRoute, SourceObservations, paint::PreparedPaint};
 use crate::media::capture::CapturedChannels;
 #[cfg(particle_gpu)]
 use crate::media::particle::{
@@ -52,7 +52,7 @@ pub(super) struct Targets<'a> {
 
 pub(super) struct Sources<'a> {
     pub observations: &'a SourceObservations,
-    pub colors: &'a HashMap<ChannelReference, [f32; 4]>,
+    pub paint: &'a HashMap<ChannelReference, PreparedPaint>,
     pub pictures: Option<&'a crate::media::picture::Pictures>,
     #[cfg(particle_gpu)]
     pub particles: Option<&'a super::particles::Preparation>,
@@ -73,7 +73,7 @@ pub(super) fn build(
 ) -> Result<Prepared, String> {
     let Sources {
         observations,
-        colors,
+        paint,
         pictures,
         #[cfg(particle_gpu)]
         particles,
@@ -664,7 +664,10 @@ pub(super) fn build(
                     entry.source = None;
                     resolution =
                         resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
-                    let rgba = colors.get(&reference).unwrap_or(rgba);
+                    let rgba = match paint.get(&reference) {
+                        Some(PreparedPaint::Color(color)) => color,
+                        _ => rgba,
+                    };
                     operation = RenderOperation::Clear(
                         LinearColor::from_straight(rgba[0], rgba[1], rgba[2], rgba[3])
                             .map_err(|error| error.to_string())?,
@@ -674,11 +677,17 @@ pub(super) fn build(
                     entry.source = None;
                     resolution =
                         resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
-                    if let Some(&[r, g, b, a]) = colors.get(&reference) {
+                    if let Some(prepared) = paint.get(&reference) {
                         resolution.availability = ChannelAvailability::Ready;
-                        operation = RenderOperation::Clear(
-                            LinearColor::from_straight(r, g, b, a).map_err(|error| error.to_string())?,
-                        );
+                        operation = match prepared {
+                            PreparedPaint::Color([r, g, b, a]) => RenderOperation::Clear(
+                                LinearColor::from_straight(*r, *g, *b, *a).map_err(|error| error.to_string())?,
+                            ),
+                            PreparedPaint::Canvas(layers) if layers.is_empty() => {
+                                RenderOperation::Clear(LinearColor::TRANSPARENT)
+                            }
+                            PreparedPaint::Canvas(layers) => RenderOperation::Composite { layers: layers.clone() },
+                        };
                     }
                 }
                 Some(source @ ChannelSource::Text { .. }) => {

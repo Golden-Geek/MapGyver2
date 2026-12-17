@@ -235,7 +235,7 @@ fn check_particle_views(case: CameraCase) {
         limits,
         super::super::plan::Sources {
             observations: &observations,
-            colors: &Default::default(),
+            paint: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: Some(&particles),
@@ -491,7 +491,7 @@ fn preview_reuses_channel_textures_and_withdraws_geometry_without_revoking_other
         config().plan_limits,
         super::super::plan::Sources {
             observations: &renderer.source_observations(),
-            colors: &Default::default(),
+            paint: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,
@@ -687,7 +687,7 @@ fn mixed_screen_and_channel_views_share_sources_and_invalidate_on_surface_edits_
         config().plan_limits,
         super::super::plan::Sources {
             observations: &renderer.source_observations(),
-            colors: &Default::default(),
+            paint: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,
