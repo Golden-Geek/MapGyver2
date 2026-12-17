@@ -9,8 +9,9 @@ golden_extension pack apps/mapgyver/tests/fixtures/extensions/trail-field --host
 ```
 
 Set `MAPGYVER_TEST_BINARY` to the bundled Windows app. The desktop test
-installs the archive in an isolated profile, grants GPU execution in
-Extension Manager, and samples the actual GPU output.
+installs the archive in an isolated profile, grants GPU execution and the
+editor's Command scope in Extension Manager, then samples the actual GPU
+output during pen input, Sequence scrubbing, and playback.
 
 ```powershell
 node apps/mapgyver/tests/browser/trail-field.mjs ./trail-field.golden-extension ./evidence

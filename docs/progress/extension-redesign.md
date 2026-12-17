@@ -1482,3 +1482,26 @@ Video admission test, MapGyver UI checks and Pressure Marks regression passed. E
 
 X22 remains open for viewport input, Sequence preset qualification, shared
 simulation across output paths, and the reusable 3D fixture.
+
+## X22 Trail Field editor and Sequence
+
+The Trail Field viewport uses Golden's scoped Command grant and attached view
+to send pressure and position to a live GPU uniform. The latest sample is
+bounded by the gesture, connection, media and package lifetimes. Cancellation
+clears the uniform and creates no authored history. Output ticks continue to
+sample the field's primary simulation cadence.
+
+The Windows workbench test measured low and high pen pressure, held a
+stationary pen past the expiry interval, and verified Escape, editor closure,
+and isolation from a second field. Its Sequence test captured Tint alone.
+Overlapping presets produced an interpolated tint, backward scrubbing
+recomputed the overlap, and playback restored the base preset while the
+standalone field retained its authored Tint.
+
+The D3D11 test, Pressure Marks desktop regression, locked wgpu compile check,
+Golden authored-runtime and manifest tests, live-uniform retirement test and
+452 Golden UI tests passed. Generated bindings reproduced the same bytes.
+The repeated desktop run recorded 24 observations in
+`x22-field-editor/native-workbench-final/trail-field.json`. X22 remains open for shared output
+cadence, reload during playback, and the reusable 3D fixture.
+[Workbench test](../../apps/mapgyver/tests/browser/trail-field.mjs)

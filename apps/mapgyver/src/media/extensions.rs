@@ -23,6 +23,12 @@ use super::{
 
 pub(super) mod canvas;
 #[cfg(particle_gpu)]
+mod field_input;
+#[cfg(particle_gpu)]
+pub(super) use field_input::Stream as FieldInput;
+#[cfg(not(particle_gpu))]
+pub(super) type FieldInput = ();
+#[cfg(particle_gpu)]
 pub(super) mod field_source;
 
 const SETTINGS: &str = "extension_settings";
@@ -160,7 +166,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
         owner: "mapgyver".parse().unwrap(),
         key: source_key().clone(),
         minor: 0,
-            documentation: "Add a media source with typed project settings and a prepared render binding. A gpu-field uses Golden Video with a 32-byte uniform at resource 0. Its first vec4 is gain, decay, zero, zero. Its second vec4 is straight linear tint RGBA. A declared texture input reads the source's Texture reference, with transparent pixels when it is empty.".into(),
+            documentation: "Add a media source with typed project settings and a prepared render binding. A gpu-field uses Golden Video with a 32-byte uniform at resource 0. Its first vec4 is gain, decay, zero, zero. Its second vec4 is straight linear tint RGBA. A declared texture input reads the source's Texture reference, with transparent pixels when it is empty. A GPU field editor with the attract pointer tool receives a 16-byte transient uniform at resource 5 containing normalized x, y, pressure and an active flag.".into(),
         input: empty.clone(),
         output: empty,
         contribution: Some(document(Schema::Record {
@@ -319,6 +325,10 @@ pub(crate) fn prepare_catalog(
         if matches!(source.output, Output::CanvasMarks) {
             canvas::validate_view_actions(fields, &view.actions)?;
         }
+        #[cfg(particle_gpu)]
+        if matches!(source.output, Output::GpuField) {
+            field_source::validate_view_actions(&view.actions)?;
+        }
     }
     let icon = match source.icon {
         Icon::Color => include_bytes!("../../ui/src/lib/icons/nodes/solid_color.svg").as_slice(),
@@ -400,16 +410,10 @@ pub(crate) fn apply_viewport_action(
     action: &ExtensionViewportAction,
     input: ExtensionViewportActionInput,
 ) -> Result<(), String> {
-    let media = (|| {
-        let parent = engine.nodes.get(target)?.node_data().parent?;
-        let media = engine.nodes.get(parent)?.as_any().downcast_ref::<super::MediaNode>()?;
-        let (settings, source, _) = active_source(engine, media)?;
-        let owner = media.extension_source()?;
-        let editor = QualifiedId::new(owner.owner().clone(), source.editor?);
-        (settings == target && editor == *view && matches!(source.output, Output::CanvasMarks))
-            .then_some(MediaId(media.node_data().meta.uuid))
-    })()
-    .ok_or("The editor is not bound to a canvas media source")?;
+    let (media, _) = viewport_media(engine, view, target)
+        .filter(|(_, output)| matches!(output, Output::CanvasMarks))
+        .ok_or("The editor is not bound to a canvas media source")?;
+    let media = MediaId(media.node_data().meta.uuid);
     match (action.id().as_str(), input) {
         ("brush", ExtensionViewportActionInput::Stroke { samples }) => canvas::append(
             engine,
@@ -428,6 +432,40 @@ pub(crate) fn apply_viewport_action(
     Ok(())
 }
 
+fn viewport_media<'a>(
+    engine: &'a AppEngine,
+    view: &QualifiedId,
+    target: NodeId,
+) -> Option<(&'a super::MediaNode, Output)> {
+    let parent = engine.nodes.get(target)?.node_data().parent?;
+    let media = engine.nodes.get(parent)?.as_any().downcast_ref::<super::MediaNode>()?;
+    let (settings, source, _) = active_source(engine, media)?;
+    let owner = media.extension_source()?;
+    let editor = QualifiedId::new(owner.owner().clone(), source.editor?);
+    (settings == target && editor == *view).then_some((media, source.output))
+}
+
+#[cfg(particle_gpu)]
+pub(crate) fn apply_viewport_pointer(
+    engine: &AppEngine,
+    view: &QualifiedId,
+    target: NodeId,
+    tool: &LocalId,
+    client: &golden_core::application::UiClientLease,
+    gesture: uuid::Uuid,
+    input: golden_core::extensions::ExtensionViewportPointer,
+) -> Result<(), String> {
+    let (media, _) = viewport_media(engine, view, target)
+        .filter(|(_, output)| matches!(output, Output::GpuField) && tool.as_str() == "attract")
+        .ok_or("The pointer tool is not bound to a GPU field")?;
+    let lease = engine
+        .authored_extension_lease(target)
+        .map_err(|error| error.to_string())?;
+    media
+        .field_input()
+        .send(gesture, client, media.route_guard(), lease.guard(), input)
+}
+
 pub(super) fn capture(
     engine: &AppEngine,
     media: &super::MediaNode,
@@ -441,7 +479,8 @@ pub(super) fn capture(
         Output::CanvasMarks => return Ok(canvas::capture(engine, root, renderer, samples).map(CapturedSource::Canvas)),
         #[cfg(particle_gpu)]
         Output::GpuField => {
-            return field_source::capture(engine, root, renderer, samples, _guards)
+            let pointer = source.editor.is_some().then(|| media.field_input().clone());
+            return field_source::capture(engine, root, renderer, samples, _guards, pointer)
                 .map(|source| source.map(CapturedSource::Field));
         }
         Output::LinearRgba => {}

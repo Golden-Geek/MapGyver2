@@ -10,6 +10,7 @@ struct Controls {
 @group(0) @binding(4) var upstream: texture_2d<f32>;
 @group(0) @binding(5) var output: texture_storage_2d<rgba8unorm, write>;
 @group(0) @binding(6) var<storage, read> state_read: array<f32>;
+@group(0) @binding(7) var<uniform> pen_input: vec4f;
 
 const WIDTH: u32 = 128u;
 
@@ -33,8 +34,10 @@ fn advance_field(@builtin(global_invocation_id) at: vec3u) {
     let tick = f32(tick_read[0]);
     let center = vec2f(tick, 21.0 + 10.0 * sin(tick * 0.049087385));
     let brush = 1.0 - smoothstep(2.0, 8.0, distance(vec2f(at.xy), center));
+    let pointer_center = pen_input.xy * vec2f(128.0, 72.0);
+    let pen = (1.0 - smoothstep(2.0, 8.0, distance(vec2f(at.xy), pointer_center))) * pen_input.z * pen_input.w;
     let index = at.y * WIDTH + at.x;
-    state[index] = max(state[index] * controls.motion.y, brush * controls.motion.x);
+    state[index] = max(state[index] * controls.motion.y, max(brush, pen) * controls.motion.x);
 }
 
 @compute @workgroup_size(8, 8)

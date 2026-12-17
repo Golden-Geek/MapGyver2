@@ -213,6 +213,7 @@ pub(super) fn validate_view_actions(
     if actions.iter().any(|action| match action {
         Stroke { id, max_samples } => id.as_str() != "brush" || max_samples > max_rows,
         Command { id, .. } => id.as_str() != "clear",
+        super::ExtensionViewportAction::Pointer { .. } => true,
     }) {
         return Err(invalid(
             DiagnosticPhase::Prepare,

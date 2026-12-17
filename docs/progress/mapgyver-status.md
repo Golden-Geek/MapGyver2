@@ -22,8 +22,8 @@ Phases 0 through 5 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X22 Trail Field renders through Golden Video. [Verification](extension-redesign.md#x22-trail-field-checkpoint)
+- X22 Trail Field viewport and Sequence presets verified on Windows. [Verification](extension-redesign.md#x22-trail-field-editor-and-sequence)
 
 ## Next
 
-- X22 connect viewport input and Sequence presets, then verify shared output cadence and the 3D helper.
+- X22 verify shared output cadence, reload during playback, and the reusable 3D fixture.
