@@ -244,6 +244,7 @@ impl Drop for SessionOwner {
 }
 
 fn create(
+    host: &ProductionRuntime<AppNode>,
     adapter: &AdapterInfo,
     hwnd: isize,
     extent: Extent2D,
@@ -313,7 +314,7 @@ fn create(
     )
     .map_err(io::Error::other)?;
     let mut owner = Owner {
-        renderer: ChannelRenderer::new(runtime, limits),
+        renderer: ChannelRenderer::new(runtime, limits).with_extension_host(host),
         browser,
         recording: LiveRecording::native(recording, notifier.clone()),
         gpu: adapter.description.clone(),
@@ -746,6 +747,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                         return Ok(());
                     }
                     let (created, control) = create(
+                        &input.runtime,
                         adapter.adapter()?,
                         input.hwnd,
                         extent,

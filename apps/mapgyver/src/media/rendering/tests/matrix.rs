@@ -371,6 +371,7 @@ pub(super) fn prepare(engine: &AppEngine, roots: &[ChannelReference]) -> super::
         config().plan_limits,
         super::super::plan::Sources {
             observations: &owner.source_observations(),
+            colors: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,
@@ -532,6 +533,7 @@ fn selected_column_shares_layer_group_final_passes_and_group_opacity_is_post_com
         limits,
         super::super::plan::Sources {
             observations: &owner.source_observations(),
+            colors: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,

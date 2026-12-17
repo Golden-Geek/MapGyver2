@@ -66,14 +66,13 @@ impl Renderer {
         sources: Vec<PreviewSource>,
         notifier: WorkerNotifier,
     ) -> Result<Self, String> {
-        #[cfg(not(native_d3d11))]
-        let _ = runtime;
         let atlas = RecordingAtlas::new(extent, sources.into())?;
         // Golden bounds a particle integration step to 100 ms. At low output rates,
         // integrate intermediate samples so every encoded frame still spans 1/fps.
         let steps_per_frame = if realtime { 1 } else { 10u32.div_ceil(fps) };
         let rate = RationalRate::new(fps * steps_per_frame, 1).map_err(|error| error.to_string())?;
         let mut owner = Owner::new(
+            runtime,
             [atlas.extent, Extent2D::new(1, 1).unwrap()].into_iter(),
             Some(rate),
             #[cfg(native_d3d11)]

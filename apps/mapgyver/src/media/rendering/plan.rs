@@ -52,6 +52,7 @@ pub(super) struct Targets<'a> {
 
 pub(super) struct Sources<'a> {
     pub observations: &'a SourceObservations,
+    pub colors: &'a HashMap<ChannelReference, [f32; 4]>,
     pub pictures: Option<&'a crate::media::picture::Pictures>,
     #[cfg(particle_gpu)]
     pub particles: Option<&'a super::particles::Preparation>,
@@ -72,6 +73,7 @@ pub(super) fn build(
 ) -> Result<Prepared, String> {
     let Sources {
         observations,
+        colors,
         pictures,
         #[cfg(particle_gpu)]
         particles,
@@ -662,6 +664,7 @@ pub(super) fn build(
                     entry.source = None;
                     resolution =
                         resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
+                    let rgba = colors.get(&reference).unwrap_or(rgba);
                     operation = RenderOperation::Clear(
                         LinearColor::from_straight(rgba[0], rgba[1], rgba[2], rgba[3])
                             .map_err(|error| error.to_string())?,

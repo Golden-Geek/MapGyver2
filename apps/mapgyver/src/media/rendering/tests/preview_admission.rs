@@ -126,6 +126,7 @@ fn nine_procedural_preview_sources_keep_every_clear_and_texture_binding() {
         limits,
         super::super::plan::Sources {
             observations: &observations,
+            colors: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,
@@ -254,6 +255,7 @@ fn source_swap_rejects_pending_preview_install_without_revoking_retained_view_pi
         config.plan_limits,
         super::super::plan::Sources {
             observations: &renderer.source_observations(),
+            colors: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,

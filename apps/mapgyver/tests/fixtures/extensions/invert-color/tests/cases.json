@@ -1,0 +1,8 @@
+[
+  {
+    "id": "invert-straight-color",
+    "contribution": "invert",
+    "input": [0.125, 0.25, 0.75, 0.5],
+    "expect": [0.875, 0.75, 0.25, 0.5]
+  }
+]

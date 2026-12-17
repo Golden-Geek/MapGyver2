@@ -12,7 +12,7 @@ use golden_io::{RevisionGuard, RevisionSource};
 use golden_video::{AlphaMode, ColorEncoding, Extent2D, PixelFormat, TextureDescriptor};
 use std::borrow::Cow;
 
-const DECL: &str = "mapgyver_render_quality";
+pub(crate) const DECL: &str = "mapgyver_render_quality";
 const COLOR_PRECISION: &str = "color_precision";
 const HIGH: &str = "High (16-bit float)";
 const ECONOMY: &str = "Economy (8-bit)";
@@ -57,6 +57,12 @@ impl Precision {
         label = "Color precision",
         description = "Working precision for media, effects and mapped Screens. High preserves shadow and gradient detail. Economy uses less GPU memory and can introduce banding. This does not change the final output format.",
         enum_options = crate::parameters::enum_options(&[HIGH, ECONOMY]), constraint_policy = "reject"
+    );
+    prepared_color_provider: Enum = "default" (
+        label = "Prepared color provider",
+        description = "Choose how generator colors are transformed before compositing. Manage providers in Extensions.",
+        enum_options = crate::parameters::enum_options(&["default"]),
+        enum_domain = golden_core::parameter::ParameterEnumDomainPolicy::Open
     );
 )]
 pub struct RenderQualityNode {
@@ -115,7 +121,7 @@ impl Node for RenderQualityNode {
     }
 
     fn on_param_change(&mut self, _: &mut ProcessCtx, parameter: NodeId, _: ParamValue) {
-        if parameter == self.color_precision.id() {
+        if parameter == self.color_precision.id() || parameter == self.prepared_color_provider.id() {
             self.revision.advance();
         }
     }

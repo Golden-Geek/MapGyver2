@@ -191,7 +191,9 @@ try {
 	assert(quality);
 	assert.equal(quality.meta.can_be_disabled, false);
 	assert.equal(quality.meta.enabled, true);
-	const controls = nodes.filter(({ node_id }) => quality.children.includes(node_id));
+	const controls = nodes.filter(
+		({ node_id, decl_id }) => quality.children.includes(node_id) && decl_id?.endsWith('_precision')
+	);
 	assert.equal(controls.length, 1, 'one shared precision control');
 	const [precision] = controls;
 	assert.equal(precision.meta.label, 'Color precision');
