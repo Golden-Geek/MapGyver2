@@ -1,4 +1,4 @@
-import { appState, type UiNodeDto, type WorkbenchSession } from 'golden_ui';
+import { appState, extensionViews, openExtensionView, type UiNodeDto, type WorkbenchSession } from 'golden_ui';
 import { getPanelById, showPanel } from 'golden_ui/store/ui-panels';
 import { mediaIconKind } from '../icons/media-kind';
 import { mediaIcons } from '../icons/tree';
@@ -23,7 +23,17 @@ export const mediaEditors = {
 
 const editorsByKind: Partial<Record<MediaKind, ReturnType<typeof editor>>> = mediaEditors;
 
+function extensionEditor(session: WorkbenchSession, node: UiNodeDto) {
+	if (node.node_type !== 'mapgyver.media') return;
+	const target = node.children.map((id) => session.getNodeData(id))
+		.find((child) => child?.decl_id === 'extension_settings' && child.authored_type);
+	const view = target && extensionViews(session).find((view) => view.target === target.authored_type);
+	if (target && view) return { target, view };
+}
+
 export function mediaEditorFor(session: WorkbenchSession, node: UiNodeDto) {
+	const extension = extensionEditor(session, node);
+	if (extension) return { label: `Open ${extension.view.label}`, panelId: extension.view.id };
 	const kind = mediaIconKind(node, (id) => session.getNodeData(id));
 	return kind ? editorsByKind[kind] : undefined;
 }
@@ -31,7 +41,17 @@ export function mediaEditorFor(session: WorkbenchSession, node: UiNodeDto) {
 export function openMediaEditor(session: WorkbenchSession, node: UiNodeDto) {
 	const current = session.getNodeData(node.node_id);
 	if (appState.session !== session || current?.uuid !== node.uuid) return;
-	const editor = mediaEditorFor(session, current);
+	const extension = extensionEditor(session, current);
+	if (extension) {
+		const { target, view } = extension;
+		const brush = target.children.map((id) => session.getNodeData(id))
+			.find((child) => child?.decl_id === 'brush');
+		session.selectNode(brush?.node_id ?? target.node_id);
+		openExtensionView(session, view, target);
+		return;
+	}
+	const kind = mediaIconKind(current, (id) => session.getNodeData(id));
+	const editor = kind && editorsByKind[kind];
 	if (!editor) return;
 	if (session.selectedNodeId !== current.node_id) session.selectNode(current.node_id);
 	const { panelId, panelType } = editor;

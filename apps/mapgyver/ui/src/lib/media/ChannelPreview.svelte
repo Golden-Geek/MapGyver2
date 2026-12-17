@@ -17,6 +17,7 @@
 		overlays,
 		overlayCapacity = 0,
 		onpresentationchange,
+		onextent,
 		extent: explicitExtent,
 		interaction
 	}: {
@@ -29,6 +30,7 @@
 		overlays?: OverlayPrimitive[];
 		overlayCapacity?: number;
 		onpresentationchange?(nativeOverlays: boolean): void;
+		onextent?(extent: { width: number; height: number }): void;
 		extent?: { width: number; height: number };
 		interaction?: Snippet;
 	} = $props();
@@ -43,6 +45,9 @@
 	const status = $derived(view.status);
 	const message = $derived(status?.error ?? status?.message);
 	const extent = $derived(explicitExtent ?? view.extent);
+	$effect(() => {
+		if (extent) onextent?.(extent);
+	});
 </script>
 
 <section aria-label="Channel preview" class:fill>
