@@ -1580,3 +1580,62 @@ Phase 6 with the earlier D3D11 and wgpu
 [Workbench test](../../apps/mapgyver/tests/browser/trail-field.mjs) ·
 [Helper build and staging](../../golden/tools/web-runtime/README.md) ·
 [Golden Web helper lock](https://github.com/Golden-Geek/GoldenCore/commit/3729db10c8fdf752b84007b4b03b763b6aac5989)
+
+## X23 Independent author and two-host checkpoint
+
+The software runs used MapGyver `24cc7d29a` and published Golden `3729db10` on
+Windows x64 with Rust 1.97.0, Node 26.5.0, and npm 11.17.0. Two freshly built
+portable author kits matched their SHA-256 inventories, file bytes, and
+timestamps. The bundled Node ran both starters in an external directory with
+repository paths and Rust removed from `PATH`. Explicit author tests checked
+the fixed clock, incorrect results, an interrupted infinite handler, and an
+activation error. The MapGyver desktop manager re-exported its SDK and passed
+install, enable, approval, update, faulty development reload, recovery,
+headless reopen, revocation, disable, and removal. These runs used staged
+executables. Installer evidence belongs to X24.
+
+The new two-host test built a Golden-only archive from the MapGyver SDK and
+loaded the same bytes in MapGyver and the non-media Golden Level fixture. The
+guest checked its greeting during activation and both hosts published the same
+contract. The optional MapGyver variant was packed twice with identical bytes.
+MapGyver bound the optional replacement. The fixture reported the missing
+optional point and kept the core contribution. A separate required-only
+package produced `dependency_missing` in the fixture, and reopening the same
+profile recovered the active portable archive. MapGyver admitted both packages.
+[Two-host test](../../apps/mapgyver/tests/headless/extension-cross-host.mjs)
+
+The Golden Level fixture produced the same ten decisions in four runs covering
+desktop, headless, automation, and scripts. The comparison removed the route
+label and retained the implementation, selection, result, rejection code,
+history delta, and value events. It covered a stale response after update, a
+failed replacement, and the fallback after disable. The locked archive and
+resolver suites passed 21 tests. The current Channels and ordinary media
+automation regressions passed, including atomic rejection, history, and
+Save/New/Open. The current browser preview runner passed 17 checks covering
+Screen Warping, Composition, Matrix thumbnails, and renderer retirement.
+
+Evidence is under `x23-author-hosts` beside the earlier runs. It includes
+`standalone-131858194`, `manager-131857023`, `cross-host-132259011`,
+`decision-parity.json`, `resolver-archive-tests.log`, `channels-regression.log`,
+and `browser-preview-regression/result.json`.
+From the MapGyver root, rerun the independent checks with the staged binaries
+and portable tools preserved there.
+
+```powershell
+$base = (Resolve-Path ../MapGyver2-extension-evidence/x23-author-hosts).Path
+$run = Join-Path $base ([guid]::NewGuid().ToString())
+$mapgyver = Join-Path $base 'mapgyver/MapGyver.exe'
+$fixture = Join-Path $base 'golden/golden_level_host_fixture.exe'
+$portable = Join-Path $base 'portable'
+node golden/crates/golden_extensions/tests/verify-starter.mjs $portable (Join-Path $base 'deeper/repeatable') $fixture ($run + '-starter')
+node apps/mapgyver/tests/headless/extension-cross-host.mjs $mapgyver $fixture $portable ($run + '-hosts')
+$env:MAPGYVER_TEST_BINARY = $mapgyver
+node apps/mapgyver/tests/browser/native-extension-manager.mjs $portable ($run + '-manager') --development
+node apps/mapgyver/tests/headless/media.mjs --channels-ui
+```
+
+The legacy `media.mjs --workbench-ui` runner timed out at its Channel 1
+Outliner selector. Channel rows are now edited from Inspector. The failed run
+is retained as `media-workbench.log`. X23 remains open for the publisher and
+consumer combination, full decision and fault coverage, churn, sustained
+performance, and reconciliation of the broad workbench regression.

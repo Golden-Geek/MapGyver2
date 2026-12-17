@@ -22,8 +22,8 @@ Phases 0 through 6 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X22 accepted after Web textures were verified on the live render plan. [Verification](extension-redesign.md#x22-shared-web-textures-and-phase-6-acceptance)
+- X23 independent author, two-host, and decision checks passed on Windows. [Verification](extension-redesign.md#x23-independent-author-and-two-host-checkpoint)
 
 ## Next
 
-- X23 run the software qualification suites.
+- X23 continue interoperability, fault, churn, and performance qualification.
