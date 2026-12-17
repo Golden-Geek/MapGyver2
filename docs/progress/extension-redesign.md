@@ -1505,3 +1505,30 @@ The repeated desktop run recorded 24 observations in
 `x22-field-editor/native-workbench-final/trail-field.json`. X22 remains open for shared output
 cadence, reload during playback, and the reusable 3D fixture.
 [Workbench test](../../apps/mapgyver/tests/browser/trail-field.mjs)
+
+## X22 Shared Trail Field output and 3D fixture
+
+The bundled Windows test installed the Trail Field archive at startup and
+approved it in Extension Manager. The same 128 × 72 field fed live Media
+Preview and both Composition placements. The Composition fed a mapped
+640 × 360 Spout Screen and a 320 × 180 H.264 Screen take. The test matched
+each observed renderer batch to its
+scheduler tick and Recorder submission. It checked one compute pass with the
+same pass ID in 30 batches before and 53 after workbench reload. The take
+contained 140 distinct readbacks and the decoded pixels showed the changing
+trail. Reload during separate Sequence playback also preserved the transport
+position and restored the base Tint at the end of the preset range.
+
+The existing Golden 3D fixture passed the camera and gizmo UI tests and
+matched perspective and orthographic GPU samples on Windows D3D11 and wgpu.
+MapGyver's native particle editor also passed the camera, animation trajectory,
+and linked history test using those helpers.
+[Golden helper tests](../../golden/packages/golden-ui/viewport-3d/tests/viewport-3d.test.ts) ·
+[GPU fixture](../../golden/crates/golden_video/tests/wgsl_instances.rs) ·
+[MapGyver particle camera test](../../apps/mapgyver/tests/browser/native-particle-camera.mjs)
+
+Local evidence is under `x22-field-editor/native-shared-124534117` and
+`native-shared-124640215`, alongside `3d-gpu.log`, `3d-ui.log`, and
+`3d-native-editor.log`. X22 remains open while the isolated thumbnail renderer
+is checked for duplicate live simulation.
+[Trail Field workbench test](../../apps/mapgyver/tests/browser/trail-field.mjs)

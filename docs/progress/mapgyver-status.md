@@ -22,8 +22,8 @@ Phases 0 through 5 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X22 Trail Field viewport and Sequence presets verified on Windows. [Verification](extension-redesign.md#x22-trail-field-editor-and-sequence)
+- X22 shared Trail Field output, playback reload, and the 3D fixture verified on Windows. [Verification](extension-redesign.md#x22-shared-trail-field-output-and-3d-fixture)
 
 ## Next
 
-- X22 verify shared output cadence, reload during playback, and the reusable 3D fixture.
+- X22 check thumbnail routing before accepting Phase 6.

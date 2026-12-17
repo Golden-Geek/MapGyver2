@@ -11,7 +11,11 @@ golden_extension pack apps/mapgyver/tests/fixtures/extensions/trail-field --host
 Set `MAPGYVER_TEST_BINARY` to the bundled Windows app. The desktop test
 installs the archive in an isolated profile, grants GPU execution and the
 editor's Command scope in Extension Manager, then samples the actual GPU
-output during pen input, Sequence scrubbing, and playback.
+output during pen input, Sequence scrubbing, and playback. It also records
+a mapped Spout Screen, reloads the workbench, and joins the encoded frames
+to the native renderer diagnostics. Put a full FFmpeg build on `PATH` to
+decode the take. If the app has no bundled Recorder encoder, point
+`MAPGYVER_RECORDER_FFMPEG` to the absolute path of a compatible FFmpeg build.
 
 ```powershell
 node apps/mapgyver/tests/browser/trail-field.mjs ./trail-field.golden-extension ./evidence
