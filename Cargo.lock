@@ -2492,6 +2492,7 @@ dependencies = [
  "golden_script",
  "golden_transport_server",
  "golden_values",
+ "golden_video",
 ]
 
 [[package]]
@@ -2755,6 +2756,7 @@ dependencies = [
  "font8x8",
  "fontdue",
  "golden_assets",
+ "golden_extensions",
  "golden_io",
  "golden_time",
  "image",

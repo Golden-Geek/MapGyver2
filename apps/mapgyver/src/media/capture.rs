@@ -179,6 +179,11 @@ impl CapturedChannel {
             )
             .chain(self.particle_owner())
             .chain(self.particle_inputs())
+            .chain(
+                self.extension_source
+                    .as_ref()
+                    .and_then(super::extensions::CapturedSource::texture),
+            )
     }
     fn particle_inputs(&self) -> impl Iterator<Item = ChannelReference> + '_ {
         #[cfg(particle_gpu)]
@@ -206,6 +211,11 @@ impl CapturedChannel {
     pub fn derived(&self) -> bool {
         self.particle_owner().is_some()
             || self.particle_inputs().next().is_some()
+            || self
+                .extension_source
+                .as_ref()
+                .and_then(super::extensions::CapturedSource::texture)
+                .is_some()
             || !self.effects.is_empty()
             || self.definition.as_ref().is_some_and(|definition| {
                 matches!(
@@ -1022,6 +1032,25 @@ pub(crate) fn capture_channels_with_time(
             instance_guards.push(guard);
             video = Some(control);
         }
+        let mut extension_source = match (&definition, media) {
+            (Some(definition), Some(AppNode::Media(media))) if definition.source == ChannelSource::Extension => {
+                super::extensions::capture(engine, media, playback.values(block_time), &mut instance_guards)?
+            }
+            _ => frozen.and_then(|channel| channel.extension_source.clone()),
+        };
+        if enabled
+            && let Some(input) = extension_source
+                .as_ref()
+                .and_then(super::extensions::CapturedSource::texture)
+            && !seen.contains(&input)
+        {
+            if seen.len() < limit {
+                seen.insert(input);
+                pending.push_back(input);
+            } else {
+                extension_source = None;
+            }
+        }
         channels.push(CapturedChannel {
             video,
             picture_reload,
@@ -1029,12 +1058,7 @@ pub(crate) fn capture_channels_with_time(
             public_output: public_output && block_time.is_none(),
             owned,
             reference: output,
-            extension_source: match (&definition, media) {
-                (Some(definition), Some(AppNode::Media(media))) if definition.source == ChannelSource::Extension => {
-                    super::extensions::capture(engine, media, playback.values(block_time))
-                }
-                _ => frozen.and_then(|channel| channel.extension_source.clone()),
-            },
+            extension_source,
             definition,
             enabled,
             instances,

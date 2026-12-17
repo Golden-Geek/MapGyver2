@@ -22,6 +22,8 @@ use super::{
 };
 
 pub(super) mod canvas;
+#[cfg(particle_gpu)]
+pub(super) mod field_source;
 
 const SETTINGS: &str = "extension_settings";
 const MAX_CONTROLS: u32 = 32;
@@ -76,6 +78,8 @@ enum Icon {
 enum Output {
     LinearRgba,
     CanvasMarks,
+    #[cfg(particle_gpu)]
+    GpuField,
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -95,6 +99,18 @@ pub(super) struct ColorSource {
 pub(super) enum CapturedSource {
     Color(ColorSource),
     Canvas(canvas::Source),
+    #[cfg(particle_gpu)]
+    Field(field_source::Source),
+}
+
+impl CapturedSource {
+    pub(super) fn texture(&self) -> Option<super::protocol::ChannelReference> {
+        match self {
+            #[cfg(particle_gpu)]
+            Self::Field(source) => source.input,
+            _ => None,
+        }
+    }
 }
 
 impl ColorSource {
@@ -136,11 +152,15 @@ fn solid_color_renderer() -> QualifiedId {
 
 pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()> {
     let empty = document(Schema::Record { fields: Vec::new() });
+    #[cfg(particle_gpu)]
+    let outputs = &["linear-rgba", "canvas-marks", "gpu-field"];
+    #[cfg(not(particle_gpu))]
+    let outputs = &["linear-rgba", "canvas-marks"];
     builder.catalog(ContractDescriptor {
         owner: "mapgyver".parse().unwrap(),
         key: source_key().clone(),
         minor: 0,
-        documentation: "Add a media source with typed project settings and a prepared render binding.".into(),
+            documentation: "Add a media source with typed project settings and a prepared render binding. A gpu-field uses Golden Video with a 32-byte uniform at resource 0. Its first vec4 is gain, decay, zero, zero. Its second vec4 is straight linear tint RGBA. A declared texture input reads the source's Texture reference, with transparent pixels when it is empty.".into(),
         input: empty.clone(),
         output: empty,
         contribution: Some(document(Schema::Record {
@@ -149,7 +169,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
                 field("category", keys(&["generators", "inputs"])),
                 field("icon", keys(&["color", "media"])),
                 field("settings", string(192)),
-                field("output", keys(&["linear-rgba", "canvas-marks"])),
+                field("output", keys(outputs)),
                 Field {
                     required: false,
                     ..field("editor", string(64))
@@ -270,6 +290,11 @@ pub(crate) fn prepare_catalog(
         Output::CanvasMarks => {
             canvas::validate_fields(fields)?;
             canvas::key()
+        }
+        #[cfg(particle_gpu)]
+        Output::GpuField => {
+            field_source::validate_fields(fields)?;
+            field_source::key()
         }
     };
     let renderer = source.renderer_id(&entry.key.implementation);
@@ -403,10 +428,23 @@ pub(crate) fn apply_viewport_action(
     Ok(())
 }
 
-pub(super) fn capture(engine: &AppEngine, media: &super::MediaNode, samples: &Samples) -> Option<CapturedSource> {
-    let (root, source, renderer) = active_source(engine, media)?;
-    if matches!(source.output, Output::CanvasMarks) {
-        return canvas::capture(engine, root, renderer, samples).map(CapturedSource::Canvas);
+pub(super) fn capture(
+    engine: &AppEngine,
+    media: &super::MediaNode,
+    samples: &Samples,
+    _guards: &mut Vec<golden_io::RevisionGuard>,
+) -> Result<Option<CapturedSource>, String> {
+    let Some((root, source, renderer)) = active_source(engine, media) else {
+        return Ok(None);
+    };
+    match source.output {
+        Output::CanvasMarks => return Ok(canvas::capture(engine, root, renderer, samples).map(CapturedSource::Canvas)),
+        #[cfg(particle_gpu)]
+        Output::GpuField => {
+            return field_source::capture(engine, root, renderer, samples, _guards)
+                .map(|source| source.map(CapturedSource::Field));
+        }
+        Output::LinearRgba => {}
     }
     let controls = super::source_parameters::children(engine, root)
         .map(|node| {
@@ -414,8 +452,8 @@ pub(super) fn capture(engine: &AppEngine, media: &super::MediaNode, samples: &Sa
             let snapshot = node.engine_param_snapshot()?;
             control(id, samples.get(&node.id()).unwrap_or(&snapshot.value))
         })
-        .collect::<Option<Vec<_>>>()?;
-    Some(CapturedSource::Color(ColorSource { renderer, controls }))
+        .collect::<Option<Vec<_>>>();
+    Ok(controls.map(|controls| CapturedSource::Color(ColorSource { renderer, controls })))
 }
 
 fn control(id: LocalId, value: &ParamValue) -> Option<Control> {

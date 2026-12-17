@@ -17,6 +17,8 @@ use std::collections::HashMap;
 pub(super) enum PreparedPaint {
     Color([f32; 4]),
     Canvas(Vec<golden_video::plan::Layer>),
+    #[cfg(particle_gpu)]
+    Field(std::sync::Arc<crate::media::extensions::field_source::Prepared>),
 }
 
 #[derive(Default)]
@@ -63,6 +65,12 @@ impl PaintPreparation {
                                 source.prepare(runtime).ok().map(transform).map(PreparedPaint::Color)
                             }
                             CapturedSource::Canvas(source) => source.prepare(runtime).ok().map(PreparedPaint::Canvas),
+                            #[cfg(particle_gpu)]
+                            CapturedSource::Field(source) => source
+                                .prepare(runtime)
+                                .ok()
+                                .map(std::sync::Arc::new)
+                                .map(PreparedPaint::Field),
                         },
                         |(_, prepared)| prepared.clone(),
                     );

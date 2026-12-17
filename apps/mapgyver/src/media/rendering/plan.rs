@@ -261,6 +261,11 @@ pub(super) fn build(
             .saturating_sub(preview_passes),
         |_channel| {
             #[cfg(particle_gpu)]
+            if let Some(PreparedPaint::Field(field)) = paint.get(&_channel.reference) {
+                let passes = 1 + usize::from(field.texture_input_descriptor().is_some());
+                return (passes, passes);
+            }
+            #[cfg(particle_gpu)]
             if let Some(scene) = particle_scene(_channel.reference) {
                 let pools = scene.pool_count();
                 let shadows = scene.solid.as_ref().map_or(0, |mesh| mesh.shadow_texture_count());
@@ -334,6 +339,8 @@ pub(super) fn build(
                     sequence_frame: None,
                     source: None,
                     text: None,
+                    #[cfg(particle_gpu)]
+                    field: None,
                     #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
                     subtitles: None,
                     sender_external_only: false,
@@ -675,19 +682,37 @@ pub(super) fn build(
                 }
                 Some(ChannelSource::Extension) => {
                     entry.source = None;
-                    resolution =
-                        resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
-                    if let Some(prepared) = paint.get(&reference) {
-                        resolution.availability = ChannelAvailability::Ready;
-                        operation = match prepared {
-                            PreparedPaint::Color([r, g, b, a]) => RenderOperation::Clear(
-                                LinearColor::from_straight(*r, *g, *b, *a).map_err(|error| error.to_string())?,
-                            ),
-                            PreparedPaint::Canvas(layers) if layers.is_empty() => {
-                                RenderOperation::Clear(LinearColor::TRANSPARENT)
+                    let definition = channel.definition.as_ref().unwrap();
+                    resolution = resolution::resolve(definition, SourceObservation::Unavailable)?;
+                    if let Some(prepared) = paint.get(&reference).filter(|_| !rejected.contains(&reference)) {
+                        match prepared {
+                            PreparedPaint::Color([r, g, b, a]) => {
+                                resolution.availability = ChannelAvailability::Ready;
+                                operation = RenderOperation::Clear(
+                                    LinearColor::from_straight(*r, *g, *b, *a).map_err(|error| error.to_string())?,
+                                );
                             }
-                            PreparedPaint::Canvas(layers) => RenderOperation::Composite { layers: layers.clone() },
-                        };
+                            PreparedPaint::Canvas(layers) => {
+                                resolution.availability = ChannelAvailability::Ready;
+                                if !layers.is_empty() {
+                                    operation = RenderOperation::Composite { layers: layers.clone() };
+                                }
+                            }
+                            #[cfg(particle_gpu)]
+                            PreparedPaint::Field(field) => {
+                                if let Some(prepared) = super::field::append(
+                                    field,
+                                    definition,
+                                    field.input.and_then(|input| prepared_channels.get(&input)),
+                                    &mut entry.field,
+                                    next,
+                                    &mut submission.plan.passes,
+                                    limits.max_texture_dimension,
+                                )? {
+                                    (resolution, operation) = prepared;
+                                }
+                            }
+                        }
                     }
                 }
                 Some(source @ ChannelSource::Text { .. }) => {
@@ -1198,6 +1223,10 @@ pub(super) fn build(
         .values()
         .flat_map(|entry| {
             #[cfg(particle_gpu)]
+            let field = entry.field.into_iter().flat_map(super::field::Targets::textures);
+            #[cfg(not(particle_gpu))]
+            let field = std::iter::empty();
+            #[cfg(particle_gpu)]
             let pools = entry.particle_pools.as_slice();
             #[cfg(not(particle_gpu))]
             let pools: &[TextureId] = &[];
@@ -1216,6 +1245,7 @@ pub(super) fn build(
             let flows = std::iter::empty();
             std::iter::once(entry.target)
                 .chain(entry.scratch)
+                .chain(field)
                 .chain(entry.shader_buffers.iter().copied())
                 .chain(pools.iter().copied())
                 .chain(solids)

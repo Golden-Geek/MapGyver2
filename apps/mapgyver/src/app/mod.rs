@@ -118,6 +118,13 @@ pub(crate) const DISPLAY_NAME: &str = "MapGyver 2";
 include!(concat!(env!("OUT_DIR"), "/ui_assets.rs"));
 
 impl ProjectLifecycle for AppNode {
+    #[cfg(particle_gpu)]
+    fn register_extension_modules(
+        modules: &mut golden_core::extensions::ModuleExtensions<'_>,
+    ) -> golden_core::extensions::ContractResult<()> {
+        golden_core::extensions::register_video_extensions(modules, 32 * 1024 * 1024)
+    }
+
     fn register_extensions(
         builder: &mut golden_core::extensions::ExtensionBuilder<'_>,
     ) -> golden_core::extensions::ContractResult<()> {
