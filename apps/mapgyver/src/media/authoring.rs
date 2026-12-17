@@ -219,8 +219,9 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             media_type,
             start_ms,
         } => {
-            let kind = creation::catalog_kind(&media_type)?;
-            let source = creation::owned_tree(engine, kind, kind.default_label().into());
+            let factory = creation::Factory::by_type(engine, &media_type)?;
+            let label = factory.label().to_owned();
+            let source = factory.tree(engine, label)?;
             super::sequence::create_block(engine, layer, start_ms, source)?
         }
         MediaEdit::DropSequenceFile { layer, path, start_ms } => {
@@ -408,7 +409,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             label: requested,
         } => {
             let parent = manager(engine)?;
-            create_media(engine, parent, media_kind, requested)?
+            create_media(engine, parent, creation::Factory::BuiltIn(media_kind), requested)?
         }
         MediaEdit::CreateMediaByType {
             media_type,
@@ -416,7 +417,8 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             label,
         } => {
             let parent = super::folders::parent(engine, folder)?;
-            create_media(engine, parent, creation::catalog_kind(&media_type)?, label)?
+            let factory = creation::Factory::by_type(engine, &media_type)?;
+            create_media(engine, parent, factory, label)?
         }
         MediaEdit::DropMediaFile { path, target } => super::importing::drop_file(engine, path, target)?,
         MediaEdit::ImportLibraryShader { shader, folder } => super::importing::library_shader(engine, shader, folder)?,
@@ -426,7 +428,7 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             label,
         } => {
             let parent = super::folders::parent(engine, Some(folder))?;
-            create_media(engine, parent, media_kind, label)?
+            create_media(engine, parent, creation::Factory::BuiltIn(media_kind), label)?
         }
         MediaEdit::CreateFolder {
             parent,
@@ -921,6 +923,20 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                     return Err("media is outside its manager".into());
                 }
                 let channels = super::channels::container(engine, id)?;
+                let settings = if node.kind() == MediaKind::Extension {
+                    let source = node.extension_source().ok_or("extension source is missing")?;
+                    let settings =
+                        super::extensions::settings_node(engine, id).ok_or("extension settings are missing")?;
+                    let identity = engine
+                        .authored_extension_type(settings)
+                        .ok_or("extension settings require a Golden authored type")?;
+                    if identity.id.owner() != source.owner() {
+                        return Err("extension settings must belong to the media source's package".into());
+                    }
+                    Some(settings)
+                } else {
+                    None
+                };
                 let mut has_timeline = false;
                 for child in crate::parameters::domain_children(engine, id)? {
                     if let Some(AppNode::Sequence(sequence)) = engine.nodes.get(child) {
@@ -934,6 +950,7 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                         continue;
                     }
                     if child == channels
+                        || Some(child) == settings
                         || Some(child) == node.application_node()
                         || (node.kind() == MediaKind::ParticleSystem
                             && Some(child) == node.particle_scene_node()
@@ -976,6 +993,9 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 }
                 if node.kind() == MediaKind::Composition && children.len() != 1 {
                     return Err("Composition must expose exactly one output channel".into());
+                }
+                if node.kind() == MediaKind::Extension && children.len() != 1 {
+                    return Err("Extension Media must expose exactly one Final channel".into());
                 }
             }
             AppNode::ParticleScene(scene) => scene.validate(engine)?,
@@ -1145,14 +1165,15 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
 fn create_media(
     engine: &mut AppEngine,
     parent: NodeId,
-    kind: MediaKind,
+    factory: creation::Factory<'_>,
     requested: Option<String>,
 ) -> Result<MediaEditResult, String> {
-    if kind == MediaKind::Reference {
+    if matches!(factory, creation::Factory::BuiltIn(MediaKind::Reference)) {
         return super::reference::create(engine, parent, None, requested);
     }
-    let label = label(engine, parent, requested, kind.default_label())?;
-    let (tree, reference) = creation::media(engine, kind, label);
+    let label = label(engine, parent, requested, factory.label())?;
+    let tree = factory.tree(engine, label)?;
+    let reference = creation::reference(&tree)?;
     engine.edits.push(Edit::AddUserItemTree {
         tree,
         parent,

@@ -161,15 +161,21 @@ pub(crate) fn apply(engine: &mut AppEngine, media: MediaId, edit: MatrixEdit) ->
             column,
             media_kind,
         } => {
-            return super::cells::create_media(engine, &document, layer, column, media_kind);
+            return super::cells::create_media(
+                engine,
+                &document,
+                layer,
+                column,
+                crate::media::creation::Factory::BuiltIn(media_kind),
+            );
         }
         MatrixEdit::CreateCellMediaByType {
             layer,
             column,
             media_type,
         } => {
-            let kind = crate::media::creation::catalog_kind(&media_type)?;
-            return super::cells::create_media(engine, &document, layer, column, kind);
+            let factory = crate::media::creation::Factory::by_type(engine, &media_type)?;
+            return super::cells::create_media(engine, &document, layer, column, factory);
         }
         MatrixEdit::CreateCellAudio { layer, column, file } => {
             return super::cells::create_audio(engine, &document, layer, column, file);

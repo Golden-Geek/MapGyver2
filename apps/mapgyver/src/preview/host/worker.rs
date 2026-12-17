@@ -659,9 +659,11 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     },
                     layout: layout.clone(),
                 };
+                let current =
+                    |capture: &CapturedPreview| capture.is_current_at(input.runtime.extension_registry().epoch());
                 if capture
                     .as_ref()
-                    .is_some_and(|capture| capture.allocation_pending && capture.is_current())
+                    .is_some_and(|capture| capture.allocation_pending && current(capture))
                 {
                     return Ok(());
                 }
@@ -671,7 +673,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 let browser_routes = browser::live_routes(&input.browser, generation);
                 let record_request = input.recording.request(generation);
                 let mut changed = presentation_changed
-                    || capture.as_ref().is_none_or(|capture| !capture.is_current())
+                    || capture.as_ref().is_none_or(|capture| !current(capture))
                     || owner.as_ref().is_some_and(|owner| {
                         owner.browser.changed(&browser_routes)
                             || owner.recording.planned != record_request.as_ref().map(|request| request.key)
@@ -1058,7 +1060,9 @@ pub(super) fn run(input: Input) -> io::Result<()> {
             })();
             if let Err(error) = result {
                 if !layout.guard.is_current()
-                    || capture.as_ref().is_some_and(|capture| !capture.is_current())
+                    || capture
+                        .as_ref()
+                        .is_some_and(|capture| !capture.is_current_at(input.runtime.extension_registry().epoch()))
                     || supervisor.as_ref().is_some_and(|owner| !owner.is_current())
                 {
                     // A newer edit/layout superseded preparation. Keep the displayed frame and

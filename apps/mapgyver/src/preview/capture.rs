@@ -120,6 +120,11 @@ impl CapturedPreview {
             && self.guards.iter().all(RevisionGuard::is_current)
             && self.screens.iter().all(|route| route.screen.is_current())
     }
+
+    #[cfg(browser_preview)]
+    pub(crate) fn is_current_at(&self, epoch: golden_core::extensions::WireCounter) -> bool {
+        self.is_current() && self.channels.extension_sources_are_current(epoch)
+    }
 }
 
 pub fn capture_preview(

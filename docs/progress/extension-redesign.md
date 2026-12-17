@@ -1371,3 +1371,29 @@ the prepared-color pixel witness. The separate
 owned-media drag check timed out at the Target Inspector field on both the
 December 13 runtime and the checkpoint build. Local evidence is under
 `x20-shared-catalog`. [Shared factory test](../../apps/mapgyver/src/media/tests/catalog.rs)
+
+## X20 Two Color generator
+
+Two Color uses a package-owned Golden settings folder with two Color parameters
+and a bounded Float mix. Solid Color and Two Color use the keyed color renderer
+and the same selected color transform before compositing. Golden checks that
+the renderer and any declared editor belong to the same package as the catalog
+entry and preserves embedded settings in sparse projects.
+[Catalog bindings](https://github.com/Golden-Geek/GoldenCore/commit/3b4c2dab9822db4e9931d8da1a899e1cbe3f0b04)
+· [Embedded settings persistence](https://github.com/Golden-Geek/GoldenCore/commit/e46ba0240de20aa0def0059fddf19410f01831e5)
+
+The public author CLI built the standalone package against MapGyver's SDK and
+verified straight RGBA at mixes 0, 0.5, and 1. Windows preview readback matched
+red, the linear midpoint, and blue, and followed edits to both Color and Float
+parameters. The Windows host verified ordinary and named creation in Medias
+and folders, owned creation in Composition, Matrix, and Sequence, and named
+script factories. It verified the Final channel, routing, copy and reference
+remapping, parent admission, deletion, and undo/redo. Reopening kept the settings
+when the package was absent and restored its output when the package returned.
+The Solid Color replacement regression passed again. X20 is accepted. Local
+evidence is under `x20-two-color`.
+[Standalone package](../../apps/mapgyver/tests/fixtures/extensions/two-color)
+· [Headless verification](../../apps/mapgyver/tests/headless/two-color.mjs)
+
+The focused Windows Rust run passed 159 tests. Two Matrix lifecycle failures
+also reproduced on revision `943bf5b17`. Two scale tests were deferred.

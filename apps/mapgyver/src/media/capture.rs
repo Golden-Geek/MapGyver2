@@ -17,6 +17,7 @@ pub struct CapturedChannels {
     pub(crate) quality: crate::app::render_quality::Precision,
     pub(crate) guards: Arc<[RevisionGuard]>,
     pub(super) color_provider: Option<golden_core::extensions::QualifiedId>,
+    pub(super) extension_epoch: Option<golden_core::extensions::WireCounter>,
     pub(super) channels: Vec<CapturedChannel>,
     pub(super) assets: Vec<CapturedAsset>,
     #[cfg(feature = "video-files")]
@@ -33,8 +34,12 @@ pub struct CapturedChannels {
     source_guard: RevisionGuard,
 }
 
-#[cfg(browser_preview)]
 impl CapturedChannels {
+    pub(crate) fn extension_sources_are_current(&self, epoch: golden_core::extensions::WireCounter) -> bool {
+        self.extension_epoch.is_none_or(|captured| captured == epoch)
+    }
+
+    #[cfg(browser_preview)]
     pub(crate) fn validate_frame_perfect(&self) -> Result<(), String> {
         for channel in self.channels.iter().filter(|channel| channel.enabled) {
             let supported = channel.sequence_placements.is_none()
@@ -47,6 +52,7 @@ impl CapturedChannels {
                             | ChannelSource::Picture { .. }
                             | ChannelSource::Shader { .. }
                             | ChannelSource::SolidColor { .. }
+                            | ChannelSource::Extension
                             | ChannelSource::Text { .. }
                     )
                 });
@@ -75,6 +81,7 @@ pub(super) struct CapturedChannel {
     pub public_output: bool,
     pub reference: ChannelReference,
     pub definition: Option<ChannelDefinition>,
+    pub extension_color: Option<super::extensions::ColorSource>,
     pub enabled: bool,
     /// Only actual Cell-owned media may outlive removal; external target deletion stays missing.
     pub owned: bool,
@@ -121,6 +128,7 @@ impl CapturedChannel {
                 size: super::protocol::SizePolicy::Fixed { extent: canvas },
                 fit_mode: super::protocol::MediaFitMode::Fit,
             }),
+            extension_color: None,
             enabled: true,
             owned: false,
             instances: Some(content.instances),
@@ -1021,6 +1029,12 @@ pub(crate) fn capture_channels_with_time(
             public_output: public_output && block_time.is_none(),
             owned,
             reference: output,
+            extension_color: match (&definition, media) {
+                (Some(definition), Some(AppNode::Media(media))) if definition.source == ChannelSource::Extension => {
+                    super::extensions::capture(engine, media, playback.values(block_time))
+                }
+                _ => frozen.and_then(|channel| channel.extension_color.clone()),
+            },
             definition,
             enabled,
             instances,
@@ -1057,6 +1071,7 @@ pub(crate) fn capture_channels_with_time(
             reference: *reference,
             public_output: false,
             definition: None,
+            extension_color: None,
             enabled: false,
             owned: false,
             instances: None,
@@ -1085,6 +1100,17 @@ pub(crate) fn capture_channels_with_time(
         });
     }
     sources.update(&channels)?;
+    let extension_epoch = engine
+        .extension_registry()
+        .filter(|_| {
+            channels.iter().any(|channel| {
+                channel
+                    .definition
+                    .as_ref()
+                    .is_some_and(|definition| definition.source == ChannelSource::Extension)
+            })
+        })
+        .map(|registry| registry.epoch());
     let mut captured = CapturedChannels {
         source_guard: sources.guard(),
         sources: sources.clone(),
@@ -1106,6 +1132,7 @@ pub(crate) fn capture_channels_with_time(
         project: manager.instance,
         quality,
         color_provider,
+        extension_epoch,
         guards: Arc::from(guards),
         channels,
         assets,

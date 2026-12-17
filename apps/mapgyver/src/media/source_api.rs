@@ -327,15 +327,15 @@ pub(super) fn operation(method: &str, args: &[ParamValue]) -> Result<Option<Medi
                 x: number(args, 4)? as f32,
                 y: number(args, 5)? as f32,
             };
-            let edit = if super::creation::catalog_kind(media_type).is_ok() {
-                CompositionEdit::CreateMediaByType {
-                    media_type: media_type.into(),
+            let edit = if let Ok(media_kind) = choice(args, 2) {
+                CompositionEdit::CreateMedia {
+                    media_kind,
                     label,
                     position,
                 }
             } else {
-                CompositionEdit::CreateMedia {
-                    media_kind: choice(args, 2)?,
+                CompositionEdit::CreateMediaByType {
+                    media_type: media_type.into(),
                     label,
                     position,
                 }
@@ -427,15 +427,12 @@ pub(super) fn operation(method: &str, args: &[ParamValue]) -> Result<Option<Medi
         "createMedia" => {
             let media_type = text(args, 0)?;
             let label = optional_text(args, 1)?;
-            if super::creation::catalog_kind(media_type).is_ok() {
+            if let Ok(media_kind) = choice(args, 0) {
+                MediaEdit::CreateMedia { media_kind, label }
+            } else {
                 MediaEdit::CreateMediaByType {
                     media_type: media_type.into(),
                     folder: None,
-                    label,
-                }
-            } else {
-                MediaEdit::CreateMedia {
-                    media_kind: choice(args, 0)?,
                     label,
                 }
             }
