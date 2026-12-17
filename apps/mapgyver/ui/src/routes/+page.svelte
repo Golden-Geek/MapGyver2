@@ -62,6 +62,8 @@
 		if (target.decl_id !== 'extension_settings') return;
 		const fields = target.children.map((id) => session.getNodeData(id)?.decl_id);
 		if (fields.includes('brush') && fields.includes('strokes')) return CanvasSourceViewport;
+		if (fields.includes('gain') && fields.includes('decay') && fields.includes('tint'))
+			return CanvasSourceViewport;
 	});
 	provideThumbnailSize();
 	provideRecorder();

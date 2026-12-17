@@ -12,7 +12,16 @@ export default defineExtension({
     { id: 'mapgyver.media.source', major: 1, minMinor: 0 },
     { id: 'golden.video.compute', major: 1, minMinor: 0 },
   ],
-  permissions: [{ kind: 'gpu', scope: 'compute', required: true }],
+  permissions: [
+    { kind: 'gpu', scope: 'compute', required: true },
+    { kind: 'command', scope: 'editor', required: false },
+  ],
+  ui: [{ entry: 'editor.ts', path: 'ui/editor.js' }],
+  views: [{
+    id: 'editor', label: 'Trail Field', target: 'studio.trail-field:settings',
+    module: 'ui/editor.js', surface: 'viewport',
+    actions: [{ kind: 'pointer', id: 'attract' }],
+  }],
   authoredTypes: [{
     id: 'studio.trail-field:settings',
     schema: 1,
@@ -48,7 +57,7 @@ export default defineExtension({
       id: 'source', contract: 'mapgyver.media.source', major: 1, kind: 'contribute',
       data: {
         label: 'Trail Field', category: 'generators', icon: 'media',
-        settings: 'studio.trail-field:settings', output: 'gpu-field', renderer: 'field',
+        settings: 'studio.trail-field:settings', output: 'gpu-field', editor: 'editor', renderer: 'field',
       },
     },
     {

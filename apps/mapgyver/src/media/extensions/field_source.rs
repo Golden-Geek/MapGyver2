@@ -13,7 +13,10 @@ use golden_io::RevisionGuard;
 use golden_video::{TextureDescriptor, TextureId, compute::ComputeInvocation, extension::PreparedVideoProgram};
 use std::sync::OnceLock;
 
-use super::{AuthoredDefinition, ContractKey, ContractResult, DiagnosticPhase, Node, NodeId, QualifiedId, invalid};
+use super::{
+    AuthoredDefinition, ContractKey, ContractResult, DiagnosticPhase, ExtensionViewportAction, FieldInput, Node,
+    NodeId, QualifiedId, invalid,
+};
 use golden_core::extensions::AuthoredField;
 
 pub(super) fn key() -> &'static ContractKey {
@@ -62,10 +65,22 @@ pub(super) fn validate_fields(fields: &[AuthoredField]) -> ContractResult<()> {
     }
 }
 
+pub(super) fn validate_view_actions(actions: &[ExtensionViewportAction]) -> ContractResult<()> {
+    if matches!(actions, [ExtensionViewportAction::Pointer { id }] if id.as_str() == "attract") {
+        Ok(())
+    } else {
+        Err(invalid(
+            DiagnosticPhase::Prepare,
+            "GPU field editors require the attract pointer tool",
+        ))
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub(in crate::media) struct Source {
     renderer: QualifiedId,
     uniform: [f32; 8],
+    pointer: Option<FieldInput>,
     pub(in crate::media) input: Option<ChannelReference>,
 }
 
@@ -75,6 +90,7 @@ pub(super) fn capture(
     renderer: QualifiedId,
     samples: &Samples,
     guards: &mut Vec<RevisionGuard>,
+    pointer: Option<FieldInput>,
 ) -> Result<Option<Source>, String> {
     let Some((uniform, input)) = settings(|name| {
         let field = source_parameters::children(engine, root)
@@ -94,6 +110,7 @@ pub(super) fn capture(
     Ok(Some(Source {
         renderer,
         uniform,
+        pointer,
         input,
     }))
 }
@@ -101,6 +118,7 @@ pub(super) fn capture(
 pub(in crate::media) struct Prepared {
     program: PreparedContribution<PreparedVideoProgram>,
     uniform: [u8; 32],
+    pointer: Option<FieldInput>,
     pub(in crate::media) input: Option<ChannelReference>,
 }
 
@@ -117,6 +135,7 @@ impl Source {
         Ok(Prepared {
             program,
             uniform,
+            pointer: self.pointer.clone(),
             input: self.input,
         })
     }
@@ -129,10 +148,15 @@ impl Prepared {
 
     pub(in crate::media) fn bind(&self, texture: Option<TextureId>) -> Option<ComputeInvocation> {
         let lease = self.program.lease();
-        self.program
+        let mut invocation = self
+            .program
             .value()
             .ok()?
             .bind(lease.identity(), lease.guard(), texture, &[(0, &self.uniform)])
-            .ok()
+            .ok()?;
+        if let Some(pointer) = &self.pointer {
+            invocation.set_live_uniform(5, pointer.uniform()).ok()?;
+        }
+        Some(invocation)
     }
 }

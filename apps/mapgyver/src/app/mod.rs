@@ -149,6 +149,19 @@ impl ProjectLifecycle for AppNode {
         crate::media::extensions::apply_viewport_action(engine, view, target, action, input)
     }
 
+    #[cfg(particle_gpu)]
+    fn apply_extension_viewport_pointer(
+        engine: &AppEngine,
+        view: &golden_core::extensions::QualifiedId,
+        target: golden_core::node::NodeId,
+        tool: &golden_core::extensions::LocalId,
+        client: &golden_core::application::UiClientLease,
+        gesture: uuid::Uuid,
+        input: golden_core::extensions::ExtensionViewportPointer,
+    ) -> Result<(), String> {
+        crate::media::extensions::apply_viewport_pointer(engine, view, target, tool, client, gesture, input)
+    }
+
     fn validate_project_file(project: &golden_core::engine::ProjectFile) -> Result<(), String> {
         crate::media::validate_project_file(project)
     }

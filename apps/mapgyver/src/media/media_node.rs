@@ -110,6 +110,8 @@ pub struct MediaNode {
     matrix_runtime: OnceLock<crate::matrix::playback::RuntimeBinding>,
     #[state(default = OnceLock::new())]
     video_control: OnceLock<std::sync::Arc<super::video::VideoControl>>,
+    #[state(default = OnceLock::new())]
+    field_input: OnceLock<super::extensions::FieldInput>,
     #[state(default = false)]
     pick_source_on_creation: bool,
     #[state(default = false)]
@@ -120,6 +122,11 @@ pub struct MediaNode {
     video_range_guard: Option<RevisionGuard>,
 }
 impl MediaNode {
+    #[cfg(particle_gpu)]
+    pub(super) fn field_input(&self) -> &super::extensions::FieldInput {
+        self.field_input.get_or_init(Default::default)
+    }
+
     pub(super) fn particle_scene_node(&self) -> Option<golden_core::node::NodeId> {
         self.particle_scene.current_id()
     }
