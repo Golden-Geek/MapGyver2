@@ -1,16 +1,22 @@
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openNativeEditor } from './native-editor.mjs';
+import { recordedSources, screenRecording } from './particle-screen-recording.mjs';
 
 const [archive, output] = process.argv.slice(2);
 assert(archive && output, 'Pass the Trail Field archive and a fresh evidence directory');
 const directory = path.resolve(output);
 await mkdir(directory);
 const packageId = 'studio.trail-field';
-const native = await openNativeEditor({ launchArguments: ['--install-extension', path.resolve(archive)] });
+const traces = path.join(directory, 'traces');
+const native = await openNativeEditor({
+	launchArguments: ['--install-extension', path.resolve(archive)],
+	environment: { MAPGYVER_NATIVE_DIAGNOSTICS: traces, MAPGYVER_GPU_PASSES: '1' }
+});
 const { page } = native;
 const errors = [];
 page.on('pageerror', (error) => errors.push(String(error)));
@@ -50,11 +56,15 @@ const add = async (parent, nodeType, params = []) => (await apply({
 const ref = (uuid) => ({ Reference: { uuid } });
 
 async function preview(reference, label, positions, accept) {
+	return previewSource({ kind: 'Channel', reference }, label, positions, accept);
+}
+
+async function previewSource(source, label, positions, accept) {
 	let rgb;
 	const deadline = Date.now() + 15000;
 	while (Date.now() < deadline) {
 		const result = await request('browser-preview', {
-			source: JSON.stringify({ kind: 'Channel', reference }), quality: 'high', refresh: true
+			source: JSON.stringify(source), quality: 'high', refresh: true
 		});
 		if (result.status === 200) {
 			const image = Buffer.from(await result.arrayBuffer());
@@ -197,8 +207,12 @@ async function sequenceCheck(reference, tint) {
 	await set(child(transport, timeline, 'play'), { Trigger: [] });
 	try {
 		seen.push(await preview(sequence, 'playback applies the second preset', [[0.5, 0.85]], ([rgb]) => green(rgb)));
+		const beforeReload = (await node(position.uuid)).data.param.value.Float;
+		await page.reload();
 		seen.push(await preview(sequence, 'playback returns to the base preset', [[0.5, 0.85]], ([rgb]) => dark(rgb)));
-		assert((await node(position.uuid)).data.param.value.Float >= 3900);
+		const afterReload = (await node(position.uuid)).data.param.value.Float;
+		assert(afterReload >= 3900 && afterReload > beforeReload);
+		seen.push({ label: 'Sequence transport survives workbench reload', beforeReload, afterReload });
 	} finally {
 		await set(child(transport, timeline, 'pause'), { Trigger: [] });
 	}
@@ -206,6 +220,133 @@ async function sequenceCheck(reference, tint) {
 	return seen;
 }
 
+async function sharedOutputCheck(reference, composition) {
+	const screens = (payload) => intent({ kind: 'invokeAppOperation', namespace: 'mapgyver.screens', operation: 'edit', payload });
+	const { snapshot: { screens: [screen] } } = await screens({ kind: 'InspectManager' });
+	const [surface] = screen.surfaces;
+	const screenExtent = { width: 640, height: 360 };
+	const takeExtent = { width: 320, height: 180 };
+	await screens({
+		kind: 'ConfigureScreen', screen: screen.id,
+		definition: {
+			...screen.definition, enabled: true, anti_aliasing: 'Raw',
+			target: { kind: 'Spout', sender: 'MapGyver Trail Field ' + randomUUID(), extent: screenExtent },
+			frame_rate: { kind: 'Explicit', fps: 60 }
+		}
+	});
+	await screens({
+		kind: 'ConfigureSurface', reference: surface.reference,
+		definition: {
+			...surface.definition, source: composition,
+			quad: { corners: [{ x: 0.05, y: 0.1 }, { x: 0.95, y: 0.1 }, { x: 0.95, y: 0.9 }, { x: 0.05, y: 0.9 }] }
+		}
+	});
+	let nodes;
+	const recording = await screenRecording({
+		post, intent: apply, screen, directory, extent: takeExtent,
+		refresh: async () => { nodes = (await graph()).nodes; },
+		find: (uuid) => nodes.find((entry) => entry.uuid === uuid),
+		set: (parent, decl, value) => set(child(nodes, parent, decl), value)
+	});
+	const tab = (label) => page.getByRole('tab').filter({ hasText: new RegExp(`^${label}$`) });
+	await tab('Medias').click();
+	const selected = await node(reference.media);
+	await page.getByRole('region', { name: 'Medias', exact: true })
+		.locator(`[data-tree-node-id="${selected.node_id}"]`).getByRole('button', { name: selected.meta.label, exact: true }).click();
+	await tab('Media Preview').click();
+	const installed = page.locator('[data-panel-id="media-preview"] .native-preview[data-preview-installed="true"]').first();
+	await installed.waitFor({ timeout: 15000 });
+	await recording.start();
+	const mapped = { kind: 'Screen', screen: screen.id };
+	const sample = stripe.map(([x, y]) => [0.05 + x * 0.45, 0.1 + y * 0.8]);
+	const bright = (rgb) => rgb.some(([r]) => r > 110) && rgb.some(dark);
+	const before = await previewSource(mapped, 'mapped Screen before workbench reload', sample, bright);
+	await delay(400);
+	const beforeReload = (await recording.status()).frames;
+	await page.reload();
+	await installed.waitFor({ timeout: 15000 });
+	const after = await previewSource(mapped, 'mapped Screen after workbench reload', sample,
+		(rgb, digest) => digest !== before.digest && bright(rgb));
+	const afterReload = (await recording.status()).frames;
+	await delay(850);
+	const saved = await recording.stop();
+	return { saved, screenExtent, takeExtent, before, after, beforeReload, afterReload };
+}
+
+const tokenKey = ({ device, serial }) => `${device.runtime}/${device.generation}/${serial}`;
+
+async function sharedOutputReceipt({ saved, screenExtent, takeExtent, before, after, beforeReload, afterReload }) {
+	const { frameTimeline, ...manifest } = JSON.parse(await readFile(path.join(saved.folder, 'take.json'), 'utf8'));
+	assert.deepEqual(manifest.resolution, [takeExtent.width, takeExtent.height]);
+	assert.equal(manifest.tracks[0].source.kind, 'Screen');
+	assert(manifest.frameCount >= 30);
+	const logs = await Promise.all((await readdir(traces)).filter((name) => name.endsWith('.jsonl')).map(async (name) =>
+		(await readFile(path.join(traces, name), 'utf8')).trim().split('\n').map((line) => JSON.parse(line))));
+	const { distinctReadbacks } = recordedSources(frameTimeline, manifest);
+	const recorded = frameTimeline.spans.filter(({ repeated }) => !repeated);
+	const outputs = new Map();
+	const computes = new Map();
+	const completeQueries = new Set();
+	const ticks = new Set();
+	for (const { event } of logs.flat()) {
+		if (event?.Schedule?.disposition === 'Submitted') ticks.add(tokenKey(event.Schedule.token));
+		const gpu = event?.Gpu;
+		if (gpu?.passes?.status === 'Valid' && gpu.passes.recorded === gpu.passes.requested) {
+			completeQueries.add(tokenKey(gpu.token));
+		}
+		const out = event?.Output;
+		if (out?.outcome === 'Accepted') {
+			const key = tokenKey(out.token);
+			if (!outputs.has(key)) outputs.set(key, []);
+			outputs.get(key).push(out);
+		}
+		const pass = event?.GpuPass;
+		if (pass?.work.Render?.stage === 'Compute') {
+			const key = tokenKey(pass.token);
+			if (!computes.has(key)) computes.set(key, []);
+			computes.get(key).push(pass.work.Render);
+		}
+	}
+	const shared = recorded.filter(({ source }) => {
+		const key = tokenKey(source.submission);
+		const batch = outputs.get(key) ?? [];
+		return ticks.has(key) && completeQueries.has(key) &&
+			batch.some((out) => out.output === 1 && out.window_present) &&
+			batch.some((out) => out.spout_image) && batch.some((out) => out.output === source.output);
+	});
+	const beforeBatches = shared.filter(({ firstFrame }) => firstFrame < beforeReload);
+	const afterBatches = shared.filter(({ firstFrame }) => firstFrame >= afterReload);
+	assert(beforeBatches.length >= 5 && afterBatches.length >= 5,
+		`Expected verified batches shared with the Window and Spout on both sides of reload. Found ${beforeBatches.length} before and ${afterBatches.length} after`);
+	const passes = [...beforeBatches, ...afterBatches].map(({ source }) => {
+		const work = computes.get(tokenKey(source.submission)) ?? [];
+		assert.equal(work.length, 1, 'one field compute for Preview, Composition, mapped Screen and Recorder');
+		assert.deepEqual([work[0].width, work[0].height], [128, 72]);
+		return work[0].pass;
+	});
+	assert.equal(new Set(passes).size, 1);
+	const file = path.join(saved.folder, manifest.tracks[0].file);
+	const decoded = execFileSync('ffmpeg', [
+		'-v', 'error', '-i', file, '-filter_threads', '1', '-vf', 'scale=64:36:flags=area,format=rgb24', '-an', '-threads:v', '1', '-f', 'rawvideo', '-'
+	], { windowsHide: true, timeout: 15000, maxBuffer: manifest.frameCount * 64 * 36 * 3 + 1024 });
+	const bytes = 64 * 36 * 3;
+	assert.equal(decoded.length, manifest.frameCount * bytes);
+	const pictures = new Set();
+	for (let offset = 0; offset < decoded.length; offset += bytes) {
+		const picture = decoded.subarray(offset, offset + bytes);
+		const row = picture.subarray(bytes / 3, 2 * bytes / 3);
+		if (row.some((r, i) => i % 3 === 0 && r > 110 && row[i + 1] < 30 && row[i + 2] < 30)) {
+			pictures.add(createHash('sha256').update(row).digest('hex'));
+		}
+	}
+	assert(pictures.size >= 5, 'the take contains changing red Trail Field pixels');
+	return { screenExtent, takeExtent, before, after, recordedFrames: manifest.frameCount, distinctReadbacks,
+		sharedBatchesBeforeReload: beforeBatches.length, sharedBatchesAfterReload: afterBatches.length,
+		pass: passes[0], framesWithChangingTrail: pictures.size };
+}
+
+let report;
+let sharedOutput;
 try {
 	token = (await post('session', {})).token;
 	const source = { kind: 'CreateMediaByType', media_type: `blueprint::extensions::${packageId}:source` };
@@ -252,12 +393,6 @@ try {
 	observations.push(await preview(reference, 'Undo restores Gain', lower, ([rgb]) => blue(rgb)));
 	await set(texture, { Reference: { uuid: '00000000-0000-0000-0000-000000000000' } });
 	await set(tint, { Color: [1, 0, 0, 1] });
-	const { reference: otherField } = await media({ ...source, label: 'Independent field' });
-	observations.push(...await pointerCheck(reference, otherField, settings, decay));
-	await set(texture, ref(green.channel));
-	observations.push(...await sequenceCheck(reference, tint));
-	await set(texture, ref('00000000-0000-0000-0000-000000000000'));
-	await set(tint, { Color: [1, 0, 0, 1] });
 
 	const { reference: composition } = await media({ kind: 'CreateMedia', media_kind: 'Composition', label: 'Shared Trail' });
 	const compositionEdit = (edit) => media({ kind: 'Composition', reference: composition, edit });
@@ -281,6 +416,14 @@ try {
 	const next = await preview(composition, 'both Composition instances see the next state', positions,
 		(rgb, digest) => digest !== frame.digest && sameTrail(rgb));
 	observations.push({ label: frame.label, digest: frame.digest }, { label: next.label, digest: next.digest });
+	sharedOutput = await sharedOutputCheck(reference, composition);
+
+	const { reference: otherField } = await media({ ...source, label: 'Independent field' });
+	observations.push(...await pointerCheck(reference, otherField, settings, decay));
+	await set(texture, ref(green.channel));
+	observations.push(...await sequenceCheck(reference, tint));
+	await set(texture, ref('00000000-0000-0000-0000-000000000000'));
+	await set(tint, { Color: [1, 0, 0, 1] });
 	await openManager('Active');
 	await button('Disable').click();
 	await button(`${packageId} Installed · Disabled`).waitFor();
@@ -291,9 +434,7 @@ try {
 	const mediaAfterDisable = projectAfterDisable.find((node) => node.uuid === reference.media);
 	assert.equal(child(projectAfterDisable, mediaAfterDisable, 'extension_settings').uuid, settings.uuid);
 	assert.deepEqual(errors, []);
-	const report = { result: 'pass', observations };
-	await writeFile(path.join(directory, 'trail-field.json'), JSON.stringify(report, null, 2));
-	console.log(JSON.stringify(report));
+	report = { result: 'pass', observations };
 } catch (error) {
 	await page.screenshot({ path: path.join(directory, 'failure.png') }).catch(() => undefined);
 	await writeFile(path.join(directory, 'page.txt'), await page.locator('body').ariaSnapshot()).catch(() => undefined);
@@ -302,3 +443,6 @@ try {
 	await native.close();
 	await writeFile(path.join(directory, 'host.log'), native.log());
 }
+report.sharedOutput = await sharedOutputReceipt(sharedOutput);
+await writeFile(path.join(directory, 'trail-field.json'), JSON.stringify(report, null, 2));
+console.log(JSON.stringify(report));

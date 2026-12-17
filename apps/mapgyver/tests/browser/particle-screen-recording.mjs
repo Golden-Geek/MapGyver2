@@ -47,6 +47,7 @@ export async function screenRecording({
 		}
 	}
 	return {
+		status: async () => (await inspect()).status,
 		async start() {
 			await edit('start');
 			await phase('recording');
