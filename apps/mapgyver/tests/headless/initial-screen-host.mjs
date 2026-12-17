@@ -8,13 +8,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 export function openInitialScreenHeadless(
 	directory,
-	{ frontend = false, environment, browserHostname, launchArgs = [] } = {}
+	{ frontend = false, environment, browserHostname, launchArgs = [], executable } = {}
 ) {
 	return openInitialScreenHost(directory, {
 		frontend,
 		headless: true,
 		environment,
 		browserHostname,
+		executable,
 		launchArgs
 	});
 }
@@ -30,7 +31,7 @@ export async function openInitialScreenDesktop(directory, { windowState, environ
 
 async function openInitialScreenHost(
 	directory,
-	{ frontend, headless, environment, browserHostname, watchdogMs = 120000, launchArgs = [] }
+	{ frontend, headless, environment, browserHostname, watchdogMs = 120000, launchArgs = [], executable = process.env.MAPGYVER_TEST_BINARY }
 ) {
 	const listener = createServer();
 	listener.listen(0, '127.0.0.1');
@@ -42,7 +43,7 @@ async function openInitialScreenHost(
 	const stop = path.join(directory, 'host.stop');
 	const dataDirectoryVariable = process.platform === 'win32' ? 'APPDATA' : 'XDG_DATA_HOME';
 	const app = spawn(
-		path.resolve(process.env.MAPGYVER_TEST_BINARY),
+		path.resolve(executable),
 		[
 			...(headless ? ['--headless'] : []),
 			...(frontend ? [] : ['--no-frontend']),
