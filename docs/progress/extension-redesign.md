@@ -1461,3 +1461,24 @@ same bytes. MapGyver's locked build, Svelte checks and Windows Pressure
 Marks tests passed. X21 is accepted. Local evidence is under `x21-canvas`,
 including `viewport-desktop-final/viewport.json` and
 `viewport-headless-final.log`.
+
+## X22 Trail Field checkpoint
+
+MapGyver's shared media catalog now creates GPU fields from approved Golden
+Video packages. The planner uses stable pass identities for the simulation
+and its GPU texture input. It applies the channel's extent and fit policy to
+the compute result. Typed Gain, Decay and Tint use the same capture samples as
+ordinary Sequence media.
+
+The public CLI packed Trail Field twice against the exported MapGyver SDK and
+produced identical archives. The bundled Windows workbench test verified
+scoped GPU approval, texture resampling, Gain and Tint edits, Undo, and
+matching advancing trail frames in two Composition placements. Disabling
+the package cleared both placements and retained the authored settings.
+The locked native build, Windows wgpu and GPU-disabled compile checks, Golden
+Video admission test, MapGyver UI checks and Pressure Marks regression passed. Evidence is under
+`x22-gpu-field`. [Package and rerun commands](../../apps/mapgyver/tests/fixtures/extensions/trail-field/README.md) ·
+[Workbench test](../../apps/mapgyver/tests/browser/trail-field.mjs)
+
+X22 remains open for viewport input, Sequence preset qualification, shared
+simulation across output paths, and the reusable 3D fixture.

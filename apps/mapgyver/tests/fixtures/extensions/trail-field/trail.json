@@ -1,0 +1,25 @@
+{
+  "shader": "trail.wgsl",
+  "compute": {
+    "resources": [
+      { "kind": "uniformBuffer", "bytes": 32 },
+      { "kind": "storageBuffer", "bytes": 36864 },
+      { "kind": "storageBuffer", "bytes": 4 },
+      { "kind": "texture", "width": 128, "height": 72, "format": "rgba8Unorm" },
+      { "kind": "texture", "width": 128, "height": 72, "format": "rgba8Unorm" }
+    ],
+    "reset": [
+      { "entry": "reset_tick", "workgroups": [1, 1, 1], "bindings": { "2": 2 } },
+      { "entry": "reset_field", "workgroups": [16, 9, 1], "bindings": { "1": 1 } },
+      { "entry": "draw_field", "workgroups": [16, 9, 1], "bindings": { "0": 0, "4": 3, "5": 4, "6": 1 } }
+    ],
+    "step": [
+      { "entry": "advance_tick", "workgroups": [1, 1, 1], "bindings": { "2": 2 } },
+      { "entry": "advance_field", "workgroups": [16, 9, 1], "bindings": { "0": 0, "1": 1, "3": 2 } },
+      { "entry": "draw_field", "workgroups": [16, 9, 1], "bindings": { "0": 0, "4": 3, "5": 4, "6": 1 } }
+    ]
+  },
+  "output": 4,
+  "textureInput": 3,
+  "previousTick": [1, 2]
+}

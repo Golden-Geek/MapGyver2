@@ -13,8 +13,8 @@ application-process-fixture = ["dep:windows"]
 default = ["native-video", "video-files"]
 video-files = ["golden_video/ffmpeg"]
 protocol-codegen = []
-wgpu-preview = ["golden_video/wgpu-backend", "golden_video/browser-preview"]
-native-video = ["golden_video/d3d11", "golden_video/browser-preview", "golden_core/native-d3d11-streams", "golden_codegen_support/d3d11", "dep:arc-swap", "dep:windows", "dep:windows-core", "dep:notify"]
+wgpu-preview = ["golden_core/video-extensions-wgpu", "golden_video/browser-preview"]
+native-video = ["golden_core/video-extensions-d3d11", "golden_video/browser-preview", "golden_codegen_support/d3d11", "dep:arc-swap", "dep:windows", "dep:windows-core", "dep:notify"]
 native-presentation-smoke = ["dep:windows"]
 native-video-smoke = ["native-video", "dep:windows"]
 native-preview-smoke = ["native-video-smoke"]
@@ -62,6 +62,7 @@ windows-core = { version = "=0.61.2", optional = true }
 windows = { version = "=0.61.3", optional = true, features = ["Win32_Foundation", "Win32_Media_KernelStreaming", "Win32_Media_MediaFoundation", "Win32_Security", "Win32_System_Com", "Win32_System_Threading", "Win32_System_Performance", "Win32_System_Power", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
+golden_core = { workspace = true, features = ["video-extensions-wgpu"] }
 golden_video = { workspace = true, features = ["wgpu-backend", "browser-preview"] }
 
 [target.'cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))'.dependencies]

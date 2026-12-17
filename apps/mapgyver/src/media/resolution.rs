@@ -272,14 +272,10 @@ pub fn resolve(definition: &ChannelDefinition, observed: SourceObservation) -> R
         ChannelSource::SolidColor { .. } | ChannelSource::Text { .. } => {
             (Some(default_canvas()), ChannelAvailability::Ready)
         }
-        ChannelSource::Extension => (
-            Some(default_canvas()),
-            if matches!(observed, SourceObservation::Available(_)) {
-                ChannelAvailability::Ready
-            } else {
-                ChannelAvailability::Unavailable
-            },
-        ),
+        ChannelSource::Extension => match observed {
+            SourceObservation::Available(actual) => (Some(actual.extent), ChannelAvailability::Ready),
+            SourceObservation::Unavailable => (Some(default_canvas()), ChannelAvailability::Unavailable),
+        },
         ChannelSource::ParticleSystem => (
             Some(default_canvas()),
             match observed {

@@ -3,6 +3,8 @@
 
 mod derived;
 mod feedback;
+#[cfg(particle_gpu)]
+mod field;
 mod fit;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod ndi;
@@ -81,7 +83,6 @@ pub(crate) fn portable_channels(channels: &CapturedChannels) -> std::collections
             None => true,
             Some(
                 ChannelSource::SolidColor { .. }
-                | ChannelSource::Extension
                 | ChannelSource::Text { .. }
                 | ChannelSource::Picture { .. }
                 | ChannelSource::KinectV2 { .. },
@@ -97,7 +98,8 @@ pub(crate) fn portable_channels(channels: &CapturedChannels) -> std::collections
                 }
             }
             Some(
-                ChannelSource::Reference { .. }
+                ChannelSource::Extension
+                | ChannelSource::Reference { .. }
                 | ChannelSource::Composition { .. }
                 | ChannelSource::Sequence { .. }
                 | ChannelSource::Matrix { .. },
@@ -144,6 +146,8 @@ struct Entry {
     sequence_frame: Option<golden_video::Extent2D>,
     source: Option<(TextureId, ChannelSource)>,
     text: Option<super::text::Prepared>,
+    #[cfg(particle_gpu)]
+    field: Option<field::Targets>,
     #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
     subtitles: Option<(TextureId, uuid::Uuid)>,
     sender_external_only: bool,

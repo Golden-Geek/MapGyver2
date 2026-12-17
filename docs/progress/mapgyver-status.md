@@ -22,8 +22,8 @@ Phases 0 through 5 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X21 Pressure Marks accepted on Windows. [Verification](extension-redesign.md#x21-pressure-marks-editor)
+- X22 Trail Field renders through Golden Video. [Verification](extension-redesign.md#x22-trail-field-checkpoint)
 
 ## Next
 
-- X22 GPU field, timeline preset and shared rendering tick.
+- X22 connect viewport input and Sequence presets, then verify shared output cadence and the 3D helper.
