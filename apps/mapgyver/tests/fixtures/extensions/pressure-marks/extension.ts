@@ -27,7 +27,19 @@ export default defineExtension({
     { id: 'mapgyver.media.source', major: 1, minMinor: 0 },
     { id: 'mapgyver.media.render-canvas', major: 1, minMinor: 0 },
   ],
-  permissions: [],
+  permissions: [
+    { kind: 'command', scope: 'editor', required: false },
+    { kind: 'projectWrite', scope: 'editor', required: false },
+  ],
+  ui: [{ entry: 'editor.ts', path: 'ui/editor.js' }],
+  views: [{
+    id: 'editor', label: 'Pressure Marks', target: 'studio.pressure-marks:drawing',
+    module: 'ui/editor.js', surface: 'viewport',
+    actions: [
+      { kind: 'stroke', id: 'brush', maxSamples: 32 },
+      { kind: 'command', id: 'clear', label: 'Clear' },
+    ],
+  }],
   authoredTypes: [{
     id: 'studio.pressure-marks:drawing', schema: 1, label: 'Drawing', help: '',
     fields: [
@@ -72,7 +84,7 @@ export default defineExtension({
       id: 'source', contract: 'mapgyver.media.source', major: 1, kind: 'contribute',
       data: {
         label: 'Pressure Marks', category: 'generators', icon: 'media',
-        settings: 'studio.pressure-marks:drawing', output: 'canvas-marks', renderer: 'render',
+        settings: 'studio.pressure-marks:drawing', output: 'canvas-marks', editor: 'editor', renderer: 'render',
       },
     },
     { id: 'render', contract: 'mapgyver.media.render-canvas', major: 1, kind: 'provide', execution: 'wasm', wasm: 'render.wasm' },

@@ -6,6 +6,7 @@
 		appState,
 		MainWindow,
 		useApplicationHost,
+		provideExtensionViewportBackground,
 		registerNodeInspector,
 		registerNodeInspectorMatcher,
 		registerActionIcon,
@@ -23,6 +24,7 @@
 	import { isBuiltinFx, isTextEffect } from '../lib/media/tree';
 	import ChannelsInspector from '../lib/media/ChannelsInspector.svelte';
 	import MediaPreviewPanel from '../lib/media/MediaPreviewPanel.svelte';
+	import CanvasSourceViewport from '../lib/media/CanvasSourceViewport.svelte';
 	import WebInteractionPanel from '../lib/media/WebInteractionPanel.svelte';
 	import ShaderEditorPanel from '../lib/shader/ShaderEditorPanel.svelte';
 	import ShaderLibraryPanel from '../lib/shader/ShaderLibraryPanel.svelte';
@@ -56,6 +58,11 @@
 	const host = useApplicationHost(),
 		preview = usePreview();
 	provideDocumentSelection();
+	provideExtensionViewportBackground((_view, target, session) => {
+		if (target.decl_id !== 'extension_settings') return;
+		const fields = target.children.map((id) => session.getNodeData(id)?.decl_id);
+		if (fields.includes('brush') && fields.includes('strokes')) return CanvasSourceViewport;
+	});
 	provideThumbnailSize();
 	provideRecorder();
 	provideVideoStatus();

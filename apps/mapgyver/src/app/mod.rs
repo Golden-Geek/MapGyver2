@@ -132,6 +132,16 @@ impl ProjectLifecycle for AppNode {
         crate::media::extensions::prepare_catalog(entry, context)
     }
 
+    fn apply_extension_viewport_action(
+        engine: &mut AppEngine,
+        view: &golden_core::extensions::QualifiedId,
+        target: golden_core::node::NodeId,
+        action: &golden_core::extensions::ExtensionViewportAction,
+        input: golden_core::extensions::ExtensionViewportActionInput,
+    ) -> Result<(), String> {
+        crate::media::extensions::apply_viewport_action(engine, view, target, action, input)
+    }
+
     fn validate_project_file(project: &golden_core::engine::ProjectFile) -> Result<(), String> {
         crate::media::validate_project_file(project)
     }

@@ -10,8 +10,8 @@ cargo generate-lockfile --offline
 cargo build --locked --offline --release --target wasm32-unknown-unknown
 ```
 
-In separate package directories, put each resulting Wasm file beside a copy of
-`extension.ts` and name the file `render.wasm`. Pack both directories against
+In separate package directories, put each resulting Wasm file beside copies of
+`extension.ts` and `editor.ts` and name the file `render.wasm`. Pack both directories against
 the exported host SDK.
 
 ```sh
@@ -26,4 +26,13 @@ headless test.
 
 ```sh
 node apps/mapgyver/tests/headless/pressure-marks.mjs pressure-marks.golden-extension pressure-marks-invalid.golden-extension ./evidence
+```
+
+The desktop test uses the bundled Windows workbench and approves the editor's
+scoped Command and Project Write permissions in Extension Manager. It draws
+with a simulated pen, checks the authored pressure samples, and verifies Clear,
+Undo, and the same preview after closing the editor and reopening the project.
+
+```sh
+node apps/mapgyver/tests/browser/pressure-marks.mjs pressure-marks.golden-extension ./desktop-evidence
 ```

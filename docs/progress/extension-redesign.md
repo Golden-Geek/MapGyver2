@@ -1430,3 +1430,34 @@ with its authored rows intact while the package was absent. The native canvas,
 Two Color, Solid Color replacement, 13 focused Rust tests, and UI checks passed.
 Local evidence is under `x21-canvas`. Viewport authoring remains in X21.
 [Headless verification](../../apps/mapgyver/tests/headless/pressure-marks.mjs)
+
+## X21 Pressure Marks editor
+
+The package's editor uses Golden's viewport with the MapGyver Final preview.
+The Medias panel opens the editor and selects the typed Brush controls in the
+Inspector. Golden checks scoped Command and Project Write grants and the
+attachment before dispatching the completed stroke or Clear to the same
+MapGyver authoring operations used by automation.
+[Golden viewport changes](https://github.com/Golden-Geek/GoldenCore/commit/dc43f68cde3b91711fb2a5a02803512281af42c0)
+
+The bundled Windows test exercised pen input, Escape, separate drawing tabs,
+Undo and Redo, and one history step each for the stroke and Clear. Three
+ordered samples preserved the pen force. The Final preview bytes matched
+after closing the editor and after saving and reopening. The repackaged
+headless test also checked the nested limits, rejected last sample and
+invalid Wasm result. [Desktop test](../../apps/mapgyver/tests/browser/pressure-marks.mjs) ·
+[Headless test](../../apps/mapgyver/tests/headless/pressure-marks.mjs) ·
+[Package build](../../apps/mapgyver/tests/fixtures/extensions/pressure-marks/README.md)
+
+The bundled test exposed a session mismatch between the browser's bootstrap
+POST and catalog GET. Golden now uses the admitted listener origin for
+same-origin browser reads with Fetch Metadata when the request lacks Origin.
+[Browser Origin behavior](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Origin) ·
+[Fetch Metadata](https://www.w3.org/TR/fetch-metadata/#sec-fetch-site-header)
+
+Golden passed four authored-runtime tests, three view-manifest tests, ten
+request-admission tests and 452 UI tests. Code generation reproduced the
+same bytes. MapGyver's locked build, Svelte checks and Windows Pressure
+Marks tests passed. X21 is accepted. Local evidence is under `x21-canvas`,
+including `viewport-desktop-final/viewport.json` and
+`viewport-headless-final.log`.

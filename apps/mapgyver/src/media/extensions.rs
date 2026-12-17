@@ -4,9 +4,10 @@ use golden_core::{
     blueprints::BlueprintDecl,
     extensions::{
         AuthoredDefinition, Cardinality, ContractDescriptor, ContractKey, ContractResult, Diagnostic, DiagnosticCode,
-        DiagnosticPhase, ExecutionClass, ExtensionBuilder, ExtensionCatalogContext, FallbackPolicy, FeatureBudget,
-        Field, LocalId, NativeSchema, Participation, PreparationPolicy, QualifiedId, ResolvedContribution,
-        RetirementPolicy, Schema, SchemaDocument, SelectionScope, TaggedVariant, extension_blueprint_id,
+        DiagnosticPhase, ExecutionClass, ExtensionBuilder, ExtensionCatalogContext, ExtensionViewportAction,
+        ExtensionViewportActionInput, FallbackPolicy, FeatureBudget, Field, LocalId, NativeSchema, Participation,
+        PreparationPolicy, QualifiedId, ResolvedContribution, RetirementPolicy, Schema, SchemaDocument, SelectionScope,
+        TaggedVariant, extension_blueprint_id,
     },
     node::{DeclId, Node, NodeId, NodeUserPermissions},
     parameter::ParamValue,
@@ -16,7 +17,7 @@ use std::sync::OnceLock;
 
 use super::{
     creation::{MEDIA_CATALOG_PARENTS, MEDIA_ITEM_KIND},
-    protocol::{ChannelDefinition, MediaKind},
+    protocol::{ChannelDefinition, MarkSample, MediaId, MediaKind},
     sequence::animation::Samples,
 };
 
@@ -284,11 +285,14 @@ pub(crate) fn prepare_catalog(
     }
     if let Some(editor) = source.editor {
         let editor = QualifiedId::new(entry.key.implementation.owner().clone(), editor);
-        if context.view(&editor).is_none_or(|view| view.target != source.settings) {
+        let Some(view) = context.view(&editor).filter(|view| view.target == source.settings) else {
             return Err(invalid(
                 DiagnosticPhase::Prepare,
                 "media source editor must target its settings declaration",
             ));
+        };
+        if matches!(source.output, Output::CanvasMarks) {
+            canvas::validate_view_actions(fields, &view.actions)?;
         }
     }
     let icon = match source.icon {
@@ -362,6 +366,41 @@ fn active_source(engine: &AppEngine, media: &super::MediaNode) -> Option<(NodeId
 fn canvas_settings(engine: &AppEngine, media: &super::MediaNode) -> Option<NodeId> {
     let (root, source, _) = active_source(engine, media)?;
     matches!(source.output, Output::CanvasMarks).then_some(root)
+}
+
+pub(crate) fn apply_viewport_action(
+    engine: &mut AppEngine,
+    view: &QualifiedId,
+    target: NodeId,
+    action: &ExtensionViewportAction,
+    input: ExtensionViewportActionInput,
+) -> Result<(), String> {
+    let media = (|| {
+        let parent = engine.nodes.get(target)?.node_data().parent?;
+        let media = engine.nodes.get(parent)?.as_any().downcast_ref::<super::MediaNode>()?;
+        let (settings, source, _) = active_source(engine, media)?;
+        let owner = media.extension_source()?;
+        let editor = QualifiedId::new(owner.owner().clone(), source.editor?);
+        (settings == target && editor == *view && matches!(source.output, Output::CanvasMarks))
+            .then_some(MediaId(media.node_data().meta.uuid))
+    })()
+    .ok_or("The editor is not bound to a canvas media source")?;
+    match (action.id().as_str(), input) {
+        ("brush", ExtensionViewportActionInput::Stroke { samples }) => canvas::append(
+            engine,
+            media,
+            samples
+                .into_iter()
+                .map(|sample| MarkSample {
+                    position: [sample.x, sample.y],
+                    pressure: sample.pressure,
+                })
+                .collect(),
+        )?,
+        ("clear", ExtensionViewportActionInput::Command) => canvas::clear(engine, media)?,
+        _ => return Err("The canvas does not implement this viewport action".into()),
+    };
+    Ok(())
 }
 
 pub(super) fn capture(engine: &AppEngine, media: &super::MediaNode, samples: &Samples) -> Option<CapturedSource> {

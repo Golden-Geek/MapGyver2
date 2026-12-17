@@ -199,6 +199,29 @@ pub(super) fn validate_fields(fields: &[AuthoredField]) -> ContractResult<()> {
     Ok(())
 }
 
+pub(super) fn validate_view_actions(
+    fields: &[AuthoredField],
+    actions: &[super::ExtensionViewportAction],
+) -> ContractResult<()> {
+    use super::ExtensionViewportAction::{Command, Stroke};
+    let Some(AuthoredDefinition::Collection { fields: strokes, .. }) = declared(fields, "strokes") else {
+        unreachable!("validated canvas fields");
+    };
+    let Some(AuthoredDefinition::Collection { max_rows, .. }) = declared(strokes, "samples") else {
+        unreachable!("validated canvas sample fields");
+    };
+    if actions.iter().any(|action| match action {
+        Stroke { id, max_samples } => id.as_str() != "brush" || max_samples > max_rows,
+        Command { id, .. } => id.as_str() != "clear",
+    }) {
+        return Err(invalid(
+            DiagnosticPhase::Prepare,
+            "invalid canvas editor action or stroke limit",
+        ));
+    }
+    Ok(())
+}
+
 fn declared<'a>(fields: &'a [AuthoredField], id: &str) -> Option<&'a AuthoredDefinition> {
     fields
         .iter()
