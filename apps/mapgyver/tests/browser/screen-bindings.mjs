@@ -96,10 +96,8 @@ export async function verifyScreenBindings({ page, edit, post, directory, native
 			.locator(`.gc-dv-tab[data-panel-type="${type}"]`)
 			.evaluateAll((nodes) => nodes.map((node) => node.dataset.contentPanelId));
 		await right.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
-		await page
-			.getByRole('menuitem')
-			.filter({ has: page.getByText(name, { exact: true }) })
-			.click();
+		await page.getByRole('menuitem', { name: 'Output', exact: true }).hover();
+		await page.getByRole('menuitem', { name, exact: true }).click();
 		await page.waitForFunction(
 			({ type, before }) =>
 				[...document.querySelectorAll(`.gc-dv-tab[data-panel-type="${type}"]`)].some(
@@ -168,7 +166,7 @@ export async function verifyScreenBindings({ page, edit, post, directory, native
 	await (await contentLock(panel('surface-source'))).click();
 	await select('Binding surface A');
 	await target('surface-source', refs[1].screen, refs[1].surface.surface);
-	const sourcePeer = await peer('Surface Source', 'surfaceSource');
+	const sourcePeer = await peer('Surface Editor', 'surfaceSource');
 	await target(sourcePeer, refs[0].screen, refs[0].surface.surface);
 	await (await contentLock(panel(sourcePeer))).click();
 	const bindings = [

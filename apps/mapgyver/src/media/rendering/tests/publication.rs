@@ -117,8 +117,8 @@ fn shared_consumers_resize_undo_reload_and_resource_recreation_preserve_channel_
         .unwrap();
     installed(&renderer, request);
     assert_eq!(renderer.channels().len(), 1);
-    let first = renderer.channels()[0];
-    assert_eq!(first.reference, reference);
+    assert_eq!(renderer.channels()[0].reference, reference);
+    let first_target = renderer.channels()[0].target;
     assert_eq!(renderer.snapshot().resources.unwrap().active.unwrap().output_count, 2);
     let generation = renderer.snapshot().resources.unwrap().active.unwrap().generation;
     resize(&mut engine, reference, 3);
@@ -126,7 +126,7 @@ fn shared_consumers_resize_undo_reload_and_resource_recreation_preserve_channel_
         .publish(capture_channels(&engine, &[reference], 16).unwrap(), routes(reference))
         .unwrap();
     installed(&renderer, request);
-    assert_eq!(renderer.channels()[0].target, first.target);
+    assert_eq!(renderer.channels()[0].target, first_target);
     assert_eq!(
         renderer.channels()[0].resolution.extent,
         Some(Extent2D::new(3, 2).unwrap())
@@ -292,9 +292,9 @@ fn automatic_spout_warms_without_inventing_an_extent_and_changed_selector_gets_a
         .publish(capture_channels(&engine, &[reference], 16).unwrap(), routes(reference))
         .unwrap();
     installed(&renderer, request);
-    let first = renderer.channels()[0];
-    assert_eq!(first.resolution.extent, None);
-    assert!(first.source.is_some());
+    assert_eq!(renderer.channels()[0].resolution.extent, None);
+    let first_source = renderer.channels()[0].source;
+    assert!(first_source.is_some());
     let ChannelSource::Spout { sender, .. } = &mut definition.source else {
         panic!()
     };
@@ -313,7 +313,7 @@ fn automatic_spout_warms_without_inventing_an_extent_and_changed_selector_gets_a
         .publish(capture_channels(&engine, &[reference], 16).unwrap(), routes(reference))
         .unwrap();
     installed(&renderer, request);
-    assert_ne!(renderer.channels()[0].source, first.source);
+    assert_ne!(renderer.channels()[0].source, first_source);
     assert_eq!(renderer.channels()[0].reference, reference);
     close(renderer);
 }

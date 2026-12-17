@@ -157,10 +157,9 @@ async function verifyReferenceDropUi({ base, edit }) {
 
 		const group = tab('Outliner').locator('xpath=ancestor::*[contains(@class,"dv-groupview")][1]');
 		await group.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
-		await page
-			.getByRole('menuitem')
-			.filter({ has: page.getByText('Logger', { exact: true }) })
-			.click();
+		await page.getByRole('menuitem', { name: 'General', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'General', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Logger', exact: true }).click();
 		const warnings = page.getByLabel('Log history').locator('.record.level-warning').filter({
 			hasText: 'Could not link'
 		});

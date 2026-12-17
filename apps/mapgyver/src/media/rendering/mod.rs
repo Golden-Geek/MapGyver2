@@ -8,7 +8,6 @@ mod field;
 mod fit;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod ndi;
-mod paint;
 #[cfg(particle_gpu)]
 mod particles;
 mod plan;
@@ -19,6 +18,7 @@ mod screen_masks;
 mod screen_raster;
 #[cfg(all(windows, feature = "native-video"))]
 pub(super) mod shaders;
+mod source_preparation;
 mod sources;
 pub use crate::preview::layout::PreviewLayout;
 use crate::preview::layout::{PreviewImages, PreviewOutputs};
@@ -55,7 +55,7 @@ pub(crate) enum ShaderPending {
     Compiling,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PreparedChannel {
     pub reference: ChannelReference,
     pub resolution: ChannelResolution,
@@ -65,6 +65,7 @@ pub struct PreparedChannel {
     /// An otherwise valid composite whose configured inputs cannot paint yet.
     pub(crate) preview_waiting: bool,
     pub(crate) picture_failure: Option<golden_assets::PreparationFailure>,
+    pub(crate) extension_failure: Option<std::sync::Arc<str>>,
     #[cfg(particle_gpu)]
     pub(crate) particle_program_pending: bool,
     #[cfg(all(windows, feature = "native-video"))]
@@ -183,7 +184,7 @@ struct ScreenEntry {
 pub struct ChannelRenderer {
     applications: Option<crate::applications::runtime::PlanRetainer>,
     extension_host: Option<golden_core::application::ProductionRuntime<crate::app::AppNode>>,
-    paint: paint::PaintPreparation,
+    paint: source_preparation::SourcePreparation,
     feedback: std::sync::Mutex<feedback::Feedback>,
     reports_activity: bool,
     runtime: VideoRuntime,
@@ -863,6 +864,26 @@ impl ChannelRenderer {
             .runtime
             .submit(current.project, prepared.submission, activation, LatePolicy::Activate)
             .map_err(|error| error.to_string())?;
+        if self.reports_activity {
+            let mut reports = HashMap::new();
+            for channel in &capture.channels {
+                let Some((sink, guard)) = &channel.extension_warning else {
+                    continue;
+                };
+                let failure = prepared
+                    .channels
+                    .iter()
+                    .find(|candidate| candidate.reference == channel.reference)
+                    .and_then(|candidate| candidate.extension_failure.clone());
+                let (_, _, previous) = reports.entry(channel.reference.media).or_insert((sink, guard, None));
+                if failure.is_some() {
+                    *previous = failure;
+                }
+            }
+            for (_, (sink, guard, failure)) in reports {
+                sink.publish(guard, failure);
+            }
+        }
         capture.resolutions.publish(resolutions);
         self.feedback.lock().expect("Matrix feedback lock poisoned").publish(
             request,

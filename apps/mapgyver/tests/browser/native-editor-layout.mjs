@@ -113,10 +113,9 @@ try {
 	await capture('inspector-top');
 	const group = editorTab().locator('xpath=ancestor::*[contains(@class,"dv-groupview")][1]');
 	await group.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
-	await page
-		.getByRole('menuitem')
-		.filter({ has: page.getByText('Logger', { exact: true }) })
-		.click();
+	await page.getByRole('menuitem', { name: 'General', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'General', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'Logger', exact: true }).click();
 	await group
 		.getByRole('tab')
 		.filter({ hasText: /^Logger$/ })

@@ -87,6 +87,7 @@ async function verifyLinks(page, post, edit) {
 	const columnDrag = header.locator('.column-label button');
 	const addPanel = async (label) => {
 		await page.getByRole('button', { name: 'Add panel in this group' }).first().click();
+		await page.getByRole('menuitem', { name: 'Presets', exact: true }).hover();
 		await page.getByRole('menuitem', { name: label, exact: true }).click();
 	};
 	const settings = async () => {
@@ -107,7 +108,7 @@ async function verifyLinks(page, post, edit) {
 		}
 		assert.fail(`Column was not linked to preset ${cue.uuid}`);
 	}
-	await addPanel('Presets');
+	await addPanel('Preset');
 	const presets = page.getByRole('region', { name: 'Presets', exact: true });
 	const presetRow = (cue) =>
 		presets.locator(`.outliner-item-content[data-node-id="${cue.node_id}"]`);

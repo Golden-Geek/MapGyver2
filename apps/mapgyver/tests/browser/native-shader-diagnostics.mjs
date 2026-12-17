@@ -95,10 +95,8 @@ try {
 			.filter({ hasText: /^Screen Warping/ })
 			.locator('xpath=ancestor::*[contains(@class,"dv-groupview")][1]');
 		await group.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
-		await native.page
-			.getByRole('menuitem')
-			.filter({ has: native.page.getByText('Logger', { exact: true }) })
-			.click();
+		await native.page.getByRole('menuitem', { name: 'General', exact: true }).hover();
+		await native.page.getByRole('menuitem', { name: 'Logger', exact: true }).click();
 	}
 	await loggerTab.click();
 	const history = native.page.getByLabel('Log history', { exact: true });

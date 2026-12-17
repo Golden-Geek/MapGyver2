@@ -13,6 +13,8 @@ assert(archive && output, 'Pass the Trail Field archive and a fresh evidence dir
 const directory = path.resolve(output);
 await mkdir(directory);
 const packageId = 'studio.trail-field';
+const fieldExtent = { width: 1920, height: 1080 };
+const resizedExtent = { width: 1281, height: 721 };
 const traces = path.join(directory, 'traces');
 const native = await openNativeEditor({
 	launchArguments: ['--install-extension', path.resolve(archive)],
@@ -53,8 +55,18 @@ const preset = (payload) => intent({
 });
 const set = (node, value) => intent({ kind: 'setParam', node: node.node_id, value, behaviour: 'Append' });
 const child = (nodes, parent, decl) => nodes.find((node) => parent.children.includes(node.node_id) && node.decl_id === decl);
+const extensionSettings = (nodes, owner) => child(nodes, child(nodes, owner, 'parameters'), 'extension_settings');
 const graph = () => post('snapshot', { scope: 'wholeGraph' });
 const node = async (uuid) => (await graph()).nodes.find((entry) => entry.uuid === uuid);
+async function waitForGraph(label, condition) {
+	const deadline = Date.now() + 8000;
+	do {
+		const snapshot = await graph();
+		if (condition(snapshot)) return;
+		await delay(60);
+	} while (Date.now() < deadline);
+	assert.fail(label);
+}
 const add = async (parent, nodeType, params = []) => (await apply({
 	kind: 'createUserItem', parent: parent.node_id, node_type: nodeType,
 	initial_params: params.map(([decl_id, value]) => ({ decl_id, value }))
@@ -112,8 +124,29 @@ async function openField(reference) {
 		.getByRole('button', { name: 'Open Trail Field', exact: true }).click();
 	const canvas = page.locator('[data-extension-viewport-canvas]:visible');
 	await canvas.waitFor();
-	await page.getByRole('button', { name: 'Attract', exact: true }).waitFor();
+	await page.getByRole('status', { name: 'Extension viewport status' }).filter({ hasText: 'Brush Mode and Brush Size' }).waitFor();
 	return canvas;
+}
+
+async function checkEditorUnderlay() {
+	const viewport = page.getByRole('application', { name: 'Trail Field viewport' });
+	const preview = viewport.locator('.native-preview[data-preview-state="available"][data-preview-installed="true"]');
+	await preview.waitFor();
+	const bounds = await preview.boundingBox();
+	assert(bounds && bounds.width > 40 && bounds.height > 40);
+	const image = await page.screenshot({
+		omitBackground: true,
+		clip: { x: Math.floor(bounds.x + bounds.width / 2), y: Math.floor(bounds.y + bounds.height * 0.6), width: 1, height: 1 }
+	});
+	const alpha = await page.evaluate(async (png) => {
+		const bitmap = await createImageBitmap(new Blob([new Uint8Array(png)], { type: 'image/png' }));
+		const context = new OffscreenCanvas(1, 1).getContext('2d');
+		context.drawImage(bitmap, 0, 0);
+		bitmap.close();
+		return context.getImageData(0, 0, 1, 1).data[3];
+	}, Array.from(image));
+	assert.equal(alpha, 0, 'WebView must leave the installed native preview visible through the dock group');
+	return { label: 'editor exposes the native trail underlay', alpha };
 }
 
 async function pointerCheck(reference, otherField, settings, decay) {
@@ -156,6 +189,34 @@ async function pointerCheck(reference, otherField, settings, decay) {
 	assert.equal((await graph()).history.undo_len, start.history.undo_len);
 	await set(decay, { Float: 0.94 });
 	return seen;
+}
+
+async function brushCheck(reference, mode, size, decay) {
+	await set(decay, { Float: 1 });
+	await set(size, { Float: 0.02 });
+	const canvas = await openField(reference);
+	const box = await canvas.boundingBox();
+	assert(box && box.width > 40);
+	const [x, y] = [0.2, 0.82];
+	const sample = [[x, y], [x + 0.025, y]];
+	await page.mouse.move(box.x + x * box.width, box.y + y * box.height);
+	await page.mouse.down();
+	try {
+		const narrow = await preview(reference, 'narrow Brush Size affects the rendered mark', sample,
+			([center, edge]) => red(center) && dark(edge));
+		await set(size, { Float: 0.2 });
+		const wide = await preview(reference, 'wider Brush Size reaches the adjacent sample', sample,
+			([center, edge]) => red(center) && red(edge));
+		await set(mode, { Enum: 'Erase' });
+		const erased = await preview(reference, 'Erase Brush Mode removes the rendered mark', sample,
+			(rgb) => rgb.every(dark));
+		return [narrow, wide, erased];
+	} finally {
+		await page.mouse.up();
+		await set(mode, { Enum: 'Attract' });
+		await set(size, { Float: 8 / 72 });
+		await set(decay, { Float: 0.94 });
+	}
 }
 
 async function thumbnailCheck(reference, composition, solid, decay) {
@@ -359,6 +420,7 @@ async function sharedOutputReceipt({ saved, screenExtent, takeExtent, before, af
 	const recorded = frameTimeline.spans.filter(({ repeated }) => !repeated);
 	const outputs = new Map();
 	const computes = new Map();
+	let sawResize = false;
 	const completeQueries = new Set();
 	const ticks = new Set();
 	for (const { event } of logs.flat()) {
@@ -375,11 +437,14 @@ async function sharedOutputReceipt({ saved, screenExtent, takeExtent, before, af
 		}
 		const pass = event?.GpuPass;
 		if (pass?.work.Render?.stage === 'Compute') {
+			const { width, height } = pass.work.Render;
+			sawResize ||= width === resizedExtent.width && height === resizedExtent.height;
 			const key = tokenKey(pass.token);
 			if (!computes.has(key)) computes.set(key, []);
 			computes.get(key).push(pass.work.Render);
 		}
 	}
+	assert(sawResize, 'the field must dispatch at the requested odd-sized extent');
 	const shared = recorded.filter(({ source }) => {
 		const key = tokenKey(source.submission);
 		const batch = outputs.get(key) ?? [];
@@ -394,7 +459,7 @@ async function sharedOutputReceipt({ saved, screenExtent, takeExtent, before, af
 	const passes = [...beforeBatches, ...afterBatches].map(({ source }) => {
 		const work = computes.get(tokenKey(source.submission)) ?? [];
 		assert.equal(work.length, 1, 'one field compute for Preview, Composition, mapped Screen and Recorder');
-		assert.deepEqual([work[0].width, work[0].height], [128, 72]);
+		assert.deepEqual({ width: work[0].width, height: work[0].height }, fieldExtent);
 		return work[0].pass;
 	});
 	assert.equal(new Set(passes).size, 1);
@@ -413,7 +478,7 @@ async function sharedOutputReceipt({ saved, screenExtent, takeExtent, before, af
 		}
 	}
 	assert(pictures.size >= 5, 'the take contains changing red Trail Field pixels');
-	return { screenExtent, takeExtent, before, after, recordedFrames: manifest.frameCount, distinctReadbacks,
+	return { fieldExtent, screenExtent, takeExtent, before, after, recordedFrames: manifest.frameCount, distinctReadbacks,
 		sharedBatchesBeforeReload: beforeBatches.length, sharedBatchesAfterReload: afterBatches.length,
 		pass: passes[0], framesWithChangingTrail: pictures.size, framePerfect };
 }
@@ -422,35 +487,102 @@ let report;
 let sharedOutput;
 try {
 	token = (await post('session', {})).token;
-	const source = { kind: 'CreateMediaByType', media_type: `blueprint::extensions::${packageId}:source` };
+	const source = { kind: 'CreateMediaByType', media_type: `blueprint::extensions::${packageId}:brush_source` };
 	await media(source, false);
 
 	await openManager('Installed · Disabled');
+	const contents = dialog.getByRole('region', { name: 'Package contents', exact: true });
+	await contents.getByText('Adds panel Trail Field', { exact: true }).waitFor();
+	await contents.getByText('Adds media source Trail Field', { exact: true }).waitFor();
 	assert(await button('Apply').isDisabled());
 	await dialog.getByRole('checkbox', { name: /gpu.*compute/i }).check();
-	await dialog.getByRole('checkbox', { name: /command.*editor/i }).check();
+	await dialog.getByRole('checkbox', { name: /command.*brush-editor/i }).check();
 	await button('Save Approvals').click();
 	await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
 	await button('Apply').click();
 	await button(`${packageId} Active`).waitFor();
 	await button('Close').click();
 
+	const inspectorGroup = page.locator('[data-content-panel-id="inspector"]')
+		.locator('xpath=ancestor::*[contains(@class,"dv-groupview")][1]');
+	await inspectorGroup.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Extensions', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Trail Field', exact: true }).click();
+	const selectionTab = inspectorGroup.locator('[data-panel-type="extension-view"]');
+	await selectionTab.waitFor();
+	const selectionPanel = page.getByRole('region', { name: 'Trail Field', exact: true });
+	await selectionPanel.getByText('Select a compatible item to use Trail Field.').waitFor();
+
 	const { reference } = await media(source);
+	await media({ kind: 'ConfigureMediaResolution', media: reference.media, size: { kind: 'Fixed', extent: fieldExtent } });
 	const nodes = (await post('snapshot', { scope: 'wholeGraph' })).nodes;
 	const root = nodes.find((node) => node.uuid === reference.media);
-	const settings = child(nodes, root, 'extension_settings');
-	assert.equal(settings.authored_type, `${packageId}:settings`);
+	await page.getByRole('tab').filter({ hasText: /^Medias$/ }).click();
+	await page.getByRole('region', { name: 'Medias', exact: true })
+		.locator(`[data-tree-node-id="${root.node_id}"]`)
+		.getByRole('button', { name: root.meta.label, exact: true }).click();
+	await page.getByRole('button', { name: 'Open Trail Field', exact: true }).waitFor();
+	await selectionPanel.getByRole('status', { name: 'Extension viewport status' })
+		.filter({ hasText: 'Brush Mode and Brush Size are in Media Parameters.' }).waitFor();
+	const underlay = await checkEditorUnderlay();
+	await selectionTab.getByRole('button', { name: 'Close panel' }).focus();
+	await page.keyboard.press('Enter');
+	await selectionTab.waitFor({ state: 'detached' });
+
+	const parameters = child(nodes, root, 'parameters');
+	const inspectorParameters = page.locator(`.node-inspector[data-node-id="${parameters.node_id}"]`);
+	for (const label of ['Gain', 'Decay', 'Tint', 'Texture', 'Brush Mode', 'Brush Size']) {
+		await inspectorParameters.getByText(label, { exact: true }).waitFor();
+	}
+	const settings = extensionSettings(nodes, root);
+	assert.equal(settings.authored_type, `${packageId}:brush-settings`);
 	const tint = child(nodes, settings, 'tint');
 	const texture = child(nodes, settings, 'texture');
 	const gain = child(nodes, settings, 'gain');
 	const decay = child(nodes, settings, 'decay');
-	const observations = [];
+	const brushMode = child(nodes, settings, 'brush_mode');
+	const mode = inspectorParameters.getByRole('combobox', { name: 'Brush Mode', exact: true });
+	const waitForMode = (value) => waitForGraph(`Inspector saves ${value}`, ({ nodes }) =>
+		nodes.find(({ uuid }) => uuid === brushMode.uuid)?.data.param.value.Enum === value);
+	await mode.selectOption({ label: 'Erase' });
+	await waitForMode('Erase');
+	await mode.selectOption({ label: 'Attract' });
+	await waitForMode('Attract');
+	await set(brushMode, { Enum: 'attract' });
+	const observations = [underlay];
+	await media({ kind: 'ConfigureMediaResolution', media: reference.media, size: { kind: 'Fixed', extent: resizedExtent } });
+	observations.push(await preview(reference, 'visible trail after resizing to 1281 × 721', stripe,
+		(rgb) => rgb.some(([r]) => r > 100) && rgb.some(dark)));
+	await media({ kind: 'ConfigureMediaResolution', media: reference.media, size: { kind: 'Fixed', extent: fieldExtent } });
 	const initial = await preview(reference, 'visible trail without an upstream texture', stripe, (rgb) =>
 		rgb.some(([r]) => r > 100) && rgb.some(dark));
 	observations.push({ label: initial.label, digest: initial.digest });
 	const advanced = await preview(reference, 'persistent trail advances', stripe, (rgb, digest) =>
 		digest !== initial.digest && rgb.some(([r]) => r > 100) && rgb.some(dark));
 	observations.push({ label: advanced.label, digest: advanced.digest });
+	observations.push({ label: 'Inspector selects the canonical Brush Mode and a saved variant ID still renders' });
+
+	await openField(reference);
+	const warning = (snapshot) => snapshot.nodes.find(({ uuid }) => uuid === root.uuid)
+		?.meta.presentation?.warnings?.find(({ id }) => id === 'extension-media-render');
+	await media({ kind: 'ConfigureMediaResolution', media: reference.media,
+		size: { kind: 'Fixed', extent: { width: 8192, height: 8192 } } });
+	await waitForGraph('Failure publishes the render cause to the media warning and Logger', (snapshot) =>
+		warning(snapshot)?.detail?.match(/budget|limit/i) && snapshot.logger.records?.some(
+			({ message }) => message.includes('Extension media is not producing frames') && /budget|limit/i.test(message)));
+	await media({ kind: 'ConfigureMediaResolution', media: reference.media, size: { kind: 'Fixed', extent: fieldExtent } });
+	await preview(reference, 'valid extent restores the field', stripe, (rgb) => rgb.some(([r]) => r > 100));
+	await waitForGraph('The media warning clears after recovery', (snapshot) => !warning(snapshot));
+	const warningEditor = page.getByRole('tab').filter({ hasText: /^Trail Field · Field Settings$/ });
+	await warningEditor.getByRole('button', { name: 'Close panel' }).focus();
+	await page.keyboard.press('Enter');
+	await warningEditor.waitFor({ state: 'detached' });
+	observations.push({ label: 'Render failure appears on the media and in Logger, and the warning clears on recovery' });
+	const { reference: webcam } = await media({ kind: 'CreateMedia', media_kind: 'Webcam', label: 'Unconfigured Webcam' });
+	await set(texture, ref(webcam.channel));
+	observations.push(await preview(reference, 'an unavailable Webcam texture leaves the trail running', stripe,
+		(rgb) => rgb.some(([r]) => r > 100) && rgb.some(dark)));
+	await set(texture, ref('00000000-0000-0000-0000-000000000000'));
 
 	const { reference: green } = await media({ kind: 'CreateMedia', media_kind: 'SolidColor', label: 'Field texture' });
 	await media({ kind: 'ConfigureChannel', reference: green, source: { kind: 'SolidColor', rgba: [0, 1, 0, 1] } });
@@ -474,12 +606,13 @@ try {
 	await media({ kind: 'ConfigureMediaResolution', media: composition.media, size: { kind: 'Fixed', extent: { width: 256, height: 72 } } });
 	const { instances } = await compositionEdit({ kind: 'AddInstances', sources: [reference, reference] });
 	const { snapshot } = await compositionEdit({ kind: 'Inspect' });
+	const scale = 128 / fieldExtent.width;
 	for (const [index, x] of [[0, 64], [1, 192]]) {
 		await compositionEdit({
 			kind: 'ConfigureInstance', instance: instances[index].instance,
 			definition: {
 				...snapshot.instances[index].definition,
-				transform: { position: [x, 36], scale: [1, 1], rotation_degrees: 0, pivot: [0.5, 0.5] }
+				transform: { position: [x, 36], scale: [scale, scale], rotation_degrees: 0, pivot: [0.5, 0.5] }
 			}
 		});
 	}
@@ -495,6 +628,7 @@ try {
 
 	const { reference: otherField } = await media({ ...source, label: 'Independent field' });
 	observations.push(...await pointerCheck(reference, otherField, settings, decay));
+	observations.push(...await brushCheck(reference, brushMode, child(nodes, settings, 'brush_size'), decay));
 	observations.push(...await thumbnailCheck(reference, composition, green, decay));
 	await set(texture, ref(green.channel));
 	observations.push(...await sequenceCheck(reference, tint));
@@ -508,10 +642,11 @@ try {
 	observations.push({ label: absent.label, digest: absent.digest });
 	const projectAfterDisable = (await post('snapshot', { scope: 'wholeGraph' })).nodes;
 	const mediaAfterDisable = projectAfterDisable.find((node) => node.uuid === reference.media);
-	assert.equal(child(projectAfterDisable, mediaAfterDisable, 'extension_settings').uuid, settings.uuid);
+	assert.equal(extensionSettings(projectAfterDisable, mediaAfterDisable).uuid, settings.uuid);
 	assert.deepEqual(errors, []);
 	report = { result: 'pass', observations };
 } catch (error) {
+	await writeFile(path.join(directory, 'page-errors.json'), JSON.stringify(errors, null, 2));
 	await page.screenshot({ path: path.join(directory, 'failure.png') }).catch(() => undefined);
 	await writeFile(path.join(directory, 'page.txt'), await page.locator('body').ariaSnapshot()).catch(() => undefined);
 	throw error;

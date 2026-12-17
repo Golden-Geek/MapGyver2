@@ -14,7 +14,8 @@ use golden_core::{
 use std::collections::HashMap;
 
 #[derive(Clone)]
-pub(super) enum PreparedPaint {
+pub(super) enum PreparedSource {
+    Failed(std::sync::Arc<str>),
     Color([f32; 4]),
     Canvas(Vec<golden_video::plan::Layer>),
     #[cfg(particle_gpu)]
@@ -22,18 +23,18 @@ pub(super) enum PreparedPaint {
 }
 
 #[derive(Default)]
-pub(super) struct PaintPreparation {
+pub(super) struct SourcePreparation {
     scope: Option<(uuid::Uuid, WireCounter, Option<QualifiedId>)>,
     cached: HashMap<[u32; 4], [f32; 4]>,
-    extensions: HashMap<ChannelReference, (CapturedSource, Option<PreparedPaint>)>,
+    extensions: HashMap<ChannelReference, (CapturedSource, Option<PreparedSource>)>,
 }
 
-impl PaintPreparation {
+impl SourcePreparation {
     pub(super) fn prepare(
         &mut self,
         runtime: &ProductionRuntime<AppNode>,
         capture: &CapturedChannels,
-    ) -> Result<(WireCounter, HashMap<ChannelReference, PreparedPaint>), String> {
+    ) -> Result<(WireCounter, HashMap<ChannelReference, PreparedSource>), String> {
         let epoch = runtime.extension_registry().epoch();
         if !capture.extension_sources_are_current(epoch) {
             return Err("Media extension changed during capture".into());
@@ -61,16 +62,16 @@ impl PaintPreparation {
                     .filter(|(previous, _)| previous == source)
                     .map_or_else(
                         || match source {
+                            CapturedSource::Failed(error) => Some(PreparedSource::Failed(error.clone())),
                             CapturedSource::Color(source) => {
-                                source.prepare(runtime).ok().map(transform).map(PreparedPaint::Color)
+                                source.prepare(runtime).ok().map(transform).map(PreparedSource::Color)
                             }
-                            CapturedSource::Canvas(source) => source.prepare(runtime).ok().map(PreparedPaint::Canvas),
+                            CapturedSource::Canvas(source) => source.prepare(runtime).ok().map(PreparedSource::Canvas),
                             #[cfg(particle_gpu)]
-                            CapturedSource::Field(source) => source
-                                .prepare(runtime)
-                                .ok()
-                                .map(std::sync::Arc::new)
-                                .map(PreparedPaint::Field),
+                            CapturedSource::Field(source) => Some(match source.prepare(runtime) {
+                                Ok(field) => PreparedSource::Field(std::sync::Arc::new(field)),
+                                Err(error) => PreparedSource::Failed(error.message.into()),
+                            }),
                         },
                         |(_, prepared)| prepared.clone(),
                     );
@@ -89,7 +90,7 @@ impl PaintPreparation {
                     .copied()
                     .unwrap_or_else(|| transform(prepare_solid_color(runtime, *rgba).unwrap_or(*rgba)))
             });
-            paint.insert(channel.reference, PreparedPaint::Color(prepared));
+            paint.insert(channel.reference, PreparedSource::Color(prepared));
         }
         if epoch != runtime.extension_registry().epoch() {
             return Err("Media extension changed during plan preparation".into());

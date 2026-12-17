@@ -62,7 +62,7 @@ try {
 				)
 			};
 		});
-		assert.equal(geometry.entries.length, 12);
+		assert.equal(geometry.entries.length, 6);
 		if (action === 'open') {
 			await writeFile(path.join(directory, 'menu-ready.json'), JSON.stringify(geometry, null, 2));
 			console.log(JSON.stringify(geometry));

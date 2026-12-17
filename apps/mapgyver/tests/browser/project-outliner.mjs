@@ -5,10 +5,9 @@ export async function openProjectOutliner(page) {
 		.filter({ hasText: /^Medias$/ })
 		.locator('xpath=ancestor::*[contains(@class,"dv-groupview")][1]');
 	await group.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
-	await page
-		.getByRole('menuitem')
-		.filter({ has: page.getByText('Outliner', { exact: true }) })
-		.click();
+	await page.getByRole('menuitem', { name: 'Edition / Inspection', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'Edition / Inspection', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'Outliner', exact: true }).click();
 	const outliner = page.locator('.outliner-panel:visible');
 	await outliner.getByRole('tree', { name: 'Project tree' }).waitFor();
 	return async (label) => {

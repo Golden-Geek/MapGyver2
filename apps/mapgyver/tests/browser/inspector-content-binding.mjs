@@ -37,10 +37,9 @@ export async function verifyInspectorContentBinding({ page, edit, post, director
 		.filter({ hasText: /^Composition(?::|$)/ })
 		.locator('xpath=ancestor::*[contains(@class,"dv-groupview")][1]');
 	await group.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
-	await page
-		.getByRole('menuitem')
-		.filter({ has: page.getByText('Inspector', { exact: true }) })
-		.click();
+	await page.getByRole('menuitem', { name: 'Edition / Inspection', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'Edition / Inspection', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'Inspector', exact: true }).click();
 	const peerId = await page
 		.locator('.inspector[data-panel-id]')
 		.evaluateAll(
@@ -109,10 +108,8 @@ export async function verifyInspectorContentBinding({ page, edit, post, director
 	}
 	for (const name of ['Logger', 'Dashboard']) {
 		await group.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
-		await page
-			.getByRole('menuitem')
-			.filter({ has: page.getByText(name, { exact: true }) })
-			.click();
+		await page.getByRole('menuitem', { name: 'General', exact: true }).hover();
+		await page.getByRole('menuitem', { name, exact: true }).click();
 		const fixed = page.locator(`.gc-dv-tab[data-panel-type="${name.toLowerCase()}"]`);
 		await fixed.waitFor();
 		assert.equal(await fixed.count(), 1);

@@ -167,7 +167,8 @@ try {
 
 	stage = 'capture from the desktop Presets panel';
 	await page.getByRole('button', { name: 'Add panel in this group' }).first().click();
-	await page.getByRole('menuitem', { name: 'Presets', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Presets', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'Preset', exact: true }).click();
 	const manager = page.getByRole('region', { name: 'Presets', exact: true });
 	await manager.getByRole('button', { name: 'Opening cue', exact: true }).click({ button: 'right' });
 	await page.getByRole('menuitem', { name: 'Save', exact: true }).click();
@@ -238,6 +239,7 @@ try {
 		initial_params: []
 	});
 	await page.getByRole('button', { name: 'Add panel in this group' }).nth(2).click();
+	await page.getByRole('menuitem', { name: 'Presets', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Preset Matrix', exact: true }).click();
 	const presetMatrix = page.locator('section[aria-label="Preset Matrix"]');
 
@@ -530,6 +532,7 @@ try {
 	const alternatePlayback = !livePlayback.data.param.value.Bool;
 	const firstTimed = await addTimedCue('Timed playback', livePlayback, { Bool: alternatePlayback }, nextTimed.node_id);
 	await page.getByRole('button', { name: 'Add panel in this group' }).nth(1).click();
+	await page.getByRole('menuitem', { name: 'Edition / Inspection', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Outliner', exact: true }).click();
 	const projectOutliner = page.getByRole('tree', { name: 'Project tree' });
 	await page.locator('.outliner-panel').getByPlaceholder('Search...').fill('Timed');

@@ -31,6 +31,32 @@ An author on a clean machine creates a TypeScript extension from the installed a
 
 A Golden module or application author exposes a **decision once**. Adding another implementation of that decision takes no host change. If an extension wants a genuinely new decision inside an existing Rust path, its owner must first expose that seam. Never promise arbitrary access to private application internals.
 
+### Package independence is an acceptance requirement
+
+Every extension ships independently of Golden and MapGyver, including first-party
+packages and qualification fixtures. A package owns its schema, behavior, shaders,
+resource layout, tool actions, editors and assets. The host can route typed
+parameters, media references, input and diagnostics through public contracts.
+Production code may use package identity for generic lifecycle and routing.
+Do not branch on a package identity, field name, tool ID, or resource slot to
+implement package behavior.
+
+If authors lack a capability, define the reusable public contract in its owning
+layer and verify it as platform work. Then build and install two independently
+authored packages using that capability against the same unchanged host binary.
+Vary the authored names, inputs and resource layouts where relevant. Exercise the
+normal install, authoring, editing and output paths with the published SDK. A
+fixture that needs another host edit fails acceptance.
+
+### Package independence audit
+
+| Scope | Follow-through |
+|---|---|
+| X20 color generators and effects | Verify Two Color and Invert Color through the existing typed color contracts on the unchanged host. Their fixture IDs are used in tests. |
+| X21 ordered marks | Open. The [canvas adapter](apps/mapgyver/src/media/extensions/canvas.rs) and [viewport dispatch](apps/mapgyver/src/media/extensions.rs) require Pressure Marks' brush and stroke hierarchy, field names, and brush/clear actions. Express the authored data, gesture edits and renderer inputs in the package. Evaluate generic Golden viewport edits and Wasm bindings before adding any public contract. Re-run gesture, undo, clear and closed-editor rendering qualification. |
+| X22 GPU fields | [Trail Field](apps/mapgyver/tests/fixtures/extensions/trail-field/README.md) and [Pointer Lamp](apps/mapgyver/tests/fixtures/extensions/pointer-lamp/README.md) passed their Windows desktop tests on the same executable. They declare different shader layouts, authored paths and pointer tools through the same public binding contract. |
+| X23 independent authoring | Audit all sample categories, including extension views, behaviors, media and helpers. Search production host code for dependencies on their IDs, schemas, shader layouts, tool IDs and presentation. Record remaining coupling and keep package independence open until the host runs the fixtures without those dependencies. |
+
 ### First proof and explicit limits
 
 Build one end-to-end loop before generalizing. A non-media Golden fixture exposes a typed numeric transform with a Rust default. A package contributes an alternative. A user chooses it and invokes a command against an ordinary parameter. Undo, disable, reload, failed reload and a delayed old reply all have observable results. Section 11 specifies the numbers. Build this with the production facade and a small hand-built **new-format test artifact** before investing in CLI polish, advanced UI, GPU or native support.
@@ -572,8 +598,8 @@ Use these IDs in commits, test reports and handoffs. They are **planned**, never
 | ID | Needs | Implement in order | Exit proof |
 |---|---|---|---|
 | X20 | X15, X17 | Verify published Golden revision and pin. Register MapGyver media factory, real built-in and color decision. Add fresh external generator. | Section 11.2 steps 1–3, including owned creation, scripts, reference and output comparisons. |
-| X21 | X20, X16 | Add ordered mark editor and prepared canvas result. | One history step per stroke, one clear action, correct undo, closed-editor rendering and bounded failure. |
-| X22 | X20, X18 | Add GPU field, timeline preset binding, viewport and shared tick. Finish reusable 3D helper fixture. | Section 11.2 steps 5–6 and section 10.2. No duplicate simulation, stale input or unrelated frame reset. |
+| X21 | X20, X16 | Add ordered mark editor and prepared canvas result. | Package-owned brush schema and actions, one history step per stroke, one clear action, correct undo, closed-editor rendering and bounded failure. |
+| X22 | X20, X18 | Add GPU field, timeline preset binding, viewport and shared tick. Finish reusable 3D helper fixture. | Section 11.2 steps 5–6 and section 10.2. Package-defined GPU bindings with two independent packages on one binary. No duplicate simulation, stale input or unrelated frame reset. |
 
 ### Phase 7 — qualification
 

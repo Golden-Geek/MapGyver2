@@ -759,10 +759,8 @@ export async function verifySurfaceSourceUi({
 		await tree.getByRole('button', { name: peer.label, exact: true }).click();
 		const left = screenTab.locator('xpath=ancestor::*[contains(@class,"dv-groupview")][1]');
 		await left.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
-		await page
-			.getByRole('menuitem')
-			.filter({ has: page.getByText('Surface Source', { exact: true }) })
-			.click();
+		await page.getByRole('menuitem', { name: 'Output', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Surface Editor', exact: true }).click();
 		const sourceTabs = page.locator(`.gc-dv-tab[data-panel-type="${panelType}"]`);
 		await wait(
 			() => sourceTabs.count(),

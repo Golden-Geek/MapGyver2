@@ -1,23 +1,38 @@
 {
   "shader": "trail.wgsl",
+  "resolution": { "uniform": 6, "pixelBuffers": [1], "dispatch": ["reset_field", "advance_field", "draw_field"] },
+  "bindings": {
+    "uniforms": [
+      { "resource": 0, "values": [
+        { "kind": "scalar", "field": "gain" },
+        { "kind": "scalar", "field": "decay" },
+        { "kind": "scalar", "field": "brush_size" },
+        { "kind": "choice", "field": "brush_mode", "values": { "Attract": 0, "Erase": 1, "attract": 0, "erase": 1 } },
+        { "kind": "rgba", "field": "tint" }
+      ] }
+    ],
+    "texture": "texture",
+    "pointer": { "resource": 5, "tool": "paint-trail" }
+  },
   "compute": {
     "resources": [
       { "kind": "uniformBuffer", "bytes": 32 },
-      { "kind": "storageBuffer", "bytes": 36864 },
       { "kind": "storageBuffer", "bytes": 4 },
-      { "kind": "texture", "width": 128, "height": 72, "format": "rgba8Unorm" },
-      { "kind": "texture", "width": 128, "height": 72, "format": "rgba8Unorm" },
+      { "kind": "storageBuffer", "bytes": 4 },
+      { "kind": "texture", "width": 1, "height": 1, "format": "rgba8Unorm" },
+      { "kind": "texture", "width": 1, "height": 1, "format": "rgba16Float" },
+      { "kind": "uniformBuffer", "bytes": 16 },
       { "kind": "uniformBuffer", "bytes": 16 }
     ],
     "reset": [
       { "entry": "reset_tick", "workgroups": [1, 1, 1], "bindings": { "2": 2 } },
-      { "entry": "reset_field", "workgroups": [16, 9, 1], "bindings": { "1": 1 } },
-      { "entry": "draw_field", "workgroups": [16, 9, 1], "bindings": { "0": 0, "4": 3, "5": 4, "6": 1 } }
+      { "entry": "reset_field", "workgroups": [1, 1, 1], "bindings": { "1": 1, "8": 6 } },
+      { "entry": "draw_field", "workgroups": [1, 1, 1], "bindings": { "0": 0, "4": 3, "5": 4, "6": 1, "8": 6 } }
     ],
     "step": [
       { "entry": "advance_tick", "workgroups": [1, 1, 1], "bindings": { "2": 2 } },
-      { "entry": "advance_field", "workgroups": [16, 9, 1], "bindings": { "0": 0, "1": 1, "3": 2, "7": 5 } },
-      { "entry": "draw_field", "workgroups": [16, 9, 1], "bindings": { "0": 0, "4": 3, "5": 4, "6": 1 } }
+      { "entry": "advance_field", "workgroups": [1, 1, 1], "bindings": { "0": 0, "1": 1, "3": 2, "7": 5, "8": 6 } },
+      { "entry": "draw_field", "workgroups": [1, 1, 1], "bindings": { "0": 0, "4": 3, "5": 4, "6": 1, "8": 6 } }
     ]
   },
   "output": 4,

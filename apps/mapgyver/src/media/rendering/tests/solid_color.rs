@@ -81,7 +81,7 @@ fn color_plan(
     capture: &CapturedChannels,
     routes: &[ChannelRoute],
     observations: &SourceObservations,
-    paint: &HashMap<ChannelReference, super::super::paint::PreparedPaint>,
+    paint: &HashMap<ChannelReference, super::super::source_preparation::PreparedSource>,
 ) -> golden_video::plan::RenderPlan {
     super::super::plan::build(
         capture,

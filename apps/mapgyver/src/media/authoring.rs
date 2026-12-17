@@ -925,7 +925,7 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                     return Err("media is outside its manager".into());
                 }
                 let channels = super::channels::container(engine, id)?;
-                let settings = if node.kind() == MediaKind::Extension {
+                if node.kind() == MediaKind::Extension {
                     let source = node.extension_source().ok_or("extension source is missing")?;
                     let settings =
                         super::extensions::settings_node(engine, id).ok_or("extension settings are missing")?;
@@ -935,10 +935,7 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                     if identity.id.owner() != source.owner() {
                         return Err("extension settings must belong to the media source's package".into());
                     }
-                    Some(settings)
-                } else {
-                    None
-                };
+                }
                 let mut has_timeline = false;
                 for child in crate::parameters::domain_children(engine, id)? {
                     if let Some(AppNode::Sequence(sequence)) = engine.nodes.get(child) {
@@ -952,7 +949,6 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                         continue;
                     }
                     if child == channels
-                        || Some(child) == settings
                         || Some(child) == node.application_node()
                         || (node.kind() == MediaKind::ParticleSystem
                             && Some(child) == node.particle_scene_node()

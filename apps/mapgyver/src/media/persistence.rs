@@ -1,5 +1,8 @@
 //! Product schema admission before Golden's recoverable node codec can skip records.
-use golden_core::engine::{ProjectFile, ProjectNodeRecord};
+use golden_core::{
+    engine::{ProjectFile, ProjectNodeMeta, ProjectNodeRecord},
+    node::Node,
+};
 use std::borrow::Cow;
 
 const RETIRED_COLLECTION: &str = "mapgyver.matrix.presets";
@@ -12,6 +15,42 @@ fn declaration(record: &ProjectNodeRecord, id: &str) -> bool {
 
 fn is_parameter_folder(record: &ProjectNodeRecord) -> bool {
     record.node_type == "folder" && declaration(record, "parameters")
+}
+
+pub(super) fn move_extension_settings(children: &mut Cow<'_, [ProjectNodeRecord]>) -> Result<(), String> {
+    let Some(index) = children
+        .iter()
+        .position(|node| declaration(node, super::extensions::SETTINGS))
+    else {
+        return Ok(());
+    };
+    let mut records = std::mem::take(children).into_owned();
+    let settings = records.remove(index);
+    if let Some(folder) = records.iter_mut().find(|node| is_parameter_folder(node)) {
+        folder.children.push(settings);
+    } else {
+        let folder = super::MediaNode::parameters_folder();
+        let meta = &folder.node_data().meta;
+        records.insert(
+            index,
+            ProjectNodeRecord {
+                uuid: meta.uuid,
+                node_type: folder.get_type().into(),
+                user_role: Default::default(),
+                meta: ProjectNodeMeta {
+                    decl_id: Some(meta.decl_id.clone()),
+                    label: Some(meta.label.clone()),
+                    short_name: Some(meta.short_name.clone()),
+                    presentation: Some(meta.presentation.clone()),
+                    ..Default::default()
+                },
+                data: Some(folder.project_encode_data()?),
+                children: vec![settings],
+            },
+        );
+    }
+    *children = Cow::Owned(records);
+    Ok(())
 }
 
 fn retired_command(parameter: &ProjectNodeRecord) -> bool {

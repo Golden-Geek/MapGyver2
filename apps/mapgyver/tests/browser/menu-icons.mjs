@@ -5,18 +5,6 @@ import { createRequire } from 'node:module';
 
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 
-const panels = {
-	Dashboard: 'dashboard',
-	Inspector: 'inspector',
-	Logger: 'logger',
-	'Media Preview': 'mediaPreview',
-	Medias: 'mediaManager',
-	Outliner: 'outliner',
-	'Screen Warping': 'screenWarp',
-	Screens: 'screenManager',
-	'Surface Source': 'surfaceSource',
-	Warnings: 'warnings'
-};
 const mediaEditors = {
 	Composition: 'composition',
 	Matrix: 'matrix',
@@ -83,7 +71,21 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 			await locator.elementHandle()
 		);
 		assert.equal(await locator.getAttribute('alt'), '', 'decorative icons do not replace labels');
-		return locator.getAttribute('src');
+		const source = await locator.getAttribute('src');
+		if (!source?.startsWith('data:image/svg+xml')) return source;
+		const [encoding, data] = source.split(/,(.*)/s);
+		const svg = encoding.endsWith(';base64')
+			? Buffer.from(data, 'base64').toString('utf8')
+			: decodeURIComponent(data);
+		// Dev imports and the host catalog can encode the same SVG differently.
+		return page.evaluate(
+			(svg) =>
+				new DOMParser()
+					.parseFromString(svg, 'image/svg+xml')
+					.documentElement.outerHTML.replace(/>\s+</g, '><')
+					.replace(/\s+/g, ' '),
+			svg
+		);
 	}
 	for (const label of Object.keys(kinds)) {
 		expectedMedia.set(label, await imageSource(mediaRow(label).locator('img.outliner-item-icon')));
@@ -94,29 +96,52 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 		page.getByRole('button', { name: 'Add panel in this group', exact: true }).first();
 	const item = (label) => page.getByRole('menuitem', { name: label, exact: true });
 	const mediaEditorMenu = item('Media Editors');
+	const panelGroups = {
+		'Edition / Inspection': {
+			...(surface === 'native' ? { 'File Explorer': 'fileExplorer' } : {}),
+			Inspector: 'inspector',
+			Outliner: 'outliner',
+			...(surface === 'native' ? { 'Shader Library': 'shaderLibrary' } : {}),
+			'Text Editor': 'textEditor'
+		},
+		General: { Dashboard: 'dashboard', Logger: 'logger', Warnings: 'warnings' },
+		Media: { 'Media Preview': 'mediaPreview', Medias: 'mediaManager' },
+		'Media Editors': mediaEditors,
+		Output: {
+			Recorder: 'recorder',
+			'Screen Warping': 'screenWarp',
+			Screens: 'screenManager',
+			'Surface Editor': 'surfaceSource'
+		},
+		Presets: { Preset: 'presetManager', 'Preset Matrix': 'presetMatrix' }
+	};
+	const panels = Object.entries(panelGroups).flatMap(([category, entries]) =>
+		Object.entries(entries).map(([label, type]) => ({ category, label, type }))
+	);
 	const submenu = page.locator('.gc-group-panel-add-menu.gc-context-submenu');
-	async function recordPanelIcons(entries, menu) {
+	await panelTrigger().click();
+	await mediaEditorMenu.waitFor();
+	assert.equal(await page.getByRole('menuitem').count(), Object.keys(panelGroups).length);
+	for (const { label } of panels) assert.equal(await item(label).count(), 0);
+	await page.screenshot({ path: path.join(output, 'panels-default.png') });
+	for (const [category, entries] of Object.entries(panelGroups)) {
+		await imageSource(item(category).locator('img'));
+		await item(category).hover();
 		for (const [label, type] of Object.entries(entries)) {
-			const entry = menu.getByRole('menuitem', { name: label, exact: true });
+			const entry = submenu.getByRole('menuitem', { name: label, exact: true });
 			panelIcons.set(type, await imageSource(entry.locator('img')));
 			assert.equal(await entry.getAttribute('data-menu-item-id'), type);
 		}
+		assert.equal(await submenu.getByRole('menuitem').count(), Object.keys(entries).length);
 	}
-	await panelTrigger().click();
-	await mediaEditorMenu.waitFor();
-	for (const label of Object.keys(mediaEditors)) assert.equal(await item(label).count(), 0);
-	await recordPanelIcons(panels, page);
-	await page.screenshot({ path: path.join(output, 'panels-default.png') });
 	await mediaEditorMenu.hover();
-	await recordPanelIcons(mediaEditors, submenu);
-	assert.equal(await submenu.getByRole('menuitem').count(), Object.keys(mediaEditors).length);
 	for (const [editor, [label]] of Object.entries(editorTargets)) {
 		assert.equal(panelIcons.get(mediaEditors[editor]), expectedMedia.get(label));
 	}
 	await page.screenshot({ path: path.join(output, 'panel-media-editors.png') });
 	await dismissMenus();
 	// Select every registered panel via its real menu, then compare the spawned tab identity.
-	for (const [label, type] of Object.entries({ ...panels, ...mediaEditors })) {
+	for (const { category, label, type } of panels) {
 		const tabs = page.locator(`.gc-dv-tab[data-panel-type="${type}"]`);
 		const before = await tabs.evaluateAll((nodes) =>
 			nodes.map((node) => node.dataset.contentPanelId)
@@ -126,7 +151,7 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 			await mediaEditorMenu.press('Enter');
 			await item(label).press('Enter');
 		} else {
-			if (Object.hasOwn(mediaEditors, label)) await mediaEditorMenu.hover();
+			await item(category).hover();
 			await item(label).click();
 		}
 		await page.waitForFunction(
@@ -141,7 +166,7 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 				nodes.map((node) => node.dataset.contentPanelId).filter((id) => !before.includes(id)),
 			before
 		);
-		assert.equal(added.length, 1);
+		assert.equal(added.length, 1, `${category} → ${label} should add one panel`);
 		assert.match(added[0], /^[a-zA-Z0-9_-]+$/);
 		const tab = page.locator(`.gc-dv-tab[data-content-panel-id="${added[0]}"]`);
 		assert.equal(await imageSource(tab.locator('img.gc-dv-tab-icon')), panelIcons.get(type));
@@ -250,8 +275,8 @@ export async function verifyMenuIcons({ page, edit, post, directory, surface = '
 				{ theme, scale }
 			);
 			await panelTrigger().click();
-			for (const [label, type] of Object.entries({ ...panels, ...mediaEditors })) {
-				if (Object.hasOwn(mediaEditors, label)) await mediaEditorMenu.hover();
+			for (const { category, label, type } of panels) {
+				await item(category).hover();
 				const icon = item(label).locator('img');
 				await item(label).scrollIntoViewIfNeeded();
 				assert.equal(await imageSource(icon), panelIcons.get(type));

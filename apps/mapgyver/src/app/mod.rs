@@ -122,7 +122,7 @@ impl ProjectLifecycle for AppNode {
     fn register_extension_modules(
         modules: &mut golden_core::extensions::ModuleExtensions<'_>,
     ) -> golden_core::extensions::ContractResult<()> {
-        golden_core::extensions::register_video_extensions(modules, 32 * 1024 * 1024)
+        golden_core::extensions::register_video_extensions(modules, 128 * 1024 * 1024)
     }
 
     fn register_extensions(

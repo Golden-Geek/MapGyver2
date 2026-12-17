@@ -58,7 +58,7 @@ try {
 	const child = (graph, parent, id) => graph.nodes.find((node) => parent.children.includes(node.node_id) && node.decl_id === id);
 	const children = (graph, parent) => (parent.children ?? []).map((id) => graph.nodes.find((node) => node.node_id === id));
 	const owner = (graph, reference) => graph.nodes.find((node) => node.uuid === reference.media);
-	const settings = (graph, reference) => child(graph, owner(graph, reference), 'extension_settings');
+	const settings = (graph, reference) => child(graph, child(graph, owner(graph, reference), 'parameters'), 'extension_settings');
 	const strokes = (graph, reference = first) => children(graph, child(graph, settings(graph, reference), 'strokes'));
 	const dialog = page.getByRole('dialog', { name: 'Extensions', exact: true });
 	const button = (name) => dialog.getByRole('button', { name, exact: true });
@@ -77,7 +77,7 @@ try {
 			.locator(`[data-tree-node-id="${owner(graph, reference).node_id}"]`);
 		await row.getByRole('button', { name: 'Open Pressure Marks', exact: true }).click();
 		await canvas.waitFor();
-		await page.getByRole('button', { name: 'Brush', exact: true }).waitFor();
+		await clear.waitFor();
 	};
 	const initialViews = await post('extension-views');
 	assert.equal(initialViews[0]?.id, `${packageId}:editor`, JSON.stringify(initialViews));

@@ -46,7 +46,7 @@ const editMedia = (payload) => ({
 const points = (...samples) => samples.map(([x, y, pressure]) => ({ position: [x, y], pressure }));
 function drawing(nodes) {
 	const media = nodes.find((node) => node.uuid === reference.media);
-	const settings = child(nodes, media, 'extension_settings');
+	const settings = child(nodes, child(nodes, media, 'parameters'), 'extension_settings');
 	assert.equal(settings.authored_type, `${packageId}:drawing`);
 	const brush = child(nodes, settings, 'brush');
 	const strokes = children(nodes, child(nodes, settings, 'strokes')).map((row) => ({

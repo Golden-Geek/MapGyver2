@@ -1,0 +1,19 @@
+{
+  "shader": "lamp.wgsl",
+  "resolution": { "uniform": 0, "dispatch": ["draw"] },
+  "bindings": {
+    "uniforms": [{ "resource": 3, "values": [{ "kind": "rgba", "field": "appearance/light" }] }],
+    "pointer": { "resource": 1, "tool": "direct-light" }
+  },
+  "compute": {
+    "resources": [
+      { "kind": "uniformBuffer", "bytes": 16 },
+      { "kind": "uniformBuffer", "bytes": 16 },
+      { "kind": "texture", "width": 1, "height": 1, "format": "rgba16Float" },
+      { "kind": "uniformBuffer", "bytes": 16 }
+    ],
+    "reset": [{ "entry": "draw", "workgroups": [1, 1, 1], "bindings": { "0": 0, "1": 1, "2": 2, "3": 3 } }],
+    "step": [{ "entry": "draw", "workgroups": [1, 1, 1], "bindings": { "0": 0, "1": 1, "2": 2, "3": 3 } }]
+  },
+  "output": 2
+}

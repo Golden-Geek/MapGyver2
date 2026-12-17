@@ -104,10 +104,9 @@ export async function verifyPreviewContinuity({
 		await inspectorGroup
 			.getByRole('button', { name: 'Add panel in this group', exact: true })
 			.click();
-		await page
-			.getByRole('menuitem')
-			.filter({ has: page.getByText('Media Preview', { exact: true }) })
-			.click();
+		await page.getByRole('menuitem', { name: 'Media', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Media', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Media Preview', exact: true }).click();
 		const secondId = await page
 			.locator('.media-preview-panel')
 			.evaluateAll(
@@ -197,10 +196,9 @@ export async function verifyPreviewContinuity({
 			.locator('xpath=ancestor::*[contains(@class,"dv-groupview")][1]')
 			.getByRole('button', { name: 'Add panel in this group', exact: true })
 			.click();
-		await page
-			.getByRole('menuitem')
-			.filter({ has: page.getByText('Media Preview', { exact: true }) })
-			.click();
+		await page.getByRole('menuitem', { name: 'Media', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Media', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Media Preview', exact: true }).click();
 		const fresh = page.locator('.media-preview-panel');
 		await selected(fresh, refs[1].media);
 		await (await contentLock(fresh, false)).click();

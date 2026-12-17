@@ -24,10 +24,9 @@ export async function verifyNativeProjectTransitions({
 			.locator('.media-preview-panel')
 			.evaluateAll((panels) => panels.map((panel) => panel.dataset.panelId));
 		await target.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
-		await page
-			.getByRole('menuitem')
-			.filter({ has: page.getByText('Media Preview', { exact: true }) })
-			.click();
+		await page.getByRole('menuitem', { name: 'Media', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Media', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Media Preview', exact: true }).click();
 		const id = await page
 			.locator('.media-preview-panel')
 			.evaluateAll(

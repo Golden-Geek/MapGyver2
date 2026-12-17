@@ -100,11 +100,12 @@ try {
 	const tab = (name) => page.getByRole('tab').filter({ hasText: new RegExp(`^${name}$`) });
 
 	stage = 'create a group and its first preset in the Presets panel';
-	const addPanel = async (name) => {
+	const addPanel = async (category, name) => {
 		await page.getByRole('button', { name: 'Add panel in this group' }).first().click();
+		await page.getByRole('menuitem', { name: category, exact: true }).hover();
 		await page.getByRole('menuitem', { name, exact: true }).click();
 	};
-	await addPanel('Presets');
+	await addPanel('Presets', 'Preset');
 	await manager.getByRole('searchbox').waitFor();
 	const inspector = page.locator('.inspector');
 	const initialAddGroup = manager.locator('[title="Add preset group"] button');
@@ -158,7 +159,7 @@ try {
 	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
 
 	stage = 'save a parameter directly through the node menu';
-	await addPanel('Outliner');
+	await addPanel('Edition / Inspection', 'Outliner');
 	const outliner = page.getByRole('tree', { name: 'Project tree' });
 	const sourceMenu = async () => {
 		await row(outliner, source).getByRole('button', { name: source.meta.label, exact: true }).click({ button: 'right' });
@@ -604,6 +605,7 @@ try {
 	});
 	await intent({ kind: 'createDashboardNodeWidget', parent: dashboardPage.node_id, target: opacity.node_id });
 	await page.getByRole('button', { name: 'Add panel in this group' }).nth(2).click();
+	await page.getByRole('menuitem', { name: 'General', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Dashboard', exact: true }).click();
 	await tab('Presets').click();
 	const opacityRow = row(presetList, opacityPreset);
@@ -631,6 +633,7 @@ try {
 
 	stage = 'keep the Matrix live value while its preset previews elsewhere';
 	await page.getByRole('button', { name: 'Add panel in this group' }).nth(1).click();
+	await page.getByRole('menuitem', { name: 'Presets', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Preset Matrix', exact: true }).click();
 	const matrix = page.locator('section[aria-label="Preset Matrix"]');
 	const opacityHeader = matrix.getByRole('columnheader', { name: 'Opacity test', exact: true });

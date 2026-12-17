@@ -23,14 +23,16 @@
 	background: var(--gc-color-panel);
 }
 /* Only groups containing native apertures expose the underlay. Ordinary
-   managers and Inspectors must retain their themed, opaque panel background. */
-.app .dv-groupview:has(.native-preview) {
+   panels retain their themed background. Dockview mounts always-rendered
+   extension views in a sibling overlay, outside their tab group. */
+.app .dv-groupview:is(:has(.native-preview), :has(.dv-active-tab [data-panel-type='extension-view'])) {
 	background-color: transparent;
 	box-shadow:
 		inset 0 0 0 0.25rem var(--gc-color-panel),
 		0.05rem 0.05rem 0.6rem rgba(0, 0, 0, 0.6);
 }
-.app .dv-groupview:has(.native-preview) .dv-tabs-and-actions-container,
+.app .dv-groupview:is(:has(.native-preview), :has(.dv-active-tab [data-panel-type='extension-view']))
+	.dv-tabs-and-actions-container,
 .app .dv-groupview:has(.native-preview) .inspector-header,
 .app .dv-groupview:has(.native-preview) .data-inspector {
 	background-color: var(--gc-color-panel);

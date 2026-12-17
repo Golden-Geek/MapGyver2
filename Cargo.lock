@@ -2758,6 +2758,7 @@ dependencies = [
  "golden_assets",
  "golden_extensions",
  "golden_io",
+ "golden_parameters",
  "golden_time",
  "image",
  "libloading 0.8.9",

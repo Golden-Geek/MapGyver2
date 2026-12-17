@@ -8,8 +8,10 @@
 		session: WorkbenchSession;
 		onaspect: (aspect: number) => void;
 	} = $props();
-	const parent = $derived(session.graph.state.parentById.get(target.node_id));
-	const media = $derived(parent == null ? undefined : session.getNodeData(parent));
+	const parentId = $derived(session.graph.state.parentById.get(target.node_id));
+	const parent = $derived(parentId == null ? undefined : session.getNodeData(parentId));
+	const owner = $derived(parent?.decl_id === 'parameters' ? session.graph.state.parentById.get(parent.node_id) : undefined);
+	const media = $derived(owner == null ? parent : session.getNodeData(owner));
 	const channel = $derived(mediaChannels(media, (id) => session.getNodeData(id))[0]);
 </script>
 

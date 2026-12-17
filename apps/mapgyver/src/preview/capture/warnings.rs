@@ -24,6 +24,9 @@ pub(super) fn channel(
     let input = diagnostic_source
         .and_then(|(reference, _)| prepared.iter().find(|input| input.reference == reference))
         .unwrap_or(channel);
+    if let Some(error) = &input.extension_failure {
+        return (Some(error.to_string()), None);
+    }
     if matches!(source, Some(Video { .. }))
         && let Some(video) = capture.video_source_status(channel.reference)
         && let Some(message) = video.preview_message()
