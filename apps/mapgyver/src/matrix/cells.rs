@@ -165,11 +165,12 @@ pub(super) fn create_media(
     document: &Document,
     layer: LayerId,
     column: ColumnId,
-    kind: crate::media::protocol::MediaKind,
+    factory: crate::media::creation::Factory<'_>,
 ) -> Result<MediaEditResult, String> {
     let parent = document.item(MatrixItemId::Layer { id: layer })?;
     document.column(column)?;
-    let tree = crate::media::creation::owned_tree(engine, kind, kind.default_label().into());
+    let label = factory.label().to_owned();
+    let tree = factory.tree(engine, label)?;
     let media = MediaId(tree.node.node_data().meta.uuid);
     let cell = if let Some(id) = document.cells.get(&(layer, column)) {
         let Some(AppNode::MatrixCell(node)) = engine.nodes.get(*id) else {

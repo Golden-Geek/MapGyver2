@@ -14,7 +14,8 @@ use golden_core::{
 };
 
 const SOLID_COLOR_TYPE: &str = "mapgyver.media.solid_color";
-const MEDIA_ITEM_KIND: &str = "mapgyver.media";
+pub(super) const MEDIA_ITEM_KIND: &str = "mapgyver.media";
+pub(super) const MEDIA_CATALOG_PARENTS: [&str; 2] = ["mapgyver.media.manager", "mapgyver.media.folder"];
 const SOURCES: [(&str, MediaKind); 15] = [
     (SOLID_COLOR_TYPE, MediaKind::SolidColor),
     ("mapgyver.media.text", MediaKind::Text),
@@ -33,15 +34,14 @@ const SOURCES: [(&str, MediaKind); 15] = [
     ("mapgyver.media.sequence", MediaKind::Sequence),
 ];
 
-pub(crate) fn catalog_kind(node_type: &str) -> Result<MediaKind, String> {
+fn catalog_kind(node_type: &str) -> Option<MediaKind> {
     if node_type == super::reference::NODE_TYPE {
-        return Ok(MediaKind::Reference);
+        return Some(MediaKind::Reference);
     }
     SOURCES
         .into_iter()
         .find(|(alias, _)| *alias == node_type)
         .map(|(_, kind)| kind)
-        .ok_or_else(|| "unknown media type".into())
 }
 
 pub(super) enum MediaCategory {
@@ -56,7 +56,9 @@ impl MediaCategory {
     fn for_kind(kind: MediaKind) -> Self {
         match kind {
             MediaKind::Picture | MediaKind::Video => Self::Files,
-            MediaKind::SolidColor | MediaKind::Text | MediaKind::Shader | MediaKind::Web => Self::Generators,
+            MediaKind::SolidColor | MediaKind::Text | MediaKind::Shader | MediaKind::Web | MediaKind::Extension => {
+                Self::Generators
+            }
             MediaKind::Webcam | MediaKind::KinectV2 | MediaKind::SharedTexture | MediaKind::Ndi | MediaKind::Omt => {
                 Self::Inputs
             }
@@ -87,11 +89,15 @@ pub(crate) fn register(engine: &mut AppEngine) {
             super::MediaNode::from_kind(label.into(), kind).into()
         })
         .with_unprefixed_catalog_id()
-        .with_catalog_parent_types(["mapgyver.media.manager", "mapgyver.media.folder"])
+        .with_catalog_parent_types(MEDIA_CATALOG_PARENTS)
         .with_menu_path([MediaCategory::for_kind(kind).label()])
-        .with_icon(format!("data:image/svg+xml;base64,{}", STANDARD.encode(icon)))
+        .with_icon(icon_uri(icon))
         .with_catalog_tree(move || default_media_tree(kind, label.into()).0);
     engine.register_blueprint(declaration);
+}
+
+pub(super) fn icon_uri(svg: &[u8]) -> String {
+    format!("data:image/svg+xml;base64,{}", STANDARD.encode(svg))
 }
 
 pub(crate) fn media_choices(engine: &AppEngine) -> Vec<super::protocol::MediaCreationChoice> {
@@ -105,7 +111,8 @@ pub(crate) fn media_choices(engine: &AppEngine) -> Vec<super::protocol::MediaCre
         .into_iter()
         .filter_map(|item| {
             Some(MediaCreationChoice {
-                media_kind: catalog_kind(&item.node_type).ok()?,
+                media_kind: catalog_kind(&item.node_type)
+                    .or_else(|| (item.item_kind == MEDIA_ITEM_KIND).then_some(MediaKind::Extension))?,
                 media_type: item.node_type,
                 label: item.label,
             })
@@ -113,29 +120,74 @@ pub(crate) fn media_choices(engine: &AppEngine) -> Vec<super::protocol::MediaCre
         .collect()
 }
 
-pub(crate) fn owned_tree(engine: &AppEngine, kind: MediaKind, label: String) -> NodeTree {
-    if kind == MediaKind::Reference {
-        NodeTree::new(super::ReferenceNode::from_source(label, None))
-    } else {
-        media(engine, kind, label).0
+pub(crate) enum Factory<'a> {
+    BuiltIn(MediaKind),
+    Registered { node_type: &'a str, label: String },
+}
+
+impl<'a> Factory<'a> {
+    pub(crate) fn by_type(engine: &AppEngine, node_type: &'a str) -> Result<Self, String> {
+        if let Some(kind) = catalog_kind(node_type) {
+            return Ok(Self::BuiltIn(kind));
+        }
+        let parent = super::authoring::manager(engine)?;
+        let item = engine
+            .catalog_creatable_items(parent)
+            .into_iter()
+            .find(|item| item.item_kind == MEDIA_ITEM_KIND && item.node_type == node_type)
+            .ok_or("unknown media type")?;
+        Ok(Self::Registered {
+            node_type,
+            label: item.label,
+        })
+    }
+
+    pub(crate) fn label(&self) -> &str {
+        match self {
+            Self::BuiltIn(kind) => kind.default_label(),
+            Self::Registered { label, .. } => label,
+        }
+    }
+
+    pub(crate) fn tree(self, engine: &AppEngine, label: String) -> Result<NodeTree, String> {
+        match self {
+            Self::BuiltIn(MediaKind::Reference) => Ok(NodeTree::new(super::ReferenceNode::from_source(label, None))),
+            Self::BuiltIn(MediaKind::Extension) => Err("choose an Extension Media type from the catalog".into()),
+            Self::BuiltIn(kind) => Ok(builtin_tree(engine, kind, label)),
+            Self::Registered { node_type, .. } => {
+                let mut tree = engine
+                    .prepare_blueprint_catalog_tree(node_type, MEDIA_ITEM_KIND)
+                    .ok_or("media source is unavailable")?;
+                tree.node.node_data_mut().meta.label = label;
+                Ok(tree)
+            }
+        }
     }
 }
 
-pub(super) fn media(engine: &AppEngine, kind: MediaKind, label: String) -> (NodeTree, ChannelReference) {
+pub(super) fn reference(tree: &NodeTree) -> Result<ChannelReference, String> {
+    let channel = tree
+        .children
+        .iter()
+        .find(|child| child.node.node_data().meta.decl_id.0.as_str() == "channels")
+        .and_then(|channels| channels.children.first())
+        .ok_or("media factory requires an output channel")?;
+    Ok(ChannelReference {
+        media: MediaId(tree.node.node_data().meta.uuid),
+        channel: ChannelId(channel.node.node_data().meta.uuid),
+    })
+}
+
+fn builtin_tree(engine: &AppEngine, kind: MediaKind, label: String) -> NodeTree {
     if let Some((node_type, _)) = SOURCES.iter().find(|(_, candidate)| *candidate == kind)
         && let Some(mut tree) = engine.prepare_blueprint_catalog_tree(node_type, MEDIA_ITEM_KIND)
     {
         tree.node.node_data_mut().meta.label = label;
-        let channel = &tree.children[0].children[0];
-        let reference = ChannelReference {
-            media: MediaId(tree.node.node_data().meta.uuid),
-            channel: ChannelId(channel.node.node_data().meta.uuid),
-        };
-        return (tree, reference);
+        return tree;
     }
     let lookup = |id| engine.nodes.get(id).map(|node| node as &dyn Node);
     let context = UserItemCreationContext::new(engine.root, &lookup);
-    live_media(&context, kind, label)
+    live_media(&context, kind, label).0
 }
 
 pub(super) fn channel(engine: &AppEngine, kind: MediaKind, label: String) -> ChannelNode {

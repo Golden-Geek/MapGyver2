@@ -34,6 +34,7 @@ export const mediaIcons = {
 	Reference: reference,
 	Picture: picture,
 	SolidColor: solidColor,
+	Extension: media,
 	Text: text,
 	SharedTexture: sharedTexture,
 	Ndi: ndi,

@@ -26,7 +26,9 @@ use std::sync::OnceLock;
     node channels: super::channels::ChannelsNode = (super::channels::ChannelsNode::new()) (label = "Channels");
     folder(parameters, label = "Media Parameters", short_name = "parameters", color = crate::parameters::folder_colors::MEDIA) {
         media_kind: Enum = "SolidColor" (label = "Kind", read_only = true, persist_read_only_value = true,
-            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "Text", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence", "ParticleSystem"]));
+            enum_options = crate::parameters::enum_options(&["Picture", "Video", "Shader", "Web", "Webcam", "KinectV2", "SolidColor", "Text", "SharedTexture", "Ndi", "Omt", "Composition", "Matrix", "Sequence", "ParticleSystem", "Extension"]));
+        extension_source: String = "" (label = "Extension source", read_only = true, persist_read_only_value = true,
+            show_in_inspector_content = false, dependency = |node: &Self| node.kind() == MediaKind::Extension);
         resolution: Vec2 = Vec2::new(1920.0, 1080.0) [(1.0, 1.0)..(16384.0, 16384.0)] (
             label = "Resolution", description = "Output width and height in pixels. Disable to use each source's native size.",
             enabled = false, can_be_disabled = true, step = 1.0, constraint_policy = "reject");
@@ -340,6 +342,13 @@ impl MediaNode {
     }
     pub(crate) fn kind(&self) -> MediaKind {
         parse_kind(self.media_kind.get_ref().as_str())
+    }
+    pub(super) fn bind_extension_source(&mut self, source: &golden_core::extensions::QualifiedId) {
+        self.extension_source = ParameterHandle::new(source.to_string());
+    }
+
+    pub(super) fn extension_source(&self) -> Option<golden_core::extensions::QualifiedId> {
+        self.extension_source.get_ref().parse().ok()
     }
     pub(crate) fn resolution_parameter(&self) -> golden_core::node::NodeId {
         self.resolution.id()
@@ -745,10 +754,14 @@ impl Node for MediaNode {
             "Matrix",
             "Sequence",
             "ParticleSystem",
+            "Extension",
         ]
         .contains(&self.media_kind.get_ref().as_str())
         {
             return Err("unknown media kind".into());
+        }
+        if self.kind() == MediaKind::Extension && self.extension_source().is_none() {
+            return Err("Extension Media requires a qualified source identity".into());
         }
         Ok(())
     }
@@ -834,6 +847,11 @@ impl Node for MediaNode {
         {
             return Err("Media kind is immutable; create another media node".into());
         }
+        if change.parameter == self.extension_source.id()
+            && change.value != &ParamValue::Str(self.extension_source.get_ref().clone())
+        {
+            return Err("Extension source identity is immutable".into());
+        }
         Ok(())
     }
     fn parameter_companion_changes(
@@ -903,6 +921,7 @@ pub(super) fn kind_name(kind: MediaKind) -> &'static str {
         MediaKind::Matrix => "Matrix",
         MediaKind::Sequence => "Sequence",
         MediaKind::ParticleSystem => "ParticleSystem",
+        MediaKind::Extension => "Extension",
     }
 }
 pub(super) fn parse_kind(kind: &str) -> MediaKind {
@@ -921,6 +940,7 @@ pub(super) fn parse_kind(kind: &str) -> MediaKind {
         "Matrix" => MediaKind::Matrix,
         "Sequence" => MediaKind::Sequence,
         "ParticleSystem" => MediaKind::ParticleSystem,
+        "Extension" => MediaKind::Extension,
         _ => MediaKind::SolidColor,
     }
 }

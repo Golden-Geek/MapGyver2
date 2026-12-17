@@ -1,0 +1,400 @@
+//! Catalog and preparation contracts for package-owned media sources.
+use crate::app::{AppEngine, AppNode};
+use golden_core::{
+    blueprints::BlueprintDecl,
+    extensions::{
+        AuthoredDefinition, Cardinality, ContractDescriptor, ContractKey, ContractResult, Diagnostic, DiagnosticCode,
+        DiagnosticPhase, ExecutionClass, ExtensionBuilder, ExtensionCatalogContext, FallbackPolicy, FeatureBudget,
+        Field, LocalId, NativeSchema, Participation, PreparationPolicy, QualifiedId, ResolvedContribution,
+        RetirementPolicy, Schema, SchemaDocument, SelectionScope, TaggedVariant, extension_blueprint_id,
+    },
+    node::{DeclId, Node, NodeId, NodeUserPermissions},
+    parameter::ParamValue,
+};
+use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
+
+use super::{
+    creation::{MEDIA_CATALOG_PARENTS, MEDIA_ITEM_KIND},
+    protocol::{ChannelDefinition, MediaKind},
+    sequence::animation::Samples,
+};
+
+const SETTINGS: &str = "extension_settings";
+const MAX_CONTROLS: u32 = 32;
+
+fn source_key() -> &'static ContractKey {
+    static KEY: OnceLock<ContractKey> = OnceLock::new();
+    KEY.get_or_init(|| "mapgyver.media.source@1".parse().unwrap())
+}
+
+pub(super) fn color_key() -> &'static ContractKey {
+    static KEY: OnceLock<ContractKey> = OnceLock::new();
+    KEY.get_or_init(|| "mapgyver.media.render-color@1".parse().unwrap())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Source {
+    label: String,
+    category: Category,
+    icon: Icon,
+    settings: QualifiedId,
+    output: Output,
+    editor: Option<LocalId>,
+    renderer: LocalId,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Category {
+    Generators,
+    Inputs,
+}
+
+impl Category {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Generators => "Generators",
+            Self::Inputs => "Inputs",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Icon {
+    Color,
+    Media,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
+enum Output {
+    LinearRgba,
+}
+
+#[derive(Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum Control {
+    Color { id: LocalId, value: [f32; 4] },
+    Number { id: LocalId, value: f64 },
+}
+
+#[derive(Clone, PartialEq)]
+pub(super) struct ColorSource {
+    pub renderer: QualifiedId,
+    controls: Vec<Control>,
+}
+
+impl ColorSource {
+    pub(super) fn prepare(
+        &self,
+        runtime: &golden_core::application::ProductionRuntime<AppNode>,
+    ) -> ContractResult<[f32; 4]> {
+        runtime
+            .invoke_extension_decision(
+                color_key(),
+                golden_core::extensions::ChoiceRequest::Keyed(&self.renderer),
+                self.controls.clone(),
+            )
+            .map(|result| result.output)
+    }
+}
+
+pub(super) fn prepare_solid_color(
+    runtime: &golden_core::application::ProductionRuntime<AppNode>,
+    rgba: [f32; 4],
+) -> ContractResult<[f32; 4]> {
+    static RENDERER: OnceLock<QualifiedId> = OnceLock::new();
+    let renderer = RENDERER.get_or_init(solid_color_renderer);
+    runtime
+        .invoke_extension_decision(
+            color_key(),
+            golden_core::extensions::ChoiceRequest::Keyed(renderer),
+            vec![Control::Color {
+                id: "color".parse().unwrap(),
+                value: rgba,
+            }],
+        )
+        .map(|result| result.output)
+}
+
+fn solid_color_renderer() -> QualifiedId {
+    "mapgyver:solid-color-renderer".parse().unwrap()
+}
+
+pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()> {
+    let empty = document(Schema::Record { fields: Vec::new() });
+    builder.catalog(ContractDescriptor {
+        owner: "mapgyver".parse().unwrap(),
+        key: source_key().clone(),
+        minor: 0,
+        documentation: "Add a media source with typed project settings and a prepared render binding.".into(),
+        input: empty.clone(),
+        output: empty,
+        contribution: Some(document(Schema::Record {
+            fields: vec![
+                field("label", string(96)),
+                field("category", keys(&["generators", "inputs"])),
+                field("icon", keys(&["color", "media"])),
+                field("settings", string(192)),
+                field("output", keys(&["linear-rgba"])),
+                Field {
+                    required: false,
+                    ..field("editor", string(64))
+                },
+                field("renderer", string(64)),
+            ],
+        })),
+        cardinality: Cardinality::Multiple,
+        participation: [Participation::Contribute].into(),
+        selection: SelectionScope::None,
+        classes: [ExecutionClass::Rust].into(),
+        budget: budget(),
+        permissions: Vec::new(),
+        default_implementation: None,
+        fallback: FallbackPolicy::RejectInvocation,
+        preparation: PreparationPolicy::Prepare,
+        retirement: RetirementPolicy::Cancel,
+    })?;
+    let rgba = super::prepared_color::schema();
+    let input = NativeSchema::checked(
+        document(Schema::List {
+            min_items: 1,
+            max_items: MAX_CONTROLS,
+            item: Box::new(Schema::TaggedUnion {
+                tag: "kind".into(),
+                variants: vec![
+                    TaggedVariant {
+                        id: "color".parse().unwrap(),
+                        fields: vec![field("id", string(64)), field("value", rgba.document().root.clone())],
+                    },
+                    TaggedVariant {
+                        id: "number".parse().unwrap(),
+                        fields: vec![
+                            field("id", string(64)),
+                            field("value", Schema::Number { min: None, max: None }),
+                        ],
+                    },
+                ],
+            }),
+        }),
+        |values: &Vec<Control>| {
+            if values.is_empty()
+                || values.len() > MAX_CONTROLS as usize
+                || values.iter().any(|entry| match entry {
+                    Control::Number { value, .. } => !value.is_finite(),
+                    Control::Color { value, .. } => !valid_color(*value),
+                })
+            {
+                return Err(invalid(DiagnosticPhase::Invoke, "invalid color renderer controls"));
+            }
+            Ok(())
+        },
+    );
+    let color = builder.decision(
+        ContractDescriptor {
+            owner: "mapgyver".parse().unwrap(),
+            key: color_key().clone(),
+            minor: 0,
+            documentation:
+                "Prepare one uniform straight linear RGBA color from named authored Color and Float controls.".into(),
+            input: input.document().clone(),
+            output: rgba.document().clone(),
+            contribution: None,
+            cardinality: Cardinality::Single,
+            participation: [Participation::Provide].into(),
+            selection: SelectionScope::None,
+            classes: [ExecutionClass::Rust, ExecutionClass::QuickJs].into(),
+            budget: budget(),
+            permissions: Vec::new(),
+            default_implementation: None,
+            fallback: FallbackPolicy::RejectInvocation,
+            preparation: PreparationPolicy::Prepare,
+            retirement: RetirementPolicy::Cancel,
+        },
+        input,
+        rgba,
+    )?;
+    builder.builtin(&color, solid_color_renderer(), |controls| match controls.as_slice() {
+        [Control::Color { value, .. }] => Ok(*value),
+        _ => Err("Solid Color requires exactly one Color control".into()),
+    })
+}
+
+pub(crate) fn prepare_catalog(
+    entry: &ResolvedContribution,
+    context: &ExtensionCatalogContext<'_>,
+) -> ContractResult<BlueprintDecl<AppNode>> {
+    let source = decode(entry).ok_or_else(|| invalid(DiagnosticPhase::Prepare, "invalid media source declaration"))?;
+    let label = source.label.trim().to_owned();
+    if label.is_empty() {
+        return Err(invalid(DiagnosticPhase::Prepare, "media source requires a label"));
+    }
+    let settings = context.authored_type(&source.settings).ok_or_else(|| {
+        invalid(
+            DiagnosticPhase::Prepare,
+            "media source settings must be declared by the same package",
+        )
+    })?;
+    let fields = &settings.declaration().fields;
+    if fields.is_empty()
+        || fields.len() > MAX_CONTROLS as usize
+        || fields.iter().any(|field| {
+            !field.required
+                || !matches!(&field.definition, AuthoredDefinition::Parameter { default, .. }
+                    if control(field.id.clone(), default).is_some())
+        })
+    {
+        return Err(invalid(
+            DiagnosticPhase::Prepare,
+            "a color renderer requires 1..32 direct Color or Float controls with valid defaults",
+        ));
+    }
+    let renderer = source.renderer_id(&entry.key.implementation);
+    if context.contribution(color_key(), &renderer).is_none() {
+        return Err(invalid(
+            DiagnosticPhase::Prepare,
+            "media source renderer must be declared by the same package",
+        ));
+    }
+    if let Some(editor) = source.editor {
+        let editor = QualifiedId::new(entry.key.implementation.owner().clone(), editor);
+        if context.view(&editor).is_none_or(|view| view.target != source.settings) {
+            return Err(invalid(
+                DiagnosticPhase::Prepare,
+                "media source editor must target its settings declaration",
+            ));
+        }
+    }
+    let icon = match source.icon {
+        Icon::Color => include_bytes!("../../ui/src/lib/icons/nodes/solid_color.svg").as_slice(),
+        Icon::Media => include_bytes!("../../ui/src/lib/icons/nodes/media.svg").as_slice(),
+    };
+    let identity = entry.key.implementation.clone();
+    let root_label = label.clone();
+    Ok(BlueprintDecl::new(
+        extension_blueprint_id(&identity),
+        label.clone(),
+        MEDIA_ITEM_KIND,
+        move || super::MediaNode::from_kind(root_label.clone(), MediaKind::Extension).into(),
+    )
+    .with_catalog_parent_types(MEDIA_CATALOG_PARENTS)
+    .with_menu_path([source.category.label()])
+    .with_icon(super::creation::icon_uri(icon))
+    .with_catalog_tree(move || {
+        let (mut media, _) =
+            super::authoring::media_tree(label.clone(), ChannelDefinition::for_media(MediaKind::Extension));
+        media
+            .node
+            .as_any_mut()
+            .downcast_mut::<super::MediaNode>()
+            .unwrap()
+            .bind_extension_source(&identity);
+        let mut settings = settings.instantiate();
+        let meta = &mut settings.node.node_data_mut().meta;
+        meta.decl_id = DeclId(SETTINGS.into());
+        meta.user_permissions = NodeUserPermissions::none();
+        media.with_child(settings)
+    }))
+}
+
+impl Source {
+    fn renderer_id(&self, source: &QualifiedId) -> QualifiedId {
+        match self.output {
+            Output::LinearRgba => QualifiedId::new(source.owner().clone(), self.renderer.clone()),
+        }
+    }
+}
+
+fn decode(entry: &ResolvedContribution) -> Option<Source> {
+    (entry.key.contract == *source_key())
+        .then(|| serde_json::from_value(entry.declaration.data.as_ref()?.clone()).ok())
+        .flatten()
+}
+
+pub(super) fn settings_node(engine: &AppEngine, media: NodeId) -> Option<NodeId> {
+    super::source_parameters::children(engine, media)
+        .find(|node| node.node_data().meta.decl_id.0.as_str() == SETTINGS)
+        .map(Node::id)
+}
+
+pub(super) fn capture(engine: &AppEngine, media: &super::MediaNode, samples: &Samples) -> Option<ColorSource> {
+    let identity = media.extension_source()?;
+    let root = settings_node(engine, media.id())?;
+    engine.authored_extension_lease(root).ok()?;
+    let registry = engine.extension_registry()?;
+    let entry = registry
+        .plan()?
+        .contributions
+        .iter()
+        .find(|entry| entry.key.contract == *source_key() && entry.key.implementation == identity)?;
+    let source = decode(entry)?;
+    if engine.authored_extension_type(root)?.id != source.settings {
+        return None;
+    }
+    let controls = super::source_parameters::children(engine, root)
+        .map(|node| {
+            let id = node.node_data().meta.decl_id.0.as_str().parse().ok()?;
+            let snapshot = node.engine_param_snapshot()?;
+            control(id, samples.get(&node.id()).unwrap_or(&snapshot.value))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(ColorSource {
+        renderer: source.renderer_id(&identity),
+        controls,
+    })
+}
+
+fn control(id: LocalId, value: &ParamValue) -> Option<Control> {
+    match *value {
+        ParamValue::Float(value) if value.is_finite() => Some(Control::Number { id, value }),
+        ParamValue::Color(r, g, b, a) => {
+            let value = [r, g, b, a].map(|component| component as f32);
+            valid_color(value).then_some(Control::Color { id, value })
+        }
+        _ => None,
+    }
+}
+
+fn valid_color(value: [f32; 4]) -> bool {
+    value.iter().all(|component| (0.0..=1.0).contains(component))
+}
+
+fn document(root: Schema) -> SchemaDocument {
+    SchemaDocument {
+        root,
+        definitions: Vec::new(),
+    }
+}
+
+fn field(name: &str, schema: Schema) -> Field {
+    Field {
+        name: name.into(),
+        required: true,
+        schema,
+    }
+}
+
+fn string(max_bytes: u32) -> Schema {
+    Schema::String { max_bytes }
+}
+
+fn keys(values: &[&str]) -> Schema {
+    Schema::Enum {
+        keys: values.iter().map(|value| value.parse().unwrap()).collect(),
+    }
+}
+
+fn budget() -> FeatureBudget {
+    FeatureBudget {
+        max_input_bytes: 8192,
+        max_output_bytes: 256,
+        timeout_ms: 50,
+    }
+}
+
+fn invalid(phase: DiagnosticPhase, message: &str) -> Box<Diagnostic> {
+    Box::new(Diagnostic::new(phase, DiagnosticCode::InvalidPayload, message))
+}

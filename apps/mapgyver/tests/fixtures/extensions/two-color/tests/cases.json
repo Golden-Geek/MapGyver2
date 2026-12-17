@@ -1,0 +1,32 @@
+[
+  {
+    "id": "first-color",
+    "contribution": "render",
+    "input": [
+      { "kind": "color", "id": "first", "value": [1, 0, 0, 1] },
+      { "kind": "color", "id": "second", "value": [0, 0, 1, 0.5] },
+      { "kind": "number", "id": "mix", "value": 0 }
+    ],
+    "expect": [1, 0, 0, 1]
+  },
+  {
+    "id": "midpoint",
+    "contribution": "render",
+    "input": [
+      { "kind": "color", "id": "first", "value": [1, 0, 0, 1] },
+      { "kind": "color", "id": "second", "value": [0, 0, 1, 0.5] },
+      { "kind": "number", "id": "mix", "value": 0.5 }
+    ],
+    "expect": [0.5, 0, 0.5, 0.75]
+  },
+  {
+    "id": "second-color",
+    "contribution": "render",
+    "input": [
+      { "kind": "color", "id": "first", "value": [1, 0, 0, 1] },
+      { "kind": "color", "id": "second", "value": [0, 0, 1, 0.5] },
+      { "kind": "number", "id": "mix", "value": 1 }
+    ],
+    "expect": [0, 0, 1, 0.5]
+  }
+]

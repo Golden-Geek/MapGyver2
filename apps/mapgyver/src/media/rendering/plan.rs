@@ -670,6 +670,17 @@ pub(super) fn build(
                             .map_err(|error| error.to_string())?,
                     );
                 }
+                Some(ChannelSource::Extension) => {
+                    entry.source = None;
+                    resolution =
+                        resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
+                    if let Some(&[r, g, b, a]) = colors.get(&reference) {
+                        resolution.availability = ChannelAvailability::Ready;
+                        operation = RenderOperation::Clear(
+                            LinearColor::from_straight(r, g, b, a).map_err(|error| error.to_string())?,
+                        );
+                    }
+                }
                 Some(source @ ChannelSource::Text { .. }) => {
                     entry.source = None;
                     resolution =

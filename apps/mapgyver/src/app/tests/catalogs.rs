@@ -11,7 +11,7 @@ fn manager_catalogs_expose_document_objects_and_reject_automation_wrappers() {
         .iter()
         .find_map(|(id, node)| matches!(node, AppNode::ScreenManager(_)).then_some(id))
         .unwrap();
-    for (parent, expected) in [
+    for (parent, mut expected) in [
         (
             media,
             vec![
@@ -37,10 +37,10 @@ fn manager_catalogs_expose_document_objects_and_reject_automation_wrappers() {
         (screens, vec!["Screen"]),
     ] {
         let catalog = engine.catalog_creatable_items(parent);
-        assert_eq!(
-            catalog.iter().map(|item| item.label.as_str()).collect::<Vec<_>>(),
-            expected
-        );
+        let mut labels: Vec<_> = catalog.iter().map(|item| item.label.as_str()).collect();
+        labels.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(labels, expected);
         let before = to_sparse_project_json_pretty(&engine).unwrap();
         let history = engine.undo_len();
         for node_type in ["mapgyver_media_command", "mapgyver_screen_command", "script"] {

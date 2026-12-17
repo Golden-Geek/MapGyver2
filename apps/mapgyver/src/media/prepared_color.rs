@@ -11,7 +11,7 @@ pub(crate) fn key() -> &'static ContractKey {
     KEY.get_or_init(|| "mapgyver.media.prepared-color@1".parse().unwrap())
 }
 
-fn schema() -> NativeSchema<[f32; 4]> {
+pub(super) fn schema() -> NativeSchema<[f32; 4]> {
     NativeSchema::checked(
         SchemaDocument {
             root: Schema::List {

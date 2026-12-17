@@ -121,7 +121,15 @@ impl ProjectLifecycle for AppNode {
     fn register_extensions(
         builder: &mut golden_core::extensions::ExtensionBuilder<'_>,
     ) -> golden_core::extensions::ContractResult<()> {
-        crate::media::prepared_color::register(builder)
+        crate::media::prepared_color::register(builder)?;
+        crate::media::extensions::register(builder)
+    }
+
+    fn prepare_extension_catalog_with_context(
+        entry: &golden_core::extensions::ResolvedContribution,
+        context: &golden_core::extensions::ExtensionCatalogContext<'_>,
+    ) -> golden_core::extensions::ContractResult<golden_core::blueprints::BlueprintDecl<Self>> {
+        crate::media::extensions::prepare_catalog(entry, context)
     }
 
     fn validate_project_file(project: &golden_core::engine::ProjectFile) -> Result<(), String> {

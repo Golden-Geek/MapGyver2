@@ -212,7 +212,8 @@ impl Renderer {
         if self.reset.is_some() || matches!(self.handoff, Some(Handoff::Installing(_))) {
             return Ok(());
         }
-        if renderer.set_file_root(root)? || !self.capture.as_ref().is_some_and(CapturedPreview::is_current) {
+        let current = |capture: &CapturedPreview| capture.is_current_at(runtime.extension_registry().epoch());
+        if renderer.set_file_root(root)? || !self.capture.as_ref().is_some_and(current) {
             if self.stepper.is_some() && self.recording {
                 return Err("A recording source changed during frame-perfect capture".into());
             }
@@ -264,11 +265,11 @@ impl Renderer {
                 },
             );
             if let Err(error) = published {
-                return if capture.is_current() { Err(error) } else { Ok(()) };
+                return if current(&capture) { Err(error) } else { Ok(()) };
             }
             self.capture = Some(capture);
         } else if let Err(error) = renderer.refresh()
-            && self.capture.as_ref().is_some_and(CapturedPreview::is_current)
+            && self.capture.as_ref().is_some_and(current)
         {
             return Err(error);
         }

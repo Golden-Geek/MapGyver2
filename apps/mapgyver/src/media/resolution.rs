@@ -69,6 +69,7 @@ impl ChannelDefinition {
     pub fn for_media(kind: MediaKind) -> Self {
         let source = match kind {
             MediaKind::ParticleSystem => ChannelSource::ParticleSystem,
+            MediaKind::Extension => ChannelSource::Extension,
             MediaKind::Sequence => ChannelSource::Sequence {
                 canvas: default_canvas(),
             },
@@ -120,6 +121,7 @@ impl ChannelDefinition {
     pub fn media_kind(&self) -> MediaKind {
         match self.source {
             ChannelSource::ParticleSystem => MediaKind::ParticleSystem,
+            ChannelSource::Extension => MediaKind::Extension,
             ChannelSource::Sequence { .. } => MediaKind::Sequence,
             ChannelSource::Reference { .. } => MediaKind::Reference,
             ChannelSource::Picture { .. } => MediaKind::Picture,
@@ -143,7 +145,7 @@ impl ChannelDefinition {
             validate_extent(extent)?;
         }
         match &self.source {
-            ChannelSource::ParticleSystem => {}
+            ChannelSource::ParticleSystem | ChannelSource::Extension => {}
             ChannelSource::Reference { .. } => {}
             ChannelSource::Matrix { output } => {
                 if let crate::matrix::protocol::MatrixOutput::Final { definition } = output {
@@ -270,6 +272,14 @@ pub fn resolve(definition: &ChannelDefinition, observed: SourceObservation) -> R
         ChannelSource::SolidColor { .. } | ChannelSource::Text { .. } => {
             (Some(default_canvas()), ChannelAvailability::Ready)
         }
+        ChannelSource::Extension => (
+            Some(default_canvas()),
+            if matches!(observed, SourceObservation::Available(_)) {
+                ChannelAvailability::Ready
+            } else {
+                ChannelAvailability::Unavailable
+            },
+        ),
         ChannelSource::ParticleSystem => (
             Some(default_canvas()),
             match observed {

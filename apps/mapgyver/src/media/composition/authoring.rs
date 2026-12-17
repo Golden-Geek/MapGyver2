@@ -128,7 +128,7 @@ pub(crate) fn apply(
             canvas,
             position,
             super::creation::Child::Media {
-                kind: media_kind,
+                factory: super::super::creation::Factory::BuiltIn(media_kind),
                 label,
             },
         ),
@@ -136,17 +136,17 @@ pub(crate) fn apply(
             media_type,
             label,
             position,
-        } => super::creation::apply(
-            engine,
-            reference,
-            parent,
-            canvas,
-            position,
-            super::creation::Child::Media {
-                kind: super::super::creation::catalog_kind(&media_type)?,
-                label,
-            },
-        ),
+        } => {
+            let factory = super::super::creation::Factory::by_type(engine, &media_type)?;
+            super::creation::apply(
+                engine,
+                reference,
+                parent,
+                canvas,
+                position,
+                super::creation::Child::Media { factory, label },
+            )
+        }
         CompositionEdit::DropMediaFile { path, position } => super::creation::apply(
             engine,
             reference,

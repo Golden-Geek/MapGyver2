@@ -81,6 +81,7 @@ pub(crate) fn portable_channels(channels: &CapturedChannels) -> std::collections
             None => true,
             Some(
                 ChannelSource::SolidColor { .. }
+                | ChannelSource::Extension
                 | ChannelSource::Text { .. }
                 | ChannelSource::Picture { .. }
                 | ChannelSource::KinectV2 { .. },
@@ -782,7 +783,10 @@ impl ChannelRenderer {
         };
         let (color_registry_epoch, colors) = if let Some(host) = &self.extension_host {
             let (epoch, colors) = self.colors.prepare(host, &capture)?;
-            ((!colors.is_empty()).then_some(epoch), colors)
+            (
+                (!colors.is_empty() || capture.extension_epoch.is_some()).then_some(epoch),
+                colors,
+            )
         } else {
             (None, HashMap::new())
         };
