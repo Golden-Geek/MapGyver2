@@ -2,7 +2,10 @@ use crate::{
     app::AppNode,
     media::rendering::{ChannelRenderer, PreviewLayout},
     preview::{
-        browser::native_desktop::{self as browser, Frames},
+        browser::{
+            native_desktop::{self as browser, Frames},
+            textures,
+        },
         capture::{CapturedPreview, capture_presentation_at, capture_presentation_with_time},
         layout::PreviewOutputs,
         live_recording::LiveRecording,
@@ -277,7 +280,7 @@ fn create(
     };
     let mut config = crate::preview::config::configuration(admission, Some(notifier.clone()));
     config.video.plan_limits.max_outputs += browser::SLOTS + 1;
-    config.video.plan_limits.max_passes += browser::SLOTS + 1;
+    config.video.plan_limits.max_passes += golden_core::transport::BrowserPreviews::SOURCE_LIMIT + 1;
     let limits = config.video.plan_limits;
     let mut outputs = vec![OutputBinding::Window {
         id: OutputId::new(1).unwrap(),
@@ -395,6 +398,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
     // silently reconnect existing shared textures on a different GPU.
     let mut adapter = super::adapters::Selection::default();
     let mut web_inputs = crate::media::WebInputService::default();
+    let mut web_textures = textures::Requests::default();
     let mut status_sampler = crate::preview::runtime_status::StatusSampler::default();
     let mut output_sampler = super::output_status::OutputSampler::default();
     let mut editor_cadence = crate::preview::editor_cadence::EditorCadence::default();
@@ -671,7 +675,8 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 let mut presentation_changed =
                     published.is_none_or(|(routing, _)| routing != layout.routing_generation);
                 let generation = input.runtime.current_project_generation().get();
-                let browser_routes = browser::live_routes(&input.browser, generation, &input.browser_role);
+                let mut browser_routes = browser::live_routes(&input.browser, generation, &input.browser_role);
+                browser_routes.extend(web_textures.routes(&input.runtime, generation, &input.notifier));
                 let record_request = input.recording.request(generation);
                 let mut changed = presentation_changed
                     || capture.as_ref().is_none_or(|capture| !current(capture))

@@ -41,6 +41,10 @@ use std::{
 };
 
 const OUTPUT_SLOTS: usize = BrowserPreviews::SOURCE_LIMIT;
+#[cfg(web_runtime)]
+const SHARED_OUTPUT_SLOTS: usize = OUTPUT_SLOTS + textures::SLOTS;
+#[cfg(not(web_runtime))]
+const SHARED_OUTPUT_SLOTS: usize = OUTPUT_SLOTS;
 // Keep room for targets and readback while a live edit replaces the particle program.
 // Admission charges each generation until its last GPU submission completes.
 const MAX_BUDGET: u64 =
@@ -52,7 +56,7 @@ const STILL_THUMBNAIL_PREFIX: &str = "sequence-still:";
 const THUMBNAIL_TIMEOUT: Duration = Duration::from_secs(4);
 
 #[cfg(web_runtime)]
-mod textures;
+pub(super) mod textures;
 
 #[cfg(not(all(windows, feature = "native-video")))]
 mod desktop;
@@ -123,7 +127,7 @@ impl Route {
         matches!(self.thumbnail, Some(Thumbnail::Isolated { .. }))
     }
 
-    fn publish(
+    fn publish_preview(
         &self,
         stream: &BrowserPreviewStream,
         frame: &ReadbackFrame,
@@ -141,6 +145,67 @@ impl Route {
         }
         publish_frame(stream, frame, extent, content, dependencies)
     }
+
+    fn prepare_delivery(&self, renderer: &ChannelRenderer) -> bool {
+        let ready = renderer.channels().iter().any(|channel| {
+            Some(channel.reference) == self.source.reference()
+                && channel.resolution.availability == crate::media::resolution::ChannelAvailability::Ready
+        });
+        // An unavailable channel may have no output pass and never deliver an empty frame.
+        #[cfg(web_runtime)]
+        if !ready && let (Sink::Texture(project), Some(source)) = (&self.sink, self.source.reference()) {
+            project.publish_texture(source, None);
+        }
+        ready
+    }
+
+    fn deliver(
+        &self,
+        frame: &ReadbackFrame,
+        content: Extent2D,
+        ready: bool,
+        dependencies: &Arc<[UiBrowserPreviewDependency]>,
+    ) -> Result<bool, String> {
+        match &self.sink {
+            Sink::Preview(stream) if ready || self.thumbnail.is_none() => {
+                self.publish_preview(stream, frame, browser_capture_extent(), content, dependencies)?;
+                Ok(self.is_isolated())
+            }
+            Sink::Preview(_) => Ok(false),
+            #[cfg(web_runtime)]
+            Sink::Texture(project) => {
+                use base64::{Engine, engine::general_purpose::STANDARD};
+                if let Some(source) = self.source.reference() {
+                    project.publish_texture(source, ready.then(|| STANDARD.encode(&frame.pixels)));
+                }
+                Ok(false)
+            }
+        }
+    }
+}
+
+fn readback_slots(routes: &[Route]) -> impl Iterator<Item = (usize, &Route)> {
+    let mut preview = 0;
+    #[cfg(web_runtime)]
+    let mut texture = OUTPUT_SLOTS;
+    routes.iter().map(move |route| {
+        let next = match route.sink {
+            Sink::Preview(_) => &mut preview,
+            #[cfg(web_runtime)]
+            Sink::Texture(_) => &mut texture,
+        };
+        let slot = *next;
+        *next += 1;
+        (slot, route)
+    })
+}
+
+fn readback_extent(_slot: usize) -> Extent2D {
+    #[cfg(web_runtime)]
+    if _slot >= OUTPUT_SLOTS {
+        return textures::extent();
+    }
+    browser_capture_extent()
 }
 
 fn routes(active: Vec<BrowserPreviewStream>, live_stills: &LiveStills) -> Vec<Route> {
@@ -357,7 +422,7 @@ fn start_worker(
             #[cfg(portable_preview)]
             let live_stills = LiveStills::default();
             #[cfg(web_runtime)]
-            let mut textures = textures::Service::default();
+            let mut textures = textures::Requests::default();
             let mut last_error = None;
             let mut reconnect = ReconnectBackoff::new(Duration::from_millis(250), Duration::from_secs(4));
             let mut retry_at = Instant::now();
@@ -369,7 +434,19 @@ fn start_worker(
                 let (thumbnail_routes, routes): (Vec<_>, Vec<_>) =
                     routes(active, &live_stills).into_iter().partition(Route::is_isolated);
                 #[cfg(native_d3d11)]
-                let routes = if desktop_routes.claimed() { Vec::new() } else { routes };
+                let owns_live_outputs = !desktop_routes.claimed();
+                #[cfg(portable_preview)]
+                let owns_live_outputs = true;
+                let routes = if owns_live_outputs {
+                    #[cfg(web_runtime)]
+                    let routes = routes
+                        .into_iter()
+                        .chain(textures.routes(&runtime, generation, &notifier))
+                        .collect();
+                    routes
+                } else {
+                    Vec::new()
+                };
                 let now = Instant::now();
                 #[cfg(not(all(windows, feature = "native-video")))]
                 let desktop_changed = match desktop
@@ -399,12 +476,8 @@ fn start_worker(
                 #[cfg(not(portable_web))]
                 let has_web = false;
                 let has_visual_demand = !routes.is_empty() || has_display_output;
-                #[cfg(native_d3d11)]
-                let owns_recording = !desktop_routes.claimed();
-                #[cfg(portable_preview)]
-                let owns_recording = true;
                 let has_visual_demand =
-                    has_visual_demand || (owns_recording && recording.request(generation).is_some());
+                    has_visual_demand || (owns_live_outputs && recording.request(generation).is_some());
                 let next = if !has_visual_demand && !has_web {
                     if owner.take().is_some() {
                         eprintln!("[mapgyver-browser-preview] renderer retired");
@@ -428,7 +501,7 @@ fn start_worker(
                             };
                             let next = Owner::new(
                                 &runtime,
-                                std::iter::repeat_n(browser_capture_extent(), OUTPUT_SLOTS),
+                                (0..SHARED_OUTPUT_SLOTS).map(readback_extent),
                                 None,
                                 #[cfg(all(windows, feature = "native-video"))]
                                 id,
@@ -437,7 +510,7 @@ fn start_worker(
                                 #[cfg(portable_web)]
                                 web_adapter.clone(),
                                 notifier.clone(),
-                                owns_recording.then(|| recording.clone()),
+                                owns_live_outputs.then(|| recording.clone()),
                             )?;
                             #[cfg(portable_preview)]
                             let next = next.use_particle_views(views.clone());
@@ -506,31 +579,6 @@ fn start_worker(
                 } else {
                     next
                 };
-                #[cfg(web_runtime)]
-                let next = next.min(textures.service(&runtime, generation, now, &notifier, || {
-                    #[cfg(native_d3d11)]
-                    let id = match adapter {
-                        Some(id) => id,
-                        None => {
-                            let id = preferred_adapter(&runtime)?;
-                            adapter = Some(id);
-                            id
-                        }
-                    };
-                    Owner::new(
-                        &runtime,
-                        std::iter::repeat_n(textures::extent(), textures::SLOTS),
-                        None,
-                        #[cfg(native_d3d11)]
-                        id,
-                        #[cfg(not(native_d3d11))]
-                        None,
-                        #[cfg(portable_web)]
-                        web_adapter.clone(),
-                        notifier.clone(),
-                        None,
-                    )
-                }));
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 let next = desktop.as_ref().map_or(next, |desktop| next.min(desktop.deadline()));
                 context.wait_until(checkpoint, next);
@@ -566,7 +614,35 @@ struct Installed {
     plan: PlanIdentity,
     extents: Vec<Extent2D>,
     dependencies: Arc<[UiBrowserPreviewDependency]>,
-    ready_channels: HashSet<crate::media::protocol::ChannelReference>,
+    ready: Vec<bool>,
+}
+
+impl Installed {
+    fn new(
+        plan: PlanIdentity,
+        routes: &[Route],
+        capture: Option<&CapturedPreview>,
+        renderer: &ChannelRenderer,
+    ) -> Self {
+        Self {
+            plan,
+            extents: source_extents(routes, capture, renderer, browser_capture_extent()),
+            dependencies: source_dependencies(renderer),
+            ready: routes.iter().map(|route| route.prepare_delivery(renderer)).collect(),
+        }
+    }
+
+    fn deliver(&self, routes: &[Route], frames: &[Receiver<ReadbackFrame>]) -> Result<bool, String> {
+        let mut thumbnail_published = false;
+        for (index, (slot, route)) in readback_slots(routes).enumerate() {
+            let Ok(frame) = frames[slot].try_recv() else { continue };
+            if frame.plan == self.plan {
+                thumbnail_published |=
+                    route.deliver(&frame, self.extents[index], self.ready[index], &self.dependencies)?;
+            }
+        }
+        Ok(thumbnail_published)
+    }
 }
 
 fn browser_capture_extent() -> Extent2D {
@@ -587,6 +663,7 @@ impl Owner {
     ) -> Result<Self, String> {
         let mut extents = extents.peekable();
         let extent = *extents.peek().ok_or("A readback owner needs an output")?;
+        let slots = extents.len();
         #[cfg(all(windows, feature = "native-video"))]
         let admission = query_adapter_memory(adapter)
             .map_err(|error| error.to_string())?
@@ -609,11 +686,12 @@ impl Owner {
         } else if preview_only {
             config.video.frame_rate = golden_time::RationalRate::new(15, 1).unwrap();
         }
+        config.video.plan_limits.max_outputs += slots;
         #[cfg(not(all(windows, feature = "native-video")))]
         {
             config.video.notifier = Some(notifier.clone());
         }
-        let mut frames = Vec::with_capacity(extents.len());
+        let mut frames = Vec::with_capacity(slots);
         let outputs = extents
             .enumerate()
             .map(|(slot, extent)| {
@@ -645,7 +723,9 @@ impl Owner {
                 diagnostics: None,
                 adapter,
                 outputs,
-                output_rates: Vec::new(),
+                output_rates: (OUTPUT_SLOTS..slots)
+                    .map(|slot| (output(slot), golden_time::RationalRate::new(15, 1).unwrap()))
+                    .collect(),
                 inputs: InputLimits {
                     max_sources: config::MAX_NATIVE_PRODUCERS,
                     max_storage_bytes: 128 * 1024 * 1024,
@@ -745,21 +825,12 @@ impl Owner {
                         if let Some(recording) = &mut self.recording {
                             recording.confirm(generation.identity);
                         }
-                        self.installed = Some(Installed {
-                            plan: generation.identity,
-                            extents: source_extents(&self.routes, self.captured.as_ref(), &self.renderer, self.extent),
-                            dependencies: source_dependencies(&self.renderer),
-                            ready_channels: self
-                                .renderer
-                                .channels()
-                                .iter()
-                                .filter(|channel| {
-                                    channel.resolution.availability
-                                        == crate::media::resolution::ChannelAvailability::Ready
-                                })
-                                .map(|channel| channel.reference)
-                                .collect(),
-                        });
+                        self.installed = Some(Installed::new(
+                            generation.identity,
+                            &self.routes,
+                            self.captured.as_ref(),
+                            &self.renderer,
+                        ));
                     }
                     OutcomeKind::Rejected(error) => {
                         self.captured = None;
@@ -882,9 +953,7 @@ impl Owner {
             } else {
                 capture
             };
-            let outputs = routes
-                .iter()
-                .enumerate()
+            let outputs = readback_slots(&routes)
                 .map(|(slot, route)| PreviewFrameRoute {
                     output: output(slot),
                     source: route.source,
@@ -909,7 +978,7 @@ impl Owner {
                 capture.clone(),
                 outputs,
                 TextureDescriptor {
-                    extent: self.extent,
+                    extent: browser_capture_extent(),
                     format: PixelFormat::Rgba16Float,
                     color_encoding: ColorEncoding::Linear,
                     alpha_mode: AlphaMode::Premultiplied,
@@ -945,42 +1014,12 @@ impl Owner {
             }
         }
 
-        let mut thumbnail_published = false;
-        for (slot, frames) in self.frames.iter().enumerate() {
-            let Ok(frame) = frames.try_recv() else { continue };
-            let Some(installed) = self.installed.as_ref().filter(|state| state.plan == frame.plan) else {
-                continue;
-            };
-            let Some((route, content)) = self.routes.get(slot).zip(installed.extents.get(slot).copied()) else {
-                continue;
-            };
-            if route.thumbnail.is_some()
-                && !route
-                    .source
-                    .reference()
-                    .is_some_and(|source| installed.ready_channels.contains(&source))
-            {
-                continue;
-            }
-            match &route.sink {
-                Sink::Preview(stream) => {
-                    route.publish(stream, &frame, self.extent, content, &installed.dependencies)?;
-                }
-                #[cfg(web_runtime)]
-                Sink::Texture(project) => {
-                    use base64::{Engine, engine::general_purpose::STANDARD};
-
-                    if let Some(source) = route.source.reference() {
-                        let pixels = installed
-                            .ready_channels
-                            .contains(&source)
-                            .then(|| STANDARD.encode(&frame.pixels));
-                        project.publish_texture(source, pixels);
-                    }
-                }
-            }
-            thumbnail_published |= route.is_isolated();
-        }
+        let thumbnail_published = self
+            .installed
+            .as_ref()
+            .map(|installed| installed.deliver(&self.routes, &self.frames))
+            .transpose()?
+            .unwrap_or(false);
         if let Some(recording) = &self.recording {
             recording.deliver(record_request.as_ref(), &self.renderer);
         }

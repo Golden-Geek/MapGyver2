@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { fileURLToPath } from 'node:url';
 import { openNativeEditor } from './native-editor.mjs';
 import { recordedSources, screenRecording } from './particle-screen-recording.mjs';
 
@@ -15,7 +16,12 @@ const packageId = 'studio.trail-field';
 const traces = path.join(directory, 'traces');
 const native = await openNativeEditor({
 	launchArguments: ['--install-extension', path.resolve(archive)],
-	environment: { MAPGYVER_NATIVE_DIAGNOSTICS: traces, MAPGYVER_GPU_PASSES: '1' }
+	environment: {
+		MAPGYVER_NATIVE_DIAGNOSTICS: traces,
+		MAPGYVER_GPU_PASSES: '1',
+		MAPGYVER_WEB_PROFILE_ROOT: path.join(directory, 'web-profiles'),
+		MAPGYVER_WEB_DIAGNOSTICS: '1'
+	}
 });
 const { page } = native;
 const errors = [];
@@ -152,7 +158,7 @@ async function pointerCheck(reference, otherField, settings, decay) {
 	return seen;
 }
 
-async function thumbnailCheck(reference, composition, decay) {
+async function thumbnailCheck(reference, composition, solid, decay) {
 	await set(decay, { Float: 1 });
 	const canvas = await openField(reference);
 	const box = await canvas.boundingBox();
@@ -165,6 +171,19 @@ async function thumbnailCheck(reference, composition, decay) {
 	await preview(reference, 'stamp a persistent trail below the automatic brush', [[x, y]], ([rgb]) => mark(rgb));
 	await cdp.send('Input.dispatchMouseEvent', { ...input, type: 'mouseReleased', buttons: 0, force: 0 });
 	await canvas.locator('.overlay').waitFor({ state: 'hidden' });
+	const { reference: web } = await media({ kind: 'CreateMedia', media_kind: 'Web', label: 'Trail Field texture receiver' });
+	await media({ kind: 'ConfigureMediaResolution', media: web.media, size: { kind: 'Fixed', extent: { width: 96, height: 64 } } });
+	const bind = (texture) => media({
+		kind: 'ConfigureChannel', reference: web,
+		source: { kind: 'Web', texture, input: { kind: 'LocalHtml', file: {
+			kind: 'absolute', path: fileURLToPath(new URL('../fixtures/web/texture.html', import.meta.url))
+		} } }
+	});
+	await bind(reference.channel);
+	await preview(web, 'Web texture receives the automatic brush', stripe,
+		(rgb) => rgb.some(([r, g, b]) => r > 216 && g < 24 && b < 60));
+	const bridged = await preview(web, 'Web texture retains the pen mark from the live field', [[x, y]],
+		([[r, g, b]]) => r > 216 && g < 24 && b < 60);
 	const direct = `media-thumbnail:trail-field:${JSON.stringify({ kind: 'Channel', reference })}`;
 	const nested = `matrix-thumbnail:trail-field:${JSON.stringify({ kind: 'Channel', reference: composition })}`;
 	const timed = `sequence-thumbnail:trail-field:2000000000:${JSON.stringify({ kind: 'Channel', reference })}`;
@@ -178,8 +197,16 @@ async function thumbnailCheck(reference, composition, decay) {
 	await delay(2600);
 	const fresh = await previewSource(direct, 'new thumbnail lease samples the updated field', [[x, y]],
 		([rgb], digest) => dark(rgb) && digest !== frame.digest);
+	const cleared = await preview(web, 'Web texture reflects the cleared live field', [[x, y]],
+		([[r, g, b]]) => g < 32 && (r < 16 || b > 110));
+	await bind(solid.channel);
+	const rebound = await preview(web, 'Web texture switches from the live field to a solid source', [[0.5, 0.5]],
+		([[r, g, b]]) => g > 240 && r < 15 && b < 15);
+	await bind(null);
+	const unbound = await preview(web, 'unbinding the Web texture clears the canvas', [[0.5, 0.5]],
+		([[r, g, b]]) => r > 225 && b > 225 && g < 25);
 	await set(decay, { Float: 0.94 });
-	return [frame, both, film, frozen, fresh];
+	return [frame, both, film, bridged, frozen, fresh, cleared, rebound, unbound];
 }
 
 async function sequenceCheck(reference, tint) {
@@ -468,7 +495,7 @@ try {
 
 	const { reference: otherField } = await media({ ...source, label: 'Independent field' });
 	observations.push(...await pointerCheck(reference, otherField, settings, decay));
-	observations.push(...await thumbnailCheck(reference, composition, decay));
+	observations.push(...await thumbnailCheck(reference, composition, green, decay));
 	await set(texture, ref(green.channel));
 	observations.push(...await sequenceCheck(reference, tint));
 	await set(texture, ref('00000000-0000-0000-0000-000000000000'));

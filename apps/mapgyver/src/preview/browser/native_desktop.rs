@@ -4,17 +4,17 @@ use std::sync::{
     mpsc::Receiver,
 };
 
-use golden_core::{transport::BrowserPreviews, ui_sync::UiBrowserPreviewDependency};
+use golden_core::transport::BrowserPreviews;
 use golden_io::WorkerNotifier;
 use golden_time::RationalRate;
 use golden_video::{
-    AlphaMode, ColorEncoding, Extent2D, OutputId, PixelFormat, TextureDescriptor,
+    AlphaMode, ColorEncoding, OutputId, PixelFormat, TextureDescriptor,
     native::OutputBinding,
     readback::{ReadbackFrame, readback_channel},
     runtime::PlanIdentity,
 };
 
-use super::{LiveStills, Route, browser_capture_extent, routes, source_dependencies, source_extents};
+use super::{Installed, LiveStills, Route, browser_capture_extent, readback_extent, readback_slots, routes};
 use crate::{
     media::rendering::ChannelRenderer,
     preview::{
@@ -45,7 +45,7 @@ impl DesktopRoutes {
     }
 }
 
-pub(in crate::preview) const SLOTS: usize = super::OUTPUT_SLOTS;
+pub(in crate::preview) const SLOTS: usize = super::SHARED_OUTPUT_SLOTS;
 
 // Screen IDs grow from the bottom of the range. Fixed desktop readbacks are reserved above them.
 fn output(slot: usize) -> OutputId {
@@ -73,11 +73,10 @@ pub(in crate::preview) fn sources(routes: &[Route]) -> impl Iterator<Item = Prev
 }
 
 pub(in crate::preview) fn plan(outputs: PreviewOutputs, routes: &[Route]) -> PreviewOutputs {
-    let frames = sources(routes)
-        .enumerate()
-        .map(|(slot, source)| PreviewFrameRoute {
+    let frames = readback_slots(routes)
+        .map(|(slot, route)| PreviewFrameRoute {
             output: output(slot),
-            source,
+            source: route.source,
         })
         .collect();
     outputs.with_frames(
@@ -97,23 +96,15 @@ pub(in crate::preview) struct Frames {
     installed: Option<Installed>,
 }
 
-struct Installed {
-    plan: PlanIdentity,
-    extents: Vec<Extent2D>,
-    ready: Vec<bool>,
-    dependencies: Arc<[UiBrowserPreviewDependency]>,
-}
-
 impl Frames {
     pub fn new(wake: &WorkerNotifier) -> (Vec<OutputBinding>, Self) {
-        let extent = browser_capture_extent();
         let (bindings, frames) = (0..SLOTS)
             .map(|slot| {
                 let (frames, receiver) = readback_channel();
                 (
                     OutputBinding::Readback {
                         id: output(slot),
-                        extent,
+                        extent: readback_extent(slot),
                         frames: frames.with_notifier(wake.clone()),
                     },
                     receiver,
@@ -146,43 +137,12 @@ impl Frames {
     }
 
     pub fn installed(&mut self, plan: PlanIdentity, capture: Option<&CapturedPreview>, renderer: &ChannelRenderer) {
-        self.installed = Some(Installed {
-            plan,
-            extents: source_extents(&self.routes, capture, renderer, browser_capture_extent()),
-            ready: self
-                .routes
-                .iter()
-                .map(|route| {
-                    route.thumbnail.is_none()
-                        || renderer.channels().iter().any(|channel| {
-                            Some(channel.reference) == route.source.reference()
-                                && channel.resolution.availability
-                                    == crate::media::resolution::ChannelAvailability::Ready
-                        })
-                })
-                .collect(),
-            dependencies: source_dependencies(renderer),
-        });
+        self.installed = Some(Installed::new(plan, &self.routes, capture, renderer));
     }
 
     pub fn deliver(&self) -> Result<(), String> {
-        let Some(installed) = &self.installed else {
-            return Ok(());
-        };
-        for (slot, (route, frames)) in self.routes.iter().zip(&self.frames).enumerate() {
-            let Ok(frame) = frames.try_recv() else { continue };
-            if installed.ready[slot]
-                && frame.plan == installed.plan
-                && let Some(stream) = route.stream()
-            {
-                route.publish(
-                    stream,
-                    &frame,
-                    browser_capture_extent(),
-                    installed.extents[slot],
-                    &installed.dependencies,
-                )?;
-            }
+        if let Some(installed) = &self.installed {
+            installed.deliver(&self.routes, &self.frames)?;
         }
         Ok(())
     }
