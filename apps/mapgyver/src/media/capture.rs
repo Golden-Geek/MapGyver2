@@ -40,7 +40,24 @@ impl CapturedChannels {
     }
 
     #[cfg(browser_preview)]
+    pub(crate) fn has_live_extension_field(&self) -> bool {
+        #[cfg(particle_gpu)]
+        return self.channels.iter().any(|channel| {
+            channel.enabled
+                && matches!(
+                    channel.extension_source,
+                    Some(super::extensions::CapturedSource::Field(_))
+                )
+        });
+        #[cfg(not(particle_gpu))]
+        false
+    }
+
+    #[cfg(browser_preview)]
     pub(crate) fn validate_frame_perfect(&self) -> Result<(), String> {
+        if self.has_live_extension_field() {
+            return Err("This take uses a live GPU field that needs Realtime recording".into());
+        }
         for channel in self.channels.iter().filter(|channel| channel.enabled) {
             let supported = channel.sequence_placements.is_none()
                 && channel.definition.as_ref().is_none_or(|definition| {

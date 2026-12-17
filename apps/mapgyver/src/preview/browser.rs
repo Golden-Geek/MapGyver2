@@ -28,11 +28,15 @@ use golden_video::{
     runtime::{OutcomeKind, PlanIdentity, RuntimeState, VideoRuntime},
 };
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     io,
     num::NonZeroUsize,
     path::Path,
-    sync::{Arc, OnceLock, mpsc::Receiver},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicBool, Ordering},
+        mpsc::Receiver,
+    },
     time::{Duration, Instant},
 };
 
@@ -67,8 +71,33 @@ pub(crate) use desktop::presentation;
 pub(super) struct Route {
     sink: Sink,
     source: PreviewSource,
-    thumbnail: bool,
-    thumbnail_position: Option<Duration>,
+    thumbnail: Option<Thumbnail>,
+}
+
+enum Thumbnail {
+    Isolated {
+        position: Option<Duration>,
+        stills: LiveStills,
+    },
+    Live(Arc<AtomicBool>),
+}
+
+/// Stills with a live GPU field dependency are read once by the presentation owner.
+/// Stream IDs are scoped to this server and entries are kept only for current leases.
+#[derive(Clone, Default)]
+struct LiveStills(Arc<Mutex<HashMap<u64, Arc<AtomicBool>>>>);
+
+impl LiveStills {
+    fn promote(&self, stream: &BrowserPreviewStream) {
+        self.0.lock().unwrap().entry(stream.id()).or_default();
+    }
+
+    fn retain(&self, active: &[BrowserPreviewStream]) {
+        self.0
+            .lock()
+            .unwrap()
+            .retain(|id, _| active.iter().any(|stream| stream.id() == *id));
+    }
 }
 
 enum Sink {
@@ -89,11 +118,34 @@ impl Route {
     fn identity(&self) -> (Option<u64>, PreviewSource) {
         (self.stream().map(BrowserPreviewStream::id), self.source)
     }
+
+    fn is_isolated(&self) -> bool {
+        matches!(self.thumbnail, Some(Thumbnail::Isolated { .. }))
+    }
+
+    fn publish(
+        &self,
+        stream: &BrowserPreviewStream,
+        frame: &ReadbackFrame,
+        extent: Extent2D,
+        content: Extent2D,
+        dependencies: &Arc<[UiBrowserPreviewDependency]>,
+    ) -> Result<(), String> {
+        if let Some(Thumbnail::Live(done)) = &self.thumbnail {
+            if done.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            publish_frame(stream, frame, extent, content, dependencies)?;
+            done.store(true, Ordering::Release);
+            return Ok(());
+        }
+        publish_frame(stream, frame, extent, content, dependencies)
+    }
 }
 
-fn routes(previews: &BrowserPreviews, generation: u64) -> Vec<Route> {
-    previews
-        .active(generation)
+fn routes(active: Vec<BrowserPreviewStream>, live_stills: &LiveStills) -> Vec<Route> {
+    let promoted = live_stills.0.lock().unwrap();
+    active
         .into_iter()
         .filter_map(|stream| {
             let key = stream.source();
@@ -138,11 +190,22 @@ fn routes(previews: &BrowserPreviews, generation: u64) -> Vec<Route> {
                 PreviewSource::Calibration { mode, extent } => validate_calibration(mode, extent).ok()?,
                 _ => {}
             }
+            let thumbnail = if thumbnail {
+                match promoted.get(&stream.id()) {
+                    Some(done) if done.load(Ordering::Acquire) => return None,
+                    Some(done) => Some(Thumbnail::Live(done.clone())),
+                    None => Some(Thumbnail::Isolated {
+                        position: thumbnail_position,
+                        stills: live_stills.clone(),
+                    }),
+                }
+            } else {
+                None
+            };
             Some(Route {
                 sink: Sink::Preview(stream),
                 source,
                 thumbnail,
-                thumbnail_position,
             })
         })
         .collect()
@@ -289,6 +352,10 @@ fn start_worker(
             let mut web_inputs = crate::media::WebInputService::default();
             let mut owner: Option<Owner> = None;
             let mut thumbnails = Thumbnails::default();
+            #[cfg(native_d3d11)]
+            let live_stills = desktop_routes.live_stills();
+            #[cfg(portable_preview)]
+            let live_stills = LiveStills::default();
             #[cfg(web_runtime)]
             let mut textures = textures::Service::default();
             let mut last_error = None;
@@ -297,9 +364,10 @@ fn start_worker(
             while !context.cancellation().is_cancelled() {
                 let checkpoint = context.wake_checkpoint();
                 let generation = runtime.current_project_generation().get();
-                let (thumbnail_routes, routes): (Vec<_>, Vec<_>) = routes(&previews, generation)
-                    .into_iter()
-                    .partition(|route| route.thumbnail);
+                let active = previews.active(generation);
+                live_stills.retain(&active);
+                let (thumbnail_routes, routes): (Vec<_>, Vec<_>) =
+                    routes(active, &live_stills).into_iter().partition(Route::is_isolated);
                 #[cfg(native_d3d11)]
                 let routes = if desktop_routes.claimed() { Vec::new() } else { routes };
                 let now = Instant::now();
@@ -497,9 +565,7 @@ struct Owner {
 struct Installed {
     plan: PlanIdentity,
     extents: Vec<Extent2D>,
-    thumbnail_ready: bool,
     dependencies: Arc<[UiBrowserPreviewDependency]>,
-    #[cfg(web_runtime)]
     ready_channels: HashSet<crate::media::protocol::ChannelReference>,
 }
 
@@ -682,19 +748,7 @@ impl Owner {
                         self.installed = Some(Installed {
                             plan: generation.identity,
                             extents: source_extents(&self.routes, self.captured.as_ref(), &self.renderer, self.extent),
-                            thumbnail_ready: self
-                                .routes
-                                .first()
-                                .filter(|route| route.thumbnail)
-                                .is_some_and(|route| {
-                                    self.renderer.channels().iter().any(|channel| {
-                                        Some(channel.reference) == route.source.reference()
-                                            && channel.resolution.availability
-                                                == crate::media::resolution::ChannelAvailability::Ready
-                                    })
-                                }),
                             dependencies: source_dependencies(&self.renderer),
-                            #[cfg(web_runtime)]
                             ready_channels: self
                                 .renderer
                                 .channels()
@@ -779,9 +833,12 @@ impl Owner {
             if let Some(request) = &record_request {
                 sources.extend(request.atlas.sources.iter().copied());
             }
-            let thumbnail = routes.first().is_some_and(|route| route.thumbnail);
+            let isolated = routes.first().and_then(|route| match &route.thumbnail {
+                Some(Thumbnail::Isolated { position, stills }) => Some((route, *position, stills)),
+                _ => None,
+            });
             // Thumbnails must not substitute their renderer's clock for Matrix playback.
-            let time = if thumbnail {
+            let time = if isolated.is_some() {
                 None
             } else {
                 Some(self.renderer.read_time().map_err(|error| error.to_string())?)
@@ -794,6 +851,12 @@ impl Owner {
             if runtime.current_project_generation().get() != generation {
                 return Ok(false);
             }
+            if let Some((route, _, stills)) = isolated
+                && capture.channels.has_live_extension_field()
+            {
+                stills.promote(route.stream().unwrap());
+                return Ok(true);
+            }
             #[cfg(not(all(windows, feature = "native-video")))]
             let capture = if let Some(desktop) = desktop {
                 let mut capture = capture;
@@ -803,14 +866,13 @@ impl Owner {
                 capture
             };
             #[cfg(any(feature = "video-files", all(windows, feature = "native-video")))]
-            let capture = if thumbnail {
+            let capture = if let Some(thumbnail) = isolated {
                 let mut capture = capture;
-                let position = routes.first().and_then(|route| route.thumbnail_position);
                 #[cfg(feature = "video-files")]
-                capture.channels.isolate_thumbnail_videos(position)?;
+                capture.channels.isolate_thumbnail_videos(thumbnail.1)?;
                 #[cfg(all(windows, feature = "native-video"))]
-                if let Some(position) = position
-                    && let Some(reference) = routes.first().and_then(|route| route.source.reference())
+                if let (route, Some(position), _) = thumbnail
+                    && let Some(reference) = route.source.reference()
                 {
                     capture
                         .channels
@@ -892,12 +954,17 @@ impl Owner {
             let Some((route, content)) = self.routes.get(slot).zip(installed.extents.get(slot).copied()) else {
                 continue;
             };
-            if route.thumbnail && !installed.thumbnail_ready {
+            if route.thumbnail.is_some()
+                && !route
+                    .source
+                    .reference()
+                    .is_some_and(|source| installed.ready_channels.contains(&source))
+            {
                 continue;
             }
             match &route.sink {
                 Sink::Preview(stream) => {
-                    publish_frame(stream, &frame, self.extent, content, &installed.dependencies)?;
+                    route.publish(stream, &frame, self.extent, content, &installed.dependencies)?;
                 }
                 #[cfg(web_runtime)]
                 Sink::Texture(project) => {
@@ -912,7 +979,7 @@ impl Owner {
                     }
                 }
             }
-            thumbnail_published |= route.thumbnail;
+            thumbnail_published |= route.is_isolated();
         }
         if let Some(recording) = &self.recording {
             recording.deliver(record_request.as_ref(), &self.renderer);
