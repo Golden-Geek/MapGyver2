@@ -4,15 +4,19 @@ use super::{
     authoring::media_tree,
     protocol::{ChannelDefinition, ChannelId, ChannelReference, ChannelSource, MediaId, MediaKind},
 };
-use crate::app::AppEngine;
+use crate::app::{AppEngine, AppNode};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use golden_core::{
+    blueprints::{BlueprintDecl, BlueprintId},
     edit::NodeTree,
     node::{Node, UserCreatableItem, UserItemCreationContext},
     process_ctx::ProcessCtx,
 };
 
+const SOLID_COLOR_TYPE: &str = "mapgyver.media.solid_color";
+const MEDIA_ITEM_KIND: &str = "mapgyver.media";
 const SOURCES: [(&str, MediaKind); 15] = [
-    ("mapgyver.media.solid_color", MediaKind::SolidColor),
+    (SOLID_COLOR_TYPE, MediaKind::SolidColor),
     ("mapgyver.media.text", MediaKind::Text),
     ("mapgyver.media.picture", MediaKind::Picture),
     ("mapgyver.media.video", MediaKind::Video),
@@ -74,15 +78,37 @@ impl MediaCategory {
     }
 }
 
-pub(crate) fn media_choices() -> Vec<super::protocol::MediaCreationChoice> {
+pub(crate) fn register(engine: &mut AppEngine) {
+    let kind = MediaKind::SolidColor;
+    let label = kind.default_label();
+    let icon = include_bytes!("../../ui/src/lib/icons/nodes/solid_color.svg");
+    let declaration =
+        BlueprintDecl::<AppNode>::new(BlueprintId::new(SOLID_COLOR_TYPE), label, MEDIA_ITEM_KIND, move || {
+            super::MediaNode::from_kind(label.into(), kind).into()
+        })
+        .with_unprefixed_catalog_id()
+        .with_catalog_parent_types(["mapgyver.media.manager", "mapgyver.media.folder"])
+        .with_menu_path([MediaCategory::for_kind(kind).label()])
+        .with_icon(format!("data:image/svg+xml;base64,{}", STANDARD.encode(icon)))
+        .with_catalog_tree(move || default_media_tree(kind, label.into()).0);
+    engine.register_blueprint(declaration);
+}
+
+pub(crate) fn media_choices(engine: &AppEngine) -> Vec<super::protocol::MediaCreationChoice> {
     use super::protocol::MediaCreationChoice;
 
-    std::iter::once((super::reference::NODE_TYPE, MediaKind::Reference))
-        .chain(SOURCES)
-        .map(|(alias, media_kind)| MediaCreationChoice {
-            media_kind,
-            media_type: alias.into(),
-            label: media_kind.default_label().into(),
+    let Ok(parent) = super::authoring::manager(engine) else {
+        return Vec::new();
+    };
+    engine
+        .catalog_creatable_items(parent)
+        .into_iter()
+        .filter_map(|item| {
+            Some(MediaCreationChoice {
+                media_kind: catalog_kind(&item.node_type).ok()?,
+                media_type: item.node_type,
+                label: item.label,
+            })
         })
         .collect()
 }
@@ -96,6 +122,17 @@ pub(crate) fn owned_tree(engine: &AppEngine, kind: MediaKind, label: String) -> 
 }
 
 pub(super) fn media(engine: &AppEngine, kind: MediaKind, label: String) -> (NodeTree, ChannelReference) {
+    if let Some((node_type, _)) = SOURCES.iter().find(|(_, candidate)| *candidate == kind)
+        && let Some(mut tree) = engine.prepare_blueprint_catalog_tree(node_type, MEDIA_ITEM_KIND)
+    {
+        tree.node.node_data_mut().meta.label = label;
+        let channel = &tree.children[0].children[0];
+        let reference = ChannelReference {
+            media: MediaId(tree.node.node_data().meta.uuid),
+            channel: ChannelId(channel.node.node_data().meta.uuid),
+        };
+        return (tree, reference);
+    }
     let lookup = |id| engine.nodes.get(id).map(|node| node as &dyn Node);
     let context = UserItemCreationContext::new(engine.root, &lookup);
     live_media(&context, kind, label)
@@ -254,10 +291,15 @@ pub(super) fn items() -> Vec<UserCreatableItem> {
         "mapgyver.media.folder",
         "Folder",
     )];
-    items.extend(SOURCES.into_iter().map(|(node_type, kind)| {
-        UserCreatableItem::new(node_type, "mapgyver.media", kind.default_label())
-            .with_menu_path([MediaCategory::for_kind(kind).label()])
-    }));
+    items.extend(
+        SOURCES
+            .into_iter()
+            .filter(|(node_type, _)| *node_type != SOLID_COLOR_TYPE)
+            .map(|(node_type, kind)| {
+                UserCreatableItem::new(node_type, MEDIA_ITEM_KIND, kind.default_label())
+                    .with_menu_path([MediaCategory::for_kind(kind).label()])
+            }),
+    );
     items.push(
         UserCreatableItem::new(super::reference::NODE_TYPE, super::reference::NODE_TYPE, "Reference")
             .with_menu_path([MediaCategory::Compositing.label()]),

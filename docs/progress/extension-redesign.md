@@ -1355,3 +1355,19 @@ rendering tests passed. Local evidence is under `x20-prepared-color`.
 [Author package](../../apps/mapgyver/tests/fixtures/extensions/invert-color)
 · [Pixel verification](../../apps/mapgyver/tests/headless/prepared-color.mjs)
 · [Linear color verification](../../apps/mapgyver/src/media/rendering/tests/solid_color.rs)
+
+## X20 shared catalog checkpoint
+
+Golden catalog entries can create complete authored subtrees with typed settings
+from their contributing packages. Parent types limit generic Add Item menus and
+creation without changing which trees the owned-media operations can attach.
+Solid Color keeps its creation ID and authored defaults through the registered
+factory. [Golden change](https://github.com/Golden-Geek/GoldenCore/commit/6733f1fec3a1ae960d877aee51129b2c0310000f)
+
+Windows verified ordinary and named creation, all 16 Composition menu choices,
+and named creation in Composition, Matrix, and Sequence through undo/redo and
+save/reopen. All 52 creation tests and 42 script parity tests passed, along with
+the prepared-color pixel witness. The separate
+owned-media drag check timed out at the Target Inspector field on both the
+December 13 runtime and the checkpoint build. Local evidence is under
+`x20-shared-catalog`. [Shared factory test](../../apps/mapgyver/src/media/tests/catalog.rs)

@@ -10,6 +10,76 @@ fn inspect(engine: &mut AppEngine) -> MediaManagerSnapshot {
 }
 
 #[test]
+fn ordinary_and_named_solid_color_creation_use_one_registered_tree() {
+    use golden_core::blueprints::BlueprintId;
+
+    const TYPE: &str = "mapgyver.media.solid_color";
+    let mut engine = fixture();
+    let manager = crate::media::authoring::manager(&engine).unwrap();
+    let MediaEditResult::FolderCreated { folder } = apply(
+        &mut engine,
+        MediaEdit::CreateFolder {
+            parent: None,
+            label: Some("Generators".into()),
+        },
+    ) else {
+        panic!()
+    };
+    for parent in [manager, engine.node_id_by_uuid(folder).unwrap()] {
+        let items: Vec<_> = engine
+            .catalog_creatable_items(parent)
+            .into_iter()
+            .filter(|item| item.node_type == TYPE)
+            .collect();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].menu_path, ["Generators"]);
+        assert!(items[0].icon.as_deref().unwrap().starts_with("data:image/svg+xml;"));
+    }
+
+    let rgba = [0.25, 0.5, 0.75, 0.5];
+    let declaration = engine.blueprint_decl(&BlueprintId::new(TYPE)).unwrap().clone();
+    engine.register_blueprint(declaration.with_catalog_tree(move || {
+        crate::media::authoring::media_tree(
+            "Solid Color".into(),
+            ChannelDefinition {
+                source: ChannelSource::SolidColor { rgba },
+                ..ChannelDefinition::default()
+            },
+        )
+        .0
+    }));
+
+    let parent = engine.node_id_by_uuid(folder).unwrap();
+    let ack = apply_project_intent(
+        &mut engine,
+        UiEditIntent::CreateUserItem {
+            parent,
+            node_type: TYPE.into(),
+            label: Some("From Add Media".into()),
+            initial_params: Vec::new(),
+        },
+    );
+    assert!(ack.success, "{ack:?}");
+    apply(
+        &mut engine,
+        MediaEdit::CreateMediaByType {
+            media_type: TYPE.into(),
+            folder: None,
+            label: Some("From automation".into()),
+        },
+    );
+    let snapshot = inspect(&mut engine);
+    assert_eq!(snapshot.media.len(), 2);
+    for media in &snapshot.media {
+        assert_eq!(media.media_kind, MediaKind::SolidColor);
+        let [channel] = media.channels.as_slice() else {
+            panic!("expected one authored channel");
+        };
+        assert_eq!(channel.definition.source, ChannelSource::SolidColor { rgba });
+    }
+}
+
+#[test]
 fn catalog_inspection_is_read_only_and_retains_channel_order_across_history_and_reload() {
     let mut engine = fixture();
     assert!(inspect(&mut engine).media.is_empty());
