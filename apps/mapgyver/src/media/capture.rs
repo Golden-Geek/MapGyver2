@@ -99,6 +99,7 @@ pub(super) struct CapturedChannel {
     pub reference: ChannelReference,
     pub definition: Option<ChannelDefinition>,
     pub extension_source: Option<super::extensions::CapturedSource>,
+    pub extension_warning: Option<(Arc<super::extensions::warning::Inbox>, RevisionGuard)>,
     pub enabled: bool,
     /// Only actual Cell-owned media may outlive removal; external target deletion stays missing.
     pub owned: bool,
@@ -146,6 +147,7 @@ impl CapturedChannel {
                 fit_mode: super::protocol::MediaFitMode::Fit,
             }),
             extension_source: None,
+            extension_warning: None,
             enabled: true,
             owned: false,
             instances: Some(content.instances),
@@ -1055,6 +1057,14 @@ pub(crate) fn capture_channels_with_time(
             }
             _ => frozen.and_then(|channel| channel.extension_source.clone()),
         };
+        let extension_warning = match (&definition, media) {
+            (Some(definition), Some(AppNode::Media(media)))
+                if definition.source == ChannelSource::Extension && block_time.is_none() =>
+            {
+                Some((media.extension_warning.clone(), media.guard()))
+            }
+            _ => None,
+        };
         if enabled
             && let Some(input) = extension_source
                 .as_ref()
@@ -1076,6 +1086,7 @@ pub(crate) fn capture_channels_with_time(
             owned,
             reference: output,
             extension_source,
+            extension_warning,
             definition,
             enabled,
             instances,
@@ -1113,6 +1124,7 @@ pub(crate) fn capture_channels_with_time(
             public_output: false,
             definition: None,
             extension_source: None,
+            extension_warning: None,
             enabled: false,
             owned: false,
             instances: None,

@@ -188,6 +188,7 @@ try {
 	await page.goto(host.base, { waitUntil: 'networkidle' });
 	const addPanel = page.getByRole('button', { name: 'Add panel in this group' });
 	await addPanel.first().click();
+	await page.getByRole('menuitem', { name: 'Edition / Inspection', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Outliner', exact: true }).click();
 	const outliner = page.getByRole('tree', { name: 'Project tree' });
 	await page.locator('.outliner-panel').getByPlaceholder('Search...').fill(source.meta.label);
@@ -198,8 +199,10 @@ try {
 	const field = page.locator(`.inspector .parameter-inspector[data-node-id="${source.node_id}"]`);
 	await field.waitFor();
 	await addPanel.nth(1).click();
+	await page.getByRole('menuitem', { name: 'Presets', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Preset Matrix', exact: true }).click();
 	await addPanel.first().click();
+	await page.getByRole('menuitem', { name: 'General', exact: true }).hover();
 	await page.getByRole('menuitem', { name: 'Dashboard', exact: true }).click();
 	const widget = page.locator('.dashboard-node-widget-parameter-editor');
 	await widget.waitFor();
@@ -230,7 +233,8 @@ try {
 	await incoming.waitFor({ state: 'hidden' });
 	await dashboardIncoming.waitFor({ state: 'hidden' });
 	await addPanel.first().click();
-	await page.getByRole('menuitem', { name: 'Presets', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Presets', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'Preset', exact: true }).click();
 	const manager = page.getByRole('region', { name: 'Presets', exact: true });
 	const savedPreview = manager.locator('.preset-preview-value.inherited').getByText(capturedValue.Enum);
 	const headerPreviews = grid.getByRole('columnheader').locator('.preset-preview-value');

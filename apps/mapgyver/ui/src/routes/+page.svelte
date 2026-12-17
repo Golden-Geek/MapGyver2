@@ -11,6 +11,7 @@
 		registerNodeInspectorMatcher,
 		registerActionIcon,
 		type PanelComponent,
+		type PanelMenuOverrides,
 		type PanelSpawnRequest,
 		type UserPanelDefinitionMap
 	} from 'golden_ui';
@@ -58,12 +59,8 @@
 	const host = useApplicationHost(),
 		preview = usePreview();
 	provideDocumentSelection();
-	provideExtensionViewportBackground((_view, target, session) => {
-		if (target.decl_id !== 'extension_settings') return;
-		const fields = target.children.map((id) => session.getNodeData(id)?.decl_id);
-		if (fields.includes('brush') && fields.includes('strokes')) return CanvasSourceViewport;
-		if (fields.includes('gain') && fields.includes('decay') && fields.includes('tint'))
-			return CanvasSourceViewport;
+	provideExtensionViewportBackground((_view, target) => {
+		if (target.decl_id === 'extension_settings' && target.authored_type) return CanvasSourceViewport;
 	});
 	provideThumbnailSize();
 	provideRecorder();
@@ -198,6 +195,24 @@
 				}
 			: {})
 	};
+	const panelMenu = {
+		logger: { category: 'General' },
+		warnings: { category: 'General' },
+		dashboard: { category: 'General' },
+		inspector: { category: 'Edition / Inspection' },
+		outliner: { category: 'Edition / Inspection' },
+		fileExplorer: { category: 'Edition / Inspection' },
+		textEditor: { category: 'Edition / Inspection' },
+		shaderLibrary: { category: 'Edition / Inspection' },
+		screenManager: { category: 'Output' },
+		screenWarp: { category: 'Output' },
+		surfaceSource: { category: 'Output', title: 'Surface Editor' },
+		recorder: { category: 'Output' },
+		mediaManager: { category: 'Media' },
+		mediaPreview: { category: 'Media' },
+		presetManager: { category: 'Presets', title: 'Preset' },
+		presetMatrix: { category: 'Presets' }
+	} satisfies PanelMenuOverrides;
 	const initialPanels: PanelSpawnRequest[] = [
 		{
 			panelId: 'media-manager',
@@ -297,6 +312,7 @@
 		appIcon="/mapgyver-icon.png"
 		{initialPanels}
 		{userPanels}
+		{panelMenu}
 		nodeIcons={treeIcons}
 		httpBaseUrl={host.endpoints.httpBaseUrl}
 		wsUrl={host.endpoints.wsUrl}>

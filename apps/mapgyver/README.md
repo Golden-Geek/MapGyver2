@@ -6,6 +6,11 @@ desktop host, and generic UI. App-owned media contracts and rendering policy
 live under `src/media`; mapping authoring lives under `src/screens`. Composition builds on
 those public app-owned contracts. `src/app/labels.rs` shares backend label allocation.
 
+## Extension authoring
+
+See the [MapGyver media extension guide](../../docs/reference/media-extensions.md)
+for resolution, parameter placement, and media editor conventions.
+
 ## Particle System
 
 On Windows D3D11, choose **Add Media → Particle System** for a moving default scene. Open

@@ -213,10 +213,9 @@ export async function verifyScreenSelection({ base, post, page: nativePage = nul
 		await inspectorGroup
 			.getByRole('button', { name: 'Add panel in this group', exact: true })
 			.click();
-		await page
-			.getByRole('menuitem')
-			.filter({ has: page.getByText('Screen Warping', { exact: true }) })
-			.click();
+		await page.getByRole('menuitem', { name: 'Output', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Output', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Screen Warping', exact: true }).click();
 		const secondId = await page
 			.locator('.workbench-editor[data-panel-type="screenWarp"]')
 			.evaluateAll(

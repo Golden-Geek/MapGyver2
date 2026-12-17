@@ -493,6 +493,11 @@ export function registerParameterVisibility() {
 		{ childFilter: visible, inlineChildren: true }
 	);
 	registerNodeInspectorMatcher(
+		'mapgyver.extension-media-settings',
+		(node) => node.node_type === 'folder' && node.decl_id === 'extension_settings' && !!node.authored_type,
+		{ inlineChildren: true }
+	);
+	registerNodeInspectorMatcher(
 		'mapgyver.parameter-visibility',
 		(node) =>
 			node.node_type === 'folder' &&

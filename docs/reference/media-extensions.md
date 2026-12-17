@@ -1,0 +1,40 @@
+# MapGyver media extension guide
+
+Use the [Golden Extension SDK](../../golden/packages/golden-sdk/README.md) to
+declare an extension and export the host SDK from the MapGyver build you target.
+
+- Ship the whole extension against an unchanged host build. Declare its schema,
+  shaders, render bindings and editor tools in the package. A capability missing
+  from the public SDK is platform work. Exercise it with independent packages
+  before using it as an extension acceptance proof.
+- Render and simulate at the resolution MapGyver supplies. A compute program
+  declares `resolution` with its extent uniform, per-pixel storage buffers, and
+  entries that dispatch over the image. Declare 1 × 1 placeholder input and
+  output textures. MapGyver sizes those textures and dispatches to the requested
+  media extent. Read the host's width and height in WGSL, guard the edges of
+  partial workgroups, and use normalized coordinates for input. Test the same
+  source at more than one size, including a non-square size with uneven workgroups.
+- Put media-wide authored controls under **Media Parameters** and output-specific
+  controls under the appropriate entry in **Channels**. The media source's
+  `settings` declaration is attached to Media Parameters by MapGyver. Use real
+  Golden folders for subgroups when they make a larger set of controls easier
+  to navigate. Give separate setup controls a specific reason to live elsewhere.
+- Use typed Golden parameters for user-editable settings that change the render.
+  A custom editor writes the same parameters that the Inspector, presets,
+  automation, undo, and project persistence use. Keep the pointer position,
+  pressure, and in-progress gestures transient. Save brush mode and size as
+  parameters when they change the rendered result.
+- Set the source contribution's `editor` to the ID of the view that targets its
+  authored settings. MapGyver shows an Open Editor action on compatible media
+  rows when that view is available.
+- For a GPU media source, put `bindings` in the packaged video program JSON
+  and require `golden.video.compute@1` minor 2. Use `uniforms` to bind a resource
+  to ordered `scalar`, `rgba`, `choice`, and `constant` values. Include padding
+  for the shader's layout. A `choice` maps authored Enum values to f32 lanes.
+  Use slash-separated paths such as `appearance/light` for controls in folders.
+  Bind a `texture` by naming its Reference parameter. Bind a `pointer` with its
+  resource and declared editor tool ID. The pointer block contains normalized
+  x, y, pressure and an active flag as four f32 values.
+
+[Trail Field](../../apps/mapgyver/tests/fixtures/extensions/trail-field/README.md)
+uses a host-sized GPU field with typed brush controls and an interactive editor.

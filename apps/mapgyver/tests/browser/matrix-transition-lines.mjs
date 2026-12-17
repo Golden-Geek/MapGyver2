@@ -376,10 +376,9 @@ try {
 	await inspectorGroup
 		.getByRole('button', { name: 'Add panel in this group', exact: true })
 		.click();
-	await page
-		.getByRole('menuitem')
-		.filter({ has: page.getByText('Media Preview', { exact: true }) })
-		.click();
+	await page.getByRole('menuitem', { name: 'Media', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'Media', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'Media Preview', exact: true }).click();
 	const preview = page.locator('.media-preview-panel .native-preview');
 	await wait(
 		() =>

@@ -34,7 +34,7 @@ function generator(nodes, uuid) {
 	const root = byUuid(nodes, uuid);
 	assert(root, uuid);
 	assert.equal(root.node_type, 'mapgyver.media');
-	const settings = child(nodes, root, 'extension_settings');
+	const settings = child(nodes, child(nodes, root, 'parameters'), 'extension_settings');
 	assert.equal(settings.node_type, 'folder');
 	assert.equal(settings.authored_type, `${packageId}:settings`);
 	assert.equal(settings.meta.can_be_disabled, false);

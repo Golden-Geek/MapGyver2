@@ -650,10 +650,9 @@ try {
 	if (liveSync) {
 		const group = tab('Medias').locator('xpath=ancestor::*[contains(@class,"dv-groupview")][1]');
 		await group.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
-		await page
-			.getByRole('menuitem')
-			.filter({ has: page.getByText('Media Preview', { exact: true }) })
-			.click();
+		await page.getByRole('menuitem', { name: 'Media', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Media', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Media Preview', exact: true }).click();
 		livePreview = page.locator('.media-preview-panel:visible');
 		const previewId = await livePreview.getAttribute('data-panel-id');
 		assert(previewId);

@@ -3,7 +3,7 @@
 use super::{PreparedChannel, fit, plan::allocate};
 use crate::media::{
     extensions::field_source::Prepared,
-    protocol::ChannelDefinition,
+    protocol::{ChannelDefinition, SizePolicy},
     resolution::{self, ChannelAvailability, ChannelResolution, SourceObservation},
 };
 use golden_video::{
@@ -31,8 +31,19 @@ pub(super) fn append(
     next: &mut u64,
     passes: &mut Vec<RenderPass>,
     max_dimension: u32,
-) -> Result<Option<(ChannelResolution, RenderOperation)>, String> {
-    let input_descriptor = field.texture_input_descriptor();
+) -> Result<(ChannelResolution, RenderOperation), String> {
+    let extent = match definition.size {
+        SizePolicy::Automatic => resolution::default_canvas(),
+        SizePolicy::Fixed { extent } => extent,
+    };
+    if extent.width().max(extent.height()) > max_dimension {
+        return Err(format!(
+            "Requested field extent {} × {} exceeds the device limit of {max_dimension} texels",
+            extent.width(),
+            extent.height()
+        ));
+    }
+    let input_descriptor = field.texture_input_at_extent(extent);
     let ids = match *targets {
         Some(ids) if ids.input.is_some() == input_descriptor.is_some() => ids,
         Some(ids) => Targets {
@@ -44,15 +55,13 @@ pub(super) fn append(
             input: input_descriptor.map(|_| allocate(next)).transpose()?,
         },
     };
-    let Some(invocation) = field.bind(ids.input) else {
-        return Ok(None);
-    };
+    let invocation = field.bind(extent, ids.input)?;
     let descriptor = invocation.output_descriptor();
     if std::iter::once(descriptor)
         .chain(input_descriptor)
         .any(|desc| desc.extent.width().max(desc.extent.height()) > max_dimension)
     {
-        return Ok(None);
+        return Err("The field program's textures exceed the device size limit".into());
     }
     let resolution = resolution::resolve(definition, SourceObservation::Available(descriptor))?;
     let operation = fit::operation(
@@ -85,5 +94,5 @@ pub(super) fn append(
         operation: RenderOperation::Compute(invocation),
     });
     *targets = Some(ids);
-    Ok(Some((resolution, operation)))
+    Ok((resolution, operation))
 }

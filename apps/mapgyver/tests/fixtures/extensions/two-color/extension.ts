@@ -4,6 +4,7 @@ import { render } from './behavior.js';
 export default defineExtension({
   id: 'studio.two-color',
   name: 'Two Color Generator',
+  description: 'Adds a Two Color generator under Medias → Generators. Adjust First Color, Second Color, and Mix in the Inspector to blend between the colors.',
   version: '1.0.0',
   requires: [
     { id: 'mapgyver.media.source', major: 1, minMinor: 0 },

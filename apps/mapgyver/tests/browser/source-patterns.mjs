@@ -215,10 +215,8 @@ try {
 	await inspectorGroup
 		.getByRole('button', { name: 'Add panel in this group', exact: true })
 		.click();
-	await page
-		.getByRole('menuitem')
-		.filter({ has: page.getByText('Surface Source', { exact: true }) })
-		.click();
+	await page.getByRole('menuitem', { name: 'Output', exact: true }).hover();
+	await page.getByRole('menuitem', { name: 'Surface Editor', exact: true }).click();
 	const peerId = await page
 		.locator('.gc-dv-tab[data-panel-type="surfaceSource"]')
 		.evaluateAll(

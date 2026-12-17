@@ -25,8 +25,11 @@ const editorsByKind: Partial<Record<MediaKind, ReturnType<typeof editor>>> = med
 
 function extensionEditor(session: WorkbenchSession, node: UiNodeDto) {
 	if (node.node_type !== 'mapgyver.media') return;
-	const target = node.children.map((id) => session.getNodeData(id))
-		.find((child) => child?.decl_id === 'extension_settings' && child.authored_type);
+	const children = node.children.map((id) => session.getNodeData(id));
+	const parameters = children.find((child) => child?.decl_id === 'parameters' && child.node_type === 'folder');
+	const isSettings = (child: UiNodeDto | null) => child?.decl_id === 'extension_settings' && child.authored_type;
+	const target = parameters?.children.map((id) => session.getNodeData(id)).find(isSettings)
+		?? children.find(isSettings);
 	const view = target && extensionViews(session).find((view) => view.target === target.authored_type);
 	if (target && view) return { target, view };
 }
@@ -44,9 +47,7 @@ export function openMediaEditor(session: WorkbenchSession, node: UiNodeDto) {
 	const extension = extensionEditor(session, current);
 	if (extension) {
 		const { target, view } = extension;
-		const brush = target.children.map((id) => session.getNodeData(id))
-			.find((child) => child?.decl_id === 'brush');
-		session.selectNode(brush?.node_id ?? target.node_id);
+		session.selectNode(current.node_id);
 		openExtensionView(session, view, target);
 		return;
 	}

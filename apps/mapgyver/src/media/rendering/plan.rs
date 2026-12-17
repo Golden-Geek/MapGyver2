@@ -1,6 +1,9 @@
 #[cfg(all(windows, feature = "native-video"))]
 use super::shaders::passes::PreparationIssue;
-use super::{ChannelRoute, Entry, PreparedChannel, ScreenEntry, ScreenRoute, SourceObservations, paint::PreparedPaint};
+use super::{
+    ChannelRoute, Entry, PreparedChannel, ScreenEntry, ScreenRoute, SourceObservations,
+    source_preparation::PreparedSource,
+};
 use crate::media::capture::CapturedChannels;
 #[cfg(particle_gpu)]
 use crate::media::particle::{
@@ -52,7 +55,7 @@ pub(super) struct Targets<'a> {
 
 pub(super) struct Sources<'a> {
     pub observations: &'a SourceObservations,
-    pub paint: &'a HashMap<ChannelReference, PreparedPaint>,
+    pub paint: &'a HashMap<ChannelReference, PreparedSource>,
     pub pictures: Option<&'a crate::media::picture::Pictures>,
     #[cfg(particle_gpu)]
     pub particles: Option<&'a super::particles::Preparation>,
@@ -261,7 +264,7 @@ pub(super) fn build(
             .saturating_sub(preview_passes),
         |_channel| {
             #[cfg(particle_gpu)]
-            if let Some(PreparedPaint::Field(field)) = paint.get(&_channel.reference) {
+            if let Some(PreparedSource::Field(field)) = paint.get(&_channel.reference) {
                 let passes = 1 + usize::from(field.texture_input_descriptor().is_some());
                 return (passes, passes);
             }
@@ -375,6 +378,7 @@ pub(super) fn build(
             };
             let mut operation = RenderOperation::Clear(LinearColor::TRANSPARENT);
             let mut picture_failure = None;
+            let mut extension_failure = None;
             #[cfg(particle_gpu)]
             let mut particle_program_pending = false;
             #[cfg(feature = "video-files")]
@@ -582,7 +586,7 @@ pub(super) fn build(
                     let definition = channel.definition.as_ref().unwrap();
                     resolution = resolution::resolve(definition, SourceObservation::Unavailable)?;
                     if !rejected.contains(&reference)
-                        && let Some(target) = target.and_then(|target| prepared_channels.get(&target)).copied()
+                        && let Some(target) = target.and_then(|target| prepared_channels.get(&target)).cloned()
                     {
                         resolution = target.resolution;
                         resolution.source_extent = None;
@@ -672,7 +676,7 @@ pub(super) fn build(
                     resolution =
                         resolution::resolve(channel.definition.as_ref().unwrap(), SourceObservation::Unavailable)?;
                     let rgba = match paint.get(&reference) {
-                        Some(PreparedPaint::Color(color)) => color,
+                        Some(PreparedSource::Color(color)) => color,
                         _ => rgba,
                     };
                     operation = RenderOperation::Clear(
@@ -686,21 +690,22 @@ pub(super) fn build(
                     resolution = resolution::resolve(definition, SourceObservation::Unavailable)?;
                     if let Some(prepared) = paint.get(&reference).filter(|_| !rejected.contains(&reference)) {
                         match prepared {
-                            PreparedPaint::Color([r, g, b, a]) => {
+                            PreparedSource::Failed(error) => extension_failure = Some(error.clone()),
+                            PreparedSource::Color([r, g, b, a]) => {
                                 resolution.availability = ChannelAvailability::Ready;
                                 operation = RenderOperation::Clear(
                                     LinearColor::from_straight(*r, *g, *b, *a).map_err(|error| error.to_string())?,
                                 );
                             }
-                            PreparedPaint::Canvas(layers) => {
+                            PreparedSource::Canvas(layers) => {
                                 resolution.availability = ChannelAvailability::Ready;
                                 if !layers.is_empty() {
                                     operation = RenderOperation::Composite { layers: layers.clone() };
                                 }
                             }
                             #[cfg(particle_gpu)]
-                            PreparedPaint::Field(field) => {
-                                if let Some(prepared) = super::field::append(
+                            PreparedSource::Field(field) => {
+                                match super::field::append(
                                     field,
                                     definition,
                                     field.input.and_then(|input| prepared_channels.get(&input)),
@@ -708,11 +713,16 @@ pub(super) fn build(
                                     next,
                                     &mut submission.plan.passes,
                                     limits.max_texture_dimension,
-                                )? {
-                                    (resolution, operation) = prepared;
+                                ) {
+                                    Ok(prepared) => (resolution, operation) = prepared,
+                                    Err(error) => extension_failure = Some(error.into()),
                                 }
                             }
                         }
+                    }
+                    if resolution.availability == ChannelAvailability::Unavailable && extension_failure.is_none() {
+                        extension_failure =
+                            Some("The extension source could not be prepared for this render plan.".into());
                     }
                 }
                 Some(source @ ChannelSource::Text { .. }) => {
@@ -1135,7 +1145,10 @@ pub(super) fn build(
                     }
                 }
             }
-            let extent = resolution.extent.unwrap_or(Extent2D::new(1, 1).unwrap());
+            let extent = resolution
+                .extent
+                .filter(|_| extension_failure.is_none())
+                .unwrap_or(Extent2D::new(1, 1).unwrap());
             #[cfg(feature = "video-files")]
             if resolution.availability != ChannelAvailability::Ready
                 || !matches!(source, Some(ChannelSource::Sequence { .. }))
@@ -1203,6 +1216,7 @@ pub(super) fn build(
                 source: entry.source.as_ref().map(|(id, _)| *id),
                 preview_waiting,
                 picture_failure,
+                extension_failure,
                 #[cfg(particle_gpu)]
                 particle_program_pending,
                 #[cfg(all(windows, feature = "native-video"))]
@@ -1210,7 +1224,7 @@ pub(super) fn build(
                 #[cfg(feature = "video-files")]
                 block_video_waiting: block_video_waiting && resolution.availability != ChannelAvailability::Disabled,
             };
-            prepared_channels.insert(reference, prepared);
+            prepared_channels.insert(reference, prepared.clone());
             channels.push(prepared);
             slot.insert(entry);
         }

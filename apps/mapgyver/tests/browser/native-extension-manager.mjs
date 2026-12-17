@@ -247,8 +247,10 @@ const pick = (app, title, mode, value) =>
 await mkdir(directory);
 await run(executable, ['--export-extension-host', sdk]);
 await cli('create', source, '--id', id, '--host', sdk);
-const v1 = (await cli('pack', source, '--host', sdk, '--out', baseline)).inspection.digest;
 const entry = path.join(source, 'extension.ts');
+const description = 'Publishes a greeting feature for other extensions to use.';
+await writeFile(entry, (await readFile(entry, 'utf8')).replace('  version:', `  description: ${JSON.stringify(description)},\n  version:`));
+const v1 = (await cli('pack', source, '--host', sdk, '--out', baseline)).inspection.digest;
 await writeFile(
 	entry,
 	(await readFile(entry, 'utf8'))
@@ -278,6 +280,10 @@ try {
 	await dialog.getByText('No extensions installed.').waitFor();
 	const before = await snapshot(base);
 	await install(baseline, '1.0.0');
+	await dialog.getByText(description, { exact: true }).waitFor();
+	const contents = dialog.getByRole('region', { name: 'Package contents', exact: true });
+	await contents.getByText('Declares authored type Greeting', { exact: true }).waitFor();
+	await contents.getByText(`Publishes feature ${contract}`, { exact: true }).waitFor();
 	assert.deepEqual((await readProfile()).confirmed, {});
 	await button('Apply').click();
 	await dialog.getByRole('button', { name: `${id} Active`, exact: true }).waitFor();

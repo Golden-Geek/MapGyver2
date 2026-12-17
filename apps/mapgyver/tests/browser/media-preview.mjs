@@ -84,10 +84,9 @@ export async function verifyMediaPreviewUi({ base, edit, page: nativePage = null
 		assert.equal(await firstPanel.getAttribute('data-preview-media'), first.media);
 		const group = firstPanel.locator('xpath=ancestor::*[contains(@class,"dv-groupview")][1]');
 		await group.getByRole('button', { name: 'Add panel in this group', exact: true }).click();
-		await page
-			.getByRole('menuitem')
-			.filter({ has: page.getByText('Media Preview', { exact: true }) })
-			.click();
+		await page.getByRole('menuitem', { name: 'Media', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Media', exact: true }).hover();
+		await page.getByRole('menuitem', { name: 'Media Preview', exact: true }).click();
 		const panels = page.locator('.media-preview-panel');
 		assert.equal(await tab('Media Preview').count(), 2);
 		const secondId = await panels.evaluateAll(

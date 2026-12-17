@@ -112,6 +112,8 @@ pub struct MediaNode {
     video_control: OnceLock<std::sync::Arc<super::video::VideoControl>>,
     #[state(default = OnceLock::new())]
     field_input: OnceLock<super::extensions::FieldInput>,
+    #[state(default = Default::default())]
+    pub(super) extension_warning: std::sync::Arc<super::extensions::warning::Inbox>,
     #[state(default = false)]
     pick_source_on_creation: bool,
     #[state(default = false)]
@@ -122,6 +124,15 @@ pub struct MediaNode {
     video_range_guard: Option<RevisionGuard>,
 }
 impl MediaNode {
+    pub(super) fn parameters_folder() -> golden_core::node::Folder {
+        let mut folder = golden_core::node::Folder::new_schema_owned("Media Parameters");
+        let meta = &mut folder.node_data_mut().meta;
+        meta.decl_id = golden_core::node::DeclId("parameters".into());
+        meta.short_name = "parameters".into();
+        meta.presentation.default_color = Some(crate::parameters::folder_colors::MEDIA);
+        folder
+    }
+
     #[cfg(particle_gpu)]
     pub(super) fn field_input(&self) -> &super::extensions::FieldInput {
         self.field_input.get_or_init(Default::default)
@@ -471,6 +482,7 @@ impl Node for MediaNode {
         let mut children = super::sequence::audio_clip::migrate(children);
         super::persistence::remove_retired_matrix_collection(&mut children)?;
         super::particle::project::migrate_media_axes(&mut children);
+        super::persistence::move_extension_settings(&mut children)?;
         Ok(children)
     }
     fn inbox_requires_tree_snapshot(&self, frame: &golden_core::events::EventFrame) -> bool {
@@ -556,6 +568,9 @@ impl Node for MediaNode {
         self.source_lifecycle.advance();
     }
     fn on_node_ready(&mut self, ctx: &mut ProcessCtx, creation: golden_core::node::NodeCreationContext) {
+        if self.kind() == MediaKind::Extension {
+            self.extension_warning.register(ctx);
+        }
         if !creation.has_loaded_data() {
             super::creation::assign_first_media(ctx, self);
         }
@@ -621,17 +636,19 @@ impl Node for MediaNode {
             });
         }
     }
-    fn on_effective_enabled_changed(&mut self, _: &mut ProcessCtx, enabled: bool) {
+    fn on_effective_enabled_changed(&mut self, ctx: &mut ProcessCtx, enabled: bool) {
         self.membership.advance();
         self.source_lifecycle.advance();
         if !enabled {
             self.pulses.revoke();
+            self.extension_warning.clear(self, ctx);
         }
     }
     fn worker_wake_when_disabled(&self) -> bool {
         true
     }
     fn on_worker_wake(&mut self, ctx: &mut ProcessCtx) {
+        self.extension_warning.apply(self, ctx);
         let Some(status) = self.video_feedback.take() else {
             return;
         };

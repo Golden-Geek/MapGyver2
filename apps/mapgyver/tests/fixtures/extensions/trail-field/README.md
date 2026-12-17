@@ -8,6 +8,17 @@ MapGyver.exe --export-extension-sdk ./host-sdk
 golden_extension pack apps/mapgyver/tests/fixtures/extensions/trail-field --host ./host-sdk/sdk.json --out ./trail-field.golden-extension
 ```
 
+Enable Trail Field with its GPU and editor Command approvals, then add a Trail
+Field generator in Medias. Open **Add Panel → Extensions → Trail Field** and
+select the generator. The panel shows a live trail. Drag inside it to paint.
+**Brush Mode** and **Brush Size** are available under the generator's **Media
+Parameters**. Set Brush Mode to **Erase** to remove existing trail. The shader
+computes at the media resolution supplied by MapGyver.
+
+The package's `trail.json` binds its authored controls, texture reference, and
+pointer action to the resources read by `trail.wgsl`. [Pointer Lamp](../pointer-lamp/README.md)
+exercises the same public capability on the same host with different resources and controls.
+
 Set `MAPGYVER_TEST_BINARY` to the bundled Windows app. The desktop test
 installs the archive in an isolated profile, grants GPU execution and the
 editor's Command scope in Extension Manager, then samples the actual GPU

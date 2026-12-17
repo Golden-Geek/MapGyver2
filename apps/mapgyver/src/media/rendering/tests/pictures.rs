@@ -300,7 +300,7 @@ fn settled(renderer: &mut ChannelRenderer, expected: [(ChannelAvailability, Opti
 fn settled_preserving(
     renderer: &mut ChannelRenderer,
     expected: [(ChannelAvailability, Option<Extent2D>); 2],
-    healthy: Option<PreparedChannel>,
+    healthy: Option<&PreparedChannel>,
 ) {
     let mut installed = None;
     wait(|| {
@@ -308,7 +308,7 @@ fn settled_preserving(
         if let Some(healthy) = healthy {
             assert_eq!(
                 renderer.channels().first(),
-                Some(&healthy),
+                Some(healthy),
                 "retry must preserve the unrelated healthy channel throughout preparation"
             );
         }
@@ -519,7 +519,7 @@ fn missing_picture_recovery_replacement_and_project_relocation_keep_the_healthy_
     publish(&mut renderer, &engine, references);
     settled(&mut renderer, [ready(2, 2), (ChannelAvailability::Unavailable, None)]);
     assert!(renderer.snapshot().frames_submitted > 0);
-    let healthy = renderer.channels()[0];
+    let healthy = renderer.channels()[0].clone();
 
     png(project.path(), "missing.png", 3, 2, [0, 0, 255, 255]);
     let stale = capture_channels(&engine, &references, 16).unwrap();
@@ -536,11 +536,11 @@ fn missing_picture_recovery_replacement_and_project_relocation_keep_the_healthy_
         document
     );
     publish(&mut renderer, &engine, references);
-    settled_preserving(&mut renderer, [ready(2, 2), ready(3, 2)], Some(healthy));
+    settled_preserving(&mut renderer, [ready(2, 2), ready(3, 2)], Some(&healthy));
     png(project.path(), "missing.png", 4, 3, [0, 255, 0, 255]);
     edit(&mut engine, MediaEdit::ReloadPicture { reference: second });
     publish(&mut renderer, &engine, references);
-    settled_preserving(&mut renderer, [ready(2, 2), ready(4, 3)], Some(healthy));
+    settled_preserving(&mut renderer, [ready(2, 2), ready(4, 3)], Some(&healthy));
     assert_eq!(crate::media::asset(&engine, second_asset).unwrap().id, second_asset);
 
     let relocated = tempfile::tempdir().unwrap();
