@@ -1397,3 +1397,18 @@ evidence is under `x20-two-color`.
 
 The focused Windows Rust run passed 159 tests. Two Matrix lifecycle failures
 also reproduced on revision `943bf5b17`. Two scale tests were deferred.
+
+## X21 ordered rows checkpoint
+
+Golden prepares ordered nested rows from typed values before inserting a stroke.
+The app transaction test verified one Undo entry per stroke and clear, rejection
+of row-limit violations and an invalid last sample, and preserved ordering and
+values after reopening without the package.
+[Transaction test](../../golden/crates/golden_core/tests/extension_authored.rs)
+
+The workbench carries normalized pressure through the captured tool's ordered
+viewport samples. The 12 Golden Rust tests, 452 Golden UI tests, repeat code
+generation, and MapGyver Rust and UI checks passed on Windows. Local evidence is
+under `x21-ordered-rows`. The mark editor and Wasm canvas remain in X21.
+[Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/80430950f26fb540054a64748eb1efdf22925b91)
+[Viewport checks](../../golden/packages/golden-ui/components/panels/extensions/tests/viewport-presentation.test.ts)

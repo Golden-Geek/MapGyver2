@@ -22,8 +22,8 @@ Phases 0 through 5 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X20 accepted. Solid Color and Two Color share the media factory. [Verification](extension-redesign.md#x20-two-color-generator)
+- X21 Golden support for atomic ordered rows and viewport pressure is verified. [Verification](extension-redesign.md#x21-ordered-rows-checkpoint)
 
 ## Next
 
-- X21 ordered stroke editing and Wasm canvas preparation.
+- X21 connect stroke capture to the mark editor and prepared Wasm canvas.
