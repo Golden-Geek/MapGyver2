@@ -104,7 +104,7 @@ fn particle_optical_consumers_share_one_analysis_per_pair_and_keep_its_identity_
             config().plan_limits,
             plan::Sources {
                 observations: &observations,
-                colors: &Default::default(),
+                paint: &Default::default(),
                 pictures: None,
                 particles: Some(&particles),
                 #[cfg(native_d3d11)]

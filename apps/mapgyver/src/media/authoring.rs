@@ -156,6 +156,8 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         }
     );
     let result = match edit {
+        MediaEdit::AppendMarkStroke { media, samples } => super::extensions::canvas::append(engine, media, samples)?,
+        MediaEdit::ClearMarkStrokes { media } => super::extensions::canvas::clear(engine, media)?,
         MediaEdit::InstantiateParticleBehavior { definition } => MediaEditResult::ParticleBehaviorInstantiated {
             instance: super::particle::behavior::instantiate(engine, definition)?,
         },

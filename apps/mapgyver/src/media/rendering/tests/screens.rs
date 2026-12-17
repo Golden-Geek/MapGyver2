@@ -175,7 +175,7 @@ fn composed_screen_consumers_share_one_channel_and_one_mapped_pass() {
         config().plan_limits,
         super::super::plan::Sources {
             observations: &renderer.source_observations(),
-            colors: &Default::default(),
+            paint: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,
@@ -254,7 +254,7 @@ fn equivalent_raw_screens_share_pixels_until_one_screen_changes() {
             config().plan_limits,
             super::super::plan::Sources {
                 observations: &observations,
-                colors: &Default::default(),
+                paint: &Default::default(),
                 pictures: None,
                 #[cfg(particle_gpu)]
                 particles: None,
@@ -465,7 +465,7 @@ fn calibration_needs_no_source_and_uses_the_authored_crop_quad_and_opacity() {
             config().plan_limits,
             super::super::plan::Sources {
                 observations: &renderer.source_observations(),
-                colors: &Default::default(),
+                paint: &Default::default(),
                 pictures: None,
                 #[cfg(particle_gpu)]
                 particles: None,

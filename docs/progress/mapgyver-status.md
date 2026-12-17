@@ -22,8 +22,8 @@ Phases 0 through 5 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X21 Golden support for atomic ordered rows and viewport pressure is verified. [Verification](extension-redesign.md#x21-ordered-rows-checkpoint)
+- X21 Pressure Marks renders authored strokes through Wasm. [Verification](extension-redesign.md#x21-wasm-canvas-checkpoint)
 
 ## Next
 
-- X21 connect stroke capture to the mark editor and prepared Wasm canvas.
+- X21 connect viewport stroke capture and Clear to the mark editor.

@@ -2,7 +2,7 @@ use crate::{
     app::AppNode,
     media::{
         capture::CapturedChannels,
-        extensions::{ColorSource, prepare_solid_color},
+        extensions::{CapturedSource, prepare_solid_color},
         prepared_color,
         protocol::{ChannelReference, ChannelSource},
     },
@@ -13,19 +13,25 @@ use golden_core::{
 };
 use std::collections::HashMap;
 
-#[derive(Default)]
-pub(super) struct ColorPreparation {
-    scope: Option<(uuid::Uuid, WireCounter, Option<QualifiedId>)>,
-    cached: HashMap<[u32; 4], [f32; 4]>,
-    extensions: HashMap<ChannelReference, (ColorSource, Option<[f32; 4]>)>,
+#[derive(Clone)]
+pub(super) enum PreparedPaint {
+    Color([f32; 4]),
+    Canvas(Vec<golden_video::plan::Layer>),
 }
 
-impl ColorPreparation {
+#[derive(Default)]
+pub(super) struct PaintPreparation {
+    scope: Option<(uuid::Uuid, WireCounter, Option<QualifiedId>)>,
+    cached: HashMap<[u32; 4], [f32; 4]>,
+    extensions: HashMap<ChannelReference, (CapturedSource, Option<PreparedPaint>)>,
+}
+
+impl PaintPreparation {
     pub(super) fn prepare(
         &mut self,
         runtime: &ProductionRuntime<AppNode>,
         capture: &CapturedChannels,
-    ) -> Result<(WireCounter, HashMap<ChannelReference, [f32; 4]>), String> {
+    ) -> Result<(WireCounter, HashMap<ChannelReference, PreparedPaint>), String> {
         let epoch = runtime.extension_registry().epoch();
         if !capture.extension_sources_are_current(epoch) {
             return Err("Media extension changed during capture".into());
@@ -39,24 +45,29 @@ impl ColorPreparation {
         let requested = ChoiceRequest::Selected(capture.color_provider.as_ref());
         let mut next = HashMap::new();
         let mut next_extensions = HashMap::new();
-        let mut colors = HashMap::new();
+        let mut paint = HashMap::new();
         let transform = |rgba| {
             runtime
                 .invoke_extension_decision(prepared_color::key(), requested, rgba)
                 .map_or(rgba, |decision| decision.output)
         };
         for channel in capture.channels.iter().filter(|channel| channel.enabled) {
-            if let Some(source) = &channel.extension_color {
+            if let Some(source) = &channel.extension_source {
                 let prepared = self
                     .extensions
                     .get(&channel.reference)
                     .filter(|(previous, _)| previous == source)
                     .map_or_else(
-                        || source.prepare(runtime).ok().map(transform),
-                        |(_, prepared)| *prepared,
+                        || match source {
+                            CapturedSource::Color(source) => {
+                                source.prepare(runtime).ok().map(transform).map(PreparedPaint::Color)
+                            }
+                            CapturedSource::Canvas(source) => source.prepare(runtime).ok().map(PreparedPaint::Canvas),
+                        },
+                        |(_, prepared)| prepared.clone(),
                     );
-                next_extensions.insert(channel.reference, (source.clone(), prepared));
-                colors.extend(prepared.map(|rgba| (channel.reference, rgba)));
+                next_extensions.insert(channel.reference, (source.clone(), prepared.clone()));
+                paint.extend(prepared.map(|prepared| (channel.reference, prepared)));
                 continue;
             }
             let Some(ChannelSource::SolidColor { rgba }) = channel.definition.as_ref().map(|value| &value.source)
@@ -70,13 +81,13 @@ impl ColorPreparation {
                     .copied()
                     .unwrap_or_else(|| transform(prepare_solid_color(runtime, *rgba).unwrap_or(*rgba)))
             });
-            colors.insert(channel.reference, prepared);
+            paint.insert(channel.reference, PreparedPaint::Color(prepared));
         }
         if epoch != runtime.extension_registry().epoch() {
-            return Err("Prepared color provider changed during plan preparation".into());
+            return Err("Media extension changed during plan preparation".into());
         }
         self.cached = next;
         self.extensions = next_extensions;
-        Ok((epoch, colors))
+        Ok((epoch, paint))
     }
 }

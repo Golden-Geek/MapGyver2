@@ -425,6 +425,11 @@ impl MediaNode {
     pub(crate) fn invalidate(&self) {
         self.membership.advance();
     }
+    fn invalidate_extension(&self) {
+        if self.kind() == MediaKind::Extension {
+            self.invalidate();
+        }
+    }
     pub(crate) fn guard(&self) -> RevisionGuard {
         let reader = self.membership.reader();
         reader.guard_at(reader.current())
@@ -471,9 +476,28 @@ impl Node for MediaNode {
         if self.kind() == MediaKind::Sequence {
             super::sequence::outputs::group_added(ctx, self.id(), child);
         }
+        self.invalidate_extension();
+    }
+    fn on_child_removed(&mut self, _: &mut ProcessCtx, _: golden_core::node::NodeId, _: golden_core::node::NodeId) {
+        self.invalidate_extension();
+    }
+    fn on_child_reordered(&mut self, _: &mut ProcessCtx, _: golden_core::node::NodeId, _: golden_core::node::NodeId) {
+        self.invalidate_extension();
+    }
+    fn on_child_moved(
+        &mut self,
+        _: &mut ProcessCtx,
+        _: golden_core::node::NodeId,
+        _: golden_core::node::NodeId,
+        _: golden_core::node::NodeId,
+    ) {
+        self.invalidate_extension();
     }
     fn init(&mut self, ctx: &mut ProcessCtx) {
-        let depth = if matches!(self.kind(), MediaKind::Sequence | MediaKind::ParticleSystem) {
+        let depth = if matches!(
+            self.kind(),
+            MediaKind::Sequence | MediaKind::ParticleSystem | MediaKind::Extension
+        ) {
             u32::MAX
         } else {
             2

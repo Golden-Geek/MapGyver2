@@ -81,7 +81,7 @@ fn color_plan(
     capture: &CapturedChannels,
     routes: &[ChannelRoute],
     observations: &SourceObservations,
-    colors: &HashMap<ChannelReference, [f32; 4]>,
+    paint: &HashMap<ChannelReference, super::super::paint::PreparedPaint>,
 ) -> golden_video::plan::RenderPlan {
     super::super::plan::build(
         capture,
@@ -99,7 +99,7 @@ fn color_plan(
         config().plan_limits,
         super::super::plan::Sources {
             observations,
-            colors,
+            paint,
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,
@@ -197,7 +197,7 @@ fn prepared_color_follows_selection_history_and_package_availability() {
         );
         let authored = &capture.channels[0].definition.as_ref().unwrap().source;
         assert_eq!(*authored, ChannelSource::SolidColor { rgba });
-        let (_, colors) = owner.colors.prepare(&runtime, capture).unwrap();
+        let (_, colors) = owner.paint.prepare(&runtime, capture).unwrap();
         let plan = color_plan(capture, &routes(reference), &owner.source_observations(), &colors);
         let golden_video::plan::RenderOperation::Clear(color) = plan.passes[0].operation else {
             panic!()

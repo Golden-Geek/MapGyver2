@@ -1,12 +1,12 @@
 //! App-owned channel preparation/publication. Construct and drive this owner on a host or
 //! preparation worker, never the engine/UI thread. Golden owns frame cadence and GPU cleanup.
 
-mod colors;
 mod derived;
 mod feedback;
 mod fit;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod ndi;
+mod paint;
 #[cfg(particle_gpu)]
 mod particles;
 mod plan;
@@ -179,7 +179,7 @@ struct ScreenEntry {
 pub struct ChannelRenderer {
     applications: Option<crate::applications::runtime::PlanRetainer>,
     extension_host: Option<golden_core::application::ProductionRuntime<crate::app::AppNode>>,
-    colors: colors::ColorPreparation,
+    paint: paint::PaintPreparation,
     feedback: std::sync::Mutex<feedback::Feedback>,
     reports_activity: bool,
     runtime: VideoRuntime,
@@ -219,7 +219,7 @@ struct Desired {
     routes: Vec<ChannelRoute>,
     preview: Option<PreviewOutputs>,
     screens: Vec<ScreenRoute>,
-    color_registry_epoch: Option<golden_core::extensions::WireCounter>,
+    extension_registry_epoch: Option<golden_core::extensions::WireCounter>,
 }
 
 impl ChannelRenderer {
@@ -227,7 +227,7 @@ impl ChannelRenderer {
         Self {
             applications: None,
             extension_host: None,
-            colors: Default::default(),
+            paint: Default::default(),
             feedback: Default::default(),
             reports_activity: true,
             runtime,
@@ -781,11 +781,11 @@ impl ChannelRenderer {
             ),
             ..observations
         };
-        let (color_registry_epoch, colors) = if let Some(host) = &self.extension_host {
-            let (epoch, colors) = self.colors.prepare(host, &capture)?;
+        let (extension_registry_epoch, paint) = if let Some(host) = &self.extension_host {
+            let (epoch, paint) = self.paint.prepare(host, &capture)?;
             (
-                (!colors.is_empty() || capture.extension_epoch.is_some()).then_some(epoch),
-                colors,
+                (!paint.is_empty() || capture.extension_epoch.is_some()).then_some(epoch),
+                paint,
             )
         } else {
             (None, HashMap::new())
@@ -806,7 +806,7 @@ impl ChannelRenderer {
             self.limits,
             plan::Sources {
                 observations: &observations,
-                colors: &colors,
+                paint: &paint,
                 pictures: self.pictures.as_ref(),
                 #[cfg(particle_gpu)]
                 particles: self.particles.as_ref(),
@@ -850,10 +850,10 @@ impl ChannelRenderer {
             std::sync::Arc::from(guards),
             std::sync::Arc::downgrade(&self.resolution_owner),
         )?;
-        if let Some(epoch) = color_registry_epoch
+        if let Some(epoch) = extension_registry_epoch
             && self.extension_host.as_ref().unwrap().extension_registry().epoch() != epoch
         {
-            return Err("Prepared color provider changed during plan preparation".into());
+            return Err("Media extension changed during plan preparation".into());
         }
         let request = self
             .runtime
@@ -877,7 +877,7 @@ impl ChannelRenderer {
             routes,
             preview,
             screens,
-            color_registry_epoch,
+            extension_registry_epoch,
         });
         self.observations = Some(observations);
         self.latest_request = Some(request);
@@ -915,10 +915,10 @@ impl ChannelRenderer {
             .desired
             .as_ref()
             .is_some_and(|desired| desired.capture.transitions_finished(time));
-        let colors_changed = self
+        let extensions_changed = self
             .desired
             .as_ref()
-            .and_then(|desired| desired.color_registry_epoch)
+            .and_then(|desired| desired.extension_registry_epoch)
             .zip(self.extension_host.as_ref())
             .is_some_and(|(previous, host)| previous != host.extension_registry().epoch());
         let pictures_changed = self
@@ -956,7 +956,7 @@ impl ChannelRenderer {
             && !videos_changed
             && !ndi_ready
             && !transitions_finished
-            && !colors_changed
+            && !extensions_changed
             && self
                 .observations
                 .as_ref()

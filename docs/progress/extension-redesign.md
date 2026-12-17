@@ -1412,3 +1412,21 @@ generation, and MapGyver Rust and UI checks passed on Windows. Local evidence is
 under `x21-ordered-rows`. The mark editor and Wasm canvas remain in X21.
 [Golden commit](https://github.com/Golden-Geek/GoldenCore/commit/80430950f26fb540054a64748eb1efdf22925b91)
 [Viewport checks](../../golden/packages/golden-ui/components/panels/extensions/tests/viewport-presentation.test.ts)
+
+## X21 Wasm canvas checkpoint
+
+The Pressure Marks package uses the media factory with typed brush controls,
+ordered strokes, and typed sample rows. MapGyver's append and clear operations
+commit one history step each. The packed Wasm decision runs during preparation.
+MapGyver validates all returned marks before Golden Video draws them.
+[Golden clipping change](https://github.com/Golden-Geek/GoldenCore/commit/69679ab65775194581dd9ae3868b2e691b84a331)
+· [Package build](../../apps/mapgyver/tests/fixtures/extensions/pressure-marks/README.md)
+
+Windows headless verification covered pressure and paint order, input limits
+and atomic rejection, undo and redo, save and reopen, and rejection of the
+entire result from a guest that returned an out-of-bounds mark. Reopening with
+the package reproduced the same preview bytes. The drawing also reopened
+with its authored rows intact while the package was absent. The native canvas,
+Two Color, Solid Color replacement, 13 focused Rust tests, and UI checks passed.
+Local evidence is under `x21-canvas`. Viewport authoring remains in X21.
+[Headless verification](../../apps/mapgyver/tests/headless/pressure-marks.mjs)

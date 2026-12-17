@@ -392,8 +392,22 @@ impl MediaFitMode {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct MarkSample {
+    pub position: [f64; 2],
+    pub pressure: f64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, TS)]
 #[serde(tag = "kind")]
 pub enum MediaEdit {
+    AppendMarkStroke {
+        media: MediaId,
+        samples: Vec<MarkSample>,
+    },
+    ClearMarkStrokes {
+        media: MediaId,
+    },
     InstantiateParticleBehavior {
         #[ts(type = "string")]
         definition: NodeUuid,

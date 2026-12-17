@@ -65,7 +65,7 @@ fn ndi_reference_shares_producer_and_old_sender_observations_are_ignored() {
             config().plan_limits,
             super::super::plan::Sources {
                 observations,
-                colors: &Default::default(),
+                paint: &Default::default(),
                 pictures: None,
                 #[cfg(particle_gpu)]
                 particles: None,
