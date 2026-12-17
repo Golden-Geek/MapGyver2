@@ -359,6 +359,7 @@ fn start_worker(
                                 }
                             };
                             let next = Owner::new(
+                                &runtime,
                                 std::iter::repeat_n(browser_capture_extent(), OUTPUT_SLOTS),
                                 None,
                                 #[cfg(all(windows, feature = "native-video"))]
@@ -419,6 +420,7 @@ fn start_worker(
                         }
                     };
                     Owner::new(
+                        &runtime,
                         [browser_capture_extent()].into_iter(),
                         None,
                         #[cfg(all(windows, feature = "native-video"))]
@@ -448,6 +450,7 @@ fn start_worker(
                         }
                     };
                     Owner::new(
+                        &runtime,
                         std::iter::repeat_n(textures::extent(), textures::SLOTS),
                         None,
                         #[cfg(native_d3d11)]
@@ -507,6 +510,7 @@ fn browser_capture_extent() -> Extent2D {
 
 impl Owner {
     fn new(
+        host: &ProductionRuntime<AppNode>,
         extents: impl ExactSizeIterator<Item = Extent2D>,
         capture_rate: Option<golden_time::RationalRate>,
         #[cfg(all(windows, feature = "native-video"))] adapter: AdapterId,
@@ -607,7 +611,7 @@ impl Owner {
         #[cfg(native_d3d11)]
         let recording = recording.map(|demand| LiveRecording::native(demand, notifier.clone()));
         let mut owner = Self {
-            renderer: ChannelRenderer::new(runtime, limits),
+            renderer: ChannelRenderer::new(runtime, limits).with_extension_host(host),
             extent,
             frames,
             routes: Vec::new(),

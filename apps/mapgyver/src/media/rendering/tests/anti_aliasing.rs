@@ -36,6 +36,7 @@ fn prepare(
         limits,
         super::super::plan::Sources {
             observations: &renderer.source_observations(),
+            colors: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,

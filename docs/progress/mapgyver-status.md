@@ -1,6 +1,6 @@
 # MapGyver status
 
-Updated 16 December 2026. Only accepted gates count toward delivery.
+Updated 17 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
@@ -11,7 +11,7 @@ Updated 16 December 2026. Only accepted gates count toward delivery.
 | [Phase 3 · Developer experience](extension-redesign.md#x12-public-author-cli) | `██████████` **100%** | 2 / 2 gates |
 | [Phase 4 · Workbench](extension-redesign.md#x15-workbench-acceptance) | `██████████` **100%** | 2 / 2 gates |
 | [Phase 5 · Execution and modules](extension-redesign.md#x19-external-gpu-editor-acceptance) | `██████████` **100%** | 4 / 4 gates |
-| Phase 6 · MapGyver adoption | `░░░░░░░░░░` **0%** | 0 / 3 gates |
+| [Phase 6 · MapGyver adoption](extension-redesign.md#x20-prepared-color-checkpoint) | `░░░░░░░░░░` **0%** | 0 / 3 gates |
 | Phase 7 · Qualification | `░░░░░░░░░░` **0%** | 0 / 2 gates |
 
 ## Past
@@ -22,8 +22,8 @@ Phases 0 through 5 accepted. [Verification ledger](extension-redesign.md)
 
 ## Current
 
-- X19 Color Surface edits live D3D11 frames through a native Windows editor. [Verification](extension-redesign.md#x19-external-gpu-editor-acceptance)
+- X20 prepared color provider verified in rendered Solid Color output. [Verification](extension-redesign.md#x20-prepared-color-checkpoint)
 
 ## Next
 
-- X20 MapGyver media factory, built-in color decision, and external generator.
+- X20 shared media factory and external two-color generator.

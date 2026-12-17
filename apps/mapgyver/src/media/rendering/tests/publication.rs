@@ -213,6 +213,7 @@ fn missing_and_unconfigured_channels_publish_explicit_transparent_placeholders()
         config().plan_limits,
         super::super::plan::Sources {
             observations: &observations,
+            colors: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,
@@ -254,6 +255,7 @@ fn missing_and_unconfigured_channels_publish_explicit_transparent_placeholders()
         config().plan_limits,
         super::super::plan::Sources {
             observations: &observations,
+            colors: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,

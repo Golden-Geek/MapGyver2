@@ -1,6 +1,7 @@
 //! App-owned channel preparation/publication. Construct and drive this owner on a host or
 //! preparation worker, never the engine/UI thread. Golden owns frame cadence and GPU cleanup.
 
+mod colors;
 mod derived;
 mod feedback;
 mod fit;
@@ -176,6 +177,8 @@ struct ScreenEntry {
 
 pub struct ChannelRenderer {
     applications: Option<crate::applications::runtime::PlanRetainer>,
+    extension_host: Option<golden_core::application::ProductionRuntime<crate::app::AppNode>>,
+    colors: colors::ColorPreparation,
     feedback: std::sync::Mutex<feedback::Feedback>,
     reports_activity: bool,
     runtime: VideoRuntime,
@@ -215,12 +218,15 @@ struct Desired {
     routes: Vec<ChannelRoute>,
     preview: Option<PreviewOutputs>,
     screens: Vec<ScreenRoute>,
+    color_registry_epoch: Option<golden_core::extensions::WireCounter>,
 }
 
 impl ChannelRenderer {
     pub fn new(runtime: VideoRuntime, limits: PlanLimits) -> Self {
         Self {
             applications: None,
+            extension_host: None,
+            colors: Default::default(),
             feedback: Default::default(),
             reports_activity: true,
             runtime,
@@ -259,6 +265,14 @@ impl ChannelRenderer {
     #[cfg(browser_preview)]
     pub(crate) fn ignore_media_activity(&mut self) {
         self.reports_activity = false;
+    }
+
+    pub(crate) fn with_extension_host(
+        mut self,
+        host: &golden_core::application::ProductionRuntime<crate::app::AppNode>,
+    ) -> Self {
+        self.extension_host = Some(host.clone());
+        self
     }
 
     /// Bind process final-use ownership to this renderer's actual queued/live/retiring plans.
@@ -766,6 +780,12 @@ impl ChannelRenderer {
             ),
             ..observations
         };
+        let (color_registry_epoch, colors) = if let Some(host) = &self.extension_host {
+            let (epoch, colors) = self.colors.prepare(host, &capture)?;
+            ((!colors.is_empty()).then_some(epoch), colors)
+        } else {
+            (None, HashMap::new())
+        };
         let mut prepared = plan::build(
             &capture,
             plan::Targets {
@@ -782,6 +802,7 @@ impl ChannelRenderer {
             self.limits,
             plan::Sources {
                 observations: &observations,
+                colors: &colors,
                 pictures: self.pictures.as_ref(),
                 #[cfg(particle_gpu)]
                 particles: self.particles.as_ref(),
@@ -825,6 +846,11 @@ impl ChannelRenderer {
             std::sync::Arc::from(guards),
             std::sync::Arc::downgrade(&self.resolution_owner),
         )?;
+        if let Some(epoch) = color_registry_epoch
+            && self.extension_host.as_ref().unwrap().extension_registry().epoch() != epoch
+        {
+            return Err("Prepared color provider changed during plan preparation".into());
+        }
         let request = self
             .runtime
             .submit(current.project, prepared.submission, activation, LatePolicy::Activate)
@@ -847,6 +873,7 @@ impl ChannelRenderer {
             routes,
             preview,
             screens,
+            color_registry_epoch,
         });
         self.observations = Some(observations);
         self.latest_request = Some(request);
@@ -884,6 +911,12 @@ impl ChannelRenderer {
             .desired
             .as_ref()
             .is_some_and(|desired| desired.capture.transitions_finished(time));
+        let colors_changed = self
+            .desired
+            .as_ref()
+            .and_then(|desired| desired.color_registry_epoch)
+            .zip(self.extension_host.as_ref())
+            .is_some_and(|(previous, host)| previous != host.extension_registry().epoch());
         let pictures_changed = self
             .pictures
             .as_mut()
@@ -919,6 +952,7 @@ impl ChannelRenderer {
             && !videos_changed
             && !ndi_ready
             && !transitions_finished
+            && !colors_changed
             && self
                 .observations
                 .as_ref()

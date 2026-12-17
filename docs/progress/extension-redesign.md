@@ -1338,3 +1338,20 @@ Windows runner built and packed Color Surface and passed the session and stream
 tests. MapGyver startup and authoring passed locally. Local evidence uses the
 `x19-color-surface-` prefix with the X00 logs.
 [Manual Windows qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/49922656956)
+
+## X20 prepared color checkpoint
+
+MapGyver exports a typed project-selected decision for straight linear RGBA.
+Solid Color uses the built-in identity by default. Preparation caches results
+for unchanged colors, and the renderer keeps its premultiplied GPU clear pass.
+Golden's published `98b4b9258` pin was verified and reused.
+
+The public author tool built and tested Invert Generator Color against
+MapGyver's exported SDK in a separate directory. On Windows, ordinary startup
+and authoring read back red by default, cyan after selecting the package, and
+the expected pixels after input changes, undo/redo, and reopening with the
+provider missing or restored. Source catalog, render precision, and 104
+rendering tests passed. Local evidence is under `x20-prepared-color`.
+[Author package](../../apps/mapgyver/tests/fixtures/extensions/invert-color)
+· [Pixel verification](../../apps/mapgyver/tests/headless/prepared-color.mjs)
+· [Linear color verification](../../apps/mapgyver/src/media/rendering/tests/solid_color.rs)

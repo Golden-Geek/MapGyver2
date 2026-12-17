@@ -16,6 +16,7 @@ pub struct CapturedChannels {
     pub(crate) project: uuid::Uuid,
     pub(crate) quality: crate::app::render_quality::Precision,
     pub(crate) guards: Arc<[RevisionGuard]>,
+    pub(super) color_provider: Option<golden_core::extensions::QualifiedId>,
     pub(super) channels: Vec<CapturedChannel>,
     pub(super) assets: Vec<CapturedAsset>,
     #[cfg(feature = "video-files")]
@@ -387,6 +388,10 @@ pub(crate) fn capture_channels_with_time(
     let mut guards = vec![manager.project_guard()];
     let (quality, quality_guard) = crate::app::render_quality::capture(engine);
     guards.extend(quality_guard);
+    let color_provider = engine
+        .requested_project_provider(super::prepared_color::key())
+        .ok()
+        .flatten();
     let sources = &manager.sources;
     let retired = sources.snapshot();
     let publicly_exposed = |reference: ChannelReference| {
@@ -1100,6 +1105,7 @@ pub(crate) fn capture_channels_with_time(
         ndi_inputs: manager.ndi_inputs.clone(),
         project: manager.instance,
         quality,
+        color_provider,
         guards: Arc::from(guards),
         channels,
         assets,

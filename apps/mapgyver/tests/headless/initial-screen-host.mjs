@@ -8,13 +8,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 export function openInitialScreenHeadless(
 	directory,
-	{ frontend = false, environment, browserHostname } = {}
+	{ frontend = false, environment, browserHostname, launchArgs = [] } = {}
 ) {
 	return openInitialScreenHost(directory, {
 		frontend,
 		headless: true,
 		environment,
-		browserHostname
+		browserHostname,
+		launchArgs
 	});
 }
 
@@ -29,7 +30,7 @@ export async function openInitialScreenDesktop(directory, { windowState, environ
 
 async function openInitialScreenHost(
 	directory,
-	{ frontend, headless, environment, browserHostname, watchdogMs = 120000 }
+	{ frontend, headless, environment, browserHostname, watchdogMs = 120000, launchArgs = [] }
 ) {
 	const listener = createServer();
 	listener.listen(0, '127.0.0.1');
@@ -47,7 +48,8 @@ async function openInitialScreenHost(
 			...(frontend ? [] : ['--no-frontend']),
 			'--no-remote',
 			'--automation-shutdown-file',
-			stop
+			stop,
+			...launchArgs
 		],
 		{
 			windowsHide: true,

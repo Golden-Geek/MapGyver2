@@ -1,0 +1,22 @@
+{
+  "format": "golden.package/1",
+  "sdkAbi": 1,
+  "id": "studio.invert-color",
+  "name": "Invert Generator Color",
+  "version": "1.0.0",
+  "requires": [
+    { "id": "mapgyver.media.prepared-color", "major": 1, "minMinor": 0 }
+  ],
+  "permissions": [],
+  "contributes": [
+    {
+      "id": "invert",
+      "contract": "mapgyver.media.prepared-color",
+      "major": 1,
+      "kind": "replace",
+      "handler": "invert"
+    }
+  ],
+  "behavior": "behavior.js",
+  "files": []
+}

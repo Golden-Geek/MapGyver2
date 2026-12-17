@@ -117,6 +117,7 @@ pub(super) fn prepared(
         config().plan_limits,
         super::super::plan::Sources {
             observations: &owner.source_observations(),
+            colors: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,

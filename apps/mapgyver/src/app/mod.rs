@@ -118,6 +118,12 @@ pub(crate) const DISPLAY_NAME: &str = "MapGyver 2";
 include!(concat!(env!("OUT_DIR"), "/ui_assets.rs"));
 
 impl ProjectLifecycle for AppNode {
+    fn register_extensions(
+        builder: &mut golden_core::extensions::ExtensionBuilder<'_>,
+    ) -> golden_core::extensions::ContractResult<()> {
+        crate::media::prepared_color::register(builder)
+    }
+
     fn validate_project_file(project: &golden_core::engine::ProjectFile) -> Result<(), String> {
         crate::media::validate_project_file(project)
     }

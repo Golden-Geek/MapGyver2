@@ -28,6 +28,7 @@ fn plan(engine: &AppEngine, references: &[ChannelReference]) -> super::super::pl
         config().plan_limits,
         super::super::plan::Sources {
             observations: &observations,
+            colors: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,

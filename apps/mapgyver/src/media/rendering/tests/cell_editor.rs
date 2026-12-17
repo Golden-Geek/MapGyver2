@@ -119,6 +119,7 @@ fn inactive_cell_editor_preview_is_transient_placed_bounded_and_does_not_launch_
         config().plan_limits,
         super::super::plan::Sources {
             observations: &owner.source_observations(),
+            colors: &Default::default(),
             pictures: None,
             #[cfg(particle_gpu)]
             particles: None,
