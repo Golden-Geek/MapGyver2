@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { build, preview } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
-import { openNativeEditor } from './native-editor.mjs';
+import { extensionCard, extensionDetails, openNativeEditor } from './native-editor.mjs';
 import { verifyHeadlessReload, verifyViewReload } from './extension-view-reload.mjs';
 
 const [fixture, archive, evidence, mode, portableTool, unrelatedArchive] = process.argv.slice(2);
@@ -201,15 +201,16 @@ try {
 	async function manager(status) {
 		await page.getByRole('button', { name: 'Open File menu' }).click();
 		await page.getByRole('menuitem', { name: 'Manage Extensions…' }).click();
-		await button(`studio.views ${status}`).click();
+		await extensionCard(dialog, 'studio.views').getByText(status, { exact: true }).waitFor();
+		await extensionDetails(dialog, 'studio.views').click();
 	}
-	await manager('Installed · Disabled');
+	await manager('Disabled');
 	assert(await button('Apply').isDisabled());
 	await dialog.getByRole('checkbox', { name: /project read.*meter/ }).check();
 	await button('Save Approvals').click();
 	await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
 	await button('Apply').click();
-	await button('studio.views Active').waitFor();
+	await extensionCard(dialog, 'studio.views').getByText('Active', { exact: true }).waitFor();
 	await button('Close').click();
 	let [descriptor] = await query('extension-views');
 	assert.equal(descriptor.id, 'studio.views:meter');
@@ -308,13 +309,12 @@ try {
 		assert.equal(gainAt(await snapshot()), 4);
 		await manager('Active');
 		await button('Disable').click();
-		await button('studio.views Installed · Disabled').click();
 		await dialog.getByRole('checkbox', { name: /command.*meter/i }).check();
 		await dialog.getByRole('checkbox', { name: /project write.*meter/i }).check();
 		await button('Save Approvals').click();
 		await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
 		await button('Apply').click();
-		await button('studio.views Active').waitFor();
+		await extensionCard(dialog, 'studio.views').getByText('Active', { exact: true }).waitFor();
 		await button('Close').click();
 		[descriptor] = await query('extension-views');
 		assert.deepEqual(descriptor.editableTools, ['position']);
@@ -415,7 +415,7 @@ try {
 
 	await manager('Active');
 	await button('Disable').click();
-	await button('studio.views Installed · Disabled').waitFor();
+	await extensionCard(dialog, 'studio.views').getByText('Disabled', { exact: true }).waitFor();
 	assert.deepEqual(await query('extension-views'), []);
 	assert.equal((await request('extension-view', follow)).ok, false);
 	await button('Close').click();
@@ -425,9 +425,9 @@ try {
 		.filter({ visible: true })
 		.first()
 		.waitFor();
-	await manager('Installed · Disabled');
+	await manager('Disabled');
 	await button('Apply').click();
-	await button('studio.views Active').waitFor();
+	await extensionCard(dialog, 'studio.views').getByText('Active', { exact: true }).waitFor();
 	await button('Close').click();
 	await show(alpha, 6);
 	await show(beta, 7);

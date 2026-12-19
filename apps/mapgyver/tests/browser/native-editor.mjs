@@ -13,6 +13,10 @@ import { pathToFileURL } from 'node:url';
 
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 
+export const extensionCard = (dialog, id) => dialog.locator(`[data-extension-id="${id}"]`);
+export const extensionDetails = (dialog, id) =>
+	extensionCard(dialog, id).getByRole('button', { name: /^Details for / });
+
 async function listener() {
 	const socket = createServer();
 	socket.listen(0, '127.0.0.1');

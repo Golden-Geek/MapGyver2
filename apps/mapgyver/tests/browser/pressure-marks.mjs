@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openNativeEditor } from './native-editor.mjs';
+import { extensionCard, extensionDetails, openNativeEditor } from './native-editor.mjs';
 
 const [archive, output] = process.argv.slice(2);
 assert(archive && output, 'Pass the Pressure Marks archive and a fresh evidence directory');
@@ -65,7 +65,7 @@ try {
 	const manager = async () => {
 		await page.getByRole('button', { name: 'Open File menu' }).click();
 		await page.getByRole('menuitem', { name: 'Manage Extensions…' }).click();
-		await button(`${packageId} Active`).click();
+		await extensionDetails(dialog, packageId).click();
 	};
 	const clear = page.getByRole('button', { name: 'Clear', exact: true });
 	const canvas = page.locator('[data-extension-viewport-canvas]:visible');
@@ -84,14 +84,14 @@ try {
 	assert.equal(initialViews[0].actions, undefined, 'write controls require scoped approval');
 	await manager();
 	await button('Disable').click();
-	await button(`${packageId} Installed · Disabled`).click();
+	await extensionCard(dialog, packageId).getByText('Disabled', { exact: true }).waitFor();
 	for (const permission of [/command.*editor/i, /project write.*editor/i]) {
 		await dialog.getByRole('checkbox', { name: permission }).check();
 	}
 	await button('Save Approvals').click();
 	await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
 	await button('Apply').click();
-	await button(`${packageId} Active`).waitFor();
+	await extensionCard(dialog, packageId).getByText('Active', { exact: true }).waitFor();
 	await button('Close').click();
 	await open(first);
 	await clear.waitFor();

@@ -238,7 +238,7 @@ export async function verifyViewReload({
 		const rendererSource = await source.textContent();
 
 		await show(alpha, 6);
-		await manager('Development active');
+		await manager('Development');
 		await button('Development').click();
 		await button('Stop Development').click();
 		await button('Start Development').waitFor();

@@ -5,7 +5,7 @@ import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { openNativeEditor } from './native-editor.mjs';
+import { extensionCard, extensionDetails, openNativeEditor } from './native-editor.mjs';
 import { recordedSources, screenRecording } from './particle-screen-recording.mjs';
 
 const [archive, output] = process.argv.slice(2);
@@ -113,7 +113,8 @@ const button = (name) => dialog.getByRole('button', { name, exact: true });
 async function openManager(status) {
 	await page.getByRole('button', { name: 'Open File menu' }).click();
 	await page.getByRole('menuitem', { name: 'Manage Extensions…' }).click();
-	await button(`${packageId} ${status}`).click();
+	await extensionCard(dialog, packageId).getByText(status, { exact: true }).waitFor();
+	await extensionDetails(dialog, packageId).click();
 }
 
 async function openField(reference) {
@@ -490,7 +491,7 @@ try {
 	const source = { kind: 'CreateMediaByType', media_type: `blueprint::extensions::${packageId}:brush_source` };
 	await media(source, false);
 
-	await openManager('Installed · Disabled');
+	await openManager('Disabled');
 	const contents = dialog.getByRole('region', { name: 'Package contents', exact: true });
 	await contents.getByText('Adds panel Trail Field', { exact: true }).waitFor();
 	await contents.getByText('Adds media source Trail Field', { exact: true }).waitFor();
@@ -500,7 +501,7 @@ try {
 	await button('Save Approvals').click();
 	await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
 	await button('Apply').click();
-	await button(`${packageId} Active`).waitFor();
+	await extensionCard(dialog, packageId).getByText('Active', { exact: true }).waitFor();
 	await button('Close').click();
 
 	const inspectorGroup = page.locator('[data-content-panel-id="inspector"]')
@@ -636,7 +637,7 @@ try {
 	await set(tint, { Color: [1, 0, 0, 1] });
 	await openManager('Active');
 	await button('Disable').click();
-	await button(`${packageId} Installed · Disabled`).waitFor();
+	await extensionCard(dialog, packageId).getByText('Disabled', { exact: true }).waitFor();
 	await button('Close').click();
 	const absent = await preview(composition, 'package retirement clears both placements', positions, (rgb) => rgb.every(dark));
 	observations.push({ label: absent.label, digest: absent.digest });

@@ -8,6 +8,11 @@ those public app-owned contracts. `src/app/labels.rs` shares backend label alloc
 
 ## Extension authoring
 
+Open **File → Manage Extensions** to install an archive, search the installed
+grid, and review or activate a specific version. Expand a card to view the
+package's details, capabilities, screenshots, and permission requests.
+The Available tab is reserved for the community extension library.
+
 See the [MapGyver media extension guide](../../docs/reference/media-extensions.md)
 for resolution, parameter placement, and media editor conventions.
 

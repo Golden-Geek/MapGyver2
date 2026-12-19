@@ -7,7 +7,7 @@ import { createServer } from 'node:net';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { openNativeEditor } from './native-editor.mjs';
+import { extensionCard, extensionDetails, openNativeEditor } from './native-editor.mjs';
 import { verifyAuthoredControls, readAuthoredControls } from './extension-authored-controls.mjs';
 
 const [fixture, levelArchive, evidenceDirectory, mode, portableTool] = process.argv.slice(2);
@@ -247,8 +247,8 @@ async function verifyRuntimeDiagnostics(dialog, client) {
 		.replace('({ value }) => ({ value: value * 2 })', '() => fault()'));
 
 	const button = (name) => dialog.getByRole('button', { name, exact: true });
-	await button('Packages').click();
-	await button('studio.levels Active').click();
+	await button('Installed').click();
+	await extensionDetails(dialog, 'studio.levels').click();
 	await dialog.getByText('Requested permissions', { exact: true }).waitFor();
 	await button('Development').click();
 	await button('Start Development').click();
@@ -298,8 +298,8 @@ async function verifyRuntimeDiagnostics(dialog, client) {
 		await button('Stop Development').click();
 		await button('Start Development').waitFor();
 		assert.deepEqual(await exit, [0, null], errorLog);
-		await button('Packages').click();
-		await button('studio.levels Active').waitFor();
+		await button('Installed').click();
+		await extensionCard(dialog, 'studio.levels').getByText('Active', { exact: true }).waitFor();
 		return { runtimeSource, failedWithoutEdit: true, recovered: repaired.output.value };
 	} finally {
 		clearTimeout(watchdog);
@@ -400,10 +400,10 @@ try {
 	assert.equal(await choose.inputValue(), double);
 	assert.equal(await effective.textContent(), double);
 	if (withRuntimeDiagnostics) runtimeDiagnostics = await verifyRuntimeDiagnostics(dialog, client);
-	await button('Packages').click();
-	await button('studio.levels Active').click();
+	await button('Installed').click();
+	if (!withRuntimeDiagnostics) await extensionDetails(dialog, 'studio.levels').click();
 	await button('Disable').click();
-	await button('studio.levels Installed · Disabled').waitFor();
+	await extensionCard(dialog, 'studio.levels').getByText('Disabled', { exact: true }).waitFor();
 	await showRegistry();
 	await dialog
 		.getByText('The requested provider is unavailable. Using the default.', { exact: true })

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openNativeEditor } from './native-editor.mjs';
+import { extensionCard, extensionDetails, openNativeEditor } from './native-editor.mjs';
 
 const [archive] = process.argv.slice(2);
 assert(archive, 'Pass the Pointer Lamp archive');
@@ -59,13 +59,13 @@ try {
 	const dialog = page.getByRole('dialog', { name: 'Extensions', exact: true });
 	await page.getByRole('button', { name: 'Open File menu' }).click();
 	await page.getByRole('menuitem', { name: 'Manage Extensions…' }).click();
-	await dialog.getByRole('button', { name: 'fixture.pointer-lamp Installed · Disabled', exact: true }).click();
+	await extensionDetails(dialog, 'fixture.pointer-lamp').click();
 	await dialog.getByRole('checkbox', { name: /gpu.*compute/i }).check();
 	await dialog.getByRole('checkbox', { name: /command.*aim/i }).check();
 	await dialog.getByRole('button', { name: 'Save Approvals' }).click();
 	await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
 	await dialog.getByRole('button', { name: 'Apply' }).click();
-	await dialog.getByRole('button', { name: 'fixture.pointer-lamp Active', exact: true }).waitFor();
+	await extensionCard(dialog, 'fixture.pointer-lamp').getByText('Active', { exact: true }).waitFor();
 	await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 	const { reference } = await media({ kind: 'CreateMediaByType', media_type: 'blueprint::extensions::fixture.pointer-lamp:lamp' });
 	await media({ kind: 'ConfigureMediaResolution', media: reference.media,
