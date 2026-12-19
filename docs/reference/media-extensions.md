@@ -7,6 +7,11 @@ declare an extension and export the host SDK from the MapGyver build you target.
   shaders, render bindings and editor tools in the package. A capability missing
   from the public SDK is platform work. Exercise it with independent packages
   before using it as an extension acceptance proof.
+- Use the SDK's [presentation metadata](../../golden/packages/golden-sdk/README.md)
+  to give the extension a concise summary, author, discovery tags, and project
+  link. Use `description` for operating details and package any icon or captioned
+  screenshots under `assets/`. The extension manager uses this metadata in
+  search, cards, and per-version details.
 - Render and simulate at the resolution MapGyver supplies. A compute program
   declares `resolution` with its extent uniform, per-pixel storage buffers, and
   entries that dispatch over the image. Declare 1 × 1 placeholder input and

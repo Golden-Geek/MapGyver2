@@ -1,6 +1,6 @@
 # MapGyver status
 
-Updated 17 December 2026. Only accepted gates count toward delivery.
+Updated 19 December 2026. Only accepted gates count toward delivery.
 
 | Scope | Progress | Accepted |
 | --- | --- | --- |
@@ -23,6 +23,7 @@ Phases 0 through 6 accepted. [Verification ledger](extension-redesign.md)
 ## Current
 
 - X23 independent author, two-host, and decision checks passed on Windows. [Verification](extension-redesign.md#x23-independent-author-and-two-host-checkpoint)
+- The shared extension manager now has a searchable grid and expandable release details. Windows verification exercised two independently authored packages, packaged artwork, fallback icons, revision selection, activation, updates, revocation, removal, and development reload. [Native manager verification](../../apps/mapgyver/tests/browser/native-extension-manager.mjs)
 
 ## Next
 

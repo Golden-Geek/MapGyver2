@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { openNativeEditor } from './native-editor.mjs';
+import { extensionCard, extensionDetails, openNativeEditor } from './native-editor.mjs';
 
 const execute = promisify(execFile);
 const [toolDirectory, evidenceDirectory, mode] = process.argv.slice(2);
@@ -28,6 +28,9 @@ const sdk = path.join(directory, 'host.json');
 const source = path.join(directory, 'source');
 const baseline = path.join(directory, 'greeting-v1.golden-extension');
 const update = path.join(directory, 'greeting-v2.golden-extension');
+const otherId = 'studio.manager-second';
+const otherSource = path.join(directory, 'second');
+const otherArchive = path.join(directory, 'second.golden-extension');
 const system = path.join(process.env.SystemRoot, 'System32');
 const run = (file, args) =>
 	execute(file, args, { cwd: directory, windowsHide: true, timeout: 25_000 });
@@ -45,7 +48,9 @@ const readProfile = async () => JSON.parse(await readFile(profilePath, 'utf8'));
 
 async function verifyDevelopment(dialog, updateDigest) {
 	const button = (name) => dialog.getByRole('button', { name, exact: true });
-	await button(`${id} Active`).click();
+	if ((await extensionDetails(dialog, id).getAttribute('aria-expanded')) === 'false') {
+		await extensionDetails(dialog, id).click();
+	}
 	await dialog.getByRole('heading', { name: 'Greeting 2.0.0' }).waitFor();
 	await button('Development').click();
 	assert.equal(await dialog.getByRole('textbox', { name: 'Package ID' }).inputValue(), id);
@@ -129,8 +134,8 @@ async function verifyDevelopment(dialog, updateDigest) {
 		assert(events.some(({ event }) => event === 'rejected'));
 		assert.equal(events.at(-1)?.event, 'detached');
 		assert.equal(await readFile(profilePath, 'utf8'), installedProfile);
-		await button('Packages').click();
-		await button(`${id} Active`).waitFor();
+		await button('Installed').click();
+		await extensionCard(dialog, id).getByText('Active', { exact: true }).waitFor();
 		return { first, recovered, sourceLocation, activationLocation, restored: updateDigest, authorDetached: true };
 	} catch (error) {
 		await writeFile(path.join(directory, 'development-failure.txt'), await dialog.innerText());
@@ -219,12 +224,14 @@ async function readHeadless() {
 async function openManager() {
 	const native = await openNativeEditor({ appDataDirectory: appData, environment });
 	try {
-		await native.page.getByRole('button', { name: 'Open File menu' }).click();
+		await native.page.getByRole('button', { name: 'Open File menu' }).click({ timeout: 30_000 });
 		await native.page.getByRole('menuitem', { name: 'Manage Extensions…' }).click();
 		const dialog = native.page.getByRole('dialog', { name: 'Extensions', exact: true });
 		await dialog.waitFor();
 		return { ...native, dialog };
 	} catch (error) {
+		await writeFile(path.join(directory, 'manager-startup.log'), native.log());
+		await native.page.screenshot({ path: path.join(directory, 'manager-startup.png') }).catch(() => {});
 		await native.close();
 		throw error;
 	}
@@ -248,9 +255,31 @@ await mkdir(directory);
 await run(executable, ['--export-extension-host', sdk]);
 await cli('create', source, '--id', id, '--host', sdk);
 const entry = path.join(source, 'extension.ts');
-const description = 'Publishes a greeting feature for other extensions to use.';
-await writeFile(entry, (await readFile(entry, 'utf8')).replace('  version:', `  description: ${JSON.stringify(description)},\n  version:`));
+const description = 'Publishes a greeting feature for other extensions to use in layered projects.';
+const presentation = {
+	author: 'Studio Nord',
+	summary: 'A greeting for your workbench',
+	tags: ['Utilities'],
+	website: 'https://example.com/greeting',
+	icon: 'assets/greeting.png',
+	screenshots: [{ path: 'assets/greeting.png', caption: 'Greeting preview' }]
+};
+const preview = Buffer.from(
+	'iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAfUlEQVR42mPUtIpkoCVgYqAxGLVg4C1gwSoaX7OMDLMWtkQR5QPyTMelkYlapuPSPpqKyExFBNMG8XHGRInpxCgY6DggGAIEFbCQl31GS9OhbAHBdE1qtmAiI++QlOkY8TdbkNMoeRYzUeI6qllAScQw0dR0wnEwmtGGgwUAxNojduHlvz0AAAAASUVORK5CYII=',
+	'base64'
+);
+await writeFile(path.join(source, presentation.icon), preview);
+await writeFile(entry, (await readFile(entry, 'utf8')).replace('  version:', [
+	`  description: ${JSON.stringify(description)},`,
+	`  presentation: ${JSON.stringify(presentation)},`,
+	`  assets: ${JSON.stringify([presentation.icon])},`,
+	'  version:'
+].join('\n')));
 const v1 = (await cli('pack', source, '--host', sdk, '--out', baseline)).inspection.digest;
+await cli('create', otherSource, '--id', otherId, '--host', sdk);
+const otherEntry = path.join(otherSource, 'extension.ts');
+await writeFile(otherEntry, (await readFile(otherEntry, 'utf8')).replace('name: "Greeting"', 'name: "Status Meter"'));
+await cli('pack', otherSource, '--host', sdk, '--out', otherArchive);
 await writeFile(
 	entry,
 	(await readFile(entry, 'utf8'))
@@ -272,24 +301,67 @@ let desktopCandidates, development;
 try {
 	const { dialog, app, base } = desktop;
 	const button = (name) => dialog.getByRole('button', { name, exact: true });
-	const install = async (archive, version) => {
-		await button('Install…').click();
+	const card = extensionCard(dialog, id);
+	const details = extensionDetails(dialog, id);
+	const search = dialog.getByRole('searchbox', { name: 'Search extensions' });
+	const install = async (archive, heading) => {
+		await button('Install from File…').click();
 		await pick(app, 'Install Golden extension', 'FilePath', archive);
-		await dialog.getByRole('heading', { name: `Greeting ${version}` }).waitFor({ timeout: 15_000 });
+		await dialog.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 15_000 });
 	};
 	await dialog.getByText('No extensions installed.').waitFor();
+	await button('Available').click();
+	await dialog.getByRole('heading', { name: 'No community library connected' }).waitFor();
+	await button('Installed').click();
 	const before = await snapshot(base);
-	await install(baseline, '1.0.0');
+	await install(baseline, 'Greeting 1.0.0');
 	await dialog.getByText(description, { exact: true }).waitFor();
+	await card.getByRole('button', { name: 'Open website for Greeting' }).waitFor();
+	await card.getByText(presentation.summary).waitFor();
+	const screenshot = card.getByRole('img', { name: 'Greeting preview' });
+	await screenshot.scrollIntoViewIfNeeded();
+	await screenshot.evaluate((img) => img.decode());
+	await card.locator('.extension-icon img').evaluate((img) => img.decode());
 	const contents = dialog.getByRole('region', { name: 'Package contents', exact: true });
 	await contents.getByText('Declares authored type Greeting', { exact: true }).waitFor();
 	await contents.getByText(`Publishes feature ${contract}`, { exact: true }).waitFor();
 	assert.deepEqual((await readProfile()).confirmed, {});
 	await button('Apply').click();
-	await dialog.getByRole('button', { name: `${id} Active`, exact: true }).waitFor();
+	await extensionCard(dialog, id).getByText('Active', { exact: true }).waitFor();
 	assert.deepEqual((await readProfile()).confirmed, { [id]: v1 });
 
-	await install(update, '2.0.0');
+	await install(otherArchive, 'Status Meter 1.0.0');
+	await extensionDetails(dialog, otherId).click();
+	await extensionCard(dialog, otherId).locator('.extension-icon svg').waitFor();
+	await dialog.getByRole('status').filter({ hasText: /^2 installed$/ }).waitFor();
+	const cardBounds = await card.boundingBox();
+	const iconBounds = await card.locator('.extension-icon').boundingBox();
+	assert(cardBounds && iconBounds && iconBounds.x - cardBounds.x < 32, 'Card artwork should align to the leading edge.');
+	await dialog.screenshot({ path: path.join(directory, 'installed-grid.png'), animations: 'disabled' });
+	await search.fill('greting nord utilties layered');
+	await dialog.getByRole('status').filter({ hasText: /^1 of 2 installed$/ }).waitFor();
+	await extensionCard(dialog, otherId).waitFor({ state: 'hidden' });
+	await search.fill('quartz');
+	await dialog.getByRole('heading', { name: 'No matching extensions' }).waitFor();
+	await button('Clear search').click();
+	await details.focus();
+	await details.press('Enter');
+	await card.getByRole('heading', { name: 'Greeting 1.0.0' }).waitFor();
+	assert.equal(await details.getAttribute('aria-expanded'), 'true');
+	await dialog.screenshot({ path: path.join(directory, 'expanded-release.png'), animations: 'disabled' });
+	await details.press('Enter');
+	assert.equal(await details.getAttribute('aria-expanded'), 'false');
+	await button('Remove Status Meter').click();
+	await button('Remove Extension').click();
+	await extensionCard(dialog, otherId).waitFor({ state: 'hidden' });
+
+	await install(update, 'Greeting 2.0.0');
+	await card.getByRole('button', { name: 'Update to 2.0.0' }).waitFor();
+	const version = card.getByRole('combobox', { name: 'Installed version' });
+	await version.selectOption({ label: '1.0.0 · Enabled' });
+	await card.getByRole('heading', { name: 'Greeting 1.0.0' }).waitFor();
+	await card.getByRole('button', { name: 'Update to 2.0.0' }).click();
+	await card.getByRole('heading', { name: 'Greeting 2.0.0' }).waitFor();
 	assert.equal(await button('Apply Update').isEnabled(), false);
 	assert.deepEqual((await readProfile()).confirmed, { [id]: v1 });
 	await dialog.getByRole('checkbox', { name: /project read.*read-level/ }).check();
@@ -300,7 +372,7 @@ try {
 		{ package: id, digest: v2, permission: { kind: 'projectRead', scope: 'read-level' } }
 	]);
 	await button('Apply Update').click();
-	await dialog.getByRole('button', { name: `${id} Active`, exact: true }).waitFor();
+	await extensionCard(dialog, id).getByText('Active', { exact: true }).waitFor();
 	await button('Export Host SDK…').click();
 	await pick(app, 'Choose SDK parent folder', 'Folder', directory);
 	await dialog.getByText(sdkDirectory, { exact: true }).waitFor();
@@ -320,6 +392,14 @@ try {
 		.getByRole('listitem')
 		.allTextContents();
 	assert.deepEqual(desktopCandidates, [id + ':greet']);
+} catch (error) {
+	await Promise.allSettled([
+		desktop.page.locator('body').innerText({ timeout: 1000 })
+			.then((body) => writeFile(path.join(directory, 'manager-failure.txt'), body)),
+		desktop.page.screenshot({ path: path.join(directory, 'manager-failure.png'), timeout: 3000 }),
+		writeFile(path.join(directory, 'manager-failure.log'), desktop.log())
+	]);
+	throw error;
 } finally {
 	await desktop.close();
 }
@@ -339,15 +419,15 @@ assert.deepEqual(
 const reopened = await openManager();
 try {
 	const { dialog } = reopened;
-	await dialog.getByRole('button', { name: `${id} Active`, exact: true }).click();
+	await extensionDetails(dialog, id).click();
 	await dialog.getByRole('heading', { name: 'Greeting 2.0.0' }).waitFor();
 	await dialog.getByRole('button', { name: 'Revoke…', exact: true }).click();
 	await dialog.getByRole('button', { name: 'Revoke Approval', exact: true }).click();
-	await dialog.getByRole('button', { name: `${id} Enabled · Unavailable`, exact: true }).waitFor();
+	await extensionCard(dialog, id).getByText('Unavailable', { exact: true }).waitFor();
 	assert.deepEqual((await readProfile()).grants, []);
 	await dialog.getByRole('button', { name: 'Disable', exact: true }).click();
-	await dialog.getByRole('button', { name: `${id} Installed · Disabled`, exact: true }).waitFor();
-	await dialog.getByRole('button', { name: 'Remove…', exact: true }).click();
+	await extensionCard(dialog, id).getByText('Disabled', { exact: true }).waitFor();
+	await dialog.getByRole('button', { name: 'Remove Greeting', exact: true }).click();
 	await dialog.getByRole('button', { name: 'Remove Extension', exact: true }).click();
 	await dialog.getByText('No extensions installed.').waitFor();
 	assert.deepEqual((await readProfile()).installed, {});
