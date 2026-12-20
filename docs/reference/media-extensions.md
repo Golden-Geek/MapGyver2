@@ -3,6 +3,16 @@
 Use the [Golden Extension SDK](../../golden/packages/golden-sdk/README.md) to
 declare an extension and export the host SDK from the MapGyver build you target.
 
+For streamed geometry and the docked 3D editor, see [Streaming 3D sprite scenes](sprite-scenes.md).
+
+Choose **Install from File** in Extension Manager to approve the selected
+archive's scoped permissions and make it active. Installing a new archive for
+an active package updates it in the same step, including newly declared scopes.
+From a terminal, use `MapGyver.exe --install-extension PATH`. Use the manager
+to disable a package or revoke a scope later. File and device selection still
+binds access to the specific resources you choose. Extensions that include
+native helpers use the [native trust review](../../golden/docs/architecture/native-helper-control.md).
+
 - Ship the whole extension against an unchanged host build. Declare its schema,
   shaders, render bindings and editor tools in the package. A capability missing
   from the public SDK is platform work. Exercise it with independent packages

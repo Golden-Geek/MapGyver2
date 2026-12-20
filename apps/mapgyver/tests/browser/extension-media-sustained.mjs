@@ -6,7 +6,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { observeNativeAdapter } from './native-adapter.mjs';
-import { extensionCard, extensionDetails, openNativeEditor } from './native-editor.mjs';
+import { openNativeEditor } from './native-editor.mjs';
 import { windowCaptureSource } from './native-latency.mjs';
 import { screenRecording } from './particle-screen-recording.mjs';
 import { latestSubmittedSchedule } from './particle-trace-stream.mjs';
@@ -114,24 +114,9 @@ const viewport = page.locator('[data-extension-viewport-canvas]:visible');
 const preview = page.locator('[data-panel-id="media-preview"] .native-preview[data-preview-installed="true"]').first();
 const swatches = { red: [1, 0, 0, 1], blue: [0, 0, 1, 1], green: [0, 1, 0, 1] };
 const configure = (screen, definition) => edit('screens', { kind: 'ConfigureScreen', screen: screen.id, definition });
-let stage = 'enable the independent archive';
+let stage = 'connect to the isolated workbench';
 try {
 	token = (await post('session', {})).token;
-	const dialog = page.getByRole('dialog', { name: 'Extensions', exact: true });
-	const button = (name) => dialog.getByRole('button', { name, exact: true });
-	await page.getByRole('button', { name: 'Open File menu' }).click();
-	await page.getByRole('menuitem', { name: 'Manage Extensions…' }).click();
-	await extensionCard(dialog, id).getByText('Disabled', { exact: true }).waitFor();
-	await extensionDetails(dialog, id).click();
-	for (const permission of (canvas ? [/command.*editor/i, /project write.*editor/i] :
-		[/gpu.*compute/i, /command.*brush-editor/i]))
-		await dialog.getByRole('checkbox', { name: permission }).check();
-	await button('Save Approvals').click();
-	await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
-	await button('Apply').click();
-	await extensionCard(dialog, id).getByText('Active', { exact: true }).waitFor();
-	await button('Close').click();
-
 	stage = 'author the fresh reference project';
 	const { reference } = await edit('media', {
 		kind: 'CreateMediaByType', media_type: `blueprint::extensions::${id}:${contribution}`, label

@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { extensionCard, extensionDetails, openNativeEditor } from './native-editor.mjs';
+import { openInitialScreenHeadless } from '../headless/initial-screen-host.mjs';
 
 const execute = promisify(execFile);
 const [toolDirectory, evidenceDirectory, mode] = process.argv.slice(2);
@@ -295,6 +296,33 @@ await writeFile(
 );
 const v2 = (await cli('pack', source, '--host', sdk, '--out', update)).inspection.digest;
 const sdkDirectory = path.join(directory, 'golden-host-sdk');
+const launchDirectory = path.join(directory, 'launch-install');
+await mkdir(launchDirectory);
+const firstRegistry = path.join(launchDirectory, 'installed.json');
+const updatedRegistry = path.join(launchDirectory, 'updated.json');
+const launch = await openInitialScreenHeadless(launchDirectory, {
+	executable,
+	environment,
+	launchArgs: [
+		'--install-extension', baseline,
+		'--export-extension-registry', firstRegistry,
+		'--install-extension', update,
+		'--export-extension-registry', updatedRegistry
+	]
+});
+const requested = [
+	{ kind: 'projectRead', scope: 'read-level', required: true },
+	{ kind: 'projectObserve', scope: 'observe-level', required: false }
+];
+try {
+	const initial = JSON.parse(await readFile(firstRegistry, 'utf8'));
+	const updated = JSON.parse(await readFile(updatedRegistry, 'utf8'));
+	assert.deepEqual(initial.status.active[id].selection, { package: id, digest: v1 });
+	assert.deepEqual(updated.status.active[id].selection, { package: id, digest: v2 });
+	assert.deepEqual(updated.plan.active[id].grants, requested);
+} finally {
+	await launch.close();
+}
 
 const desktop = await openManager();
 let desktopCandidates, development;
@@ -306,7 +334,7 @@ try {
 	const search = dialog.getByRole('searchbox', { name: 'Search extensions' });
 	const install = async (archive, heading) => {
 		await button('Install from File…').click();
-		await pick(app, 'Install Golden extension', 'FilePath', archive);
+		await pick(app, 'Install and enable Golden extension', 'FilePath', archive);
 		await dialog.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 15_000 });
 	};
 	await dialog.getByText('No extensions installed.').waitFor();
@@ -325,8 +353,6 @@ try {
 	const contents = dialog.getByRole('region', { name: 'Package contents', exact: true });
 	await contents.getByText('Declares authored type Greeting', { exact: true }).waitFor();
 	await contents.getByText(`Publishes feature ${contract}`, { exact: true }).waitFor();
-	assert.deepEqual((await readProfile()).confirmed, {});
-	await button('Apply').click();
 	await extensionCard(dialog, id).getByText('Active', { exact: true }).waitFor();
 	assert.deepEqual((await readProfile()).confirmed, { [id]: v1 });
 
@@ -356,22 +382,19 @@ try {
 	await extensionCard(dialog, otherId).waitFor({ state: 'hidden' });
 
 	await install(update, 'Greeting 2.0.0');
-	await card.getByRole('button', { name: 'Update to 2.0.0' }).waitFor();
+	assert.deepEqual((await readProfile()).confirmed, { [id]: v2 });
+	assert.deepEqual((await readProfile()).grants, [
+		{ package: id, digest: v2, permission: { kind: 'projectRead', scope: 'read-level' } },
+		{ package: id, digest: v2, permission: { kind: 'projectObserve', scope: 'observe-level' } }
+	]);
 	const version = card.getByRole('combobox', { name: 'Installed version' });
-	await version.selectOption({ label: '1.0.0 · Enabled' });
+	await version.selectOption({ label: '1.0.0' });
 	await card.getByRole('heading', { name: 'Greeting 1.0.0' }).waitFor();
+	await button('Update').click();
+	await card.getByRole('button', { name: 'Update to 2.0.0' }).waitFor();
+	assert.deepEqual((await readProfile()).confirmed, { [id]: v1 });
 	await card.getByRole('button', { name: 'Update to 2.0.0' }).click();
 	await card.getByRole('heading', { name: 'Greeting 2.0.0' }).waitFor();
-	assert.equal(await button('Apply Update').isEnabled(), false);
-	assert.deepEqual((await readProfile()).confirmed, { [id]: v1 });
-	await dialog.getByRole('checkbox', { name: /project read.*read-level/ }).check();
-	await button('Save Approvals').click();
-	await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
-	assert.deepEqual((await readProfile()).confirmed, { [id]: v1 });
-	assert.deepEqual((await readProfile()).grants, [
-		{ package: id, digest: v2, permission: { kind: 'projectRead', scope: 'read-level' } }
-	]);
-	await button('Apply Update').click();
 	await extensionCard(dialog, id).getByText('Active', { exact: true }).waitFor();
 	await button('Export Host SDK…').click();
 	await pick(app, 'Choose SDK parent folder', 'Folder', directory);
@@ -406,9 +429,7 @@ try {
 
 const headless = await readHeadless();
 assert.deepEqual(headless.status.active[id].selection, { package: id, digest: v2 });
-assert.deepEqual(headless.plan.active[id].grants, [
-	{ kind: 'projectRead', scope: 'read-level', required: true }
-]);
+assert.deepEqual(headless.plan.active[id].grants, requested);
 assert.deepEqual(
 	headless.plan.contributions
 		.filter((entry) => entry.key.contract === contract && entry.declaration.kind === 'provide')
@@ -421,10 +442,13 @@ try {
 	const { dialog } = reopened;
 	await extensionDetails(dialog, id).click();
 	await dialog.getByRole('heading', { name: 'Greeting 2.0.0' }).waitFor();
-	await dialog.getByRole('button', { name: 'Revoke…', exact: true }).click();
+	await dialog.locator('.permission').filter({ hasText: 'read-level' })
+		.getByRole('button', { name: 'Revoke…', exact: true }).click();
 	await dialog.getByRole('button', { name: 'Revoke Approval', exact: true }).click();
 	await extensionCard(dialog, id).getByText('Unavailable', { exact: true }).waitFor();
-	assert.deepEqual((await readProfile()).grants, []);
+	assert.deepEqual((await readProfile()).grants, [
+		{ package: id, digest: v2, permission: { kind: 'projectObserve', scope: 'observe-level' } }
+	]);
 	await dialog.getByRole('button', { name: 'Disable', exact: true }).click();
 	await extensionCard(dialog, id).getByText('Disabled', { exact: true }).waitFor();
 	await dialog.getByRole('button', { name: 'Remove Greeting', exact: true }).click();
@@ -443,6 +467,7 @@ const report = {
 	contract,
 	desktopCandidates,
 	development,
+	launchInstall: { first: v1, updated: v2, grants: requested },
 	headless: headless.status.active[id],
 	revoked: true,
 	removed: true

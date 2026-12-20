@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { extensionCard, extensionDetails, openNativeEditor } from './native-editor.mjs';
@@ -13,17 +13,11 @@ const packageId = 'studio.pressure-marks';
 const chalkId = 'studio.chalk-dots';
 const project = path.join(directory, 'drawing.mapgyver');
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const install = async (archive, id) => [
-	'--install-extension',
-	path.resolve(archive),
-	'--enable-extension',
-	id,
-	sha(await readFile(archive))
-];
+const install = (archive) => ['--install-extension', path.resolve(archive)];
 const native = await openNativeEditor({
 	launchArguments: [
-		...(await install(archive, packageId)),
-		...(chalkArchive ? await install(chalkArchive, chalkId) : [])
+		...install(archive),
+		...(chalkArchive ? install(chalkArchive) : [])
 	]
 });
 const frontend = [];
@@ -98,19 +92,11 @@ try {
 		const details = extensionDetails(dialog, id);
 		if ((await details.getAttribute('aria-expanded')) !== 'true') await details.click();
 	};
-	async function approve(id, scope) {
+	async function reenable(id) {
 		await manager(id);
 		await button('Disable').click();
 		await extensionCard(dialog, id).getByText('Disabled', { exact: true }).waitFor();
-		for (const permission of [
-			new RegExp(`command.*${scope}`, 'i'),
-			new RegExp(`project write.*${scope}`, 'i')
-		]) {
-			await dialog.getByRole('checkbox', { name: permission }).check();
-		}
-		await button('Save Approvals').click();
-		await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
-		await button('Apply').click();
+		await button('Enable').click();
 		await extensionCard(dialog, id).getByText('Active', { exact: true }).waitFor();
 		await button('Close').click();
 	}
@@ -133,12 +119,18 @@ try {
 		await canvas.waitFor();
 		await clearButton.waitFor();
 	};
+	await manager(packageId);
+	await dialog.locator('.permission').filter({ hasText: 'project write · editor' })
+		.getByRole('button', { name: 'Revoke…', exact: true }).click();
+	await button('Revoke Approval').click();
+	await dialog.locator('.permission').filter({ hasText: 'project write · editor' })
+		.getByText(/Unapproved/).waitFor();
+	await button('Close').click();
 	const initialViews = await post('extension-views');
 	const pressureView = initialViews.find(({ id }) => id === `${packageId}:editor`);
 	assert(pressureView, JSON.stringify(initialViews));
 	assert.equal(pressureView.actions, undefined, 'write controls require scoped approval');
-	await approve(packageId, 'editor');
-	if (chalkArchive) await approve(chalkId, 'board');
+	await reenable(packageId);
 	await open(first);
 	await clear.waitFor();
 	const views = await post('extension-views');

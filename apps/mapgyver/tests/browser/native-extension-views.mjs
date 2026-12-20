@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { build, preview } from 'vite';
@@ -17,11 +17,10 @@ assert(
 );
 const directory = path.resolve(evidence);
 await mkdir(directory);
-const launchArguments = ['--install-extension', path.resolve(archive)];
+const launchArguments = ['--stage-extension', path.resolve(archive)];
 if (workbenchReload) {
 	assert(portableTool && unrelatedArchive, 'Supply the portable author tool and an unrelated Level archive.');
-	const digest = createHash('sha256').update(await readFile(unrelatedArchive)).digest('hex');
-	launchArguments.push('--install-extension', path.resolve(unrelatedArchive), '--enable-extension', 'studio.levels', digest);
+	launchArguments.push('--install-extension', path.resolve(unrelatedArchive));
 }
 
 async function beginViewportDrag(page, canvas) {
@@ -205,12 +204,14 @@ try {
 		await extensionDetails(dialog, 'studio.views').click();
 	}
 	await manager('Disabled');
-	assert(await button('Apply').isDisabled());
-	await dialog.getByRole('checkbox', { name: /project read.*meter/ }).check();
-	await button('Save Approvals').click();
-	await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
-	await button('Apply').click();
+	await button('Enable').click();
 	await extensionCard(dialog, 'studio.views').getByText('Active', { exact: true }).waitFor();
+	if (viewportEdit) {
+		const permission = dialog.locator('.permission').filter({ hasText: 'project write · meter' });
+		await permission.getByRole('button', { name: 'Revoke…', exact: true }).click();
+		await button('Revoke Approval').click();
+		await permission.getByText(/Unapproved/).waitFor();
+	}
 	await button('Close').click();
 	let [descriptor] = await query('extension-views');
 	assert.equal(descriptor.id, 'studio.views:meter');
@@ -309,11 +310,7 @@ try {
 		assert.equal(gainAt(await snapshot()), 4);
 		await manager('Active');
 		await button('Disable').click();
-		await dialog.getByRole('checkbox', { name: /command.*meter/i }).check();
-		await dialog.getByRole('checkbox', { name: /project write.*meter/i }).check();
-		await button('Save Approvals').click();
-		await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
-		await button('Apply').click();
+		await button('Enable').click();
 		await extensionCard(dialog, 'studio.views').getByText('Active', { exact: true }).waitFor();
 		await button('Close').click();
 		[descriptor] = await query('extension-views');

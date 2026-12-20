@@ -60,7 +60,7 @@ async function launch(name, flags, expected = 0) {
 	}
 }
 
-await launch('review', ['--install-extension', filename, '--review-extension-native', packageId, digest, reviewPath]);
+await launch('review', ['--stage-extension', filename, '--review-extension-native', packageId, digest, reviewPath]);
 const review = JSON.parse(await readFile(reviewPath, 'utf8'));
 assert.deepEqual(review.reviewed.selection, { package: packageId, digest });
 assert.match(review.warning, /operating-system privileges/);

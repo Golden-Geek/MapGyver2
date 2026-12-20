@@ -60,11 +60,6 @@ try {
 	await page.getByRole('button', { name: 'Open File menu' }).click();
 	await page.getByRole('menuitem', { name: 'Manage Extensions…' }).click();
 	await extensionDetails(dialog, 'fixture.pointer-lamp').click();
-	await dialog.getByRole('checkbox', { name: /gpu.*compute/i }).check();
-	await dialog.getByRole('checkbox', { name: /command.*aim/i }).check();
-	await dialog.getByRole('button', { name: 'Save Approvals' }).click();
-	await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
-	await dialog.getByRole('button', { name: 'Apply' }).click();
 	await extensionCard(dialog, 'fixture.pointer-lamp').getByText('Active', { exact: true }).waitFor();
 	await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 	const { reference } = await media({ kind: 'CreateMediaByType', media_type: 'blueprint::extensions::fixture.pointer-lamp:lamp' });

@@ -17,7 +17,7 @@ const fieldExtent = { width: 1920, height: 1080 };
 const resizedExtent = { width: 1281, height: 721 };
 const traces = path.join(directory, 'traces');
 const native = await openNativeEditor({
-	launchArguments: ['--install-extension', path.resolve(archive)],
+	launchArguments: ['--stage-extension', path.resolve(archive)],
 	environment: {
 		MAPGYVER_NATIVE_DIAGNOSTICS: traces,
 		MAPGYVER_GPU_PASSES: '1',
@@ -495,12 +495,7 @@ try {
 	const contents = dialog.getByRole('region', { name: 'Package contents', exact: true });
 	await contents.getByText('Adds panel Trail Field', { exact: true }).waitFor();
 	await contents.getByText('Adds media source Trail Field', { exact: true }).waitFor();
-	assert(await button('Apply').isDisabled());
-	await dialog.getByRole('checkbox', { name: /gpu.*compute/i }).check();
-	await dialog.getByRole('checkbox', { name: /command.*brush-editor/i }).check();
-	await button('Save Approvals').click();
-	await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
-	await button('Apply').click();
+	await button('Enable').click();
 	await extensionCard(dialog, packageId).getByText('Active', { exact: true }).waitFor();
 	await button('Close').click();
 

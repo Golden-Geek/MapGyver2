@@ -60,8 +60,7 @@ const receipt = {
 const desktopStart = performance.now();
 const native = await openNativeEditor({
 	executable, appDataDirectory: isolation.APPDATA, environment: { LOCALAPPDATA: isolation.LOCALAPPDATA },
-	launchArguments: ['--install-extension', archive, '--install-extension', untouched,
-		'--enable-extension', unrelated, receipt.unrelated]
+	launchArguments: ['--install-extension', archive, '--install-extension', untouched]
 });
 receipt.coldDesktopMs = performance.now() - desktopStart;
 const { page } = native;
@@ -151,11 +150,6 @@ try {
 	await openManager();
 	const details = extensionDetails(dialog, id);
 	if ((await details.getAttribute('aria-expanded')) === 'false') await details.click();
-	const scopes = [/command.*sample/i, /project read.*sample/i, /project write.*sample/i, /project read.*meter/i];
-	for (const name of scopes) await dialog.getByRole('checkbox', { name }).check();
-	await button('Save Approvals').click();
-	await dialog.getByText('Approvals saved.', { exact: true }).waitFor();
-	await button('Apply').click();
 	await extensionCard(dialog, id).getByText('Active', { exact: true }).waitFor();
 	await button('Close').click();
 
