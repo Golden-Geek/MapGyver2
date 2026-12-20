@@ -13,6 +13,9 @@ const accent = {
 const transform = { id: transformId, major: 1, minMinor: 0 } as const;
 const index = 'studio.cue-bank.index@1';
 const state = 'studio.cue-controller.state@1';
+const commandTurn = 'studio.cue-controller.command-turn@1';
+const markCommand = 'studio.cue-bank:mark';
+const advanceCommand = 'studio.cue-controller:advance';
 const accentKey = 'studio.cue-bank.accent@1';
 const commandContract = 'studio.cue-controller.advance';
 const commandType = 'studio.cue-controller:cue-state';
@@ -47,7 +50,9 @@ export default defineExtension({
 		{ kind: 'projectRead', scope: 'advance', required: false },
 		{ kind: 'projectWrite', scope: 'advance', required: false },
 		{ kind: 'projectRead', scope: 'cue-state', required: false },
-		{ kind: 'projectObserve', scope: 'cue-state', required: false }
+		{ kind: 'projectObserve', scope: 'cue-state', required: false },
+		{ kind: 'command', scope: 'bank-mark', required: false },
+		{ kind: 'command', scope: 'self-advance', required: false }
 	],
 	authoredTypes: [{
 		id: commandType, schema: 1, label: 'Cue State', help: '',
@@ -69,6 +74,10 @@ export default defineExtension({
 		target: commandType, read: ['value', 'witness'], write: ['value', 'witness'],
 		placements: ['menu', 'toolbar', 'nodeContext']
 	}],
+	usesCommands: [
+		{ id: markCommand, scope: 'bank-mark' },
+		{ id: advanceCommand, scope: 'self-advance' }
+	],
 	publishes: [{
 		owner: id, key: 'studio.cue-controller.advance@1', minor: 0,
 		documentation: 'Advance the cue level and update its advance count.',
@@ -81,9 +90,29 @@ export default defineExtension({
 	}],
 	usesServices: [
 		{ owner: 'studio.cue-bank', key: index, minMinor: 0, optional: true, methods: ['contains'] },
-		{ owner: id, key: state, minMinor: 0, optional: false, methods: ['check', 'observe'] }
+		{ owner: id, key: state, minMinor: 0, optional: false, methods: ['check', 'observe', 'availability'] },
+		{ owner: id, key: commandTurn, minMinor: 0, optional: false, methods: ['apply'] }
 	],
 	publishesServices: [
+		{
+			owner: id, key: commandTurn, minor: 0, effect: 'projectCommand', cancellation: 'cancel',
+			methods: [{
+				id: 'apply', handler: 'apply-command', scope: 'controller-read',
+				input: schema.document(schema.record([
+					schema.field('command', schema.enum(['mark', 'advance'])),
+					schema.field('target', schema.uuid()),
+					schema.field('twice', schema.boolean())
+				])),
+				output: schema.document(schema.record([
+					schema.field('level', schema.number(-1, 20)),
+					schema.field('origin', schema.string(80)),
+					schema.field('implementation', schema.string(96)),
+					schema.field('generation', schema.string(20)),
+					schema.field('diagnostic', schema.string(48))
+				])),
+				budget: { maxInputBytes: 192, maxOutputBytes: 384, timeoutMs: 1500 }
+			}]
+		},
 		{
 			owner: id,
 			key: state,
@@ -91,6 +120,12 @@ export default defineExtension({
 			effect: 'readOnly',
 			cancellation: 'cancel',
 			methods: [
+				{
+					id: 'availability', handler: 'check-commands', scope: 'controller-read',
+					input: schema.document(schema.boolean()),
+					output: schema.document(schema.string(32)),
+					budget: { maxInputBytes: 16, maxOutputBytes: 32, timeoutMs: 300 }
+				},
 				{
 					id: 'check',
 					handler: 'check-cue',
@@ -163,7 +198,28 @@ export default defineExtension({
 	],
 	activate(ctx) {
 		let observed = false;
+		let commandAvailability: 'available' | 'unavailable' | 'permissionDenied' = 'unavailable';
 		let observation: ProjectObservation | undefined;
+		ctx.commands.onAvailability((entries) => {
+			commandAvailability = entries.find(({ id }) => id === markCommand)?.status.kind ?? 'unavailable';
+		});
+		ctx.services.bind('check-commands', () => commandAvailability);
+		ctx.services.bind('apply-command', async ({ command, target, twice }, { commands }) => {
+			const selected = command === 'mark' ? markCommand : advanceCommand;
+			const result = { level: -1, origin: '', implementation: '', generation: '', diagnostic: '' };
+			try {
+				const receipt = await commands.invoke(selected, target);
+				if (receipt.command !== selected) throw new Error('Unexpected command receipt');
+				result.level = levelValue(receipt.output.value);
+				result.origin = receipt.origin;
+				result.implementation = receipt.implementation;
+				result.generation = receipt.projectGeneration;
+				if (twice) await commands.invoke(selected, target);
+			} catch (error) {
+				result.diagnostic = errorCode(error);
+			}
+			return result;
+		});
 		ctx.services.onAvailability((entries) => {
 			observed = entries.some(({ key, status }) => key === index && status.kind === 'available');
 		});

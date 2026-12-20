@@ -165,6 +165,7 @@ async function connectUi(host) {
 	return request;
 }
 const commandId = `${consumer.package}:advance`;
+const markId = `${publisher.package}:mark`;
 try {
 	const registry = JSON.parse(await readFile(registryPath, 'utf8'));
 	for (const { package: id, digest } of [publisher, consumer])
@@ -189,7 +190,8 @@ try {
 		registry.plan.features.some(({ descriptor }) => descriptor.key === 'studio.cue-bank.accent@1')
 	);
 	const request = await connectUi(live);
-	assert(!(await request('extension-commands')).some((command) => command.id === commandId));
+	const catalog = await request('extension-commands');
+	assert(!catalog.some(({ id }) => id === commandId || id === markId));
 } finally {
 	await live.close();
 	await writeFile(path.join(map, 'host.log'), live.log());
@@ -206,9 +208,11 @@ const product = await openInitialScreenHeadless(approved, {
 	environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' }
 });
 let mapgyverCommand;
+let mapgyverMark;
 try {
 	const request = await connectUi(product);
-	const command = (await request('extension-commands')).find((command) => command.id === commandId);
+	const catalog = await request('extension-commands');
+	const command = catalog.find((command) => command.id === commandId);
 	assert(command, 'approved package command is listed by the ordinary catalog');
 	const snapshot = () => request('snapshot', { scope: 'wholeGraph' });
 	const project = await snapshot();
@@ -228,15 +232,15 @@ try {
 	const initial = await snapshot();
 	const item = initial.nodes.find((node) => node.authored_type === type);
 	assert(item, 'package-owned Cue State');
-	const invoke = () =>
+	const invoke = (id = command.id, target = item.uuid) =>
 		request('intent', {
 			kind: 'invokeAppOperation',
 			namespace: 'golden.extension-command',
 			operation: 'invoke',
-			payload: { id: command.id, target: item.uuid }
+			payload: { id, target }
 		});
-	const value = (snapshot, field) => {
-		const current = snapshot.nodes.find((node) => node.uuid === item.uuid);
+	const value = (snapshot, field, target = item.uuid) => {
+		const current = snapshot.nodes.find((node) => node.uuid === target);
 		assert(current, 'saved item retains its persistent identity');
 		return snapshot.nodes.find((node) => current.children.includes(node.node_id) && node.decl_id === field)
 			.data.param.value.Float;
@@ -274,6 +278,38 @@ try {
 		reopened: reapplied.result.value
 	};
 	await writeFile(path.join(approved, 'command.json'), JSON.stringify(mapgyverCommand, null, 2));
+
+	// Compare the ordinary product action with the other package's guest call in Level.
+	const guest = traces[0].find((entry) => entry.guestCommand === markId);
+	assert.equal(guest.singleCommit.origin, consumer.package);
+	const mark = catalog.find(({ id }) => id === markId);
+	assert.equal(mark.targetAuthoredType, `${publisher.package}:cue-mark`);
+	const markBlueprint = `blueprint::extensions::authored::${mark.targetAuthoredType}`;
+	const parent = reopened.nodes.find((node) =>
+		node.creatable_user_items?.some((entry) => entry.node_type === markBlueprint)
+	);
+	const added = await request('intent', {
+		kind: 'createUserItem',
+		parent: parent.node_id,
+		node_type: markBlueprint
+	});
+	assert(added.success, JSON.stringify(added));
+	const before = await snapshot();
+	const target = before.nodes.find((node) => node.authored_type === mark.targetAuthoredType).uuid;
+	assert.equal(value(before, 'value', target), 2);
+	const applied = await invoke(mark.id, target);
+	assert(applied.success, JSON.stringify(applied));
+	assert.equal(applied.result.value.implementation, guest.singleCommit.implementation);
+	assert.deepEqual(applied.result.value.output, { value: { Float: guest.singleCommit.level } });
+	const history = [];
+	for (const kind of [null, 'undo', 'redo', 'undo', 'redo']) {
+		if (kind) assert((await request('intent', { kind })).success);
+		const current = await snapshot();
+		assert.equal(current.history.undo_len, before.history.undo_len + (kind === 'undo' ? 0 : 1));
+		history.push({ Float: value(current, 'value', target) });
+	}
+	assert.deepEqual(history, guest.history);
+	mapgyverMark = { id: mark.id, decision: applied.result.value, history };
 } finally {
 	await product.close();
 	await writeFile(path.join(approved, 'host.log'), product.log());
@@ -288,7 +324,8 @@ const verification = {
 	identicalArchiveRebuilds: 2,
 	identicalTraces: traces.length,
 	mapgyverOptionalLevel: 'absent',
-	mapgyverCommand
+	mapgyverCommand,
+	mapgyverMark
 };
 await writeFile(
 	path.join(output, 'verification.json'),
