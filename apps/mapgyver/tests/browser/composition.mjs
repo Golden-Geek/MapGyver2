@@ -152,6 +152,15 @@ export async function verifyCompositionUi({
 		await control.waitFor();
 		assert.equal(await control.getAttribute('data-instance-drop-target'), id);
 	}
+	async function selectOffPageChild() {
+		await main.getByRole('button', { name: 'Next instances', exact: true }).click();
+		await main.getByText('Page 2 / 2', { exact: true }).waitFor();
+		await main.getByRole('button', { name: 'Select Off-page child', exact: true }).press('Enter');
+		await selectedChild(main, selected);
+		await main.getByRole('button', { name: 'Previous instances', exact: true }).click();
+		await main.getByText('Page 1 / 2', { exact: true }).waitFor();
+		await selectedChild(main, selected);
+	}
 	async function pressItem(currentPanel, reference, item, held = async () => {}) {
 		const hit = currentPanel.getByRole('button', { name: `Select ${item.label}`, exact: true });
 		const rect = await hit.boundingBox();
@@ -227,7 +236,7 @@ export async function verifyCompositionUi({
 			'ordinary settings stay in Inspector'
 		);
 		stage = 'off-page selected child and generic Inspector';
-		await select('Off-page child');
+		await selectOffPageChild();
 		await target(main, owners[0]);
 		await widgets.number('Position').waitFor();
 		stage = 'backend canvas transform toolbar and ordinary node menu';
@@ -353,7 +362,7 @@ export async function verifyCompositionUi({
 			() => main.getAttribute('data-composition-busy'),
 			(value) => value === 'false'
 		);
-		await select('Off-page child');
+		await selectOffPageChild();
 		await inspector('Off-page child');
 		stage = 'media enabled metadata keeps disabled Composition children visible and editable';
 		assert.equal(
@@ -398,25 +407,14 @@ export async function verifyCompositionUi({
 			() => inspect(owners[0]),
 			(value) => isDeepStrictEqual(value, initialEnabled)
 		);
-		const enableFromMenu = async (label) => {
-			const manager = page.locator('section[aria-label="Medias"]');
-			const search = manager.locator('input[type="search"]');
-			await search.fill('Off-page child');
-			await manager
-				.getByRole('treeitem', { name: 'Off-page child', exact: true })
-				.getByRole('button', { name: 'Off-page child', exact: true })
-				.click({ button: 'right' });
-			await page.getByRole('menuitem', { name: label, exact: true }).click();
-			await search.fill('');
-		};
-		await enableFromMenu('Disable');
+		await compositionNodeMenuAction(page, main, 'Disable');
 		await wait(
 			() => inspect(owners[0]),
 			(value) => !value.instances.at(-1).definition.enabled
 		);
 		await inspector('Off-page child');
 		await selectedChild(main, selected);
-		await enableFromMenu('Enable');
+		await compositionNodeMenuAction(page, main, 'Enable');
 		await wait(
 			() => inspect(owners[0]),
 			(value) => isDeepStrictEqual(value, initialEnabled)

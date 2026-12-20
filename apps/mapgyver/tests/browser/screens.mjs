@@ -41,7 +41,7 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 		const tab = page.getByRole('tab').filter({ hasText: /^Screens$/ });
 		await tab.click();
 		const manager = page.locator('section[aria-label="Screens"]');
-		const editor = page.locator('section[aria-label="Screen Warping"]');
+		const editor = page.locator('section[data-panel-id="screen-warp"]');
 		const controls = screenParameterControls(page);
 		const warpTab = page.getByRole('tab').filter({ hasText: /^Screen Warping(?::|$)/ });
 		let snapshot = await screens();
@@ -54,13 +54,14 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 		}
 		const id = snapshot.screens[0].id;
 		const first = snapshot.screens[0].surfaces[0].reference;
-		await controls.fields(['Target', 'Width', 'Height', 'Sender name', 'Anti-aliasing'], wait);
+		await manager.getByRole('button', { name: snapshot.screens[0].label, exact: true }).click();
+		await controls.choice('Target').waitFor();
 		await warpTab.click();
-		await editor.locator('.native-preview').waitFor();
+		await editor.locator('.native-preview, .browser-preview').waitFor();
 		const backgrounds = await page.evaluate(() => {
 			const app = document.querySelector('.app');
 			const previous = app.style.getPropertyValue('--gc-workbench-background');
-			// Exercise the native underlay's transparent root without claiming native pixels.
+			// Verify that browser panels retain their theme with a transparent workbench root.
 			app.style.setProperty('--gc-workbench-background', 'transparent');
 			const theme = document.createElement('div');
 			theme.style.backgroundColor = 'var(--gc-color-panel)';
@@ -69,7 +70,7 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 			try {
 				const background = (element) => getComputedStyle(element).backgroundColor;
 				const manager = document.querySelector('section[aria-label="Screens"]');
-				const editor = document.querySelector('section[aria-label="Screen Warping"]');
+				const editor = document.querySelector('section[data-panel-id="screen-warp"]');
 				return {
 					theme: background(theme),
 					workbenchTheme: getComputedStyle(theme).color,
@@ -94,12 +95,7 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 		assert.equal(backgrounds.root, 'rgba(0, 0, 0, 0)');
 		for (const separator of backgrounds.separators)
 			assert.equal(separator, `${backgrounds.workbenchTheme} 0px 0px 0px 3px`);
-		assert.equal(
-			backgrounds.preview,
-			'rgba(0, 0, 0, 0)',
-			'Native aperture ancestors stay transparent'
-		);
-		for (const area of ['manager', 'inspector'])
+		for (const area of ['manager', 'inspector', 'preview'])
 			assert.equal(backgrounds[area], backgrounds.theme, `${area} retains the opaque panel theme`);
 		assert.notEqual(
 			backgrounds.toolbar,
@@ -110,13 +106,16 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 		await wait(screens, (value) => value.screens[0].label === 'UI Screen');
 		stage = 'generic Screen target Parameters';
 		await controls.choice('Target').selectOption('Fullscreen');
-		await controls.fields(['Target', 'Display', 'Anti-aliasing'], wait);
+		await controls.fields(['Target', 'Display', 'Anti-aliasing', 'Frame rate'], wait);
 		assert.equal(
 			await controls.choice('Display').inputValue(),
 			(await screens()).screens[0].definition.target?.display ?? ''
 		);
 		await controls.choice('Target').selectOption('Rectangle');
-		await controls.fields(['Target', 'Left', 'Top', 'Width', 'Height', 'Anti-aliasing'], wait);
+		await controls.fields(
+			['Target', 'Left', 'Top', 'Width', 'Height', 'Anti-aliasing', 'Frame rate'],
+			wait
+		);
 		const widthParameter = await controls.parameter('Width').getAttribute('data-node-id');
 		for (const [label, value, read] of [
 			['Left', -100, (target) => target.bounds.left],
@@ -128,7 +127,14 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 			await wait(screens, (snapshot) => read(snapshot.screens[0].definition.target) === value);
 		}
 		await controls.choice('Target').selectOption('Shared Texture');
-		await controls.fields(['Target', 'Width', 'Height', 'Sender name', 'Anti-aliasing'], wait);
+		await controls.fields(
+			['Target', 'Width', 'Height', 'Sender name', 'Anti-aliasing', 'Frame rate'],
+			wait
+		);
+		const senderToggle = controls
+			.parameter('Sender name')
+			.getByRole('switch', { name: 'Toggle node enabled' });
+		if ((await senderToggle.getAttribute('aria-checked')) === 'false') await senderToggle.click();
 		await controls.setText('Sender name', 'Parameter UI output');
 		await wait(
 			screens,
@@ -207,16 +213,19 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 			(await screens()).screens[0].surfaces[1].definition.quad.corners[index];
 		async function begin(index = 0) {
 			await ready();
-			await svg.scrollIntoViewIfNeeded();
+			const handles = editor.getByRole('group', { name: 'Warp handles for UI Surface' });
+			const handle = handles.getByRole('button', { name: `Warp corner ${index + 1}` });
+			// Toolbar history moves focus out of the warp editor and hides its handles.
+			if (!(await handle.isVisible())) {
+				await manager.getByRole('button', { name: 'UI Surface', exact: true }).click();
+				await editor.getByRole('button', { name: 'Corners', exact: true }).click();
+				await ready();
+			}
+			await handle.hover();
 			const rect = await svg.boundingBox();
 			assert(
 				rect && rect.width > 20 && rect.height > 20,
 				'naturally rendered mapping controls need geometry'
-			);
-			const current = await corner(index);
-			await page.mouse.move(
-				rect.x + current.x * rect.width + (current.x >= 1 ? -0.5 : 0.5),
-				rect.y + current.y * rect.height + (current.y >= 1 ? -0.5 : 0.5)
 			);
 			await page.mouse.down();
 			const started = await svg.boundingBox();
@@ -254,9 +263,10 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 		await wait(corner, (point) => near(point, { x: 0.18, y: 0.16 }));
 		assert.deepEqual(await screens(), dragged);
 		stage = 'invalid mapping';
+		const invalidCorner = { x: 1.1, y: 1.1 };
 		rect = await begin();
-		await move(rect, { x: 1.1, y: 1.1 });
-		await wait(corner, (point) => near(point, { x: 1.1, y: 1.1 }));
+		await move(rect, invalidCorner);
+		await wait(corner, (point) => near(point, invalidCorner));
 		await svg.locator('polygon.invalid').waitFor();
 		assert.equal(await editor.getByRole('alert').count(), 0);
 		await page.mouse.up();
@@ -276,7 +286,7 @@ export async function verifyScreenUi({ base, post, media, inspectMedia }) {
 			'invalid shapes are ordinary undoable authored edits'
 		);
 		await redo();
-		await wait(corner, (point) => near(point, { x: 1.1, y: 1.1 }));
+		await wait(corner, (point) => near(point, invalidCorner));
 		assert.deepEqual(await screens(), invalid);
 		await undo();
 		await wait(corner, (point) => near(point, { x: 0.18, y: 0.16 }));
