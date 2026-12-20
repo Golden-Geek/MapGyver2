@@ -6,6 +6,9 @@ on:
       qualification:
         type: boolean
         default: false
+      windows_x64_only:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,6 +19,7 @@ env:
 
 jobs:
   macos-workbench:
+    if: ${{ !inputs.windows_x64_only }}
     name: MapGyver macOS bundle (${{ matrix.architecture }})
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -192,6 +196,7 @@ jobs:
         run: node apps/mapgyver/tests/browser/portable-rectangle.mjs
 
   linux-workbench:
+    if: ${{ !inputs.windows_x64_only }}
     name: MapGyver Ubuntu x64 package
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -331,7 +336,7 @@ jobs:
           $packageArguments = @('--tauri', 'build', '--without-bundled-ndi', '--', '--locked')
           ./tools/mapgyver/ffmpeg/with-ffmpeg.ps1 @packageArguments
 
-      - name: Verify the installer and archive corresponding source
+      - name: Verify the Windows x64 installer
         timeout-minutes: 8
         shell: pwsh
         run: |
@@ -339,6 +344,11 @@ jobs:
           if ($installers.Count -ne 1) { throw 'Expected one MapGyver Windows x64 installer.' }
           ./apps/mapgyver/tests/package/silent-install.ps1 -Installer $installers[0].FullName -ExpectOmt
           Copy-Item -LiteralPath $installers[0].FullName -Destination "target/MapGyver2-$env:MAPGYVER_PACKAGE_ID-windows-x64-setup.exe"
+
+      - name: Archive the corresponding FFmpeg source
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
           tar -czf "target/MapGyver2-$env:MAPGYVER_PACKAGE_ID-ffmpeg-source.tar.gz" -C target/ffmpeg-source/source-kit .
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 

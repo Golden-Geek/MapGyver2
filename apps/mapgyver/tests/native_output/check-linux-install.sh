@@ -95,7 +95,10 @@ if [[ -d /author-tool ]]; then
     status=0
     MAPGYVER_TEST_FFMPEG=/tmp/qualification-ffmpeg \
         node /tests/package/extension-sdk.mjs "$test_binary" /author-tool "$sdk_output/sdk" "$binary" || status=$?
-    if [[ -d "$sdk_output/sdk" ]]; then cp -a "$sdk_output/sdk" /sdk-evidence/; fi
+    if [[ -d "$sdk_output/sdk" ]]; then
+        cp -a "$sdk_output/sdk" /sdk-evidence/
+        chown -R "$(stat -c '%u:%g' /sdk-evidence)" /sdk-evidence/sdk
+    fi
     exit "$status"
 fi
 CONTAINER

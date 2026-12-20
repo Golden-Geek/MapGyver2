@@ -7,9 +7,12 @@ on:
         description: Platforms to qualify
         type: choice
         default: all
-        options: [all, desktop, linux-arm, windows-arm64, extension-installed-sdk, extension-lifecycle, extension-video, extension-audio, extension-timeline, extension-graph, extension-resources, extension-native-control, extension-native-linux, extension-native-macos, extension-native-external, extension-native-gpu]
+        options: [all, desktop, linux-arm, windows-x64, windows-arm64, extension-installed-sdk, extension-lifecycle, extension-video, extension-audio, extension-timeline, extension-graph, extension-resources, extension-native-control, extension-native-linux, extension-native-macos, extension-native-external, extension-native-gpu]
       package_run:
         description: Qualification run containing the installers for extension-installed-sdk
+        type: string
+      windows_x64_package_run:
+        description: Optional replacement package run for the Windows x64 installed SDK check
         type: string
       arm64_particle_performance:
         description: Include hardware particle performance measurements on Windows ARM64
@@ -25,10 +28,11 @@ permissions:
 
 jobs:
   desktop:
-    if: inputs.platform == 'all' || inputs.platform == 'desktop'
+    if: inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'windows-x64'
     uses: ./.github/workflows/mapgyver-platform.yml
     with:
       qualification: true
+      windows_x64_only: ${{ inputs.platform == 'windows-x64' }}
 
   linux-arm:
     if: inputs.platform == 'all' || inputs.platform == 'linux-arm'
@@ -99,7 +103,7 @@ jobs:
         id: package
         env:
           GH_TOKEN: ${{ github.token }}
-          PACKAGE_RUN: ${{ inputs.package_run }}
+          PACKAGE_RUN: ${{ matrix.target == 'windows-x64' && inputs.windows_x64_package_run || inputs.package_run }}
           ARTIFACT: ${{ matrix.artifact }}
           TARGET: ${{ matrix.target }}
         run: |
@@ -125,7 +129,13 @@ jobs:
       - name: Install pinned Rust on Windows
         if: runner.os == 'Windows'
         shell: pwsh
-        run: ./tools/bootstrap/install-rust-toolchain.ps1
+        env:
+          MSVC_ARCHITECTURE: ${{ matrix.msvc }}
+        run: |
+          ./tools/bootstrap/install-rust-toolchain.ps1
+          $linker = (Get-Command link.exe -CommandType Application).Source
+          $target = if ($env:MSVC_ARCHITECTURE -eq 'arm64') { 'AARCH64' } else { 'X86_64' }
+          "CARGO_TARGET_${target}_PC_WINDOWS_MSVC_LINKER=$linker" >> $env:GITHUB_ENV
       - name: Install pinned Rust on Unix
         if: runner.os != 'Windows'
         run: sh tools/bootstrap/install-rust-toolchain.sh
