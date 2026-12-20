@@ -211,7 +211,7 @@ pub(super) fn validate_view_actions(
         unreachable!("validated canvas sample fields");
     };
     if actions.iter().any(|action| match action {
-        Stroke { id, max_samples } => id.as_str() != "brush" || max_samples > max_rows,
+        Stroke { id, max_samples, .. } => id.as_str() != "brush" || max_samples > max_rows,
         Command { id, .. } => id.as_str() != "clear",
         super::ExtensionViewportAction::Pointer { .. } => true,
     }) {
