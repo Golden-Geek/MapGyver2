@@ -86,6 +86,7 @@ sys.stdout.buffer.write(sample.tobytes())
 	}
 	async function frame(label, reference, expected, [x, y] = [0.5, 0.5]) {
 		const deadline = Date.now() + 15000;
+		let image;
 		let rgb;
 		while (Date.now() < deadline) {
 			const response = await request('browser-preview', {
@@ -94,7 +95,7 @@ sys.stdout.buffer.write(sample.tobytes())
 				refresh: true
 			});
 			if (response.status === 200) {
-				const image = Buffer.from(await response.arrayBuffer());
+				image = Buffer.from(await response.arrayBuffer());
 				rgb = Array.from(readPixel(image, x, y));
 				if (
 					rgb.length === 3 &&
@@ -106,6 +107,7 @@ sys.stdout.buffer.write(sample.tobytes())
 			}
 			await delay(80);
 		}
+		if (image) await writeFile(path.join(root, 'last-preview.jpg'), image);
 		assert.fail(`${label}: last pixel ${JSON.stringify(rgb)}\n${host.log()}`);
 	}
 	try {

@@ -234,7 +234,9 @@ jobs:
             ${{ runner.temp }}/installed-sdk/sdk/*.log
             ${{ runner.temp }}/installed-sdk/sdk/sdk/*
             ${{ runner.temp }}/installed-sdk/sdk/color-host/*/host.log
+            ${{ runner.temp }}/installed-sdk/sdk/color-host/*/last-preview.jpg
             ${{ runner.temp }}/installed-sdk/sdk/trail-field-host/host.log
+            ${{ runner.temp }}/installed-sdk/sdk/trail-field-host/last-preview.jpg
           if-no-files-found: ignore
 
   extension-lifecycle:
