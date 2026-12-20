@@ -1,4 +1,5 @@
 import { defineExtension, schema } from '@golden/sdk';
+import type { ProjectObservation } from '@golden/sdk';
 
 const id = 'studio.cue-controller';
 const accentId = 'studio.cue-bank.accent';
@@ -14,6 +15,17 @@ const index = 'studio.cue-bank.index@1';
 const state = 'studio.cue-controller.state@1';
 const accentKey = 'studio.cue-bank.accent@1';
 
+function levelValue(value: ProjectObservation['snapshot']['values'][string] | undefined) {
+	if (!value || !('Float' in value)) throw new Error('Value must be a Float');
+	return value.Float;
+}
+
+function errorCode(error: unknown) {
+	return error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+		? error.code
+		: 'unknown';
+}
+
 export default defineExtension({
 	id,
 	name: 'Cue Controller',
@@ -28,7 +40,7 @@ export default defineExtension({
 	],
 	usesServices: [
 		{ owner: 'studio.cue-bank', key: index, minMinor: 0, optional: true, methods: ['contains'] },
-		{ owner: id, key: state, minMinor: 0, optional: false, methods: ['check'] }
+		{ owner: id, key: state, minMinor: 0, optional: false, methods: ['check', 'observe'] }
 	],
 	publishesServices: [
 		{
@@ -52,6 +64,35 @@ export default defineExtension({
 						])
 					),
 					budget: { maxInputBytes: 64, maxOutputBytes: 128, timeoutMs: 300 }
+				},
+				{
+					id: 'observe',
+					handler: 'observe-level',
+					scope: 'controller-read',
+					input: schema.document(
+						schema.record([
+							schema.field(
+								'op',
+								schema.enum(['open', 'poll', 'resnapshot', 'dispose', 'concurrent', 'abandon'])
+							),
+							schema.field('target', schema.uuid()),
+							schema.field('field', schema.string(32))
+						])
+					),
+					output: schema.document(
+						schema.record([
+							schema.field('value', schema.number(-1, 20)),
+							schema.field('changes', schema.list(
+								schema.record([
+									schema.field('field', schema.string(32)),
+									schema.field('from', schema.number(0, 20)),
+									schema.field('to', schema.number(0, 20))
+								]), 64
+							)),
+							schema.field('diagnostic', schema.string(48))
+						])
+					),
+					budget: { maxInputBytes: 160, maxOutputBytes: 4096, timeoutMs: 500 }
 				}
 			]
 		}
@@ -76,6 +117,7 @@ export default defineExtension({
 	],
 	activate(ctx) {
 		let observed = false;
+		let observation: ProjectObservation | undefined;
 		ctx.services.onAvailability((entries) => {
 			observed = entries.some(({ key, status }) => key === index && status.kind === 'available');
 		});
@@ -90,9 +132,7 @@ export default defineExtension({
 					await features.invoke(accentKey, { level: name === 'invalid' ? 21 : 3 }, implementation);
 					return { observed, found: false, accent: 0, diagnostic: 'unexpected_success' };
 				} catch (error) {
-					const diagnostic = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
-						? error.code : 'unknown';
-					return { observed, found: false, accent: 0, diagnostic };
+					return { observed, found: false, accent: 0, diagnostic: errorCode(error) };
 				}
 			}
 			if (name === 'exact') {
@@ -103,6 +143,45 @@ export default defineExtension({
 			const found = contains ? await contains(name) : false;
 			const accent = found ? (await features.invoke(accentKey, { level: 3 })).level : 0;
 			return { observed, found, accent, diagnostic: '' };
+		});
+		ctx.services.bind('observe-level', async ({ op, target, field }, { events }) => {
+			const empty = { value: -1, changes: [], diagnostic: '' };
+			try {
+				if (op === 'open') {
+					const opened = await events.subscribe('levels', target, [field]);
+					observation?.dispose();
+					observation = opened;
+					return { ...empty, value: levelValue(opened.snapshot.values[field]) };
+				}
+				if (!observation) return { ...empty, diagnostic: 'closed' };
+				if (op === 'dispose') {
+					observation.dispose();
+					return empty;
+				}
+				if (op === 'resnapshot') {
+					const snapshot = await observation.resnapshot();
+					return { ...empty, value: levelValue(snapshot.values[field]) };
+				}
+				if (op === 'abandon') {
+					void observation.poll();
+					return empty;
+				}
+				if (op === 'concurrent') {
+					const [page, again] = await Promise.allSettled([observation.poll(), observation.poll()]);
+					if (page.status === 'rejected') throw page.reason;
+					return { ...empty, diagnostic: again.status === 'rejected' ? errorCode(again.reason) : 'unexpected_success' };
+				}
+				const page = await observation.poll();
+				const changes = page.changes.map(({ field, oldValue, newValue }) => ({
+					field, from: levelValue(oldValue), to: levelValue(newValue)
+				}));
+				return { ...empty, changes };
+			} catch (error) {
+				if (error instanceof TypeError && error.message === 'project observation is disposed') {
+					return { ...empty, diagnostic: 'disposed' };
+				}
+				return { ...empty, diagnostic: errorCode(error) };
+			}
 		});
 	}
 });
