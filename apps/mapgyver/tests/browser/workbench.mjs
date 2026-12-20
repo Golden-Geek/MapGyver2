@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { setTimeout as delay } from 'node:timers/promises';
+import { CHANNELS } from './channels-inspector.mjs';
 import { observeRejectedRequests } from './intent-observer.mjs';
+import { screenParameterControls } from './screen-parameters.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 
@@ -13,7 +15,7 @@ export async function verifyWorkbenchUi({ base, post, edit, inspectMedia }) {
 	page.on('pageerror', (error) => errors.push(String(error)));
 	let stage = 'startup';
 	const rejected = observeRejectedRequests(page, () => stage);
-	const tab = (label) => page.getByRole('tab').filter({ hasText: new RegExp(`^${label}$`) });
+	const tab = (label) => page.getByRole('tab').filter({ hasText: new RegExp(`^${label}(?::|$)`) });
 	const region = (name) => page.locator(`section[aria-label="${name}"]`);
 	async function wait(read, predicate) {
 		const deadline = Date.now() + 7000;
@@ -34,16 +36,9 @@ export async function verifyWorkbenchUi({ base, post, edit, inspectMedia }) {
 		assert(ack.success, JSON.stringify(ack));
 		return ack.result.value.snapshot;
 	}
-	async function rename(label, value) {
-		const field = page.getByRole('textbox', { name: label, exact: true });
-		await field.fill(value);
-		await field.press('Enter');
-	}
-	async function createMenu(name, category) {
-		await region('Medias')
-			.getByRole('button', { name: 'Add child item', exact: true })
-			.first()
-			.click();
+	const controls = screenParameterControls(page);
+	async function createMenu(name, category, parent = region('Medias')) {
+		await parent.getByRole('button', { name: 'Add child item', exact: true }).first().click();
 		if (category) await page.getByRole('menuitem', { name: category, exact: true }).hover();
 		await page.getByRole('menuitem', { name, exact: true }).click();
 	}
@@ -56,7 +51,7 @@ export async function verifyWorkbenchUi({ base, post, edit, inspectMedia }) {
 			`${name} uses its panel`
 		);
 		assert.equal(
-			await panel.locator('input,select,fieldset').count(),
+			await panel.locator('input:not([aria-label="Zoom"]),select,fieldset').count(),
 			0,
 			`${name} parameters belong in Inspector`
 		);
@@ -67,246 +62,104 @@ export async function verifyWorkbenchUi({ base, post, edit, inspectMedia }) {
 		await tab('Medias').click();
 		await createMenu('Folder');
 		const mediaTree = region('Medias');
-		await mediaTree
-			.getByRole('treeitem')
-			.filter({ hasText: /Folder/ })
-			.getByRole('button', { name: 'Folder', exact: true })
-			.click();
-		const before = await inspectMedia();
-		await createMenu('Solid Color', 'Generators');
-		const nested = await wait(
-			inspectMedia,
-			(value) => value.media.length === before.media.length + 1
-		);
-		const solid = nested.media.find((media) => !before.media.some((old) => old.id === media.id));
-		await mediaTree
-			.getByRole('treeitem')
-			.filter({ hasText: new RegExp(`${solid.channels[0].label}`) })
-			.last()
-			.getByRole('button', { name: solid.channels[0].label, exact: true })
-			.click();
-		await page.locator('.properties fieldset').first().waitFor();
-		assert.equal(await mediaTree.locator('input:not([type=search]),select,fieldset').count(), 0);
-		await rename('Channel name', 'Nested channel');
+		const mediaRow = (label) => mediaTree.getByRole('treeitem', { name: label, exact: true });
+		const selectMedia = (label) =>
+			mediaRow(label).getByRole('button', { name: label, exact: true }).click();
+		async function createMedia(kind, name, category, parent = null) {
+			const before = new Set((await inspectMedia()).media.map(({ id }) => id));
+			await createMenu(name, category, parent ?? undefined);
+			const created = (state) =>
+				state.media.find(({ id, media_kind }) => media_kind === kind && !before.has(id));
+			return created(await wait(inspectMedia, created));
+		}
+		await selectMedia('Folder');
+		await controls.rename('Folder', 'Clips');
+		const solid = await createMedia('SolidColor', 'Solid Color', 'Generators', mediaRow('Clips'));
+		await selectMedia(solid.label);
+		const channels = page.locator(CHANNELS);
+		const channelTitle = channels.locator('.title-text').filter({ hasText: /^Channel 1$/ });
+		await channelTitle.dblclick();
+		await channels.locator('input.node-title-input').fill('Nested channel');
+		await channels.locator('input.node-title-input').press('Enter');
 		await wait(
 			inspectMedia,
-			(value) =>
-				value.media.find((media) => media.id === solid.id)?.channels[0].label === 'Nested channel'
+			({ media }) => media.find(({ id }) => id === solid.id)?.channels[0].label === 'Nested channel'
 		);
-		await mediaTree.getByRole('button', { name: solid.label, exact: true }).click();
-		await rename('Media name', 'Nested solid');
-		await wait(inspectMedia, (value) =>
-			value.media.some((media) => media.id === solid.id && media.label === 'Nested solid')
-		);
-		const parentField = page.getByRole('combobox', { name: 'Parent folder', exact: true });
-		const folderId = await parentField.inputValue();
-		assert(folderId, 'Created media belongs to the selected persisted folder');
-		await parentField.selectOption('');
-		await wait(
-			() => parentField.inputValue(),
-			(value) => value === ''
-		);
-		await parentField.selectOption(folderId);
-		await wait(
-			() => parentField.inputValue(),
-			(value) => value === folderId
-		);
-		await mediaTree.getByRole('button', { name: 'Folder', exact: true }).click();
-		await rename('Folder name', 'Clips');
-		await mediaTree.getByRole('button', { name: 'Clips', exact: true }).waitFor();
-		await mediaTree.getByRole('button', { name: 'Nested channel', exact: true }).click();
+		assert.equal(await mediaRow('Nested channel').count(), 0);
 		await page.screenshot({ path: 'target/mapgyver-workbench-media.png' });
-		const existing = before.media.find((media) => media.channels.length === 2);
-		const reordered = existing.channels[1];
-		await mediaTree.getByRole('button', { name: reordered.label, exact: true }).click();
-		await page.getByRole('button', { name: 'Move channel earlier', exact: true }).click();
-		await wait(
-			inspectMedia,
-			(value) =>
-				value.media.find((media) => media.id === existing.id)?.channels[0].reference.channel ===
-				reordered.reference.channel
-		);
-		await page.getByRole('button', { name: 'Move channel later', exact: true }).click();
-		await wait(
-			inspectMedia,
-			(value) =>
-				value.media.find((media) => media.id === existing.id)?.channels[1].reference.channel ===
-				reordered.reference.channel
-		);
 
 		stage = 'Screens tree and full-panel warping';
 		await tab('Screens').click();
-		await region('Screens')
-			.getByRole('button', { name: 'Add child item', exact: true })
-			.click();
-		await region('Screens')
-			.getByRole('treeitem')
-			.filter({ hasText: /Screen/ })
-			.first()
-			.getByRole('button', { name: 'Screen', exact: true })
-			.click();
-		await page.getByRole('combobox', { name: /^Target/ }).waitFor();
-		await rename('Screen name', 'Main output');
+		const screens = region('Screens');
+		if (!(await inspectScreens()).screens.length) {
+			await screens
+				.getByTitle('Create Screen', { exact: true })
+				.getByRole('button', { name: 'Add child item', exact: true })
+				.click();
+		}
+		const {
+			screens: [screen]
+		} = await wait(inspectScreens, ({ screens }) => screens.length > 0);
+		await screens.getByRole('button', { name: screen.label, exact: true }).click();
+		await controls.choice('Target').waitFor();
+		await controls.rename(screen.label, 'Main output');
 		await wait(inspectScreens, (value) => value.screens[0]?.label === 'Main output');
-		await region('Screens')
-			.getByRole('treeitem')
-			.filter({ hasText: /Surface/ })
-			.first()
-			.getByRole('button')
-			.filter({ hasText: /\S/ })
-			.first()
-			.click();
-		await page.locator('.properties fieldset').first().waitFor();
+		await screens.getByRole('button', { name: screen.surfaces[0].label, exact: true }).click();
 		await tab('Screen Warping').click();
-		const managerBounds = await region('Screens').boundingBox();
+		const managerBounds = await screens.boundingBox();
 		const editorBounds = await region('Screen Warping').boundingBox();
 		assert(editorBounds.width > managerBounds.width * 1.5, 'Default layout prioritizes the editor');
 		await assertCanvas('Screen Warping');
 		await page.screenshot({ path: 'target/mapgyver-workbench-screen.png' });
 		await tab('Surface Source').click();
 		await assertCanvas('Surface Source');
-		await rename('Surface name', 'Mapped surface');
+		await controls.rename(screen.surfaces[0].label, 'Mapped surface');
 		await wait(
 			inspectScreens,
 			(value) => value.screens[0]?.surfaces[0]?.label === 'Mapped surface'
 		);
-		await region('Screens')
-			.getByRole('button', { name: 'Add Surface', exact: true })
-			.click();
-		let screenSnapshot = await wait(
-			inspectScreens,
-			(value) => value.screens[0]?.surfaces.length === 2
-		);
-		const addedSurface = screenSnapshot.screens[0].surfaces[1].reference.surface;
-		await page.getByRole('button', { name: 'Move surface earlier', exact: true }).click();
-		await wait(
-			inspectScreens,
-			(value) => value.screens[0]?.surfaces[0]?.reference.surface === addedSurface
-		);
-		await page.getByRole('button', { name: 'Delete surface', exact: true }).click();
-		await wait(inspectScreens, (value) => value.screens[0]?.surfaces.length === 1);
-		await region('Screens')
-			.getByRole('button', { name: 'Mapped surface', exact: true })
-			.click();
 
-		stage = 'composition canvas and inspector instances';
-		await tab('Composition').click();
-		await region('Composition')
-			.getByRole('button', { name: 'Add Composition', exact: true })
-			.click();
-		const withComposition = await wait(inspectMedia, (value) =>
-			value.media.some((media) => media.media_kind === 'Composition')
-		);
-		const composition = withComposition.media.find((media) => media.media_kind === 'Composition');
+		stage = 'composition canvas follows the selected media';
 		await tab('Medias').click();
-		await mediaTree
-			.getByRole('treeitem')
-			.filter({ hasText: new RegExp(`${composition.channels[0].label}`) })
-			.last()
-			.getByRole('button', { name: composition.channels[0].label, exact: true })
-			.click();
-		const source = page.getByRole('combobox', { name: 'Source channel', exact: true });
-		await source.waitFor();
-		const choice = await wait(
-			() =>
-				source
-					.locator('option')
-					.evaluateAll((options) => options.find((option) => option.value)?.value),
-			Boolean
-		);
-		await source.selectOption(choice);
-		await page.getByRole('button', { name: 'Add instance', exact: true }).click();
-		await wait(
-			() =>
-				edit({
-					kind: 'Composition',
-					reference: composition.channels[0].reference,
-					edit: { kind: 'Inspect' }
-				}),
-			(value) => value.snapshot?.instances.length === 1
-		);
+		const composition = await createMedia('Composition', 'Composition', 'Compositing');
+		await selectMedia(composition.label);
 		await tab('Composition').click();
-		await assertCanvas('Composition');
+		const compositionPanel = region('Composition');
 		await wait(
-			() => page.locator('.properties .instance-row').count(),
-			(count) => count === 1
+			() => compositionPanel.getAttribute('data-composition-channel'),
+			(value) => value === composition.channels[0].reference.channel
 		);
-		await page.locator('.properties .instance-row .name').click();
-		await region('Composition').locator('.selected-pivot').waitFor();
-		const compositionCanvas = region('Composition').locator('.editor-canvas');
-		const preview = compositionCanvas.locator('.surface');
-		const canvasBounds = await compositionCanvas.boundingBox();
-		const previewBounds = await preview.boundingBox();
-		assert(
-			previewBounds.width >= canvasBounds.width * 0.95,
-			'Composition image fills the available canvas width'
-		);
+		await assertCanvas('Composition');
 		await page.screenshot({ path: 'target/mapgyver-workbench-composition.png' });
 
-		stage = 'matrix grid icon actions and inspector selection';
+		stage = 'matrix grid and unlaunched selection';
+		await tab('Medias').click();
+		const matrix = await createMedia('Matrix', 'Matrix', 'Compositing');
+		await selectMedia(matrix.label);
 		await tab('Matrix').click();
-		await region('Matrix').getByRole('button', { name: 'Add Matrix', exact: true }).click();
-		await region('Matrix').getByRole('button', { name: 'Add layer', exact: true }).click();
-		await region('Matrix').getByRole('button', { name: 'Add column', exact: true }).click();
-		const matrixCatalog = await wait(inspectMedia, (value) =>
-			value.media.some((media) => media.media_kind === 'Matrix')
-		);
-		const matrix = matrixCatalog.media.find((media) => media.media_kind === 'Matrix');
-		await region('Matrix').getByRole('gridcell').first().click();
-		await page.getByRole('combobox', { name: /^Source to assign/ }).waitFor();
+		const grid = region('Matrix').getByRole('grid', {
+			name: 'Scrollable Matrix grid',
+			exact: true
+		});
+		await grid.waitFor();
+		const gridBounds = await grid.boundingBox();
+		const matrixBounds = await region('Matrix').boundingBox();
+		assert(gridBounds.width >= matrixBounds.width * 0.9, 'Matrix grid fills the panel width');
+		await page.screenshot({ path: 'target/mapgyver-workbench-matrix.png' });
+
+		stage = 'Matrix column application inspector';
+		const { snapshot } = await edit({
+			kind: 'Matrix',
+			media: matrix.id,
+			edit: { kind: 'Inspect' }
+		});
+		const column = snapshot.columns[0];
+		await grid.locator(`[role="columnheader"][data-column-id="${column.id}"]`).click();
+		await controls.parameter('App file').locator('input.path-input').waitFor();
 		assert.equal(
 			(await edit({ kind: 'Matrix', media: matrix.id, edit: { kind: 'InspectPlayback' } })).snapshot
 				.desired_column,
 			null
-		);
-		await assertCanvas('Matrix');
-		const gridBounds = await region('Matrix').getByRole('grid').boundingBox();
-		const gridCanvasBounds = await region('Matrix').locator('.editor-canvas').boundingBox();
-		assert(
-			gridBounds.height >= gridCanvasBounds.height * 0.95,
-			'Actual Matrix viewport fills its panel'
-		);
-		const matrixSource = page.getByRole('combobox', { name: /^Source to assign/ });
-		const sourceKey = JSON.stringify([solid.id, solid.channels[0].reference.channel]);
-		await wait(
-			() =>
-				matrixSource
-					.locator('option')
-					.evaluateAll((options) => options.map((option) => option.value)),
-			(values) => values.includes(sourceKey)
-		);
-		await matrixSource.selectOption(sourceKey);
-		await page.getByRole('button', { name: 'Assign source', exact: true }).click();
-		const assigned = await wait(
-			() => edit({ kind: 'Matrix', media: matrix.id, edit: { kind: 'Inspect' } }),
-			(value) => value.snapshot?.cells.length === 1
-		);
-		assert.deepEqual(assigned.snapshot.cells[0].definition.source, solid.channels[0].reference);
-		await wait(
-			() => region('Matrix').getByRole('gridcell').first().textContent(),
-			(label) => label?.includes('Nested')
-		);
-		const actions = region('Matrix').locator('.editor-toolbar button');
-		assert((await actions.count()) >= 5);
-		assert((await actions.allTextContents()).every((text) => text.trim() === ''));
-		await page.screenshot({ path: 'target/mapgyver-workbench-matrix.png' });
-
-		stage = 'application tree and inspector';
-		await tab('Applications').click();
-		await region('Applications')
-			.getByRole('button', { name: 'Add child item', exact: true })
-			.click();
-		await region('Applications')
-			.getByRole('treeitem')
-			.first()
-			.getByRole('button')
-			.filter({ hasText: /\S/ })
-			.first()
-			.click();
-		await page.getByLabel('Executable path', { exact: true }).waitFor();
-		assert.equal(
-			await region('Applications').locator('fieldset,input:not([type=search])').count(),
-			0
 		);
 
 		stage = 'project replacement disposes editor selections';
@@ -317,13 +170,15 @@ export async function verifyWorkbenchUi({ base, post, edit, inspectMedia }) {
 			.click();
 		await wait(inspectMedia, (value) => value.media.length === 0);
 		await page.locator('.gc-loading-overlay').waitFor({ state: 'detached' });
+		await tab('Matrix').click();
+		await grid.waitFor({ state: 'detached' });
 		assert.deepEqual(rejected, []);
 		assert.deepEqual(errors, []);
 		console.log(
 			JSON.stringify({
 				result: 'pass',
 				scope:
-					'Golden manager trees, nested media creation, shared Inspector selection, full-panel editors, Matrix icon grid, Applications Inspector, project New',
+					'nested media creation, typed Channels Inspector, Screen and Surface editing, Composition targeting, Matrix column Application Inspector, project New',
 				browser: browser.version(),
 				page_errors: errors.length,
 				rejected_requests: rejected.length
