@@ -209,6 +209,9 @@ impl ProjectLifecycle for AppNode {
     }
 
     fn configure_engine(engine: &mut AppEngine) -> Result<(), String> {
+        if let Some(AppNode::Folder(folder)) = engine.nodes.get_mut(engine.root) {
+            folder.allow_authored_items();
+        }
         crate::media::creation::register(engine);
         engine.register_reference_filter(
             crate::matrix::oscquery_actions::TARGET_FILTER,

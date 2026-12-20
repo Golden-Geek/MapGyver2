@@ -14,6 +14,12 @@ const transform = { id: transformId, major: 1, minMinor: 0 } as const;
 const index = 'studio.cue-bank.index@1';
 const state = 'studio.cue-controller.state@1';
 const accentKey = 'studio.cue-bank.accent@1';
+const commandContract = 'studio.cue-controller.advance';
+const commandType = 'studio.cue-controller:cue-state';
+const floatValue = schema.record([schema.field('Float', schema.number(0, 20))]);
+const cueValues = schema.document(
+	schema.record([schema.field('value', floatValue), schema.field('witness', floatValue)])
+);
 
 function levelValue(value: ProjectObservation['snapshot']['values'][string] | undefined) {
 	if (!value || !('Float' in value)) throw new Error('Value must be a Float');
@@ -36,8 +42,43 @@ export default defineExtension({
 		{ kind: 'service', scope: 'cue-read', required: false },
 		{ kind: 'service', scope: 'controller-read', required: false },
 		{ kind: 'projectRead', scope: 'levels', required: false },
-		{ kind: 'projectObserve', scope: 'levels', required: false }
+		{ kind: 'projectObserve', scope: 'levels', required: false },
+		{ kind: 'command', scope: 'advance', required: false },
+		{ kind: 'projectRead', scope: 'advance', required: false },
+		{ kind: 'projectWrite', scope: 'advance', required: false },
+		{ kind: 'projectRead', scope: 'cue-state', required: false },
+		{ kind: 'projectObserve', scope: 'cue-state', required: false }
 	],
+	authoredTypes: [{
+		id: commandType, schema: 1, label: 'Cue State', help: '',
+		fields: [
+			{ id: 'value', label: 'Level', help: '', required: true,
+				definition: {
+					kind: 'parameter', default: { Float: 3 },
+					constraints: { range: { kind: 'uniform', min: 0, max: 10 }, policy: 'Reject' }
+				} },
+			{ id: 'witness', label: 'Advances', help: '', required: true,
+				definition: {
+					kind: 'parameter', default: { Float: 0 },
+					constraints: { range: { kind: 'uniform', min: 0, max: 10 }, policy: 'Reject' }
+				} }
+		]
+	}],
+	commands: [{
+		id: 'advance', label: 'Advance Cue', contract: 'studio.cue-controller.advance@1',
+		target: commandType, read: ['value', 'witness'], write: ['value', 'witness'],
+		placements: ['menu', 'toolbar', 'nodeContext']
+	}],
+	publishes: [{
+		owner: id, key: 'studio.cue-controller.advance@1', minor: 0,
+		documentation: 'Advance the cue level and update its advance count.',
+		input: cueValues, output: cueValues, contribution: null,
+		participation: ['provide'], cardinality: 'single', selection: 'none',
+		classes: ['quickJs'], permissions: [],
+		budget: { maxInputBytes: 128, maxOutputBytes: 128, timeoutMs: 200 },
+		defaultImplementation: 'studio.cue-controller:advance-provider',
+		fallback: 'rejectInvocation', preparation: 'prepare', retirement: 'cancel'
+	}],
 	usesServices: [
 		{ owner: 'studio.cue-bank', key: index, minMinor: 0, optional: true, methods: ['contains'] },
 		{ owner: id, key: state, minMinor: 0, optional: false, methods: ['check', 'observe'] }
@@ -76,6 +117,7 @@ export default defineExtension({
 								schema.enum(['open', 'poll', 'resnapshot', 'dispose', 'concurrent', 'abandon'])
 							),
 							schema.field('target', schema.uuid()),
+							schema.field('scope', schema.enum(['levels', 'cue-state'])),
 							schema.field('field', schema.string(32))
 						])
 					),
@@ -98,6 +140,10 @@ export default defineExtension({
 		}
 	],
 	contributes: [
+		{
+			id: 'advance-provider', contract: commandContract, major: 1,
+			kind: 'provide', handler: 'advance-cue'
+		},
 		{
 			id: 'emphasis',
 			contract: accentId,
@@ -122,6 +168,10 @@ export default defineExtension({
 			observed = entries.some(({ key, status }) => key === index && status.kind === 'available');
 		});
 		ctx.features.bind('apply-cue', ({ value }) => ({ value: value + (observed ? 4 : 1) }));
+		ctx.features.bind('advance-cue', ({ value, witness }) => ({
+			value: { Float: value.Float === 7 ? 8 : value.Float + (observed ? 4 : 1) },
+			witness: { Float: value.Float === 7 ? 12 : witness.Float + 1 }
+		}));
 		ctx.features.bind('emphasize', ({ level }) => ({ level: Math.min(20, level * 2) }));
 		ctx.services.bind('check-cue', async (name, { services, features }) => {
 			if (name === 'cycle' || name === 'missing' || name === 'invalid' || name === 'unknown') {
@@ -144,11 +194,11 @@ export default defineExtension({
 			const accent = found ? (await features.invoke(accentKey, { level: 3 })).level : 0;
 			return { observed, found, accent, diagnostic: '' };
 		});
-		ctx.services.bind('observe-level', async ({ op, target, field }, { events }) => {
+		ctx.services.bind('observe-level', async ({ op, target, scope, field }, { events }) => {
 			const empty = { value: -1, changes: [], diagnostic: '' };
 			try {
 				if (op === 'open') {
-					const opened = await events.subscribe('levels', target, [field]);
+					const opened = await events.subscribe(scope, target, [field]);
 					observation?.dispose();
 					observation = opened;
 					return { ...empty, value: levelValue(opened.snapshot.values[field]) };

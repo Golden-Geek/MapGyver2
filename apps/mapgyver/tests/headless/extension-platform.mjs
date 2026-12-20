@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { openInitialScreenHeadless } from './initial-screen-host.mjs';
 
@@ -145,6 +145,26 @@ const live = await openInitialScreenHeadless(map, {
 		registryPath
 	]
 });
+async function connectUi(host) {
+	let token;
+	async function request(route, body) {
+		const response = await fetch(`${host.base}/api/ui/${route}`, {
+			method: body === undefined ? 'GET' : 'POST',
+			headers: {
+				...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+				...(token ? { Authorization: `Bearer ${token}` } : {})
+			},
+			body: body === undefined ? undefined : JSON.stringify(body),
+			signal: AbortSignal.timeout(6000)
+		});
+		const reply = await response.text();
+		assert(response.ok, `${route} ${response.status} ${reply}`);
+		return JSON.parse(reply);
+	}
+	token = (await request('session', {})).token;
+	return request;
+}
+const commandId = `${consumer.package}:advance`;
 try {
 	const registry = JSON.parse(await readFile(registryPath, 'utf8'));
 	for (const { package: id, digest } of [publisher, consumer])
@@ -161,15 +181,102 @@ try {
 	assert.deepEqual(
 		registry.plan.contributions
 			.filter(({ package: selection }) => selection.package === consumer.package)
-			.map(({ key }) => key.implementation),
-		[`${consumer.package}:emphasis`]
+			.map(({ key }) => key.implementation)
+			.sort(),
+		[`${consumer.package}:advance-provider`, `${consumer.package}:emphasis`]
 	);
 	assert(
 		registry.plan.features.some(({ descriptor }) => descriptor.key === 'studio.cue-bank.accent@1')
 	);
+	const request = await connectUi(live);
+	assert(!(await request('extension-commands')).some((command) => command.id === commandId));
 } finally {
 	await live.close();
 	await writeFile(path.join(map, 'host.log'), live.log());
+}
+
+// Restore the isolated profile whose approvals were issued by the Level host's ordinary manager.
+// The product uses the same archived bytes and grant records without a special startup mode.
+const approved = path.join(output, 'mapgyver-approved');
+const data = path.join(approved, 'data', 'MapGyver');
+await mkdir(data, { recursive: true });
+await cp(path.join(output, 'profile-first'), path.join(data, 'extensions'), { recursive: true });
+const product = await openInitialScreenHeadless(approved, {
+	executable: mapgyver,
+	environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' }
+});
+let mapgyverCommand;
+try {
+	const request = await connectUi(product);
+	const command = (await request('extension-commands')).find((command) => command.id === commandId);
+	assert(command, 'approved package command is listed by the ordinary catalog');
+	const snapshot = () => request('snapshot', { scope: 'wholeGraph' });
+	const project = await snapshot();
+	const type = `${consumer.package}:cue-state`;
+	const blueprint = `blueprint::extensions::authored::${type}`;
+	const root = project.nodes.find((node) =>
+		node.creatable_user_items?.some((entry) => entry.node_type === blueprint)
+	);
+	assert(root, 'project container for the package-owned item');
+	assert.equal(command.targetAuthoredType, type);
+	const created = await request('intent', {
+		kind: 'createUserItem',
+		parent: root.node_id,
+		node_type: blueprint
+	});
+	assert.equal(created.success, true, JSON.stringify(created));
+	const initial = await snapshot();
+	const item = initial.nodes.find((node) => node.authored_type === type);
+	assert(item, 'package-owned Cue State');
+	const invoke = () =>
+		request('intent', {
+			kind: 'invokeAppOperation',
+			namespace: 'golden.extension-command',
+			operation: 'invoke',
+			payload: { id: command.id, target: item.uuid }
+		});
+	const value = (snapshot, field) => {
+		const current = snapshot.nodes.find((node) => node.uuid === item.uuid);
+		assert(current, 'saved item retains its persistent identity');
+		return snapshot.nodes.find((node) => current.children.includes(node.node_id) && node.decl_id === field)
+			.data.param.value.Float;
+	};
+	const changed = await invoke();
+	assert.equal(changed.success, true, JSON.stringify(changed));
+	assert.equal(changed.history.undo_len, initial.history.undo_len + 1);
+	const committed = await snapshot();
+	const fixtureCommand = traces[0].find((entry) => entry.packageCommand === commandId);
+	assert.deepEqual(changed.result.value, fixtureCommand.decision);
+	assert.deepEqual([value(committed, 'value'), value(committed, 'witness')], [7, 1]);
+	const rejected = await invoke();
+	assert.equal(rejected.success, false, JSON.stringify(rejected));
+	assert.equal(rejected.error_code, fixtureCommand.invalidWrite);
+	assert.equal(rejected.history.undo_len, committed.history.undo_len);
+	const unchanged = await snapshot();
+	assert.deepEqual([value(unchanged, 'value'), value(unchanged, 'witness')], [7, 1]);
+	const undo = await request('intent', { kind: 'undo' });
+	assert.equal(undo.success, true, JSON.stringify(undo));
+	const restored = await snapshot();
+	assert.deepEqual([value(restored, 'value'), value(restored, 'witness')], [3, 0]);
+	const saved = path.join(approved, 'cue.mapgyver');
+	assert.equal((await request('project-save', { path: saved })).ok, true);
+	assert.equal((await request('project-load', { path: saved })).path, saved);
+	const reopened = await snapshot();
+	assert.deepEqual([value(reopened, 'value'), value(reopened, 'witness')], [3, 0]);
+	const reapplied = await invoke();
+	assert.equal(reapplied.success, true, JSON.stringify(reapplied));
+	assert.deepEqual(reapplied.result.value, fixtureCommand.decision);
+	mapgyverCommand = {
+		output: changed.result.value,
+		historyDelta: changed.history.undo_len - initial.history.undo_len,
+		rejection: rejected.error_code,
+		restored: [value(restored, 'value'), value(restored, 'witness')],
+		reopened: reapplied.result.value
+	};
+	await writeFile(path.join(approved, 'command.json'), JSON.stringify(mapgyverCommand, null, 2));
+} finally {
+	await product.close();
+	await writeFile(path.join(approved, 'host.log'), product.log());
 }
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -180,7 +287,8 @@ const verification = {
 	binaries: { mapgyver: sha(await readFile(mapgyver)), level: sha(fixtureBefore) },
 	identicalArchiveRebuilds: 2,
 	identicalTraces: traces.length,
-	mapgyverOptionalLevel: 'absent'
+	mapgyverOptionalLevel: 'absent',
+	mapgyverCommand
 };
 await writeFile(
 	path.join(output, 'verification.json'),
