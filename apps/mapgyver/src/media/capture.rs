@@ -1053,7 +1053,13 @@ pub(crate) fn capture_channels_with_time(
         }
         let mut extension_source = match (&definition, media) {
             (Some(definition), Some(AppNode::Media(media))) if definition.source == ChannelSource::Extension => {
-                super::extensions::capture(engine, media, playback.values(block_time), &mut instance_guards)?
+                super::extensions::capture(
+                    engine,
+                    media,
+                    definition,
+                    playback.values(block_time),
+                    &mut instance_guards,
+                )?
             }
             _ => frozen.and_then(|channel| channel.extension_source.clone()),
         };

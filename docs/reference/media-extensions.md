@@ -43,3 +43,25 @@ declare an extension and export the host SDK from the MapGyver build you target.
 
 [Trail Field](../../apps/mapgyver/tests/fixtures/extensions/trail-field/README.md)
 uses a host-sized GPU field with typed brush controls and an interactive editor.
+
+## Canvas sources
+
+For `canvas-marks`, require `mapgyver.media.source@1` minor 1 and
+`mapgyver.media.render-canvas@2`. Declare `canvasInput` on the source
+contribution. Each path in `collections` leads from the previous scope through
+folders to an ordered collection. Each row introduces a new scope for its
+children. Scope 0 denotes the authored settings root. Each field in
+`parameters` names a scope and a path to a typed parameter. Float, Int, and Bool
+each occupy one f64 lane. Vec2, Vec3, and Color occupy two, three, and four lanes
+in component order. The guest receives width and height in pixels followed by
+one input record per innermost row, in authored order. Use the dimensions when
+converting pixel measurements to normalized coordinates.
+
+Emit nine f64 lanes per mark in this order `x, y, radiusX, radiusY, hardness,
+red, green, blue, alpha`. Coordinates and hardness are normalized. The radii
+must be between 1/16384 and 1/4 of their respective axis. Color uses straight
+linear RGBA. The whole canvas result is validated before any marks render.
+
+Use the Golden SDK's viewport `append` and `clear` actions for ordered row
+edits. [Pressure Marks and Chalk Dots](../../apps/mapgyver/tests/fixtures/extensions/pressure-marks/README.md)
+exercise different authored paths, action IDs, and input records on one host.

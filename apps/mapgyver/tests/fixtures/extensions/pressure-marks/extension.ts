@@ -24,8 +24,8 @@ export default defineExtension({
   name: 'Pressure Marks',
   version: '1.0.0',
   requires: [
-    { id: 'mapgyver.media.source', major: 1, minMinor: 0 },
-    { id: 'mapgyver.media.render-canvas', major: 1, minMinor: 0 },
+    { id: 'mapgyver.media.source', major: 1, minMinor: 1 },
+    { id: 'mapgyver.media.render-canvas', major: 2, minMinor: 0 },
   ],
   permissions: [
     { kind: 'command', scope: 'editor', required: false },
@@ -36,8 +36,15 @@ export default defineExtension({
     id: 'editor', label: 'Pressure Marks', target: 'studio.pressure-marks:drawing',
     module: 'ui/editor.js', surface: 'viewport',
     actions: [
-      { kind: 'stroke', id: 'brush', maxSamples: 32 },
-      { kind: 'command', id: 'clear', label: 'Clear' },
+      {
+        kind: 'stroke', id: 'brush', maxSamples: 32,
+        append: {
+          collection: ['strokes'], label: 'Stroke',
+          copy: { color: ['brush', 'color'], radius: ['brush', 'radius'], hardness: ['brush', 'hardness'] },
+          samples: { collection: 'samples', fields: { position: 'position', pressure: 'pressure' } },
+        },
+      },
+      { kind: 'command', id: 'clear', label: 'Clear', clear: ['strokes'] },
     ],
   }],
   authoredTypes: [{
@@ -85,8 +92,15 @@ export default defineExtension({
       data: {
         label: 'Pressure Marks', category: 'generators', icon: 'media',
         settings: 'studio.pressure-marks:drawing', output: 'canvas-marks', editor: 'editor', renderer: 'render',
+        canvasInput: {
+          collections: [['strokes'], ['samples']],
+          parameters: [
+            { scope: 2, path: ['position'] }, { scope: 2, path: ['pressure'] },
+            { scope: 1, path: ['radius'] }, { scope: 1, path: ['hardness'] }, { scope: 1, path: ['color'] },
+          ],
+        },
       },
     },
-    { id: 'render', contract: 'mapgyver.media.render-canvas', major: 1, kind: 'provide', execution: 'wasm', wasm: 'render.wasm' },
+    { id: 'render', contract: 'mapgyver.media.render-canvas', major: 2, kind: 'provide', execution: 'wasm', wasm: 'render.wasm' },
   ],
 });

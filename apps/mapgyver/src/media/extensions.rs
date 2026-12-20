@@ -5,9 +5,9 @@ use golden_core::{
     extensions::{
         AuthoredDefinition, Cardinality, ContractDescriptor, ContractKey, ContractResult, Diagnostic, DiagnosticCode,
         DiagnosticPhase, ExecutionClass, ExtensionBuilder, ExtensionCatalogContext, ExtensionViewportAction,
-        ExtensionViewportActionInput, FallbackPolicy, FeatureBudget, Field, LocalId, NativeSchema, Participation,
-        PreparationPolicy, QualifiedId, ResolvedContribution, RetirementPolicy, Schema, SchemaDocument, SelectionScope,
-        TaggedVariant, extension_blueprint_id,
+        FallbackPolicy, FeatureBudget, Field, LocalId, NativeSchema, Participation, PreparationPolicy, QualifiedId,
+        ResolvedContribution, RetirementPolicy, Schema, SchemaDocument, SelectionScope, TaggedVariant,
+        extension_blueprint_id,
     },
     node::{DeclId, Node, NodeId, NodeUserPermissions},
     parameter::ParamValue,
@@ -17,11 +17,11 @@ use std::sync::OnceLock;
 
 use super::{
     creation::{MEDIA_CATALOG_PARENTS, MEDIA_ITEM_KIND},
-    protocol::{ChannelDefinition, MarkSample, MediaId, MediaKind},
+    protocol::{ChannelDefinition, MediaKind, SizePolicy},
     sequence::animation::Samples,
 };
 
-pub(super) mod canvas;
+mod canvas;
 #[cfg(particle_gpu)]
 mod field_input;
 pub(super) mod warning;
@@ -55,6 +55,7 @@ struct Source {
     output: Output,
     editor: Option<LocalId>,
     renderer: LocalId,
+    canvas_input: Option<canvas::InputBinding>,
 }
 
 #[derive(Deserialize)]
@@ -167,8 +168,8 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
     builder.catalog(ContractDescriptor {
         owner: "mapgyver".parse().unwrap(),
         key: source_key().clone(),
-        minor: 0,
-        documentation: "Add a media source with typed settings under Media Parameters and a prepared render binding. For gpu-field, the package's host-sized Golden Video program declares projections from authored settings, a media texture reference, and an editor pointer action into shader resources.".into(),
+        minor: 1,
+        documentation: "Add a media source with typed settings under Media Parameters and a prepared render binding. A canvas-marks source declares its ordered collection paths and parameter record in canvasInput. A gpu-field uses the package's host-sized Golden Video program and its declared shader inputs.".into(),
         input: empty.clone(),
         output: empty,
         contribution: Some(document(Schema::Record {
@@ -183,6 +184,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
                     ..field("editor", string(64))
                 },
                 field("renderer", string(64)),
+                Field { required: false, ..field("canvasInput", canvas::input_binding_schema()) },
             ],
         })),
         cardinality: Cardinality::Multiple,
@@ -278,6 +280,22 @@ pub(crate) fn prepare_catalog(
         )
     })?;
     let fields = &settings.declaration().fields;
+    match (source.output, &source.canvas_input) {
+        (Output::CanvasMarks, Some(binding)) => binding.validate(fields)?,
+        (Output::CanvasMarks, None) => {
+            return Err(invalid(
+                DiagnosticPhase::Prepare,
+                "A canvas source requires canvasInput",
+            ));
+        }
+        (_, Some(_)) => {
+            return Err(invalid(
+                DiagnosticPhase::Prepare,
+                "canvasInput requires a canvas-marks output",
+            ));
+        }
+        (_, None) => {}
+    }
     let key = match source.output {
         Output::LinearRgba => {
             if fields.is_empty()
@@ -295,10 +313,7 @@ pub(crate) fn prepare_catalog(
             }
             color_key()
         }
-        Output::CanvasMarks => {
-            canvas::validate_fields(fields)?;
-            canvas::key()
-        }
+        Output::CanvasMarks => canvas::key(),
         #[cfg(particle_gpu)]
         Output::GpuField => field_source::key(),
     };
@@ -323,8 +338,19 @@ pub(crate) fn prepare_catalog(
                 "media source editor must target its settings declaration",
             ));
         };
-        if matches!(source.output, Output::CanvasMarks) {
-            canvas::validate_view_actions(fields, &view.actions)?;
+        if matches!(source.output, Output::CanvasMarks)
+            && view.actions.iter().any(|action| {
+                !matches!(
+                    action,
+                    ExtensionViewportAction::Stroke { append: Some(_), .. }
+                        | ExtensionViewportAction::Command { clear: Some(_), .. }
+                )
+            })
+        {
+            return Err(invalid(
+                DiagnosticPhase::Prepare,
+                "Canvas editors use package-declared collection actions",
+            ));
         }
         Some(view)
     } else {
@@ -408,40 +434,7 @@ fn active_source(engine: &AppEngine, media: &super::MediaNode) -> Option<(NodeId
     Some((root, source, renderer))
 }
 
-fn canvas_settings(engine: &AppEngine, media: &super::MediaNode) -> Option<NodeId> {
-    let (root, source, _) = active_source(engine, media)?;
-    matches!(source.output, Output::CanvasMarks).then_some(root)
-}
-
-pub(crate) fn apply_viewport_action(
-    engine: &mut AppEngine,
-    view: &QualifiedId,
-    target: NodeId,
-    action: &ExtensionViewportAction,
-    input: ExtensionViewportActionInput,
-) -> Result<(), String> {
-    let (media, _, _) = viewport_media(engine, view, target)
-        .filter(|(_, output, _)| matches!(output, Output::CanvasMarks))
-        .ok_or("The editor is not bound to a canvas media source")?;
-    let media = MediaId(media.node_data().meta.uuid);
-    match (action.id().as_str(), input) {
-        ("brush", ExtensionViewportActionInput::Stroke { samples }) => canvas::append(
-            engine,
-            media,
-            samples
-                .into_iter()
-                .map(|sample| MarkSample {
-                    position: [sample.x, sample.y],
-                    pressure: sample.pressure,
-                })
-                .collect(),
-        )?,
-        ("clear", ExtensionViewportActionInput::Command) => canvas::clear(engine, media)?,
-        _ => return Err("The canvas does not implement this viewport action".into()),
-    };
-    Ok(())
-}
-
+#[cfg(particle_gpu)]
 fn viewport_media<'a>(
     engine: &'a AppEngine,
     view: &QualifiedId,
@@ -489,6 +482,7 @@ pub(crate) fn apply_viewport_pointer(
 pub(super) fn capture(
     engine: &AppEngine,
     media: &super::MediaNode,
+    definition: &ChannelDefinition,
     samples: &Samples,
     _guards: &mut Vec<golden_io::RevisionGuard>,
 ) -> Result<Option<CapturedSource>, String> {
@@ -499,7 +493,21 @@ pub(super) fn capture(
         )));
     };
     match source.output {
-        Output::CanvasMarks => return Ok(canvas::capture(engine, root, renderer, samples).map(CapturedSource::Canvas)),
+        Output::CanvasMarks => {
+            let extent = match definition.size {
+                SizePolicy::Automatic => super::resolution::default_canvas(),
+                SizePolicy::Fixed { extent } => extent,
+            };
+            let captured = source
+                .canvas_input
+                .as_ref()
+                .ok_or_else(|| "The canvas source has no input bindings".to_owned())
+                .and_then(|binding| binding.capture(engine, root, renderer, extent, samples));
+            return Ok(Some(match captured {
+                Ok(source) => CapturedSource::Canvas(source),
+                Err(error) => CapturedSource::Failed(error.into()),
+            }));
+        }
         #[cfg(particle_gpu)]
         Output::GpuField => {
             let pointer = media.field_input().clone();

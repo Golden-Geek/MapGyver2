@@ -1,68 +1,80 @@
-//! Authored brush strokes and the bounded packed Wasm canvas contract.
+//! Package-declared authored inputs and the bounded canvas Wasm contract.
 use crate::app::{AppEngine, AppNode};
-use crate::media::{
-    MediaNode, authoring,
-    protocol::{MarkSample, MediaEditResult, MediaId},
-    sequence::animation::Samples,
-    source_parameters::children,
-};
+use crate::media::{sequence::animation::Samples, source_parameters::children};
 use golden_core::{
     application::ProductionRuntime,
-    extensions::{AuthoredField, AuthoredFieldValue, AuthoredRowValues, ChoiceRequest, PackedScalar},
+    extensions::{AuthoredField, ChoiceRequest, PackedScalar},
     parameter::ParamValue,
 };
 use golden_video::{
-    LinearColor, Opacity,
+    Extent2D, LinearColor, Opacity,
     plan::{
         BlendMode, CanvasPaint, CanvasPattern, CanvasPrimitive, Layer, LayerSource, MAX_CANVAS_PRIMITIVES, Pattern,
         SampleFilter,
     },
 };
+use serde::Deserialize;
 
 use super::{
     AuthoredDefinition, Cardinality, ContractDescriptor, ContractKey, ContractResult, DiagnosticPhase, ExecutionClass,
     ExtensionBuilder, FallbackPolicy, FeatureBudget, LocalId, NativeSchema, Node, NodeId, Participation,
-    PreparationPolicy, QualifiedId, RetirementPolicy, Schema, SelectionScope, document, invalid,
+    PreparationPolicy, QualifiedId, RetirementPolicy, Schema, SelectionScope, document, field, invalid, string,
 };
 use std::sync::OnceLock;
 
-const MAX_STROKES: u32 = 16;
-const MAX_SAMPLES: u32 = 32;
-const RECORD_LEN: usize = 9;
-const MAX_VALUES: u32 = MAX_STROKES * MAX_SAMPLES * RECORD_LEN as u32;
-const MAX_BYTES: u32 = MAX_VALUES * size_of::<f64>() as u32;
-const RADIUS: std::ops::RangeInclusive<f64> = 0.001..=0.25;
+const MAX_MARKS: u32 = 512;
+const MARK_WIDTH: usize = 9;
+const MAX_MARK_VALUES: u32 = MAX_MARKS * MARK_WIDTH as u32;
+const EXTENT_WIDTH: u32 = 2;
+const MAX_INPUT_VALUES: u32 = MAX_MARK_VALUES + EXTENT_WIDTH;
+const MAX_COLLECTION_DEPTH: u32 = 4;
 const UNIT: std::ops::RangeInclusive<f64> = 0.0..=1.0;
 
 pub(super) fn key() -> &'static ContractKey {
     static KEY: OnceLock<ContractKey> = OnceLock::new();
-    KEY.get_or_init(|| "mapgyver.media.render-canvas@1".parse().unwrap())
+    KEY.get_or_init(|| "mapgyver.media.render-canvas@2".parse().unwrap())
 }
 
 pub(super) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()> {
-    let schema = packed_schema();
+    let input = NativeSchema::checked(packed_schema(EXTENT_WIDTH, MAX_INPUT_VALUES), |values: &Vec<f64>| {
+        if !(EXTENT_WIDTH as usize..=MAX_INPUT_VALUES as usize).contains(&values.len())
+            || values.iter().any(|value| !value.is_finite())
+        {
+            return Err(invalid(DiagnosticPhase::Invoke, "invalid packed canvas input"));
+        }
+        Ok(())
+    });
+    let output = NativeSchema::checked(packed_schema(0, MAX_MARK_VALUES), |values: &Vec<f64>| {
+        if values.len() > MAX_MARK_VALUES as usize
+            || !values.len().is_multiple_of(MARK_WIDTH)
+            || values.iter().any(|value| !value.is_finite())
+        {
+            return Err(invalid(DiagnosticPhase::Invoke, "invalid packed canvas mark records"));
+        }
+        Ok(())
+    });
     let decision = builder.decision(
         ContractDescriptor {
             owner: "mapgyver".parse().unwrap(),
             key: key().clone(),
             minor: 0,
             documentation: concat!(
-                "Prepare ordered feathered marks from authored stroke samples. Input records have nine f64 values ",
-                "x, y, pressure, radius, hardness, red, green, blue, alpha. Output records have nine f64 values ",
+                "Prepare ordered feathered marks. Input starts with width and height in pixels, followed by f64 records ",
+                "defined in the media source's canvasInput. Output records have nine f64 values ",
                 "center x, center y, horizontal radius, vertical radius, hardness, red, green, blue, alpha. ",
                 "Coordinates are normalized and colors are straight linear RGBA."
             )
             .into(),
-            input: schema.document().clone(),
-            output: schema.document().clone(),
+            input: input.document().clone(),
+            output: output.document().clone(),
             contribution: None,
             cardinality: Cardinality::Single,
             participation: [Participation::Provide].into(),
             selection: SelectionScope::None,
             classes: [ExecutionClass::Rust, ExecutionClass::Wasm].into(),
             budget: FeatureBudget {
-                max_input_bytes: MAX_BYTES,
-                max_output_bytes: MAX_BYTES,
+                max_input_bytes: MAX_INPUT_VALUES * size_of::<f64>() as u32,
+                max_output_bytes: MAX_MARK_VALUES * size_of::<f64>() as u32,
                 timeout_ms: 50,
             },
             permissions: Vec::new(),
@@ -71,35 +83,24 @@ pub(super) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
             preparation: PreparationPolicy::Prepare,
             retirement: RetirementPolicy::Cancel,
         },
-        packed_schema(),
-        schema,
+        input,
+        output,
     )?;
     builder.builtin(&decision, "mapgyver:empty-canvas".parse().unwrap(), |values| {
-        if values.is_empty() {
+        if values.len() == EXTENT_WIDTH as usize {
             Ok(Vec::new())
         } else {
-            Err("The empty canvas renderer accepts no stroke samples".into())
+            Err("The empty canvas renderer accepts only the extent".into())
         }
     })
 }
 
-fn packed_schema() -> NativeSchema<Vec<f64>> {
-    NativeSchema::checked(
-        document(Schema::PackedArray {
-            element: PackedScalar::F64,
-            min_items: 0,
-            max_items: MAX_VALUES,
-        }),
-        |values: &Vec<f64>| {
-            if values.len() > MAX_VALUES as usize
-                || !values.len().is_multiple_of(RECORD_LEN)
-                || values.iter().any(|value| !value.is_finite())
-            {
-                return Err(invalid(DiagnosticPhase::Invoke, "invalid packed canvas mark records"));
-            }
-            Ok(())
-        },
-    )
+fn packed_schema(min_items: u32, max_items: u32) -> super::SchemaDocument {
+    document(Schema::PackedArray {
+        element: PackedScalar::F64,
+        min_items,
+        max_items,
+    })
 }
 
 #[derive(Clone, PartialEq)]
@@ -117,12 +118,12 @@ impl Source {
         )?;
         output
             .output
-            .chunks(MAX_CANVAS_PRIMITIVES * RECORD_LEN)
+            .chunks(MAX_CANVAS_PRIMITIVES * MARK_WIDTH)
             .map(|batch| {
                 let primitives = batch
-                    .chunks_exact(RECORD_LEN)
+                    .chunks_exact(MARK_WIDTH)
                     .map(|mark| {
-                        let [x, y, rx, ry, hardness, r, g, b, a] = <[f64; RECORD_LEN]>::try_from(mark).unwrap();
+                        let [x, y, rx, ry, hardness, r, g, b, a] = <[f64; MARK_WIDTH]>::try_from(mark).unwrap();
                         if ![x, y, hardness, r, g, b, a].iter().all(|value| UNIT.contains(value))
                             || ![rx, ry].iter().all(|radius| (1.0 / 16384.0..=0.25).contains(radius))
                         {
@@ -156,225 +157,191 @@ impl Source {
     }
 }
 
-pub(super) fn validate_fields(fields: &[AuthoredField]) -> ContractResult<()> {
-    let failure = || {
-        invalid(
-            DiagnosticPhase::Prepare,
-            "canvas settings require a brush and bounded ordered strokes with typed sample rows",
-        )
-    };
-    let Some(AuthoredDefinition::Folder {
-        can_be_disabled: false,
-        fields: brush,
-    }) = declared(fields, "brush")
-    else {
-        return Err(failure());
-    };
-    let Some(AuthoredDefinition::Collection {
-        min_rows: 0,
-        max_rows: 1..=MAX_STROKES,
-        fields: strokes,
-    }) = declared(fields, "strokes")
-    else {
-        return Err(failure());
-    };
-    let Some(AuthoredDefinition::Collection {
-        min_rows: 1,
-        max_rows: 1..=MAX_SAMPLES,
-        fields: samples,
-    }) = declared(strokes, "samples")
-    else {
-        return Err(failure());
-    };
-    if fields.len() != 2
-        || brush.len() != 3
-        || strokes.len() != 4
-        || samples.len() != 2
-        || Brush::read(|id| default(brush, id)).is_none()
-        || Brush::read(|id| default(strokes, id)).is_none()
-        || sample_values(default(samples, "position"), default(samples, "pressure")).is_none()
-    {
-        return Err(failure());
-    }
-    Ok(())
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct InputBinding {
+    collections: Vec<Vec<LocalId>>,
+    parameters: Vec<InputParameter>,
 }
 
-pub(super) fn validate_view_actions(
-    fields: &[AuthoredField],
-    actions: &[super::ExtensionViewportAction],
-) -> ContractResult<()> {
-    use super::ExtensionViewportAction::{Command, Stroke};
-    let Some(AuthoredDefinition::Collection { fields: strokes, .. }) = declared(fields, "strokes") else {
-        unreachable!("validated canvas fields");
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InputParameter {
+    scope: usize,
+    path: Vec<LocalId>,
+}
+
+pub(super) fn input_binding_schema() -> Schema {
+    let path = || Schema::List {
+        min_items: 1,
+        max_items: 8,
+        item: Box::new(string(64)),
     };
-    let Some(AuthoredDefinition::Collection { max_rows, .. }) = declared(strokes, "samples") else {
-        unreachable!("validated canvas sample fields");
-    };
-    if actions.iter().any(|action| match action {
-        Stroke { id, max_samples, .. } => id.as_str() != "brush" || max_samples > max_rows,
-        Command { id, .. } => id.as_str() != "clear",
-        super::ExtensionViewportAction::Pointer { .. } => true,
-    }) {
-        return Err(invalid(
-            DiagnosticPhase::Prepare,
-            "invalid canvas editor action or stroke limit",
-        ));
-    }
-    Ok(())
-}
-
-fn declared<'a>(fields: &'a [AuthoredField], id: &str) -> Option<&'a AuthoredDefinition> {
-    fields
-        .iter()
-        .find(|field| field.required && field.id.as_str() == id)
-        .map(|field| &field.definition)
-}
-
-fn default(fields: &[AuthoredField], id: &str) -> Option<ParamValue> {
-    let AuthoredDefinition::Parameter { default, .. } = declared(fields, id)? else {
-        return None;
-    };
-    Some(default.clone())
-}
-
-struct Brush {
-    color: [f64; 4],
-    radius: f64,
-    hardness: f64,
-}
-
-impl Brush {
-    fn read(value: impl Fn(&str) -> Option<ParamValue>) -> Option<Self> {
-        let ParamValue::Color(r, g, b, a) = value("color")? else {
-            return None;
-        };
-        let ParamValue::Float(radius) = value("radius")? else {
-            return None;
-        };
-        let ParamValue::Float(hardness) = value("hardness")? else {
-            return None;
-        };
-        let color = [r, g, b, a];
-        (RADIUS.contains(&radius) && UNIT.contains(&hardness) && color.iter().all(|value| UNIT.contains(value)))
-            .then_some(Self {
-                color,
-                radius,
-                hardness,
-            })
+    Schema::Record {
+        fields: vec![
+            field(
+                "collections",
+                Schema::List {
+                    min_items: 1,
+                    max_items: MAX_COLLECTION_DEPTH,
+                    item: Box::new(path()),
+                },
+            ),
+            field(
+                "parameters",
+                Schema::List {
+                    min_items: 1,
+                    max_items: 32,
+                    item: Box::new(Schema::Record {
+                        fields: vec![
+                            field(
+                                "scope",
+                                Schema::Integer {
+                                    min: 0,
+                                    max: i64::from(MAX_COLLECTION_DEPTH),
+                                },
+                            ),
+                            field("path", path()),
+                        ],
+                    }),
+                },
+            ),
+        ],
     }
 }
 
-fn sample_values(position: Option<ParamValue>, pressure: Option<ParamValue>) -> Option<[f64; 3]> {
-    let (Some(ParamValue::Vec2(x, y)), Some(ParamValue::Float(pressure))) = (position, pressure) else {
-        return None;
-    };
-    let sample = [x, y, pressure];
-    sample.iter().all(|value| UNIT.contains(value)).then_some(sample)
-}
-
-fn field(engine: &AppEngine, parent: NodeId, id: &str) -> Option<NodeId> {
-    children(engine, parent)
-        .find(|node| node.node_data().meta.decl_id.0.as_str() == id)
-        .map(Node::id)
-}
-
-fn read(engine: &AppEngine, parent: NodeId, id: &str, values: &Samples) -> Option<ParamValue> {
-    let node = field(engine, parent, id)?;
-    values
-        .get(&node)
-        .cloned()
-        .or_else(|| engine.nodes.get(node)?.engine_param_snapshot().map(|param| param.value))
-}
-
-pub(super) fn capture(engine: &AppEngine, settings: NodeId, renderer: QualifiedId, values: &Samples) -> Option<Source> {
-    let strokes = field(engine, settings, "strokes")?;
-    let mut records = Vec::new();
-    for stroke in children(engine, strokes) {
-        let brush = Brush::read(|id| read(engine, stroke.id(), id, values))?;
-        let samples = field(engine, stroke.id(), "samples")?;
-        for sample in children(engine, samples) {
-            let [x, y, pressure] = sample_values(
-                read(engine, sample.id(), "position", values),
-                read(engine, sample.id(), "pressure", values),
-            )?;
-            records.extend([x, y, pressure, brush.radius, brush.hardness]);
-            records.extend(brush.color);
+impl InputBinding {
+    pub(super) fn validate(&self, fields: &[AuthoredField]) -> ContractResult<()> {
+        let reject = |message| invalid(DiagnosticPhase::Prepare, message);
+        let mut scopes = vec![fields];
+        let mut max_records = 1u32;
+        for path in &self.collections {
+            let Some(AuthoredDefinition::Collection {
+                fields: row, max_rows, ..
+            }) = declared_field(scopes[scopes.len() - 1], path)
+            else {
+                return Err(reject(
+                    "Each canvas collection path must reach a required ordered collection",
+                ));
+            };
+            max_records = max_records.saturating_mul(*max_rows);
+            scopes.push(row);
         }
+        let mut record_width = 0u32;
+        for parameter in &self.parameters {
+            let Some(AuthoredDefinition::Parameter { default, .. }) = scopes
+                .get(parameter.scope)
+                .and_then(|fields| declared_field(fields, &parameter.path))
+            else {
+                return Err(reject(
+                    "Each canvas parameter path must reach a required parameter in its declared scope",
+                ));
+            };
+            let lanes = Lanes::from_value(default).ok_or_else(|| {
+                reject("Canvas inputs support finite Float, Int, Bool, Vec2, Vec3 and Color parameters")
+            })?;
+            record_width += lanes.count as u32;
+        }
+        if max_records.saturating_mul(record_width) > MAX_INPUT_VALUES - EXTENT_WIDTH {
+            return Err(reject("The expanded canvas input exceeds the packed value limit"));
+        }
+        Ok(())
     }
-    Some(Source { renderer, records })
-}
 
-fn stroke_target(engine: &AppEngine, media: MediaId) -> Result<(&MediaNode, NodeId, NodeId), String> {
-    let (id, _) = authoring::media(engine, media)?;
-    let Some(AppNode::Media(media)) = engine.nodes.get(id) else {
-        return Err("The source is not a canvas".into());
-    };
-    let settings = super::canvas_settings(engine, media).ok_or("The canvas source is unavailable")?;
-    let strokes = field(engine, settings, "strokes").ok_or("Canvas stroke collection is missing")?;
-    Ok((media, settings, strokes))
-}
-
-pub(in crate::media) fn append(
-    engine: &mut AppEngine,
-    media: MediaId,
-    samples: Vec<MarkSample>,
-) -> Result<MediaEditResult, String> {
-    if !(1..=MAX_SAMPLES as usize).contains(&samples.len()) {
-        return Err(format!("A stroke requires 1..={MAX_SAMPLES} samples"));
+    pub(super) fn capture(
+        &self,
+        engine: &AppEngine,
+        settings: NodeId,
+        renderer: QualifiedId,
+        extent: Extent2D,
+        values: &Samples,
+    ) -> Result<Source, String> {
+        let mut records = vec![f64::from(extent.width()), f64::from(extent.height())];
+        self.pack(engine, values, &mut vec![settings], &self.collections, &mut records)?;
+        Ok(Source { renderer, records })
     }
-    let (_, settings, strokes) = stroke_target(engine, media)?;
-    let brush = field(engine, settings, "brush").ok_or("Canvas brush is missing")?;
-    let brush = Brush::read(|id| read(engine, brush, id, &Samples::new())).ok_or("Canvas brush values are invalid")?;
-    let [r, g, b, a] = brush.color;
-    let points = samples
-        .into_iter()
-        .map(|sample| {
-            let [x, y] = sample.position;
-            if ![x, y, sample.pressure].iter().all(|value| UNIT.contains(value)) {
-                return Err("Stroke position and pressure must be normalized");
+
+    fn pack(
+        &self,
+        engine: &AppEngine,
+        values: &Samples,
+        scopes: &mut Vec<NodeId>,
+        collections: &[Vec<LocalId>],
+        records: &mut Vec<f64>,
+    ) -> Result<(), String> {
+        if let Some((path, nested)) = collections.split_first() {
+            let collection = live_field(engine, scopes[scopes.len() - 1], path)
+                .ok_or("A declared canvas collection is unavailable")?;
+            for row in children(engine, collection) {
+                scopes.push(row.id());
+                self.pack(engine, values, scopes, nested, records)?;
+                scopes.pop();
             }
-            Ok(AuthoredRowValues::from([
-                (local("position"), AuthoredFieldValue::Parameter(ParamValue::Vec2(x, y))),
-                (
-                    local("pressure"),
-                    AuthoredFieldValue::Parameter(ParamValue::Float(sample.pressure)),
-                ),
-            ]))
-        })
-        .collect::<Result<Vec<_>, _>>()?;
-    let values = AuthoredRowValues::from([
-        (
-            local("color"),
-            AuthoredFieldValue::Parameter(ParamValue::Color(r, g, b, a)),
-        ),
-        (
-            local("radius"),
-            AuthoredFieldValue::Parameter(ParamValue::Float(brush.radius)),
-        ),
-        (
-            local("hardness"),
-            AuthoredFieldValue::Parameter(ParamValue::Float(brush.hardness)),
-        ),
-        (local("samples"), AuthoredFieldValue::Collection(points)),
-    ]);
-    let (_, edit) = engine
-        .prepare_authored_collection_append(strokes, "Stroke", values)
-        .map_err(|error| error.to_string())?;
-    engine.edits.push(edit);
-    Ok(MediaEditResult::Changed)
-}
-
-pub(in crate::media) fn clear(engine: &mut AppEngine, media: MediaId) -> Result<MediaEditResult, String> {
-    let (_, _, strokes) = stroke_target(engine, media)?;
-    for edit in engine
-        .prepare_authored_collection_clear(strokes)
-        .map_err(|error| error.to_string())?
-    {
-        engine.edits.push(edit);
+        } else {
+            for parameter in &self.parameters {
+                let node = scopes
+                    .get(parameter.scope)
+                    .and_then(|&scope| live_field(engine, scope, &parameter.path))
+                    .ok_or("A declared canvas parameter is unavailable")?;
+                let lanes = match values.get(&node) {
+                    Some(value) => Lanes::from_value(value),
+                    None => engine
+                        .nodes
+                        .get(node)
+                        .and_then(Node::engine_param_snapshot)
+                        .and_then(|parameter| Lanes::from_value(&parameter.value)),
+                }
+                .ok_or("A declared canvas parameter has an invalid value")?;
+                if records.len() + lanes.count > MAX_INPUT_VALUES as usize {
+                    return Err("The captured canvas input exceeds the packed value limit".into());
+                }
+                records.extend_from_slice(&lanes.values[..lanes.count]);
+            }
+        }
+        Ok(())
     }
-    Ok(MediaEditResult::Changed)
 }
 
-fn local(id: &str) -> LocalId {
-    id.parse().unwrap()
+fn declared_field<'a>(fields: &'a [AuthoredField], path: &[LocalId]) -> Option<&'a AuthoredDefinition> {
+    let (id, rest) = path.split_first()?;
+    let definition = &fields
+        .iter()
+        .find(|field| field.required && field.id == *id)?
+        .definition;
+    match (definition, rest) {
+        (_, []) => Some(definition),
+        (AuthoredDefinition::Folder { fields, .. }, rest) => declared_field(fields, rest),
+        _ => None,
+    }
+}
+
+fn live_field(engine: &AppEngine, parent: NodeId, path: &[LocalId]) -> Option<NodeId> {
+    path.iter().try_fold(parent, |parent, id| {
+        children(engine, parent)
+            .find(|node| node.node_data().meta.decl_id.0.as_str() == id.as_str())
+            .map(Node::id)
+    })
+}
+
+struct Lanes {
+    values: [f64; 4],
+    count: usize,
+}
+
+impl Lanes {
+    fn from_value(value: &ParamValue) -> Option<Self> {
+        let (values, count) = match *value {
+            ParamValue::Float(value) => ([value, 0.0, 0.0, 0.0], 1),
+            ParamValue::Int(value) => ([f64::from(value), 0.0, 0.0, 0.0], 1),
+            ParamValue::Bool(value) => ([f64::from(u8::from(value)), 0.0, 0.0, 0.0], 1),
+            ParamValue::Vec2(x, y) => ([x, y, 0.0, 0.0], 2),
+            ParamValue::Vec3(x, y, z) => ([x, y, z, 0.0], 3),
+            ParamValue::Color(r, g, b, a) => ([r, g, b, a], 4),
+            _ => return None,
+        };
+        values[..count]
+            .iter()
+            .all(|value| value.is_finite())
+            .then_some(Self { values, count })
+    }
 }

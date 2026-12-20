@@ -66,7 +66,10 @@ impl SourcePreparation {
                             CapturedSource::Color(source) => {
                                 source.prepare(runtime).ok().map(transform).map(PreparedSource::Color)
                             }
-                            CapturedSource::Canvas(source) => source.prepare(runtime).ok().map(PreparedSource::Canvas),
+                            CapturedSource::Canvas(source) => Some(match source.prepare(runtime) {
+                                Ok(canvas) => PreparedSource::Canvas(canvas),
+                                Err(error) => PreparedSource::Failed(error.message.into()),
+                            }),
                             #[cfg(particle_gpu)]
                             CapturedSource::Field(source) => Some(match source.prepare(runtime) {
                                 Ok(field) => PreparedSource::Field(std::sync::Arc::new(field)),
