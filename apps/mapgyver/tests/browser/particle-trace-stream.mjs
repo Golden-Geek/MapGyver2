@@ -94,6 +94,14 @@ export async function latestNativeAdapter(directory) {
 	});
 }
 
+export async function latestSubmittedSchedule(directory) {
+	return latestTraceRecord(directory, '"Schedule":', ({ event }) => {
+		const schedule = event?.Schedule;
+		if (schedule?.disposition === 'Submitted' && schedule.rate_numerator === 60 &&
+			schedule.rate_denominator === 1) return schedule;
+	});
+}
+
 function deliveryRow(type, row) {
 	if (type === 'FrameCpu') {
 		return { event: { FrameCpu: { token: row.token, generation: { identity: row.generation.identity } } } };

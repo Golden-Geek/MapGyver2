@@ -162,7 +162,7 @@ export function recordedSources(timeline, manifest, delivery) {
 	};
 }
 
-async function* pixelFrames(file, width, height, settings) {
+export async function* pixelFrames(file, width, height, settings) {
 	const bytes = width * height * 3;
 	const decoder = spawn(
 		process.env.MAPGYVER_RECORDER_FFMPEG ?? 'ffmpeg',
