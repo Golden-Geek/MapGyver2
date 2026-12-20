@@ -297,6 +297,33 @@ jobs:
           cargo test-fast --locked -p golden_transport_server --lib native_launch_approval_reopens_the_reviewed_archive_and_does_not_enable_it
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test-fast --locked -p golden_transport_server --lib standalone_payload_audit_delivers_events_and_fences_updates_and_shutdown -- --ignored --nocapture
+      - name: Measure MapGyver control health while extensions wait
+        if: inputs.platform == 'extension-native-external'
+        working-directory: .
+        run: |
+          $tool = "$env:RUNNER_TEMP/author-tool/node_modules/@golden/extension-tool/cli.mjs"
+          $sdk = "$env:RUNNER_TEMP/author-host.json"
+          $env:MAPGYVER_CONTROL_AUDIT = "$env:RUNNER_TEMP/payload-audit/audit-v1.golden-extension"
+          $env:MAPGYVER_CONTROL_CUE = "$env:RUNNER_TEMP/control-cue.golden-extension"
+          $env:MAPGYVER_CONTROL_GUEST = "$env:RUNNER_TEMP/control-guest.golden-extension"
+          $env:MAPGYVER_CONTROL_EVIDENCE = "$env:RUNNER_TEMP/extension-control-health"
+          $env:GC_SKIP_UI_BUILD = '1'
+          $cue = "$env:RUNNER_TEMP/control-cue-source"
+          $guest = "$env:RUNNER_TEMP/control-guest-source"
+          Copy-Item -LiteralPath 'apps/mapgyver/tests/fixtures/extensions/cue-bank' -Destination $cue -Recurse
+          Copy-Item -LiteralPath 'apps/mapgyver/tests/fixtures/extensions/control-health' -Destination $guest -Recurse
+          node $tool pack $cue --host $sdk --out $env:MAPGYVER_CONTROL_CUE
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node $tool pack $guest --host $sdk --dependency $env:MAPGYVER_CONTROL_AUDIT --out $env:MAPGYVER_CONTROL_GUEST
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test-fast --locked -p MapGyver --no-default-features --features native-video --test extension_control_health -- --ignored --nocapture
+      - uses: actions/upload-artifact@v7
+        if: inputs.platform == 'extension-native-external' && !cancelled()
+        with:
+          name: extension-control-health-windows
+          path: |
+            ${{ runner.temp }}/extension-control-health/*.json
+            ${{ runner.temp }}/extension-control-health/*.mapgyver
 
   extension-native-linux:
     if: inputs.platform == 'extension-native-linux'
