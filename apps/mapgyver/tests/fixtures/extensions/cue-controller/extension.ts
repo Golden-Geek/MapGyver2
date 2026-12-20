@@ -12,6 +12,7 @@ const accent = {
 const transform = { id: transformId, major: 1, minMinor: 0 } as const;
 const index = 'studio.cue-bank.index@1';
 const state = 'studio.cue-controller.state@1';
+const accentKey = 'studio.cue-bank.accent@1';
 
 export default defineExtension({
 	id,
@@ -45,7 +46,9 @@ export default defineExtension({
 					output: schema.document(
 						schema.record([
 							schema.field('observed', schema.boolean()),
-							schema.field('found', schema.boolean())
+							schema.field('found', schema.boolean()),
+							schema.field('accent', schema.number(0, 20)),
+							schema.field('diagnostic', schema.string(48))
 						])
 					),
 					budget: { maxInputBytes: 64, maxOutputBytes: 128, timeoutMs: 300 }
@@ -78,9 +81,28 @@ export default defineExtension({
 		});
 		ctx.features.bind('apply-cue', ({ value }) => ({ value: value + (observed ? 4 : 1) }));
 		ctx.features.bind('emphasize', ({ level }) => ({ level: Math.min(20, level * 2) }));
-		ctx.services.bind('check-cue', async (name, { services }) => {
+		ctx.services.bind('check-cue', async (name, { services, features }) => {
+			if (name === 'cycle' || name === 'missing' || name === 'invalid' || name === 'unknown') {
+				try {
+					const implementation = name === 'cycle'
+						? 'studio.cue-controller:emphasis'
+						: name === 'unknown' ? 'studio.cue-bank:missing' : undefined;
+					await features.invoke(accentKey, { level: name === 'invalid' ? 21 : 3 }, implementation);
+					return { observed, found: false, accent: 0, diagnostic: 'unexpected_success' };
+				} catch (error) {
+					const diagnostic = error && typeof error === 'object' && 'code' in error && typeof error.code === 'string'
+						? error.code : 'unknown';
+					return { observed, found: false, accent: 0, diagnostic };
+				}
+			}
+			if (name === 'exact') {
+				const { level } = await features.invoke(accentKey, { level: 4 }, 'studio.cue-bank:straight');
+				return { observed, found: true, accent: level, diagnostic: '' };
+			}
 			const contains = services.resolve(index, 'contains');
-			return { observed, found: contains ? await contains(name) : false };
+			const found = contains ? await contains(name) : false;
+			const accent = found ? (await features.invoke(accentKey, { level: 3 })).level : 0;
+			return { observed, found, accent, diagnostic: '' };
 		});
 	}
 });
