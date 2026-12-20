@@ -20,13 +20,13 @@ export function openInitialScreenHeadless(
 	});
 }
 
-export async function openInitialScreenDesktop(directory, { windowState, environment, watchdogMs } = {}) {
+export async function openInitialScreenDesktop(directory, { windowState, environment, watchdogMs, launchArgs, executable } = {}) {
 	if (windowState) {
 		const profile = path.join(directory, 'data', 'MapGyver');
 		await mkdir(profile, { recursive: true });
 		await writeFile(path.join(profile, 'window-state.json'), JSON.stringify(windowState));
 	}
-	return openInitialScreenHost(directory, { frontend: true, headless: false, environment, watchdogMs });
+	return openInitialScreenHost(directory, { frontend: true, headless: false, environment, watchdogMs, launchArgs, executable });
 }
 
 async function openInitialScreenHost(

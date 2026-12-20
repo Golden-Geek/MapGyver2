@@ -5,38 +5,42 @@ import { once } from 'node:events';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { observeNativeAdapter } from './native-adapter.mjs';
+import { adapterKey, observeNativeAdapter } from './native-adapter.mjs';
 import { openNativeEditor } from './native-editor.mjs';
+import { openInitialScreenDesktop } from '../headless/initial-screen-host.mjs';
 import { windowCaptureSource } from './native-latency.mjs';
 import { screenRecording } from './particle-screen-recording.mjs';
-import { latestSubmittedSchedule } from './particle-trace-stream.mjs';
+import { latestNativeAdapter, latestSubmittedSchedule } from './particle-trace-stream.mjs';
 import { analyzeMediaCapture, inspectMediaPixels } from './extension-media-sustained-analysis.mjs';
 import { analyzePhysicalScreen, beginPhysicalScreenTrace, physicalScreenPixels, selectPhysicalScreen } from './particle-physical-screen.mjs';
 
 const [kind, scenario, archive, output, ...options] = process.argv.slice(2);
 assert(['canvas', 'feedback'].includes(kind) && ['screen', 'shared', 'edit'].includes(scenario));
-assert(archive && output && options.every((option) => ['--smoke', '--physical'].includes(option)),
-	'Pass canvas|feedback, screen|shared|edit, archive, a fresh output directory, and optional --smoke or --physical');
+assert(archive && output && options.every((option) => ['--smoke', '--physical', '--release-desktop'].includes(option)),
+	'Pass canvas|feedback, screen|shared|edit, archive, a fresh output directory, and optional --smoke, --physical or --release-desktop');
 const smoke = options.includes('--smoke');
 const physical = options.includes('--physical');
+const releaseDesktop = options.includes('--release-desktop');
+assert(!releaseDesktop || kind === 'canvas', 'The feedback pen fixture requires debug WebView input');
 const executable = path.resolve(process.env.MAPGYVER_TEST_BINARY);
 const helper = path.resolve(process.env.MAPGYVER_NATIVE_QUALIFICATION_BINARY);
 const directory = path.resolve(output);
 await mkdir(directory);
 const trace = path.join(directory, 'traces');
+await mkdir(trace);
 const extent = { width: 1920, height: 1080 };
 const warmupMs = smoke ? 800 : 30000;
 const captureMs = smoke ? 1600 : 60000;
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const receipt = {
-	kind, scenario, extent, warmupMs, captureMs, mode: smoke ? 'smoke' : 'qualification',
+	kind, scenario, extent, warmupMs, captureMs, releaseDesktop, mode: smoke ? 'smoke' : 'qualification',
 	hostHash: sha(await readFile(executable)), archiveHash: sha(await readFile(archive)),
 	probeHash: sha(await readFile(helper))
 };
 const write = (name, value) =>
 	writeFile(path.join(directory, name + '.json'), JSON.stringify(value, null, 2) + '\n');
-const command = (file, args) => execFileSync(file, args, {
-	encoding: 'utf8', windowsHide: true, timeout: 15000
+const command = (file, args, timeout = 15000) => execFileSync(file, args, {
+	encoding: 'utf8', windowsHide: true, timeout
 });
 const ffmpeg = process.env.MAPGYVER_RECORDER_FFMPEG ?? 'ffmpeg';
 const hardware = JSON.parse(command(helper, ['--role', 'hardware']));
@@ -49,18 +53,24 @@ const live = scenario === 'edit';
 const [id, label, contribution] = canvas ?
 	['studio.pressure-marks', 'Pressure Marks', 'source'] :
 	['studio.trail-field', 'Trail Field', 'brush_source'];
-const native = await openNativeEditor({
-	executable,
-	allowPhysicalOutputs: physical,
-	launchArguments: ['--install-extension', path.resolve(archive)],
-	environment: {
-		MAPGYVER_NATIVE_DIAGNOSTICS: trace,
-		MAPGYVER_NATIVE_DIAGNOSTICS_SUSTAINED: '1',
-		MAPGYVER_GPU_PASSES: '1',
-		MAPGYVER_WEB_PROFILE_ROOT: path.join(directory, 'web-profiles')
-	}
-});
+const launchArgs = ['--install-extension', path.resolve(archive)];
+const environment = {
+	MAPGYVER_NATIVE_DIAGNOSTICS: trace,
+	MAPGYVER_NATIVE_DIAGNOSTICS_SUSTAINED: '1',
+	MAPGYVER_GPU_PASSES: '1',
+	MAPGYVER_WEB_PROFILE_ROOT: path.join(directory, 'web-profiles')
+};
+const native = releaseDesktop
+	? await openInitialScreenDesktop(directory, {
+		executable, launchArgs, watchdogMs: 10 * 60 * 1000,
+		environment: { ...environment, MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: physical ? '0' : '1' }
+	})
+	: await openNativeEditor({ executable, environment, allowPhysicalOutputs: physical, launchArguments: launchArgs });
 const { page, app } = native;
+const workbenchControls = (controls, ...flags) => command('powershell', [
+	'-NoProfile', '-File', 'apps/mapgyver/tests/native/workbench-controls.ps1',
+	'-ProcessId', String(app.pid), '-Controls', controls, ...flags
+], 50_000);
 const workbenchWindow = () => {
 	const windows = JSON.parse(command('python', [
 		'-B', 'apps/mapgyver/tests/native_output/window_state.py', String(app.pid), '--main'
@@ -79,12 +89,12 @@ assert user.GetWindowThreadProcessId(hwnd, c.byref(owner)) and owner.value == pi
 user.ShowWindowAsync.argtypes = [w.HWND, c.c_int]
 assert user.ShowWindowAsync(hwnd, state), c.get_last_error()`, String(app.pid), String(hwnd), String(action)]);
 receipt.pid = app.pid;
-receipt.webview = native.browser.version();
+if (native.browser) receipt.webview = native.browser.version();
 const exited = once(app, 'exit');
 const errors = [];
 let stopPhysicalTrace;
 let physicalIntervalComplete = false;
-page.on('pageerror', (error) => errors.push(String(error)));
+page?.on('pageerror', (error) => errors.push(String(error)));
 async function wait(ms) {
 	assert.equal(app.exitCode, null, 'the measurement host exited');
 	assert.equal(await Promise.race([delay(ms, null, { ref: false }), exited]), null,
@@ -117,8 +127,8 @@ const child = (parent, decl) => children(parent).find(({ decl_id }) => decl_id =
 const set = (node, value) => intent({ kind: 'setParam', node: node.node_id, value, behaviour: 'Append' });
 const get = (parent, decl) => child(parent, decl).data.param.value;
 const tab = (name) => page.getByRole('tab').filter({ hasText: new RegExp(`^${name}$`) });
-const viewport = page.locator('[data-extension-viewport-canvas]:visible');
-const preview = page.locator('[data-panel-id="media-preview"] .native-preview[data-preview-installed="true"]').first();
+const viewport = page?.locator('[data-extension-viewport-canvas]:visible');
+const preview = page?.locator('[data-panel-id="media-preview"] .native-preview[data-preview-installed="true"]').first();
 const swatches = { red: [1, 0, 0, 1], blue: [0, 0, 1, 1], green: [0, 1, 0, 1] };
 const configure = (screen, definition) => edit('screens', { kind: 'ConfigureScreen', screen: screen.id, definition });
 let stage = 'connect to the isolated workbench';
@@ -132,10 +142,14 @@ try {
 	await refresh();
 	const owner = find(reference.media);
 	const settings = () => child(child(find(owner.uuid), 'parameters'), 'extension_settings');
-	const row = page.getByRole('region', { name: 'Medias', exact: true })
+	const row = page?.getByRole('region', { name: 'Medias', exact: true })
 		.locator(`[data-tree-node-id="${owner.node_id}"]`);
-	const editor = page.locator(`[data-panel-type="extension-view"][data-content-panel-id$=":${settings().uuid}"]`);
+	const editor = page?.locator(`[data-panel-type="extension-view"][data-content-panel-id$=":${settings().uuid}"]`);
 	async function openEditor() {
+		if (releaseDesktop) {
+			workbenchControls(`Medias|Open ${label}`);
+			return;
+		}
 		await tab('Medias').click();
 		await row.getByRole('button', { name: `Open ${label}`, exact: true }).click();
 		await viewport.waitFor();
@@ -198,7 +212,23 @@ try {
 			: { kind: 'Spout', sender, extent },
 		frame_rate: { kind: 'Explicit', fps: 60 }, anti_aliasing: 'Raw'
 	});
-	receipt.adapter = await observeNativeAdapter(page, hardware);
+	if (releaseDesktop) {
+		const deadline = Date.now() + 8000;
+		do {
+			const adapter = await latestNativeAdapter(trace);
+			if (adapter) {
+				const key = adapterKey(adapter);
+				const index = hardware.adapters.findIndex((entry) => adapterKey(entry.id) === key);
+				assert(index >= 0 && !hardware.adapters[index].software);
+				receipt.adapter = { key, index, description: hardware.adapters[index].description };
+				break;
+			}
+			await delay(100);
+		} while (Date.now() < deadline);
+		assert(receipt.adapter, 'Expected the release renderer adapter in the native trace');
+	} else {
+		receipt.adapter = await observeNativeAdapter(page, hardware);
+	}
 
 	if (!canvas) {
 		stage = 'paint a state-retention witness outside the automatic emitter';
@@ -224,10 +254,14 @@ try {
 	stage = 'attach the requested output consumers';
 	let recording;
 	if (shared) {
-		await tab('Medias').click();
-		await row.getByRole('button', { name: label, exact: true }).click();
-		await tab('Media Preview').click();
-		await preview.waitFor({ timeout: 15000 });
+		if (releaseDesktop) {
+			workbenchControls(`Medias|${label}|Media Preview`);
+		} else {
+			await tab('Medias').click();
+			await row.getByRole('button', { name: label, exact: true }).click();
+			await tab('Media Preview').click();
+			await preview.waitFor({ timeout: 15000 });
+		}
 		recording = await screenRecording({
 			post, intent, screen, directory, extent, refresh, find,
 			set: (node, decl, value) => set(child(node, decl), value)
@@ -235,9 +269,9 @@ try {
 	}
 	if (live) {
 		await openEditor();
-		await preview.waitFor({ timeout: 15000 });
+		await preview?.waitFor({ timeout: 15000 });
 	}
-	assert.equal(await viewport.count(), Number(live));
+	if (viewport) assert.equal(await viewport.count(), Number(live));
 	assert((await post('project-save', { path: path.join(directory, 'before.mapgyver') })).ok);
 	if (!shared) {
 		// Hide only the fixture HWND. A minimized taskbar window can be restored by desktop focus.
@@ -266,6 +300,20 @@ try {
 		assert.deepEqual(observed, { ...extent, retired: true });
 		return inspectMediaPixels(path.join(folder, 'pixels.png'), kind, color);
 	};
+	const previewGeometry = async (window) => {
+		if (releaseDesktop) {
+			const region = JSON.parse(workbenchControls('Channel preview', '-PreviewBounds'));
+			const width = Math.min(region.width, region.height * extent.width / extent.height);
+			const height = width * extent.height / extent.width;
+			const x = region.left - window.bounds.left + (region.width - width) / 2;
+			const y = region.top - window.bounds.top + (region.height - height) / 2;
+			return { box: { x, y, width, height }, viewport: { ...window.bounds.extent, dpr: 1 } };
+		}
+		await preview.waitFor({ timeout: 15000 });
+		const box = await preview.boundingBox();
+		const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio }));
+		return { box, viewport };
+	};
 	const probePreview = async (phase, color) => {
 		const name = phase + '-preview';
 		const observed = workbenchWindow();
@@ -275,12 +323,10 @@ try {
 			receipt[`${phase}PreviewRestored`] = observed;
 			showWorkbench(observed.hwnd, 4); // SW_SHOWNOACTIVATE
 		}
-		await preview.waitFor({ timeout: 15000 });
-		const box = await preview.boundingBox();
-		assert(box && box.width > 40 && box.height > 40);
 		const window = workbenchWindow();
 		assert(window.visible && !window.minimized);
-		const viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio }));
+		const { box, viewport } = await previewGeometry(window);
+		assert(box && box.width > 40 && box.height > 40);
 		const { dpr } = viewport;
 		const width = Math.round(box.width * dpr);
 		const height = Math.round(box.height * dpr);
@@ -305,7 +351,7 @@ try {
 			await readFile(filename);
 		}
 		assert.deepEqual(workbenchWindow(), window);
-		assert.deepEqual(await preview.boundingBox(), box);
+		assert.deepEqual(await previewGeometry(window), { box, viewport });
 		return inspectMediaPixels(filename, kind, color);
 	};
 	stage = 'check the independent Screen before timing';
@@ -367,13 +413,15 @@ try {
 } catch (error) {
 	try {
 		receipt.failureWorkbench = workbenchWindow();
-		receipt.failureVisibility = await page.evaluate(() => document.visibilityState);
+		receipt.failureVisibility = await page?.evaluate(() => document.visibilityState);
 	} catch {
 		// The initial failure remains authoritative if the owned app has exited.
 	}
 	await write('failure', { stage, error: String(error), receipt, errors });
-	await page.screenshot({ path: path.join(directory, 'failure.png') }).catch(() => undefined);
-	await writeFile(path.join(directory, 'page.txt'), await page.locator('body').ariaSnapshot()).catch(() => undefined);
+	if (page) {
+		await page.screenshot({ path: path.join(directory, 'failure.png') }).catch(() => undefined);
+		await writeFile(path.join(directory, 'page.txt'), await page.locator('body').ariaSnapshot()).catch(() => undefined);
+	}
 	throw error;
 } finally {
 	try {

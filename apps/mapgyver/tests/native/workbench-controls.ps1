@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][int]$ProcessId,
-    [Parameter(Mandatory = $true)][string]$Scene
+    [Parameter(Mandatory = $true)][string]$Controls,
+    [switch]$PreviewBounds
 )
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
@@ -9,7 +10,7 @@ $owner = [System.Windows.Automation.PropertyCondition]::new(
     $ProcessId
 )
 
-function Open-Control([string]$name) {
+function Find-Control([string]$name, [switch]$Bounds) {
     $deadline = (Get-Date).AddSeconds(12)
     $found = $false
     $controls = @()
@@ -37,6 +38,13 @@ function Open-Control([string]$name) {
             }
             foreach ($control in $controls) {
                 try {
+                    if ($Bounds) {
+                        $rect = $control.Current.BoundingRectangle
+                        if (!$control.Current.IsOffscreen -and $rect.Width -gt 40 -and $rect.Height -gt 40) {
+                            return @{ left = $rect.Left; top = $rect.Top; width = $rect.Width; height = $rect.Height }
+                        }
+                        continue
+                    }
                     if (!$control.Current.IsEnabled) { continue }
                     $pattern = $null
                     if ($control.TryGetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern, [ref]$pattern)) {
@@ -69,7 +77,8 @@ function Open-Control([string]$name) {
     }
 }
 
-Open-Control 'Medias'
-Open-Control $Scene
-Open-Control 'Media Preview'
-Open-Control 'Open Particle Editor'
+if ($PreviewBounds) {
+    Find-Control $Controls -Bounds | ConvertTo-Json -Compress
+} else {
+    foreach ($control in ($Controls -split '\|')) { Find-Control $control }
+}

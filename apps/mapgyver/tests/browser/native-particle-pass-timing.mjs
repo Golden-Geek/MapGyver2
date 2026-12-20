@@ -279,8 +279,8 @@ async function run(name) {
 			execFileSync(
 				'powershell',
 				[
-					'-NoProfile', '-File', 'apps/mapgyver/tests/native/open-particle-views.ps1',
-					'-ProcessId', String(native.app.pid), '-Scene', name
+					'-NoProfile', '-File', 'apps/mapgyver/tests/native/workbench-controls.ps1',
+					'-ProcessId', String(native.app.pid), '-Controls', `Medias|${name}|Media Preview|Open Particle Editor`
 				],
 				{ windowsHide: true, timeout: 50000, encoding: 'utf8' }
 			);
