@@ -133,7 +133,9 @@ jobs:
           MSVC_ARCHITECTURE: ${{ matrix.msvc }}
         run: |
           ./tools/bootstrap/install-rust-toolchain.ps1
-          $linker = (Get-Command link.exe -CommandType Application).Source
+          $arch = $env:MSVC_ARCHITECTURE
+          $linker = Join-Path $env:VCToolsInstallDir "bin/Host$arch/$arch/link.exe"
+          if (!(Test-Path -LiteralPath $linker -PathType Leaf)) { throw "MSVC linker missing: $linker" }
           $target = if ($env:MSVC_ARCHITECTURE -eq 'arm64') { 'AARCH64' } else { 'X86_64' }
           "CARGO_TARGET_${target}_PC_WINDOWS_MSVC_LINKER=$linker" >> $env:GITHUB_ENV
       - name: Install pinned Rust on Unix
