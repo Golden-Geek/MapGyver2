@@ -6,6 +6,8 @@ mod capture;
 mod cell_editor;
 mod cell_placement;
 mod composition;
+#[cfg(all(windows, feature = "native-video"))]
+mod equivalent_work;
 mod exposure;
 #[cfg(kinect_runtime)]
 mod kinect;

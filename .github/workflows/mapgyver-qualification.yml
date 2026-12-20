@@ -13,7 +13,7 @@ on:
         type: boolean
         default: false
       video_offscreen:
-        description: Include offscreen wgpu and D3D11 probes in the extension-video lane
+        description: Include offscreen GPU probes in the selected video or native GPU lane
         type: boolean
         default: false
 
@@ -288,6 +288,42 @@ jobs:
       - name: Verify native session and stream negotiation in software
         if: inputs.platform == 'extension-native-gpu'
         run: cargo test-fast --locked -p golden_extensions --test native_session --test native_streams
+      - name: Compare equivalent MapGyver rendering on D3D11
+        if: inputs.platform == 'extension-native-gpu' && inputs.video_offscreen
+        working-directory: .
+        run: |
+          $adapter = Get-CimInstance Win32_VideoController |
+            Where-Object PNPDeviceID -Match '^PCI\\VEN_(10DE|8086|1002)' |
+            Sort-Object Name | Select-Object -First 1
+          if (!$adapter) {
+            Write-Warning 'No hardware D3D11 adapter is available. The equivalent-work comparison did not run.'
+            exit 0
+          }
+          $env:GC_SKIP_UI_BUILD = '1'
+          $sdk = "$env:RUNNER_TEMP/mapgyver-equivalent-host.json"
+          $source = "$env:RUNNER_TEMP/mapgyver-equivalent-source"
+          $tool = "$env:RUNNER_TEMP/author-tool/node_modules/@golden/extension-tool/cli.mjs"
+          $env:MAPGYVER_EQUIVALENT_ADAPTER = $adapter.Name
+          $env:MAPGYVER_EQUIVALENT_ARCHIVE = "$env:RUNNER_TEMP/equivalent-color.golden-extension"
+          $env:MAPGYVER_EQUIVALENT_EVIDENCE = "$env:RUNNER_TEMP/extension-equivalent"
+          cargo run --locked -p MapGyver --no-default-features --features native-video --bin MapGyver -- --export-extension-host $sdk
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath 'apps/mapgyver/tests/fixtures/extensions/equivalent-color' -Destination $source -Recurse
+          node $tool pack $source --host $sdk --out $env:MAPGYVER_EQUIVALENT_ARCHIVE
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test-fast --locked -p MapGyver --no-default-features --features native-video --lib rendering::tests::solid_color -- --test-threads=1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test-fast --locked -p MapGyver --no-default-features --features native-video --lib equivalent_color_workload_measures_prepare_frames_and_retirement -- --ignored --test-threads=1 --nocapture
+      - uses: actions/upload-artifact@v7
+        if: inputs.platform == 'extension-native-gpu' && inputs.video_offscreen && !cancelled()
+        with:
+          name: extension-equivalent-work-windows
+          path: |
+            ${{ runner.temp }}/extension-equivalent/verification.json
+            ${{ runner.temp }}/extension-equivalent/scene.mapgyver
+            ${{ runner.temp }}/extension-equivalent/*-*/result.json
+            ${{ runner.temp }}/extension-equivalent/*-*/native.jsonl
+          if-no-files-found: ignore
       - name: Verify native launch consent and the standalone service package
         if: inputs.platform == 'extension-native-external'
         run: |
