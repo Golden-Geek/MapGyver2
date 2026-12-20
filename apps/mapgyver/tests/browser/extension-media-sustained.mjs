@@ -11,22 +11,25 @@ import { windowCaptureSource } from './native-latency.mjs';
 import { screenRecording } from './particle-screen-recording.mjs';
 import { latestSubmittedSchedule } from './particle-trace-stream.mjs';
 import { analyzeMediaCapture, inspectMediaPixels } from './extension-media-sustained-analysis.mjs';
+import { analyzePhysicalScreen, beginPhysicalScreenTrace, physicalScreenPixels, selectPhysicalScreen } from './particle-physical-screen.mjs';
 
-const [kind, scenario, archive, output, mode] = process.argv.slice(2);
+const [kind, scenario, archive, output, ...options] = process.argv.slice(2);
 assert(['canvas', 'feedback'].includes(kind) && ['screen', 'shared', 'edit'].includes(scenario));
-assert(archive && output && (!mode || mode === '--smoke'),
-	'Pass canvas|feedback, screen|shared|edit, archive, and a fresh output directory');
+assert(archive && output && options.every((option) => ['--smoke', '--physical'].includes(option)),
+	'Pass canvas|feedback, screen|shared|edit, archive, a fresh output directory, and optional --smoke or --physical');
+const smoke = options.includes('--smoke');
+const physical = options.includes('--physical');
 const executable = path.resolve(process.env.MAPGYVER_TEST_BINARY);
 const helper = path.resolve(process.env.MAPGYVER_NATIVE_QUALIFICATION_BINARY);
 const directory = path.resolve(output);
 await mkdir(directory);
 const trace = path.join(directory, 'traces');
 const extent = { width: 1920, height: 1080 };
-const warmupMs = mode ? 800 : 30000;
-const captureMs = mode ? 1600 : 60000;
+const warmupMs = smoke ? 800 : 30000;
+const captureMs = smoke ? 1600 : 60000;
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const receipt = {
-	kind, scenario, extent, warmupMs, captureMs, mode: mode ? 'smoke' : 'qualification',
+	kind, scenario, extent, warmupMs, captureMs, mode: smoke ? 'smoke' : 'qualification',
 	hostHash: sha(await readFile(executable)), archiveHash: sha(await readFile(archive)),
 	probeHash: sha(await readFile(helper))
 };
@@ -38,6 +41,7 @@ const command = (file, args) => execFileSync(file, args, {
 const ffmpeg = process.env.MAPGYVER_RECORDER_FFMPEG ?? 'ffmpeg';
 const hardware = JSON.parse(command(helper, ['--role', 'hardware']));
 await write('hardware', hardware);
+if (physical) receipt.physicalDisplay = selectPhysicalScreen(hardware, extent);
 const sender = 'MapGyver-Video-Extension-' + randomUUID();
 const canvas = kind === 'canvas';
 const shared = scenario !== 'screen';
@@ -47,6 +51,7 @@ const [id, label, contribution] = canvas ?
 	['studio.trail-field', 'Trail Field', 'brush_source'];
 const native = await openNativeEditor({
 	executable,
+	allowPhysicalOutputs: physical,
 	launchArguments: ['--install-extension', path.resolve(archive)],
 	environment: {
 		MAPGYVER_NATIVE_DIAGNOSTICS: trace,
@@ -77,6 +82,8 @@ receipt.pid = app.pid;
 receipt.webview = native.browser.version();
 const exited = once(app, 'exit');
 const errors = [];
+let stopPhysicalTrace;
+let physicalIntervalComplete = false;
 page.on('pageerror', (error) => errors.push(String(error)));
 async function wait(ms) {
 	assert.equal(app.exitCode, null, 'the measurement host exited');
@@ -185,7 +192,10 @@ try {
 		}
 	});
 	await configure(screen, {
-		...screen.definition, enabled: true, target: { kind: 'Spout', sender, extent },
+		...screen.definition, enabled: true,
+		target: physical
+			? { kind: 'Fullscreen', display: receipt.physicalDisplay.id }
+			: { kind: 'Spout', sender, extent },
 		frame_rate: { kind: 'Explicit', fps: 60 }, anti_aliasing: 'Raw'
 	});
 	receipt.adapter = await observeNativeAdapter(page, hardware);
@@ -245,6 +255,10 @@ try {
 
 	const probe = async (phase, color) => {
 		const folder = path.join(directory, phase);
+		if (physical) {
+			receipt.physicalWindow = physicalScreenPixels(folder, app.pid, receipt.physicalDisplay, receipt.physicalWindow);
+			return inspectMediaPixels(path.join(folder, 'pixels.png'), kind, color);
+		}
 		const observed = JSON.parse(command(helper, [
 			'--role', 'video-pixels', '--adapter', String(receipt.adapter.index),
 			'--name', sender, '--directory', folder
@@ -300,6 +314,11 @@ try {
 	await recording?.start();
 	stage = 'warm the full output topology';
 	await wait(warmupMs + 500);
+	if (physical) {
+		stage = 'start the independent Screen presentation trace';
+		stopPhysicalTrace = await beginPhysicalScreenTrace(directory, app.pid, Math.ceil(captureMs / 1000) + 4);
+		await wait(1000);
+	}
 	const first = await latestSubmittedSchedule(trace);
 	assert(first, 'the running host must expose a submitted cadence slot');
 	receipt.window = {
@@ -321,6 +340,7 @@ try {
 	const last = await latestSubmittedSchedule(trace);
 	assert.equal(last.cadence, receipt.window.cadence);
 	assert(last.frame_index >= receipt.window.firstSlot + receipt.window.slots);
+	physicalIntervalComplete = true;
 	if (!shared) {
 		const current = workbenchWindow();
 		assert.equal(current.hwnd, receipt.hiddenWorkbench.hwnd);
@@ -356,11 +376,20 @@ try {
 	await writeFile(path.join(directory, 'page.txt'), await page.locator('body').ariaSnapshot()).catch(() => undefined);
 	throw error;
 } finally {
-	await native.close();
-	await writeFile(path.join(directory, 'host.log'), native.log());
+	try {
+		await stopPhysicalTrace?.(physicalIntervalComplete);
+	} finally {
+		await native.close();
+		await writeFile(path.join(directory, 'host.log'), native.log());
+	}
 }
 await write('capture', receipt);
-const result = await analyzeMediaCapture(trace, receipt);
+const presentation = physical ? analyzePhysicalScreen(directory, trace, 'extension') : undefined;
+const result = await analyzeMediaCapture(trace, receipt, presentation);
+if (presentation && (!presentation.displayed || presentation.unmatchedAccepted ||
+	presentation.displayTimeUnavailable || !presentation.presentMonLoss.no_loss_reported)) {
+	result.failures.push('The independent physical Screen trace did not identify displayed frames for accepted Present calls');
+}
 await write('result', result);
 console.log(JSON.stringify(result));
 assert.deepEqual(result.failures, []);

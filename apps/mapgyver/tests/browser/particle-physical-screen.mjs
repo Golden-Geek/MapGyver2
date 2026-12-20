@@ -6,7 +6,10 @@ import { open, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
-const executable = path.resolve('target/qualification-tools/presentmon-2.6.0/PresentMon-2.6.0-x64.exe');
+const executable = path.resolve(
+	process.env.MAPGYVER_PRESENTMON_BINARY ??
+		'target/qualification-tools/presentmon-2.6.0/PresentMon-2.6.0-x64.exe'
+);
 const digest = 'b2a706bc6ad475749e3b7e3409263aa1e6906d45bdcf993f6dbc0f660188f1af';
 const observer = 'apps/mapgyver/tests/native/particle_physical_screen.py';
 const commandOptions = { windowsHide: true, encoding: 'utf8' };
@@ -34,7 +37,7 @@ export function physicalScreenPixels(target, pid, display, window) {
 export async function beginPhysicalScreenTrace(directory, pid, maximumSeconds) {
 	const checksum = createHash('sha256').update(await readFile(executable)).digest('hex');
 	assert.equal(checksum, digest, 'Pinned PresentMon executable checksum');
-	const session = 'MapGyver-Particle-Screen-' + randomUUID();
+	const session = 'MapGyver-Screen-' + randomUUID();
 	const csv = await open(path.join(directory, 'screen-present.csv'), 'wx');
 	let stderr;
 	let child;
@@ -81,9 +84,9 @@ export async function beginPhysicalScreenTrace(directory, pid, maximumSeconds) {
 	};
 }
 
-export function analyzePhysicalScreen(directory, traces) {
+export function analyzePhysicalScreen(directory, traces, source = 'particle') {
 	return JSON.parse(execFileSync(
-		'python', ['-B', observer, 'timing', directory, traces],
+		'python', ['-B', observer, source === 'extension' ? 'extension-timing' : 'timing', directory, traces],
 		{ ...commandOptions, timeout: 90000 }
 	));
 }

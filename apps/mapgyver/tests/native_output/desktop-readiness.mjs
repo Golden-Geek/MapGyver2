@@ -9,7 +9,9 @@ import { openInitialScreenDesktop } from '../headless/initial-screen-host.mjs';
 import { linuxOwnedWindows } from './linux_x11_windows.mjs';
 
 const directory = await mkdtemp(join(tmpdir(), 'mapgyver-desktop-readiness-'));
-const host = await openInitialScreenDesktop(directory);
+const nativeTimeoutMs = Number(process.env.MAPGYVER_NATIVE_DESKTOP_TIMEOUT_MS ?? 12000);
+assert(Number.isFinite(nativeTimeoutMs) && nativeTimeoutMs > 0);
+const host = await openInitialScreenDesktop(directory, { watchdogMs: nativeTimeoutMs + 100000 });
 const program = promisify(execFile);
 
 async function ownedWindows() {
@@ -27,7 +29,8 @@ try {
 	const windows = process.platform === 'win32';
 	if (windows || (process.platform === 'linux' && process.env.GDK_BACKEND === 'x11')) {
 		const view = windows ? 'WebView2' : 'WebKit';
-		const deadline = performance.now() + 12000;
+		const started = performance.now();
+		const deadline = started + nativeTimeoutMs;
 		let mapped = false;
 		for (;;) {
 			if (!mapped) mapped = (await ownedWindows()).some(({ visible }) => visible);
@@ -41,7 +44,7 @@ try {
 			);
 			await delay(120);
 		}
-		console.log(`Owned MapGyver workbench is mapped and the native ${view} connected`);
+		console.log(`Owned MapGyver workbench is mapped and the native ${view} connected in ${Math.round(performance.now() - started)} ms`);
 	}
 	const { stdout } = await program(
 		process.execPath,

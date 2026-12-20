@@ -162,6 +162,15 @@ jobs:
           fi
           MAPGYVER_PACKAGE_QUALIFICATION=false bash apps/mapgyver/tests/native_output/check-linux-install.sh \
             "${packages[0]}" "$IMAGE" "$RUNNER_TEMP/author-tool" "$RUNNER_TEMP/installed-sdk"
+      - name: Verify the installed ARMv7 workbench under QEMU
+        if: matrix.target == 'debian-armhf'
+        run: |
+          npm ci --ignore-scripts
+          shopt -s nullglob
+          packages=("$RUNNER_TEMP"/sdk-package/*.deb)
+          test "${#packages[@]}" -eq 1
+          bash apps/mapgyver/tests/native_output/check-linux-desktop.sh "${packages[0]}" debian:trixie \
+            2>&1 | tee "$RUNNER_TEMP/installed-sdk/armhf-desktop.log"
       - name: Check the SDK and its examples in the relocated macOS bundle
         if: runner.os == 'macOS'
         env:
@@ -206,10 +215,12 @@ jobs:
           path: |
             ${{ runner.temp }}/installed-sdk/package-run.json
             ${{ runner.temp }}/installed-sdk/package.sha256
+            ${{ runner.temp }}/installed-sdk/armhf-desktop.log
             ${{ runner.temp }}/installed-sdk/sdk/*.json
             ${{ runner.temp }}/installed-sdk/sdk/*.log
             ${{ runner.temp }}/installed-sdk/sdk/sdk/*
             ${{ runner.temp }}/installed-sdk/sdk/color-host/*/host.log
+            ${{ runner.temp }}/installed-sdk/sdk/trail-field-host/host.log
           if-no-files-found: ignore
 
   extension-lifecycle:

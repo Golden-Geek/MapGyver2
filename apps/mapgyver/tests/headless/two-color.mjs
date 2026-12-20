@@ -212,6 +212,7 @@ await runColorHost(
 		await media({ kind: 'RemoveMedia', media: copied.reference.media });
 		assert(!byUuid(await graph(post), copied.reference.media));
 		await intent({ kind: 'undo' });
+		assert.deepEqual(generator(await graph(post), copied.reference.media).reference, copied.reference);
 		await frame('undo delete', copied.reference, blue);
 		await intent({ kind: 'redo' });
 		assert(!byUuid(await graph(post), copied.reference.media));

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runColorHost } from '../headless/extension-color-host.mjs';
 import { openInitialScreenHeadless } from '../headless/initial-screen-host.mjs';
 
 const [launcher, bundle, output, installed = launcher] = process.argv
@@ -90,6 +91,30 @@ const greetingPack = await tool('pack-greeting', ['pack', greeting, '--out', gre
 const greetingDigest = await hash(greetingArchive);
 assert.equal(greetingPack.inspection.digest, greetingDigest);
 
+const updateArchive = path.join(output, 'greeting-update.golden-extension');
+const repeatedArchive = path.join(output, 'greeting-update-repeat.golden-extension');
+const requested = [
+	{ kind: 'projectRead', scope: 'read-greeting', required: true },
+	{ kind: 'projectObserve', scope: 'observe-greeting', required: false }
+];
+const entry = path.join(greeting, 'extension.ts');
+const cases = path.join(greeting, 'tests', 'cases.json');
+const updatedSource = (await readFile(entry, 'utf8'))
+	.replace('version: "1.0.0"', 'version: "2.0.0"')
+	.replace('permissions: [],', `permissions: ${JSON.stringify(requested)},`)
+	.replace('message: "Hello, " + name', 'message: "Welcome, " + name');
+const updatedCase = JSON.parse(await readFile(cases, 'utf8'));
+updatedCase[0].expect = { message: 'Welcome, reader' };
+await writeFile(entry, updatedSource);
+await writeFile(cases, JSON.stringify(updatedCase, null, 2) + '\n');
+const { authorTest: updateTest } = await tool('test-greeting-update', ['test', greeting]);
+assert.deepEqual(updateTest.tests[0].actual, updatedCase[0].expect);
+const updatePack = await tool('pack-greeting-update', ['pack', greeting, '--out', updateArchive]);
+await tool('pack-greeting-update-repeat', ['pack', greeting, '--out', repeatedArchive]);
+const updateDigest = await hash(updateArchive);
+assert.equal(updatePack.inspection.digest, updateDigest);
+assert.deepEqual(await readFile(updateArchive), await readFile(repeatedArchive));
+
 const profile = path.join(output, 'greeting-host');
 await mkdir(profile);
 async function registry(label, args) {
@@ -115,10 +140,33 @@ assert.deepEqual(active.status.active[greetingId].selection, {
 assert(
 	active.plan.contributions.some(({ package: selection }) => selection.package === greetingId)
 );
+assert.deepEqual(active.plan.active[greetingId].grants, []);
+const updated = await registry('greeting-updated', ['--install-extension', updateArchive]);
+assert.deepEqual(updated.status.active[greetingId].selection, {
+	package: greetingId,
+	digest: updateDigest
+});
+assert.deepEqual(updated.plan.active[greetingId].grants, requested);
+const reopened = await registry('greeting-reopened', []);
+assert.deepEqual(
+	reopened.status.active[greetingId].selection,
+	updated.status.active[greetingId].selection
+);
+assert.deepEqual(reopened.plan.active[greetingId].grants, requested);
+const disabled = await registry('greeting-disabled', ['--disable-extension', greetingId]);
+assert.equal(disabled.status.active[greetingId], undefined);
+assert.deepEqual(
+	disabled.status.installed[greetingId].sort(),
+	[greetingDigest, updateDigest].sort()
+);
+assert(
+	!disabled.plan?.contributions.some(({ package: selection }) => selection.package === greetingId)
+);
 const removed = await registry('greeting-removed', ['--remove-extension', greetingId]);
 assert.equal(removed.status.active[greetingId], undefined);
+assert.equal(removed.status.installed[greetingId], undefined);
 assert(
-	!removed.plan.contributions.some(({ package: selection }) => selection.package === greetingId)
+	!removed.plan?.contributions.some(({ package: selection }) => selection.package === greetingId)
 );
 
 const fixtures = fileURLToPath(new URL('../fixtures/extensions/', import.meta.url));
@@ -135,17 +183,6 @@ assert.deepEqual(
 	]
 );
 await tool('pack-two-color', ['pack', color, '--out', colorArchive]);
-await run(
-	'run-two-color',
-	process.execPath,
-	[
-		fileURLToPath(new URL('../headless/two-color.mjs', import.meta.url)),
-		colorArchive,
-		path.join(output, 'color-host')
-	],
-	{ ...process.env, MAPGYVER_TEST_BINARY: launcher }
-);
-
 let trailField = null;
 const compute = descriptor.contracts.find(
 	({ descriptor }) => descriptor.key === 'golden.video.compute@1'
@@ -157,8 +194,64 @@ if (compute?.availability.kind === 'available' && compute.descriptor.minor >= 2)
 	await tool('pack-trail-field', ['pack', source, '--out', archive]);
 	const { compatibility } = await tool('validate-trail-field', ['validate', archive]);
 	assert.equal(compatibility.compatible, true);
-	trailField = { archive: await hash(archive), compatible: true };
+	const digest = await hash(archive);
+	await runColorHost(
+		output,
+		'trail-field-host',
+		['--install-extension', archive],
+		async ({ report, post, edit, frame }) => {
+			assert.equal(report.status.active['studio.trail-field'].selection.digest, digest);
+			const snapshot = () => post('snapshot', { scope: 'wholeGraph' });
+			const { nodes: initial } = await snapshot();
+			const manager = initial.find(({ node_type }) => node_type === 'mapgyver.media.manager');
+			const added = await edit({
+				kind: 'createUserItem',
+				parent: manager.node_id,
+				node_type: 'blueprint::extensions::studio.trail-field:brush_source'
+			});
+			const { nodes } = await snapshot();
+			const child = (parent, key) =>
+				nodes.find(({ node_id, decl_id }) => parent.children.includes(node_id) && decl_id === key);
+			const media = nodes.find(({ node_id }) => node_id === added.created_node.node_id);
+			const settings = child(child(media, 'parameters'), 'extension_settings');
+			const channel = nodes.find(({ node_id }) =>
+				child(media, 'channels').children.includes(node_id)
+			);
+			const reference = { media: media.uuid, channel: channel.uuid };
+			const set = (key, value) =>
+				edit({
+					kind: 'setParam',
+					node: child(settings, key).node_id,
+					value,
+					behaviour: 'Append'
+				});
+			await set('decay', { Float: 0.99999 });
+			await set('tint', { Color: [1, 0, 0, 1] });
+			await frame('Trail Field emitter before edit', reference, [255, 0, 0], [0.5, 21 / 72]);
+			await set('gain', { Float: 0 });
+			await set('tint', { Color: [0, 0, 1, 1] });
+			await frame(
+				'Retained Trail Field emitter after edit',
+				reference,
+				[0, 0, 255],
+				[0.5, 21 / 72]
+			);
+		},
+		{ executable: launcher }
+	);
+	trailField = { archive: digest, compatible: true, installedHost: 'pass' };
 }
+
+await run(
+	'run-two-color',
+	process.execPath,
+	[
+		fileURLToPath(new URL('../headless/two-color.mjs', import.meta.url)),
+		colorArchive,
+		path.join(output, 'color-host')
+	],
+	{ ...process.env, MAPGYVER_TEST_BINARY: launcher }
+);
 
 const result = {
 	result: 'pass',
@@ -172,10 +265,17 @@ const result = {
 	sdk: Object.fromEntries(
 		await Promise.all(sdkFiles.map(async (file) => [file, await hash(path.join(sdk, file))]))
 	),
+	classes: descriptor.classes,
 	greeting: {
 		archive: greetingDigest,
 		result: greetingTest.tests[0].actual,
-		installedAndRemoved: true
+		update: {
+			archive: updateDigest,
+			result: updateTest.tests[0].actual,
+			grants: requested,
+			repeatable: true
+		},
+		installedUpdatedDisabledAndRemoved: true
 	},
 	twoColor: {
 		archive: await hash(colorArchive),

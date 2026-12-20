@@ -190,12 +190,13 @@ async function analyzeTake(receipt, measured, rows, previewSlots, screenSlots) {
 		checked, red, blue, settling, firstBlueSlot, unexpectedPixels: unrecognized };
 }
 
-export async function analyzeMediaCapture(directory, receipt) {
+export async function analyzeMediaCapture(directory, receipt, physicalPresentation) {
 	const { frames, schedule, readbackRows, frequency, ...trace } = await loadTrace(directory, receipt);
 	const measured = new Map();
-	const previewSlots = new Set(), screenSlots = new Set();
+	const previewSlots = new Set(), screenSlots = new Set(physicalPresentation?.acceptedSlots);
 	const rendererWall = [], rendererCpu = [], rendererGpu = [];
-	let busy = 0, noDemand = 0, lateScreen = 0, missingScreen = 0, acceptedScreen = 0, latePreview = 0;
+	let busy = 0, noDemand = 0, lateScreen = physicalPresentation?.late ?? 0;
+	let missingScreen = 0, acceptedScreen = 0, latePreview = 0;
 	let fullPassQueries = 0, badAdvance = 0;
 	let computePasses = 0, renderedPasses = 0, reusedPasses = 0;
 	let minSerial = Infinity, maxSerial = 0;
@@ -238,10 +239,10 @@ export async function analyzeMediaCapture(directory, receipt) {
 			previewSlots.add(slot);
 			if (preview.consumer_api.end >= entry.clock.Qpc.slot_end_qpc) latePreview++;
 		}
-		if (published.length) {
+		if (physicalPresentation ? screenSlots.has(slot) : published.length) {
 			screenSlots.add(slot);
 			acceptedScreen++;
-			if (published[0].consumer_api.end >= entry.clock.Qpc.slot_end_qpc) lateScreen++;
+			if (!physicalPresentation && published[0].consumer_api.end >= entry.clock.Qpc.slot_end_qpc) lateScreen++;
 		} else missingScreen++;
 	}
 	const unscheduledComputes = [...frames].filter(([key, batch]) =>
@@ -286,6 +287,6 @@ export async function analyzeMediaCapture(directory, receipt) {
 		acceptedScreen, acceptedPreview: previewSlots.size, latePreview, previewMisses,
 		recorderGaps, submitted: measured.size, missed,
 		computePasses, badAdvance, unscheduledComputes, renderedPasses, reusedPasses, fullPassQueries, timings, take, failures,
-		physicalDisplayFrames: null
+		physicalDisplayFrames: physicalPresentation ?? null
 	};
 }

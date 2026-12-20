@@ -44,7 +44,12 @@ done
 node node_modules/playwright-core/cli.js install --only-shell chromium
 useradd --create-home mapgyver-qa
 # WebKit and the display servers run as an ordinary desktop user.
-runuser -u mapgyver-qa -- env MAPGYVER_TEST_BINARY=/usr/bin/mapgyver2 bash -se <<'DESKTOP'
+desktop_timeout_ms=12000
+if [[ $architecture != "$(dpkg --print-architecture)" ]]; then
+    desktop_timeout_ms=60000
+fi
+runuser -u mapgyver-qa -- env MAPGYVER_TEST_BINARY=/usr/bin/mapgyver2 \
+    MAPGYVER_NATIVE_DESKTOP_TIMEOUT_MS="$desktop_timeout_ms" bash -se <<'DESKTOP'
 set -euo pipefail
 printf '\nVerifying the native X11 workbench\n'
 GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 xvfb-run -a \

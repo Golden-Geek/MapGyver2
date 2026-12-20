@@ -5,13 +5,14 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openInitialScreenHeadless } from './initial-screen-host.mjs';
 
-export async function runColorHost(directory, name, args, check) {
+export async function runColorHost(directory, name, args, check, { executable } = {}) {
 	const ffmpeg = process.env.MAPGYVER_TEST_FFMPEG ?? 'ffmpeg';
 	const python = process.env.MAPGYVER_TEST_PYTHON;
 	const root = path.join(directory, name);
 	await mkdir(root, { recursive: true });
 	const registry = path.join(root, 'registry.json');
 	const host = await openInitialScreenHeadless(root, {
+		executable,
 		environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' },
 		launchArgs: ['--show-output', ...args, '--export-extension-registry', registry]
 	});

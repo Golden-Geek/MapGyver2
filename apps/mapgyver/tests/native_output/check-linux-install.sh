@@ -57,6 +57,10 @@ grep -Fx 'Exec=mapgyver2' "$desktop"
 
 test_binary=$binary
 ffmpeg=(/usr/bin/ffmpeg)
+sdk_graphics=()
+if [[ -d /author-tool ]]; then
+    sdk_graphics=("mesa-vulkan-drivers:$architecture")
+fi
 if [[ ${#emulator[@]} -ne 0 ]]; then
     # Ask the armhf linker to trace dependencies and resolve relocations under QEMU.
     linkage=$(qemu-arm -E LD_TRACE_LOADED_OBJECTS=1 -E LD_WARN=1 -E LD_BIND_NOW=1 "$binary" 2>&1)
@@ -68,6 +72,9 @@ if [[ ${#emulator[@]} -ne 0 ]]; then
     fi
 else
     linkage=$(ldd -r "$binary" 2>&1)
+fi
+if [[ ${#sdk_graphics[@]} -ne 0 ]]; then
+    apt-get "${apt_network[@]}" -o Dpkg::Use-Pty=0 install -y --no-install-recommends "${sdk_graphics[@]}"
 fi
 if grep -E 'not found|undefined symbol' <<< "$linkage"; then
     exit 1
