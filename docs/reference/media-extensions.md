@@ -3,8 +3,6 @@
 Use the [Golden Extension SDK](../../golden/packages/golden-sdk/README.md) to
 declare an extension and export the host SDK from the MapGyver build you target.
 
-For streamed geometry and the docked 3D editor, see [Streaming 3D sprite scenes](sprite-scenes.md).
-
 Choose **Install from File** in Extension Manager to approve the selected
 archive's scoped permissions and make it active. Installing a new archive for
 an active package updates it in the same step, including newly declared scopes.
