@@ -90,7 +90,12 @@ if [[ -d /author-tool ]]; then
     printf ' %s' "${ffmpeg[@]}" >> /tmp/qualification-ffmpeg
     printf ' "$@"\n' >> /tmp/qualification-ffmpeg
     chmod +x /tmp/qualification-ffmpeg
+    # Keep application data on the installed system's filesystem, then export the evidence.
+    sdk_output=$(mktemp -d)
+    status=0
     MAPGYVER_TEST_FFMPEG=/tmp/qualification-ffmpeg \
-        node /tests/package/extension-sdk.mjs "$test_binary" /author-tool /sdk-evidence/sdk "$binary"
+        node /tests/package/extension-sdk.mjs "$test_binary" /author-tool "$sdk_output/sdk" "$binary" || status=$?
+    if [[ -d "$sdk_output/sdk" ]]; then cp -a "$sdk_output/sdk" /sdk-evidence/; fi
+    exit "$status"
 fi
 CONTAINER

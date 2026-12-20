@@ -183,6 +183,17 @@ assert.deepEqual(
 	]
 );
 await tool('pack-two-color', ['pack', color, '--out', colorArchive]);
+await run(
+	'run-two-color',
+	process.execPath,
+	[
+		fileURLToPath(new URL('../headless/two-color.mjs', import.meta.url)),
+		colorArchive,
+		path.join(output, 'color-host')
+	],
+	{ ...process.env, MAPGYVER_TEST_BINARY: launcher }
+);
+
 let trailField = null;
 const compute = descriptor.contracts.find(
 	({ descriptor }) => descriptor.key === 'golden.video.compute@1'
@@ -241,17 +252,6 @@ if (compute?.availability.kind === 'available' && compute.descriptor.minor >= 2)
 	);
 	trailField = { archive: digest, compatible: true, installedHost: 'pass' };
 }
-
-await run(
-	'run-two-color',
-	process.execPath,
-	[
-		fileURLToPath(new URL('../headless/two-color.mjs', import.meta.url)),
-		colorArchive,
-		path.join(output, 'color-host')
-	],
-	{ ...process.env, MAPGYVER_TEST_BINARY: launcher }
-);
 
 const result = {
 	result: 'pass',

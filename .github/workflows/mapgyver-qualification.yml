@@ -96,6 +96,7 @@ jobs:
           cache: npm
           cache-dependency-path: golden/package-lock.json
       - name: Fetch and identify the qualification package
+        id: package
         env:
           GH_TOKEN: ${{ github.token }}
           PACKAGE_RUN: ${{ inputs.package_run }}
@@ -110,7 +111,8 @@ jobs:
           [[ "$package_head" =~ ^[0-9a-f]{40}$ ]]
           git fetch --no-tags --depth=1 origin "$package_head"
           git diff --exit-code "$package_head" HEAD -- . \
-            ':(exclude)apps/mapgyver/tests' ':(exclude).github/workflows' ':(exclude)docs'
+            ':(exclude)apps/mapgyver/tests' ':(exclude).github/workflows' ':(exclude)docs' \
+            ':(exclude)Extension Redesign PLAN.md'
           gh run download "$PACKAGE_RUN" --name "$ARTIFACT" --dir "$RUNNER_TEMP/sdk-package"
           if [[ "$TARGET" == windows-arm64 ]]; then
             gh run download "$PACKAGE_RUN" --name mapgyver-ffmpeg-windows-arm64 \
@@ -163,7 +165,7 @@ jobs:
           MAPGYVER_PACKAGE_QUALIFICATION=false bash apps/mapgyver/tests/native_output/check-linux-install.sh \
             "${packages[0]}" "$IMAGE" "$RUNNER_TEMP/author-tool" "$RUNNER_TEMP/installed-sdk"
       - name: Verify the installed ARMv7 workbench under QEMU
-        if: matrix.target == 'debian-armhf'
+        if: ${{ !cancelled() && matrix.target == 'debian-armhf' && steps.package.outcome == 'success' }}
         run: |
           npm ci --ignore-scripts
           shopt -s nullglob
