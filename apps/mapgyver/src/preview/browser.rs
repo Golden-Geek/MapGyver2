@@ -42,9 +42,9 @@ use std::{
 
 const OUTPUT_SLOTS: usize = BrowserPreviews::SOURCE_LIMIT;
 #[cfg(web_runtime)]
-const SHARED_OUTPUT_SLOTS: usize = OUTPUT_SLOTS + textures::SLOTS;
+pub(super) const SHARED_OUTPUT_SLOTS: usize = OUTPUT_SLOTS + textures::SLOTS;
 #[cfg(not(web_runtime))]
-const SHARED_OUTPUT_SLOTS: usize = OUTPUT_SLOTS;
+pub(super) const SHARED_OUTPUT_SLOTS: usize = OUTPUT_SLOTS;
 // Keep room for targets and readback while a live edit replaces the particle program.
 // Admission charges each generation until its last GPU submission completes.
 const MAX_BUDGET: u64 =

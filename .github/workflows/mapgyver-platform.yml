@@ -99,6 +99,27 @@ jobs:
           printf 'MAPGYVER_TEST_BINARY=%s\n' "$binary" >> "$GITHUB_ENV"
           printf 'MAPGYVER_PARTICLE_EXAMPLE=%s\n' "$example" >> "$GITHUB_ENV"
 
+      - name: Archive the release app bundle
+        run: |
+          ditto -c -k --sequesterRsrc --keepParent \
+            'target/release/bundle/macos/MapGyver 2.app' \
+            "target/MapGyver2-$MAPGYVER_PACKAGE_ID-macos-$ARCHITECTURE.zip"
+          if [[ -n "$MAPGYVER_UPDATE_PUBLIC_KEY" ]]; then
+            COPYFILE_DISABLE=1 tar -czf "target/MapGyver2-$MAPGYVER_PACKAGE_ID-macos-$ARCHITECTURE.app.tar.gz" \
+              -C target/release/bundle/macos 'MapGyver 2.app'
+          fi
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mapgyver2-macos-${{ matrix.architecture }}-release
+          path: |
+            target/MapGyver2-*-macos-${{ matrix.architecture }}.zip
+            target/MapGyver2-*-macos-${{ matrix.architecture }}.app.tar.gz
+          compression-level: 0
+          if-no-files-found: error
+
       - name: Check project authoring, history and Save/New/Load
         if: inputs.qualification
         run: node apps/mapgyver/tests/headless/media.mjs
@@ -169,27 +190,6 @@ jobs:
       - name: Check native Rectangle and Fullscreen Screen pixels
         if: inputs.qualification
         run: node apps/mapgyver/tests/browser/portable-rectangle.mjs
-
-      - name: Archive the release app bundle
-        run: |
-          ditto -c -k --sequesterRsrc --keepParent \
-            'target/release/bundle/macos/MapGyver 2.app' \
-            "target/MapGyver2-$MAPGYVER_PACKAGE_ID-macos-$ARCHITECTURE.zip"
-          if [[ -n "$MAPGYVER_UPDATE_PUBLIC_KEY" ]]; then
-            COPYFILE_DISABLE=1 tar -czf "target/MapGyver2-$MAPGYVER_PACKAGE_ID-macos-$ARCHITECTURE.app.tar.gz" \
-              -C target/release/bundle/macos 'MapGyver 2.app'
-          fi
-        env:
-          ARCHITECTURE: ${{ matrix.architecture }}
-
-      - uses: actions/upload-artifact@v7
-        with:
-          name: mapgyver2-macos-${{ matrix.architecture }}-release
-          path: |
-            target/MapGyver2-*-macos-${{ matrix.architecture }}.zip
-            target/MapGyver2-*-macos-${{ matrix.architecture }}.app.tar.gz
-          compression-level: 0
-          if-no-files-found: error
 
   linux-workbench:
     name: MapGyver Ubuntu x64 package

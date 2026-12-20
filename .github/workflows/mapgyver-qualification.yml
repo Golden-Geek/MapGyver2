@@ -7,7 +7,10 @@ on:
         description: Platforms to qualify
         type: choice
         default: all
-        options: [all, desktop, linux-arm, windows-arm64, extension-lifecycle, extension-video, extension-audio, extension-timeline, extension-graph, extension-resources, extension-native-control, extension-native-linux, extension-native-macos, extension-native-external, extension-native-gpu]
+        options: [all, desktop, linux-arm, windows-arm64, extension-installed-sdk, extension-lifecycle, extension-video, extension-audio, extension-timeline, extension-graph, extension-resources, extension-native-control, extension-native-linux, extension-native-macos, extension-native-external, extension-native-gpu]
+      package_run:
+        description: Qualification run containing the installers for extension-installed-sdk
+        type: string
       arm64_particle_performance:
         description: Include hardware particle performance measurements on Windows ARM64
         type: boolean
@@ -39,6 +42,175 @@ jobs:
     with:
       qualification: true
       particle_qualification: ${{ inputs.arm64_particle_performance }}
+
+  extension-installed-sdk:
+    if: inputs.platform == 'extension-installed-sdk'
+    name: Installed extension SDK (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      actions: read
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            runner: windows-latest
+            artifact: mapgyver2-windows-x64-release
+            msvc: x64
+          - target: windows-arm64
+            runner: windows-11-arm
+            artifact: mapgyver2-windows-arm64-release
+            msvc: arm64
+          - target: macos-arm64
+            runner: macos-15
+            artifact: mapgyver2-macos-arm64-release
+            architecture: arm64
+          - target: macos-x86_64
+            runner: macos-15-intel
+            artifact: mapgyver2-macos-x86_64-release
+            architecture: x86_64
+          - target: ubuntu-amd64
+            runner: ubuntu-24.04
+            artifact: mapgyver2-ubuntu-24.04-amd64-release
+            image: ubuntu:24.04
+          - target: debian-arm64
+            runner: ubuntu-24.04-arm
+            artifact: mapgyver2-debian-13-arm64
+            image: debian:trixie
+          - target: debian-armhf
+            runner: ubuntu-24.04
+            artifact: mapgyver2-debian-13-armhf
+            image: debian:trixie
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: golden/package-lock.json
+      - name: Fetch and identify the qualification package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_RUN: ${{ inputs.package_run }}
+          ARTIFACT: ${{ matrix.artifact }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          [[ "$PACKAGE_RUN" =~ ^[0-9]+$ ]]
+          mkdir -p "$RUNNER_TEMP/installed-sdk"
+          metadata="$RUNNER_TEMP/installed-sdk/package-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN" > "$metadata"
+          package_head=$(node -p 'require(process.argv[1]).head_sha' "$metadata")
+          [[ "$package_head" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=1 origin "$package_head"
+          git diff --exit-code "$package_head" HEAD -- . \
+            ':(exclude)apps/mapgyver/tests' ':(exclude).github/workflows' ':(exclude)docs'
+          gh run download "$PACKAGE_RUN" --name "$ARTIFACT" --dir "$RUNNER_TEMP/sdk-package"
+          if [[ "$TARGET" == windows-arm64 ]]; then
+            gh run download "$PACKAGE_RUN" --name mapgyver-ffmpeg-windows-arm64 \
+              --dir "$RUNNER_TEMP/mapgyver-ffmpeg-arm64"
+          fi
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: ${{ matrix.msvc }}
+      - name: Install pinned Rust on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/bootstrap/install-rust-toolchain.ps1
+      - name: Install pinned Rust on Unix
+        if: runner.os != 'Windows'
+        run: sh tools/bootstrap/install-rust-toolchain.sh
+      - name: Assemble the Golden public author tool
+        working-directory: golden
+        run: |
+          npm ci
+          cargo build --locked -p golden_extensions -p golden_extension_test \
+            --bin golden_extension_archive --bin golden_extension_test
+          suffix=''
+          if [[ "$RUNNER_OS" == Windows ]]; then suffix='.exe'; fi
+          npm run pack:extension-tool -- "target/debug/golden_extension_archive$suffix" \
+            "target/debug/golden_extension_test$suffix" "$RUNNER_TEMP/author-tool"
+      - uses: docker/setup-qemu-action@v4
+        if: matrix.target == 'debian-armhf'
+        with:
+          platforms: arm
+      - uses: actions/setup-python@v6
+        if: runner.os != 'Linux'
+        with:
+          python-version: '3.14'
+      - name: Install the independent preview image sampler
+        if: runner.os != 'Linux'
+        run: 'python -m pip install --only-binary=:all: Pillow==13.0.0'
+      - name: Check the SDK and its examples after Linux package installation
+        if: runner.os == 'Linux'
+        env:
+          IMAGE: ${{ matrix.image }}
+        run: |
+          shopt -s nullglob
+          packages=("$RUNNER_TEMP"/sdk-package/*.deb)
+          test "${#packages[@]}" -eq 1
+          sha256sum "${packages[0]}" > "$RUNNER_TEMP/installed-sdk/package.sha256"
+          if [[ "$IMAGE" == ubuntu:24.04 && -s /etc/apt/apt-mirrors.txt ]]; then
+            export MAPGYVER_UBUNTU_APT_MIRRORS=/etc/apt/apt-mirrors.txt
+          fi
+          MAPGYVER_PACKAGE_QUALIFICATION=false bash apps/mapgyver/tests/native_output/check-linux-install.sh \
+            "${packages[0]}" "$IMAGE" "$RUNNER_TEMP/author-tool" "$RUNNER_TEMP/installed-sdk"
+      - name: Check the SDK and its examples in the relocated macOS bundle
+        if: runner.os == 'macOS'
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          shopt -s nullglob
+          packages=("$RUNNER_TEMP"/sdk-package/*.zip)
+          test "${#packages[@]}" -eq 1
+          shasum -a 256 "${packages[0]}" > "$RUNNER_TEMP/installed-sdk/package.sha256"
+          relocated="$RUNNER_TEMP/MapGyver SDK QA"
+          ditto -x -k "${packages[0]}" "$relocated"
+          bundle="$relocated/MapGyver 2.app"
+          binary=$(bash apps/mapgyver/tests/native_output/check-macos-bundle.sh "$bundle" "$ARCHITECTURE")
+          MAPGYVER_TEST_PYTHON=python \
+            node apps/mapgyver/tests/package/extension-sdk.mjs "$binary" "$RUNNER_TEMP/author-tool" \
+              "$RUNNER_TEMP/installed-sdk/sdk"
+      - name: Check the SDK and its examples after Windows installation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          $installers = @(Get-ChildItem "$env:RUNNER_TEMP/sdk-package/*-setup.exe" -File)
+          if ($installers.Count -ne 1) { throw 'Expected one MapGyver installer.' }
+          $hash = (Get-FileHash -LiteralPath $installers[0].FullName).Hash.ToLowerInvariant()
+          "$hash  $($installers[0].Name)" > "$env:RUNNER_TEMP/installed-sdk/package.sha256"
+          $options = @{ Installer = $installers[0].FullName }
+          if ($env:TARGET -eq 'windows-arm64') {
+            $options.Arm64FfmpegSdk = "$env:RUNNER_TEMP/mapgyver-ffmpeg-arm64"
+          }
+          ./apps/mapgyver/tests/package/silent-install.ps1 @options -AfterStartup {
+            param($binary)
+            $env:MAPGYVER_TEST_PYTHON = 'python'
+            node apps/mapgyver/tests/package/extension-sdk.mjs $binary "$env:RUNNER_TEMP/author-tool" `
+              "$env:RUNNER_TEMP/installed-sdk/sdk"
+            if ($LASTEXITCODE) { throw "Installed SDK verification exited with code $LASTEXITCODE." }
+          }
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: installed-sdk-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/installed-sdk/package-run.json
+            ${{ runner.temp }}/installed-sdk/package.sha256
+            ${{ runner.temp }}/installed-sdk/sdk/*.json
+            ${{ runner.temp }}/installed-sdk/sdk/*.log
+            ${{ runner.temp }}/installed-sdk/sdk/sdk/*
+            ${{ runner.temp }}/installed-sdk/sdk/color-host/*/host.log
+          if-no-files-found: ignore
 
   extension-lifecycle:
     if: inputs.platform == 'extension-lifecycle'

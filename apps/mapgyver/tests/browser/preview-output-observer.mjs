@@ -27,7 +27,9 @@ async function run(executable, args) {
 }
 export async function createPreviewOutputObserver(post, directory, page) {
 	await mkdir(directory, { recursive: true });
-	const executable = path.resolve('target/debug/native_qualification.exe');
+	const executable = path.resolve(
+		process.env.MAPGYVER_NATIVE_QUALIFICATION_BINARY ?? 'target/debug/native_qualification.exe'
+	);
 	const sender = `MapGyverPreviewAcceptance-${randomUUID()}`;
 	const observations = [];
 	const hardware = JSON.parse(await run(executable, ['--role', 'hardware']));

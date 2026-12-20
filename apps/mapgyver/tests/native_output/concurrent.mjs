@@ -139,6 +139,18 @@ try {
 		assert(Date.now() < deadline, JSON.stringify(catalog));
 		if (catalog.displays.length < 2) await delay(100);
 	} while (catalog.displays.length < 2);
+	const { snapshot: manager } = await edit('screens', { kind: 'InspectManager' });
+	for (const initial of manager.screens) {
+		await edit('screens', { kind: 'RemoveScreen', screen: initial.id });
+	}
+	const retireDeadline = Date.now() + 10000;
+	while (windows().length) {
+		assert(
+			Date.now() < retireDeadline,
+			'Initial project Screen must retire before the concurrent test'
+		);
+		await delay(100);
+	}
 	const fullscreen = catalog.displays.find((display) => !display.primary) ?? catalog.displays[0];
 	const primary = catalog.displays.find((display) => display.id !== fullscreen.id);
 	const rectangle = {
@@ -177,7 +189,8 @@ try {
 	}
 	observer = await createPreviewOutputObserver(post, path.join(directory, 'spout'), native.page);
 	await observer.observe('first-grid', { first: source });
-	const tab = (name) => native.page.getByRole('tab').filter({ hasText: new RegExp(`^${name}$`) });
+	const tab = (name) =>
+		native.page.getByRole('tab').filter({ hasText: new RegExp(`^${name}(?::|$)`) });
 	await tab('Screens').click();
 	await native.page
 		.locator('section[aria-label="Screens"]')
@@ -212,8 +225,12 @@ try {
 	assert.deepEqual(errors, []);
 	await post('/api/ui/project-new', {});
 	const closeDeadline = Date.now() + 10000;
-	while (windows().length) {
-		assert(Date.now() < closeDeadline, 'New must retire physical output windows');
+	const prior = new Set(identities.values());
+	while (windows().some((window) => prior.has(window.hwnd))) {
+		assert(
+			Date.now() < closeDeadline,
+			'New must retire both physical output windows from the previous project'
+		);
 		await delay(100);
 	}
 	const report = {

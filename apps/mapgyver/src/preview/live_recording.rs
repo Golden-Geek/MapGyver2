@@ -27,10 +27,10 @@ use crate::{
     },
 };
 
-// Output IDs for browser frames are 1 through OUTPUT_SLOTS. Desktop allocation starts
-// above the permanent recording slot, which is admitted only by a plan that uses it.
+// Browser previews and Web texture inputs share the first readback IDs.
+// Desktop windows start above the recording slot reserved after those readbacks.
 #[cfg(portable_preview)]
-pub(super) const OUTPUT_INDEX: u64 = golden_core::transport::BrowserPreviews::SOURCE_LIMIT as u64 + 1;
+pub(super) const OUTPUT_INDEX: u64 = super::browser::SHARED_OUTPUT_SLOTS as u64 + 1;
 
 #[cfg(native_d3d11)]
 #[derive(Clone, Copy)]

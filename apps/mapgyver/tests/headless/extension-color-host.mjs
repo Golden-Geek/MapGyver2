@@ -7,6 +7,7 @@ import { openInitialScreenHeadless } from './initial-screen-host.mjs';
 
 export async function runColorHost(directory, name, args, check) {
 	const ffmpeg = process.env.MAPGYVER_TEST_FFMPEG ?? 'ffmpeg';
+	const python = process.env.MAPGYVER_TEST_PYTHON;
 	const root = path.join(directory, name);
 	await mkdir(root, { recursive: true });
 	const registry = path.join(root, 'registry.json');
@@ -42,6 +43,46 @@ export async function runColorHost(directory, name, args, check) {
 			operation: 'edit',
 			payload
 		});
+	function readPixel(image, x, y) {
+		if (python) {
+			const sample = `
+import io, sys
+from PIL import Image
+image = Image.open(io.BytesIO(sys.stdin.buffer.read())).convert("RGB")
+x = 2 * int((image.width - 2) * float(sys.argv[1]) / 2)
+y = 2 * int((image.height - 2) * float(sys.argv[2]) / 2)
+sample = image.crop((x, y, x + 2, y + 2)).resize((1, 1), Image.Resampling.BOX)
+sys.stdout.buffer.write(sample.tobytes())
+`;
+			return execFileSync(python, ['-c', sample, String(x), String(y)], {
+				input: image,
+				timeout: 5000
+			});
+		}
+		return execFileSync(
+			ffmpeg,
+			[
+				'-v',
+				'error',
+				'-threads',
+				'1',
+				'-i',
+				'pipe:0',
+				'-vf',
+				`crop=2:2:(iw-2)*${x}:(ih-2)*${y},scale=1:1`,
+				'-frames:v',
+				'1',
+				'-pix_fmt',
+				'rgb24',
+				'-threads',
+				'1',
+				'-f',
+				'rawvideo',
+				'pipe:1'
+			],
+			{ input: image, timeout: 5000 }
+		);
+	}
 	async function frame(label, reference, expected, [x, y] = [0.5, 0.5]) {
 		const deadline = Date.now() + 15000;
 		let rgb;
@@ -53,31 +94,7 @@ export async function runColorHost(directory, name, args, check) {
 			});
 			if (response.status === 200) {
 				const image = Buffer.from(await response.arrayBuffer());
-				rgb = Array.from(
-					execFileSync(
-						ffmpeg,
-						[
-							'-v',
-							'error',
-							'-threads',
-							'1',
-							'-i',
-							'pipe:0',
-							'-vf',
-							`crop=2:2:(iw-2)*${x}:(ih-2)*${y},scale=1:1`,
-							'-frames:v',
-							'1',
-							'-pix_fmt',
-							'rgb24',
-							'-threads',
-							'1',
-							'-f',
-							'rawvideo',
-							'pipe:1'
-						],
-						{ input: image, timeout: 5000 }
-					)
-				);
+				rgb = Array.from(readPixel(image, x, y));
 				if (
 					rgb.length === 3 &&
 					rgb.every((value, index) => Math.abs(value - expected[index]) <= 8)

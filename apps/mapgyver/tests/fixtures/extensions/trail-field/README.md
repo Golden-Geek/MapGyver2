@@ -8,8 +8,9 @@ MapGyver.exe --export-extension-sdk ./host-sdk
 golden_extension pack apps/mapgyver/tests/fixtures/extensions/trail-field --host ./host-sdk/sdk.json --out ./trail-field.golden-extension
 ```
 
-Enable Trail Field with its GPU and editor Command approvals, then add a Trail
-Field generator in Medias. Open **Add Panel → Extensions → Trail Field** and
+Use **Install from File** to activate Trail Field with its declared GPU and
+editor Command scopes, then add a Trail Field generator in Medias. Open
+**Add Panel → Extensions → Trail Field** and
 select the generator. The panel shows a live trail. Drag inside it to paint.
 **Brush Mode** and **Brush Size** are available under the generator's **Media
 Parameters**. Set Brush Mode to **Erase** to remove existing trail. The shader

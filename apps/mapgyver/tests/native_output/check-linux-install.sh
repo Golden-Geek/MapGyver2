@@ -6,12 +6,19 @@ image=$2
 node=$(realpath "$(command -v node)")
 tests=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
+sdk_args=()
+if [[ $# -ge 3 ]]; then
+    author_tool=$(realpath "$3")
+    mkdir -p "$4"
+    sdk_args=(-v "$author_tool:/author-tool:ro" -v "$(realpath "$4"):/sdk-evidence")
+fi
+
 mirror_args=()
 if [[ $image == ubuntu:24.04 && -n ${MAPGYVER_UBUNTU_APT_MIRRORS:-} ]]; then
     mirror_args=(-v "$(realpath "$MAPGYVER_UBUNTU_APT_MIRRORS"):/etc/apt/mapgyver-mirrors.txt:ro")
 fi
 
-docker run --rm -i "${mirror_args[@]}" \
+docker run --rm -i "${mirror_args[@]}" "${sdk_args[@]}" \
     -e MAPGYVER_PACKAGE_QUALIFICATION="${MAPGYVER_PACKAGE_QUALIFICATION:-true}" \
     -v "$archive:/tmp/mapgyver.deb:ro" \
     -v "$node:/usr/local/bin/node:ro" \
@@ -69,5 +76,14 @@ node /tests/package/recorder-encoders.mjs "${ffmpeg[@]}"
 node /tests/package/startup.mjs "$test_binary"
 if [[ $MAPGYVER_PACKAGE_QUALIFICATION == true ]]; then
     MAPGYVER_TEST_BINARY="$test_binary" node /tests/headless/media.mjs
+fi
+if [[ -d /author-tool ]]; then
+    # Keep the author tool native to the test machine when the installed app uses QEMU.
+    printf '#!/bin/sh\nexec' > /tmp/qualification-ffmpeg
+    printf ' %s' "${ffmpeg[@]}" >> /tmp/qualification-ffmpeg
+    printf ' "$@"\n' >> /tmp/qualification-ffmpeg
+    chmod +x /tmp/qualification-ffmpeg
+    MAPGYVER_TEST_FFMPEG=/tmp/qualification-ffmpeg \
+        node /tests/package/extension-sdk.mjs "$test_binary" /author-tool /sdk-evidence/sdk "$binary"
 fi
 CONTAINER

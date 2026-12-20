@@ -1,7 +1,7 @@
 // Ordinary bundled app, public authoring/history and read-only owned native observations.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openNativeEditor } from '../browser/native-editor.mjs';
@@ -9,6 +9,8 @@ import { observeNativeAdapter } from '../browser/native-adapter.mjs';
 
 const directory = path.resolve(process.argv[2] ?? `target/mapgyver-output-bounds-${Date.now()}`);
 await mkdir(directory, { recursive: true });
+const traces = path.join(directory, 'traces');
+await mkdir(traces);
 const gpu = process.argv.find((value) => value.startsWith('--gpu='))?.slice('--gpu='.length);
 assert(!gpu || /^dxgi:[0-9a-f]{8}:[0-9a-f]{8}$/.test(gpu), 'Exact GPU LUID required');
 const observer = path.resolve('target/debug/native_qualification-m1110.exe');
@@ -19,6 +21,7 @@ const hardware = gpu
 	: undefined;
 const native = await openNativeEditor({
 	allowPhysicalOutputs: true,
+	environment: { MAPGYVER_NATIVE_DIAGNOSTICS: traces },
 	prepareProfile: gpu
 		? async (root) => {
 				const preferences = path.join(root, 'MapGyver');
@@ -95,8 +98,40 @@ const windows = () =>
 	);
 const creations = () =>
 	outputEvents.filter((line) => line.startsWith('[mapgyver-output] window id=')).length;
-const retirements = () =>
-	outputEvents.filter((line) => line.includes('native session retired')).length;
+let lastSnapshot = 0;
+async function windowAllocation(extent) {
+	const deadline = Date.now() + 10000;
+	let outputs;
+	for (;;) {
+		const file = (await readdir(traces)).find((name) =>
+			name.startsWith(`native-${native.app.pid}-`)
+		);
+		if (file) {
+			const lines = (await readFile(path.join(traces, file), 'utf8')).split('\n');
+			lines.pop(); // The writer may still be appending the last line.
+			const line = lines.findLast((line) => line.includes('"kind":"snapshot"'));
+			if (line) {
+				const sample = JSON.parse(line);
+				// Output 1 is the workbench's native compositor, independent of authored Screens.
+				outputs = sample.allocations.outputs.filter(
+					({ output, allocation }) => output !== 1 && allocation?.Window
+				);
+				const backing = outputs[0]?.allocation.Window.descriptor.extent;
+				const matches = extent
+					? outputs.length === 1 &&
+						backing.width === extent.width &&
+						backing.height === extent.height
+					: outputs.length === 0;
+				if (sample.qpc > lastSnapshot && matches) {
+					lastSnapshot = sample.qpc;
+					return outputs[0] ?? null;
+				}
+			}
+		}
+		assert(Date.now() < deadline, JSON.stringify({ extent, outputs }));
+		await delay(100);
+	}
+}
 let screen, identity;
 const configure = (target) =>
 	edit('screens', { kind: 'ConfigureScreen', screen, definition: { enabled: true, target } });
@@ -117,13 +152,15 @@ async function observe(phase, bounds) {
 		if (
 			window &&
 			JSON.stringify(window.bounds) === JSON.stringify(bounds) &&
+			window.center_rgb.length > 0 &&
 			window.center_rgb.every((rgb) => rgb[0] >= 250 && rgb[1] <= 2 && rgb[2] <= 2)
 		) {
 			identity ??= window.hwnd;
 			const status = await control({ kind: 'mapgyverRuntimeStatus' });
 			assert(!status.error, JSON.stringify(status));
-			observations.push({ phase, ...window, retirements: retirements(), creations: creations() });
-			return;
+			const allocation = await windowAllocation(bounds.extent);
+			observations.push({ phase, ...window, allocation, creations: creations() });
+			return allocation;
 		}
 		assert(
 			Date.now() < deadline,
@@ -152,6 +189,19 @@ try {
 	const negativeOriginObserved = catalog.displays.some((display) => display.bounds.left < 0);
 	if (process.argv.includes('--require-negative-origin'))
 		assert(negativeOriginObserved, 'An actual negative monitor origin is required');
+	const { snapshot: manager } = await edit('screens', { kind: 'InspectManager' });
+	for (const initial of manager.screens) {
+		await edit('screens', { kind: 'RemoveScreen', screen: initial.id });
+	}
+	const retireDeadline = Date.now() + 10000;
+	while (windows().length) {
+		assert(
+			Date.now() < retireDeadline,
+			'Initial project Screen must retire before the bounds test'
+		);
+		await delay(100);
+	}
+	const initialCreations = creations();
 	const { reference: source } = await edit('media', {
 		kind: 'CreateMedia',
 		media_kind: 'SolidColor',
@@ -180,20 +230,26 @@ try {
 		extent: { width: 320, height: 180 }
 	};
 	await configure({ kind: 'Rectangle', bounds: initial });
-	await observe('initial', initial);
+	const initialAllocation = await observe('initial', initial);
 	if (gpu) {
 		activeAdapter = await observeNativeAdapter(native.page, hardware);
 		assert.equal(activeAdapter.key, gpu);
 	}
-	const beforeMove = retirements();
 	const moved = { ...initial, left: initial.left + 140, top: initial.top + 60 };
 	await configure({ kind: 'Rectangle', bounds: moved });
-	await observe('position-only', moved);
-	assert.equal(retirements(), beforeMove, 'position changes must preserve GPU session');
+	assert.deepEqual(
+		await observe('position-only', moved),
+		initialAllocation,
+		'position changes must preserve the allocation'
+	);
 	const resized = { ...moved, extent: { width: 480, height: 270 } };
 	await configure({ kind: 'Rectangle', bounds: resized });
-	await observe('resize', resized);
-	assert(retirements() > beforeMove, 'changed backing extent must cross actual GPU retirement');
+	const resizedAllocation = await observe('resize', resized);
+	assert.notEqual(
+		resizedAllocation.output,
+		initialAllocation.output,
+		'resizing must replace the native output allocation'
+	);
 	await native.page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
 	await observe('undo-resize', moved);
 	// Fullscreen and rectangle are policies over the same stable window, even across DPI.
@@ -209,7 +265,11 @@ try {
 	};
 	await configure({ kind: 'Rectangle', bounds: returnBounds });
 	await observe('return-rectangle', returnBounds);
-	assert.equal(creations(), 1, 'all bounds/display changes retain the original window');
+	assert.equal(
+		creations() - initialCreations,
+		1,
+		'all bounds/display changes retain the original window'
+	);
 	await edit('screens', {
 		kind: 'ConfigureScreen',
 		screen,
@@ -223,6 +283,7 @@ try {
 		);
 		await delay(100);
 	}
+	await windowAllocation(null);
 	assert.deepEqual(errors, []);
 	const report = {
 		result: 'pass',

@@ -19,7 +19,7 @@ const type = `blueprint::extensions::${packageId}:source`;
 const digest = createHash('sha256')
 	.update(await readFile(filename))
 	.digest('hex');
-const enable = ['--install-extension', filename, '--enable-extension', packageId, digest];
+const install = ['--install-extension', filename];
 const red = [255, 0, 0];
 const purple = [188, 0, 188];
 const blue = [0, 0, 255];
@@ -69,7 +69,7 @@ let owners;
 await runColorHost(
 	directory,
 	'enabled',
-	enable,
+	install,
 	async ({ report, post, edit, intent, media, frame }) => {
 		assert.equal(report.status.active[packageId].selection.digest, digest);
 		let nodes = await graph(post);
@@ -285,7 +285,7 @@ await runColorHost(directory, 'missing', [], async ({ post, edit, frame }) => {
 	await edit({ kind: 'createUserItem', parent: manager.node_id, node_type: type }, false);
 	await frame('unavailable package output', reference, [0, 0, 0]);
 });
-await runColorHost(directory, 'restored', enable, async ({ post, frame }) => {
+await runColorHost(directory, 'restored', install, async ({ post, frame }) => {
 	await post('project-load', { path: project });
 	verifyOwners(await graph(post), owners);
 	await frame('reopened generator', reference, blue);

@@ -35,7 +35,8 @@ wry = { path = "golden/vendor/wry-0.57.4" }
 
 [profile.release]
 opt-level = 3
-lto = "thin"
+# Rust 1.97 ThinLTO leaves unresolved Golden engine symbols on Windows and Debian ARM64.
+lto = "off"
 
 # Bound development disk usage while retaining line tables for backtraces.
 # Opt in to incremental compilation per session with CARGO_INCREMENTAL=1.
