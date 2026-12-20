@@ -174,7 +174,7 @@ export function handles(
 					{
 						key: `${role}-${axisNames[index]}${sign < 0 ? '-negative' : ''}`,
 						label: `Scale ${axisNames[index]} ${sign > 0 ? 'positive' : 'negative'} ${role === 'extent' ? 'face' : 'edge'}`,
-						gain: 2
+						gain: 2 / (object.unitExtent?.[index] ?? 1)
 					}
 				);
 			}

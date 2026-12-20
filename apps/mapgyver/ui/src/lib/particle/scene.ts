@@ -176,6 +176,9 @@ export interface SpatialObject {
 	field: number;
 	ortho: number;
 	cameraPose?: ReturnType<typeof outputCamera>;
+	unitExtent?: V3;
+	guideSize?: number;
+	external?: boolean;
 	cameraTarget?: V3;
 	cameraAngles?: V3;
 	projectionGuide?: { wires: Wire[]; radius: number };
@@ -193,10 +196,17 @@ export interface SpatialObject {
 export function objectFor(
 	session: WorkbenchSession,
 	node: UiNodeDto,
-	directionIndex: number
+	directionIndex: number,
+	external?: {
+		kind: Kind;
+		roles: Partial<Record<Role, UiNodeDto | null | undefined>>;
+		fields?: Record<string, UiNodeDto | null | undefined>;
+		unitExtent?: V3;
+		guideSize?: number;
+	}
 ): SpatialObject | null {
 	if (node.node_type === behaviorDefinitionType) return null;
-	const declaredKind = kinds[node.node_type as keyof typeof kinds];
+	const declaredKind = external?.kind ?? kinds[node.node_type as keyof typeof kinds];
 	const items = children(session, node);
 	const projectionNode = items.find((child) => child.decl_id === 'projection');
 	const projection =
@@ -292,6 +302,15 @@ export function objectFor(
 				if (kind === roleKinds[role]) params[role] = child as ParameterNode;
 			}
 	}
+	if (external) {
+		for (const role of roles) {
+			const child = external.roles[role];
+			if (child?.data.kind === 'parameter' && child.data.param.value.kind === roleKinds[role])
+				params[role] = child as ParameterNode;
+		}
+		for (const [name, child] of Object.entries(external.fields ?? {}))
+			if (child?.data.kind === 'parameter') values.set(name, child.data.param.value);
+	}
 	const kind = declaredKind ?? (Object.keys(params).length ? 'spatial' : null);
 	if (!kind) return null;
 	const vec = (role: Role, fallback: V3 = origin): V3 => {
@@ -309,7 +328,9 @@ export function objectFor(
 		: null;
 	const fieldKind = values.get('field');
 	const local = values.get('local_force');
+	const globalScope = values.get('global');
 	const globalForce =
+		(external && globalScope?.kind === 'bool' && globalScope.value) ||
 		(isForceGroup && !templates.length) ||
 		(declaredKind !== 'opticalForce' && local?.kind === 'bool' && !local.value);
 	const target = values.get('target_position');
@@ -351,14 +372,19 @@ export function objectFor(
 						? [-1.6 + (directionIndex % 4) * 1.05, 2.4 + Math.floor(directionIndex / 4) * 0.75, 0]
 						: origin
 				),
-		rotation: vec('rotation'),
+		rotation: external
+			? (vec('rotation').map((v, i) => (i === 2 ? v : -v)) as V3)
+			: vec('rotation'),
+		external: !!external,
+		unitExtent: external?.unitExtent,
+		guideSize: external?.guideSize,
 		cameraTarget,
 		cameraAngles: cameraTarget ? cameraAngles : undefined,
 		projectionGuide: immersive ?? undefined,
 		cameraPose: cameraTarget
 			? outputCamera(vec('translation'), cameraTarget, ...cameraAngles)
 			: undefined,
-		extent: vec('extent', [1, 1, 1]),
+		extent: vec('extent', [1, 1, 1]).map((v, i) => v * (external?.unitExtent?.[i] ?? 1)) as V3,
 		planeSize: planeSize?.kind === 'vec2' ? planeSize.value : [2, 2],
 		torusInner: num(values.get('torus_inner_radius'), 0.75),
 		torusTube: num(values.get('torus_tube_radius'), 0.25),
@@ -601,11 +627,12 @@ export function shapeWires(object: SpatialObject, aspect: number, memberFrame?: 
 				scale(up, half)
 			);
 		};
-		const near = rectangle(0.1),
-			far = rectangle(1.75);
+		const size = object.guideSize ?? 1;
+		const near = rectangle(0.1 * size),
+			far = rectangle(1.75 * size);
 		const crosshair = [right, up].map((axis): Wire => [
-			plus(target, scale(axis, -0.14)),
-			plus(target, scale(axis, 0.14))
+			plus(target, scale(axis, -0.14 * size)),
+			plus(target, scale(axis, 0.14 * size))
 		]);
 		return [
 			...loop(near),

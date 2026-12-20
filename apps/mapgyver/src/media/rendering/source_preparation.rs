@@ -17,6 +17,8 @@ use std::collections::HashMap;
 pub(super) enum PreparedSource {
     Failed(std::sync::Arc<str>),
     Color([f32; 4]),
+    #[cfg(native_d3d11)]
+    Sprites(std::sync::Arc<crate::media::extensions::scene::Prepared>),
     Canvas(Vec<golden_video::plan::Layer>),
     #[cfg(particle_gpu)]
     Field(std::sync::Arc<crate::media::extensions::field_source::Prepared>),
@@ -66,6 +68,11 @@ impl SourcePreparation {
                             CapturedSource::Color(source) => {
                                 source.prepare(runtime).ok().map(transform).map(PreparedSource::Color)
                             }
+                            #[cfg(native_d3d11)]
+                            CapturedSource::Sprites(source) => Some(match source.prepare(runtime) {
+                                Ok(p) => PreparedSource::Sprites(std::sync::Arc::new(p)),
+                                Err(e) => PreparedSource::Failed(e.into()),
+                            }),
                             CapturedSource::Canvas(source) => Some(match source.prepare(runtime) {
                                 Ok(canvas) => PreparedSource::Canvas(canvas),
                                 Err(error) => PreparedSource::Failed(error.message.into()),

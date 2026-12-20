@@ -10,17 +10,19 @@
 
 	let {
 		definition,
+		external = false,
 		session,
 		diagnostics,
 		onclose
 	}: {
 		definition: UiNodeDto;
+		external?: boolean;
 		session: WorkbenchSession;
 		diagnostics?: string | null;
 		onclose(): void;
 	} = $props();
 	const fields = $derived(children(session, definition));
-	const source = $derived(fields.find((node) => node.decl_id === 'source'));
+	const source = $derived(external ? definition : fields.find((node) => node.decl_id === 'source'));
 	const hook = $derived(fields.find((node) => node.decl_id === 'hook'));
 	const inputs = $derived(fields.filter((node) => node.decl_id.startsWith('glsl/')));
 	const roles: Record<ParticleInputType, ParticleInputRole[]> = {
@@ -65,19 +67,20 @@
 <section class="behavior" aria-label="Particle GLSL editor">
 	<header>
 		<strong>{definition.meta.label}</strong>
-		<span
-			>· {hook?.data.kind === 'parameter' && hook.data.param.value.kind === 'enum'
-				? hook.data.param.value.value
-				: 'Behavior'} hook</span>
-		<button
-			type="button"
-			disabled={blocked}
-			onclick={() =>
-				void apply({ kind: 'InstantiateParticleBehavior', definition: definition.uuid })}
-			>Add instance</button>
+		{#if !external}<span
+				>· {hook?.data.kind === 'parameter' && hook.data.param.value.kind === 'enum'
+					? hook.data.param.value.value
+					: 'Behavior'} hook</span>
+			<button
+				type="button"
+				disabled={blocked}
+				onclick={() =>
+					void apply({ kind: 'InstantiateParticleBehavior', definition: definition.uuid })}
+				>Add instance</button
+			>{/if}
 		<button type="button" onclick={onclose} aria-label="Close GLSL source">Close</button>
 	</header>
-	<div class="behavior-body">
+	<div class="behavior-body" class:embedded={external}>
 		<div class="source">
 			{#if source}
 				{#key source.uuid}<EmbeddedShaderEditor
@@ -87,62 +90,68 @@
 						applyLabel="Apply GLSL behavior" />{/key}
 			{/if}
 		</div>
-		<aside aria-label="GLSL declared inputs">
-			<h3>Inputs</h3>
-			<p>Defaults and hook type live in the Inspector.</p>
-			{#each inputs as input (input.uuid)}
-				{@const name = input.decl_id.slice('glsl/'.length)}
-				<div class="field">
-					<code>inputs.{name}</code><button
-						type="button"
-						aria-label={`Remove input ${name}`}
-						disabled={blocked}
-						onclick={() =>
-							void apply({
-								kind: 'RemoveParticleBehaviorInput',
-								definition: definition.uuid,
-								symbol: name
-							})}>×</button>
-				</div>
-			{/each}
-			<form
-				onsubmit={(e) => {
-					e.preventDefault();
-					void apply({
-						kind: 'DeclareParticleBehaviorInput',
-						definition: definition.uuid,
-						symbol,
-						input_type: kind,
-						role
-					});
-				}}>
-				<input
-					aria-label="GLSL input symbol"
-					placeholder="symbol"
-					bind:value={symbol}
-					maxlength="32" />
-				<select
-					aria-label="GLSL input type"
-					bind:value={kind}
-					onchange={() => {
-						role = 'None';
+		{#if !external}<aside aria-label="GLSL declared inputs">
+				<h3>Inputs</h3>
+				<p>Defaults and hook type live in the Inspector.</p>
+				{#each inputs as input (input.uuid)}
+					{@const name = input.decl_id.slice('glsl/'.length)}
+					<div class="field">
+						<code>inputs.{name}</code><button
+							type="button"
+							aria-label={`Remove input ${name}`}
+							disabled={blocked}
+							onclick={() =>
+								void apply({
+									kind: 'RemoveParticleBehaviorInput',
+									definition: definition.uuid,
+									symbol: name
+								})}>×</button>
+					</div>
+				{/each}
+				<form
+					onsubmit={(e) => {
+						e.preventDefault();
+						void apply({
+							kind: 'DeclareParticleBehaviorInput',
+							definition: definition.uuid,
+							symbol,
+							input_type: kind,
+							role
+						});
 					}}>
-					<option>Float</option><option>Vec3</option><option>Color</option>
-				</select>
-				<select aria-label="GLSL spatial role" bind:value={role}>
-					{#each roles[kind] as option (option)}<option>{option}</option>{/each}
-				</select>
-				<button type="submit" disabled={blocked || !symbol.trim() || inputs.length >= 4}
-					>Declare input</button>
-			</form>
-		</aside>
+					<input
+						aria-label="GLSL input symbol"
+						placeholder="symbol"
+						bind:value={symbol}
+						maxlength="32" />
+					<select
+						aria-label="GLSL input type"
+						bind:value={kind}
+						onchange={() => {
+							role = 'None';
+						}}>
+						<option>Float</option><option>Vec3</option><option>Color</option>
+					</select>
+					<select aria-label="GLSL spatial role" bind:value={role}>
+						{#each roles[kind] as option (option)}<option>{option}</option>{/each}
+					</select>
+					<button type="submit" disabled={blocked || !symbol.trim() || inputs.length >= 4}
+						>Declare input</button>
+				</form>
+			</aside>{/if}
 	</div>
-	<div class="diagnostic" role="status" data-particle-compile-status>
-		{error || diagnostics || 'Waiting for native GLSL compiler…'}
-	</div>
+	{#if !external || error || diagnostics}<div
+			class="diagnostic"
+			role="status"
+			data-particle-compile-status>
+			{error || diagnostics || 'Waiting for native GLSL compiler…'}
+		</div>{/if}
 </section>
 
 <style>
+	.behavior-body.embedded {
+		grid-template-columns: 1fr;
+	}
 	.behavior {
 		flex: 0 0 min(48%, 25rem);
 		display: flex;

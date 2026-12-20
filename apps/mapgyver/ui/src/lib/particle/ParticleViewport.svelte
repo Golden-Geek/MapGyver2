@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { spriteScene } from './sprite-scene.svelte';
+	import { mediaChannels } from '../media/hierarchy';
 	import { onDestroy, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 	import { fade } from 'svelte/transition';
@@ -70,8 +72,18 @@
 		type SpatialObject,
 		type Wire
 	} from './scene';
-	let { session, media, scene }: { session: WorkbenchSession; media: UiNodeDto; scene: UiNodeDto } =
-		$props();
+	let {
+		session,
+		media,
+		scene,
+		external = false
+	}: {
+		external?: boolean;
+		session: WorkbenchSession;
+		media: UiNodeDto;
+		scene: UiNodeDto;
+	} = $props();
+	const extension = untrack(() => (external ? spriteScene(session, media, scene) : null));
 	let aperture: HTMLDivElement = $state()!;
 	let apertureWidth = $state(width);
 	let apertureHeight = $state(height);
@@ -104,7 +116,11 @@
 	const owner = usePreview();
 	const runtime = useVideoStatus();
 	const editorFps = $derived(native ? runtime?.status?.particle_editor_target_fps : null);
-	const channel = $derived(finalChannel(session, media));
+	const channel = $derived.by(() => {
+		if (!extension) return finalChannel(session, media);
+		const first = mediaChannels(media, (id) => session.getNodeData(id))[0];
+		return first ? { media: media.uuid, channel: first.uuid } : null;
+	});
 	const video = useViewSource(() =>
 		channel
 			? native
@@ -135,6 +151,7 @@
 			return portable.observe(generation, reference, (message) => (portableDiagnostics = message));
 	});
 	const objects = $derived.by(() => {
+		if (extension) return extension.objects;
 		const result: SpatialObject[] = [];
 		let directions = 0;
 		for (const node of sceneChildren) {
@@ -198,7 +215,10 @@
 				kind === 'vortex' ||
 				kind === 'field' ||
 				node.node_type === 'mapgyver.particle.force_group';
-			const isEmitter = kind === 'emitter' || node.node_type === 'mapgyver.particle.emitter_group';
+			const isEmitter =
+				kind === 'spatial' ||
+				kind === 'emitter' ||
+				node.node_type === 'mapgyver.particle.emitter_group';
 			const filtered =
 				(isForce && !gizmoFilters.forces) ||
 				(isEmitter && !gizmoFilters.emitters) ||
@@ -302,6 +322,10 @@
 	const definition = $derived.by(() => {
 		let id = session.selectedNodeId;
 		while (id != null && id !== scene.node_id) {
+			if (extension) {
+				const source = extension.source(id);
+				if (source) return source;
+			}
 			const found = sceneChildren.find(
 				(node) => node.node_id === id && node.node_type === behaviorDefinitionType
 			);
@@ -310,8 +334,12 @@
 		}
 		return null;
 	});
-	const renderMessage = $derived(video.status?.message ?? portableDiagnostics);
-	const diagnostics = $derived(renderMessage?.startsWith('GLSL') ? renderMessage : null);
+	const renderMessage = $derived(
+		extension?.failure || (video.status?.message ?? portableDiagnostics)
+	);
+	const diagnostics = $derived(
+		extension?.diagnostics ?? (renderMessage?.startsWith('GLSL') ? renderMessage : null)
+	);
 	function wirePath(wires: Wire[]) {
 		return wires
 			.flatMap(([a, b]) => {
@@ -524,7 +552,7 @@
 		const { logDelta, notched } = wheelZoom(event, viewport[1]);
 		if (logDelta === 0) return;
 		const from = Math.log(orbit.distance);
-		const target = (base: number) => zoomLogDistance(base, logDelta);
+		const target = (base: number) => zoomLogDistance(base, logDelta, 0.35, external ? 1e8 : 1600);
 		if (!notched || matchMedia('(prefers-reduced-motion: reduce)').matches) {
 			cancelWheel();
 			orbit = { ...orbit, distance: Math.exp(target(from)) };
@@ -557,7 +585,7 @@
 	function frameObject(object = selection) {
 		if (!object || pointer || cameraAnimating || !canNavigate || editState.active) return;
 		aperture.focus({ preventScroll: true });
-		animate(frame(orbit, object.position, objectRadius(object), viewport[0] / viewport[1]));
+		animate(fit(orbit, [object]));
 	}
 	function animate(next: Orbit, duration = 300) {
 		cancelWheel();
@@ -583,20 +611,31 @@
 		aperture.focus({ preventScroll: true });
 		animate(faceOrbit(orbit, face));
 	}
+	function fit(from: Orbit, items: SpatialObject[]) {
+		const bounds = items.map((object) => ({
+			center: object.position,
+			radius: objectRadius(object)
+		}));
+		const aspect = viewport[0] / viewport[1];
+		const next = frameAll(from, bounds, aspect);
+		if (!external) return next;
+		const extent = Math.max(
+			...bounds.map((b) => Math.hypot(...b.center.map((v, i) => v - next.target[i])) + b.radius)
+		);
+		return { ...next, distance: Math.max(1, (extent * 2.85) / Math.min(1, aspect)) };
+	}
+	let framed: number | null = null;
+	$effect(() => {
+		const revision = extension?.revision;
+		if (!revision || revision === framed || !objects.length || !apertureWidth || !apertureHeight)
+			return;
+		framed = revision;
+		orbit = untrack(() => fit(home(), objects));
+	});
 	function goHome() {
 		if (pointer || !canNavigate || editState.active) return;
 		aperture.focus({ preventScroll: true });
-		animate(
-			frameAll(
-				home(),
-				objects.map((object) => ({
-					center: object.position,
-					radius: objectRadius(object)
-				})),
-				viewport[0] / viewport[1]
-			),
-			330
-		);
+		animate(fit(home(), objects), 330);
 	}
 	function setTool(next: Tool) {
 		if (pointer || editState.active || fixedTool) return;
@@ -606,6 +645,48 @@
 	function key(event: KeyboardEvent) {
 		const target = event.target as HTMLElement;
 		if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
+		if (
+			external &&
+			selection?.cameraPose &&
+			target === aperture &&
+			!event.ctrlKey &&
+			!event.altKey &&
+			!event.metaKey
+		) {
+			const key = event.key.toLowerCase();
+			const axes: Record<string, [number, number]> = {
+				a: [0, -1],
+				d: [0, 1],
+				w: [2, 1],
+				s: [2, -1],
+				q: [1, -1],
+				e: [1, 1]
+			};
+			if (axes[key]) {
+				event.preventDefault();
+				event.stopPropagation();
+				const [index, sign] = axes[key];
+				const delta = selection.cameraPose.basis[index].map(
+					(v) => v * sign * (event.shiftKey ? 2 : 0.2)
+				);
+				const intents: UiEditIntent[] = [];
+				for (const node of [selection.params.translation, selection.params.cameraTarget]) {
+					const initial = node?.data.param.value;
+					if (node && initial?.kind === 'vec3')
+						intents.push({
+							kind: 'setParam',
+							node: node.node_id,
+							value: {
+								kind: 'vec3',
+								value: initial.value.map((x, i) => x + delta[i]) as [number, number, number]
+							},
+							behaviour: 'Coalesce'
+						});
+				}
+				if (intents.length) void session.sendIntents(intents);
+				return;
+			}
+		}
 		if (event.key === 'Escape' && pointer) {
 			event.preventDefault();
 			event.stopPropagation();
@@ -694,7 +775,7 @@
 			}}>
 			<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons.guides} /></svg>
 		</button>
-		{#if selection?.cameraPose}
+		{#if selection?.cameraPose && !external}
 			<label class="path-range" title="Camera path range in seconds, past and future">
 				<span>Path</span>
 				<input
@@ -713,6 +794,10 @@
 <div class="viewport-controls" role="presentation" onkeydown={key}>
 	<div class="editor-body">
 		<ParticleOutliner
+			{external}
+			menus={extension?.menus}
+			behavior={extension?.behavior}
+			{objects}
 			{session}
 			{media}
 			{scene}
@@ -725,7 +810,7 @@
 			<div
 				class="aperture"
 				role="application"
-				aria-label="Particle 3D viewport"
+				aria-label={external ? 'Scene 3D viewport' : 'Particle 3D viewport'}
 				tabindex="0"
 				bind:this={aperture}
 				bind:clientWidth={apertureWidth}
@@ -762,7 +847,7 @@
 						browserFill={!native}
 						onextent={video.onextent}
 						lifetime={session.projectGeneration ?? 0}
-						label="Live particle simulation">
+						label={external ? 'Scene draft' : 'Live particle simulation'}>
 						{#if renderMessage && !diagnostics}<PreviewMessage message={renderMessage} />{/if}
 					</VideoPreview>
 				{:else}
@@ -833,7 +918,7 @@
 										>{/if}
 								{/if}
 							</g>
-							{#if object.cameraPose}
+							{#if object.cameraPose && !external}
 								<OutputCameraPreview
 									{session}
 									{object}
@@ -902,6 +987,7 @@
 {#if definition}
 	{#key definition.uuid}
 		<BehaviorEditor
+			{external}
 			{definition}
 			{session}
 			{diagnostics}

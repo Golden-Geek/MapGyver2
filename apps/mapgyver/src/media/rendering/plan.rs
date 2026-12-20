@@ -697,6 +697,33 @@ pub(super) fn build(
                                     LinearColor::from_straight(*r, *g, *b, *a).map_err(|error| error.to_string())?,
                                 );
                             }
+                            #[cfg(native_d3d11)]
+                            PreparedSource::Sprites(scene) => {
+                                let texture = match entry.particle_patterns {
+                                    Some(t) => t,
+                                    None => allocate(next)?,
+                                };
+                                entry.particle_patterns = Some(texture);
+                                match scene.bind(texture) {
+                                    Ok((source, pass, draft)) => {
+                                        if entry.particle_pools.is_empty() {
+                                            entry.particle_pools.push(allocate(next)?);
+                                        }
+                                        let output = entry.particle_pools[0];
+                                        submission.plan.passes.push(RenderPass {
+                                            id: PassId::new(output.get()).unwrap(),
+                                            output,
+                                            descriptor: crate::app::render_quality::Precision::High
+                                                .target(Extent2D::new(1, 1).unwrap()),
+                                            operation: draft,
+                                        });
+                                        resolution.availability = ChannelAvailability::Ready;
+                                        submission.plan.external_textures.push(source);
+                                        operation = pass;
+                                    }
+                                    Err(e) => extension_failure = Some(e.into()),
+                                }
+                            }
                             PreparedSource::Canvas(layers) => {
                                 resolution.availability = ChannelAvailability::Ready;
                                 if !layers.is_empty() {
@@ -1456,15 +1483,15 @@ pub(super) fn build(
             .iter()
             .filter(|channel| {
                 channel.resolution.availability == ChannelAvailability::Ready
-                    && captured[&channel.reference].particle.is_some()
+                    && !entries[&channel.reference].particle_pools.is_empty()
             })
             .map(|channel| {
-                let scene = captured[&channel.reference].particle.as_ref().unwrap();
+                let scene = captured[&channel.reference].particle.as_ref();
                 (
                     channel.reference,
                     crate::preview::layout::ParticleDraws {
                         sources: &entries[&channel.reference].particle_pools,
-                        solid: scene.solid.as_ref(),
+                        solid: scene.and_then(|s| s.solid.as_ref()),
                         shadows: &entries[&channel.reference].particle_shadows,
                         clock: observations.particle_clock,
                     },

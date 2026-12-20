@@ -37,6 +37,10 @@ pub(super) fn channel_result(engine: &AppEngine, reference: ChannelReference) ->
 }
 
 pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Value) -> Option<Result<Value, String>> {
+    #[cfg(native_d3d11)]
+    if operation == "spriteScene" {
+        return Some(super::extensions::scene::inspect(engine, payload));
+    }
     if operation == WEB_RUNTIME_STATUS_OPERATION {
         return Some(serde_json::to_value(super::web::runtime_status()).map_err(|error| error.to_string()));
     }

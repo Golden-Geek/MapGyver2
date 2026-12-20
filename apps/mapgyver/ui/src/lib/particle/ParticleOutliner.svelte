@@ -1,5 +1,14 @@
 ﻿<script lang="ts">
-	import { ManagerListPanel, type UiNodeDto, type WorkbenchSession } from 'golden_ui';
+	import {
+		ManagerListPanel,
+		OutlinerItem,
+		NodeAddButton,
+		type UiNodeDto,
+		type WorkbenchSession
+	} from 'golden_ui';
+	import { createUserItemAndSelect } from 'golden_ui/store/ui-intents';
+	import type { UiCreatableUserItem } from 'golden_ui';
+	import type { SpatialObject } from './scene';
 	import { forceIcon } from '../icons/particle';
 	import emitterIcon from '../icons/nodes/particle-emitter.svg';
 	import forceCategoryIcon from '../icons/nodes/particle-force.svg';
@@ -20,6 +29,10 @@
 		session,
 		media,
 		scene,
+		menus = [],
+		behavior = null,
+		objects,
+		external = false,
 		gizmoNodes,
 		hiddenGizmos,
 		overriddenGizmos,
@@ -28,11 +41,22 @@
 		session: WorkbenchSession;
 		media: UiNodeDto;
 		scene: UiNodeDto;
+		external?: boolean;
+		menus?: { parent: number; item: UiCreatableUserItem }[];
+		behavior?: UiNodeDto | null;
+		objects: SpatialObject[];
 		gizmoNodes: ReadonlySet<string>;
 		hiddenGizmos: Set<string>;
 		overriddenGizmos: ReadonlySet<string>;
 		filters: { forces: boolean; emitters: boolean; onlySelected: boolean };
 	} = $props();
+	// Keep package settings in the Inspector. Only objects with spatial
+	// bindings participate in the outliner, selection and gizmo filters.
+	let query = $state('');
+	const fixedObjects = $derived(external ? objects : []);
+	const matching = $derived(
+		fixedObjects.filter((o) => o.node.meta.label.toLowerCase().includes(query.trim().toLowerCase()))
+	);
 	const isTreeNode = (node: UiNodeDto | null): node is UiNodeDto =>
 		!!node && node.node_type.startsWith('mapgyver.particle.');
 	const isGroup = (node: UiNodeDto) =>
@@ -40,6 +64,7 @@
 	const isFolder = (node: UiNodeDto) => node.node_type === particleFolderType;
 	const canAddChildren = (node: UiNodeDto) => isFolder(node) || isGroup(node);
 	const addTarget = $derived.by(() => {
+		if (external) return scene;
 		let id = session.selectedNodeId;
 		let target: UiNodeDto | null = null;
 		while (id != null && id !== scene.node_id) {
@@ -49,6 +74,20 @@
 		}
 		return id === scene.node_id ? (target ?? scene) : scene;
 	});
+	const menuItems = $derived(
+		menus.map(({ item, parent }) => ({
+			...item,
+			item_kind: String(parent),
+			icon: forceCategoryIcon
+		}))
+	);
+	const createModifier = async (choice: UiCreatableUserItem) => {
+		const entry = menus.find(({ parent }) => String(parent) === choice.item_kind);
+		if (entry) await createUserItemAndSelect(entry.parent, entry.item);
+	};
+	const blocked = $derived(
+		session.status !== 'connected' || session.loading.visible || session.hasActiveEditSession
+	);
 	const items = $derived(
 		addTarget.creatable_user_items?.map((item) =>
 			item.node_type === fieldForceType
@@ -104,10 +143,16 @@
 		if (outliner.hasPointerCapture(pointerId)) outliner.releasePointerCapture(pointerId);
 	}
 	setGizmoRowVisibility({
+		behavior: (node) =>
+			behavior && fixedObjects.some((o) => o.node.node_id === node.node_id && o.kind === 'spatial')
+				? () => {
+						if (behavior) session.selectNode(behavior.node_id, 'REPLACE');
+					}
+				: null,
 		hasControl: (node) => isFolder(node) || gizmoNodes.has(node.uuid),
 		isInactive: (node) => {
 			const status = children(session, node).find((child) =>
-				['force_active', 'light_active'].includes(child.decl_id)
+				(external ? ['active'] : ['force_active', 'light_active']).includes(child.decl_id)
 			);
 			const value = status?.data.kind === 'parameter' ? status.data.param.value : undefined;
 			return (
@@ -120,17 +165,17 @@
 		beginPaint
 	});
 
-	const categories = [
-		{ id: 'forces', label: 'Force gizmos', icon: forceCategoryIcon },
-		{ id: 'emitters', label: 'Emitter gizmos', icon: emitterIcon }
-	] as const;
+	const categories = $derived([
+		{ id: 'forces', label: external ? 'Modifier gizmos' : 'Force gizmos', icon: forceCategoryIcon },
+		{ id: 'emitters', label: external ? 'Object gizmos' : 'Emitter gizmos', icon: emitterIcon }
+	] as const);
 </script>
 
 <svelte:window onblur={() => clearPaint()} />
 
 <aside
 	class="outliner"
-	aria-label="Particle outliner"
+	aria-label={external ? 'Scene outliner' : 'Particle outliner'}
 	style:reading-flow="grid-rows"
 	bind:this={outliner}
 	onpointerdowncapture={selectMediaFromBackground}
@@ -174,20 +219,57 @@
 			{/each}
 		</div>
 	{/if}
-	<ManagerListPanel
-		managerNode={scene}
-		addTargetNode={addTarget}
-		addItems={items}
-		searchPlaceholder="Search scene…"
-		addButtonTitle={isGroup(addTarget) ? 'Add to this group' : 'Add a particle scene object'}
-		createDisabled={session.status !== 'connected' ||
-			session.loading.visible ||
-			session.hasActiveEditSession}
-		{isTreeNode}
-		rowSupplementComponent={GizmoVisibilityButton}
-		canRenderNodeChildren={(node) => isGroup(node) || isFolder(node)}
-		canCreateNodeChildren={canAddChildren}
-		nodeDraggable={(node) => node.meta.user_permissions.can_remove_and_duplicate} />
+	{#if external}
+		<div class="scene-search">
+			<input
+				class="manager-list-search"
+				type="search"
+				placeholder="Search scene..."
+				aria-label="Search scene"
+				bind:value={query} />
+			{#if menus.length}
+				<div title="Add modifier">
+					<NodeAddButton
+						node={scene}
+						items={menuItems}
+						disabled={blocked || objects.filter((o) => o.kind === 'field').length >= 16}
+						onCreateItem={createModifier} />
+				</div>
+			{/if}
+		</div>
+		<div class="fixed-objects" role="tree" aria-label="Scene objects">
+			{#each matching as { node, kind } (node.uuid)}
+				<div
+					role="treeitem"
+					aria-selected={session.selectedNodesIds.includes(node.node_id)}
+					data-tree-node-id={node.node_id}
+					data-scene-kind={kind}>
+					<OutlinerItem
+						{node}
+						mode="tree"
+						siblingNodeIds={fixedObjects.map((o) => o.node.node_id)}
+						projectedVisible={true}
+						renderNodeChildren={false}
+						canRenderNodeChildren={() => false}
+						rowSupplementComponent={GizmoVisibilityButton} />
+				</div>
+			{/each}
+		</div>
+	{:else}
+		<ManagerListPanel
+			bind:query
+			managerNode={scene}
+			addTargetNode={addTarget}
+			addItems={items}
+			searchPlaceholder="Search scene…"
+			addButtonTitle={isGroup(addTarget) ? 'Add to this group' : 'Add a particle scene object'}
+			createDisabled={blocked}
+			{isTreeNode}
+			rowSupplementComponent={GizmoVisibilityButton}
+			canRenderNodeChildren={(node) => isGroup(node) || isFolder(node)}
+			canCreateNodeChildren={canAddChildren}
+			nodeDraggable={(node) => node.meta.user_permissions.can_remove_and_duplicate} />
+	{/if}
 </aside>
 
 <style>
@@ -208,6 +290,36 @@
 		grid-template-areas: 'search' 'filters' 'items';
 		grid-template-rows: auto auto minmax(0, 1fr);
 	}
+	.scene-search {
+		grid-area: search;
+		display: flex;
+		align-items: center;
+		gap: 0.35rem;
+	}
+	.scene-search input {
+		flex: 1;
+		padding: 0.25rem;
+		box-sizing: border-box;
+	}
+	.fixed-objects {
+		grid-area: items;
+		min-width: 0;
+		min-height: 0;
+		overflow: auto;
+	}
+	.fixed-objects > div {
+		padding: 0.18rem 0;
+	}
+	.fixed-objects [data-scene-kind='camera'] :global(.outliner-item-icon) {
+		content: url('../icons/nodes/particle-camera.svg');
+	}
+	.fixed-objects [data-scene-kind='spatial'] :global(.outliner-item-icon) {
+		content: url('../icons/nodes/particle.svg');
+	}
+	.fixed-objects [data-scene-kind='field'] :global(.outliner-item-icon) {
+		content: url('../icons/nodes/particle-force.svg');
+	}
+
 	.slot-warning {
 		grid-area: warning;
 	}

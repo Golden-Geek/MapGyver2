@@ -1,4 +1,10 @@
-import { appState, extensionViews, openExtensionView, type UiNodeDto, type WorkbenchSession } from 'golden_ui';
+import {
+	appState,
+	extensionViews,
+	openExtensionView,
+	type UiNodeDto,
+	type WorkbenchSession
+} from 'golden_ui';
 import { getPanelById, showPanel } from 'golden_ui/store/ui-panels';
 import { mediaIconKind } from '../icons/media-kind';
 import { mediaIcons } from '../icons/tree';
@@ -21,21 +27,29 @@ export const mediaEditors = {
 	Web: editor('Web', 'web-interaction', 'webInteraction', 'Web Interaction')
 };
 
+export const sceneEditor = editor('ParticleSystem', 'scene-editor', 'sceneEditor', '3D Editor');
+
 const editorsByKind: Partial<Record<MediaKind, ReturnType<typeof editor>>> = mediaEditors;
 
-function extensionEditor(session: WorkbenchSession, node: UiNodeDto) {
+export function extensionEditor(session: WorkbenchSession, node: UiNodeDto) {
 	if (node.node_type !== 'mapgyver.media') return;
 	const children = node.children.map((id) => session.getNodeData(id));
-	const parameters = children.find((child) => child?.decl_id === 'parameters' && child.node_type === 'folder');
-	const isSettings = (child: UiNodeDto | null) => child?.decl_id === 'extension_settings' && child.authored_type;
-	const target = parameters?.children.map((id) => session.getNodeData(id)).find(isSettings)
-		?? children.find(isSettings);
-	const view = target && extensionViews(session).find((view) => view.target === target.authored_type);
+	const parameters = children.find(
+		(child) => child?.decl_id === 'parameters' && child.node_type === 'folder'
+	);
+	const isSettings = (child: UiNodeDto | null) =>
+		child?.decl_id === 'extension_settings' && child.authored_type;
+	const target =
+		parameters?.children.map((id) => session.getNodeData(id)).find(isSettings) ??
+		children.find(isSettings);
+	const view =
+		target && extensionViews(session).find((view) => view.target === target.authored_type);
 	if (target && view) return { target, view };
 }
 
 export function mediaEditorFor(session: WorkbenchSession, node: UiNodeDto) {
 	const extension = extensionEditor(session, node);
+	if (extension?.view.category === '3D') return sceneEditor;
 	if (extension) return { label: `Open ${extension.view.label}`, panelId: extension.view.id };
 	const kind = mediaIconKind(node, (id) => session.getNodeData(id));
 	return kind ? editorsByKind[kind] : undefined;
@@ -48,14 +62,17 @@ export function openMediaEditor(session: WorkbenchSession, node: UiNodeDto) {
 	if (extension) {
 		const { target, view } = extension;
 		session.selectNode(current.node_id);
-		openExtensionView(session, view, target);
+		if (view.category === '3D') openPanel(sceneEditor);
+		else openExtensionView(session, view, target);
 		return;
 	}
 	const kind = mediaIconKind(current, (id) => session.getNodeData(id));
 	const editor = kind && editorsByKind[kind];
 	if (!editor) return;
 	if (session.selectedNodeId !== current.node_id) session.selectNode(current.node_id);
-	const { panelId, panelType } = editor;
+	openPanel(editor);
+}
+function openPanel({ panelId, panelType }: typeof sceneEditor) {
 	const panel = getPanelById(panelId);
 	if (panel) {
 		panel.setActive();

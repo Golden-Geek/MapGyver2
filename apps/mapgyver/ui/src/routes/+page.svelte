@@ -36,6 +36,7 @@
 	import CompositionPanel from '../lib/spatial/SpatialPanel.svelte';
 	import MatrixPanel from '../lib/matrix/MatrixPanel.svelte';
 	import SequenceEditorPanel from '../lib/timeline/SequenceEditorPanel.svelte';
+	import { sceneEditor } from '../lib/media/editors';
 	import ParticleEditorPanel from '../lib/particle/ParticleEditorPanel.svelte';
 	import DomainInspector from '../lib/DomainInspector.svelte';
 	import VideoRuntimeFooter from '../lib/runtime/VideoRuntimeFooter.svelte';
@@ -179,6 +180,7 @@
 		[Composition.panelType]: mediaEditorPanel(Composition, CompositionPanel),
 		[Matrix.panelType]: mediaEditorPanel(Matrix, MatrixPanel),
 		[Sequence.panelType]: mediaEditorPanel(Sequence, SequenceEditorPanel),
+		[sceneEditor.panelType]: mediaEditorPanel(sceneEditor, ParticleEditorPanel),
 		[ParticleSystem.panelType]: mediaEditorPanel(ParticleSystem, ParticleEditorPanel),
 		...(hasDesktopHost()
 			? {

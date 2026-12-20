@@ -1,0 +1,1 @@
+{"module":"points.wasm","capacity":4096,"bindings":{"position":"offset","size":"diameter","width":"width"},"inputs":["width"]}

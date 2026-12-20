@@ -3,6 +3,7 @@
 	import type { UiNodeDto } from 'golden_ui';
 
 	const [getVisibility, setVisibility] = createContext<{
+		behavior: (node: UiNodeDto) => (() => void) | null;
 		hasControl: (node: UiNodeDto) => boolean;
 		isInactive: (node: UiNodeDto) => boolean;
 		isShown: (uuid: string) => boolean;
@@ -18,6 +19,7 @@
 	const visibility = getVisibility();
 	const overridden = $derived(visibility.isOverridden(node.uuid));
 	const shown = $derived(!overridden && visibility.isShown(node.uuid));
+	const editBehavior = $derived(visibility.behavior(node));
 	const inactive = $derived(visibility.isInactive(node));
 </script>
 
@@ -29,6 +31,19 @@
 	</span>
 {/if}
 
+{#if editBehavior}
+	<button
+		class="gizmo-visibility"
+		type="button"
+		aria-label="Edit GLSL behavior"
+		title="Edit GLSL behavior"
+		onclick={editBehavior}>
+		<svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
+			<path
+				d="M5 3 0 8l5 5 1.4-1.4L2.8 8l3.6-3.6zm6 0-1.4 1.4L13.2 8l-3.6 3.6L11 13l5-5zM8.5 2h2l-3 12h-2z" />
+		</svg>
+	</button>
+{/if}
 {#if visibility.hasControl(node)}
 	<button
 		type="button"

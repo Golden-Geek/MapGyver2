@@ -61,10 +61,12 @@ export function spatialDrag(view: View, object: SpatialObject, handle: Handle, s
 				return { kind: 'vec2', value };
 			}
 			if (role === 'rotation') {
-				previousRotation = rotate(initial.value, axis, amount, previousRotation);
+				previousRotation = rotate(object.rotation, axis, amount, previousRotation);
 				return {
 					kind: 'vec3',
-					value: previousRotation.map((v, i) => bounded(v, range, i as Axis)) as V3
+					value: previousRotation.map((v, i) =>
+						bounded(object.external && i !== 2 ? -v : v, range, i as Axis)
+					) as V3
 				};
 			}
 			const value: V3 = [...initial.value];

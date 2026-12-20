@@ -24,6 +24,8 @@ use super::{
 mod canvas;
 #[cfg(particle_gpu)]
 mod field_input;
+#[cfg(native_d3d11)]
+pub(crate) mod scene;
 pub(super) mod warning;
 #[cfg(particle_gpu)]
 pub(super) use field_input::Stream as FieldInput;
@@ -88,6 +90,8 @@ enum Output {
     CanvasMarks,
     #[cfg(particle_gpu)]
     GpuField,
+    #[cfg(native_d3d11)]
+    Sprites,
 }
 
 #[derive(Clone, PartialEq, Serialize)]
@@ -110,6 +114,8 @@ pub(super) enum CapturedSource {
     Canvas(canvas::Source),
     #[cfg(particle_gpu)]
     Field(field_source::Source),
+    #[cfg(native_d3d11)]
+    Sprites(scene::Source),
 }
 
 impl CapturedSource {
@@ -161,7 +167,9 @@ fn solid_color_renderer() -> QualifiedId {
 
 pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()> {
     let empty = document(Schema::Record { fields: Vec::new() });
-    #[cfg(particle_gpu)]
+    #[cfg(native_d3d11)]
+    let outputs = &["linear-rgba", "canvas-marks", "gpu-field", "sprites"];
+    #[cfg(all(particle_gpu, not(native_d3d11)))]
     let outputs = &["linear-rgba", "canvas-marks", "gpu-field"];
     #[cfg(not(particle_gpu))]
     let outputs = &["linear-rgba", "canvas-marks"];
@@ -313,6 +321,8 @@ pub(crate) fn prepare_catalog(
             }
             color_key()
         }
+        #[cfg(native_d3d11)]
+        Output::Sprites => scene::key(),
         Output::CanvasMarks => canvas::key(),
         #[cfg(particle_gpu)]
         Output::GpuField => field_source::key(),
@@ -517,6 +527,17 @@ pub(super) fn capture(
                     Err(error) => CapturedSource::Failed(error.into()),
                 },
             ));
+        }
+        #[cfg(native_d3d11)]
+        Output::Sprites => {
+            let extent = match definition.size {
+                SizePolicy::Automatic => super::resolution::default_canvas(),
+                SizePolicy::Fixed { extent } => extent,
+            };
+            return Ok(Some(match scene::capture(engine, root, renderer, samples, extent) {
+                Ok(s) => CapturedSource::Sprites(s),
+                Err(e) => CapturedSource::Failed(e.into()),
+            }));
         }
         Output::LinearRgba => {}
     }

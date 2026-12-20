@@ -1,0 +1,63 @@
+{
+  "shader": "slime.wgsl",
+  "resolution": { "uniform": 1, "pixelBuffers": [3], "dispatch": ["clear_field", "horizontal", "vertical", "publish"] },
+  "bindings": {
+    "texture": "influence/texture",
+    "uniforms": [
+      { "resource": 0, "values": [
+        { "kind": "scalar", "field": "general/agent_count" },
+        { "kind": "choice", "field": "influence/mode", "values": { "Luminance": 0, "Alpha": 1, "luminance": 0, "alpha": 1 } },
+        { "kind": "scalar", "field": "influence/weight" },
+        { "kind": "scalar", "field": "general/additive_rendering" },
+        { "kind": "rgba", "field": "general/background_color" },
+        { "kind": "rgba", "field": "main/color" },
+        { "kind": "scalar", "field": "main/agent_size" },
+        { "kind": "scalar", "field": "main/agent_opacity" },
+        { "kind": "scalar", "field": "main/agent_speed" },
+        { "kind": "scalar", "field": "main/blur" },
+        { "kind": "scalar", "field": "main/sensor_angle" },
+        { "kind": "scalar", "field": "main/rotate_angle" },
+        { "kind": "scalar", "field": "main/sensor_distance" },
+        { "kind": "scalar", "field": "main/evaporation" },
+        { "kind": "rgba", "field": "influence/color" },
+        { "kind": "scalar", "field": "influence/agent_size" },
+        { "kind": "scalar", "field": "influence/agent_opacity" },
+        { "kind": "scalar", "field": "influence/agent_speed" },
+        { "kind": "scalar", "field": "influence/blur" },
+        { "kind": "scalar", "field": "influence/sensor_angle" },
+        { "kind": "scalar", "field": "influence/rotate_angle" },
+        { "kind": "scalar", "field": "influence/sensor_distance" },
+        { "kind": "scalar", "field": "influence/evaporation" },
+        { "kind": "scalar", "field": "influence/texture_color_weight" },
+        { "kind": "scalar", "field": "influence/path_weight" },
+        { "kind": "constant", "value": 0 },
+        { "kind": "constant", "value": 0 }
+      ] }
+    ]
+  },
+  "compute": {
+    "resources": [
+      { "kind": "uniformBuffer", "bytes": 144 },
+      { "kind": "uniformBuffer", "bytes": 16 },
+      { "kind": "storageBuffer", "bytes": 24000000 },
+      { "kind": "storageBuffer", "bytes": 4 },
+      { "kind": "texture", "width": 1, "height": 1, "format": "rgba8Unorm" },
+      { "kind": "texture", "width": 1, "height": 1, "format": "rgba8Unorm" }
+    ],
+    "reset": [
+      { "entry": "clear_field", "workgroups": [1, 1, 1], "bindings": { "1": 1, "6": 3 } },
+      { "entry": "seed", "workgroups": [15625, 1, 1], "bindings": { "1": 1, "2": 2 } },
+      { "entry": "advance", "workgroups": [15625, 1, 1], "bindings": { "0": 0, "1": 1, "2": 2, "3": 3, "4": 4 } },
+      { "entry": "publish", "workgroups": [1, 1, 1], "bindings": { "0": 0, "1": 1, "4": 4, "5": 5, "6": 3 } }
+    ],
+    "step": [
+      { "entry": "advance", "workgroups": [15625, 1, 1], "bindings": { "0": 0, "1": 1, "2": 2, "3": 3, "4": 4 } },
+      { "entry": "horizontal", "workgroups": [1, 1, 1], "bindings": { "0": 0, "1": 1, "4": 4, "5": 5, "7": 3 } },
+      { "entry": "vertical", "workgroups": [1, 1, 1], "bindings": { "0": 0, "1": 1, "4": 4, "6": 3, "8": 5 } },
+      { "entry": "publish", "workgroups": [1, 1, 1], "bindings": { "0": 0, "1": 1, "4": 4, "5": 5, "6": 3 } }
+    ]
+  },
+  "output": 5,
+  "textureInput": 4,
+  "previousTick": [2, 3]
+}

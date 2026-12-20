@@ -1,0 +1,205 @@
+{
+  "module": "cloud.wasm",
+  "modifierTypes": [
+    {
+      "label": "Wave",
+      "path": "modifiers/wave",
+      "bindings": {
+        "active": "active",
+        "order": "order",
+        "global": "global",
+        "position": "position",
+        "radius": "radius",
+        "falloff": "falloff",
+        "curve": "curve",
+        "rotation": "rotation",
+        "amount": "amount",
+        "frequency": "frequency",
+        "speed": "speed"
+      },
+      "programs": {
+        "default": "p += axis * amount * sin(dot(p-center,vec3(.7,.2,.5))*frequency-time);"
+      },
+      "helpers": ""
+    },
+    {
+      "label": "Attraction",
+      "path": "modifiers/attraction",
+      "bindings": {
+        "active": "active",
+        "order": "order",
+        "global": "global",
+        "position": "position",
+        "radius": "radius",
+        "falloff": "falloff",
+        "curve": "curve",
+        "amount": "amount"
+      },
+      "programs": {
+        "default": "vec3 d=center-p; float r=length(d); p+=d*min(amount,r)/max(r,.00001);"
+      },
+      "helpers": ""
+    },
+    {
+      "label": "Vortex",
+      "path": "modifiers/vortex",
+      "bindings": {
+        "active": "active",
+        "order": "order",
+        "global": "global",
+        "position": "position",
+        "radius": "radius",
+        "falloff": "falloff",
+        "curve": "curve",
+        "rotation": "rotation",
+        "amount": "amount",
+        "speed": "speed"
+      },
+      "programs": {
+        "default": "vec3 d=p-center; float a=radians(amount)*sin(time); p=center+d*cos(a)+cross(axis,d)*sin(a)+axis*dot(axis,d)*(1.0-cos(a));"
+      },
+      "helpers": ""
+    },
+    {
+      "label": "Scatter",
+      "path": "modifiers/scatter",
+      "bindings": {
+        "active": "active",
+        "order": "order",
+        "global": "global",
+        "position": "position",
+        "radius": "radius",
+        "falloff": "falloff",
+        "curve": "curve",
+        "amount": "amount",
+        "frequency": "frequency"
+      },
+      "programs": {
+        "default": "vec3 h=fract(rest*vec3(.1031,.1030,.0973)+frequency*.137); h+=dot(h,h.yzx+33.33); p+=(fract((h.xxy+h.yzz)*h.zyx)*2.-1.)*amount;"
+      },
+      "helpers": ""
+    },
+    {
+      "label": "Noise",
+      "path": "modifiers/noise",
+      "bindings": {
+        "active": "active",
+        "order": "order",
+        "global": "global",
+        "position": "position",
+        "radius": "radius",
+        "falloff": "falloff",
+        "curve": "curve",
+        "mode": "mode",
+        "rotation": "rotation",
+        "amount": "amount",
+        "frequency": "frequency",
+        "speed": "speed"
+      },
+      "programs": {
+        "Perlin": "\nvec3 q=(p-center)*frequency+time*vec3(.19,.27,.11);\nvec4 u=perlin3(q);\np+=amount*axis*u.x;",
+        "Curl": "\nvec3 q=(p-center)*frequency+time*vec3(.19,.27,.11);\nvec4 u=perlin3(q);\np+=amount*cross(u.yzw,axis);"
+      },
+      "helpers": "\nvec4 cornerGradient(vec3 cell,vec3 offset){\n    vec3 h=fract(cell*vec3(.1031,.1030,.0973));\n    h+=dot(h,h.yxz+33.33);\n    vec3 g=fract((h.xxy+h.yxx)*h.zyx)*2.-1.;\n    g*=inversesqrt(max(dot(g,g),.00001));\n    return vec4(dot(g,offset),g);\n}\nvec4 gradientMix(vec4 a,vec4 b,float w,vec3 dw){\n    return mix(a,b,w)+vec4(0.,dw*(b.x-a.x));\n}\nvec4 perlin3(vec3 q){\n    vec3 c=floor(q),p=fract(q);\n    vec3 f=p*p*p*(p*(p*6.-15.)+10.);\n    vec3 df=30.*p*p*(p-1.)*(p-1.);\n    vec3 a=vec3(1.,0.,0.),b=a.zxy,d=a.yzx;\n    vec4 ab=gradientMix(cornerGradient(c,p),cornerGradient(c+a,p-a),f.x,a*df.x);\n    vec4 cd=gradientMix(cornerGradient(c+b,p-b),cornerGradient(c+a+b,p-a-b),f.x,a*df.x);\n    vec4 ef=gradientMix(cornerGradient(c+d,p-d),cornerGradient(c+a+d,p-a-d),f.x,a*df.x);\n    vec4 gh=gradientMix(cornerGradient(c+b+d,p-b-d),cornerGradient(c+a+b+d,p-a-b-d),f.x,a*df.x);\n    return gradientMix(gradientMix(ab,cd,f.y,b*df.y),gradientMix(ef,gh,f.y,b*df.y),f.z,d*df.z);\n}"
+    },
+    {
+      "label": "Custom",
+      "path": "modifiers/custom",
+      "bindings": {
+        "active": "active",
+        "order": "order",
+        "global": "global",
+        "position": "position",
+        "radius": "radius",
+        "falloff": "falloff",
+        "curve": "curve",
+        "rotation": "rotation",
+        "code": "code",
+        "amount": "amount",
+        "frequency": "frequency",
+        "speed": "speed",
+        "react": "react"
+      },
+      "programs": {},
+      "helpers": ""
+    }
+  ],
+  "unitFactors": {
+    "m": 1,
+    "cm": 100,
+    "mm": 1000
+  },
+  "imports": [
+    "las",
+    "ply",
+    "pts",
+    "xyz",
+    "xyzrgb",
+    "csv",
+    "txt",
+    "laz",
+    "pcd",
+    "e57"
+  ],
+  "capacity": 1048576,
+  "bindings": {
+    "file": "cloud/source/metadata",
+    "unit": "cloud/source/unit",
+    "budget": "cloud/source/budget",
+    "detail": "cloud/source/detail",
+    "margin": "cloud/source/margin",
+    "position": "cloud/transform/position",
+    "rotation": "cloud/transform/rotation",
+    "scale": "cloud/transform/scale",
+    "shape": "cloud/appearance/shape",
+    "blend": "cloud/appearance/blend",
+    "coloring": "cloud/appearance/coloring",
+    "tint": "cloud/appearance/tint",
+    "size": "cloud/appearance/size",
+    "farSize": "cloud/appearance/far/far_size",
+    "feather": "cloud/appearance/feather",
+    "opacity": "cloud/appearance/opacity",
+    "gain": "cloud/appearance/gain",
+    "fadeIn": "cloud/appearance/fade_in",
+    "stagger": "cloud/appearance/stagger",
+    "eye": "camera/transform/eye",
+    "target": "camera/transform/target",
+    "roll": "camera/transform/roll",
+    "projection": "camera/lens/projection",
+    "fov": "camera/lens/fov",
+    "span": "camera/lens/span",
+    "near": "camera/lens/near",
+    "nearFade": "camera/lens/near_fade",
+    "far": "camera/lens/far",
+    "farFade": "camera/lens/far_fade",
+    "distance": "camera/focus/distance",
+    "range": "camera/focus/range",
+    "blur": "camera/focus/blur",
+    "aperture": "camera/focus/aperture",
+    "brightness": "camera/focus/brightness",
+    "previewCount": "preview/preview_count",
+    "previewSize": "preview/preview_size",
+    "previewOpacity": "preview/preview_opacity",
+    "previewGain": "preview/preview_gain",
+    "previewFloor": "preview/preview_floor"
+  },
+  "siblings": [
+    "hierarchy.bin",
+    "octree.bin"
+  ],
+  "inputs": [
+    "budget",
+    "detail",
+    "coloring",
+    "margin"
+  ],
+  "variants": {
+    "coloring": [
+      "RGB",
+      "Height",
+      "Intensity",
+      "Classification",
+      "White"
+    ]
+  }
+}

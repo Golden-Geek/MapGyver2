@@ -18,6 +18,7 @@ use crate::media::{
 
 pub(super) struct Preparation {
     notify: WorkerNotifier,
+    builtin_scenes: HashSet<ChannelReference>,
     programs: Option<Programs>,
     meshes: Option<Meshes>,
     requests: HashMap<ChannelReference, Vec<Arc<Request>>>,
@@ -27,6 +28,7 @@ impl Preparation {
     pub fn new(notify: WorkerNotifier) -> Self {
         Self {
             notify,
+            builtin_scenes: HashSet::new(),
             programs: None,
             meshes: None,
             requests: HashMap::new(),
@@ -42,6 +44,9 @@ impl Preparation {
                 .filter(|channel| channel.enabled && wanted.contains(&channel.reference))
                 .filter_map(|channel| Some((channel.reference, channel.particle.as_ref()?)))
         };
+        // Extension drafts share the raster view, but prepare their own shaders.
+        self.builtin_scenes.clear();
+        self.builtin_scenes.extend(scenes().map(|(reference, _)| reference));
         if self.programs.is_none()
             && scenes().any(|(_, scene)| prepared_default().is_none() || scene.behaviors.has_definitions())
         {
@@ -90,6 +95,9 @@ impl Preparation {
     }
 
     pub fn status(&self, reference: ChannelReference) -> Option<String> {
+        if !self.builtin_scenes.contains(&reference) {
+            return None;
+        }
         if self.program(reference).is_none() {
             match prepared_default() {
                 None => return Some("Preparing built-in particle shaders".into()),

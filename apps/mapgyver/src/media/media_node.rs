@@ -529,7 +529,11 @@ impl Node for MediaNode {
         node: golden_core::node::NodeId,
         patch: golden_core::node::NodeMetaPatch,
     ) {
-        if (node == self.resolution.id() || matches!(self.kind(), MediaKind::Sequence | MediaKind::ParticleSystem))
+        if (node == self.resolution.id()
+            || matches!(
+                self.kind(),
+                MediaKind::Sequence | MediaKind::ParticleSystem | MediaKind::Extension
+            ))
             && patch.enabled.is_some()
         {
             self.invalidate();

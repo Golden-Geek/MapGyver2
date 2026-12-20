@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "MapGyver"
-version = "1.0.0-beta.15"
+version = "1.0.0-beta.16"
 dependencies = [
  "arc-swap",
  "base64 0.22.1",
@@ -37,6 +37,7 @@ dependencies = [
  "tempfile",
  "ts-rs",
  "uuid",
+ "wasmtime",
  "windows 0.61.3",
  "windows-core 0.61.2",
 ]
