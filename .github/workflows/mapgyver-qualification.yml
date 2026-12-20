@@ -58,8 +58,8 @@ jobs:
       - name: Install the pinned Rust toolchain
         working-directory: .
         run: ./tools/bootstrap/install-rust-toolchain.ps1
-      - name: Verify catalog, service, command, observation and authored item recovery
-        run: cargo test-fast --locked -p golden_core --test extension_catalog --test extension_publisher --test extension_command --test extension_observation --test extension_authored -- --test-threads=1
+      - name: Verify catalog, service, command, observation and behavior recovery
+        run: cargo test-fast --locked -p golden_core --test extension_catalog --test extension_publisher --test extension_command --test extension_observation --test extension_authored --test extension_behavior -- --test-threads=1
       - name: Verify publication races and lifecycle churn
         run: cargo test-fast --locked -p golden_engine --lib -- extension_publication --test-threads=1 --nocapture
       - name: Measure process memory and handles across repeated workloads
