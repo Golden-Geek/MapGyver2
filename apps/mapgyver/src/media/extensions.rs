@@ -24,6 +24,8 @@ use super::{
 
 mod canvas;
 pub(super) mod edits;
+#[cfg(browser_preview)]
+pub(crate) use edits::review::plugin as preview_plugin;
 #[cfg(particle_gpu)]
 mod field_input;
 mod generation;
@@ -210,7 +212,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
     builder.catalog(ContractDescriptor {
         owner: "mapgyver".parse().unwrap(),
         key: source_key().clone(),
-        minor: 5,
+        minor: 6,
         documentation: "Add a media source with typed settings under Media Parameters and a prepared render binding. A canvas-marks source declares its ordered collection paths and parameter record in canvasInput. A gpu-field uses the package's host-sized Golden Video program and its declared shader inputs. A triangles source binds named channels and typed parameter paths to a Golden Video triangle program through geometry. Declare geometry.spatial to bind object and camera parameters to the 3D Editor. An optional timeline names package-owned cue, layer and clip authored types plus the tracks collection on each clip.".into(),
         input: empty.clone(),
         output: empty,

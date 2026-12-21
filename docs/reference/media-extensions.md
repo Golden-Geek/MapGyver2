@@ -271,7 +271,34 @@ contract](../../golden/packages/golden-sdk/README.md) for permissions,
 The desktop asks for explicit generation and separate approval to apply.
 It checks the reviewed inputs and provider selection, then validates the
 draft against the original guard. Editing a cue invalidates a pending draft.
-The current action supplies no review images.
+The initial request contains no images.
+
+### Staging a generated view
+
+For triangle sources on `mapgyver.media.source@1` minor 6, include
+`reviewFrames` and `proposal` in a valid composition result. Select up to
+eight distinct zero-based frame numbers in ascending order. Publish and
+consume a read-only `sample-generation` method on the same service and
+permission scope. Its input is `{request, proposal, frame}`. Its output is
+`{settings}` in the same typed patch format used for Apply. Sample the
+candidate's actual tracks for that frame. Omitted settings still refer to
+the original live media. Include all changes needed to reproduce that pose.
+
+The desktop validates each pose and renders the first declared view in a
+private Golden Video plan. The preview preserves the media aspect ratio
+and scales the longest side to at most 512 pixels. It uses no live video
+sources, editor cameras or UI captures. Failed or stale staging leaves
+the project unchanged. A package can offer local previews without offering
+model review, as in the Enamel example.
+
+With a positive repair budget the user may explicitly send the displayed
+contact sheet for review. Allow the optional `reviewFrames` field in the
+input for `prepare`. The app adds that list alongside `previous` only for
+visual review. Explain the sheet order and frame units in the model prompt.
+The package receives no image data. The host checks a single JPEG against
+the 1,024 pixel and 512 KiB limits, and counts the request against the same
+repair budget. See the [package sampler](../../extensions/previs/materialize.ts)
+and the [workbench integration check](../../extensions/previs/tests/workbench.mjs).
 
 ## Canvas sources
 

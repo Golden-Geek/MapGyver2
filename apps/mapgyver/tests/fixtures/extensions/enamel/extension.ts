@@ -30,6 +30,8 @@ const lens = schema.record([
 const camera = schema.record([schema.field('folder', schema.record([schema.field('lens', lens)]))]);
 const output = schema.record([
 	schema.field('summary', schema.string(64)),
+	schema.field('proposal', result),
+	schema.field('reviewFrames', schema.list(schema.integer(0, 0), 1, 1)),
 	schema.field('warnings', schema.list(schema.string(128), 4)),
 	schema.field('issues', schema.list(schema.string(128), 4)),
 	schema.field('settings', schema.record([schema.field('camera', camera)]))
@@ -41,7 +43,7 @@ export default defineExtension({
 	version: '2.0.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 5 },
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 6 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
 	],
 	permissions: [
@@ -49,7 +51,9 @@ export default defineExtension({
 		{ kind: 'service', scope, required: true },
 		{ kind: 'aiGeneration', scope, required: false }
 	],
-	usesServices: [{ owner, key, methods: ['prepare', 'finish', 'compose-generation'] }],
+	usesServices: [
+		{ owner, key, methods: ['prepare', 'finish', 'compose-generation', 'sample-generation'] }
+	],
 	publishesServices: [
 		{
 			owner,
@@ -88,6 +92,24 @@ export default defineExtension({
 						schema.record([schema.field('request', input), schema.field('result', result)])
 					),
 					output: schema.document(output)
+				},
+				{
+					id: 'sample-generation',
+					handler: 'sample-generation',
+					scope,
+					budget,
+					input: schema.document(
+						schema.record([
+							schema.field('request', input),
+							schema.field('proposal', result),
+							schema.field('frame', schema.integer(0, 0))
+						])
+					),
+					output: schema.document(
+						schema.record([
+							schema.field('settings', schema.record([schema.field('camera', camera)]))
+						])
+					)
 				}
 			]
 		}
@@ -98,7 +120,12 @@ export default defineExtension({
 			input: JSON.stringify(request)
 		}));
 		ctx.services.bind('finish', (value) => value);
+		ctx.services.bind('sample-generation', ({ proposal: { fov } }) => ({
+			settings: { camera: { folder: { lens: { parameter: { Float: fov } } } } }
+		}));
 		ctx.services.bind('compose-generation', ({ result: { fov } }) => ({
+			proposal: { fov },
+			reviewFrames: [0],
 			summary: 'Set field of view to ' + fov + ' degrees.',
 			warnings: [],
 			issues: [],

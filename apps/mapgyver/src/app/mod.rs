@@ -354,7 +354,9 @@ pub fn run() -> std::io::Result<()> {
         use std::sync::{Arc, OnceLock};
 
         let runtime = Arc::new(OnceLock::new());
-        let services = services.with_desktop_plugin(crate::recording::desktop::plugin(runtime.clone()));
+        let services = services
+            .with_desktop_plugin(crate::recording::desktop::plugin(runtime.clone()))
+            .with_desktop_plugin(crate::media::extensions::preview_plugin(runtime.clone()));
         let recorder_demand = recording_demand.clone();
         let start = move |app: ProductionRuntime<AppNode>, audio| {
             let recorder = crate::recording::start(app.clone(), audio, recorder_demand.clone())?;

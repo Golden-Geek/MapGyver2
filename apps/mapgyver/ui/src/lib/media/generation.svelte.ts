@@ -1,3 +1,4 @@
+import { draftPreview } from './draft-preview';
 import {
 	appState,
 	generateFromExtension,
@@ -22,6 +23,7 @@ type Output = {
 	issues: string[];
 	proposal?: unknown;
 	repairLimit?: number;
+	reviewFrames?: number[];
 	settings?: Record<string, Data>;
 	layers?: { label: string; fields: Data }[];
 	clips?: Clip[];
@@ -63,10 +65,22 @@ class Generation {
 	readonly controller = new AbortController();
 	source = $state.raw<Inputs>();
 	result = $state.raw<Output>();
-	phase = $state<'loading' | 'ready' | 'generating' | 'review' | 'applying' | 'failed'>('loading');
+	phase = $state<
+		'loading' | 'ready' | 'generating' | 'rendering' | 'review' | 'applying' | 'failed'
+	>('loading');
 	error = $state('');
 	tokens = $state({ input: 0, output: 0 });
 	rounds = $state(0);
+	sheet = $state('');
+	reviewed = $state('');
+	get canReview() {
+		return !!(
+			this.result?.proposal &&
+			this.sheet &&
+			!this.stopped &&
+			this.rounds < Math.min(5, this.result.repairLimit ?? 0)
+		);
+	}
 	private stopped = $state(false);
 	get canRepair() {
 		const result = this.result;
@@ -108,11 +122,18 @@ class Generation {
 			this.fail(e);
 		}
 	}
-	async generate() {
+	async generate(visual = false) {
 		const source = this.source;
 		if (!source || !this.current() || !['ready', 'review'].includes(this.phase)) return;
 		const previous = this.result?.proposal;
-		if (this.phase === 'review' && !this.canRepair) return;
+		if (
+			visual
+				? this.phase !== 'review' || !this.canReview
+				: this.phase === 'review' && !this.canRepair
+		)
+			return;
+		const reviewFrames = visual ? this.result?.reviewFrames : undefined;
+		const reviewImages = visual ? [this.sheet.split(',')[1]] : [];
 		this.phase = 'generating';
 		try {
 			// Reject edits made while reviewing the disclosure before any data leaves the app.
@@ -128,7 +149,10 @@ class Generation {
 				{
 					owner: source.guard.owner,
 					service: source.service,
-					input: previous ? { ...source.input, previous } : source.input,
+					input: previous
+						? { ...source.input, previous, ...(visual && { reviewFrames }) }
+						: source.input,
+					reviewImages,
 					expected: [source.provider, source.model]
 				},
 				this.controller.signal
@@ -149,6 +173,7 @@ class Generation {
 			}
 			if (
 				previous &&
+				(result.issues.length || result.warnings.length) &&
 				this.result &&
 				JSON.stringify([result.issues, result.warnings]) ===
 					JSON.stringify([this.result.issues, this.result.warnings])
@@ -159,6 +184,31 @@ class Generation {
 			if (!result.issues.length) {
 				const patch = buildPatch(this.media, source.guard, result);
 				await operation(this.session, 'validateExtensionPatch', patch);
+				if (!this.current()) return;
+				let sheet = '';
+				const unchanged = visual && JSON.stringify(result.proposal) === JSON.stringify(previous);
+				if (unchanged && JSON.stringify(result.reviewFrames) === JSON.stringify(reviewFrames))
+					sheet = this.sheet;
+				else if (result.reviewFrames?.length) {
+					this.phase = 'rendering';
+					sheet = await draftPreview(
+						{
+							media: this.media,
+							guard: source.guard,
+							proposal: result.proposal,
+							frames: result.reviewFrames
+						},
+						this.controller.signal
+					);
+					if (!this.current()) return;
+				}
+				if (visual) {
+					this.reviewed = unchanged
+						? 'The model returned the same proposal.'
+						: 'The model revised the proposal. Inspect the new frames before applying.';
+					if (unchanged) this.stopped = true;
+				} else this.reviewed = '';
+				this.sheet = sheet;
 				this.patch = patch;
 			}
 			this.result = result;

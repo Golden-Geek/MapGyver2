@@ -204,6 +204,55 @@ impl Binding {
             .iter()
             .position(|v| v.id.as_str() == id)
             .ok_or("Unknown geometry view")? as u32;
+        self.assemble(engine, root, renderer, view, samples, None)
+    }
+
+    /// Use the same numeric slots as playback. Replacement rows are complete
+    /// Golden trees, including defaults for every omitted field.
+    pub(super) fn stage(
+        &self,
+        engine: &AppEngine,
+        root: NodeId,
+        renderer: QualifiedId,
+        edits: &[golden_core::edit::Edit],
+    ) -> Result<Source, String> {
+        use golden_core::edit::Edit;
+        let mut samples = Samples::new();
+        let mut replacements = Vec::new();
+        let collection = self.collection.as_ref().and_then(|path| live_field(engine, root, path));
+        let mut replaced = false;
+        for edit in edits {
+            match edit {
+                Edit::SetParamsAtomic { values, .. } => samples.extend(values.iter().cloned()),
+                Edit::AddUserItemTrees { items } => {
+                    for item in items {
+                        if Some(item.parent) == collection {
+                            replaced = true;
+                            replacements.push(&item.tree);
+                        }
+                    }
+                }
+                Edit::RemoveNode { node } => {
+                    if collection.is_some() && engine.nodes.get(*node).and_then(|n| n.node_data().parent) == collection
+                    {
+                        replaced = true;
+                    }
+                }
+                _ => return Err("Unsupported preview edit".into()),
+            }
+        }
+        self.assemble(engine, root, renderer, 0, &samples, replaced.then_some(replacements))
+    }
+
+    fn assemble(
+        &self,
+        engine: &AppEngine,
+        root: NodeId,
+        renderer: QualifiedId,
+        view: u32,
+        samples: &Samples,
+        staged: Option<Vec<&NodeTree>>,
+    ) -> Result<Source, String> {
         let read = |scope, path: &Path| {
             let node = live_field(engine, scope, path).ok_or("Missing geometry parameter")?;
             match samples.get(&node) {
@@ -222,7 +271,24 @@ impl Binding {
         }
         let mut values = Vec::new();
         let mut rows = 1u32;
-        if let Some(path) = &self.collection {
+        if let Some(trees) = staged {
+            rows = trees.len() as u32;
+            for row in trees {
+                for path in &self.fields {
+                    let field = path.iter().try_fold(row, |tree, id| {
+                        tree.children
+                            .iter()
+                            .find(|child| child.node.node_data().meta.decl_id.0.as_str() == id.as_str())
+                    });
+                    values.push(
+                        field
+                            .and_then(|tree| tree.node.engine_param_snapshot())
+                            .and_then(|p| vector(&p.value))
+                            .ok_or("Missing numeric field in preview row")?,
+                    );
+                }
+            }
+        } else if let Some(path) = &self.collection {
             let collection = live_field(engine, root, path).ok_or("Missing geometry collection")?;
             rows = 0;
             for row in children(engine, collection) {

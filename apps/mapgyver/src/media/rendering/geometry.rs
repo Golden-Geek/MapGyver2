@@ -7,6 +7,36 @@ use golden_video::{
 };
 use std::collections::{HashMap, HashSet};
 
+/// Reuse playback's compute grouping and raster draws in a private plan.
+pub(in crate::media) fn stage_plan(
+    media: MediaId,
+    frames: &[Prepared],
+    extent: Extent2D,
+    limits: PlanLimits,
+) -> Result<RenderPlan, String> {
+    let mut plan = RenderPlan::default();
+    let mut owners = Owners::default();
+    let mut next = 0;
+    for (index, view) in frames.iter().enumerate() {
+        if view.empty() {
+            return Err("The draft has no drawable instances".into());
+        }
+        let (_, operation) = owners.append(media, view, None, &mut plan, &mut next, limits)?;
+        let source = allocate(&mut next)?;
+        plan.passes.push(RenderPass {
+            id: PassId::new(source.get()).unwrap(),
+            output: source,
+            descriptor: crate::app::render_quality::Precision::High.target(extent),
+            operation,
+        });
+        plan.outputs.push(golden_video::plan::PlanOutput {
+            id: golden_video::OutputId::new(index as u64 + 1).unwrap(),
+            source,
+        });
+    }
+    Ok(plan)
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct Targets {
     pub owner: TextureId,

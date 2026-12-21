@@ -65,6 +65,7 @@ pub(crate) mod native_desktop;
 #[cfg(portable_preview)]
 mod particle_views;
 use super::{live_recording::LiveRecording, recording::RecordingDemand};
+pub(crate) mod drafts;
 pub(crate) mod live_recorder;
 pub(crate) mod recorder;
 #[cfg(not(all(windows, feature = "native-video")))]

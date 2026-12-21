@@ -8,6 +8,8 @@ mod field;
 mod fit;
 #[cfg(particle_gpu)]
 mod geometry;
+#[cfg(browser_preview)]
+pub(in crate::media) use geometry::stage_plan;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod ndi;
 #[cfg(particle_gpu)]

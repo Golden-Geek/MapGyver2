@@ -78,6 +78,10 @@ fn main() -> std::io::Result<()> {
         tauri_build::Attributes::new()
             .plugin("mapgyver-shader-library", shader_library)
             .plugin("mapgyver-recorder", recorder)
+            .plugin(
+                "mapgyver-media-preview",
+                tauri_build::InlinedPlugin::new().commands(&["stage_frames", "cancel_stage"]),
+            )
             .plugin("mapgyver-file-preview", file_preview),
     )
     .map_err(std::io::Error::other)?;

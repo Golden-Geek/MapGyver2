@@ -2,6 +2,7 @@
 	import { ConfirmationDialog } from 'golden_ui';
 	import { generation } from './generation.svelte';
 	const job = $derived(generation.current);
+	let expanded = $state(false);
 	const providers: Record<string, string> = {
 		lm_studio: 'LM Studio · Local',
 		chatgpt: 'ChatGPT',
@@ -10,9 +11,20 @@
 	};
 	$effect(() => {
 		if (job && !job.current()) job.close();
+		if (!job?.sheet) expanded = false;
 	});
 	const actions = $derived.by(() => {
 		if (!job) return [];
+		if (expanded)
+			return [
+				{
+					id: 'back',
+					label: 'Back to review',
+					action: () => {
+						expanded = false;
+					}
+				}
+			];
 		const active = job;
 		const buttons = [];
 		if (job.phase === 'ready')
@@ -30,6 +42,9 @@
 					tone: 'primary' as const,
 					action: () => active.apply()
 				});
+			if (job.canReview) {
+				buttons.push({ id: 'visual', label: 'Review frames', action: () => active.generate(true) });
+			}
 			if (job.canRepair) {
 				buttons.push({ id: 'repair', label: 'Request repair', action: () => active.generate() });
 			}
@@ -60,7 +75,9 @@
 		titleId="media-generation-title"
 		{actions}
 		errorMessage={job.error || null}>
-		{#if job.source}
+		{#if expanded && job.sheet}
+			<img class="expanded" alt="Enlarged draft frames in timeline order" src={job.sheet} />
+		{:else if job.source}
 			{@const source = job.source}
 			<div class="provider">
 				<strong>{providers[source.provider] ?? source.provider}</strong><span>{source.model}</span>
@@ -85,30 +102,55 @@
 				<p role="status">
 					Generating a proposal… Your scene will stay unchanged until you apply it.
 				</p>
+			{:else if job.phase === 'rendering'}
+				<p role="status">Rendering draft frames locally…</p>
 			{:else if job.phase === 'review' && job.result}
 				{@const result = job.result}
-				<p>{result.summary}</p>
-				<div class="inputs">
-					{#each result.layers ?? [] as layer, i}
-						<div class="cue">
-							<strong>{layer.label}</strong><span
-								>{blocks(result.clips?.filter((c) => c.layer === i).length ?? 0)}</span>
+				<div class="review" class:withFrames={!!job.sheet}>
+					{#if job.sheet}
+						<button
+							class="sheet"
+							type="button"
+							aria-label="Enlarge frames"
+							onclick={() => {
+								expanded = true;
+							}}>
+							<img alt="Draft frames in timeline order" src={job.sheet} />
+							<span>Enlarge frames</span>
+						</button>
+					{/if}
+					<div class="details">
+						<strong>{result.summary}</strong>
+						{#if job.sheet}
+							{#if job.reviewed}<small>{job.reviewed}</small>{/if}
+							{#if job.canReview}<small
+									>Review frames sends this image, the proposal and directions to {source.model} for feedback
+									and corrections.</small
+								>{/if}
+						{/if}
+						<div class="inputs">
+							{#each result.layers ?? [] as layer, i}
+								<div class="cue">
+									<strong>{layer.label}</strong><span
+										>{blocks(result.clips?.filter((c) => c.layer === i).length ?? 0)}</span>
+								</div>
+							{/each}
+							{#each [...result.issues, ...result.warnings] as warning}<div class="issue">
+									{warning}
+								</div>{/each}
 						</div>
-					{/each}
-					{#each [...result.issues, ...result.warnings] as warning}<div class="issue">
-							{warning}
-						</div>{/each}
+						{#if !result.issues.length}
+							<p>
+								{result.layers
+									? 'Replace the supplied settings and all clip layers. The original cues stay in place.'
+									: 'Update the supplied media settings.'} Undo restores the previous version.
+							</p>
+						{/if}
+						{#if actions.some((a) => a.id === 'repair')}<p>
+								Request repair sends the proposal, diagnostics and directions without images.
+							</p>{/if}
+					</div>
 				</div>
-				{#if !result.issues.length}
-					<p>
-						{result.layers
-							? 'Replace the supplied settings and all clip layers. The original cues stay in place.'
-							: 'Update the supplied media settings.'} Undo restores the previous version.
-					</p>
-				{/if}
-				{#if actions.some((a) => a.id === 'repair')}<p>
-						A repair sends the proposal and directions back to the same model.
-					</p>{/if}
 			{:else if job.phase === 'applying'}<p role="status">Applying changes…</p>
 			{/if}
 			{#if job.tokens.input || job.tokens.output}<small
@@ -119,6 +161,62 @@
 {/if}
 
 <style>
+	:global(.gc-confirmation-dialog):has(.withFrames) {
+		inline-size: min(54rem, calc(100vw - 2.5rem));
+	}
+	:global(.gc-confirmation-dialog):has(.expanded) {
+		inline-size: fit-content;
+	}
+	.expanded {
+		max-inline-size: calc(100vw - 6rem);
+		max-block-size: calc(100vh - 15rem);
+		object-fit: contain;
+		justify-self: center;
+	}
+	.review,
+	.details {
+		display: grid;
+		align-items: start;
+		gap: 0.65rem;
+		min-inline-size: 0;
+	}
+	.details strong {
+		max-inline-size: none;
+		font-size: 0.95rem;
+	}
+	.details p {
+		margin: 0;
+		font-size: 0.84rem;
+		line-height: 1.45;
+		opacity: 0.84;
+	}
+	.sheet {
+		display: grid;
+		gap: 0.35rem;
+		padding: 0;
+		background: transparent;
+		color: inherit;
+		border: 0;
+		cursor: zoom-in;
+		justify-items: center;
+		min-inline-size: 0;
+		font-size: 0.76rem;
+	}
+	.sheet span {
+		opacity: 0.7;
+	}
+	.sheet img {
+		max-inline-size: 100%;
+		max-block-size: 45vh;
+		object-fit: contain;
+		border-radius: 0.35rem;
+	}
+	@media (min-width: 46rem) {
+		.withFrames {
+			grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+			gap: 1.2rem;
+		}
+	}
 	.provider,
 	.cue {
 		display: flex;

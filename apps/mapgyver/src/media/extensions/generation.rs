@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Binding {
-    service: ContractKey,
+    pub(super) service: ContractKey,
     pub(super) settings: Vec<Vec<LocalId>>,
     pub(super) cue_fields: Vec<Vec<LocalId>>,
 }
@@ -95,7 +95,10 @@ impl Binding {
                     "Generation requires a read-only service published by this package",
                 )
             })?;
-        let methods = ["prepare", "finish", "compose-generation"];
+        let mut methods = vec!["prepare", "finish", "compose-generation"];
+        if service.methods.iter().any(|m| m.id.as_str() == "sample-generation") {
+            methods.push("sample-generation");
+        }
         let scope = service
             .methods
             .iter()
@@ -115,7 +118,7 @@ impl Binding {
         check_paths(
             fields,
             &self.settings,
-            &["duration", "fps", "cues", "previous", "openingFrame"],
+            &["duration", "fps", "cues", "previous", "openingFrame", "reviewFrames"],
         )?;
         if !self.cue_fields.is_empty() {
             let cue = timeline
