@@ -8,6 +8,14 @@ use std::collections::{HashMap, HashSet};
 
 pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> Result<(), String> {
     match intent {
+        UiEditIntent::InvokeAppOperation {
+            namespace, operation, ..
+        } if namespace == super::protocol::MEDIA_NAMESPACE
+            && operation == "applyExtensionPatch"
+            && engine.has_active_edit_session() =>
+        {
+            Err("Finish the current edit before replacing media content".into())
+        }
         UiEditIntent::CreateUserItem { node_type, .. } if node_type == "golden.timeline.sequence" => {
             Err("Create Sequence from the Add Media menu".into())
         }

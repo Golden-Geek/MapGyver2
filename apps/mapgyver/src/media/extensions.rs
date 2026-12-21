@@ -23,6 +23,7 @@ use super::{
 };
 
 mod canvas;
+pub(super) mod edits;
 #[cfg(particle_gpu)]
 mod field_input;
 #[cfg(particle_gpu)]

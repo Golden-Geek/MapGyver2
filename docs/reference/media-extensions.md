@@ -191,6 +191,44 @@ absolute position. A move that would cross cues, collapse a clip or truncate
 a detached clip fails as one edit. The timeline declaration supplies authoring
 and timing. Each rendering contract determines which values it consumes.
 
+## Preparing a media replacement
+
+The trusted application can use three `mapgyver.media` operations to apply a
+package proposal. A package never receives a handle to the live engine.
+The [Windows integration test](../../apps/mapgyver/tests/browser/native-extension-edits.mjs)
+uses the same operations with two independent packages.
+
+1. Read `extensionInputs` with `{media, settings, cueFields}`. Each list contains
+   paths such as `[["view", "origin"]]` relative to the appropriate settings
+   folder. The response includes a guard, ordered tagged parameter values and
+   a timeline with duration in seconds, FPS and sorted cues. Each cue has
+   `id`, `seconds` and `values`. Keep the guard and identities in the caller.
+   Read at most 64 paths per list and 1,024 cues.
+2. Prepare `{media, guard, settings, layers}`. The following example changes a
+   parameter in a fixed folder and replaces the full contents of a variable
+   collection. Omitted settings keep their current values. New rows start from
+   schema defaults and get fresh UUIDs.
+
+   ```json
+   {
+     "camera": { "folder": { "eye": { "parameter": { "Vec3": [3, 2, -5] } } } },
+     "tiles": { "collection": [{ "z": { "parameter": { "Float": 0.4 } } }] }
+   }
+   ```
+
+   Omit `layers` to preserve the timeline. Supply an empty array to clear
+   its clip layers. Each new layer has a label, fields and clips. Each clip
+   has a label, fields and integer `startFrame` and `endFrame` coordinates
+   with an exclusive end. The fields use the same structure as settings.
+   The sequence and its cues retain their identities. The limit is 256
+   layers, 2,048 clips and 32,768 detached timeline field nodes.
+3. Call `validateExtensionPatch` to build and check the detached edits without
+   publishing them. This checks structural and field validity only. Review
+   rendered output separately. Pass the same proposal to `applyExtensionPatch`
+   for a new check and one atomic undo step. The operation rejects stale
+   project, package, membership and history state. Take a new snapshot when
+   any of these change. Never attach a fresh guard to a pending response.
+
 ## Canvas sources
 
 For `canvas-marks`, require `mapgyver.media.source@1` minor 1 and

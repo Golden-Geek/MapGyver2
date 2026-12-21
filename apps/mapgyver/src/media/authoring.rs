@@ -103,6 +103,14 @@ fn label(engine: &AppEngine, parent: NodeId, requested: Option<String>, fallback
 }
 
 pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) -> Result<Value, String> {
+    if operation == "applyExtensionPatch" {
+        let edits = super::extensions::edits::prepare(engine, &payload)?;
+        for edit in edits {
+            engine.edits.push(edit);
+        }
+        notify_changed(engine)?;
+        return Ok(Value::Null);
+    }
     if operation == "addKeyColor" {
         let effect = serde_json::from_value(payload).map_err(|error| error.to_string())?;
         super::fx::builtin::add_key_color(engine, effect)?;

@@ -1,0 +1,224 @@
+//! Trusted media operations for preparing package-owned changes. The host
+//! resolves all write destinations from one bound source and its own timeline.
+use crate::{
+    app::{AppEngine, AppNode},
+    media::{authoring, protocol::MediaId, source_parameters::children},
+};
+use golden_core::{
+    edit::Edit,
+    extensions::{AuthoredFieldValue, AuthoredRowValues, LocalId},
+    node::{Node, NodeId},
+    parameter::ParamValue,
+};
+use golden_timeline::{
+    extensions::{ClipDraft, LayerDraft, prepare_layer_replacement},
+    nodes::{CueNode, SequenceNode},
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Inputs {
+    media: MediaId,
+    #[serde(default)]
+    settings: Vec<Vec<LocalId>>,
+    #[serde(default)]
+    cue_fields: Vec<Vec<LocalId>>,
+}
+
+struct Target<'a> {
+    root: NodeId,
+    sequence: Option<&'a SequenceNode>,
+    guard: Value,
+}
+
+fn target(engine: &AppEngine, media: MediaId) -> Result<Target<'_>, String> {
+    let (id, _) = authoring::media(engine, media)?;
+    let Some(AppNode::Media(node)) = engine.nodes.get(id) else {
+        return Err("Expected extension media".into());
+    };
+    let (root, source, _) = super::active_source(engine, node).ok_or("Extension source is unavailable")?;
+    let lease = engine.authored_extension_lease(root).map_err(|e| e.to_string())?;
+    let sequence = if source.timeline.is_some() {
+        let seq = children(engine, id)
+            .find_map(|n| n.as_any().downcast_ref::<SequenceNode>())
+            .ok_or("Missing source timeline")?;
+        let owner = node.extension_source().ok_or("Missing package source")?;
+        seq.timeline_binding()
+            .filter(|binding| binding.belongs_to(&owner))
+            .ok_or("Source timeline binding changed")?;
+        Some(seq)
+    } else {
+        None
+    };
+    let (epoch, membership) = engine.nodes.membership_revision();
+    let guard = json!({
+        "media":media,
+        "project":authoring::project_instance(engine)?,
+        "owner":lease.identity(),
+        "source":node.extension_source(),
+        "epoch":epoch,"membership":membership.to_string(),
+        "history":engine.current_history_state_id().to_string(),
+        "settings":engine.nodes.get(root).unwrap().node_data().meta.uuid,
+        "sequence":sequence.map(|s|s.node_data().meta.uuid),
+    });
+    Ok(Target { root, sequence, guard })
+}
+
+fn read(engine: &AppEngine, parent: NodeId, paths: &[Vec<LocalId>]) -> Result<Vec<ParamValue>, String> {
+    if paths.len() > 64 {
+        return Err("Too many field paths".into());
+    }
+    paths
+        .iter()
+        .map(|path| {
+            if path.is_empty() || path.len() > 16 {
+                return Err("Invalid field path".into());
+            }
+            let field = super::input::live_field(engine, parent, path).ok_or("Missing input field")?;
+            let value = engine
+                .nodes
+                .get(field)
+                .and_then(|n| n.engine_param_snapshot())
+                .ok_or("Input must name a parameter")?
+                .value;
+            match value {
+                ParamValue::Float(_)
+                | ParamValue::Int(_)
+                | ParamValue::Bool(_)
+                | ParamValue::Vec2(..)
+                | ParamValue::Vec3(..)
+                | ParamValue::Color(..)
+                | ParamValue::Str(_)
+                | ParamValue::Enum(_) => Ok(value),
+                _ => Err("Unsupported input type".into()),
+            }
+        })
+        .collect()
+}
+
+pub(in crate::media) fn inspect(engine: &AppEngine, payload: &Value) -> Result<Value, String> {
+    if engine.has_active_edit_session() {
+        return Err("Finish the current edit before taking a media snapshot".into());
+    }
+    let input = Inputs::deserialize(payload).map_err(|e| e.to_string())?;
+    let target = target(engine, input.media)?;
+    let settings = read(engine, target.root, &input.settings)?;
+    let timeline = if let Some(seq) = target.sequence {
+        let binding = seq.timeline_binding().ok_or("Missing timeline binding")?;
+        let manager = seq.cue_manager_id().ok_or("Missing cue manager")?;
+        let mut cues = Vec::new();
+        for cue in children(engine, manager).filter_map(|n| n.as_any().downcast_ref::<CueNode>()) {
+            if cues.len() >= 1024 {
+                return Err("Too many input cues".into());
+            }
+            let values = read(engine, binding.fields(engine, cue.id())?, &input.cue_fields)?;
+            let info = cue.cue();
+            cues.push((info.time, info.id, values));
+        }
+        cues.sort_by_key(|(time, id, _)| (*time, *id));
+        let cues = cues
+            .into_iter()
+            .map(|(time, id, values)| json!({"id":id,"seconds":time as f64/1e9,"values":values}))
+            .collect::<Vec<_>>();
+        json!({"duration":seq.compile(Vec::new())?.duration() as f64/1e9,"fps":seq.fps(),"cues":cues})
+    } else if !input.cue_fields.is_empty() {
+        return Err("Source has no timeline".into());
+    } else {
+        Value::Null
+    };
+    Ok(json!({"guard":target.guard,"settings":settings,"timeline":timeline}))
+}
+
+type Fields = BTreeMap<LocalId, Initializer>;
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum Initializer {
+    Parameter(ParamValue),
+    Folder(Fields),
+    Collection(Vec<Fields>),
+}
+fn values(fields: Fields) -> AuthoredRowValues {
+    fields
+        .into_iter()
+        .map(|(key, value)| {
+            (
+                key,
+                match value {
+                    Initializer::Parameter(v) => AuthoredFieldValue::Parameter(v),
+                    Initializer::Folder(fields) => AuthoredFieldValue::Folder(values(fields)),
+                    Initializer::Collection(rows) => {
+                        AuthoredFieldValue::Collection(rows.into_iter().map(values).collect())
+                    }
+                },
+            )
+        })
+        .collect()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Clip {
+    label: String,
+    start_frame: u64,
+    end_frame: u64,
+    fields: Fields,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Layer {
+    label: String,
+    fields: Fields,
+    clips: Vec<Clip>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Patch {
+    media: MediaId,
+    guard: Value,
+    settings: Fields,
+    layers: Option<Vec<Layer>>,
+}
+pub(in crate::media) fn validate(engine: &AppEngine, payload: &Value) -> Result<Value, String> {
+    prepare(engine, payload)?;
+    Ok(json!({"valid":true}))
+}
+
+pub(in crate::media) fn prepare(engine: &AppEngine, payload: &Value) -> Result<Vec<Edit>, String> {
+    let patch = Patch::deserialize(payload).map_err(|e| e.to_string())?;
+    let target = target(engine, patch.media)?;
+    if patch.guard != target.guard {
+        return Err("Extension inputs changed. Prepare the patch again.".into());
+    }
+    let mut edits = engine.prepare_authored_patch(target.root, values(patch.settings))?;
+    if let Some(layers) = patch.layers {
+        let seq = target.sequence.ok_or("Source has no timeline")?;
+        if layers.len() > 256 || layers.iter().map(|l| l.clips.len()).sum::<usize>() > 2048 {
+            return Err("Too many layers or clips".into());
+        }
+        let drafts = layers
+            .into_iter()
+            .map(|layer| LayerDraft {
+                label: layer.label,
+                fields: values(layer.fields),
+                clips: layer
+                    .clips
+                    .into_iter()
+                    .map(|clip| ClipDraft {
+                        label: clip.label,
+                        start_frame: clip.start_frame,
+                        end_frame: clip.end_frame,
+                        fields: values(clip.fields),
+                    })
+                    .collect(),
+            })
+            .collect();
+        edits.extend(prepare_layer_replacement(engine, seq.id(), drafts)?);
+    }
+    if edits.is_empty() {
+        return Err("Empty media patch".into());
+    }
+    Ok(edits)
+}
