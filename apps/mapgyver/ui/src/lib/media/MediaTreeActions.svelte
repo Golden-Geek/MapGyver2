@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { appState, IconButton, type UiNodeDto } from 'golden_ui';
 	import NodeAddButton from 'golden_ui/components/common/NodeAddButton.svelte';
-	import { mediaEditorFor, openEditorIcon, openMediaEditor } from './editors';
+	import { mediaEditorsFor, openEditorIcon, openMediaEditor } from './editors';
 	import { useMediaActivity } from './activity.svelte';
 	import { mediaFxManager } from './tree';
 	import fxIcon from '../icons/fx/fx.svg';
 	let { node }: { node: UiNodeDto } = $props();
 	const session = $derived(appState.session);
-	const editor = $derived(session && mediaEditorFor(session, node));
+	const editors = $derived(session ? mediaEditorsFor(session, node) : []);
 	const isLive = useMediaActivity();
 	const mediaRow = $derived(
 		['mapgyver.media', 'mapgyver.media.reference'].includes(node.node_type)
@@ -41,15 +41,17 @@
 				disabled={session?.status !== 'connected' ||
 					session.loading.visible ||
 					session.hasActiveEditSession} />
-		{:else if editor}
-			<IconButton
-				class="media-tree-open-editor"
-				icon={openEditorIcon}
-				label={editor.label}
-				onclick={(event) => {
-					event.stopPropagation();
-					if (session) openMediaEditor(session, node);
-				}} />
+		{:else}
+			{#each editors as editor (editor.panelId)}
+				<IconButton
+					class="media-tree-open-editor"
+					icon={editors.length > 1 ? editor.icon : openEditorIcon}
+					label={editor.label}
+					onclick={(event) => {
+						event.stopPropagation();
+						if (session) openMediaEditor(session, node, editor.panelId);
+					}} />
+			{/each}
 		{/if}
 	</span>
 </span>
@@ -57,7 +59,7 @@
 <style>
 	.media-tree-actions {
 		display: inline-grid;
-		grid-template-columns: 1.25rem 1.25rem 1.65rem;
+		grid-template-columns: 1.25rem 1.25rem minmax(1.65rem, max-content);
 		align-items: center;
 		justify-items: center;
 		gap: 0.15rem;

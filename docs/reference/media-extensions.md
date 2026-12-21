@@ -54,6 +54,45 @@ native helpers use the [native trust review](../../golden/docs/architecture/nati
 [Trail Field](../../apps/mapgyver/tests/fixtures/extensions/trail-field/README.md)
 uses a host-sized GPU field with typed brush controls and an interactive editor.
 
+## Timelines
+
+Require `mapgyver.media.source@1` minor 2 to give each media instance its own
+Golden timeline. Include a `timeline` record in the source contribution's
+`data`. This example uses the [Lighting Score package](../../apps/mapgyver/tests/fixtures/extensions/light-score/extension.ts).
+
+```json
+{
+  "timeline": {
+    "cue": "studio.light-score:cue",
+    "layer": "studio.light-score:layer",
+    "clip": "studio.light-score:clip",
+    "tracks": "levels"
+  }
+}
+```
+
+Declare all three types in the same package's `authoredTypes`. The layer
+type's label supplies the Add Layer entry and the initial layer name.
+`tracks` names a required collection directly on the clip type. Each row
+can contain typed parameters, folders and native Golden curves. The
+[Title Score package](../../apps/mapgyver/tests/fixtures/extensions/title-score/extension.ts)
+uses a text cue and a collection of positions instead.
+
+Open the Sequence Editor from the media row. Double-click the cue bar to
+create a cue and edit its fields in the Inspector. Add a layer and double-click
+its lane to create a clip. Each new cue, layer and clip gets a fresh
+`extension_settings` folder. Clip timing stays in the built-in `timing` node.
+The host retains type identities and the project stores the actual fields.
+Existing values survive offline load. Creating more items needs the matching
+package schema.
+
+By default, dragging a cue stretches the two adjacent intervals. Ripple also
+moves subsequent cues and the sequence end. Hold Alt at pointer down to
+invert the mode for one drag. Turn off Follow Cues on a clip to preserve its
+absolute position. A move that would cross cues, collapse a clip or truncate
+a detached clip fails as one edit. The timeline declaration supplies authoring
+and timing. Each rendering contract determines which values it consumes.
+
 ## Canvas sources
 
 For `canvas-marks`, require `mapgyver.media.source@1` minor 1 and

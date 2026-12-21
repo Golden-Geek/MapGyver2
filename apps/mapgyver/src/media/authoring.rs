@@ -144,16 +144,18 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             .map_err(|error| error.to_string());
     }
     let pending_before = engine.edits.pending.len();
-    let live_geometry = matches!(
+    let live_parameter_edit = matches!(
         &edit,
-        MediaEdit::Composition {
-            edit: super::composition::protocol::CompositionEdit::EditInstanceGeometry { .. },
-            ..
-        } | MediaEdit::Matrix {
-            edit: crate::matrix::protocol::MatrixEdit::EditLayerGeometry { .. }
-                | crate::matrix::protocol::MatrixEdit::EditCellGeometry { .. },
-            ..
-        }
+        MediaEdit::MoveSequenceCue { .. }
+            | MediaEdit::Composition {
+                edit: super::composition::protocol::CompositionEdit::EditInstanceGeometry { .. },
+                ..
+            }
+            | MediaEdit::Matrix {
+                edit: crate::matrix::protocol::MatrixEdit::EditLayerGeometry { .. }
+                    | crate::matrix::protocol::MatrixEdit::EditCellGeometry { .. },
+                ..
+            }
     );
     let result = match edit {
         MediaEdit::InstantiateParticleBehavior { definition } => MediaEditResult::ParticleBehaviorInstantiated {
@@ -170,6 +172,12 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         }
         MediaEdit::RemoveParticleBehaviorInput { definition, symbol } => {
             super::particle::behavior::remove_input(engine, definition, &symbol)?;
+            MediaEditResult::Changed
+        }
+        MediaEdit::MoveSequenceCue { cue, time_ms, ripple } => {
+            let id = engine.node_id_by_uuid(cue).ok_or("Missing cue")?;
+            let edit = golden_timeline::nodes::cue_move(engine, id, time_ms, ripple)?;
+            engine.edits.push(edit);
             MediaEditResult::Changed
         }
         MediaEdit::InspectSequenceBlock { block } => super::sequence::inspect_block(engine, block)?,
@@ -623,9 +631,9 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         MediaEdit::InspectWebcam { reference, refresh } => super::webcam::inspect(engine, reference, refresh)?,
         MediaEdit::InspectWebControls { reference } => super::web::inspect_controls(engine, reference)?,
     };
-    if !live_geometry && engine.edits.pending.len() != pending_before {
+    if !live_parameter_edit && engine.edits.pending.len() != pending_before {
         // Published inside the atomic edit boundary, including script/headless callers.
-        // Geometry already publishes typed Parameter deltas and its authoritative reply.
+        // Live geometry and timing already publish typed Parameter deltas.
         // Catalog discovery must not run for every pointer sample.
         notify_changed(engine)?;
     }
@@ -678,12 +686,7 @@ pub(crate) fn media_tree(label: String, definition: ChannelDefinition) -> (NodeT
     channels.children.extend(exports);
     let mut tree = NodeTree::new(media).with_child(channels);
     if sequence {
-        let mut sequence = super::sequence::timeline();
-        let meta = &mut sequence.node_data_mut().meta;
-        meta.decl_id = golden_core::node::DeclId("timeline".into());
-        meta.label = "Timeline".into();
-        meta.user_permissions = golden_core::node::NodeUserPermissions::none();
-        tree.children.push(NodeTree::new(sequence).as_user_item());
+        tree.children.push(timeline_tree(super::sequence::timeline()));
     }
     if matrix_canvas.is_some() {
         tree.children.push(NodeTree::new(MediaNode::matrix_app_control()));
@@ -692,6 +695,14 @@ pub(crate) fn media_tree(label: String, definition: ChannelDefinition) -> (NodeT
         tree.children.push(super::particle::tree());
     }
     (tree, reference)
+}
+
+pub(super) fn timeline_tree(mut sequence: golden_timeline::nodes::SequenceNode) -> NodeTree {
+    let meta = &mut sequence.node_data_mut().meta;
+    meta.decl_id = golden_core::node::DeclId("timeline".into());
+    meta.label = "Timeline".into();
+    meta.user_permissions = golden_core::node::NodeUserPermissions::none();
+    NodeTree::new(sequence).as_user_item()
 }
 
 pub(super) fn configure_channel(
@@ -857,6 +868,13 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
             super::composition::children::placement(engine, id)?;
         }
         match node {
+            AppNode::SequenceCue(_) | AppNode::SequenceClipLayer(_) | AppNode::SequenceClip(_) => {
+                super::structure::validate_timeline_item(
+                    engine,
+                    id,
+                    node.node_data().parent.ok_or("Missing timeline parent")?,
+                )?;
+            }
             AppNode::SequenceGoldenPresetLayer(_) | AppNode::SequenceGoldenPresetBlock(_) => {
                 super::sequence::preset_track::validate_project_node(engine, node)?;
             }
@@ -937,10 +955,14 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 let mut has_timeline = false;
                 for child in crate::parameters::domain_children(engine, id)? {
                     if let Some(AppNode::Sequence(sequence)) = engine.nodes.get(child) {
-                        if node.kind() != MediaKind::Sequence
-                            || has_timeline
-                            || sequence.node_data().meta.decl_id.0 != "timeline"
-                        {
+                        let owner_matches = match (node.kind(), sequence.timeline_binding()) {
+                            (MediaKind::Sequence, None) => true,
+                            (MediaKind::Extension, Some(binding)) => node
+                                .extension_source()
+                                .is_some_and(|source| binding.belongs_to(&source)),
+                            _ => false,
+                        };
+                        if !owner_matches || has_timeline || sequence.node_data().meta.decl_id.0 != "timeline" {
                             return Err("invalid Sequence timeline owner".into());
                         }
                         has_timeline = true;

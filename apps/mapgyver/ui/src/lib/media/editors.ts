@@ -10,7 +10,8 @@ import { mediaIconKind } from '../icons/media-kind';
 import { mediaIcons } from '../icons/tree';
 import type { MediaKind } from './generated/MediaKind';
 
-export { default as openEditorIcon } from '../icons/open-editor.svg';
+import openEditorIcon from '../icons/open-editor.svg';
+export { openEditorIcon };
 
 type EditorKind = 'Composition' | 'Matrix' | 'ParticleSystem' | 'Sequence' | 'Shader' | 'Web';
 
@@ -47,17 +48,42 @@ export function extensionEditor(session: WorkbenchSession, node: UiNodeDto) {
 	if (target && view) return { target, view };
 }
 
-export function mediaEditorFor(session: WorkbenchSession, node: UiNodeDto) {
+export function mediaEditorsFor(session: WorkbenchSession, node: UiNodeDto) {
+	const actions: { label: string; panelId: string; icon: string }[] = [];
+	if (
+		node.node_type === 'mapgyver.media' &&
+		node.children.some((id) => session.getNodeData(id)?.node_type === 'golden.timeline.sequence')
+	) {
+		actions.push(mediaEditors.Sequence);
+	}
 	const extension = extensionEditor(session, node);
-	if (extension?.view.category === '3D') return sceneEditor;
-	if (extension) return { label: `Open ${extension.view.label}`, panelId: extension.view.id };
-	const kind = mediaIconKind(node, (id) => session.getNodeData(id));
-	return kind ? editorsByKind[kind] : undefined;
+	if (extension) {
+		actions.push(
+			extension.view.category === '3D'
+				? sceneEditor
+				: {
+						label: `Open ${extension.view.label}`,
+						panelId: extension.view.id,
+						icon: openEditorIcon
+					}
+		);
+	} else if (!actions.length) {
+		const kind = mediaIconKind(node, (id) => session.getNodeData(id));
+		const editor = kind && editorsByKind[kind];
+		if (editor) actions.push(editor);
+	}
+	return actions;
 }
 
-export function openMediaEditor(session: WorkbenchSession, node: UiNodeDto) {
+export function openMediaEditor(session: WorkbenchSession, node: UiNodeDto, panelId: string) {
 	const current = session.getNodeData(node.node_id);
 	if (appState.session !== session || current?.uuid !== node.uuid) return;
+	if (!mediaEditorsFor(session, current).some((editor) => editor.panelId === panelId)) return;
+	if (panelId === mediaEditors.Sequence.panelId) {
+		session.selectNode(current.node_id);
+		openPanel(mediaEditors.Sequence);
+		return;
+	}
 	const extension = extensionEditor(session, current);
 	if (extension) {
 		const { target, view } = extension;

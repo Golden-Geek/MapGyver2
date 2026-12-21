@@ -410,6 +410,12 @@ pub enum MediaEdit {
         definition: NodeUuid,
         symbol: String,
     },
+    MoveSequenceCue {
+        #[ts(type = "string")]
+        cue: NodeUuid,
+        time_ms: f64,
+        ripple: bool,
+    },
     InspectSequenceBlock {
         #[ts(type = "string")]
         block: NodeUuid,

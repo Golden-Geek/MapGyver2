@@ -338,7 +338,7 @@ jobs:
   extension-timeline:
     if: inputs.platform == 'extension-timeline'
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
         with:
@@ -349,10 +349,47 @@ jobs:
       - name: Install the pinned Rust toolchain
         shell: pwsh
         run: ./tools/bootstrap/install-rust-toolchain.ps1
-      - name: Verify Timeline sampling and project provider selection
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            golden/package-lock.json
+      - name: Verify timeline authoring, sampling and cue gestures
         working-directory: golden
         shell: pwsh
-        run: cargo test-fast --locked -p golden_timeline
+        run: |
+          cargo test-fast --locked -p golden_timeline
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked -p golden_extensions --bin golden_extension_archive
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run check --workspace golden_timeline_ui
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test --workspace golden_timeline_ui
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node packages/golden-timeline-ui/tests/browser/ripple.mjs
+      - name: Exercise two installed timelines in one Windows host
+        shell: pwsh
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run check:mapgyver
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked -p MapGyver --no-default-features --features native-video --bin MapGyver
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node apps/mapgyver/tests/browser/native-extension-timeline.mjs "$env:RUNNER_TEMP/timeline"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: extension-timeline-windows
+          path: |
+            ${{ runner.temp }}/timeline/proof.json
+            ${{ runner.temp }}/timeline/*.png
+            ${{ runner.temp }}/timeline/failure.log
+          if-no-files-found: ignore
 
   extension-graph:
     if: inputs.platform == 'extension-graph'

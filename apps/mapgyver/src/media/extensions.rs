@@ -12,6 +12,7 @@ use golden_core::{
     node::{DeclId, Node, NodeId, NodeUserPermissions},
     parameter::ParamValue,
 };
+use golden_timeline::extensions::TimelineDefinition;
 use serde::{Deserialize, Serialize};
 use std::sync::OnceLock;
 
@@ -58,6 +59,7 @@ struct Source {
     editor: Option<LocalId>,
     renderer: LocalId,
     canvas_input: Option<canvas::InputBinding>,
+    timeline: Option<TimelineDefinition>,
 }
 
 #[derive(Deserialize)]
@@ -176,8 +178,8 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
     builder.catalog(ContractDescriptor {
         owner: "mapgyver".parse().unwrap(),
         key: source_key().clone(),
-        minor: 1,
-        documentation: "Add a media source with typed settings under Media Parameters and a prepared render binding. A canvas-marks source declares its ordered collection paths and parameter record in canvasInput. A gpu-field uses the package's host-sized Golden Video program and its declared shader inputs.".into(),
+        minor: 2,
+        documentation: "Add a media source with typed settings under Media Parameters and a prepared render binding. A canvas-marks source declares its ordered collection paths and parameter record in canvasInput. A gpu-field uses the package's host-sized Golden Video program and its declared shader inputs. An optional timeline names package-owned cue, layer and clip authored types plus the tracks collection on each clip.".into(),
         input: empty.clone(),
         output: empty,
         contribution: Some(document(Schema::Record {
@@ -193,6 +195,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
                 },
                 field("renderer", string(64)),
                 Field { required: false, ..field("canvasInput", canvas::input_binding_schema()) },
+                Field { required: false, ..field("timeline", TimelineDefinition::schema()) },
             ],
         })),
         cardinality: Cardinality::Multiple,
@@ -288,6 +291,12 @@ pub(crate) fn prepare_catalog(
         )
     })?;
     let fields = &settings.declaration().fields;
+    let timeline = source
+        .timeline
+        .as_ref()
+        .map(|declaration| declaration.prepare(context))
+        .transpose()
+        .map_err(|error| invalid(DiagnosticPhase::Prepare, &error))?;
     match (source.output, &source.canvas_input) {
         (Output::CanvasMarks, Some(binding)) => binding.validate(fields)?,
         (Output::CanvasMarks, None) => {
@@ -399,6 +408,11 @@ pub(crate) fn prepare_catalog(
             .downcast_mut::<super::MediaNode>()
             .unwrap()
             .bind_extension_source(&identity);
+        if let Some(binding) = &timeline {
+            media.children.push(super::authoring::timeline_tree(
+                golden_timeline::nodes::SequenceNode::with_binding(binding.clone()),
+            ));
+        }
         let mut settings = settings.instantiate();
         let meta = &mut settings.node.node_data_mut().meta;
         meta.decl_id = DeclId(SETTINGS.into());

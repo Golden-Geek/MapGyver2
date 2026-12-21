@@ -37,6 +37,8 @@ golden_core::define_node_enum!(
         SequenceTriggerLayer(golden_timeline::nodes::TriggerLayerNode),
         SequenceTrigger(golden_timeline::nodes::TimedTriggerNode),
         SequenceBlock(golden_timeline::nodes::BlockNode),
+        SequenceClipLayer(golden_timeline::nodes::ClipLayerNode),
+        SequenceClip(golden_timeline::nodes::ClipNode),
         SequenceMediaLayer(crate::media::sequence::MediaLayerNode),
         SequenceMediaBlock(crate::media::sequence::MediaBlockNode),
         SequenceGoldenPresetLayer(crate::media::sequence::preset_track::PresetLayerNode),

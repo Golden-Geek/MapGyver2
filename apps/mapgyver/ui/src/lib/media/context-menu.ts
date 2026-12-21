@@ -3,25 +3,21 @@ import { appState, registerNodeContextMenuContributor } from 'golden_ui';
 import { sendPatchMetaIntent } from 'golden_ui/store/ui-intents';
 import { invokeMediaEdit } from './operations';
 import type { ChannelMoveDirection } from './generated/ChannelMoveDirection';
-import { mediaEditorFor, openEditorIcon, openMediaEditor } from './editors';
+import { mediaEditorsFor, openEditorIcon, openMediaEditor } from './editors';
 
 export function registerMediaContextMenus() {
 	registerNodeContextMenuContributor('mapgyver.media-editor', {
 		items: ({ node, session, closeMenu }) => {
 			if (!session) return [];
-			const editor = mediaEditorFor(session, node);
-			if (!editor) return [];
-			return [
-				{
-					id: `open-${editor.panelId}`,
-					label: editor.label,
-					icon: openEditorIcon,
-					action: () => {
-						closeMenu();
-						openMediaEditor(session, node);
-					}
+			return mediaEditorsFor(session, node).map((editor) => ({
+				id: `open-${editor.panelId}`,
+				label: editor.label,
+				icon: openEditorIcon,
+				action: () => {
+					closeMenu();
+					openMediaEditor(session, node, editor.panelId);
 				}
-			];
+			}));
 		}
 	});
 	registerNodeContextMenuContributor('mapgyver.media-enabled', {

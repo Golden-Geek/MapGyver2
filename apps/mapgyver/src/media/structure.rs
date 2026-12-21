@@ -76,7 +76,42 @@ fn particle_scene_for(engine: &AppEngine, parent: NodeId, kind: &str) -> Result<
         .ok_or_else(|| "Unsupported destination for this particle object".into())
 }
 
+pub(super) fn validate_timeline_item(engine: &AppEngine, item: NodeId, parent: NodeId) -> Result<(), String> {
+    let Some(node) = engine.nodes.get(item) else {
+        return Ok(());
+    };
+    let destination = engine.nodes.get(parent);
+    let sequence = match (node, destination) {
+        (AppNode::SequenceCue(_), Some(AppNode::SequenceCueManager(manager))) => {
+            manager.node_data().parent.and_then(|id| engine.nodes.get(id))
+        }
+        (AppNode::SequenceClipLayer(_), _) => destination,
+        (AppNode::SequenceClip(clip), Some(AppNode::SequenceClipLayer(layer))) if clip.timing_id().is_some() => {
+            layer.node_data().parent.and_then(|id| engine.nodes.get(id))
+        }
+        (AppNode::SequenceCue(_) | AppNode::SequenceClip(_), _) => return Err("Invalid timeline parent".into()),
+        _ => return Ok(()),
+    };
+    let Some(AppNode::Sequence(sequence)) = sequence else {
+        return Err("Missing timeline owner".into());
+    };
+    if let Some(binding) = sequence.timeline_binding() {
+        if matches!(node, AppNode::SequenceClip(_)) {
+            binding.tracks(engine, item)?;
+        } else {
+            binding.fields(engine, item)?;
+        }
+    } else if !matches!(node, AppNode::SequenceCue(_))
+        || super::source_parameters::children(engine, item)
+            .any(|child| engine.authored_extension_type(child.id()).is_some())
+    {
+        return Err("This timeline does not accept package fields".into());
+    }
+    Ok(())
+}
+
 fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> Result<(), String> {
+    validate_timeline_item(engine, source, parent)?;
     if engine.nodes.get(source).is_some_and(|node| {
         super::particle::groups::is_fixed_child(engine, node) || super::text::is_fixed_gradient(engine, node)
     }) {
@@ -153,6 +188,7 @@ fn validate_source_copy(engine: &AppEngine, source: NodeId, parent: NodeId) -> R
 }
 
 pub(super) fn validate_move(engine: &AppEngine, id: NodeId, parent: NodeId) -> Result<(), String> {
+    validate_timeline_item(engine, id, parent)?;
     let Some(node) = engine.nodes.get(id) else {
         return Ok(());
     };

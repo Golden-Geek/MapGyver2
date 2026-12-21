@@ -75,6 +75,8 @@
 	import {
 		audioBlock,
 		audioLayer,
+		clipBlock,
+		clipLayer,
 		genericBlock,
 		isFileBlock,
 		isFileLayer,
@@ -127,6 +129,10 @@
 	let rulerGeneration = $state(0);
 	let ruler = $state<HTMLDivElement>();
 	let magnet = $state(true);
+	let ripple = $state(false);
+	const cueTiming = $derived(
+		sequence.creatable_user_items?.some((item) => item.node_type === clipLayer) ?? false
+	);
 	const visibleAnimations = new SvelteSet<string>();
 	const animationLanes = (block: UiNodeDto) =>
 		children(block).filter((node) => node.node_type === 'mapgyver.sequence.animation');
@@ -296,7 +302,10 @@
 				const blocks = children(node)
 					.filter(
 						(n) =>
-							n.node_type === genericBlock || isPresetBlock(n.node_type) || isFileBlock(n.node_type)
+							n.node_type === genericBlock ||
+							n.node_type === clipBlock ||
+							isPresetBlock(n.node_type) ||
+							isFileBlock(n.node_type)
 					)
 					.map((block) => {
 						const n = timingNode(block);
@@ -460,10 +469,16 @@
 	function addLayer(type: string) {
 		create(layerParent, type);
 	}
-	function addPresetAt(layer: UiNodeDto, event: MouseEvent) {
+	function addBlockAt(layer: UiNodeDto, event: MouseEvent) {
 		if ((event.target as Element).closest('.block')) return;
 		const start = positionAt(event);
-		if (start != null) create(layer, presetBlock, 'timing/start_ms', start);
+		if (start != null)
+			create(
+				layer,
+				layer.node_type === clipLayer ? clipBlock : presetBlock,
+				'timing/start_ms',
+				start
+			);
 	}
 	function set(node: UiNodeDto, key: string, value: ParamValue): ParameterEdit {
 		const parameter = param(node, key);
@@ -472,7 +487,12 @@
 	}
 	async function send(intent: UiEditIntent) {
 		try {
-			await session.sendIntent(intent);
+			const selectCreated =
+				cueTiming && intent.kind === 'createUserItem' ? selection.capture() : null;
+			await session.sendIntent(intent, (acks) => {
+				const created = acks.find((ack) => ack.success && ack.created_node)?.created_node;
+				if (created) selectCreated?.(created.uuid);
+			});
 			message = '';
 		} catch (error) {
 			message = String(error);
@@ -480,6 +500,8 @@
 	}
 	function create(parent: UiNodeDto, type: string, key?: string, time = position, flagY?: number) {
 		if (isTimelineLocked(parent.node_id)) return;
+		const clip = type === clipBlock;
+		if (clip) time = Math.min(time, duration - 1000 / fps);
 		void send({
 			kind: 'createUserItem',
 			parent: parent.node_id,
@@ -487,6 +509,17 @@
 			initial_params: [
 				...(key
 					? [{ decl_id: key, value: { kind: 'float' as const, value: frameTime(time, fps) } }]
+					: []),
+				...(clip
+					? [
+							{
+								decl_id: 'timing/length_ms',
+								value: {
+									kind: 'float' as const,
+									value: frameTime(Math.min(1000, duration - time), fps)
+								}
+							}
+						]
 					: []),
 				...(flagY !== undefined
 					? [{ decl_id: 'flag_y', value: { kind: 'float' as const, value: flagY } }]
@@ -1271,7 +1304,7 @@
 				label: n.meta.label
 			}));
 	}
-	function markerMove(id: string, time: number, flagY?: number) {
+	function markerMove(id: string, time: number, flagY?: number, rippleMove = false) {
 		const node = session.graph.state.nodesById.getByUuid(id);
 		if (!node) return;
 		const intents: ParameterEdit[] = [];
@@ -1279,9 +1312,26 @@
 			intents.push(set(node, 'time_ms', { kind: 'float', value: time }));
 		if (flagY !== undefined && flagY !== scalar(node, 'flag_y'))
 			intents.push(set(node, 'flag_y', { kind: 'float', value: flagY }));
-		void editTogether('Move ' + node.meta.label, intents);
+		void editTogether(
+			'Move ' + node.meta.label,
+			intents,
+			rippleMove
+				? (applied) =>
+						invokeMediaEdit(
+							session,
+							{ kind: 'MoveSequenceCue', cue: id, time_ms: time, ripple: true },
+							applied
+						)
+				: undefined
+		);
 	}
-	function markerGesture(id: string, phase: EditPhase, time: number, flagY?: number) {
+	function markerGesture(
+		id: string,
+		phase: EditPhase,
+		time: number,
+		flagY?: number,
+		rippleMove = false
+	) {
 		const node = session.graph.state.nodesById.getByUuid(id);
 		if (!node) {
 			liveEdits.delete(id);
@@ -1289,7 +1339,21 @@
 		}
 		const values: Record<string, number> = { time_ms: time };
 		if (flagY !== undefined) values.flag_y = flagY;
-		editLive(id, 'Move ' + node.meta.label, node, values, phase);
+		editLive(
+			id,
+			'Move ' + node.meta.label,
+			node,
+			values,
+			phase,
+			rippleMove
+				? ([edit], applied) =>
+						invokeMediaEdit(
+							session,
+							{ kind: 'MoveSequenceCue', cue: id, time_ms: edit.value.value, ripple: true },
+							applied
+						)
+				: undefined
+		);
 	}
 	function rename(id: string, label: string) {
 		const node = session.graph.state.nodesById.getByUuid(id);
@@ -1343,6 +1407,8 @@
 				looping={flag('looping')}
 				{magnet}
 				{magnetIcon}
+				{ripple}
+				onripple={cueTiming ? (value) => (ripple = value) : undefined}
 				onseek={seekFromHeader}
 				ondurationedit={editDuration}
 				onaction={action} />
@@ -1385,6 +1451,7 @@
 					{position}
 					{fps}
 					{cues}
+					ripple={cueTiming ? ripple : undefined}
 					onview={(next) => {
 						stopShortcutView();
 						camera = next;
@@ -1447,6 +1514,8 @@
 					{@const audio = block.node.node_type === audioBlock}
 					<div
 						class="clip-item"
+						data-timeline-clip={block.node.node_type === clipBlock ? block.node.uuid : undefined}
+						class:disabled-clip={block.node.node_type === clipBlock && !block.node.meta.enabled}
 						data-sequence-block={isFileBlock(block.node.node_type) ? block.node.uuid : undefined}
 						data-audio-block={audio ? block.node.uuid : undefined}>
 						<TimelineBlock
@@ -1564,7 +1633,11 @@
 					create(
 						row.node,
 						type,
-						isPresetBlock(type) ? 'timing/start_ms' : type === genericBlock ? 'start_ms' : undefined
+						isPresetBlock(type) || type === clipBlock
+							? 'timing/start_ms'
+							: type === genericBlock
+								? 'start_ms'
+								: undefined
 					)}>
 				{#if isFileLayer(row.node.node_type)}
 					<SourceDropZone
@@ -1579,11 +1652,12 @@
 							: undefined}>
 						{@render contents()}
 					</SourceDropZone>
-				{:else if isPresetLayer(row.node.node_type)}
+				{:else if isPresetLayer(row.node.node_type) || row.node.node_type === clipLayer}
 					<div
-						class="preset-track"
+						class="block-track"
+						data-clip-layer={row.node.node_type === clipLayer ? row.node.uuid : undefined}
 						role="presentation"
-						ondblclick={(event) => addPresetAt(row.node, event)}>
+						ondblclick={(event) => addBlockAt(row.node, event)}>
 						{@render contents()}
 					</div>
 				{:else if row.node.node_type === 'golden.timeline.curve'}
@@ -1684,7 +1758,7 @@
 {/snippet}
 
 <style>
-	.preset-track {
+	.block-track {
 		position: absolute;
 		inset: 0;
 	}
@@ -1737,6 +1811,9 @@
 	}
 	.clip-item {
 		display: contents;
+	}
+	.disabled-clip :global(.block) {
+		opacity: 0.45;
 	}
 	.compact-marker {
 		position: absolute;
