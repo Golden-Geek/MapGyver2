@@ -261,6 +261,11 @@ jobs:
         run: cargo test-fast --locked -p golden_core --test extension_catalog --test extension_publisher --test extension_command --test extension_observation --test extension_authored --test extension_behavior -- --test-threads=1
       - name: Verify publication races and lifecycle churn
         run: cargo test-fast --locked -p golden_engine --lib -- extension_publication --test-threads=1 --nocapture
+      - name: Verify AI provider contracts and desktop cancellation offline
+        run: |
+          cargo test-fast --locked -p golden_engine --lib -- extensions::ai:: --test-threads=1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test-fast --locked -p golden_host_desktop --lib -- ai:: --test-threads=1
       - name: Measure process memory and handles across repeated workloads
         run: cargo test-fast --locked -p golden_engine --lib -- measure_repeated_extension_churn --ignored --test-threads=1 --nocapture
       - name: Verify simulated video device recovery and in-flight retirement
