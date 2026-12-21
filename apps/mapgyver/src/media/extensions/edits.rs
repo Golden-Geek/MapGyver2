@@ -31,6 +31,7 @@ struct Inputs {
 struct Target<'a> {
     root: NodeId,
     sequence: Option<&'a SequenceNode>,
+    generation: Option<super::generation::Binding>,
     guard: Value,
 }
 
@@ -64,7 +65,12 @@ fn target(engine: &AppEngine, media: MediaId) -> Result<Target<'_>, String> {
         "settings":engine.nodes.get(root).unwrap().node_data().meta.uuid,
         "sequence":sequence.map(|s|s.node_data().meta.uuid),
     });
-    Ok(Target { root, sequence, guard })
+    Ok(Target {
+        root,
+        sequence,
+        guard,
+        generation: source.generation,
+    })
 }
 
 fn read(engine: &AppEngine, parent: NodeId, paths: &[Vec<LocalId>]) -> Result<Vec<ParamValue>, String> {
@@ -105,6 +111,28 @@ pub(in crate::media) fn inspect(engine: &AppEngine, payload: &Value) -> Result<V
     }
     let input = Inputs::deserialize(payload).map_err(|e| e.to_string())?;
     let target = target(engine, input.media)?;
+    snapshot(engine, target, input)
+}
+
+pub(in crate::media) fn generation(engine: &AppEngine, payload: &Value, describe: bool) -> Result<Value, String> {
+    let media = MediaId::deserialize(&payload["media"]).map_err(|e| e.to_string())?;
+    let mut target = target(engine, media)?;
+    if describe {
+        return Ok(Value::Bool(target.generation.is_some()));
+    }
+    if engine.has_active_edit_session() {
+        return Err("Finish the current edit before generating".into());
+    }
+    let binding = target.generation.take().ok_or("This media has no generation action")?;
+    let input = Inputs {
+        media,
+        settings: binding.settings.clone(),
+        cue_fields: binding.cue_fields.clone(),
+    };
+    binding.request(engine, snapshot(engine, target, input)?)
+}
+
+fn snapshot(engine: &AppEngine, target: Target<'_>, input: Inputs) -> Result<Value, String> {
     let settings = read(engine, target.root, &input.settings)?;
     let timeline = if let Some(seq) = target.sequence {
         let binding = seq.timeline_binding().ok_or("Missing timeline binding")?;

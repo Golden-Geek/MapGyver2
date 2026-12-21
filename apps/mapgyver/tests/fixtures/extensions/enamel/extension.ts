@@ -1,8 +1,39 @@
-import { defineExtension } from '@golden/sdk';
+import { defineExtension, schema } from '@golden/sdk';
 
 const gpu = { kind: 'gpu', scope: 'triangles' } as const;
 const settings = 'studio.enamel:settings';
 
+const owner = 'studio.enamel';
+const key = 'studio.enamel.framing@1';
+const scope = 'framing';
+const budget = { maxInputBytes: 8192, maxOutputBytes: 8192, timeoutMs: 200 };
+const input = schema.record([
+	schema.field('lens', schema.number(1, 179)),
+	schema.field('duration', schema.number(0, 86400)),
+	schema.field('fps', schema.number(1, 1000)),
+	schema.field(
+		'cues',
+		schema.list(
+			schema.record([
+				schema.field('at', schema.number(0, 86400)),
+				schema.field('instruction', schema.string(128))
+			]),
+			16
+		)
+	)
+]);
+const fov = schema.number(1, 179);
+const result = schema.record([schema.field('fov', fov)]);
+const lens = schema.record([
+	schema.field('parameter', schema.record([schema.field('Float', fov)]))
+]);
+const camera = schema.record([schema.field('folder', schema.record([schema.field('lens', lens)]))]);
+const output = schema.record([
+	schema.field('summary', schema.string(64)),
+	schema.field('warnings', schema.list(schema.string(128), 4)),
+	schema.field('issues', schema.list(schema.string(128), 4)),
+	schema.field('settings', schema.record([schema.field('camera', camera)]))
+]);
 export default defineExtension({
 	id: 'studio.enamel',
 	name: 'Enamel tiles',
@@ -10,10 +41,70 @@ export default defineExtension({
 	version: '2.0.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 4 },
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 5 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
 	],
-	permissions: [{ kind: 'gpu', scope: 'triangles', required: true }],
+	permissions: [
+		{ kind: 'gpu', scope: 'triangles', required: true },
+		{ kind: 'service', scope, required: true },
+		{ kind: 'aiGeneration', scope, required: false }
+	],
+	usesServices: [{ owner, key, methods: ['prepare', 'finish', 'compose-generation'] }],
+	publishesServices: [
+		{
+			owner,
+			key,
+			minor: 0,
+			effect: 'readOnly',
+			cancellation: 'cancel',
+			methods: [
+				{
+					id: 'prepare',
+					handler: 'prepare',
+					scope,
+					budget,
+					input: schema.document(input),
+					output: schema.document(
+						schema.record([
+							schema.field('instructions', schema.string(128)),
+							schema.field('input', schema.string(4096))
+						])
+					)
+				},
+				{
+					id: 'finish',
+					handler: 'finish',
+					scope,
+					budget,
+					input: schema.document(result),
+					output: schema.document(result)
+				},
+				{
+					id: 'compose-generation',
+					handler: 'compose-generation',
+					scope,
+					budget,
+					input: schema.document(
+						schema.record([schema.field('request', input), schema.field('result', result)])
+					),
+					output: schema.document(output)
+				}
+			]
+		}
+	],
+	activate(ctx) {
+		ctx.services.bind('prepare', (request) => ({
+			instructions: 'Recommend a vertical field of view in degrees.',
+			input: JSON.stringify(request)
+		}));
+		ctx.services.bind('finish', (value) => value);
+		ctx.services.bind('compose-generation', ({ result: { fov } }) => ({
+			summary: 'Set field of view to ' + fov + ' degrees.',
+			warnings: [],
+			issues: [],
+			settings: { camera: { folder: { lens: { parameter: { Float: fov } } } } }
+		}));
+	},
 	views: [
 		{ id: 'scene', label: '3D Editor', target: settings, module: 'ui/guide.js', category: '3D' }
 	],
@@ -257,6 +348,7 @@ export default defineExtension({
 				renderer: 'draw',
 				output: 'triangles',
 				editor: 'scene',
+				generation: { service: key, settings: [['camera', 'lens']], cueFields: [['instruction']] },
 				timeline: {
 					cue: 'studio.enamel:cue',
 					layer: 'studio.enamel:layer',

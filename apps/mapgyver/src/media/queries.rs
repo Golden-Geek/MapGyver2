@@ -38,6 +38,13 @@ pub(super) fn channel_result(engine: &AppEngine, reference: ChannelReference) ->
 
 pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Value) -> Option<Result<Value, String>> {
     match operation {
+        "hasMediaGeneration" | "mediaGenerationInputs" => {
+            return Some(super::extensions::edits::generation(
+                engine,
+                payload,
+                operation == "hasMediaGeneration",
+            ));
+        }
         "extensionInputs" => return Some(super::extensions::edits::inspect(engine, payload)),
         "validateExtensionPatch" => return Some(super::extensions::edits::validate(engine, payload)),
         _ => {}

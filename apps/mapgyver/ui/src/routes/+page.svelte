@@ -20,6 +20,7 @@
 	import explorerIcon from 'golden_ui/style/icons/node/folder.svg';
 	import { usePreview } from '../lib/preview/context.svelte';
 	import MediaManagerPanel from '../lib/media/MediaManagerPanel.svelte';
+	import GenerationDialog from '../lib/media/GenerationDialog.svelte';
 	import MapGyverFileExplorer from '../lib/media/MapGyverFileExplorer.svelte';
 	import { provideThumbnailSize } from '../lib/media/thumbnail-size.svelte';
 	import { isBuiltinFx, isTextEffect } from '../lib/media/tree';
@@ -61,7 +62,8 @@
 		preview = usePreview();
 	provideDocumentSelection();
 	provideExtensionViewportBackground((_view, target) => {
-		if (target.decl_id === 'extension_settings' && target.authored_type) return CanvasSourceViewport;
+		if (target.decl_id === 'extension_settings' && target.authored_type)
+			return CanvasSourceViewport;
 	});
 	provideThumbnailSize();
 	provideRecorder();
@@ -324,6 +326,7 @@
 		{/snippet}
 		{#snippet footer()}<VideoRuntimeFooter />{/snippet}
 	</MainWindow>
+	<GenerationDialog />
 </div>
 
 <style>

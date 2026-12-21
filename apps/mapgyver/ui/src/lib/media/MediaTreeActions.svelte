@@ -1,5 +1,10 @@
 <script lang="ts">
 	import { appState, IconButton, type UiNodeDto } from 'golden_ui';
+	import { untrack } from 'svelte';
+	import { hasDesktopHost } from 'golden_ui/host/desktop';
+	import { extensionEditor } from './editors';
+	import { hasGeneration, openGeneration } from './generation.svelte';
+	import generateIcon from '../icons/generate.svg';
 	import NodeAddButton from 'golden_ui/components/common/NodeAddButton.svelte';
 	import { mediaEditorsFor, openEditorIcon, openMediaEditor } from './editors';
 	import { useMediaActivity } from './activity.svelte';
@@ -8,6 +13,27 @@
 	let { node }: { node: UiNodeDto } = $props();
 	const session = $derived(appState.session);
 	const editors = $derived(session ? mediaEditorsFor(session, node) : []);
+	const packageGeneration = $derived(session && extensionEditor(session, node)?.view.generation);
+	let canGenerate = $state(false);
+	$effect(() => {
+		const current = session;
+		const media = node.uuid;
+		canGenerate = false;
+		if (!hasDesktopHost() || !current || current.status !== 'connected' || !packageGeneration)
+			return;
+		let live = true;
+		untrack(
+			() =>
+				void hasGeneration(current, media)
+					.then((ok) => {
+						if (live) canGenerate = ok;
+					})
+					.catch(() => {})
+		);
+		return () => {
+			live = false;
+		};
+	});
 	const isLive = useMediaActivity();
 	const mediaRow = $derived(
 		['mapgyver.media', 'mapgyver.media.reference'].includes(node.node_type)
@@ -42,6 +68,17 @@
 					session.loading.visible ||
 					session.hasActiveEditSession} />
 		{:else}
+			{#if canGenerate}
+				<IconButton
+					class="media-tree-open-editor"
+					icon={generateIcon}
+					label="Generate with AI"
+					disabled={session?.hasActiveEditSession ?? true}
+					onclick={(event) => {
+						event.stopPropagation();
+						if (session) openGeneration(session, node);
+					}} />
+			{/if}
 			{#each editors as editor (editor.panelId)}
 				<IconButton
 					class="media-tree-open-editor"

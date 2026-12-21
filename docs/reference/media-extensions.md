@@ -229,6 +229,50 @@ uses the same operations with two independent packages.
    project, package, membership and history state. Take a new snapshot when
    any of these change. Never attach a fresh guard to a pending response.
 
+## Offering generation on a media row
+
+Require `mapgyver.media.source@1` minor 5. On a desktop media source with an
+editor view, add a `generation` record alongside `editor`. For example, the
+[Enamel fixture](../../apps/mapgyver/tests/fixtures/extensions/enamel/extension.ts)
+asks for a single camera angle.
+
+```json
+{
+  "generation": {
+    "service": "studio.enamel.framing@1",
+    "settings": [["camera", "lens"]],
+    "cueFields": [["instruction"]]
+  }
+}
+```
+
+Name required scalar, vector or color parameters by paths relative to their
+settings roots. Each path's last component becomes a unique input key in
+its record. The app supplies unwrapped values. A bound timeline adds
+`duration`, `fps` and sorted `cues` with `at` in seconds. Use an empty
+`cueFields` list without a timeline. Reserve `previous` and `openingFrame`
+for review. Project identities and the replacement guard stay with the host.
+
+Publish a read-only QuickJS service under one permission scope and declare
+all three methods in `usesServices`. Follow the [Golden generation service
+contract](../../golden/packages/golden-sdk/README.md) for permissions,
+`prepare` and `finish`. The service's `compose-generation` method receives
+`{request, result}` locally and returns a typed record with these fields.
+
+- Include a short `summary` and lists of strings for `issues` and `warnings`.
+  Issues block application. For repair, include a structured `proposal` and
+  an integer `repairLimit` from zero to five. A repair receives the original
+  input plus `previous`. Derive concise diagnostics in the package.
+- Optional `settings` use the replacement format above. Optional `layers`
+  contain labels and fields. Supply clips in a flat `clips` list, with a
+  zero-based `layer` index on each clip. The app joins them before validation.
+  Omit both lists to preserve existing layers.
+
+The desktop asks for explicit generation and separate approval to apply.
+It checks the reviewed inputs and provider selection, then validates the
+draft against the original guard. Editing a cue invalidates a pending draft.
+The current action supplies no review images.
+
 ## Canvas sources
 
 For `canvas-marks`, require `mapgyver.media.source@1` minor 1 and
