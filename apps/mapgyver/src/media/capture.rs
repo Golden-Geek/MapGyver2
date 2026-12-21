@@ -1056,6 +1056,7 @@ pub(crate) fn capture_channels_with_time(
                 super::extensions::capture(
                     engine,
                     media,
+                    reference.channel,
                     definition,
                     playback.values(block_time),
                     &mut instance_guards,

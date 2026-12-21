@@ -22,6 +22,8 @@ pub(super) enum PreparedSource {
     Canvas(Vec<golden_video::plan::Layer>),
     #[cfg(particle_gpu)]
     Field(std::sync::Arc<crate::media::extensions::field_source::Prepared>),
+    #[cfg(particle_gpu)]
+    Geometry(std::sync::Arc<crate::media::extensions::geometry::Prepared>),
 }
 
 #[derive(Default)]
@@ -76,6 +78,11 @@ impl SourcePreparation {
                             CapturedSource::Canvas(source) => Some(match source.prepare(runtime) {
                                 Ok(canvas) => PreparedSource::Canvas(canvas),
                                 Err(error) => PreparedSource::Failed(error.message.into()),
+                            }),
+                            #[cfg(particle_gpu)]
+                            CapturedSource::Geometry(source) => Some(match source.prepare(runtime) {
+                                Ok(view) => PreparedSource::Geometry(std::sync::Arc::new(view)),
+                                Err(error) => PreparedSource::Failed(error.into()),
                             }),
                             #[cfg(particle_gpu)]
                             CapturedSource::Field(source) => Some(match source.prepare(runtime) {

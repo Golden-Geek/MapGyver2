@@ -54,6 +54,57 @@ native helpers use the [native trust review](../../golden/docs/architecture/nati
 [Trail Field](../../apps/mapgyver/tests/fixtures/extensions/trail-field/README.md)
 uses a host-sized GPU field with typed brush controls and an interactive editor.
 
+## Depth-tested geometry and named channels
+
+Require `mapgyver.media.source@1` minor 3 and
+[`golden.video.triangles@1`](../../golden/crates/golden_video/triangles.md).
+The package supplies the shader, the meaning of each view and the ordered
+parameter paths. This example comes from [Enamel tiles](../../apps/mapgyver/tests/fixtures/extensions/enamel/extension.ts).
+
+```json
+{
+  "output": "triangles",
+  "renderer": "draw",
+  "geometry": {
+    "views": [
+      { "id": "beauty", "label": "Color", "enabled": true },
+      { "id": "distance", "label": "Depth", "enabled": false }
+    ],
+    "uniforms": [],
+    "collection": ["tiles"],
+    "fields": [["z"], ["paint"]],
+    "instancesPerRow": 2
+  }
+}
+```
+
+Declare one to eight views with unique IDs and labels. Keep IDs stable across
+versions. Each creates an ordinary channel with its own enable switch and saved
+identity. The first is the default output. Enable additional channels manually
+and route them as needed. A shader can write a grayscale distance to a channel
+while the GPU uses its own depth buffer for visibility. The package defines the
+distance units and transfer function. Preview JPEGs are display encoded.
+
+Each path traverses required fields in the settings or a collection row. A
+Float, Int, Bool, Vec2, Vec3 or Color fills one zero-padded `vec4f`. The host
+uses the sampled timeline value when available. Declare `parameters` equal to
+five plus the number of uniform paths in the program JSON.
+
+| WGSL registers | Contents |
+| --- | --- |
+| `frame[0..1]` | Golden Video size, timing and instance count. Compute uses a 1 × 1 target. Raster receives the channel resolution. |
+| `frame[2..5]` | Reserved for editor projection. Zero in ordinary channels. |
+| `frame[6]` | Zero-based view index, row count, instances per row, zero. Compute sees view zero and runs once across matching views. |
+| `frame[7..]` | Settings in the order of `uniforms`. |
+
+With a collection, declare one compute texture at binding 3. Use
+`textureLoad` to read the RGBA32Float column for each field at the row index.
+The maximum row count times `instancesPerRow` must fit the declared capacity.
+An empty collection produces a clear channel. For procedural geometry without
+a collection, omit `collection`, use empty `fields` and declare zero textures.
+The host dispatches one logical row. [Paper fold](../../apps/mapgyver/tests/fixtures/extensions/fold/extension.ts)
+uses this form with a nested color parameter and two views.
+
 ## Timelines
 
 Require `mapgyver.media.source@1` minor 2 to give each media instance its own

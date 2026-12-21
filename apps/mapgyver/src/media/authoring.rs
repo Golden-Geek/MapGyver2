@@ -1012,8 +1012,8 @@ pub fn validate_project(engine: &AppEngine) -> Result<(), String> {
                 if node.kind() == MediaKind::Composition && children.len() != 1 {
                     return Err("Composition must expose exactly one output channel".into());
                 }
-                if node.kind() == MediaKind::Extension && children.len() != 1 {
-                    return Err("Extension Media must expose exactly one Final channel".into());
+                if node.kind() == MediaKind::Extension {
+                    super::extensions::validate_channels(engine, &children)?;
                 }
             }
             AppNode::ParticleScene(scene) => scene.validate(engine)?,

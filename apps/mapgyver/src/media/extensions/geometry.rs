@@ -1,0 +1,337 @@
+//! Named output views over one package-owned geometry dispatch.
+use super::{
+    AppEngine, AppNode, AuthoredDefinition, ChannelDefinition, ContractKey, ContractResult, DeclId, DiagnosticPhase,
+    Field, LocalId, MediaKind, Node, NodeId, NodeUserPermissions, OnceLock, QualifiedId, Samples, Schema, field,
+    input::{Lanes, declared_field, live_field},
+    invalid, string,
+};
+use crate::media::{ChannelNode, protocol::ChannelId, source_parameters::children};
+use golden_core::{
+    application::ProductionRuntime,
+    edit::NodeTree,
+    extensions::{AuthoredField, ImplementationKey, PreparedContribution},
+};
+use golden_video::{
+    AlphaMode, ColorEncoding, Extent2D, PixelFormat, TextureDescriptor, TextureId,
+    extension::{PreparedTriangleProgram, TriangleProgram},
+    image::{ImageData, ImageStream},
+    plan::{ExternalSource, ExternalTexture, RasterParameters, RenderOperation},
+};
+use serde::Deserialize;
+use std::sync::Arc;
+
+pub(super) fn key() -> &'static ContractKey {
+    static KEY: OnceLock<ContractKey> = OnceLock::new();
+    KEY.get_or_init(|| "golden.video.triangles@1".parse().unwrap())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct View {
+    id: LocalId,
+    label: String,
+    enabled: bool,
+}
+
+type Path = Vec<LocalId>;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct Binding {
+    views: Vec<View>,
+    uniforms: Vec<Path>,
+    collection: Option<Path>,
+    fields: Vec<Path>,
+    instances_per_row: u32,
+}
+
+pub(super) fn schema() -> Schema {
+    let list = |min_items, max_items, item| Schema::List {
+        min_items,
+        max_items,
+        item: Box::new(item),
+    };
+    let path = || list(1, 8, string(64));
+    Schema::Record {
+        fields: vec![
+            field(
+                "views",
+                list(
+                    1,
+                    super::MAX_VIEWS,
+                    Schema::Record {
+                        fields: vec![
+                            field("id", string(64)),
+                            field("label", string(96)),
+                            field("enabled", Schema::Boolean),
+                        ],
+                    },
+                ),
+            ),
+            field("uniforms", list(0, 128, path())),
+            Field {
+                required: false,
+                ..field("collection", path())
+            },
+            field("fields", list(0, 128, path())),
+            field("instancesPerRow", Schema::Integer { min: 1, max: 4_194_304 }),
+        ],
+    }
+}
+
+// The leading four slots are reserved for a live editor projection. A fifth selects
+// the channel at raster time. Neither input can change the shared compute program.
+const VIEW_SLOTS: usize = 5;
+
+fn vector(value: &super::ParamValue) -> Option<[f32; 4]> {
+    let values = Lanes::from_value(value)?.values.map(|f| f as f32);
+    values.iter().all(|v| v.is_finite()).then_some(values)
+}
+
+impl Binding {
+    pub(super) fn validate(&self, program: &TriangleProgram, fields: &[AuthoredField]) -> ContractResult<()> {
+        let reject = |msg| invalid(DiagnosticPhase::Prepare, msg);
+        if self.views.iter().enumerate().any(|(i, v)| {
+            v.label.trim().is_empty()
+                || self.views[..i]
+                    .iter()
+                    .any(|prior| prior.id == v.id || prior.label.trim() == v.label.trim())
+        }) {
+            return Err(reject(
+                "Each geometry view needs a unique ID and a unique nonempty label",
+            ));
+        }
+        let numeric = |fields: &[AuthoredField], path: &Path| {
+            matches!(
+                declared_field(fields, path), Some(AuthoredDefinition::Parameter { default,.. }) if vector(default).is_some()
+            )
+        };
+        if program.parameters as usize != VIEW_SLOTS + self.uniforms.len()
+            || self.uniforms.iter().any(|path| !numeric(fields, path))
+        {
+            return Err(reject(
+                "Triangle programs require five view registers followed by one register per required numeric uniform",
+            ));
+        }
+        let rows = match &self.collection {
+            Some(path) => {
+                let Some(AuthoredDefinition::Collection {
+                    fields: row, max_rows, ..
+                }) = declared_field(fields, path)
+                else {
+                    return Err(reject("Geometry collection must name a required ordered collection"));
+                };
+                if program.inputs != 1 || self.fields.is_empty() || self.fields.iter().any(|path| !numeric(row, path)) {
+                    return Err(reject(
+                        "Geometry rows require one texture with one column per required numeric field",
+                    ));
+                }
+                *max_rows
+            }
+            None if program.inputs == 0 && self.fields.is_empty() => 1,
+            None => return Err(reject("Geometry fields and texture inputs require a collection")),
+        };
+        if rows
+            .checked_mul(self.instances_per_row)
+            .is_none_or(|n| n > program.capacity)
+        {
+            return Err(reject("Geometry rows exceed the shader's declared capacity"));
+        }
+        Ok(())
+    }
+
+    pub(super) fn install_channels(&self, channels: &mut NodeTree) {
+        channels.children = self
+            .views
+            .iter()
+            .map(|view| {
+                let mut channel = ChannelNode::from_definition(
+                    view.label.trim().into(),
+                    ChannelDefinition::for_media(MediaKind::Extension),
+                );
+                let meta = &mut channel.node_data_mut().meta;
+                meta.decl_id = DeclId(format!("view/{}", view.id.as_str()));
+                meta.can_be_disabled = true;
+                meta.enabled = view.enabled;
+                meta.user_permissions = NodeUserPermissions::none();
+                NodeTree::new(channel)
+            })
+            .collect();
+    }
+
+    pub(super) fn capture(
+        &self,
+        engine: &AppEngine,
+        root: NodeId,
+        renderer: QualifiedId,
+        channel: ChannelId,
+        samples: &Samples,
+    ) -> Result<Source, String> {
+        let id = engine
+            .node_id_by_uuid(channel.0)
+            .and_then(|id| engine.nodes.get(id))
+            .and_then(|node| node.node_data().meta.decl_id.0.strip_prefix("view/"))
+            .ok_or("Missing output identity")?;
+        let view = self
+            .views
+            .iter()
+            .position(|v| v.id.as_str() == id)
+            .ok_or("Unknown geometry view")? as u32;
+        let read = |scope, path: &Path| {
+            let node = live_field(engine, scope, path).ok_or("Missing geometry parameter")?;
+            match samples.get(&node) {
+                Some(sample) => vector(sample),
+                None => engine
+                    .nodes
+                    .get(node)
+                    .and_then(Node::engine_param_snapshot)
+                    .and_then(|p| vector(&p.value)),
+            }
+            .ok_or("Expected a finite numeric geometry value")
+        };
+        let mut parameters = vec![[0.; 4]; VIEW_SLOTS];
+        for path in &self.uniforms {
+            parameters.push(read(root, path)?);
+        }
+        let mut values = Vec::new();
+        let mut rows = 1u32;
+        if let Some(path) = &self.collection {
+            let collection = live_field(engine, root, path).ok_or("Missing geometry collection")?;
+            rows = 0;
+            for row in children(engine, collection) {
+                for path in &self.fields {
+                    values.push(read(row.id(), path)?);
+                }
+                rows += 1;
+            }
+        }
+        parameters[VIEW_SLOTS - 1] = [0., rows as f32, self.instances_per_row as f32, 0.];
+        let instances = rows
+            .checked_mul(self.instances_per_row)
+            .ok_or("Excessive geometry instance count")?;
+        Ok(Source {
+            view,
+            data: Arc::new(Data {
+                renderer,
+                parameters: parameters.into(),
+                instances,
+                extent: if rows == 0 || self.fields.is_empty() {
+                    None
+                } else {
+                    Some(Extent2D::new(self.fields.len() as u32, rows).map_err(|e| e.to_string())?)
+                },
+                values,
+            }),
+        })
+    }
+}
+
+#[derive(PartialEq)]
+struct Data {
+    renderer: QualifiedId,
+    parameters: Arc<[[f32; 4]]>,
+    instances: u32,
+    extent: Option<Extent2D>,
+    values: Vec<[f32; 4]>,
+}
+
+#[derive(Clone, PartialEq)]
+pub(in crate::media) struct Source {
+    view: u32,
+    data: Arc<Data>,
+}
+
+pub(in crate::media) struct Prepared {
+    source: Source,
+    program: PreparedContribution<PreparedTriangleProgram>,
+    texture: Option<(TextureDescriptor, ImageStream)>,
+}
+
+impl Source {
+    pub(in crate::media) fn prepare(&self, runtime: &ProductionRuntime<AppNode>) -> Result<Prepared, String> {
+        let program = runtime
+            .extension_registry()
+            .prepared_contribution(&ImplementationKey {
+                contract: key().clone(),
+                implementation: self.data.renderer.clone(),
+            })
+            .map_err(|e| e.message.clone())?;
+        let texture = if let Some(extent) = self.data.extent {
+            let descriptor = TextureDescriptor {
+                extent,
+                format: PixelFormat::Rgba32Float,
+                color_encoding: ColorEncoding::Linear,
+                alpha_mode: AlphaMode::Opaque,
+            };
+            let bytes = self
+                .data
+                .values
+                .iter()
+                .flatten()
+                .flat_map(|x| x.to_le_bytes())
+                .collect();
+            let image = ImageStream::new(descriptor);
+            image.publish(Some(ImageData::new(descriptor, bytes).map_err(|e| e.to_string())?))?;
+            Some((descriptor, image))
+        } else {
+            None
+        };
+        Ok(Prepared {
+            source: self.clone(),
+            program,
+            texture,
+        })
+    }
+}
+
+impl Prepared {
+    pub(in crate::media) fn has_input(&self) -> bool {
+        self.texture.is_some()
+    }
+    pub(in crate::media) fn empty(&self) -> bool {
+        self.source.data.instances == 0
+    }
+    pub(in crate::media) fn shares_owner(&self, other: &Self) -> bool {
+        self.source.data == other.source.data
+    }
+
+    pub(in crate::media) fn bind(
+        &self,
+        input: Option<TextureId>,
+    ) -> Result<(Option<ExternalTexture>, RenderOperation), String> {
+        let lease = self.program.lease();
+        let data = &self.source.data;
+        let program = self.program.value().map_err(|e| e.message.clone())?;
+        let dispatch = program
+            .bind(
+                lease.identity(),
+                lease.guard(),
+                data.instances,
+                data.parameters.clone(),
+                input.as_slice(),
+            )
+            .map_err(|e| e.to_string())?;
+        let texture = self
+            .texture
+            .as_ref()
+            .zip(input)
+            .map(|((descriptor, image), id)| ExternalTexture {
+                id,
+                descriptor: *descriptor,
+                source: Some(ExternalSource::Frames(image.clone())),
+            });
+        Ok((texture, RenderOperation::Procedure(dispatch)))
+    }
+
+    pub(in crate::media) fn view(&self, owner: TextureId) -> Result<RenderOperation, String> {
+        let mut prefix = [[0.; 4]; VIEW_SLOTS];
+        prefix[VIEW_SLOTS - 1] = self.source.data.parameters[VIEW_SLOTS - 1];
+        prefix[VIEW_SLOTS - 1][0] = self.source.view as f32;
+        self.program
+            .value()
+            .map_err(|e| e.message.clone())?
+            .view(owner, RasterParameters::new(&prefix).unwrap())
+            .map(RenderOperation::ProcedureRaster)
+            .map_err(|e| e.to_string())
+    }
+}

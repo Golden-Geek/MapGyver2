@@ -264,6 +264,10 @@ pub(super) fn build(
             .saturating_sub(preview_passes),
         |_channel| {
             #[cfg(particle_gpu)]
+            if let Some(PreparedSource::Geometry(view)) = paint.get(&_channel.reference) {
+                return (1, 1 + usize::from(view.has_input()));
+            }
+            #[cfg(particle_gpu)]
             if let Some(PreparedSource::Field(field)) = paint.get(&_channel.reference) {
                 let passes = 1 + usize::from(field.texture_input_descriptor().is_some());
                 return (passes, passes);
@@ -329,6 +333,8 @@ pub(super) fn build(
             .flat_map(|entry| entry.effects.values().filter_map(|effect| effect.lut))
             .collect(),
     };
+    #[cfg(particle_gpu)]
+    let mut geometry = super::geometry::Owners::default();
     for reference in ordered.references {
         if let std::collections::hash_map::Entry::Vacant(slot) = entries.entry(reference) {
             let channel = captured
@@ -344,6 +350,8 @@ pub(super) fn build(
                     text: None,
                     #[cfg(particle_gpu)]
                     field: None,
+                    #[cfg(particle_gpu)]
+                    geometry: None,
                     #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
                     subtitles: None,
                     sender_external_only: false,
@@ -367,6 +375,8 @@ pub(super) fn build(
                     effects: HashMap::new(),
                 },
             };
+            #[cfg(particle_gpu)]
+            let previous_geometry = entry.geometry.take();
             #[cfg(particle_gpu)]
             entry.optical_flows.clear();
             #[cfg(particle_gpu)]
@@ -728,6 +738,32 @@ pub(super) fn build(
                                 resolution.availability = ChannelAvailability::Ready;
                                 if !layers.is_empty() {
                                     operation = RenderOperation::Composite { layers: layers.clone() };
+                                }
+                            }
+                            #[cfg(particle_gpu)]
+                            PreparedSource::Geometry(view) => {
+                                let extent = resolution.extent.expect("extension canvas");
+                                if extent.width().max(extent.height()) > limits.max_texture_dimension {
+                                    resolution.extent = None;
+                                    resolution.availability = ChannelAvailability::Incompatible;
+                                } else if view.empty() {
+                                    resolution.availability = ChannelAvailability::Ready;
+                                } else {
+                                    match geometry.append(
+                                        reference.media,
+                                        view,
+                                        previous_geometry,
+                                        &mut submission.plan,
+                                        next,
+                                        limits,
+                                    ) {
+                                        Ok((targets, draw)) => {
+                                            entry.geometry = Some(targets);
+                                            operation = draw;
+                                            resolution.availability = ChannelAvailability::Ready;
+                                        }
+                                        Err(e) => extension_failure = Some(e.into()),
+                                    }
                                 }
                             }
                             #[cfg(particle_gpu)]
@@ -1264,7 +1300,11 @@ pub(super) fn build(
         .values()
         .flat_map(|entry| {
             #[cfg(particle_gpu)]
-            let field = entry.field.into_iter().flat_map(super::field::Targets::textures);
+            let field = entry
+                .field
+                .into_iter()
+                .flat_map(super::field::Targets::textures)
+                .chain(entry.geometry.map(|t| t.owner));
             #[cfg(not(particle_gpu))]
             let field = std::iter::empty();
             #[cfg(particle_gpu)]
@@ -1318,7 +1358,7 @@ pub(super) fn build(
             #[cfg(not(particle_gpu))]
             let meshes = std::iter::empty();
             #[cfg(particle_gpu)]
-            let patterns = entry.particle_patterns;
+            let patterns = entry.particle_patterns.or_else(|| entry.geometry.and_then(|t| t.input));
             #[cfg(not(particle_gpu))]
             let patterns = None;
             input.into_iter().chain(captions).chain(meshes).chain(patterns)

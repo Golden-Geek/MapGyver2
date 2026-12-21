@@ -25,6 +25,9 @@ use super::{
 mod canvas;
 #[cfg(particle_gpu)]
 mod field_input;
+#[cfg(particle_gpu)]
+pub(super) mod geometry;
+mod input;
 #[cfg(native_d3d11)]
 pub(crate) mod scene;
 pub(super) mod warning;
@@ -37,6 +40,26 @@ pub(super) mod field_source;
 
 pub(super) const SETTINGS: &str = "extension_settings";
 const MAX_CONTROLS: u32 = 32;
+const MAX_VIEWS: u32 = 8;
+
+pub(super) fn validate_channels(engine: &AppEngine, channels: &[NodeId]) -> Result<(), String> {
+    let mut ids = std::collections::HashSet::new();
+    for &channel in channels {
+        let node = engine.nodes.get(channel).ok_or("Missing extension channel")?;
+        let name = &node.node_data().meta.decl_id.0;
+        if channels.len() == 1 && !name.starts_with("view/") {
+            return Ok(());
+        }
+        let id = name
+            .strip_prefix("view/")
+            .and_then(|id| id.parse::<LocalId>().ok())
+            .ok_or("Expected a named extension channel")?;
+        if !ids.insert(id) || ids.len() > MAX_VIEWS as usize {
+            return Err("Duplicate or excessive extension channels".into());
+        }
+    }
+    Ok(())
+}
 
 fn source_key() -> &'static ContractKey {
     static KEY: OnceLock<ContractKey> = OnceLock::new();
@@ -60,6 +83,8 @@ struct Source {
     renderer: LocalId,
     canvas_input: Option<canvas::InputBinding>,
     timeline: Option<TimelineDefinition>,
+    #[cfg(particle_gpu)]
+    geometry: Option<geometry::Binding>,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +117,8 @@ enum Output {
     CanvasMarks,
     #[cfg(particle_gpu)]
     GpuField,
+    #[cfg(particle_gpu)]
+    Triangles,
     #[cfg(native_d3d11)]
     Sprites,
 }
@@ -116,6 +143,8 @@ pub(super) enum CapturedSource {
     Canvas(canvas::Source),
     #[cfg(particle_gpu)]
     Field(field_source::Source),
+    #[cfg(particle_gpu)]
+    Geometry(geometry::Source),
     #[cfg(native_d3d11)]
     Sprites(scene::Source),
 }
@@ -170,16 +199,16 @@ fn solid_color_renderer() -> QualifiedId {
 pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()> {
     let empty = document(Schema::Record { fields: Vec::new() });
     #[cfg(native_d3d11)]
-    let outputs = &["linear-rgba", "canvas-marks", "gpu-field", "sprites"];
+    let outputs = &["linear-rgba", "canvas-marks", "gpu-field", "triangles", "sprites"];
     #[cfg(all(particle_gpu, not(native_d3d11)))]
-    let outputs = &["linear-rgba", "canvas-marks", "gpu-field"];
+    let outputs = &["linear-rgba", "canvas-marks", "gpu-field", "triangles"];
     #[cfg(not(particle_gpu))]
     let outputs = &["linear-rgba", "canvas-marks"];
     builder.catalog(ContractDescriptor {
         owner: "mapgyver".parse().unwrap(),
         key: source_key().clone(),
-        minor: 2,
-        documentation: "Add a media source with typed settings under Media Parameters and a prepared render binding. A canvas-marks source declares its ordered collection paths and parameter record in canvasInput. A gpu-field uses the package's host-sized Golden Video program and its declared shader inputs. An optional timeline names package-owned cue, layer and clip authored types plus the tracks collection on each clip.".into(),
+        minor: 3,
+        documentation: "Add a media source with typed settings under Media Parameters and a prepared render binding. A canvas-marks source declares its ordered collection paths and parameter record in canvasInput. A gpu-field uses the package's host-sized Golden Video program and its declared shader inputs. A triangles source binds named channels and typed parameter paths to a Golden Video triangle program through geometry. An optional timeline names package-owned cue, layer and clip authored types plus the tracks collection on each clip.".into(),
         input: empty.clone(),
         output: empty,
         contribution: Some(document(Schema::Record {
@@ -196,6 +225,8 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
                 field("renderer", string(64)),
                 Field { required: false, ..field("canvasInput", canvas::input_binding_schema()) },
                 Field { required: false, ..field("timeline", TimelineDefinition::schema()) },
+                #[cfg(particle_gpu)]
+                Field { required: false, ..field("geometry", geometry::schema()) },
             ],
         })),
         cardinality: Cardinality::Multiple,
@@ -335,6 +366,8 @@ pub(crate) fn prepare_catalog(
         Output::CanvasMarks => canvas::key(),
         #[cfg(particle_gpu)]
         Output::GpuField => field_source::key(),
+        #[cfg(particle_gpu)]
+        Output::Triangles => geometry::key(),
     };
     let renderer = source.renderer_id(&entry.key.implementation);
     let missing_renderer = || {
@@ -384,6 +417,22 @@ pub(crate) fn prepare_catalog(
     }
     #[cfg(not(particle_gpu))]
     let _ = view;
+    #[cfg(particle_gpu)]
+    match (&source.output, &source.geometry) {
+        (Output::Triangles, Some(layout)) => {
+            let program =
+                golden_video::extension::TriangleProgram::read(context.artifact(), binding.declaration.data.as_ref())
+                    .map_err(|error| invalid(DiagnosticPhase::Prepare, &error.to_string()))?;
+            layout.validate(&program, fields)?;
+        }
+        (Output::Triangles, None) | (_, Some(_)) => {
+            return Err(invalid(
+                DiagnosticPhase::Prepare,
+                "Only triangle sources require a geometry binding",
+            ));
+        }
+        _ => {}
+    }
     let icon = match source.icon {
         Icon::Color => include_bytes!("../../ui/src/lib/icons/nodes/solid_color.svg").as_slice(),
         Icon::Media => include_bytes!("../../ui/src/lib/icons/nodes/media.svg").as_slice(),
@@ -408,6 +457,10 @@ pub(crate) fn prepare_catalog(
             .downcast_mut::<super::MediaNode>()
             .unwrap()
             .bind_extension_source(&identity);
+        #[cfg(particle_gpu)]
+        if let Some(layout) = &source.geometry {
+            layout.install_channels(&mut media.children[0]);
+        }
         if let Some(binding) = &timeline {
             media.children.push(super::authoring::timeline_tree(
                 golden_timeline::nodes::SequenceNode::with_binding(binding.clone()),
@@ -506,6 +559,7 @@ pub(crate) fn apply_viewport_pointer(
 pub(super) fn capture(
     engine: &AppEngine,
     media: &super::MediaNode,
+    _channel: super::protocol::ChannelId,
     definition: &ChannelDefinition,
     samples: &Samples,
     _guards: &mut Vec<golden_io::RevisionGuard>,
@@ -529,6 +583,14 @@ pub(super) fn capture(
                 .and_then(|binding| binding.capture(engine, root, renderer, extent, samples));
             return Ok(Some(match captured {
                 Ok(source) => CapturedSource::Canvas(source),
+                Err(error) => CapturedSource::Failed(error.into()),
+            }));
+        }
+        #[cfg(particle_gpu)]
+        Output::Triangles => {
+            let layout = source.geometry.ok_or("Missing geometry bindings")?;
+            return Ok(Some(match layout.capture(engine, root, renderer, _channel, samples) {
+                Ok(source) => CapturedSource::Geometry(source),
                 Err(error) => CapturedSource::Failed(error.into()),
             }));
         }

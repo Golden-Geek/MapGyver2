@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { openNativeEditor } from './native-editor.mjs';
+
+export async function openInstalledMedia(cases) {
+	assert(process.argv[2], 'Supply a fresh evidence directory');
+	const root = path.resolve(process.argv[2]);
+	await mkdir(root);
+	const profile = path.join(root, 'profile');
+	const environment = { LOCALAPPDATA: path.join(root, 'local') };
+	const executable = path.resolve(process.env.MAPGYVER_TEST_BINARY ?? 'target/debug/MapGyver.exe');
+	const run = promisify(execFile);
+	const sdk = path.join(root, 'host.json');
+	const digest = async (file) =>
+		createHash('sha256')
+			.update(await readFile(file))
+			.digest('hex');
+	const proof = {
+		platform: process.platform,
+		arch: process.arch,
+		host: await digest(executable),
+		archives: {},
+		cases: []
+	};
+	await run(executable, ['--export-extension-host', sdk], {
+		windowsHide: true,
+		env: { ...process.env, ...environment, APPDATA: profile }
+	});
+	const launchArguments = [];
+	for (const { name } of cases) {
+		const archive = path.join(root, name + '.golden-extension');
+		await run(
+			process.execPath,
+			[
+				'golden/packages/golden-extension-tool/cli.mjs',
+				'pack',
+				'apps/mapgyver/tests/fixtures/extensions/' + name,
+				'--host',
+				sdk,
+				'--out',
+				archive,
+				'--json'
+			],
+			{
+				windowsHide: true,
+				env: {
+					...process.env,
+					GOLDEN_EXTENSION_ARCHIVE:
+						process.env.GOLDEN_EXTENSION_ARCHIVE ??
+						path.resolve('golden/target/debug/golden_extension_archive.exe')
+				}
+			}
+		);
+		proof.archives['studio.' + name] = await digest(archive);
+		launchArguments.push('--install-extension', archive);
+	}
+
+	const native = await openNativeEditor({
+		executable,
+		environment,
+		appDataDirectory: profile,
+		launchArguments
+	});
+	const { page, base } = native;
+	page.setDefaultTimeout(10000);
+	const errors = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	let token;
+	async function post(route, body) {
+		const response = await fetch(base + '/api/ui/' + route, {
+			method: 'POST',
+			headers: {
+				'content-type': 'application/json',
+				...(token && { authorization: 'Bearer ' + token })
+			},
+			body: JSON.stringify(body),
+			signal: AbortSignal.timeout(10000)
+		});
+		const value = await response.json();
+		assert(response.ok, JSON.stringify(value));
+		return value;
+	}
+	const intent = async (body) => {
+		const ack = await post('intent', body);
+		assert(ack.success, JSON.stringify(ack));
+		return ack.result?.value;
+	};
+	const set = (node, value) =>
+		intent({ kind: 'setParam', node: node.node_id, value, behaviour: 'Append' });
+	let graph;
+	async function refresh() {
+		graph = (await post('snapshot', { scope: 'wholeGraph' })).nodes;
+	}
+	const node = (uuid) => graph.find((n) => n.uuid === uuid);
+	const children = (parent) =>
+		(parent.children ?? []).map((id) => graph.find((n) => n.node_id === id));
+	const child = (parent, name) => children(parent).find((n) => n.decl_id === name);
+
+	async function session() {
+		token = (await post('session', {})).token;
+		return token;
+	}
+	const verifyHost = async () => assert.equal(proof.host, await digest(executable));
+	return {
+		native,
+		root,
+		proof,
+		errors,
+		session,
+		post,
+		intent,
+		set,
+		refresh,
+		node,
+		children,
+		child,
+		verifyHost
+	};
+}

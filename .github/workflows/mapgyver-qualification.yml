@@ -19,7 +19,7 @@ on:
         type: boolean
         default: false
       video_offscreen:
-        description: Include offscreen GPU probes in the selected video or native GPU lane
+        description: Include GPU probes in the selected video, native GPU or timeline lane
         type: boolean
         default: false
 
@@ -385,6 +385,10 @@ jobs:
           cargo build --locked -p MapGyver --no-default-features --features native-video --bin MapGyver
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node apps/mapgyver/tests/browser/native-extension-timeline.mjs "$env:RUNNER_TEMP/timeline"
+      - name: Verify typed geometry and independent output previews on the same host
+        if: inputs.video_offscreen
+        shell: pwsh
+        run: node apps/mapgyver/tests/browser/native-extension-geometry.mjs "$env:RUNNER_TEMP/geometry"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
@@ -393,6 +397,9 @@ jobs:
             ${{ runner.temp }}/timeline/proof.json
             ${{ runner.temp }}/timeline/*.png
             ${{ runner.temp }}/timeline/failure.log
+            ${{ runner.temp }}/geometry/proof.json
+            ${{ runner.temp }}/geometry/*.jpg
+            ${{ runner.temp }}/geometry/failure.log
           if-no-files-found: ignore
 
   extension-graph:

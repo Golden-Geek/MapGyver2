@@ -6,6 +6,8 @@ mod feedback;
 #[cfg(particle_gpu)]
 mod field;
 mod fit;
+#[cfg(particle_gpu)]
+mod geometry;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub(crate) mod ndi;
 #[cfg(particle_gpu)]
@@ -149,6 +151,8 @@ struct Entry {
     text: Option<super::text::Prepared>,
     #[cfg(particle_gpu)]
     field: Option<field::Targets>,
+    #[cfg(particle_gpu)]
+    geometry: Option<geometry::Targets>,
     #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
     subtitles: Option<(TextureId, uuid::Uuid)>,
     sender_external_only: bool,

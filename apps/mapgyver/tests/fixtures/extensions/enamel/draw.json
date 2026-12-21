@@ -1,0 +1,1 @@
+{ "shader": "draw.wgsl", "capacity": 64, "stride": 16, "vertices": 3, "parameters": 5, "inputs": 1 }

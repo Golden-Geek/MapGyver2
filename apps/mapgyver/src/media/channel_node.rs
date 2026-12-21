@@ -1063,6 +1063,7 @@ impl Node for ChannelNode {
 
     fn project_preserve_identity(&self) -> bool {
         super::sequence::outputs::row(self).is_some()
+            || (self.kind() == MediaKind::Extension && self.node_data().meta.decl_id.0.starts_with("view/"))
             || (self.kind() == MediaKind::ParticleSystem && self.node_data().meta.decl_id.0.starts_with("room/"))
     }
 

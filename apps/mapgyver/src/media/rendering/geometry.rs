@@ -1,0 +1,68 @@
+//! Share compute work across views with identical sampled inputs, in any demand order.
+use super::plan::allocate;
+use crate::media::{extensions::geometry::Prepared, protocol::MediaId};
+use golden_video::{
+    Extent2D, PassId, TextureId,
+    plan::{PlanLimits, RenderOperation, RenderPass, RenderPlan},
+};
+use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Copy)]
+pub(super) struct Targets {
+    pub owner: TextureId,
+    pub input: Option<TextureId>,
+}
+
+#[derive(Default)]
+pub(super) struct Owners<'a> {
+    groups: HashMap<MediaId, Vec<(&'a Prepared, Targets)>>,
+    used: HashSet<TextureId>,
+}
+
+impl<'a> Owners<'a> {
+    pub(super) fn append(
+        &mut self,
+        media: MediaId,
+        view: &'a Prepared,
+        previous: Option<Targets>,
+        plan: &mut RenderPlan,
+        next: &mut u64,
+        limits: PlanLimits,
+    ) -> Result<(Targets, RenderOperation), String> {
+        let group = self.groups.entry(media).or_default();
+        if let Some((_, targets)) = group.iter().find(|(other, _)| view.shares_owner(other)) {
+            return Ok((*targets, view.view(targets.owner)?));
+        }
+        if view.has_input() && plan.external_textures.len() >= limits.max_external_textures {
+            return Err("No texture slot for geometry rows".into());
+        }
+        // Previously shared views can diverge when a timeline samples different times.
+        let targets = match previous.filter(|t| !self.used.contains(&t.owner) && t.input.is_some() == view.has_input())
+        {
+            Some(targets) => targets,
+            None => Targets {
+                owner: allocate(next)?,
+                input: view.has_input().then(|| allocate(next)).transpose()?,
+            },
+        };
+        let draw = view.view(targets.owner)?;
+        let (input, operation) = view.bind(targets.input)?;
+        if let Some(texture) = input {
+            let extent = texture.descriptor.extent;
+            if extent.width().max(extent.height()) > limits.max_texture_dimension {
+                return Err("Geometry rows exceed the device texture limit".into());
+            }
+            plan.external_textures.push(texture);
+        }
+        plan.passes.push(RenderPass {
+            id: PassId::new(targets.owner.get()).unwrap(),
+            output: targets.owner,
+            // Compute produces a storage pool. Each raster pass receives its actual channel size.
+            descriptor: crate::app::render_quality::Precision::High.target(Extent2D::new(1, 1).unwrap()),
+            operation,
+        });
+        self.used.insert(targets.owner);
+        group.push((view, targets));
+        Ok((targets, draw))
+    }
+}
