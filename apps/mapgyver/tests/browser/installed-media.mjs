@@ -31,14 +31,14 @@ export async function openInstalledMedia(cases) {
 		env: { ...process.env, ...environment, APPDATA: profile }
 	});
 	const launchArguments = [];
-	for (const { name } of cases) {
+	for (const { name, directory = 'apps/mapgyver/tests/fixtures/extensions/' + name } of cases) {
 		const archive = path.join(root, name + '.golden-extension');
 		await run(
 			process.execPath,
 			[
 				'golden/packages/golden-extension-tool/cli.mjs',
 				'pack',
-				'apps/mapgyver/tests/fixtures/extensions/' + name,
+				directory,
 				'--host',
 				sdk,
 				'--out',
