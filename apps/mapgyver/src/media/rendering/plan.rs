@@ -1521,21 +1521,30 @@ pub(super) fn build(
         #[cfg(particle_gpu)]
         let particles = channels
             .iter()
-            .filter(|channel| {
-                channel.resolution.availability == ChannelAvailability::Ready
-                    && !entries[&channel.reference].particle_pools.is_empty()
-            })
-            .map(|channel| {
+            .filter(|channel| channel.resolution.availability == ChannelAvailability::Ready)
+            .filter_map(|channel| {
+                let entry = &entries[&channel.reference];
                 let scene = captured[&channel.reference].particle.as_ref();
-                (
+                let (sources, triangles) = if let Some(targets) = &entry.geometry {
+                    let PreparedSource::Geometry(view) = paint.get(&channel.reference)? else {
+                        return None;
+                    };
+                    (std::slice::from_ref(&targets.owner), Some(view.editor_program()?))
+                } else if !entry.particle_pools.is_empty() {
+                    (entry.particle_pools.as_slice(), None)
+                } else {
+                    return None;
+                };
+                Some((
                     channel.reference,
                     crate::preview::layout::ParticleDraws {
-                        sources: &entries[&channel.reference].particle_pools,
+                        sources,
+                        triangles,
                         solid: scene.and_then(|s| s.solid.as_ref()),
-                        shadows: &entries[&channel.reference].particle_shadows,
+                        shadows: &entry.particle_shadows,
                         clock: observations.particle_clock,
                     },
-                )
+                ))
             })
             .collect();
         #[cfg(not(particle_gpu))]
@@ -1580,10 +1589,11 @@ pub(super) fn build(
         .iter()
         .filter(|channel| {
             #[cfg(particle_gpu)]
-            let pool_live = entries[&channel.reference]
-                .particle_pools
-                .iter()
-                .any(|id| targets.contains(id));
+            let pool_live = {
+                let entry = &entries[&channel.reference];
+                entry.particle_pools.iter().any(|id| targets.contains(id))
+                    || entry.geometry.is_some_and(|geometry| targets.contains(&geometry.owner))
+            };
             #[cfg(not(particle_gpu))]
             let pool_live = false;
             channel.resolution.availability == ChannelAvailability::Ready

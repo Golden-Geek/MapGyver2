@@ -21,6 +21,8 @@ pub(crate) use recording::RecordingAtlas;
 pub(crate) struct ParticleDraws<'a> {
     pub sources: &'a [TextureId],
     #[cfg(particle_gpu)]
+    pub triangles: Option<&'a golden_video::extension::PreparedTriangleProgram>,
+    #[cfg(particle_gpu)]
     pub solid: Option<&'a crate::media::particle::solid::Mesh>,
     #[cfg(particle_gpu)]
     pub shadows: &'a [TextureId],
@@ -704,19 +706,29 @@ fn append_particle_view(
         )
     });
     let first = submission.plan.passes.len();
-    let operation = crate::media::particle::raster_view(
-        view,
-        pools.sources,
-        parameters,
-        false,
-        pools.solid,
-        pools.shadows,
-        pools.clock,
-        None,
-        volume_targets,
-        None,
-        &mut submission.plan.passes,
-    );
+    let operation = if let Some(program) = pools.triangles {
+        // The editor supplies four live projection registers. Remaining uniforms
+        // (including the default view index) come from the shared compute owner.
+        RenderOperation::ProcedureRaster(
+            program
+                .view(pools.sources[0], parameters)
+                .expect("validated four-register editor projection"),
+        )
+    } else {
+        crate::media::particle::raster_view(
+            view,
+            pools.sources,
+            parameters,
+            false,
+            pools.solid,
+            pools.shadows,
+            pools.clock,
+            None,
+            volume_targets,
+            None,
+            &mut submission.plan.passes,
+        )
+    };
     submission.plan.passes.push(RenderPass {
         id: PassId::new(view.get()).unwrap(),
         output: view,

@@ -7,20 +7,163 @@ export default defineExtension({
 	id: 'studio.fold',
 	name: 'Paper fold',
 	description: 'A folded paper sheet with two independent ink passes.',
-	version: '1.0.0',
+	version: '2.0.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 3 },
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 4 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
 	],
 	permissions: [{ kind: 'gpu', scope: 'triangles', required: true }],
+	views: [
+		{ id: 'scene', label: '3D Editor', target: settings, module: 'ui/guide.js', category: '3D' }
+	],
+	ui: [{ entry: 'guide.ts', path: 'ui/guide.js' }],
 	authoredTypes: [
 		{
-			id: settings,
+			id: 'studio.fold:cue',
+			label: 'Direction',
+			help: '',
 			schema: 1,
+			fields: [
+				{
+					id: 'instruction',
+					label: 'Instruction',
+					help: '',
+					required: true,
+					definition: {
+						kind: 'parameter',
+						default: {
+							Str: ''
+						},
+						constraints: {
+							policy: 'Reject'
+						}
+					}
+				}
+			]
+		},
+		{
+			id: 'studio.fold:layer',
+			label: 'Paper motion',
+			help: '',
+			schema: 1,
+			fields: [
+				{
+					id: 'group',
+					label: 'Group',
+					help: '',
+					required: true,
+					definition: {
+						kind: 'parameter',
+						default: {
+							Int: 1
+						},
+						constraints: {
+							policy: 'Reject'
+						}
+					}
+				}
+			]
+		},
+		{
+			id: 'studio.fold:clip',
+			label: 'Action',
+			help: '',
+			schema: 1,
+			fields: [
+				{
+					id: 'creases',
+					label: 'Creases',
+					help: '',
+					required: true,
+					definition: {
+						kind: 'collection',
+						minRows: 1,
+						maxRows: 16,
+						fields: [
+							{
+								id: 'amount',
+								label: 'Amount',
+								help: '',
+								required: true,
+								definition: {
+									kind: 'parameter',
+									default: {
+										Float: 1
+									},
+									constraints: {
+										policy: 'Reject'
+									}
+								}
+							}
+						]
+					}
+				}
+			]
+		},
+		{
+			id: settings,
+			schema: 2,
 			label: 'Paper fold',
 			help: '',
 			fields: [
+				{
+					id: 'view',
+					label: 'Lens rig',
+					help: '',
+					required: true,
+					definition: {
+						kind: 'folder',
+						canBeDisabled: false,
+						fields: [
+							{
+								id: 'origin',
+								label: 'Eye',
+								help: '',
+								required: true,
+								definition: {
+									kind: 'parameter',
+									default: {
+										Vec3: [0, 0, -4]
+									},
+									constraints: {
+										policy: 'Reject'
+									}
+								}
+							},
+							{
+								id: 'aim',
+								label: 'Target',
+								help: '',
+								required: true,
+								definition: {
+									kind: 'parameter',
+									default: {
+										Vec3: [0, 0, 0]
+									},
+									constraints: {
+										policy: 'Reject'
+									}
+								}
+							},
+							{
+								id: 'angle',
+								label: 'Field of view',
+								help: '',
+								required: true,
+								definition: {
+									kind: 'parameter',
+									default: {
+										Float: 46
+									},
+									constraints: {
+										policy: 'Reject'
+									}
+								}
+							}
+						]
+					}
+				},
 				{
 					id: 'paper',
 					label: 'Paper',
@@ -30,6 +173,51 @@ export default defineExtension({
 						kind: 'folder',
 						canBeDisabled: false,
 						fields: [
+							{
+								id: 'anchor',
+								label: 'Position',
+								help: '',
+								required: true,
+								definition: {
+									kind: 'parameter',
+									default: {
+										Vec3: [0, 0, 0]
+									},
+									constraints: {
+										policy: 'Reject'
+									}
+								}
+							},
+							{
+								id: 'tilt',
+								label: 'Rotation',
+								help: '',
+								required: true,
+								definition: {
+									kind: 'parameter',
+									default: {
+										Vec3: [0, 0, 0]
+									},
+									constraints: {
+										policy: 'Reject'
+									}
+								}
+							},
+							{
+								id: 'dimensions',
+								label: 'Size',
+								help: '',
+								required: true,
+								definition: {
+									kind: 'parameter',
+									default: {
+										Vec3: [2, 2, 1]
+									},
+									constraints: {
+										policy: 'Reject'
+									}
+								}
+							},
 							{
 								id: 'ink',
 								label: 'Ink',
@@ -60,12 +248,43 @@ export default defineExtension({
 				settings: settings,
 				renderer: 'draw',
 				output: 'triangles',
+				editor: 'scene',
+				timeline: {
+					cue: 'studio.fold:cue',
+					layer: 'studio.fold:layer',
+					clip: 'studio.fold:clip',
+					tracks: 'creases'
+				},
 				geometry: {
+					spatial: {
+						objects: [
+							{
+								path: ['paper'],
+								position: ['anchor'],
+								rotation: ['tilt'],
+								scale: ['dimensions']
+							}
+						],
+						camera: {
+							path: ['view'],
+							eye: ['origin'],
+							target: ['aim'],
+							fov: ['angle']
+						}
+					},
 					views: [
 						{ id: 'front', label: 'Front', enabled: true },
 						{ id: 'reverse', label: 'Back', enabled: true }
 					],
-					uniforms: [['paper', 'ink']],
+					uniforms: [
+						['view', 'origin'],
+						['view', 'aim'],
+						['view', 'angle'],
+						['paper', 'ink'],
+						['paper', 'anchor'],
+						['paper', 'tilt'],
+						['paper', 'dimensions']
+					],
 					fields: [],
 					instancesPerRow: 1
 				}

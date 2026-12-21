@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { spriteScene } from './sprite-scene.svelte';
+	import { extensionScene } from './sprite-scene.svelte';
 	import { mediaChannels } from '../media/hierarchy';
 	import { onDestroy, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -58,6 +58,7 @@
 		type V2
 	} from './geometry';
 	import {
+		children,
 		particleSceneObjects,
 		particleFolderType,
 		behaviorDefinitionType,
@@ -83,7 +84,7 @@
 		media: UiNodeDto;
 		scene: UiNodeDto;
 	} = $props();
-	const extension = untrack(() => (external ? spriteScene(session, media, scene) : null));
+	const extension = untrack(() => (external ? extensionScene(session, media, scene) : null));
 	let aperture: HTMLDivElement = $state()!;
 	let apertureWidth = $state(width);
 	let apertureHeight = $state(height);
@@ -118,7 +119,9 @@
 	const editorFps = $derived(native ? runtime?.status?.particle_editor_target_fps : null);
 	const channel = $derived.by(() => {
 		if (!extension) return finalChannel(session, media);
-		const first = mediaChannels(media, (id) => session.getNodeData(id))[0];
+		const first = mediaChannels(media, (id) => session.getNodeData(id)).find(
+			(node) => node.meta.enabled
+		);
 		return first ? { media: media.uuid, channel: first.uuid } : null;
 	});
 	const video = useViewSource(() =>
@@ -132,11 +135,21 @@
 		channel ? { kind: 'Channel', reference: channel } : null
 	);
 	const sceneChildren = $derived(particleSceneObjects(session, scene));
-	const outputAspect = $derived(
-		native && outputExtent.extent
-			? outputExtent.extent.width / outputExtent.extent.height
-			: width / height
-	);
+	const outputAspect = $derived.by(() => {
+		// An editor-only view need not have an active channel preview.
+		const folder = children(session, media).find((node) => node.decl_id === 'parameters');
+		const resolution =
+			folder &&
+			children(session, folder).find(
+				(node) => node.decl_id === 'parameters/resolution' && node.meta.enabled
+			);
+		const value = resolution?.data.kind === 'parameter' && resolution.data.param.value;
+		if (value && value.kind === 'vec2' && value.value[1] > 0) {
+			return value.value[0] / value.value[1];
+		}
+		const extent = outputExtent.extent;
+		return extent ? extent.width / extent.height : width / height;
+	});
 	let portableDiagnostics = $state<string | null>(null);
 	$effect(() => {
 		if (!native && desktop && channel && session.projectGeneration != null) {
@@ -669,21 +682,25 @@
 				const delta = selection.cameraPose.basis[index].map(
 					(v) => v * sign * (event.shiftKey ? 2 : 0.2)
 				);
-				const intents: UiEditIntent[] = [];
+				if (pointer || editState.active || session.hasActiveEditSession) return;
+				const parameters: Reference['parameters'] = [];
+				const values: Drag['initial']['values'] = [];
 				for (const node of [selection.params.translation, selection.params.cameraTarget]) {
 					const initial = node?.data.param.value;
-					if (node && initial?.kind === 'vec3')
-						intents.push({
-							kind: 'setParam',
-							node: node.node_id,
-							value: {
-								kind: 'vec3',
-								value: initial.value.map((x, i) => x + delta[i]) as [number, number, number]
-							},
-							behaviour: 'Coalesce'
-						});
+					if (!node || initial?.kind !== 'vec3') continue;
+					parameters.push({ id: node.node_id, uuid: node.uuid });
+					values.push({
+						kind: 'vec3',
+						value: initial.value.map((x, i) => x + delta[i]) as [number, number, number]
+					});
 				}
-				if (intents.length) void session.sendIntents(intents);
+				if (
+					parameters.length &&
+					gesture.start({ parameters }, { label: 'Move output camera and target' })
+				) {
+					gesture.move({ values });
+					gesture.finish();
+				}
 				return;
 			}
 		}

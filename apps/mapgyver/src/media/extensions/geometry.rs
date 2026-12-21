@@ -20,6 +20,8 @@ use golden_video::{
 use serde::Deserialize;
 use std::sync::Arc;
 
+mod spatial;
+
 pub(super) fn key() -> &'static ContractKey {
     static KEY: OnceLock<ContractKey> = OnceLock::new();
     KEY.get_or_init(|| "golden.video.triangles@1".parse().unwrap())
@@ -43,6 +45,7 @@ pub(super) struct Binding {
     collection: Option<Path>,
     fields: Vec<Path>,
     instances_per_row: u32,
+    spatial: Option<spatial::Spatial>,
 }
 
 pub(super) fn schema() -> Schema {
@@ -68,6 +71,10 @@ pub(super) fn schema() -> Schema {
                     },
                 ),
             ),
+            Field {
+                required: false,
+                ..field("spatial", spatial::schema(path))
+            },
             field("uniforms", list(0, 128, path())),
             Field {
                 required: false,
@@ -89,7 +96,19 @@ fn vector(value: &super::ParamValue) -> Option<[f32; 4]> {
 }
 
 impl Binding {
-    pub(super) fn validate(&self, program: &TriangleProgram, fields: &[AuthoredField]) -> ContractResult<()> {
+    pub(super) fn describe(&self) -> serde_json::Value {
+        match &self.spatial {
+            Some(spatial) => serde_json::json!({"spatial":spatial,"collection":self.collection}),
+            None => serde_json::Value::Null,
+        }
+    }
+
+    pub(super) fn validate(
+        &self,
+        program: &TriangleProgram,
+        fields: &[AuthoredField],
+        editor: bool,
+    ) -> ContractResult<()> {
         let reject = |msg| invalid(DiagnosticPhase::Prepare, msg);
         if self.views.iter().enumerate().any(|(i, v)| {
             v.label.trim().is_empty()
@@ -136,6 +155,14 @@ impl Binding {
             .is_none_or(|n| n > program.capacity)
         {
             return Err(reject("Geometry rows exceed the shader's declared capacity"));
+        }
+        if editor != self.spatial.is_some() {
+            return Err(reject(
+                "A triangle source with a 3D editor must declare geometry.spatial and vice versa",
+            ));
+        }
+        if let Some(spatial) = &self.spatial {
+            spatial.validate(self, fields)?;
         }
         Ok(())
     }
@@ -210,6 +237,7 @@ impl Binding {
             .checked_mul(self.instances_per_row)
             .ok_or("Excessive geometry instance count")?;
         Ok(Source {
+            editor: self.spatial.is_some(),
             view,
             data: Arc::new(Data {
                 renderer,
@@ -237,6 +265,7 @@ struct Data {
 
 #[derive(Clone, PartialEq)]
 pub(in crate::media) struct Source {
+    editor: bool,
     view: u32,
     data: Arc<Data>,
 }
@@ -285,6 +314,12 @@ impl Source {
 }
 
 impl Prepared {
+    pub(in crate::media) fn editor_program(&self) -> Option<&PreparedTriangleProgram> {
+        if !self.source.editor {
+            return None;
+        }
+        self.program.value().ok()
+    }
     pub(in crate::media) fn has_input(&self) -> bool {
         self.texture.is_some()
     }

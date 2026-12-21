@@ -70,9 +70,9 @@ parameter paths. This example comes from [Enamel tiles](../../apps/mapgyver/test
       { "id": "beauty", "label": "Color", "enabled": true },
       { "id": "distance", "label": "Depth", "enabled": false }
     ],
-    "uniforms": [],
+    "uniforms": [["camera", "eye"], ["camera", "look"], ["camera", "lens"]],
     "collection": ["tiles"],
-    "fields": [["z"], ["paint"]],
+    "fields": [["z"], ["paint"], ["location"], ["turn"], ["size"]],
     "instancesPerRow": 2
   }
 }
@@ -93,7 +93,7 @@ five plus the number of uniform paths in the program JSON.
 | WGSL registers | Contents |
 | --- | --- |
 | `frame[0..1]` | Golden Video size, timing and instance count. Compute uses a 1 × 1 target. Raster receives the channel resolution. |
-| `frame[2..5]` | Reserved for editor projection. Zero in ordinary channels. |
+| `frame[2..5]` | Live 3D Editor projection. Zero in ordinary channels. |
 | `frame[6]` | Zero-based view index, row count, instances per row, zero. Compute sees view zero and runs once across matching views. |
 | `frame[7..]` | Settings in the order of `uniforms`. |
 
@@ -104,6 +104,53 @@ An empty collection produces a clear channel. For procedural geometry without
 a collection, omit `collection`, use empty `fields` and declare zero textures.
 The host dispatches one logical row. [Paper fold](../../apps/mapgyver/tests/fixtures/extensions/fold/extension.ts)
 uses this form with a nested color parameter and two views.
+
+### Editing a triangle scene in 3D
+
+Require `mapgyver.media.source@1` minor 4. Set `editor` to a package view
+targeting the settings with `category: '3D'`. Add a `spatial` record inside
+`geometry`. The [Enamel tiles declaration](../../apps/mapgyver/tests/fixtures/extensions/enamel/extension.ts)
+uses the following paths.
+
+```json
+{
+  "spatial": {
+    "objects": [
+      { "path": ["tiles"], "position": ["location"], "rotation": ["turn"], "scale": ["size"] }
+    ],
+    "camera": {
+      "path": ["camera"], "eye": ["eye"], "target": ["look"], "fov": ["lens"]
+    }
+  }
+}
+```
+
+Each object path identifies a required settings folder or the geometry
+collection. A folder creates one entry in the scene outliner. A collection
+creates one per row. Bind position and optionally rotation and scale to
+distinct Vec3 fields relative to that folder or row. The editor uses degrees
+for rotation and full object dimensions for scale. List the same inputs in
+`uniforms` for folders and `fields` for rows. The optional camera uses its
+own folder, Vec3 eye and target, and optional Float field of view and roll
+in degrees. Include at least one object or camera. These bindings let the
+standard editor change the original parameters through Golden history.
+
+The editor renders view zero with its own live projection, sharing the
+geometry pool. Read the following registers in the vertex shader. Use
+`frame[5].w > 0` to recognize this projection. For ordinary channel output
+use your own camera controls. See the [Paper fold shader](../../apps/mapgyver/tests/fixtures/extensions/fold/draw.wgsl)
+for the perspective and orthographic calculations.
+
+| Register | xyz | w |
+| --- | --- | --- |
+| `frame[2]` | Eye | Perspective slope |
+| `frame[3]` | Right | Negative orthographic offset |
+| `frame[4]` | Up | Negative viewport width |
+| `frame[5]` | Forward | Viewport height |
+
+Include a `timeline` on the same source to show both editor actions on the
+media row. The spatial declaration describes how to edit the base pose.
+It does not assign motion to timeline clips.
 
 ## Timelines
 

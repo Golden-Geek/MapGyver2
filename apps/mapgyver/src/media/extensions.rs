@@ -207,8 +207,8 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
     builder.catalog(ContractDescriptor {
         owner: "mapgyver".parse().unwrap(),
         key: source_key().clone(),
-        minor: 3,
-        documentation: "Add a media source with typed settings under Media Parameters and a prepared render binding. A canvas-marks source declares its ordered collection paths and parameter record in canvasInput. A gpu-field uses the package's host-sized Golden Video program and its declared shader inputs. A triangles source binds named channels and typed parameter paths to a Golden Video triangle program through geometry. An optional timeline names package-owned cue, layer and clip authored types plus the tracks collection on each clip.".into(),
+        minor: 4,
+        documentation: "Add a media source with typed settings under Media Parameters and a prepared render binding. A canvas-marks source declares its ordered collection paths and parameter record in canvasInput. A gpu-field uses the package's host-sized Golden Video program and its declared shader inputs. A triangles source binds named channels and typed parameter paths to a Golden Video triangle program through geometry. Declare geometry.spatial to bind object and camera parameters to the 3D Editor. An optional timeline names package-owned cue, layer and clip authored types plus the tracks collection on each clip.".into(),
         input: empty.clone(),
         output: empty,
         contribution: Some(document(Schema::Record {
@@ -423,7 +423,11 @@ pub(crate) fn prepare_catalog(
             let program =
                 golden_video::extension::TriangleProgram::read(context.artifact(), binding.declaration.data.as_ref())
                     .map_err(|error| invalid(DiagnosticPhase::Prepare, &error.to_string()))?;
-            layout.validate(&program, fields)?;
+            layout.validate(
+                &program,
+                fields,
+                view.is_some_and(|view| view.category.as_deref() == Some("3D")),
+            )?;
         }
         (Output::Triangles, None) | (_, Some(_)) => {
             return Err(invalid(
@@ -554,6 +558,23 @@ pub(crate) fn apply_viewport_pointer(
     media
         .field_input()
         .send(gesture, client, media.route_guard(), lease.guard(), input)
+}
+
+#[cfg(particle_gpu)]
+pub(super) fn spatial_scene(engine: &AppEngine, payload: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let id: NodeId = serde_json::from_value(payload["media"].clone()).map_err(|e| e.to_string())?;
+    let Some(AppNode::Media(media)) = engine.nodes.get(id) else {
+        return Err("Expected media".into());
+    };
+    if let Some((_, source, _)) = active_source(engine, media)
+        && let Some(binding) = source.geometry
+    {
+        return Ok(binding.describe());
+    }
+    #[cfg(native_d3d11)]
+    return scene::inspect(engine, payload);
+    #[cfg(not(native_d3d11))]
+    Ok(serde_json::Value::Null)
 }
 
 pub(super) fn capture(

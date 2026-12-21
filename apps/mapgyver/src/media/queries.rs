@@ -37,6 +37,10 @@ pub(super) fn channel_result(engine: &AppEngine, reference: ChannelReference) ->
 }
 
 pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Value) -> Option<Result<Value, String>> {
+    #[cfg(particle_gpu)]
+    if operation == "spatialScene" {
+        return Some(super::extensions::spatial_scene(engine, payload));
+    }
     #[cfg(native_d3d11)]
     if operation == "spriteScene" {
         return Some(super::extensions::scene::inspect(engine, payload));

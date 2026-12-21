@@ -4,6 +4,8 @@ import type { UiNodeDto, WorkbenchSession } from 'golden_ui';
 import { children, objectFor, type SpatialObject } from './scene';
 import { type V3 } from './geometry';
 
+import { spatialObjects, type SpatialBindings } from './spatial-bindings';
+
 interface ModifierType {
 	label: string;
 	collection: number;
@@ -11,7 +13,9 @@ interface ModifierType {
 	programs: string[];
 }
 interface Info {
-	controls: Record<string, number>;
+	controls?: Record<string, number>;
+	spatial?: SpatialBindings;
+	collection?: string[] | null;
 	modifierTypes?: ModifierType[];
 	unitFactors?: Record<string, number>;
 	draftCount?: number;
@@ -21,7 +25,7 @@ interface Info {
 	failure?: boolean;
 	error?: string;
 }
-export function spriteScene(session: WorkbenchSession, media: UiNodeDto, root: UiNodeDto) {
+export function extensionScene(session: WorkbenchSession, media: UiNodeDto, root: UiNodeDto) {
 	let info = $state.raw<Info | null>(null);
 	let problem = $state('');
 	$effect(() => {
@@ -33,7 +37,7 @@ export function spriteScene(session: WorkbenchSession, media: UiNodeDto, root: U
 					{
 						kind: 'invokeAppOperation',
 						namespace: 'mapgyver.media',
-						operation: 'spriteScene',
+						operation: 'spatialScene',
 						payload: { media: media.node_id }
 					},
 					undefined,
@@ -72,7 +76,7 @@ export function spriteScene(session: WorkbenchSession, media: UiNodeDto, root: U
 		collections.flatMap(({ node }) => children(session, node)).sort((a, b) => order(a) - order(b))
 	);
 	const read = (id?: number) => (id == null ? null : session.getNodeData(id));
-	const control = (k: string) => read(info?.controls[k]);
+	const control = (k: string) => read(info?.controls?.[k]);
 	function rowField(row: UiNodeDto, key: string) {
 		const path = typeOf(row)?.bindings[key];
 		return path
@@ -85,6 +89,7 @@ export function spriteScene(session: WorkbenchSession, media: UiNodeDto, root: U
 	const objects = $derived.by(() => {
 		const result: SpatialObject[] = [];
 		if (!info) return result;
+		if (info.spatial) return spatialObjects(session, root, info.spatial, info.collection);
 		function parentOf(field: UiNodeDto | null) {
 			if (!field) return null;
 			const parent = read(session.graph.state.parentById.get(field.node_id));
@@ -203,7 +208,7 @@ export function spriteScene(session: WorkbenchSession, media: UiNodeDto, root: U
 			return objects;
 		},
 		get revision() {
-			return info?.draftCount ? info.revision : null;
+			return info?.spatial ? root.node_id : info?.draftCount ? info.revision : null;
 		},
 		get failure() {
 			return problem;

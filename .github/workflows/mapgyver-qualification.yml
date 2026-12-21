@@ -385,7 +385,7 @@ jobs:
           cargo build --locked -p MapGyver --no-default-features --features native-video --bin MapGyver
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node apps/mapgyver/tests/browser/native-extension-timeline.mjs "$env:RUNNER_TEMP/timeline"
-      - name: Verify typed geometry and independent output previews on the same host
+      - name: Exercise both editors, camera gestures and channel previews on the same host
         if: inputs.video_offscreen
         shell: pwsh
         run: node apps/mapgyver/tests/browser/native-extension-geometry.mjs "$env:RUNNER_TEMP/geometry"
@@ -398,6 +398,7 @@ jobs:
             ${{ runner.temp }}/timeline/*.png
             ${{ runner.temp }}/timeline/failure.log
             ${{ runner.temp }}/geometry/proof.json
+            ${{ runner.temp }}/geometry/*.png
             ${{ runner.temp }}/geometry/*.jpg
             ${{ runner.temp }}/geometry/failure.log
           if-no-files-found: ignore
