@@ -10,7 +10,7 @@ export default defineExtension({
 	version: '2.0.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 4 },
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 7 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
 	],
 	permissions: [{ kind: 'gpu', scope: 'triangles', required: true }],
@@ -81,6 +81,50 @@ export default defineExtension({
 						minRows: 1,
 						maxRows: 16,
 						fields: [
+							{
+								id: 'part',
+								label: 'Part',
+								help: '',
+								required: true,
+								definition: {
+									kind: 'parameter',
+									default: { Str: 'paper' },
+									constraints: { policy: 'Reject' }
+								}
+							},
+							{
+								id: 'component',
+								label: 'Component',
+								help: '',
+								required: true,
+								definition: {
+									kind: 'parameter',
+									default: { Str: 'Ink' },
+									constraints: { policy: 'Reject' }
+								}
+							},
+							{
+								id: 'initial',
+								label: 'Initial',
+								help: '',
+								required: true,
+								definition: {
+									kind: 'parameter',
+									default: { Vec3: [0, 1, 0] },
+									constraints: { policy: 'Reject' }
+								}
+							},
+							{
+								id: 'final',
+								label: 'Final',
+								help: '',
+								required: true,
+								definition: {
+									kind: 'parameter',
+									default: { Vec3: [1, 0, 0] },
+									constraints: { policy: 'Reject' }
+								}
+							},
 							{
 								id: 'amount',
 								label: 'Amount',
@@ -256,6 +300,16 @@ export default defineExtension({
 					tracks: 'creases'
 				},
 				geometry: {
+					animation: {
+						target: ['part'],
+						property: ['component'],
+						from: ['initial'],
+						to: ['final'],
+						outputs: [
+							{ target: 'paper', property: 'Ink', path: ['paper', 'ink'], mode: 'linear' },
+							{ target: 'paper', property: 'Turn', path: ['paper', 'tilt'], mode: 'rotation' }
+						]
+					},
 					spatial: {
 						objects: [
 							{

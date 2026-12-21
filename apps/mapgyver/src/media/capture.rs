@@ -1059,6 +1059,13 @@ pub(crate) fn capture_channels_with_time(
                     reference.channel,
                     definition,
                     playback.values(block_time),
+                    #[cfg(particle_gpu)]
+                    super::extensions::geometry::Playback {
+                        owner: media.id(),
+                        parent: block_time.map(|t| t.position),
+                        observed: playback.observed,
+                        curves: &curve_tree,
+                    },
                     &mut instance_guards,
                 )?
             }

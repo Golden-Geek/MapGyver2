@@ -105,6 +105,56 @@ a collection, omit `collection`, use empty `fields` and declare zero textures.
 The host dispatches one logical row. [Paper fold](../../apps/mapgyver/tests/fixtures/extensions/fold/extension.ts)
 uses this form with a nested color parameter and two views.
 
+### Playing geometry tracks
+
+Require `mapgyver.media.source@1` minor 7 and declare a timeline on the
+triangle source. Add an `animation` record inside `geometry`. This example
+addresses one uniform and one property of a row in the geometry collection.
+
+```json
+{
+  "animation": {
+    "target": ["subject"],
+    "property": ["channel"],
+    "from": ["start"],
+    "to": ["end"],
+    "progress": ["ease"],
+    "rowKey": ["id"],
+    "outputs": [
+      { "target": "lens", "property": "Zoom", "path": ["rig", "fov"], "mode": "linear" },
+      { "property": "Turn", "path": ["angles"], "mode": "rotation" }
+    ]
+  }
+}
+```
+
+The first five paths are relative to each track in the clip's declared
+collection. Use required text or enum selectors, numeric endpoints with equal
+component counts and an optional Golden curve. Its horizontal axis is local
+block time including source offset divided by block length. Its vertical value
+is progress. Both clamp to 0 through 1. Omitting the curve gives linear time.
+
+An output with a fixed target routes to a declared uniform. Otherwise the
+track target selects a row by `rowKey`, a text or enum path relative to the
+row. The output path must be a declared geometry field. Omit `rowKey` for
+uniform-only animation. Use unique selectors and destination paths. A missing
+row has no effect and duplicate matching IDs fail the render.
+
+Use `linear` for continuous channels and `rotation` for XYZ degrees in the
+3D Editor convention. Rotations follow the shortest quaternion arc.
+`step` switches halfway through the move and selects the dominant contribution
+in a blend. Integer and Boolean outputs require this mode. Destinations take
+the leading components of each endpoint. Three components can drive a color
+while retaining its alpha. Parameter constraints still apply.
+
+Enabled blocks blend separately for each destination using Golden Timeline's
+overlap and fade weights. The last row for a destination in one clip wins.
+A completed block holds its endpoint through gaps unless it has an explicit
+fade-out. A parent Sequence supplies local block time without seeking the
+source. Rendering reads typed track data without running package scripts.
+See [Paper fold](../../apps/mapgyver/tests/fixtures/extensions/fold/extension.ts)
+and the [installed playback check](../../extensions/previs/tests/playback.mjs).
+
 ### Editing a triangle scene in 3D
 
 Require `mapgyver.media.source@1` minor 4. Set `editor` to a package view

@@ -212,7 +212,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
     builder.catalog(ContractDescriptor {
         owner: "mapgyver".parse().unwrap(),
         key: source_key().clone(),
-        minor: 6,
+        minor: 7,
         documentation: "Add a media source with typed settings under Media Parameters and a prepared render binding. A canvas-marks source declares its ordered collection paths and parameter record in canvasInput. A gpu-field uses the package's host-sized Golden Video program and its declared shader inputs. A triangles source binds named channels and typed parameter paths to a Golden Video triangle program through geometry. Declare geometry.spatial to bind object and camera parameters to the 3D Editor. An optional timeline names package-owned cue, layer and clip authored types plus the tracks collection on each clip.".into(),
         input: empty.clone(),
         output: empty,
@@ -435,6 +435,8 @@ pub(crate) fn prepare_catalog(
             layout.validate(
                 &program,
                 fields,
+                context,
+                timeline.as_ref(),
                 view.is_some_and(|view| view.category.as_deref() == Some("3D")),
             )?;
         }
@@ -592,6 +594,7 @@ pub(super) fn capture(
     _channel: super::protocol::ChannelId,
     definition: &ChannelDefinition,
     samples: &Samples,
+    #[cfg(particle_gpu)] playback: geometry::Playback<'_>,
     _guards: &mut Vec<golden_io::RevisionGuard>,
 ) -> Result<Option<CapturedSource>, String> {
     let Some((root, source, renderer)) = active_source(engine, media) else {
@@ -619,10 +622,12 @@ pub(super) fn capture(
         #[cfg(particle_gpu)]
         Output::Triangles => {
             let layout = source.geometry.ok_or("Missing geometry bindings")?;
-            return Ok(Some(match layout.capture(engine, root, renderer, _channel, samples) {
-                Ok(source) => CapturedSource::Geometry(source),
-                Err(error) => CapturedSource::Failed(error.into()),
-            }));
+            return Ok(Some(
+                match layout.capture(engine, root, renderer, _channel, samples, playback) {
+                    Ok(source) => CapturedSource::Geometry(source),
+                    Err(error) => CapturedSource::Failed(error.into()),
+                },
+            ));
         }
         #[cfg(particle_gpu)]
         Output::GpuField => {

@@ -4,7 +4,7 @@ use super::super::{
     reference::Resolver,
 };
 use crate::app::{AppEngine, AppNode};
-use golden_core::node::NodeUuid;
+use golden_core::node::{Node, NodeUuid};
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, time::Instant};
 use uuid::Uuid;
@@ -114,6 +114,7 @@ impl<'a> PlaybackChannels<'a> {
             return Ok(source);
         };
         if self.values(Some(time)).is_empty()
+            && !(media.kind() == MediaKind::Extension && super::sequence_node(self.engine, media.id()).is_ok())
             && !matches!(
                 media.kind(),
                 MediaKind::Sequence | MediaKind::Video | MediaKind::Composition | MediaKind::Shader

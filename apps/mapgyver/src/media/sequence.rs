@@ -510,7 +510,7 @@ pub(super) fn sources(engine: &AppEngine, owner: NodeId) -> Result<Vec<super::pr
     Ok(result)
 }
 
-fn sequence_node(engine: &AppEngine, owner: NodeId) -> Result<&SequenceNode, String> {
+pub(super) fn sequence_node(engine: &AppEngine, owner: NodeId) -> Result<&SequenceNode, String> {
     crate::parameters::domain_children(engine, owner)?
         .into_iter()
         .find_map(|id| match engine.nodes.get(id)? {
@@ -555,6 +555,29 @@ fn placement(
     }
 }
 
+/// Nested instances have their own time origin. Reading the child transport
+/// here would make two parent blocks fight over one shared playhead.
+pub(super) fn sample_position(
+    timeline: &SequenceNode,
+    parent: Option<u64>,
+    observed: std::time::Instant,
+) -> Result<u64, String> {
+    let position = if let Some(position) = parent {
+        let score = timeline.compile(Vec::new())?;
+        if score.looping {
+            position % score.duration()
+        } else {
+            position.min(score.duration())
+        }
+    } else {
+        match timeline.playback_cursor() {
+            Some(mut cursor) => cursor.sample_at(observed).map_err(|error| error.to_string())?,
+            None => timeline.position_ns(),
+        }
+    };
+    Ok(timeline.frame_position_ns(position))
+}
+
 pub(super) fn capture(
     engine: &AppEngine,
     owner: NodeId,
@@ -592,22 +615,7 @@ pub(super) fn capture(
     if !admitted {
         return Ok(None);
     }
-    let position = if let Some(parent) = parent {
-        let score = timeline.compile(Vec::new())?;
-        if score.looping {
-            parent.position % score.duration()
-        } else {
-            parent.position.min(score.duration())
-        }
-    } else {
-        match timeline.playback_cursor() {
-            Some(mut cursor) => cursor
-                .sample_at(instances.observed)
-                .map_err(|error| error.to_string())?,
-            None => timeline.position_ns(),
-        }
-    };
-    let position = timeline.frame_position_ns(position);
+    let position = sample_position(timeline, parent.map(|time| time.position), instances.observed)?;
     let mut sequence_values = instances.values(parent).clone();
     if !preset_track::sample(engine, timeline.id(), position, budget, &mut sequence_values)? {
         return Ok(None);

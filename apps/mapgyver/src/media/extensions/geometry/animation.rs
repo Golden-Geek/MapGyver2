@@ -1,0 +1,427 @@
+//! Bind typed package tracks to existing geometry inputs without evaluating
+//! package code during rendering. The document remains the editable base pose.
+use super::{
+    AppEngine, AuthoredDefinition, AuthoredField, Binding as Layout, Field, Lanes, Node, NodeId, Path, Samples, Schema,
+    children, declared_field, field, live_field, string,
+};
+use crate::media::{extensions::keys, sequence};
+use glam::{DQuat, EulerRot};
+use golden_core::{
+    extensions::ExtensionCatalogContext,
+    node::curve::{CurveKeyNode, curve_from_snapshot},
+    parameter::ParamValue,
+    process_ctx::ProcessTreeSnapshot,
+};
+use golden_timeline::{
+    Block, BlockLayer,
+    extensions::{TimelineBinding, prepare_block_fade},
+    nodes::{BlockNode, CLIP, ClipLayerNode, ClipNode, GroupNode},
+};
+use serde::Deserialize;
+use std::{
+    cell::OnceCell,
+    collections::{HashMap, HashSet},
+    time::Instant,
+};
+
+pub(in crate::media) struct Playback<'a> {
+    pub owner: NodeId,
+    pub parent: Option<u64>,
+    pub observed: Instant,
+    pub curves: &'a OnceCell<std::sync::Arc<ProcessTreeSnapshot>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(super) struct Binding {
+    target: Path,
+    property: Path,
+    from: Path,
+    to: Path,
+    progress: Option<Path>,
+    row_key: Option<Path>,
+    outputs: Vec<Output>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Output {
+    /// An omitted target routes to a matching row key instead of a uniform.
+    target: Option<String>,
+    property: String,
+    path: Path,
+    mode: Mode,
+}
+
+#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum Mode {
+    Linear,
+    Rotation,
+    Step,
+}
+
+pub(super) fn schema(path: impl Fn() -> Schema) -> Schema {
+    let output = Schema::Record {
+        fields: vec![
+            Field {
+                required: false,
+                ..field("target", string(96))
+            },
+            field("property", string(96)),
+            field("path", path()),
+            field("mode", keys(&["linear", "rotation", "step"])),
+        ],
+    };
+    Schema::Record {
+        fields: vec![
+            field("target", path()),
+            field("property", path()),
+            field("from", path()),
+            field("to", path()),
+            Field {
+                required: false,
+                ..field("progress", path())
+            },
+            Field {
+                required: false,
+                ..field("rowKey", path())
+            },
+            field(
+                "outputs",
+                Schema::List {
+                    min_items: 1,
+                    max_items: 128,
+                    item: Box::new(output),
+                },
+            ),
+        ],
+    }
+}
+
+fn parameter<'a>(fields: &'a [AuthoredField], path: &Path) -> Result<&'a ParamValue, &'static str> {
+    match declared_field(fields, path) {
+        Some(AuthoredDefinition::Parameter { default, .. }) => Ok(default),
+        _ => Err("Animation paths must name required parameters"),
+    }
+}
+
+impl Binding {
+    pub(super) fn validate(
+        &self,
+        layout: &Layout,
+        fields: &[AuthoredField],
+        context: &ExtensionCatalogContext<'_>,
+        timeline: Option<&TimelineBinding>,
+    ) -> Result<(), &'static str> {
+        let binding = timeline.ok_or("Geometry animation requires a timeline")?;
+        let clip = binding
+            .identity_for(CLIP)
+            .and_then(|id| context.authored_type(&id.id))
+            .ok_or("Missing clip schema")?;
+        let Some(AuthoredDefinition::Collection { fields: track, .. }) = declared_field(
+            &clip.declaration().fields,
+            std::slice::from_ref(binding.track_collection()),
+        ) else {
+            return Err("Missing clip track schema");
+        };
+        for path in [&self.target, &self.property] {
+            if !matches!(parameter(track, path)?, ParamValue::Str(_) | ParamValue::Enum(_)) {
+                return Err("Animation target and property must be text or enum parameters");
+            }
+        }
+        let count = |path| {
+            Lanes::from_value(parameter(track, path)?)
+                .map(|lanes| lanes.count)
+                .ok_or("Animation endpoints must be numeric")
+        };
+        let lanes = count(&self.from)?;
+        if count(&self.to)? != lanes {
+            return Err("Animation endpoints must have equal dimensions");
+        }
+        if let Some(path) = &self.progress
+            && !matches!(declared_field(track, path), Some(AuthoredDefinition::Curve { .. }))
+        {
+            return Err("Animation progress must name a curve");
+        }
+        let rows = if let Some(key) = &self.row_key {
+            let Some(AuthoredDefinition::Collection { fields: row, .. }) =
+                layout.collection.as_ref().and_then(|p| declared_field(fields, p))
+            else {
+                return Err("Animation row keys require geometry rows");
+            };
+            if !matches!(parameter(row, key)?, ParamValue::Str(_) | ParamValue::Enum(_)) {
+                return Err("Geometry row keys must be text or enum parameters");
+            }
+            Some(row)
+        } else {
+            None
+        };
+        let mut selectors = HashSet::new();
+        let mut destinations = HashSet::new();
+        for output in &self.outputs {
+            let (scope, inputs) = if output.target.is_some() {
+                (fields, &layout.uniforms)
+            } else {
+                (
+                    rows.ok_or("Collection animation requires a row key")?.as_slice(),
+                    &layout.fields,
+                )
+            };
+            if output.target.as_ref().is_some_and(|s| s.trim().is_empty())
+                || output.property.trim().is_empty()
+                || !selectors.insert((&output.target, &output.property))
+                || !destinations.insert((output.target.is_some(), &output.path))
+                || !inputs.contains(&output.path)
+            {
+                return Err("Animation outputs need distinct selectors and unique bound geometry inputs");
+            }
+            let default = parameter(scope, &output.path)?;
+            let n = Lanes::from_value(default)
+                .ok_or("Animation output must be numeric")?
+                .count;
+            if n > lanes && !(lanes == 3 && matches!(default, ParamValue::Color(..))) {
+                return Err("Too few endpoint components for the animation output");
+            }
+            if output.mode == Mode::Rotation && !matches!(default, ParamValue::Vec3(..)) {
+                return Err("Rotation requires XYZ angles in degrees");
+            }
+            if matches!(default, ParamValue::Bool(_) | ParamValue::Int(_)) && output.mode != Mode::Step {
+                return Err("Discrete parameters require step interpolation");
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn sample(
+        &self,
+        engine: &AppEngine,
+        layout: &Layout,
+        root: NodeId,
+        playback: Playback<'_>,
+        samples: &mut Samples,
+    ) -> Result<(), String> {
+        let timeline = sequence::sequence_node(engine, playback.owner)?;
+        if !timeline.node_data().effective_enabled {
+            return Ok(());
+        }
+        let binding = timeline
+            .timeline_binding()
+            .ok_or("Missing animation timeline binding")?;
+        let position = sequence::sample_position(timeline, playback.parent, playback.observed)?;
+        let mut rows = HashMap::new();
+        if let (Some(key), Some(collection)) = (&self.row_key, &layout.collection) {
+            let owner = live_field(engine, root, collection).ok_or("Missing geometry collection")?;
+            for row in children(engine, owner) {
+                let name = selector(engine, row.id(), key)?;
+                // Never choose an arbitrary row when editing produces duplicate IDs.
+                rows.entry(name).and_modify(|v| *v = None).or_insert(Some(row.id()));
+            }
+        }
+        let mut tracks: HashMap<NodeId, Vec<Track>> = HashMap::new();
+        let mut pending = vec![timeline.id()];
+        let mut remaining = 32768usize;
+        while let Some(parent) = pending.pop() {
+            for layer in children(engine, parent).filter(|n| n.node_data().effective_enabled) {
+                if layer.as_any().is::<GroupNode>() {
+                    pending.push(layer.id());
+                    continue;
+                }
+                if !layer.as_any().is::<ClipLayerNode>() {
+                    continue;
+                }
+                for child in children(engine, layer.id()).filter(|n| n.node_data().effective_enabled) {
+                    let Some(clip) = child.as_any().downcast_ref::<ClipNode>() else {
+                        continue;
+                    };
+                    let block = clip
+                        .timing_id()
+                        .and_then(|id| engine.nodes.get(id))
+                        .and_then(|n| n.as_any().downcast_ref::<BlockNode>())
+                        .ok_or("Missing clip timing")?
+                        .block();
+                    let collection = binding.tracks(engine, clip.id())?;
+                    for row in children(engine, collection).filter(|n| n.node_data().effective_enabled) {
+                        remaining = remaining.checked_sub(1).ok_or("Too many animation tracks")?;
+                        let target = selector(engine, row.id(), &self.target)?;
+                        let property = selector(engine, row.id(), &self.property)?;
+                        let Some(output) = self
+                            .outputs
+                            .iter()
+                            .find(|o| o.property == property && o.target.as_ref().is_none_or(|t| t == &target))
+                        else {
+                            continue;
+                        };
+                        let scope = if output.target.is_some() {
+                            root
+                        } else {
+                            let Some(id) = rows.get(&target) else { continue };
+                            id.ok_or_else(|| format!("Ambiguous animation target '{target}'"))?
+                        };
+                        let id = live_field(engine, scope, &output.path).ok_or("Missing animation destination")?;
+                        let list = tracks.entry(id).or_default();
+                        let track = Track {
+                            row: row.id(),
+                            block,
+                            mode: output.mode,
+                        };
+                        // One block owns one contribution to a property. A later
+                        // row with the same destination replaces that contribution.
+                        if let Some(last) = list.last_mut().filter(|last| last.block.id == block.id) {
+                            *last = track;
+                        } else {
+                            list.push(track);
+                        }
+                    }
+                }
+            }
+        }
+        let fade = prepare_block_fade(engine).ok();
+        let mut active = Vec::new();
+        for (id, mut entries) in tracks {
+            let base = samples
+                .get(&id)
+                .cloned()
+                .or_else(|| read(engine, id))
+                .ok_or("Missing animation base value")?;
+            let base_lanes = Lanes::from_value(&base).ok_or("Invalid animation base")?;
+            let mode = entries[0].mode;
+            entries.sort_by_key(|t| t.block.start);
+            let layer = BlockLayer::new(entries.iter().map(|t| t.block).collect())?;
+            if let Some(fade) = &fade {
+                layer.sample_with_fade(position, &mut active, fade);
+            } else {
+                layer.sample(position, &mut active);
+            }
+            let mut value = base_lanes.values;
+            if active.is_empty() {
+                // Keep the final endpoint through gaps. A deliberate fade-out
+                // releases the parameter back to its authored value.
+                let Some(last) = entries
+                    .iter()
+                    .filter(|t| t.block.start <= position)
+                    .max_by_key(|t| t.block.start + t.block.length)
+                else {
+                    continue;
+                };
+                if last.block.fade_out > 0 {
+                    continue;
+                }
+                value = self.evaluate(engine, last, 1., &playback, &base_lanes)?;
+            } else {
+                let mut selected = 1. - active.iter().map(|s| s.weight).sum::<f64>();
+                let mut cursor = entries.iter();
+                for sample in &active {
+                    let track = cursor
+                        .find(|t| t.block.id == sample.id)
+                        .ok_or("Unknown animation block")?;
+                    let t = sample.source_time as f64 / track.block.length as f64;
+                    let next = self.evaluate(engine, track, t, &playback, &base_lanes)?;
+                    if mode == Mode::Step {
+                        if sample.weight >= selected {
+                            selected = sample.weight;
+                            value = next;
+                        }
+                    } else {
+                        value = mix(mode, value, next, sample.opacity);
+                    }
+                }
+            }
+            let result = convert(&base, value)?;
+            let field = engine.nodes.get(id).ok_or("Missing animation parameter")?;
+            samples.insert(id, field.engine_prepare_param_value(result)?);
+        }
+        Ok(())
+    }
+
+    fn evaluate(
+        &self,
+        engine: &AppEngine,
+        track: &Track,
+        t: f64,
+        playback: &Playback<'_>,
+        base: &Lanes,
+    ) -> Result<[f64; 4], String> {
+        let mut progress = t.clamp(0., 1.);
+        if let Some(curve) = self
+            .progress
+            .as_ref()
+            .and_then(|path| live_field(engine, track.row, path))
+            && engine.nodes.get(curve).is_some_and(|n| n.node_data().effective_enabled)
+            && children(engine, curve).any(|n| n.as_any().is::<CurveKeyNode>())
+        {
+            let tree = playback.curves.get_or_init(|| engine.process_tree_snapshot());
+            if let Some(value) = curve_from_snapshot(tree, curve).and_then(|c| c.sample(progress)) {
+                progress = value.clamp(0., 1.);
+            }
+        }
+        let endpoint = |path| -> Result<[f64; 4], String> {
+            let v = live_field(engine, track.row, path)
+                .and_then(|id| read(engine, id))
+                .and_then(|value| Lanes::from_value(&value))
+                .ok_or("Missing animation endpoint")?;
+            let mut lanes = base.values;
+            lanes[..v.count].copy_from_slice(&v.values[..v.count]);
+            Ok(lanes)
+        };
+        Ok(mix(track.mode, endpoint(&self.from)?, endpoint(&self.to)?, progress))
+    }
+}
+
+struct Track {
+    row: NodeId,
+    block: Block,
+    mode: Mode,
+}
+
+fn read(engine: &AppEngine, id: NodeId) -> Option<ParamValue> {
+    engine.nodes.get(id)?.engine_param_snapshot().map(|p| p.value)
+}
+fn selector(engine: &AppEngine, root: NodeId, path: &Path) -> Result<String, String> {
+    match live_field(engine, root, path).and_then(|id| read(engine, id)) {
+        Some(ParamValue::Str(s)) | Some(ParamValue::Enum(s)) => Ok(s),
+        _ => Err("Missing animation selector".into()),
+    }
+}
+
+fn mix(mode: Mode, from: [f64; 4], to: [f64; 4], t: f64) -> [f64; 4] {
+    if t <= 0. {
+        return from;
+    }
+    if t >= 1. {
+        return to;
+    }
+    match mode {
+        Mode::Step => {
+            if t < 0.5 {
+                from
+            } else {
+                to
+            }
+        }
+        Mode::Linear => std::array::from_fn(|i| from[i] * (1. - t) + to[i] * t),
+        Mode::Rotation => {
+            // Golden 3D uses X/Y clockwise and Z counterclockwise, applied XYZ.
+            let quat = |v: [f64; 4]| {
+                DQuat::from_euler(EulerRot::ZYX, v[2].to_radians(), -v[1].to_radians(), -v[0].to_radians())
+            };
+            let (z, y, x) = quat(from).slerp(quat(to), t).to_euler(EulerRot::ZYX);
+            [-x.to_degrees(), -y.to_degrees(), z.to_degrees(), 0.]
+        }
+    }
+}
+
+fn convert(base: &ParamValue, v: [f64; 4]) -> Result<ParamValue, String> {
+    if !v.iter().all(|n| n.is_finite()) {
+        return Err("Non-finite animation result".into());
+    }
+    Ok(match base {
+        ParamValue::Float(_) => ParamValue::Float(v[0]),
+        ParamValue::Int(_) => ParamValue::Int(v[0].round() as i32),
+        ParamValue::Bool(_) => ParamValue::Bool(v[0] >= 0.5),
+        ParamValue::Vec2(..) => ParamValue::Vec2(v[0], v[1]),
+        ParamValue::Vec3(..) => ParamValue::Vec3(v[0], v[1], v[2]),
+        ParamValue::Color(..) => ParamValue::Color(v[0], v[1], v[2], v[3]),
+        _ => return Err("Unsupported animation destination".into()),
+    })
+}

@@ -20,7 +20,9 @@ use golden_video::{
 use serde::Deserialize;
 use std::sync::Arc;
 
+mod animation;
 mod spatial;
+pub(in crate::media) use animation::Playback;
 
 pub(super) fn key() -> &'static ContractKey {
     static KEY: OnceLock<ContractKey> = OnceLock::new();
@@ -46,6 +48,7 @@ pub(super) struct Binding {
     fields: Vec<Path>,
     instances_per_row: u32,
     spatial: Option<spatial::Spatial>,
+    animation: Option<animation::Binding>,
 }
 
 pub(super) fn schema() -> Schema {
@@ -74,6 +77,10 @@ pub(super) fn schema() -> Schema {
             Field {
                 required: false,
                 ..field("spatial", spatial::schema(path))
+            },
+            Field {
+                required: false,
+                ..field("animation", animation::schema(path))
             },
             field("uniforms", list(0, 128, path())),
             Field {
@@ -107,6 +114,8 @@ impl Binding {
         &self,
         program: &TriangleProgram,
         fields: &[AuthoredField],
+        context: &golden_core::extensions::ExtensionCatalogContext<'_>,
+        timeline: Option<&golden_timeline::extensions::TimelineBinding>,
         editor: bool,
     ) -> ContractResult<()> {
         let reject = |msg| invalid(DiagnosticPhase::Prepare, msg);
@@ -164,6 +173,11 @@ impl Binding {
         if let Some(spatial) = &self.spatial {
             spatial.validate(self, fields)?;
         }
+        if let Some(animation) = &self.animation {
+            animation
+                .validate(self, fields, context, timeline)
+                .map_err(|message| reject(message))?;
+        }
         Ok(())
     }
 
@@ -193,6 +207,7 @@ impl Binding {
         renderer: QualifiedId,
         channel: ChannelId,
         samples: &Samples,
+        playback: Playback<'_>,
     ) -> Result<Source, String> {
         let id = engine
             .node_id_by_uuid(channel.0)
@@ -204,7 +219,11 @@ impl Binding {
             .iter()
             .position(|v| v.id.as_str() == id)
             .ok_or("Unknown geometry view")? as u32;
-        self.assemble(engine, root, renderer, view, samples, None)
+        let mut values = std::borrow::Cow::Borrowed(samples);
+        if let Some(animation) = &self.animation {
+            animation.sample(engine, self, root, playback, values.to_mut())?;
+        }
+        self.assemble(engine, root, renderer, view, &values, None)
     }
 
     /// Use the same numeric slots as playback. Replacement rows are complete
