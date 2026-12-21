@@ -287,13 +287,15 @@ jobs:
       - name: Install the pinned Rust toolchain
         shell: pwsh
         run: ./tools/bootstrap/install-rust-toolchain.ps1
-      - name: Verify registry preparation, compute admission and software recovery
+      - name: Verify registry preparation, compute and triangle admission, and software recovery
         working-directory: golden
         shell: pwsh
         run: |
           cargo test-fast --locked -p golden_core --features video-extensions-wgpu,video-extensions-d3d11 --test extension_video
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test-fast --locked -p golden_video --features extensions,d3d11,wgpu-backend --test compute_chain
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test-fast --locked -p golden_video --features extensions,d3d11,wgpu-backend --lib triangles::
       - name: Verify real offscreen updates and resource rebuilds
         if: inputs.video_offscreen
         working-directory: golden
@@ -302,6 +304,8 @@ jobs:
           cargo test-fast --locked -p golden_core --features video-extensions-wgpu,video-extensions-d3d11 --test extension_video -- --ignored --test-threads=1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test-fast --locked -p golden_video --features extensions,d3d11,wgpu-backend --lib package_recovery -- --ignored --test-threads=1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test-fast --locked -p golden_video --features extensions,d3d11,wgpu-backend --lib triangles:: -- --ignored --test-threads=1 --nocapture
       - name: Verify native helper D3D11 texture sharing and retirement
         if: inputs.video_offscreen
         working-directory: golden
