@@ -18,8 +18,11 @@ export async function runColorHost(
 	await mkdir(root, { recursive: true });
 	const registry = path.join(root, 'registry.json');
 	const openHost = desktop ? openInitialScreenDesktop : openInitialScreenHeadless;
+	const desktopTimeout = Number(process.env.MAPGYVER_NATIVE_DESKTOP_TIMEOUT_MS ?? 60000);
+	assert(Number.isFinite(desktopTimeout) && desktopTimeout > 0);
 	const host = await openHost(root, {
 		executable,
+		...(desktop && { watchdogMs: desktopTimeout + 120000 }),
 		environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' },
 		launchArgs: ['--show-output', ...args, '--export-extension-registry', registry]
 	});
@@ -123,7 +126,7 @@ sys.stdout.buffer.write(sample.tobytes())
 		if (desktop) {
 			// This fixture has no external browser client. A WebSocket snapshot here
 			// means the native WebView has loaded the workbench and connected.
-			const deadline = Date.now() + 60000;
+			const deadline = Date.now() + desktopTimeout;
 			while (!host.log().includes('[ui-ws] snapshot request_id=')) {
 				assert(Date.now() < deadline && host.app.exitCode === null, host.log());
 				await delay(100);
@@ -139,7 +142,10 @@ sys.stdout.buffer.write(sample.tobytes())
 			frame
 		});
 	} finally {
-		await host.close();
-		await writeFile(path.join(root, 'host.log'), host.log());
+		try {
+			await host.close();
+		} finally {
+			await writeFile(path.join(root, 'host.log'), host.log());
+		}
 	}
 }
