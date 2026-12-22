@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 export function openInitialScreenHeadless(
 	directory,
-	{ frontend = false, environment, browserHostname, launchArgs = [], executable } = {}
+	{ frontend = false, environment, browserHostname, launchArgs = [], executable, watchdogMs } = {}
 ) {
 	return openInitialScreenHost(directory, {
 		frontend,
@@ -16,6 +16,7 @@ export function openInitialScreenHeadless(
 		environment,
 		browserHostname,
 		executable,
+		watchdogMs,
 		launchArgs
 	});
 }

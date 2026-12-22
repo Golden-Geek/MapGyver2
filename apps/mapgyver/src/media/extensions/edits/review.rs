@@ -19,6 +19,9 @@ use tauri::{Manager, Runtime, plugin::TauriPlugin};
 use uuid::Uuid;
 
 type Host = ProductionRuntime<AppNode>;
+#[cfg(test)]
+mod tests;
+
 struct Stage {
     runtime: Arc<OnceLock<Host>>,
     job: Mutex<Option<(Uuid, Arc<AtomicBool>)>>,
