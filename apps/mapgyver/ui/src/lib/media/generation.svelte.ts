@@ -23,6 +23,7 @@ type Output = {
 	issues: string[];
 	proposal?: unknown;
 	repairLimit?: number;
+	allowImageReview?: boolean;
 	reviewFrames?: number[];
 	settings?: Record<string, Data>;
 	layers?: { label: string; fields: Data }[];
@@ -76,6 +77,7 @@ class Generation {
 	get canReview() {
 		return !!(
 			this.result?.proposal &&
+			(this.result.allowImageReview === undefined || this.result.allowImageReview === true) &&
 			this.sheet &&
 			!this.stopped &&
 			this.rounds < Math.min(5, this.result.repairLimit ?? 0)

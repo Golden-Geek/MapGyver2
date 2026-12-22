@@ -7,7 +7,13 @@ const owner = 'studio.enamel';
 const key = 'studio.enamel.framing@1';
 const scope = 'framing';
 const budget = { maxInputBytes: 8192, maxOutputBytes: 8192, timeoutMs: 200 };
+const fov = schema.number(1, 179);
+const result = schema.record([schema.field('fov', fov)]);
+const frames = schema.list(schema.integer(0, 0), 1, 1);
 const input = schema.record([
+	schema.field('share_sample', schema.boolean()),
+	schema.field('previous', result, false),
+	schema.field('reviewFrames', frames, false),
 	schema.field('lens', schema.number(1, 179)),
 	schema.field('duration', schema.number(0, 86400)),
 	schema.field('fps', schema.number(1, 1000)),
@@ -22,8 +28,6 @@ const input = schema.record([
 		)
 	)
 ]);
-const fov = schema.number(1, 179);
-const result = schema.record([schema.field('fov', fov)]);
 const lens = schema.record([
 	schema.field('parameter', schema.record([schema.field('Float', fov)]))
 ]);
@@ -31,7 +35,9 @@ const camera = schema.record([schema.field('folder', schema.record([schema.field
 const output = schema.record([
 	schema.field('summary', schema.string(64)),
 	schema.field('proposal', result),
-	schema.field('reviewFrames', schema.list(schema.integer(0, 0), 1, 1)),
+	schema.field('reviewFrames', frames),
+	schema.field('allowImageReview', schema.boolean()),
+	schema.field('repairLimit', schema.integer(0, 1)),
 	schema.field('warnings', schema.list(schema.string(128), 4)),
 	schema.field('issues', schema.list(schema.string(128), 4)),
 	schema.field('settings', schema.record([schema.field('camera', camera)]))
@@ -43,7 +49,7 @@ export default defineExtension({
 	version: '2.0.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 6 },
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 9 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
 	],
 	permissions: [
@@ -71,7 +77,8 @@ export default defineExtension({
 					output: schema.document(
 						schema.record([
 							schema.field('instructions', schema.string(128)),
-							schema.field('input', schema.string(4096))
+							schema.field('input', schema.string(4096)),
+							schema.field('imageCount', schema.integer(0, 1))
 						])
 					)
 				},
@@ -115,7 +122,8 @@ export default defineExtension({
 		}
 	],
 	activate(ctx) {
-		ctx.services.bind('prepare', (request) => ({
+		ctx.services.bind('prepare', ({ share_sample, ...request }) => ({
+			imageCount: share_sample && request.previous && request.reviewFrames ? 1 : 0,
 			instructions: 'Recommend a vertical field of view in degrees.',
 			input: JSON.stringify(request)
 		}));
@@ -123,7 +131,9 @@ export default defineExtension({
 		ctx.services.bind('sample-generation', ({ proposal: { fov } }) => ({
 			settings: { camera: { folder: { lens: { parameter: { Float: fov } } } } }
 		}));
-		ctx.services.bind('compose-generation', ({ result: { fov } }) => ({
+		ctx.services.bind('compose-generation', ({ request, result: { fov } }) => ({
+			allowImageReview: request.share_sample,
+			repairLimit: 1,
 			proposal: { fov },
 			reviewFrames: [0],
 			summary: 'Set field of view to ' + fov + ' degrees.',
@@ -261,6 +271,17 @@ export default defineExtension({
 								}
 							},
 							{
+								id: 'share_sample',
+								label: 'Share lens preview',
+								help: '',
+								required: true,
+								definition: {
+									kind: 'parameter',
+									default: { Bool: false },
+									constraints: { policy: 'Reject' }
+								}
+							},
+							{
 								id: 'lens',
 								label: 'Field of view',
 								help: '',
@@ -375,7 +396,14 @@ export default defineExtension({
 				renderer: 'draw',
 				output: 'triangles',
 				editor: 'scene',
-				generation: { service: key, settings: [['camera', 'lens']], cueFields: [['instruction']] },
+				generation: {
+					service: key,
+					settings: [
+						['camera', 'lens'],
+						['camera', 'share_sample']
+					],
+					cueFields: [['instruction']]
+				},
 				timeline: {
 					cue: 'studio.enamel:cue',
 					layer: 'studio.enamel:layer',

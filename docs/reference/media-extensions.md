@@ -407,8 +407,21 @@ The desktop validates each pose and renders the first declared view in a
 private Golden Video plan. The preview preserves the media aspect ratio
 and scales the longest side to at most 512 pixels. It uses no live video
 sources, editor cameras or UI captures. Failed or stale staging leaves
-the project unchanged. A package can offer local previews without offering
-model review, as in the Enamel example.
+the project unchanged.
+
+On `mapgyver.media.source@1` minor 9, a package can control image sharing
+independently of local preview and text repair. Include a Boolean parameter
+in `generation.settings` and return its value as `allowImageReview` from
+`compose-generation`. False hides **Review frames**. Omitting the field
+keeps the existing behavior for older packages. The desktop rechecks the
+settings before each request.
+
+Also declare `imageCount` in the output of `prepare`. Return 1 only when
+sharing is enabled and a review request contains both `previous` and
+`reviewFrames`. Return 0 for initial requests and text repairs. Golden
+rejects missing or unexpected attachments before calling the provider.
+Keep the sharing setting out of the model input. See the
+[Enamel lens example](../../apps/mapgyver/tests/fixtures/extensions/enamel/extension.ts).
 
 With a positive repair budget the user may explicitly send the displayed
 contact sheet for review. Allow the optional `reviewFrames` field in the

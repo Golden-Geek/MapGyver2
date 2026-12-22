@@ -123,7 +123,10 @@
 						<strong>{result.summary}</strong>
 						{#if job.sheet}
 							{#if job.reviewed}<small>{job.reviewed}</small>{/if}
-							{#if job.canReview}<small
+							{#if result.allowImageReview === false}
+								<small
+									>Image sharing is off for this media. You can inspect these frames locally.</small>
+							{:else if job.canReview}<small
 									>Review frames sends this image, the proposal and directions to {source.model} for feedback
 									and corrections.</small
 								>{/if}
