@@ -227,7 +227,7 @@ impl Binding {
         let mut rows = HashMap::new();
         if let (Some(key), Some(collection)) = (&self.row_key, &layout.collection) {
             let owner = live_field(engine, root, collection).ok_or("Missing geometry collection")?;
-            for row in children(engine, owner) {
+            for row in engine.authored_collection_rows(owner) {
                 let name = selector(engine, row.id(), key)?;
                 // Never choose an arbitrary row when editing produces duplicate IDs.
                 rows.entry(name).and_modify(|v| *v = None).or_insert(Some(row.id()));

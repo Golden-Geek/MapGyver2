@@ -177,7 +177,8 @@ impl Binding {
 
     fn rows(&self, engine: &AppEngine, root: NodeId, sequence: Option<&SequenceNode>) -> Result<Vec<Row<'_>>, String> {
         let collection = live_field(engine, root, &self.collection).ok_or("Missing focus collection")?;
-        let mut rows = children(engine, collection)
+        let mut rows = engine
+            .authored_collection_rows(collection)
             .map(|row| Row {
                 id: row.id(),
                 fields: &self.fields,

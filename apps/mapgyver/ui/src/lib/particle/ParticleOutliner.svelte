@@ -1,4 +1,4 @@
-﻿<script lang="ts">
+<script lang="ts">
 	import {
 		ManagerListPanel,
 		OutlinerItem,
@@ -6,6 +6,7 @@
 		type UiNodeDto,
 		type WorkbenchSession
 	} from 'golden_ui';
+	import { authoredRows } from '../media/authored-rows.ts';
 	import { createUserItemAndSelect } from 'golden_ui/store/ui-intents';
 	import type { UiCreatableUserItem } from 'golden_ui';
 	import type { SpatialObject } from './scene';
@@ -60,8 +61,20 @@
 	// bindings participate in the outliner, selection and gizmo filters.
 	let query = $state('');
 	const fixedObjects = $derived(external ? objects : []);
-	const isItem = (node: UiNodeDto) =>
-		!!catalog && session.graph.state.parentById.get(node.node_id) === catalog.parent.node_id;
+	const paths = $derived(
+		new Map(
+			catalog
+				? authoredRows(catalog.parent, (n) => children(session, n)).map(
+						({ node, folders }) => [node.node_id, folders] as const
+					)
+				: []
+		)
+	);
+	const isItem = (node: UiNodeDto) => paths.has(node.node_id);
+	let openness = $state<Record<string, boolean>>({});
+	function setOpen(id: number, open: boolean) {
+		openness[id] = open;
+	}
 	function field(node: UiNodeDto, id?: string | null) {
 		if (!id) return;
 		const child = children(session, node).find((c) => c.decl_id === id);
@@ -100,6 +113,7 @@
 		else if (row) {
 			adding = null;
 			query = '';
+			for (const folder of paths.get(row.node.node_id) ?? []) setOpen(folder.node_id, true);
 			session.selectNode(row.node.node_id, 'REPLACE');
 		}
 	});
@@ -122,7 +136,7 @@
 			if ('add' in item)
 				adding = {
 					media: id,
-					known: new Set(children(session, catalog.parent).map((n) => n.uuid))
+					known: new Set(fixedObjects.map((o) => o.node.uuid))
 				};
 			await invoke('applyExtensionPatch', { media: id, guard, settings: {}, item });
 		} catch (e) {
@@ -132,13 +146,36 @@
 			busy = false;
 		}
 	}
-	const matching = $derived(
-		fixedObjects.filter(({ node }) =>
-			[display(node), key(node)].some((value) =>
-				value.toLowerCase().includes(query.trim().toLowerCase())
+	const matching = $derived.by(() => {
+		const term = query.trim().toLowerCase();
+		const seen = new Set<number>();
+		const visible: { node: UiNodeDto; kind: string; level: number; expanded?: boolean }[] = [];
+		for (const { node, kind } of fixedObjects) {
+			const folders = paths.get(node.node_id) ?? [];
+			if (
+				term &&
+				![display(node), key(node), ...folders.map((f) => f.meta.label)].some((v) =>
+					v.toLowerCase().includes(term)
+				)
 			)
-		)
-	);
+				continue;
+			let show = true;
+			for (const [level, folder] of folders.entries()) {
+				const expanded = !!term || (openness[folder.node_id] ?? true);
+				if (!seen.has(folder.node_id)) {
+					seen.add(folder.node_id);
+					visible.push({ node: folder, kind: 'folder', level, expanded });
+				}
+				if (!expanded) {
+					show = false;
+					break;
+				}
+			}
+			if (show) visible.push({ node, kind, level: folders.length });
+		}
+		return visible;
+	});
+	const visibleIds = $derived(matching.map((o) => o.node.node_id));
 	const isTreeNode = (node: UiNodeDto | null): node is UiNodeDto =>
 		!!node && node.node_type.startsWith('mapgyver.particle.');
 	const isGroup = (node: UiNodeDto) =>
@@ -232,7 +269,7 @@
 				name: display(node),
 				visible: value?.kind === 'bool' ? value.value : null,
 				disabled: blocked || busy,
-				atMinimum: children(session, catalog.parent).length <= catalog.minimum,
+				atMinimum: paths.size <= catalog.minimum,
 				show: (visible: boolean) => editItem({ visibility: { row: node.uuid, visible } }),
 				remove: () => editItem({ remove: node.uuid })
 			};
@@ -343,9 +380,12 @@
 			{/if}
 		</div>
 		<div class="fixed-objects" role="tree" aria-label="Scene objects">
-			{#each matching as { node, kind } (node.uuid)}
+			{#each matching as { node, kind, level, expanded } (node.uuid)}
 				<div
 					role="treeitem"
+					aria-level={level + 1}
+					aria-expanded={expanded}
+					style:padding-inline-start={level * 0.78 + (kind === 'folder' ? 0.5 : 0) + 'rem'}
 					aria-selected={linkedObject === node.node_id ||
 						session.selectedNodesIds.includes(node.node_id)}
 					class:linked={linkedObject === node.node_id &&
@@ -356,7 +396,10 @@
 						{node}
 						labelOverride={display(node)}
 						mode="tree"
-						siblingNodeIds={fixedObjects.map((o) => o.node.node_id)}
+						siblingNodeIds={visibleIds}
+						projectedExpansion={expanded}
+						opennessByNodeId={expanded === undefined ? null : { [node.node_id]: expanded }}
+						onNodeOpennessChange={setOpen}
 						projectedVisible={true}
 						renderNodeChildren={false}
 						canRenderNodeChildren={() => false}

@@ -1,3 +1,4 @@
+import { authoredRows } from '../media/authored-rows.ts';
 import type { UiNodeDto as Node } from 'golden_ui';
 import type { BlockTiming, BlockHandle } from 'golden_timeline_ui';
 import { clipLayer } from './block-layers.ts';
@@ -167,7 +168,7 @@ export function clipRows(
 	if (layers.by === 'lookup' && layout.lookup) {
 		const collection = path(settings, layout.lookup.collection, children);
 		if (collection)
-			for (const obj of children(collection)) {
+			for (const { node: obj } of authoredRows(collection, children)) {
 				const key = value(path(obj, layout.lookup.key, children));
 				const group = value(path(obj, layout.lookup.group, children));
 				if (typeof key === 'string' && typeof group === 'string')

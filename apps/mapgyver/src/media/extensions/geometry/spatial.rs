@@ -85,7 +85,7 @@ impl Spatial {
         root: super::NodeId,
         layout: &Binding,
     ) -> std::collections::HashSet<super::NodeId> {
-        use super::{Node, children, live_field};
+        use super::{Node, live_field};
         let mut ids = std::collections::HashSet::new();
         for object in &self.objects {
             let Some(owner) = live_field(engine, root, &object.path) else {
@@ -100,7 +100,7 @@ impl Spatial {
                 }
             };
             if layout.collection.as_ref() == Some(&object.path) {
-                for row in children(engine, owner) {
+                for row in engine.authored_collection_rows(owner) {
                     add(row.id());
                 }
             } else {

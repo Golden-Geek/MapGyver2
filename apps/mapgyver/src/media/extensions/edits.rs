@@ -232,6 +232,13 @@ enum Initializer {
     Parameter(ParamValue),
     Folder(Fields),
     Collection(Vec<Fields>),
+    Grouped(Vec<GroupedRow>),
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GroupedRow {
+    path: Vec<String>,
+    fields: Fields,
 }
 fn values(fields: Fields) -> AuthoredRowValues {
     fields
@@ -242,6 +249,9 @@ fn values(fields: Fields) -> AuthoredRowValues {
                 match value {
                     Initializer::Parameter(v) => AuthoredFieldValue::Parameter(v),
                     Initializer::Folder(fields) => AuthoredFieldValue::Folder(values(fields)),
+                    Initializer::Grouped(grouped) => AuthoredFieldValue::Grouped(
+                        grouped.into_iter().map(|row| (row.path, values(row.fields))).collect(),
+                    ),
                     Initializer::Collection(rows) => {
                         AuthoredFieldValue::Collection(rows.into_iter().map(values).collect())
                     }

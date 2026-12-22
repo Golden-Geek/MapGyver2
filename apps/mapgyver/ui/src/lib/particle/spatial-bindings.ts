@@ -1,3 +1,4 @@
+import { authoredRows } from '../media/authored-rows.ts';
 import type { UiNodeDto, WorkbenchSession } from 'golden_ui';
 import { children, objectFor, type SpatialObject } from './scene';
 
@@ -61,7 +62,9 @@ export function spatialObjects(
 			collection &&
 			collection.length === binding.path.length &&
 			collection.every((id, i) => binding.path[i] === id);
-		for (const node of rows ? children(session, owner) : [owner]) {
+		for (const node of rows
+			? authoredRows(owner, (n) => children(session, n)).map((r) => r.node)
+			: [owner]) {
 			const position = at(node, binding.position);
 			if (!position) continue;
 			const object = objectFor(session, node, 0, {

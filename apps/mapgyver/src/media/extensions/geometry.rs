@@ -245,12 +245,30 @@ impl Binding {
     ) -> Result<Source, String> {
         use golden_core::edit::Edit;
         let mut samples = Samples::new();
+        fn collect_rows<'a>(tree: &'a NodeTree, out: &mut Vec<&'a NodeTree>) {
+            if tree
+                .node
+                .as_any()
+                .downcast_ref::<golden_core::node::Folder>()
+                .is_some_and(|f| f.is_authored_row_folder())
+            {
+                for child in &tree.children {
+                    collect_rows(child, out);
+                }
+            } else {
+                out.push(tree);
+            }
+        }
         let mut replacements = Vec::new();
         let collection = self.collection.as_ref().and_then(|path| live_field(engine, root, path));
         let mut replaced = false;
         for edit in edits {
             match edit {
                 Edit::SetParamsAtomic { values, .. } => samples.extend(values.iter().cloned()),
+                Edit::AddNodeTree { parent, tree, .. } if Some(*parent) == collection => {
+                    replaced = true;
+                    collect_rows(tree, &mut replacements);
+                }
                 Edit::AddUserItemTrees { items } => {
                     for item in items {
                         if Some(item.parent) == collection {
@@ -319,7 +337,10 @@ impl Binding {
         } else if let Some(path) = &self.collection {
             let collection = live_field(engine, root, path).ok_or("Missing geometry collection")?;
             rows = 0;
-            for row in children(engine, collection).filter(|row| row.node_data().effective_enabled) {
+            for row in engine
+                .authored_collection_rows(collection)
+                .filter(|row| row.node_data().effective_enabled)
+            {
                 for path in &self.fields {
                     values.push(read(row.id(), path)?);
                 }

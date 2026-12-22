@@ -1,8 +1,8 @@
 //! A package-defined palette for a spatial collection. The client can select
 //! a preset or a live row, never supply arbitrary initializers or addresses.
 use super::{
-    AppEngine, AuthoredDefinition, AuthoredField, Binding, Field, LocalId, Node, NodeId, Path, Schema, children,
-    declared_field, field, live_field, string,
+    AppEngine, AuthoredDefinition, AuthoredField, Binding, Field, LocalId, Node, NodeId, Path, Schema, declared_field,
+    field, live_field, string,
 };
 use golden_core::{
     edit::Edit,
@@ -28,6 +28,8 @@ struct Preset {
     label: String,
     #[serde(skip_serializing)]
     values: Vec<Initial>,
+    #[serde(default, skip_serializing)]
+    folders: Vec<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -78,6 +80,7 @@ pub(super) fn schema() -> Schema {
             field("id", string(64)),
             field("label", string(96)),
             field("values", list(0, 32, initial)),
+            optional("folders", list(1, 12, string(128))),
         ],
     };
     Schema::Record {
@@ -92,7 +95,13 @@ pub(super) fn schema() -> Schema {
 
 impl Catalog {
     pub(super) fn validate(&self, fields: &[AuthoredField], path: &Path) -> Result<(), &'static str> {
-        let Some(AuthoredDefinition::Collection { fields, min_rows, .. }) = declared_field(fields, path) else {
+        let Some(AuthoredDefinition::Collection {
+            fields,
+            min_rows,
+            folder_depth,
+            ..
+        }) = declared_field(fields, path)
+        else {
             return Err("Missing scene item collection");
         };
         if *min_rows != self.minimum {
@@ -117,6 +126,14 @@ impl Catalog {
         for preset in &self.presets {
             if preset.label.trim().is_empty() || !ids.insert(&preset.id) {
                 return Err("Scene presets require distinct IDs and labels");
+            }
+            if preset.folders.len() > usize::from(folder_depth.unwrap_or_default())
+                || preset
+                    .folders
+                    .iter()
+                    .any(|label| label.trim().is_empty() || label.chars().any(char::is_control))
+            {
+                return Err("Invalid scene preset folder path");
             }
             let mut used = HashSet::new();
             for entry in &preset.values {
@@ -149,7 +166,8 @@ impl Binding {
     ) -> Result<Edit, String> {
         let (catalog, parent) = self.catalog(engine, root).ok_or("Scene item editing unavailable")?;
         let row = |uuid| {
-            children(engine, parent)
+            engine
+                .authored_collection_rows(parent)
                 .find(|r| r.node_data().meta.uuid == uuid)
                 .map(Node::id)
                 .ok_or("Unknown scene item")
@@ -166,7 +184,7 @@ impl Binding {
                     .iter()
                     .map(|v| (v.field.clone(), AuthoredFieldValue::Parameter(v.value.clone())))
                     .collect();
-                for child in children(engine, parent) {
+                for child in engine.authored_collection_rows(parent) {
                     reserved.insert(child.node_data().meta.label.to_lowercase());
                     if let Some(key) = &catalog.key {
                         let key = live_field(engine, child.id(), std::slice::from_ref(key))
@@ -194,13 +212,17 @@ impl Binding {
                     );
                 }
                 engine
-                    .prepare_authored_collection_append(parent, &format!("{} {index}", preset.label), values)
+                    .prepare_authored_grouped_append(
+                        parent,
+                        &preset.folders,
+                        &format!("{} {index}", preset.label),
+                        values,
+                    )
                     .map(|(_, edit)| edit)
-                    .map_err(|e| e.to_string())
             }
             Action::Remove(uuid) => {
                 let node = row(uuid)?;
-                if children(engine, parent).count() <= catalog.minimum as usize {
+                if engine.authored_collection_rows(parent).count() <= catalog.minimum as usize {
                     return Err("The collection requires its minimum row count".into());
                 }
                 Ok(Edit::RemoveNode { node })
@@ -222,21 +244,37 @@ impl Binding {
             return;
         };
         let Some(key) = &catalog.key else { return };
-        for edit in edits {
-            let Edit::AddUserItemTrees { items } = edit else {
-                continue;
-            };
-            for item in items.iter_mut().filter(|i| i.parent == parent) {
-                let field = item
-                    .tree
-                    .children
-                    .iter()
-                    .find(|c| c.node.node_data().meta.decl_id.0.as_str() == key.as_str());
-                if let Some(ParamValue::Str(text)) = field.and_then(|c| c.node.engine_param_snapshot()).map(|p| p.value)
-                    && !text.trim().is_empty()
-                {
-                    item.tree.node.node_data_mut().meta.label = text.trim().to_owned();
+        fn name(tree: &mut golden_core::edit::NodeTree, key: &LocalId) {
+            if tree
+                .node
+                .as_any()
+                .downcast_ref::<golden_core::node::Folder>()
+                .is_some_and(|f| f.is_authored_row_folder())
+            {
+                for child in &mut tree.children {
+                    name(child, key);
                 }
+                return;
+            }
+            let field = tree
+                .children
+                .iter()
+                .find(|c| c.node.node_data().meta.decl_id.0.as_str() == key.as_str());
+            if let Some(ParamValue::Str(text)) = field.and_then(|c| c.node.engine_param_snapshot()).map(|p| p.value)
+                && !text.trim().is_empty()
+            {
+                tree.node.node_data_mut().meta.label = text.trim().to_owned();
+            }
+        }
+        for edit in edits {
+            match edit {
+                Edit::AddUserItemTrees { items } => {
+                    for item in items.iter_mut().filter(|i| i.parent == parent) {
+                        name(&mut item.tree, key);
+                    }
+                }
+                Edit::AddNodeTree { tree, parent: p, .. } if *p == parent => name(tree, key),
+                _ => {}
             }
         }
     }

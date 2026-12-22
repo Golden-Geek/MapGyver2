@@ -318,6 +318,31 @@ rows supply one zero-filled texture row and dispatch `instancesPerRow`
 instances so a package can draw a background. The logical count at
 `frame[6].y` stays zero. Handle this case before drawing object geometry.
 
+### Folders in spatial collections
+
+Media source 1.15 supports Golden collections with `folderDepth` and a
+zero minimum. Set a scene preset's optional `folders` to an array of
+labels such as `["Layout", "Furniture"]`. Adding the preset creates missing
+folders in the same edit. Multiple presets can share a path.
+
+For generation or a replacement patch, use a `grouped` initializer in
+place of `collection` on a field that allows folders. Each entry supplies
+`path` and the usual row `fields`. The path is relative to that collection.
+
+```json
+{
+  "grouped": [
+    { "path": ["Layout", "Furniture"], "fields": { "key": { "parameter": { "Str": "desk" } } } }
+  ]
+}
+```
+
+Author the same paths in review samples. The geometry packer visits rows
+in depth-first order, so the first appearance of each branch determines
+its position. Use a stable key for motion and keep layer grouping separate.
+The 3D Editor follows the real folders, opens added items, and searches
+folder names, labels and keys. Empty branches are omitted in the outliner.
+
 ## Timelines
 
 Require `mapgyver.media.source@1` minor 2 to give each media instance its own
