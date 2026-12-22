@@ -95,20 +95,34 @@ const server = createServer(async (req, res) => {
 	calls.push(payload);
 	assert.equal(payload.model, model);
 	assert.equal(payload.reasoning_effort, 'none');
+	assert.equal(payload.temperature, 0.3);
+	assert.equal(payload.top_p, 0.87);
+	assert.equal(payload.top_k, 24);
+	assert.equal(payload.seed, 42);
+	assert.equal(payload.messages.length, 2);
+	const retry = payload.messages[0].content.includes('The previous');
 	const input = payload.messages[1].content;
 	if (input === 'wait') return;
 	let output = input === '#FF0000' ? { red: 255 } : { words: 1 };
-	if (input === 'invalid') output = { words: 99 };
+	if (input === 'invalid' || (input === 'recover' && !retry)) output = { words: 99 };
 	if (Array.isArray(input)) {
 		assert.equal(input.length, 2);
 		assert.match(input[0].image_url.url, /^data:image\/jpeg;base64,\/9j/);
-		assert.equal(input[1].text, 'Classify this image.');
+		assert(['Classify this image.', 'truncated image'].includes(input[1].text));
 		output = { red: 0 };
 	}
 	assert.deepEqual(payload.response_format.json_schema.schema.required, Object.keys(output));
 	res.end(
 		JSON.stringify({
-			choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(output) } }],
+			choices: [
+				{
+					finish_reason:
+						(!retry && input === 'truncate') || input?.[1]?.text === 'truncated image'
+							? 'length'
+							: 'stop',
+					message: { content: JSON.stringify(output), refusal: input === 'refuse' ? 'no' : null }
+				}
+			],
 			usage: { prompt_tokens: 32, completion_tokens: 5 }
 		})
 	);
@@ -163,6 +177,31 @@ async function check(reopen) {
 	assert.equal(child(providers, 'provider').data.param.value.Enum, 'lm_studio');
 	const local = child(providers, 'lm_studio');
 	const skip = child(local, 'skip_reasoning');
+	const configured = [
+		[local, 'custom_sampling', { Bool: true }],
+		[local, 'temperature', { Float: 0.3 }],
+		[local, 'top_p', { Float: 0.87 }],
+		[local, 'top_k', { Int: 24 }],
+		[local, 'seed', { Int: 42 }],
+		[local, 'timeout_seconds', { Int: 270 }],
+		[child(providers, 'chatgpt'), 'reasoning_effort', { Enum: 'high' }]
+	];
+	const write = async (node, value) =>
+		assert(
+			(await query('intent', { kind: 'setParam', node: node.node_id, value, behaviour: 'Append' }))
+				.success
+		);
+	assert.deepEqual(child(local, 'retry_invalid').data.param.value, { Bool: true });
+	for (const [parent, key, value] of configured) {
+		const param = child(parent, key);
+		if (reopen) assert.deepEqual(param.data.param.value, value);
+		else {
+			if (key === 'reasoning_effort') assert.equal(param.data.param.value.Enum, 'default');
+			if (key === 'custom_sampling') assert.equal(param.data.param.value.Bool, false);
+			await write(param, value);
+		}
+	}
+	if (reopen) evidence.providerSettingsPersisted = true;
 	assert.equal(skip.data.param.value.Bool, reopen);
 	if (!liveKey && !reopen) {
 		const ack = await query('intent', {
@@ -180,6 +219,15 @@ async function check(reopen) {
 	}
 	const picker = page.getByRole('combobox', { name: 'LM Studio model' });
 	await picker.waitFor();
+	if (!reopen) {
+		const temperature = page.getByText('Temperature', { exact: true }).first();
+		await temperature.waitFor();
+		await write(child(local, 'custom_sampling'), { Bool: false });
+		await temperature.waitFor({ state: 'hidden' });
+		await write(child(local, 'custom_sampling'), { Bool: true });
+		await temperature.waitFor();
+		evidence.samplingVisibility = true;
+	}
 	await picker.scrollIntoViewIfNeeded();
 	await page
 		.locator('.connection [role="alert"]')
@@ -259,6 +307,7 @@ async function check(reopen) {
 	if ((await chat.getAttribute('aria-checked')) === 'false') await chat.press('Enter');
 	const connect = page.getByRole('button', { name: 'Continue with ChatGPT', exact: true });
 	await connect.waitFor();
+	await page.getByText('Reasoning Effort', { exact: true }).first().waitFor();
 	await page.waitForFunction(() =>
 		Array.from(document.querySelectorAll('button')).some(
 			(button) => button.textContent.trim() === 'Continue with ChatGPT' && !button.disabled
@@ -334,13 +383,39 @@ async function check(reopen) {
 				});
 				assert.equal(reviewed.output, color === '#0000ff' ? 'red=0' : 'red=255');
 				evidence.review.push({ color, ...reviewed });
+				if (!liveKey) {
+					const before = calls.length;
+					await assert.rejects(
+						generate({ id: randomUUID(), input: 'truncated image', images: [patch] })
+					);
+					assert.equal(calls.length, before + 1);
+					evidence.noImageRetry = true;
+				}
 			}
 		}
 		if (!liveKey && name === 'word-count') {
-			assert.equal(calls.length, 3);
-			assert.equal(calls.filter((item) => Array.isArray(item.messages[1].content)).length, 1);
-			await assert.rejects(generate({ id: randomUUID(), input: 'invalid' }));
 			assert.equal(calls.length, 4);
+			evidence.recovery = {};
+			for (const input of ['truncate', 'recover']) {
+				const before = calls.length;
+				const reply = await generate({ id: randomUUID(), input });
+				assert.equal(reply.output, 'singular');
+				assert.equal(calls.length, before + 2);
+				assert.deepEqual(reply.usage, { inputTokens: 64, outputTokens: 10 });
+				evidence.recovery[input] = reply;
+			}
+			for (const [input, count, retry] of [
+				['invalid', 2, true],
+				['refuse', 1, true],
+				['invalid', 1, false]
+			]) {
+				const before = calls.length;
+				await write(child(local, 'retry_invalid'), { Bool: retry });
+				await assert.rejects(generate({ id: randomUUID(), input }));
+				assert.equal(calls.length, before + count);
+			}
+			await write(child(local, 'retry_invalid'), { Bool: true });
+			const requestsBeforeCancel = calls.length;
 			evidence.invalidRejected = true;
 			for (const action of ['cancel', 'revoke']) {
 				const id = randomUUID();
@@ -366,7 +441,7 @@ async function check(reopen) {
 				evidence[action] = true;
 			}
 			await assert.rejects(generate({ id: randomUUID() }));
-			assert.equal(calls.length, 6);
+			assert.equal(calls.length, requestsBeforeCancel + 2);
 			// A pending request from an unrelated, still-approved extension must also
 			// be invalidated if the user replaces the project during inference.
 			const registry = await invoke('manage_extensions', { request: { kind: 'status' } });
@@ -381,8 +456,8 @@ async function check(reopen) {
 				}),
 				/project changed|stale|generation/i
 			);
-			for (let n = 0; n < 100 && calls.length === 6; n++) await delay(50);
-			assert.equal(calls.length, 7);
+			for (let n = 0; n < 100 && calls.length === requestsBeforeCancel + 2; n++) await delay(50);
+			assert.equal(calls.length, requestsBeforeCancel + 3);
 			assert((await query('project-new', {})).ok);
 			await replaced;
 			assert.notEqual((await snapshot()).project_generation, graph.project_generation);

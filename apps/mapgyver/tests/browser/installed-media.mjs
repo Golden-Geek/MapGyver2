@@ -6,12 +6,15 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { openNativeEditor } from './native-editor.mjs';
 
-export async function openInstalledMedia(cases) {
+export async function openInstalledMedia(cases, { linkedAccount = false } = {}) {
 	assert(process.argv[2], 'Supply a fresh evidence directory');
 	const root = path.resolve(process.argv[2]);
 	await mkdir(root);
 	const profile = path.join(root, 'profile');
-	const environment = { LOCALAPPDATA: path.join(root, 'local') };
+	// Only explicitly opted-in account tests can use the installed account store.
+	const environment = linkedAccount
+		? { WEBVIEW2_USER_DATA_FOLDER: path.join(root, 'webview') }
+		: { LOCALAPPDATA: path.join(root, 'local') };
 	const executable = path.resolve(process.env.MAPGYVER_TEST_BINARY ?? 'target/debug/MapGyver.exe');
 	const run = promisify(execFile);
 	const sdk = path.join(root, 'host.json');
