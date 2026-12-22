@@ -105,6 +105,55 @@ a collection, omit `collection`, use empty `fields` and declare zero textures.
 The host dispatches one logical row. [Paper fold](../../apps/mapgyver/tests/fixtures/extensions/fold/extension.ts)
 uses this form with a nested color parameter and two views.
 
+### Grouping clips in the Sequence Editor
+
+With `mapgyver.media.source@1` minor 8 a source with a bound timeline may add
+`clipLayout` alongside `timeline`. Its two paths address distinct required enum
+parameters under settings. Cover every enum value exactly once. The Sequence
+Editor uses the Golden parameter editors for both settings. The following
+example combines the [Paper fold](../../apps/mapgyver/tests/fixtures/extensions/fold/extension.ts)
+layers and clips independently.
+
+```json
+{
+  "clipLayout": {
+    "layers": ["passes"],
+    "blocks": ["spans"],
+    "layerModes": [
+      { "value": "Original", "by": "source" },
+      { "value": "Joined", "by": "all", "label": "All inks" }
+    ],
+    "blockModes": [
+      { "value": "Original", "by": "source" },
+      { "value": "Joined", "by": "all" }
+    ]
+  }
+}
+```
+
+Layer modes apply within a single parent. Use `source` to preserve authored
+layers and `all` to combine populated layers under a label. For the other
+modes, supply `clipLayout.target` as a path to a text or enum field on each
+track. A source layer containing different targets stays intact.
+
+- `target` combines layers with the same target.
+- `partition` leaves layers matching the rule's `separate` target alone and
+  combines the others under its `label`.
+- `lookup` uses `clipLayout.lookup.collection`, a path from settings, and
+  `key` and `group` paths relative to its rows. These must name text or enum
+  parameters. Targets with missing or ambiguous keys stay separate.
+
+Block modes include `source`, `all`, `cues` and `markers`. The latter filters
+cue boundaries using a required Boolean at `clipLayout.marker` relative to the
+cue's authored fields. An action crossing a boundary stays whole. See the
+[Previs declaration](../../extensions/previs/extension.ts) for all four modes.
+
+The read-only `clipLayout` media operation accepts a sequence UUID in
+`sequence` and returns the bound settings UUID, track collection ID and layout,
+or null for an unbound sequence. Grouping affects display and multi-selection
+only. Gestures change the real clips' timing or enablement through standard
+history edits. The renderer and project file retain the original layers.
+
 ### Playing geometry tracks
 
 Require `mapgyver.media.source@1` minor 7 and declare a timeline on the

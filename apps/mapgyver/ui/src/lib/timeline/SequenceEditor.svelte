@@ -42,6 +42,15 @@
 	import { FilmstripCache } from './filmstrip-cache.svelte';
 	import { mediaIcons } from '../icons/tree';
 	import type { MediaKind } from '../media/generated/MediaKind';
+	import { MEDIA_NAMESPACE } from '../media/generated/constants';
+	import ClipLayoutBar from './ClipLayoutBar.svelte';
+	import {
+		clipRows,
+		groupTiming,
+		type ClipLayout,
+		type Row,
+		type DisplayBlock
+	} from './clip-layout';
 	import SequenceLayerRow from './SequenceLayerRow.svelte';
 	import AnimationCurveNodeEditor from 'golden_ui/components/common/AnimationCurveNodeEditor.svelte';
 	import {
@@ -277,12 +286,6 @@
 				})
 		)
 	);
-	type Row = {
-		node: UiNodeDto;
-		parent: number;
-		group: boolean;
-		blocks: { node: UiNodeDto; timing: BlockTiming }[];
-	};
 	const stableRows = stableList<Row>(
 		(a, b) =>
 			a.node === b.node &&
@@ -293,7 +296,7 @@
 					block.node === b.blocks[index].node && sameTiming(block.timing, b.blocks[index].timing)
 			)
 	);
-	const rows = $derived.by(() => {
+	const sourceRows = $derived.by(() => {
 		const result: Row[] = [];
 		function walk(parent: UiNodeDto) {
 			for (const node of children(parent)) {
@@ -327,6 +330,85 @@
 		walk(sequence);
 		return stableRows(result);
 	});
+	const sequenceId = $derived(sequence.uuid);
+	let layout = $state.raw<ClipLayout | null>(null);
+	let detail = $state(false);
+	$effect(() => {
+		const id = sequenceId;
+		void session.projectGeneration;
+		layout = null;
+		detail = false;
+		if (!cueTiming) return;
+		let current = true;
+		untrack(
+			() =>
+				void session
+					.invokeAppOperation(
+						{
+							kind: 'invokeAppOperation',
+							namespace: MEDIA_NAMESPACE,
+							operation: 'clipLayout',
+							payload: { sequence: id }
+						},
+						undefined,
+						{ activity: 'background' }
+					)
+					.then((value) => {
+						if (current) layout = value as ClipLayout | null;
+					})
+					.catch((error) => {
+						if (current) message = String(error);
+					})
+		);
+		return () => {
+			current = false;
+		};
+	});
+	const presentation = $derived(
+		clipRows(sourceRows, cues, layout, detail, {
+			children,
+			find: (uuid) => session.graph.state.nodesById.getByUuid(uuid),
+			locked: isTimelineLocked
+		})
+	);
+	const rows = $derived(presentation.rows);
+	function selectedGroup(items: UiNodeDto[]) {
+		const ids = session.selectedNodesIds;
+		return ids.length === items.length && items.every((n) => ids.includes(n.node_id));
+	}
+	const selectedClips = $derived.by(() => {
+		if (!layout) return [];
+		for (const row of rows)
+			for (const { members } of row.blocks) {
+				if (!members) continue;
+				const nodes = members.map((m) => m.node);
+				if (selectedGroup(nodes) && nodes.every((n) => !isTimelineLocked(n.node_id))) return nodes;
+			}
+		return [];
+	});
+	async function toggleCombined(nodes: UiNodeDto[]) {
+		if (!nodes.length || nodes.some((n) => isTimelineLocked(n.node_id) || !n.meta.can_be_disabled))
+			return;
+		const enabled = !nodes[0].meta.enabled;
+		const id = crypto.randomUUID();
+		try {
+			await session.sendIntent({
+				kind: 'beginEdit',
+				client_edit_id: id,
+				label: enabled ? 'Enable selection' : 'Disable selection'
+			});
+			try {
+				await session.sendIntents(
+					nodes.map((n) => ({ kind: 'patchMeta', node: n.node_id, patch: { enabled } }))
+				);
+			} finally {
+				await session.sendIntent({ kind: 'endEdit', client_edit_id: id });
+			}
+			message = '';
+		} catch (error) {
+			message = String(error);
+		}
+	}
 	const rowsByParent = $derived(Map.groupBy(rows, (row) => row.parent));
 	function startRowDrag(event: DragEvent, node: UiNodeDto) {
 		if (!event.dataTransfer || isTimelineLocked(node.node_id)) return;
@@ -348,7 +430,8 @@
 				: 'after';
 	}
 	function rowDropOwner(source: UiNodeDto, row: Row, zone: RowDropZone) {
-		if (source.node_id === row.node.node_id || isTimelineLocked(source.node_id)) return;
+		if (row.sources || source.node_id === row.node.node_id || isTimelineLocked(source.node_id))
+			return;
 		const owner = zone === 'inside' ? row.node : session.getNodeData(row.parent);
 		if (!owner || isTimelineLocked(owner.node_id)) return;
 		for (
@@ -1180,6 +1263,20 @@
 			active?.finish(phase === 'cancel');
 		}
 	}
+	function commitGroup(block: DisplayBlock, handle: BlockHandle, next: BlockTiming) {
+		try {
+			const edits = groupTiming(block, handle, next, fps).flatMap(({ node, timing, original }) =>
+				(Object.keys(timingFields) as (keyof BlockTiming)[])
+					.filter((key) => Math.abs(timing[key] - original[key]) > 1e-6)
+					.map((key) =>
+						set(timingNode(node), timingFields[key], { kind: 'float', value: timing[key] })
+					)
+			);
+			void editTogether('Edit grouped clips', edits);
+		} catch (error) {
+			message = String(error);
+		}
+	}
 	function editBlockGesture(
 		block: UiNodeDto,
 		handle: BlockHandle,
@@ -1467,6 +1564,17 @@
 			{/key}
 		</div>
 	</div>
+	{#if presentation.controls.length}
+		<ClipLayoutBar
+			{session}
+			controls={presentation.controls}
+			conflicts={presentation.conflicts}
+			{detail}
+			toggle={() => (detail = !detail)}
+			selection={selectedClips.length}
+			enabled={selectedClips[0]?.meta.enabled ?? false}
+			ontoggle={() => void toggleCombined(selectedClips)} />
+	{/if}
 	{@render drawRows(sequence.node_id, 0, false)}
 	<ContextMenu
 		bind:open={menuOpen}
@@ -1508,12 +1616,16 @@
 				</div>
 			{/if}
 			{#snippet contents()}
-				{@const spans = overlaps(row)}
+				{@const spans = row.slots ? [] : overlaps(row)}
 				{#each row.blocks as block (block.node.uuid)}
 					{@const mediaKind = mediaKinds.get(block.node.uuid)}
 					{@const audio = block.node.node_type === audioBlock}
 					<div
 						class="clip-item"
+						data-clip-count={block.members?.length}
+						class:stacked={!mini && !!row.slots}
+						style:--slot-top={row.slots ? (100 * (block.slot ?? 0)) / row.slots + '%' : undefined}
+						style:--slot-height={row.slots ? 100 / row.slots + '%' : undefined}
 						data-timeline-clip={block.node.node_type === clipBlock ? block.node.uuid : undefined}
 						class:disabled-clip={block.node.node_type === clipBlock && !block.node.meta.enabled}
 						data-sequence-block={isFileBlock(block.node.node_type) ? block.node.uuid : undefined}
@@ -1523,7 +1635,7 @@
 							sourceDuration={mediaDurations.get(block.node.uuid)}
 							timelineDuration={duration}
 							{view}
-							label={block.node.meta.label}
+							label={block.title ?? block.node.meta.label}
 							labelIcon={audio
 								? audioIcon
 								: isPresetBlock(block.node.node_type)
@@ -1535,18 +1647,35 @@
 							{magnet}
 							{fps}
 							targets={targets(block.node.uuid)}
-							selected={selectedId === block.node.node_id}
-							onselect={() => select(block.node)}
-							onrename={block.node.meta.user_permissions.can_edit_name
+							selected={block.members
+								? selectedGroup(block.members.map((m) => m.node))
+								: selectedId === block.node.node_id}
+							onselect={() =>
+								block.members
+									? session.selectNodes(
+											block.members.map((m) => m.node.node_id),
+											'REPLACE'
+										)
+									: select(block.node)}
+							onrename={!block.members && block.node.meta.user_permissions.can_edit_name
 								? (label) => rename(block.node.uuid, label)
 								: undefined}
-							ondoubleclick={isFileBlock(block.node.node_type)
-								? (handle, timing) => fileBlockDoubleClick(block.node, block.timing, handle, timing)
-								: undefined}
+							ondoubleclick={block.members
+								? () => (detail = true)
+								: isFileBlock(block.node.node_type)
+									? (handle, timing) =>
+											fileBlockDoubleClick(block.node, block.timing, handle, timing)
+									: undefined}
 							onpreview={(timing) =>
 								timing ? editingClips.add(block.node.uuid) : editingClips.delete(block.node.uuid)}
-							oneditgesture={(handle, next, phase) =>
-								editBlockGesture(block.node, handle, next, phase)}>
+							oneditgesture={(handle, next, phase) => {
+								if (block.members) {
+									if (phase === 'commit') commitGroup(block, handle, next);
+								} else if (layout && !detail && block.node.node_type === clipBlock) {
+									// Keep the dragged block mounted until pointer-up even if it changes buckets.
+									if (phase === 'commit') void edit(block.node, block.timing, next);
+								} else editBlockGesture(block.node, handle, next, phase);
+							}}>
 							{#snippet filmstrip(timing)}
 								{#if isFileBlock(block.node.node_type)}
 									{@const fullLength = boundBlockTiming(
@@ -1606,15 +1735,19 @@
 			{/snippet}
 			<SequenceLayerRow
 				node={row.node}
+				combined={!!row.sources}
+				slots={row.slots}
+				title={row.title}
+				ontoggle={() => void toggleCombined(row.sources ?? [])}
 				{mini}
 				{locked}
 				{parentLocked}
-				selected={selectedId === row.node.node_id}
+				selected={row.sources ? selectedGroup(row.sources) : selectedId === row.node.node_id}
 				dropZone={rowDrop?.uuid === row.node.uuid && rowDrop.zone !== 'after-group'
 					? rowDrop.zone
 					: undefined}
 				onmini={() => (minimized = toggle(minimized, row.node.uuid))}
-				onlock={() => toggleLayerLock(row.node)}
+				onlock={() => (row.sources ?? [row.node]).forEach(toggleLayerLock)}
 				ondragstart={(event) => startRowDrag(event, row.node)}
 				ondragend={clearRowDrag}
 				ondragover={(event) => rowDragOver(event, row)}
@@ -1628,7 +1761,13 @@
 						folded = folded.filter((id) => id !== row.node.uuid);
 					} else folded = toggle(folded, row.node.uuid);
 				}}
-				onselect={() => select(row.node)}
+				onselect={() =>
+					row.sources
+						? session.selectNodes(
+								row.sources.map((n) => n.node_id),
+								'REPLACE'
+							)
+						: select(row.node)}
 				onadd={(type) =>
 					create(
 						row.node,
@@ -1657,7 +1796,10 @@
 						class="block-track"
 						data-clip-layer={row.node.node_type === clipLayer ? row.node.uuid : undefined}
 						role="presentation"
-						ondblclick={(event) => addBlockAt(row.node, event)}>
+						ondblclick={(event) => {
+							if (row.sources && !(event.target as Element).closest('.block')) detail = true;
+							else addBlockAt(row.node, event);
+						}}>
 						{@render contents()}
 					</div>
 				{:else if row.node.node_type === 'golden.timeline.curve'}
@@ -1811,6 +1953,17 @@
 	}
 	.clip-item {
 		display: contents;
+	}
+	.clip-item.stacked {
+		display: block;
+		position: absolute;
+		inset-inline: 0;
+		top: var(--slot-top);
+		height: var(--slot-height);
+		pointer-events: none;
+	}
+	.stacked :global(.block) {
+		pointer-events: auto;
 	}
 	.disabled-clip :global(.block) {
 		opacity: 0.45;

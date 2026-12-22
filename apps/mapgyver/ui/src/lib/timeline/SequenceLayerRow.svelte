@@ -15,6 +15,10 @@
 	import { audioLayer, isFileLayer } from './block-layers';
 	let {
 		node,
+		combined,
+		slots = 1,
+		title,
+		ontoggle,
 		group,
 		folded,
 		mini,
@@ -35,6 +39,10 @@
 		children
 	}: {
 		node: UiNodeDto;
+		combined: boolean;
+		slots?: number;
+		title?: string;
+		ontoggle: () => void;
 		group: boolean;
 		folded: boolean;
 		mini: boolean;
@@ -69,7 +77,7 @@
 	let draft = $state('');
 	let input = $state<HTMLInputElement>();
 	async function rename() {
-		if (locked || !node.meta.user_permissions.can_edit_name) return;
+		if (combined || locked || !node.meta.user_permissions.can_edit_name) return;
 		draft = node.meta.label;
 		editing = true;
 		await tick();
@@ -104,11 +112,11 @@
 	}
 	function armDrag(event: PointerEvent) {
 		(event.currentTarget as HTMLDivElement).draggable =
-			!locked && event.button === 0 && isLayerSurface(event.target);
+			!combined && !locked && event.button === 0 && isLayerSurface(event.target);
 	}
 	function beginDrag(event: DragEvent) {
 		if (event.target !== event.currentTarget) return;
-		if (locked) {
+		if (combined || locked) {
 			event.preventDefault();
 			return;
 		}
@@ -140,7 +148,7 @@
 	class:mini
 	class:resizing={resize !== null}
 	style:--row-color={getContainerColorForNode(node)}
-	style:height={(mini ? 28 : expanded) + 'px'}>
+	style:height={(mini ? 28 : Math.max(expanded, slots * 30)) + 'px'}>
 	<div bind:this={card} class="label" class:selected data-sequence-layer-card data-drop={dropZone}>
 		<div class="titlebar">
 			{#if group}
@@ -152,7 +160,20 @@
 			{/if}
 			<img class="type-icon" src={getIconURLForNode(node)} alt="" draggable="false" />
 			{#if node.meta.can_be_disabled}
-				<span class="enable" inert={locked}><EnableButton {node} /></span>
+				<span class="enable" inert={locked}>
+					{#if combined}
+						<button
+							class="combined-toggle"
+							type="button"
+							role="switch"
+							aria-label="Toggle grouped layers"
+							aria-checked={node.meta.enabled}
+							title="Toggle grouped layers"
+							onclick={ontoggle}></button>
+					{:else}
+						<EnableButton {node} />
+					{/if}
+				</span>
 			{/if}
 			{#if editing && !locked}
 				<input
@@ -170,12 +191,13 @@
 					class="name"
 					data-local-context-menu
 					aria-current={selected ? 'true' : undefined}
-					title={node.meta.label}
+					title={title ?? node.meta.label}
 					oncontextmenu={(event) => {
 						event.preventDefault();
 						event.stopPropagation();
 						onselect();
-						if (!locked) openNodeContextMenu(node.node_id, event.clientX, event.clientY);
+						if (!combined && !locked)
+							openNodeContextMenu(node.node_id, event.clientX, event.clientY);
 					}}
 					ondblclick={rename}
 					onkeydown={(e) => {
@@ -183,10 +205,10 @@
 							e.preventDefault();
 							void rename();
 						}
-					}}>{node.meta.label}</button>
+					}}>{title ?? node.meta.label}</button>
 			{/if}
 			<span class="space"></span>
-			{#if items.length && (group || (!mini && !isFileLayer(node.node_type)))}
+			{#if !combined && items.length && (group || (!mini && !isFileLayer(node.node_type)))}
 				<NodeAddButton {node} {items} disabled={locked} onCreateItem={(i) => onadd(i.node_type)} />
 			{/if}
 			<button
@@ -218,7 +240,7 @@
 					{#if mini}<rect x="7.25" y="3.5" width="1.5" height="9" rx=".75" />{/if}
 				</svg>
 			</button>
-			{#if node.meta.user_permissions.can_remove_and_duplicate}
+			{#if !combined && node.meta.user_permissions.can_remove_and_duplicate}
 				<IconButton
 					icon={removeIcon}
 					label={'Remove ' + node.meta.label}
@@ -394,6 +416,17 @@
 		stroke: currentColor;
 		stroke-width: 1.4;
 		stroke-linecap: round;
+	}
+	.titlebar .combined-toggle {
+		background: #0007;
+		width: 0.55rem;
+		height: 0.55rem;
+		padding: 0;
+		border: 1px solid #ffffff60;
+		border-radius: 50%;
+	}
+	.titlebar .combined-toggle[aria-checked='true'] {
+		background: var(--gc-color-node-enabled);
 	}
 	.enable {
 		display: flex;

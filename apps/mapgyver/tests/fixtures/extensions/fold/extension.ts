@@ -10,7 +10,7 @@ export default defineExtension({
 	version: '2.0.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 7 },
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 8 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
 	],
 	permissions: [{ kind: 'gpu', scope: 'triangles', required: true }],
@@ -151,6 +151,40 @@ export default defineExtension({
 			label: 'Paper fold',
 			help: '',
 			fields: [
+				{
+					id: 'passes',
+					label: 'Paper layers',
+					required: true,
+					help: '',
+					definition: {
+						kind: 'parameter',
+						default: { Enum: 'Original' },
+						constraints: {
+							policy: 'Reject',
+							enum_options: [
+								{ variant_id: 'original', label: 'Original', value: { Enum: 'Original' } },
+								{ variant_id: 'joined', label: 'Joined', value: { Enum: 'Joined' } }
+							]
+						}
+					}
+				},
+				{
+					id: 'spans',
+					label: 'Time spans',
+					required: true,
+					help: '',
+					definition: {
+						kind: 'parameter',
+						default: { Enum: 'Original' },
+						constraints: {
+							policy: 'Reject',
+							enum_options: [
+								{ variant_id: 'original', label: 'Original', value: { Enum: 'Original' } },
+								{ variant_id: 'joined', label: 'Joined', value: { Enum: 'Joined' } }
+							]
+						}
+					}
+				},
 				{
 					id: 'view',
 					label: 'Lens rig',
@@ -293,6 +327,18 @@ export default defineExtension({
 				renderer: 'draw',
 				output: 'triangles',
 				editor: 'scene',
+				clipLayout: {
+					layers: ['passes'],
+					blocks: ['spans'],
+					layerModes: [
+						{ value: 'Original', by: 'source' },
+						{ value: 'Joined', by: 'all', label: 'All inks' }
+					],
+					blockModes: [
+						{ value: 'Original', by: 'source' },
+						{ value: 'Joined', by: 'all' }
+					]
+				},
 				timeline: {
 					cue: 'studio.fold:cue',
 					layer: 'studio.fold:layer',
