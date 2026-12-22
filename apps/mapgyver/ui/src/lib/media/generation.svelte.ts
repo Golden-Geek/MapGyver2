@@ -58,7 +58,20 @@ function buildPatch(media: string, guard: Inputs['guard'], output: Output) {
 	return { media, guard, settings: output.settings ?? {}, ...(layers ? { layers } : {}) };
 }
 
+// Session-only timings by service, provider, model and action. Never keep
+// prompts, images or project identifiers. Model work can vary substantially.
+const timings = new Map<string, number[]>();
+function remember(key: string, seconds: number) {
+	const samples = [...(timings.get(key) ?? []), seconds].slice(-5);
+	timings.delete(key);
+	if (timings.size >= 32) timings.delete(timings.keys().next().value!);
+	timings.set(key, samples);
+}
 class Generation {
+	started = $state(0);
+	estimate = $state(0);
+	task = $state('');
+	progress = $state.raw<{ done: number; total: number; frame: number; image: string }>();
 	readonly session: WorkbenchSession;
 	readonly media: string;
 	readonly title: string;
@@ -67,7 +80,14 @@ class Generation {
 	source = $state.raw<Inputs>();
 	result = $state.raw<Output>();
 	phase = $state<
-		'loading' | 'ready' | 'generating' | 'rendering' | 'review' | 'applying' | 'failed'
+		| 'loading'
+		| 'ready'
+		| 'generating'
+		| 'validating'
+		| 'rendering'
+		| 'review'
+		| 'applying'
+		| 'failed'
 	>('loading');
 	error = $state('');
 	tokens = $state({ input: 0, output: 0 });
@@ -136,6 +156,21 @@ class Generation {
 			return;
 		const reviewFrames = visual ? this.result?.reviewFrames : undefined;
 		const reviewImages = visual ? [this.sheet.split(',')[1]] : [];
+		const mode = visual
+			? 'Reviewing frames'
+			: previous
+				? 'Repairing proposal'
+				: 'Generating proposal';
+		const key = JSON.stringify([source.service, source.provider, source.model, mode]);
+		const history =
+			timings
+				.get(key)
+				?.slice()
+				.sort((a, b) => a - b) ?? [];
+		this.estimate = history.length >= 2 ? history[Math.floor((history.length - 1) / 2)] : 0;
+		this.started = performance.now();
+		this.task = mode;
+		this.progress = undefined;
 		this.phase = 'generating';
 		try {
 			// Reject edits made while reviewing the disclosure before any data leaves the app.
@@ -160,6 +195,8 @@ class Generation {
 				this.controller.signal
 			);
 			if (!this.current()) return;
+			remember(key, (performance.now() - this.started) / 1000);
+			this.phase = 'validating';
 			this.tokens.input += reply.usage.inputTokens;
 			this.tokens.output += reply.usage.outputTokens;
 			const result = reply.output as Output;
@@ -200,7 +237,11 @@ class Generation {
 							proposal: result.proposal,
 							frames: result.reviewFrames
 						},
-						this.controller.signal
+						this.controller.signal,
+						(done, frame, image) => {
+							if (this.current())
+								this.progress = { done, frame, image, total: result.reviewFrames!.length };
+						}
 					);
 					if (!this.current()) return;
 				}

@@ -6,7 +6,8 @@ const plugin = 'plugin:mapgyver-media-preview|';
 // returned by a package. The displayed sheet is exactly what review sends.
 export async function draftPreview(
 	request: { media: string; guard: unknown; proposal: unknown; frames: number[] },
-	signal: AbortSignal
+	signal: AbortSignal,
+	progress: (done: number, frame: number, image: string) => void
 ) {
 	signal.throwIfAborted();
 	const id = crypto.randomUUID();
@@ -15,10 +16,28 @@ export async function draftPreview(
 	};
 	signal.addEventListener('abort', cancel, { once: true });
 	try {
-		const data = await invoke<string[]>(plugin + 'stage_frames', { request: { ...request, id } });
-		signal.throwIfAborted();
-		if (!data.length || data.length > 8 || data.length !== request.frames.length)
-			throw Error('Missing preview frames.');
+		const data: string[] = [];
+		if (
+			!request.frames.length ||
+			request.frames.length > 8 ||
+			request.frames.some(
+				(n, i) => !Number.isSafeInteger(n) || n < 0 || (i > 0 && n <= request.frames[i - 1])
+			)
+		)
+			throw Error('Invalid preview frames.');
+		// A small first batch gives immediate visual feedback. Keep later frames
+		// together to share the native render setup. No partial sheet can be sent.
+		for (const end of [1, 4, 8]) {
+			if (data.length === request.frames.length) break;
+			const frames = request.frames.slice(data.length, end);
+			const chunk = await invoke<string[]>(plugin + 'stage_frames', {
+				request: { ...request, frames, id }
+			});
+			signal.throwIfAborted();
+			if (chunk.length !== frames.length) throw Error('Missing preview frames.');
+			data.push(...chunk);
+			progress(data.length, frames.at(-1)!, 'data:image/jpeg;base64,' + chunk.at(-1));
+		}
 		const images = await Promise.all(
 			data.map(async (encoded) => {
 				const image = new Image();

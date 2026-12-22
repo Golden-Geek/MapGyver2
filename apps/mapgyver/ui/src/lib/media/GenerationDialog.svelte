@@ -3,6 +3,21 @@
 	import { generation } from './generation.svelte';
 	const job = $derived(generation.current);
 	let expanded = $state(false);
+	let elapsed = $state(0);
+	const busy = $derived(job && ['generating', 'validating', 'rendering'].includes(job.phase));
+	$effect(() => {
+		if (!busy || !job) return;
+		const start = job.started;
+		const update = () => {
+			elapsed = Math.max(0, Math.floor((performance.now() - start) / 1000));
+		};
+		update();
+		const timer = setInterval(update, 500);
+		return () => clearInterval(timer);
+	});
+	function duration(seconds: number) {
+		return Math.floor(seconds / 60) + ':' + String(Math.floor(seconds % 60)).padStart(2, '0');
+	}
 	const providers: Record<string, string> = {
 		lm_studio: 'LM Studio · Local',
 		chatgpt: 'ChatGPT',
@@ -98,12 +113,44 @@
 						{/each}
 					{/if}
 				</div>
-			{:else if job.phase === 'generating'}
-				<p role="status">
-					Generating a proposal… Your scene will stay unchanged until you apply it.
-				</p>
-			{:else if job.phase === 'rendering'}
-				<p role="status">Rendering draft frames locally…</p>
+			{:else if busy}
+				{@const progress = job.progress}
+				<div class="busy">
+					<div class="provider">
+						<strong role="status"
+							>{job.phase === 'generating'
+								? job.task
+								: job.phase === 'validating'
+									? 'Checking proposal'
+									: 'Rendering locally'}</strong>
+						<span>{duration(elapsed)} elapsed</span>
+					</div>
+					{#if job.phase === 'rendering' && progress}
+						<progress aria-label="Draft frames rendered" max={progress.total} value={progress.done}
+						></progress>
+						<img src={progress.image} alt={'Draft frame ' + progress.frame} />
+						<small
+							>{progress.done} of {progress.total} frames rendered · Frame {progress.frame}</small>
+					{:else}
+						<progress aria-label="Generation in progress"></progress>
+						{#if job.phase === 'generating' && job.estimate >= 1}
+							<small
+								>{elapsed < job.estimate
+									? 'About ' +
+										duration(Math.ceil(job.estimate - elapsed)) +
+										' remaining based on recent requests'
+									: 'Taking longer than recent requests'}</small>
+						{/if}
+						{#if job.sheet}
+							<img alt="Previous draft" src={job.sheet} />
+							<small>Previous draft · Waiting for revision</small>
+						{:else}
+							<small
+								>Frames appear after validation. Your scene stays unchanged until you apply the
+								proposal.</small>
+						{/if}
+					{/if}
+				</div>
 			{:else if job.phase === 'review' && job.result}
 				{@const result = job.result}
 				<div class="review" class:withFrames={!!job.sheet}>
@@ -164,6 +211,27 @@
 {/if}
 
 <style>
+	.busy {
+		display: grid;
+		gap: 0.65rem;
+		min-inline-size: 0;
+	}
+	.busy progress {
+		inline-size: 100%;
+		block-size: 0.5rem;
+		accent-color: var(--gc-color-accent);
+	}
+	.busy img {
+		max-inline-size: 100%;
+		max-block-size: 33vh;
+		justify-self: center;
+		object-fit: contain;
+		border-radius: 0.35rem;
+	}
+	.busy span {
+		font-variant-numeric: tabular-nums;
+	}
+
 	:global(.gc-confirmation-dialog):has(.withFrames) {
 		inline-size: min(54rem, calc(100vw - 2.5rem));
 	}
