@@ -18,6 +18,8 @@ pub(super) struct Binding {
     pub(super) service: ContractKey,
     #[serde(default)]
     pub(super) frame_size: bool,
+    #[serde(default)]
+    reference_images: bool,
     pub(super) focus: Option<super::edits::focus::Binding>,
     pub(super) settings: Vec<Vec<LocalId>>,
     pub(super) cue_fields: Vec<Vec<LocalId>>,
@@ -36,6 +38,10 @@ pub(super) fn schema() -> Schema {
     Schema::Record {
         fields: vec![
             field("service", string(192)),
+            super::Field {
+                required: false,
+                ..field("referenceImages", Schema::Boolean)
+            },
             super::Field {
                 required: false,
                 ..field("focus", super::edits::focus::schema())
@@ -131,6 +137,17 @@ impl Binding {
                 .validate(context, fields, timeline)
                 .map_err(|why| invalid(DiagnosticPhase::Prepare, why))?;
         }
+        if self.reference_images
+            && self
+                .settings
+                .iter()
+                .any(|path| path.last().is_some_and(|id| id.as_str() == "references"))
+        {
+            return Err(invalid(
+                DiagnosticPhase::Prepare,
+                "Reference metadata must come from the user",
+            ));
+        }
         check_paths(
             fields,
             &self.settings,
@@ -188,9 +205,11 @@ impl Binding {
         else {
             return Err("Select a model in AI Providers".into());
         };
-        Ok(
-            json!({"guard":snapshot["guard"],"service":self.service,"input":input,"provider":provider,"model":model.trim()}),
-        )
+        let mut request = json!({"guard":snapshot["guard"],"service":self.service,"input":input,"provider":provider,"model":model.trim()});
+        if self.reference_images {
+            request["referenceImages"] = json!(true);
+        }
+        Ok(request)
     }
 }
 

@@ -402,7 +402,8 @@ contract](../../golden/packages/golden-sdk/README.md) for permissions,
 The desktop asks for explicit generation and separate approval to apply.
 It checks the reviewed inputs and provider selection, then validates the
 draft against the original guard. Editing a cue invalidates a pending draft.
-The initial request contains no images.
+The initial request contains no images unless the user attaches references
+and approves the preview described below.
 
 The desktop's **Auto-correct** setting is per request. With explicit opt-in,
 the host can repeat text repair while issues or warnings remain. Return an
@@ -413,6 +414,41 @@ same model. The host checks the original guard and provider before each pass.
 Use consistent, specific diagnostics. Automatic corrections keep a valid
 proposal when the revision fails or has an equal or larger nonzero warning
 count. Repeated diagnostics stop repair. Applying a proposal remains manual.
+
+### Accepting visual references
+
+On `mapgyver.media.source@1` minor 12, opt in with
+`generation.referenceImages: true`. The app offers a temporary drawing
+board and a local raster importer in both generation and focused editing.
+Users preview the exact JPEGs and captions, then approve one request to
+the displayed model. A text request omits the `references` key.
+
+Declare the following optional input in each applicable service, including
+the request nested in `compose-generation`. Keep `references` out of the
+settings paths. The app supplies it only after confirmation.
+
+```ts
+const references = schema.list(
+    schema.record([
+        schema.field('caption', schema.string(131072)),
+        schema.field('at', schema.number(0, 86400), false)
+    ]), 8, 1
+);
+// Include schema.field('references', references, false) in the request.
+```
+
+In `prepare`, put the ordered metadata in the model input. Each optional
+`at` is a time in seconds. When the user includes drawing details, the
+displayed caption also lists block and arrow labels, normalized sRGB ink,
+and normalized endpoints measured from the top left. The extension sees the
+same caption. Size the service budgets for the entire prompt and references.
+Return the number of references as `imageCount`
+and allow zero through eight in the output schema. Golden checks this
+against the separately supplied JPEGs. Extensions never receive image
+bytes, paths or filenames. A repair receives no references. Continue to
+handle explicit frame review separately. [Previs](../../extensions/previs/custom.ts)
+and [Enamel](../../apps/mapgyver/tests/fixtures/extensions/enamel/extension.ts)
+show how to distinguish these inputs.
 
 ### Editing selected rows
 
@@ -450,8 +486,8 @@ The desktop resolves selected rows and mentions, keeps UUIDs local,
 checks the original values and shows a diff. The host checks membership,
 the original project guard, field types and parameter constraints before
 applying the changes together. A focused patch cannot replace collections,
-layers or frame size. No timeline or frame data beyond the selected rows
-is included in this request.
+layers or frame size. The app sends only the selected rows and prompt,
+plus any explicitly approved references.
 
 ### Staging a generated view
 

@@ -1,3 +1,4 @@
+import { attachments, type Reference } from './references';
 import { draftPreview } from './draft-preview';
 import { type FocusRow, resolveFocus, selection, focusedInput, focusedChanges } from './focus';
 import {
@@ -11,6 +12,7 @@ import { MEDIA_NAMESPACE } from './generated/constants';
 
 type Data = Parameters<WorkbenchSession['invokeAppOperation']>[0]['payload'];
 type Inputs = {
+	referenceImages?: boolean;
 	focusService?: string;
 	focusRows?: FocusRow[];
 	guard: { owner: GenerationAction['owner'] };
@@ -95,6 +97,34 @@ class Generation {
 	readonly project: WorkbenchSession['projectGeneration'];
 	readonly controller = new AbortController();
 	source = $state.raw<Inputs>();
+	references = $state.raw<Reference[]>([]);
+	referencePage = $state<'edit' | 'share'>();
+	reading = $state(false);
+	get duration() {
+		return typeof this.source?.input.duration === 'number' ? this.source.input.duration : 0;
+	}
+	get validReferences() {
+		return (
+			!this.reading &&
+			this.references.every(
+				(entry) =>
+					entry.at == null ||
+					(Number.isFinite(entry.at) && entry.at >= 0 && entry.at <= this.duration)
+			)
+		);
+	}
+	request() {
+		if (!this.current() || !this.validReferences || this.referencePage === 'edit') return;
+		if (this.references.length && this.referencePage !== 'share') {
+			this.referencePage = 'share';
+			return;
+		}
+		const images =
+			this.referencePage === 'share' && this.source?.referenceImages ? this.references : [];
+		this.referencePage = undefined;
+		if (this.phase === 'focus') return this.suggest(images);
+		if (this.phase === 'ready') return this.generate(false, images);
+	}
 	rows = $state.raw<FocusRow[]>([]);
 	picked = $state<string[]>([]);
 	prompt = $state('');
@@ -127,11 +157,12 @@ class Generation {
 			this.fail(e);
 		}
 	}
-	async suggest() {
+	private async suggest(images: Reference[]) {
 		const source = this.source;
 		if (!source?.focusService || !this.current() || this.phase !== 'focus' || !this.canEdit) return;
 		const { targets } = this.scope;
-		const input = focusedInput(this.prompt, targets);
+		const { metadata, reviewImages } = attachments(images);
+		const input = { ...focusedInput(this.prompt, targets), ...metadata };
 		this.error = '';
 		this.task = 'Editing selection';
 		this.estimate = 0;
@@ -147,6 +178,7 @@ class Generation {
 					owner: source.guard.owner,
 					service: source.focusService,
 					input,
+					reviewImages,
 					expected: [source.provider, source.model]
 				},
 				this.controller.signal
@@ -312,7 +344,7 @@ class Generation {
 			this.fail(e);
 		}
 	}
-	async generate(visual = false) {
+	async generate(visual = false, images: Reference[] = []) {
 		const initial = this.phase === 'ready';
 		const repeatVisual = visual && this.reviewRevisions;
 		this.reviewRevisions = false;
@@ -320,7 +352,7 @@ class Generation {
 		const start = this.rounds;
 		this.correction = '';
 		this.error = '';
-		await this.attempt(visual, !initial && repeatVisual);
+		await this.attempt(visual, !initial && repeatVisual, initial ? images : []);
 		while (
 			this.current() &&
 			this.phase === 'review' &&
@@ -346,7 +378,7 @@ class Generation {
 				(outstanding ? outstanding + ' unresolved' : 'No reported issues');
 		}
 	}
-	private async attempt(visual: boolean, automatic: boolean) {
+	private async attempt(visual: boolean, automatic: boolean, images: Reference[] = []) {
 		const source = this.source;
 		if (!source || !this.current() || this.dirty || !['ready', 'review'].includes(this.phase))
 			return;
@@ -358,12 +390,15 @@ class Generation {
 		)
 			return;
 		const reviewFrames = visual ? this.result?.reviewFrames : undefined;
-		const reviewImages = visual ? [this.sheet.split(',')[1]] : [];
+		const { metadata, reviewImages } = attachments(images);
+		if (visual) reviewImages.push(this.sheet.split(',')[1]);
 		const mode = visual
 			? 'Reviewing frames'
 			: previous
 				? 'Repairing proposal'
-				: 'Generating proposal';
+				: images.length
+					? 'Generating with references'
+					: 'Generating proposal';
 		const key = JSON.stringify([source.service, source.provider, source.model, mode]);
 		const history =
 			timings
@@ -397,7 +432,7 @@ class Generation {
 					service: source.service,
 					input: previous
 						? { ...source.input, previous, ...(visual && { reviewFrames }) }
-						: source.input,
+						: { ...source.input, ...metadata },
 					reviewImages,
 					expected: [source.provider, source.model]
 				},
@@ -490,6 +525,9 @@ class Generation {
 				this.error =
 					'Showing the previous valid proposal. ' + (e instanceof Error ? e.message : String(e));
 				this.phase = 'review';
+			} else if (images.length && this.current() && !this.result) {
+				this.error = e instanceof Error ? e.message : String(e);
+				this.phase = 'ready';
 			} else this.fail(e);
 		}
 	}

@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { ConfirmationDialog } from 'golden_ui';
+	import { outgoingCaption } from './references';
+	import ReferenceBoard from './ReferenceBoard.svelte';
 	import { displayRow } from './focus';
 	import { generation, ratios, type Ratio } from './generation.svelte';
 	const job = $derived(generation.current);
@@ -43,6 +45,46 @@
 			];
 		const active = job;
 		const buttons = [];
+		if (job.referencePage === 'edit')
+			return [
+				{
+					id: 'done',
+					label: 'Done',
+					tone: 'primary' as const,
+					disabled: !job.validReferences,
+					action: () => {
+						active.referencePage = undefined;
+					}
+				},
+				{ id: 'cancel', label: 'Cancel generation', action: () => active.close() }
+			];
+		if (job.referencePage === 'share')
+			return [
+				{
+					id: 'send',
+					label:
+						'Send with ' +
+						job.references.length +
+						(job.references.length === 1 ? ' image' : ' images'),
+					tone: 'primary' as const,
+					disabled: !job.validReferences,
+					action: () => active.request()
+				},
+				{
+					id: 'edit',
+					label: 'Edit references',
+					action: () => {
+						active.referencePage = 'edit';
+					}
+				},
+				{
+					id: 'back',
+					label: 'Back',
+					action: () => {
+						active.referencePage = undefined;
+					}
+				}
+			];
 		if (job.phase === 'ready' && job.dirty)
 			buttons.push({
 				id: 'save',
@@ -54,19 +96,19 @@
 		else if (job.phase === 'ready')
 			buttons.push({
 				id: 'generate',
-				label: 'Generate',
+				label: job.references.length ? 'Review & send' : 'Generate',
 				tone: 'primary' as const,
-				action: () => active.generate()
+				action: () => active.request()
 			});
 		if (job.phase === 'ready' && !job.dirty && job.source?.focusService)
 			buttons.push({ id: 'focus', label: 'Edit selection', action: () => active.focus() });
 		if (job.phase === 'focus') {
 			buttons.push({
 				id: 'suggest',
-				label: 'Suggest changes',
+				label: job.references.length ? 'Review & send' : 'Suggest changes',
 				tone: 'primary' as const,
 				disabled: !job.canEdit,
-				action: () => active.suggest()
+				action: () => active.request()
 			});
 			buttons.push({
 				id: 'back',
@@ -141,7 +183,34 @@
 			<div class="provider">
 				<strong>{providers[source.provider] ?? source.provider}</strong><span>{source.model}</span>
 			</div>
-			{#if job.phase === 'ready'}
+			{#if job.referencePage === 'edit'}
+				<ReferenceBoard
+					bind:entries={job.references}
+					bind:busy={job.reading}
+					width={job.width || 16}
+					height={job.height || 9}
+					duration={job.duration} />
+			{:else if job.referencePage === 'share'}
+				<div class="brief references">
+					<strong>Review images for {source.model}</strong>
+					<small
+						>Send these JPEGs and captions once with {job.phase === 'focus'
+							? 'your request and selected rows'
+							: 'your scene directions'}. Automatic corrections use text only.</small>
+					{#if job.phase === 'focus'}<p>
+							{job.prompt} · {job.scope.targets.map(displayRow).join(', ')}
+						</p>{/if}
+					{#each job.references as item, i}
+						<figure>
+							<figcaption>
+								<strong>#{i + 1}{item.at != null ? ' · ' + item.at + ' s' : ''}</strong>
+								{outgoingCaption(item)}
+							</figcaption>
+							<img alt={'Outgoing reference ' + (i + 1)} src={item.jpeg} />
+						</figure>
+					{/each}
+				</div>
+			{:else if job.phase === 'ready'}
 				<div class="brief">
 					{#if source.input.frameSize}
 						<div class="format">
@@ -217,7 +286,9 @@
 				<small
 					>{job.dirty
 						? 'Save these settings to the media before generating. You can undo this edit.'
-						: 'Generate sends these directions without images. Review the draft before applying changes.'}</small>
+						: job.references.length
+							? 'Review the attached images and captions before sending.'
+							: 'Generate sends these directions without images. Review the draft before applying changes.'}</small>
 			{:else if job.phase === 'focus'}
 				{@const scope = job.scope}
 				<div class="brief selection">
@@ -276,8 +347,10 @@
 					{/if}
 				</div>
 				<small
-					>Only the request and selected rows are sent. Select tracks explicitly to edit animated
-					values. No frames are shared.</small>
+					>{job.references.length
+						? 'Review the images before sending them with your request and selected rows.'
+						: 'Only the request and selected rows are sent. No frames are shared.'} Select tracks explicitly
+					to edit animated values.</small>
 			{:else if job.phase === 'focused' && job.diff}
 				<div class="brief selection">
 					<strong>Review selected changes</strong>
@@ -399,6 +472,29 @@
 				</div>
 			{:else if job.phase === 'applying'}<p role="status">Applying changes…</p>
 			{/if}
+			{#if source.referenceImages && !job.referencePage && (job.phase === 'ready' || job.phase === 'focus')}
+				<div class="attachments">
+					<button
+						type="button"
+						disabled={job.phase === 'ready' && job.dirty}
+						onclick={() => {
+							if (job) {
+								job.error = '';
+								job.referencePage = 'edit';
+							}
+						}}
+						>{job.references.length
+							? 'References (' + job.references.length + ')'
+							: 'Add references'}</button>
+					{#each job.references as item}<img alt="" src={item.jpeg} />{/each}
+					{#if job.references.length}<button
+							type="button"
+							onclick={() => {
+								if (job) job.references = [];
+							}}>Remove all</button
+						>{:else}<span>Pictures or sketches · optional</span>{/if}
+				</div>
+			{/if}
 			{#if job.tokens.input || job.tokens.output}<small
 					>{job.tokens.input} input tokens · {job.tokens.output} output tokens</small
 				>{/if}
@@ -407,6 +503,66 @@
 {/if}
 
 <style>
+	:global(.gc-confirmation-dialog:has(.board)),
+	:global(.gc-confirmation-dialog):has(.references) {
+		inline-size: min(54rem, calc(100vw - 2.5rem));
+	}
+	.references figure {
+		margin: 0;
+		display: grid;
+		gap: 0.45rem;
+		background: #0002;
+		border-radius: 0.4rem;
+		padding: 0.65rem;
+	}
+	.references figcaption,
+	.references p {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+	.references img {
+		max-width: 100%;
+		max-height: 42vh;
+		justify-self: center;
+		cursor: zoom-in;
+	}
+	.references img:active {
+		max-height: none;
+		cursor: zoom-out;
+	}
+	.attachments {
+		display: flex;
+		align-items: center;
+		gap: 0.5rem;
+		flex-wrap: wrap;
+		font-size: 0.81rem;
+	}
+	.attachments span {
+		opacity: 0.72;
+	}
+	.attachments img {
+		width: 2.5rem;
+		height: 1.75rem;
+		object-fit: contain;
+		border-radius: 0.2rem;
+	}
+	.attachments button {
+		color: inherit;
+		font: inherit;
+		border: 1px solid #ffffff30;
+		background: #ffffff08;
+		border-radius: 0.35rem;
+		padding: 0.38rem 0.55rem;
+		cursor: pointer;
+	}
+	.attachments button:disabled {
+		opacity: 0.45;
+		cursor: default;
+	}
+	.attachments button:hover:enabled {
+		background: #ffffff18;
+	}
+
 	.selection {
 		grid-template-rows: auto;
 	}

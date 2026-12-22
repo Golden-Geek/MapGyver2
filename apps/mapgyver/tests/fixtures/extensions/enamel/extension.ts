@@ -6,11 +6,20 @@ const settings = 'studio.enamel:settings';
 const owner = 'studio.enamel';
 const key = 'studio.enamel.framing@1';
 const scope = 'framing';
-const budget = { maxInputBytes: 8192, maxOutputBytes: 8192, timeoutMs: 200 };
+const budget = { maxInputBytes: 65536, maxOutputBytes: 65536, timeoutMs: 200 };
 const fov = schema.number(1, 179);
 const result = schema.record([schema.field('fov', fov)]);
 const frames = schema.list(schema.integer(0, 0), 1, 1);
+const references = schema.list(
+	schema.record([
+		schema.field('caption', schema.string(131072)),
+		schema.field('at', schema.number(0, 86400), false)
+	]),
+	8,
+	1
+);
 const input = schema.record([
+	schema.field('references', references, false),
 	schema.field(
 		'frameSize',
 		schema.record([
@@ -54,6 +63,7 @@ const focusFields = ['location', 'size', 'turn', 'z', 'paint'];
 const focusNames = ['location', 'size', 'turn', 'z', 'paint'];
 const numbers = schema.list(schema.number(-1000000, 1000000), 4, 1);
 const focusInput = schema.record([
+	schema.field('references', references, false),
 	schema.field('prompt', schema.string(8192)),
 	schema.field(
 		'rows',
@@ -95,10 +105,10 @@ export default defineExtension({
 	id: 'studio.enamel',
 	name: 'Enamel tiles',
 	description: 'Overlapping tiles with a separate depth channel.',
-	version: '2.1.0',
+	version: '2.2.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 11 },
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 12 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
 	],
 	permissions: [
@@ -128,7 +138,7 @@ export default defineExtension({
 						schema.record([
 							schema.field('instructions', schema.string(2048)),
 							schema.field('input', schema.string(131072)),
-							schema.field('imageCount', schema.integer(0, 0))
+							schema.field('imageCount', schema.integer(0, 8))
 						])
 					)
 				},
@@ -163,13 +173,13 @@ export default defineExtension({
 					id: 'prepare',
 					handler: 'prepare',
 					scope,
-					budget,
+					budget: focusBudget,
 					input: schema.document(input),
 					output: schema.document(
 						schema.record([
 							schema.field('instructions', schema.string(128)),
-							schema.field('input', schema.string(4096)),
-							schema.field('imageCount', schema.integer(0, 1))
+							schema.field('input', schema.string(131072)),
+							schema.field('imageCount', schema.integer(0, 8))
 						])
 					)
 				},
@@ -185,7 +195,7 @@ export default defineExtension({
 					id: 'compose-generation',
 					handler: 'compose-generation',
 					scope,
-					budget,
+					budget: focusBudget,
 					input: schema.document(
 						schema.record([schema.field('request', input), schema.field('result', result)])
 					),
@@ -217,13 +227,18 @@ export default defineExtension({
 			instructions:
 				'Edit only selected tiles. Return changes indexed by zero-based row slot. Each value is an array matching its original length. Use linear RGBA for paint.',
 			input: JSON.stringify(request),
-			imageCount: 0
+			imageCount: request.references?.length ?? 0
 		}));
 		ctx.services.bind('focus-finish', (value) => value);
 		ctx.services.bind('focus-compose', ({ result }) => result);
 		ctx.services.bind('prepare', ({ share_sample, ...request }) => ({
-			imageCount: share_sample && request.previous && request.reviewFrames ? 1 : 0,
-			instructions: 'Recommend a vertical field of view in degrees.',
+			imageCount: request.previous
+				? share_sample && request.reviewFrames
+					? 1
+					: 0
+				: (request.references?.length ?? 0),
+			instructions:
+				'Recommend a vertical field of view in degrees. Use attached references in order as framing examples.',
 			input: JSON.stringify(request)
 		}));
 		ctx.services.bind('finish', (value) => value);
@@ -496,6 +511,7 @@ export default defineExtension({
 				output: 'triangles',
 				editor: 'scene',
 				generation: {
+					referenceImages: true,
 					focus: { service: focusKey, collection: ['tiles'], fields: focusFields },
 					service: key,
 					frameSize: true,
