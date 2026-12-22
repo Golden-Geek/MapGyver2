@@ -8,7 +8,7 @@ use super::super::{
 use super::{AppEngine, Edit, LocalId, Node, NodeId, ParamValue, SequenceNode, Value, children, json};
 use golden_core::{
     extensions::{AuthoredField, ServiceEffect, ServiceExecution},
-    node::NodeUuid,
+    node::{Folder, NodeUuid},
     parameter::ParameterEventBehaviour,
 };
 use golden_timeline::nodes::{BlockNode, CLIP, ClipLayerNode, ClipNode, GroupNode};
@@ -277,7 +277,8 @@ impl Binding {
     ) -> Result<Value, String> {
         let mut result = vec![];
         for row in self.rows(engine, root, sequence)? {
-            let meta = &engine.nodes.get(row.id).ok_or("Missing focus row")?.node_data().meta;
+            let node = engine.nodes.get(row.id).ok_or("Missing focus row")?.node_data();
+            let meta = &node.meta;
             let read = |field: &LocalId| -> Result<ParamValue, String> {
                 let id = live_field(engine, row.id, std::slice::from_ref(field)).ok_or("Missing focused parameter")?;
                 Ok(engine
@@ -300,6 +301,21 @@ impl Binding {
                 item["start"] = json!(start);
                 item["duration"] = json!(duration);
             } else {
+                let mut folders = Vec::new();
+                let mut parent = node.parent;
+                while let Some(folder) = parent
+                    .and_then(|id| engine.nodes.get(id))
+                    .and_then(|node| node.as_any().downcast_ref::<Folder>())
+                    .filter(|folder| folder.is_authored_row_folder())
+                {
+                    let node = folder.node_data();
+                    folders.push(json!({"id": node.meta.uuid, "label": node.meta.label}));
+                    parent = node.parent;
+                }
+                if !folders.is_empty() {
+                    folders.reverse();
+                    item["folders"] = json!(folders);
+                }
                 if let Some(context) = &self.context {
                     item["enabled"] = json!(
                         engine

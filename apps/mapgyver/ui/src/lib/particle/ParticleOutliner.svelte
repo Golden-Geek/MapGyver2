@@ -6,7 +6,7 @@
 		type UiNodeDto,
 		type WorkbenchSession
 	} from 'golden_ui';
-	import { authoredRows } from '../media/authored-rows.ts';
+	import { authoredRowLabel, authoredRows } from '../media/authored-rows.ts';
 	import { createUserItemAndSelect } from 'golden_ui/store/ui-intents';
 	import type { UiCreatableUserItem } from 'golden_ui';
 	import type { SpatialObject } from './scene';
@@ -85,16 +85,7 @@
 		return id && id.kind === 'str' ? id.value.trim() : '';
 	}
 	function display(node: UiNodeDto) {
-		const id = key(node);
-		const label = node.meta.label;
-		if (!id || (label !== id && !/^Row(?: \d+)*$/.test(label))) return label;
-		const name = id
-			.replace(/([a-z])([A-Z])/g, '$1 $2')
-			.replace(/([a-zA-Z])(\d+)/g, '$1 $2')
-			.replace(/[_./-]+/g, ' ')
-			.replace(/\s+/g, ' ')
-			.trim();
-		return name ? name[0].toUpperCase() + name.slice(1) : label;
+		return authoredRowLabel(node.meta.label, key(node));
 	}
 	const presets = $derived.by(() => {
 		const base = catalog?.parent.creatable_user_items?.[0];

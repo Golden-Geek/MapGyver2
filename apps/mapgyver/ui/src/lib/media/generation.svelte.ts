@@ -147,6 +147,7 @@ export class Generation {
 	scene = $state.raw<ReturnType<typeof sceneContext>>();
 	rows = $state.raw<FocusRow[]>([]);
 	picked = $state<string[]>([]);
+	collapsedFolders = $state.raw(new Set<string>());
 	prompt = $state('');
 	filter = $state('');
 	diff = $state.raw<ReturnType<typeof focusedChanges>>();
@@ -155,6 +156,19 @@ export class Generation {
 	}
 	get canEdit() {
 		return !!this.prompt.trim() && !!this.scope.targets.length && !this.scope.errors.length;
+	}
+	setPicked(ids: string[], checked: boolean) {
+		const picked = new Set(this.picked);
+		for (const id of ids) {
+			if (checked) picked.add(id);
+			else picked.delete(id);
+		}
+		this.picked = [...picked];
+	}
+	toggleFolder(id: string) {
+		const collapsed = new Set(this.collapsedFolders);
+		if (!collapsed.delete(id)) collapsed.add(id);
+		this.collapsedFolders = collapsed;
 	}
 	private async readRows() {
 		const { focusRows, ...source } = (await operation(this.session, 'mediaGenerationInputs', {
@@ -180,11 +194,11 @@ export class Generation {
 	private async suggest(images: Reference[]) {
 		const source = this.source;
 		if (!source?.focusService || !this.current() || this.phase !== 'focus' || !this.canEdit) return;
-		const { targets } = this.scope;
+		const { targets, wholeScene } = this.scope;
 		const { metadata, reviewImages } = attachments(images);
 		const input = { ...focusedInput(this.prompt, targets), ...metadata };
 		this.error = '';
-		this.task = 'Editing selection';
+		this.task = wholeScene ? 'Revising scene' : 'Revising selected targets';
 		this.estimate = 0;
 		this.started = performance.now();
 		this.phase = 'generating';
