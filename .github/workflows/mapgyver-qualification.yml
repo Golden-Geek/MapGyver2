@@ -148,7 +148,9 @@ jobs:
           ARCHITECTURE: ${{ matrix.architecture }}
         shell: bash
         run: |
-          if ! command -v ffprobe >/dev/null; then HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg; fi
+          fixture_bin="$RUNNER_TEMP/mapgyver-test-bin"
+          bash apps/mapgyver/tests/native_output/prepare-macos-ffmpeg.sh "$ARCHITECTURE" "$fixture_bin"
+          export PATH="$fixture_bin:$PATH"
           shopt -s nullglob
           packages=("$RUNNER_TEMP"/previs-package/*.zip)
           test "${#packages[@]}" -eq 1
