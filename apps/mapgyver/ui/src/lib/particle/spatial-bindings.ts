@@ -14,9 +14,16 @@ type Path = string[];
 type Transform = { path: Path; position: Path; rotation: Path | null; scale: Path | null };
 type Camera = { path: Path; eye: Path; target: Path; fov: Path | null; roll: Path | null };
 export interface SpatialBindings {
+	items?: {
+		key: string | null;
+		visibility: string | null;
+		minimum: number;
+		presets: { id: string; label: string }[];
+	} | null;
 	objects: Transform[];
 	camera: Camera | null;
 }
+export type SceneItems = NonNullable<SpatialBindings['items']> & { parent: UiNodeDto };
 
 // Resolve paths against the current graph so undo and row mutations keep the
 // existing editor selection and gestures bound to live Golden parameters.

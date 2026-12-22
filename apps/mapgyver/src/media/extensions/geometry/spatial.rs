@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 pub(super) struct Spatial {
     objects: Vec<Object>,
     camera: Option<Camera>,
+    pub(super) items: Option<super::items::Catalog>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -56,6 +57,10 @@ pub(super) fn schema(path: impl Fn() -> Schema) -> Schema {
     };
     Schema::Record {
         fields: vec![
+            Field {
+                required: false,
+                ..field("items", super::items::schema())
+            },
             field(
                 "objects",
                 Schema::List {
@@ -113,6 +118,16 @@ impl Spatial {
 
     pub(super) fn validate(&self, layout: &Binding, fields: &[AuthoredField]) -> ContractResult<()> {
         let reject = |msg| invalid(DiagnosticPhase::Prepare, msg);
+        if let Some(items) = &self.items {
+            let path = layout
+                .collection
+                .as_ref()
+                .ok_or_else(|| reject("Scene items require a geometry collection"))?;
+            if !self.objects.iter().any(|object| object.path == *path) {
+                return Err(reject("Scene items require spatial bindings on their collection"));
+            }
+            items.validate(fields, path).map_err(|why| reject(why))?;
+        }
         if self.objects.is_empty() && self.camera.is_none() {
             return Err(reject("A spatial editor requires at least one object or camera"));
         }

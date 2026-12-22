@@ -105,10 +105,10 @@ export default defineExtension({
 	id: 'studio.enamel',
 	name: 'Enamel tiles',
 	description: 'Overlapping tiles with a separate depth channel.',
-	version: '2.2.0',
+	version: '2.3.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 12 },
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 13 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
 	],
 	permissions: [
@@ -512,6 +512,7 @@ export default defineExtension({
 				editor: 'scene',
 				generation: {
 					referenceImages: true,
+					cueTitles: true,
 					focus: { service: focusKey, collection: ['tiles'], fields: focusFields },
 					service: key,
 					frameSize: true,
@@ -529,6 +530,12 @@ export default defineExtension({
 				},
 				geometry: {
 					spatial: {
+						items: {
+							minimum: 1,
+							presets: [
+								{ id: 'tile', label: 'Tile', values: [{ field: 'z', value: { Float: 0.65 } }] }
+							]
+						},
 						objects: [
 							{
 								path: ['tiles'],

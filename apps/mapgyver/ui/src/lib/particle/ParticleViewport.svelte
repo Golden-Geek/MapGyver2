@@ -867,6 +867,7 @@
 			linkedObject={motion ? selection?.node.node_id : undefined}
 			{external}
 			menus={extension?.menus}
+			catalog={extension?.items}
 			behavior={extension?.behavior}
 			{objects}
 			{session}

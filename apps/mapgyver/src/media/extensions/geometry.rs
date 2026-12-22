@@ -21,6 +21,7 @@ use serde::Deserialize;
 use std::sync::Arc;
 
 mod animation;
+pub(super) mod items;
 pub(in crate::media) use animation::editor;
 mod spatial;
 pub(in crate::media) use animation::Playback;

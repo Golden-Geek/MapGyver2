@@ -3,6 +3,14 @@
 	import type { UiNodeDto } from 'golden_ui';
 
 	const [getVisibility, setVisibility] = createContext<{
+		item: (node: UiNodeDto) => {
+			name: string;
+			visible: boolean | null;
+			disabled: boolean;
+			atMinimum: boolean;
+			show: (visible: boolean) => void;
+			remove: () => void;
+		} | null;
 		behavior: (node: UiNodeDto) => (() => void) | null;
 		hasControl: (node: UiNodeDto) => boolean;
 		isInactive: (node: UiNodeDto) => boolean;
@@ -21,7 +29,49 @@
 	const shown = $derived(!overridden && visibility.isShown(node.uuid));
 	const editBehavior = $derived(visibility.behavior(node));
 	const inactive = $derived(visibility.isInactive(node));
+	const item = $derived(visibility.item(node));
 </script>
+
+{#if item}
+	{#if item.visible !== null}
+		{@const title = item.visible
+			? 'Hide ' + item.name + ' from output'
+			: 'Show ' + item.name + ' in output'}
+		<button
+			class="gizmo-visibility"
+			type="button"
+			aria-label={title}
+			{title}
+			aria-pressed={item.visible}
+			disabled={item.disabled}
+			onpointerdown={(e) => e.stopPropagation()}
+			onclick={(e) => {
+				e.stopPropagation();
+				if (item) item.show(!item.visible);
+			}}>
+			<svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
+				<path d="M1 4q0-1 1-1h7q1 0 1 1v8q0 1-1 1H2q-1 0-1-1zM11 6l4-2v8l-4-2z" />
+			</svg>
+		</button>
+	{/if}
+	<button
+		class="gizmo-visibility remove"
+		type="button"
+		aria-label={'Remove ' + item.name}
+		title={item.atMinimum
+			? 'Minimum object count reached. Add another object first.'
+			: 'Remove ' + item.name}
+		disabled={item.disabled || item.atMinimum}
+		onpointerdown={(e) => e.stopPropagation()}
+		onclick={(e) => {
+			e.stopPropagation();
+			item?.remove();
+		}}>
+		<svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
+			<path fill-rule="evenodd" d="M6 1h4l1 2h3v2H2V3h3zM3 6h10l-1 9H4zm3 1v6h1V7zm3 0v6h1V7z" />
+		</svg>
+	</button>
+{/if}
 
 {#if inactive}
 	<span class="inactive" role="img" aria-label="Enabled but inactive" title="Enabled but inactive">
@@ -74,6 +124,15 @@
 {/if}
 
 <style>
+	.gizmo-visibility.remove {
+		color: var(--gc-color-text);
+	}
+	.gizmo-visibility.remove:disabled {
+		opacity: 0.35;
+	}
+	.gizmo-visibility.remove:not(:disabled):hover {
+		color: #ff8585;
+	}
 	.inactive {
 		display: grid;
 		place-items: center;

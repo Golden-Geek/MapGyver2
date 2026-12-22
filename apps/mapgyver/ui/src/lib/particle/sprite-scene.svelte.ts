@@ -183,6 +183,16 @@ export function extensionScene(session: WorkbenchSession, media: UiNodeDto, root
 			: null;
 	}
 	return {
+		get items() {
+			const items = info?.spatial?.items;
+			const parent =
+				items &&
+				info?.collection?.reduce<UiNodeDto | undefined>(
+					(node, id) => node && children(session, node).find((c) => c.decl_id === id),
+					session.getNodeData(root.node_id) ?? undefined
+				);
+			return items && parent ? { ...items, parent } : undefined;
+		},
 		get behavior() {
 			return control('code');
 		},

@@ -39,6 +39,8 @@ struct Inputs {
 
 struct Target<'a> {
     root: NodeId,
+    #[cfg(particle_gpu)]
+    geometry: Option<super::geometry::Binding>,
     sequence: Option<&'a SequenceNode>,
     generation: Option<super::generation::Binding>,
     guard: Value,
@@ -76,6 +78,8 @@ fn target(engine: &AppEngine, media: MediaId) -> Result<Target<'_>, String> {
     });
     Ok(Target {
         root,
+        #[cfg(particle_gpu)]
+        geometry: source.geometry,
         sequence,
         guard,
         generation: source.generation,
@@ -269,6 +273,8 @@ struct Patch {
     guard: Value,
     settings: Fields,
     focus: Option<focus::Patch>,
+    #[cfg(particle_gpu)]
+    item: Option<super::geometry::items::Action>,
     #[serde(rename = "frameSize")]
     frame_size: Option<golden_video::Extent2D>,
     layers: Option<Vec<Layer>>,
@@ -284,6 +290,25 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: &Value) -> Result<V
     if patch.guard != target.guard {
         return Err("Extension inputs changed. Prepare the patch again.".into());
     }
+    #[cfg(particle_gpu)]
+    if let Some(item) = patch.item {
+        if !patch.settings.is_empty() || patch.layers.is_some() || patch.frame_size.is_some() || patch.focus.is_some() {
+            return Err("Scene item actions must be independent edits".into());
+        }
+        let geometry = target.geometry.as_ref().ok_or("Missing spatial source")?;
+        let mut reserved = std::collections::HashSet::new();
+        if matches!(item, super::geometry::items::Action::Add(_))
+            && let Some(binding) = target.generation.as_ref().and_then(|b| b.focus.as_ref())
+        {
+            let rows = binding.snapshot(engine, target.root, target.sequence)?;
+            for entry in rows.as_array().ok_or("Missing item snapshot")? {
+                if let Some(name) = entry["name"].as_str() {
+                    reserved.insert(name.to_lowercase());
+                }
+            }
+        }
+        return Ok(vec![geometry.item_edit(engine, target.root, item, reserved)?]);
+    }
     if let Some(focus) = patch.focus {
         if !patch.settings.is_empty() || patch.layers.is_some() || patch.frame_size.is_some() {
             return Err("Focused edits cannot replace settings or layers".into());
@@ -298,9 +323,13 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: &Value) -> Result<V
     let mut edits = Vec::new();
     if !patch.settings.is_empty() {
         edits.extend(engine.prepare_authored_patch(target.root, values(patch.settings))?);
+        #[cfg(particle_gpu)]
+        if let Some(geometry) = &target.geometry {
+            geometry.name_rows(engine, target.root, &mut edits);
+        }
     }
     if let Some(extent) = patch.frame_size {
-        if !target.generation.is_some_and(|binding| binding.frame_size) {
+        if !target.generation.as_ref().is_some_and(|binding| binding.frame_size) {
             return Err("This source does not support generation sizing".into());
         }
         edits.extend(authoring::resolution_edits(
@@ -311,6 +340,53 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: &Value) -> Result<V
     }
     if let Some(layers) = patch.layers {
         let seq = target.sequence.ok_or("Source has no timeline")?;
+        if let Some(binding) = target.generation.as_ref().filter(|binding| binding.cue_titles) {
+            let timeline = seq.timeline_binding().ok_or("Missing timeline binding")?;
+            let manager = seq.cue_manager_id().ok_or("Missing cue manager")?;
+            for cue in children(engine, manager).filter_map(|n| n.as_any().downcast_ref::<CueNode>()) {
+                let label = &cue.node_data().meta.label;
+                let Some(suffix) = label.strip_prefix("Cue") else {
+                    continue;
+                };
+                if !suffix.is_empty()
+                    && (!suffix.starts_with(' ') || !suffix.trim().chars().all(|c| c.is_ascii_digit()))
+                {
+                    continue;
+                }
+                let input = read(engine, timeline.fields(engine, cue.id())?, &binding.cue_fields)?;
+                let Some(text) = input.iter().find_map(|value| match value {
+                    ParamValue::Str(s) if !s.trim().is_empty() => Some(s.trim()),
+                    _ => None,
+                }) else {
+                    continue;
+                };
+                let title = text
+                    .split(". ")
+                    .next()
+                    .unwrap_or(text)
+                    .split(['\n', '!', '?', ';'])
+                    .next()
+                    .unwrap_or(text)
+                    .trim_end_matches('.')
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let title = if title.chars().count() > 44 {
+                    format!("{}…", title.chars().take(43).collect::<String>().trim_end())
+                } else {
+                    title
+                };
+                if !title.is_empty() {
+                    edits.push(Edit::PatchMeta {
+                        node: cue.id(),
+                        patch: golden_core::node::NodeMetaPatch {
+                            label: Some(title),
+                            ..Default::default()
+                        },
+                    });
+                }
+            }
+        }
         if layers.len() > 256 || layers.iter().map(|l| l.clips.len()).sum::<usize>() > 2048 {
             return Err("Too many layers or clips".into());
         }

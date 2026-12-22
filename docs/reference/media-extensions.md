@@ -271,6 +271,38 @@ Include a `timeline` on the same source to show both editor actions on the
 media row. The spatial declaration describes how to edit the base pose.
 It does not assign motion to timeline clips.
 
+### Editing a spatial collection
+
+Media source 1.13 adds an optional `geometry.spatial.items` palette for the
+geometry collection. Each preset initializes typed fields on a new Golden
+row. The host fills other defaults from the authored schema. For example,
+the Enamel package declares a single tile preset.
+
+```json
+{
+  "minimum": 1,
+  "presets": [
+    { "id": "tile", "label": "Tile", "values": [{ "field": "z", "value": { "Float": 0.65 } }] }
+  ]
+}
+```
+
+Match `minimum` to the collection's `minRows`. Set `key` to a required
+string field for unique IDs and readable default row titles. The host
+reserves live IDs and target names in the declared focus tracks when adding.
+Set `visibility` to a required Boolean field used by your shader to control
+output. Gizmo visibility stays local to the editor.
+
+The editor uses the guard from `extensionInputs` to submit one `item`
+action with empty `settings` to `applyExtensionPatch`. Choose
+`{add: presetId}`, `{remove: rowUuid}` or `{visibility: {row: rowUuid, visible: false}}`.
+The host resolves presets and row membership again before committing.
+Removal leaves tracks in place. Use stable IDs to resolve targets.
+
+With `generation.cueTitles: true`, replacing layers also names default
+numbered cues from the first nonempty string in `cueFields` order.
+The host preserves custom titles and undoes the changes with the scene.
+
 ## Timelines
 
 Require `mapgyver.media.source@1` minor 2 to give each media instance its own

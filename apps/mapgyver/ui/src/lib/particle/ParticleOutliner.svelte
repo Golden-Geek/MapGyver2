@@ -9,6 +9,8 @@
 	import { createUserItemAndSelect } from 'golden_ui/store/ui-intents';
 	import type { UiCreatableUserItem } from 'golden_ui';
 	import type { SpatialObject } from './scene';
+	import type { SceneItems } from './spatial-bindings';
+	import { MEDIA_NAMESPACE } from '../media/generated/constants';
 	import { forceIcon } from '../icons/particle';
 	import emitterIcon from '../icons/nodes/particle-emitter.svg';
 	import forceCategoryIcon from '../icons/nodes/particle-force.svg';
@@ -30,6 +32,7 @@
 		media,
 		scene,
 		menus = [],
+		catalog,
 		behavior = null,
 		objects,
 		external = false,
@@ -43,6 +46,7 @@
 		media: UiNodeDto;
 		scene: UiNodeDto;
 		external?: boolean;
+		catalog?: SceneItems;
 		linkedObject?: number;
 		menus?: { parent: number; item: UiCreatableUserItem }[];
 		behavior?: UiNodeDto | null;
@@ -56,8 +60,84 @@
 	// bindings participate in the outliner, selection and gizmo filters.
 	let query = $state('');
 	const fixedObjects = $derived(external ? objects : []);
+	const isItem = (node: UiNodeDto) =>
+		!!catalog && session.graph.state.parentById.get(node.node_id) === catalog.parent.node_id;
+	function field(node: UiNodeDto, id?: string | null) {
+		if (!id) return;
+		const child = children(session, node).find((c) => c.decl_id === id);
+		return child?.data.kind === 'parameter' ? child.data.param.value : undefined;
+	}
+	function key(node: UiNodeDto) {
+		const id = isItem(node) && field(node, catalog?.key);
+		return id && id.kind === 'str' ? id.value.trim() : '';
+	}
+	function display(node: UiNodeDto) {
+		const id = key(node);
+		const label = node.meta.label;
+		if (!id || (label !== id && !/^Row(?: \d+)*$/.test(label))) return label;
+		const name = id
+			.replace(/([a-z])([A-Z])/g, '$1 $2')
+			.replace(/([a-zA-Z])(\d+)/g, '$1 $2')
+			.replace(/[_./-]+/g, ' ')
+			.replace(/\s+/g, ' ')
+			.trim();
+		return name ? name[0].toUpperCase() + name.slice(1) : label;
+	}
+	const presets = $derived.by(() => {
+		const base = catalog?.parent.creatable_user_items?.[0];
+		return base && catalog
+			? catalog.presets.map((p) => ({ ...base, item_kind: p.id, label: p.label }))
+			: [];
+	});
+	let busy = $state(false);
+	let message = $state('');
+	type Data = Parameters<WorkbenchSession['invokeAppOperation']>[0]['payload'];
+	let adding = $state.raw<{ media: string; known: Set<string> } | null>(null);
+	$effect(() => {
+		if (!adding) return;
+		const row = fixedObjects.find((o) => isItem(o.node) && !adding?.known.has(o.node.uuid));
+		if (adding.media !== media.uuid) adding = null;
+		else if (row) {
+			adding = null;
+			query = '';
+			session.selectNode(row.node.node_id, 'REPLACE');
+		}
+	});
+	async function editItem(
+		item: { add: string } | { remove: string } | { visibility: { row: string; visible: boolean } }
+	) {
+		if (blocked || busy || !catalog) return;
+		const id = media.uuid;
+		const invoke = (operation: string, payload: Data) =>
+			session.invokeAppOperation(
+				{ kind: 'invokeAppOperation', namespace: MEDIA_NAMESPACE, operation, payload },
+				undefined,
+				{ activity: operation === 'applyExtensionPatch' ? 'user' : 'background' }
+			);
+		busy = true;
+		message = '';
+		try {
+			const { guard } = (await invoke('extensionInputs', { media: id })) as { guard: Data };
+			if (media.uuid !== id) return;
+			if ('add' in item)
+				adding = {
+					media: id,
+					known: new Set(children(session, catalog.parent).map((n) => n.uuid))
+				};
+			await invoke('applyExtensionPatch', { media: id, guard, settings: {}, item });
+		} catch (e) {
+			adding = null;
+			message = String(e);
+		} finally {
+			busy = false;
+		}
+	}
 	const matching = $derived(
-		fixedObjects.filter((o) => o.node.meta.label.toLowerCase().includes(query.trim().toLowerCase()))
+		fixedObjects.filter(({ node }) =>
+			[display(node), key(node)].some((value) =>
+				value.toLowerCase().includes(query.trim().toLowerCase())
+			)
+		)
 	);
 	const isTreeNode = (node: UiNodeDto | null): node is UiNodeDto =>
 		!!node && node.node_type.startsWith('mapgyver.particle.');
@@ -145,6 +225,18 @@
 		if (outliner.hasPointerCapture(pointerId)) outliner.releasePointerCapture(pointerId);
 	}
 	setGizmoRowVisibility({
+		item: (node) => {
+			if (!catalog || !isItem(node)) return null;
+			const value = field(node, catalog.visibility);
+			return {
+				name: display(node),
+				visible: value?.kind === 'bool' ? value.value : null,
+				disabled: blocked || busy,
+				atMinimum: children(session, catalog.parent).length <= catalog.minimum,
+				show: (visible: boolean) => editItem({ visibility: { row: node.uuid, visible } }),
+				remove: () => editItem({ remove: node.uuid })
+			};
+		},
 		behavior: (node) =>
 			behavior && fixedObjects.some((o) => o.node.node_id === node.node_id && o.kind === 'spatial')
 				? () => {
@@ -177,6 +269,7 @@
 
 <aside
 	class="outliner"
+	class:editable={!!catalog}
 	aria-label={external ? 'Scene outliner' : 'Particle outliner'}
 	style:reading-flow="grid-rows"
 	bind:this={outliner}
@@ -214,8 +307,9 @@
 			</svg>
 		</button>
 	</div>
-	{#if slotWarnings.length}
+	{#if slotWarnings.length || message}
 		<div class="slot-warning">
+			{#if message}<p role="alert">{message}</p>{/if}
 			{#each slotWarnings as warning (warning.id)}
 				<p role="status" title={warning.detail ?? undefined}>{warning.message}</p>
 			{/each}
@@ -229,6 +323,15 @@
 				placeholder="Search scene..."
 				aria-label="Search scene"
 				bind:value={query} />
+			{#if catalog}
+				<div title="Add scene object">
+					<NodeAddButton
+						node={catalog.parent}
+						items={presets}
+						disabled={blocked || busy}
+						onCreateItem={(choice) => editItem({ add: choice.item_kind })} />
+				</div>
+			{/if}
 			{#if menus.length}
 				<div title="Add modifier">
 					<NodeAddButton
@@ -251,6 +354,7 @@
 					data-scene-kind={kind}>
 					<OutlinerItem
 						{node}
+						labelOverride={display(node)}
 						mode="tree"
 						siblingNodeIds={fixedObjects.map((o) => o.node.node_id)}
 						projectedVisible={true}
@@ -278,6 +382,9 @@
 </aside>
 
 <style>
+	.outliner.editable {
+		width: clamp(13rem, 29%, 20rem);
+	}
 	.outliner {
 		display: grid;
 		grid-template-areas: 'search' 'filters' 'warning' 'items';

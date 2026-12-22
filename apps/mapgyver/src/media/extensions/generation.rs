@@ -19,6 +19,8 @@ pub(super) struct Binding {
     #[serde(default)]
     pub(super) frame_size: bool,
     #[serde(default)]
+    pub(super) cue_titles: bool,
+    #[serde(default)]
     reference_images: bool,
     pub(super) focus: Option<super::edits::focus::Binding>,
     pub(super) settings: Vec<Vec<LocalId>>,
@@ -38,6 +40,10 @@ pub(super) fn schema() -> Schema {
     Schema::Record {
         fields: vec![
             field("service", string(192)),
+            super::Field {
+                required: false,
+                ..field("cueTitles", Schema::Boolean)
+            },
             super::Field {
                 required: false,
                 ..field("referenceImages", Schema::Boolean)

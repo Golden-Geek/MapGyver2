@@ -317,6 +317,24 @@
 	const cueManager = $derived(
 		children(sequence).find((n) => n.node_type === 'golden.timeline.cues') ?? sequence
 	);
+	function cueLabel(node: UiNodeDto) {
+		const label = node.meta.label;
+		if (!cueTiming || !/^Cue(?: \d+)?$/.test(label)) return label;
+		const settings = param(node, 'extension_settings');
+		if (settings)
+			for (const field of children(settings)) {
+				const value = field.data.kind === 'parameter' ? field.data.param.value : null;
+				if (value?.kind !== 'str' || !value.value.trim()) continue;
+				const title = value.value
+					.trim()
+					.split(/[\n!?;]|\.\s/)[0]
+					.replace(/\.$/, '')
+					.replace(/\s+/g, ' ');
+				const chars = Array.from(title);
+				if (title) return chars.length > 44 ? chars.slice(0, 43).join('') + '…' : title;
+			}
+		return label;
+	}
 	const cues = $derived(
 		stableCues(
 			children(cueManager)
@@ -327,7 +345,7 @@
 					return {
 						id: n.uuid,
 						time: scalar(n, 'time_ms'),
-						label: n.meta.label,
+						label: cueLabel(n),
 						renameable: n.meta.user_permissions.can_edit_name,
 						action:
 							action?.kind === 'enum' && (action.value === 'Pause' || action.value === 'Jump')
@@ -336,6 +354,8 @@
 						target: target?.kind === 'reference' ? target.uuid : undefined
 					};
 				})
+				// Paint later cues above long labels that extend past their start.
+				.sort((a, b) => a.time - b.time)
 		)
 	);
 	const stableRows = stableList<Row>(
