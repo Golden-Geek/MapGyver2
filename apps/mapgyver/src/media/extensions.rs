@@ -324,7 +324,7 @@ pub(crate) fn prepare_catalog(
     if label.is_empty() {
         return Err(invalid(DiagnosticPhase::Prepare, "media source requires a label"));
     }
-    let settings = context.authored_type(&source.settings).ok_or_else(|| {
+    let settings = context.embedded_authored_type(&source.settings).ok_or_else(|| {
         invalid(
             DiagnosticPhase::Prepare,
             "media source settings must be declared by the same package",
