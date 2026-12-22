@@ -20,6 +20,7 @@ pub struct CapturedChannels {
     pub(super) extension_epoch: Option<golden_core::extensions::WireCounter>,
     pub(super) channels: Vec<CapturedChannel>,
     pub(super) assets: Vec<CapturedAsset>,
+    pub(crate) export_timed: bool,
     #[cfg(feature = "video-files")]
     pub(super) video_warmups: Vec<(ChannelReference, super::sequence::instances::VideoWarmup)>,
     sources: Arc<super::retention::RuntimeSources>,
@@ -54,12 +55,12 @@ impl CapturedChannels {
     }
 
     #[cfg(browser_preview)]
-    pub(crate) fn validate_frame_perfect(&self) -> Result<(), String> {
+    pub(crate) fn validate_recording_sources(&self, export: bool) -> Result<(), String> {
         if self.has_live_extension_field() {
             return Err("This take uses a live GPU field that needs Realtime recording".into());
         }
         for channel in self.channels.iter().filter(|channel| channel.enabled) {
-            let supported = channel.sequence_placements.is_none()
+            let supported = (export || channel.sequence_placements.is_none())
                 && channel.definition.as_ref().is_none_or(|definition| {
                     matches!(
                         definition.source,
@@ -71,17 +72,29 @@ impl CapturedChannels {
                             | ChannelSource::SolidColor { .. }
                             | ChannelSource::Extension
                             | ChannelSource::Text { .. }
-                    )
+                    ) || export
+                        && matches!(
+                            definition.source,
+                            ChannelSource::Sequence { .. } | ChannelSource::Video { file: Some(_) }
+                        )
                 });
             if !supported {
-                return Err(
+                return Err(if export {
+                    "This media contains a live source that cannot be sampled for export"
+                } else {
                     "This take uses a source that needs Realtime recording (Video, Sequence, Matrix or live input)"
-                        .into(),
-                );
+                }
+                .into());
             }
         }
         Ok(())
     }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct ExportSample {
+    pub take: uuid::Uuid,
+    pub position: u64,
 }
 
 #[derive(Clone)]
@@ -415,6 +428,27 @@ pub(crate) fn capture_channels_with_time(
     time: Option<golden_time::TimeSnapshot>,
     _editors: &[crate::preview::protocol::PreviewSource],
 ) -> Result<CapturedChannels, String> {
+    capture_channels_at_sample(engine, references, limit, time, _editors, None)
+}
+
+#[cfg(browser_preview)]
+pub(crate) fn capture_export_channels(
+    engine: &AppEngine,
+    reference: ChannelReference,
+    limit: usize,
+    sample: ExportSample,
+) -> Result<CapturedChannels, String> {
+    capture_channels_at_sample(engine, &[reference], limit, None, &[], Some(sample))
+}
+
+fn capture_channels_at_sample(
+    engine: &AppEngine,
+    references: &[ChannelReference],
+    limit: usize,
+    time: Option<golden_time::TimeSnapshot>,
+    _editors: &[crate::preview::protocol::PreviewSource],
+    export: Option<ExportSample>,
+) -> Result<CapturedChannels, String> {
     if references.len() > limit {
         return Err("channel capture exceeds admitted demand count".into());
     }
@@ -483,6 +517,8 @@ pub(crate) fn capture_channels_with_time(
     // Authored graphs may be much larger than one active renderer scene.
     let mut instance_budget = 4096usize;
     let mut playback = super::sequence::instances::PlaybackChannels::new(engine);
+    playback.export = export;
+    let mut export_timed = false;
     let curve_tree = std::cell::OnceCell::new();
     while let Some(output) = pending.pop_front() {
         if let Some((canvas, content)) = playback.take_layer(output) {
@@ -1044,10 +1080,12 @@ pub(crate) fn capture_channels_with_time(
             Some(AppNode::Media(node)) => node.video_control(),
             _ => frozen.and_then(|channel| channel.video.clone()),
         };
-        if let (Some(time), Some(live), Some(ChannelSource::Video { file: Some(file) })) =
-            (block_time, video.as_ref(), definition.as_ref().map(|d| &d.source))
-        {
-            let (control, guard) = live.block_control(output, file, time.position)?;
+        if let (Some(position), Some(live), Some(ChannelSource::Video { file: Some(file) })) = (
+            playback.position(block_time),
+            video.as_ref(),
+            definition.as_ref().map(|d| &d.source),
+        ) {
+            let (control, guard) = live.block_control(playback.video_key(output), file, position)?;
             instance_guards.push(guard);
             video = Some(control);
         }
@@ -1062,7 +1100,8 @@ pub(crate) fn capture_channels_with_time(
                     #[cfg(particle_gpu)]
                     super::extensions::geometry::Playback {
                         owner: media.id(),
-                        parent: block_time.map(|t| t.position),
+                        parent: playback.position(block_time),
+                        export: export.is_some(),
                         observed: playback.observed,
                         curves: &curve_tree,
                     },
@@ -1071,6 +1110,15 @@ pub(crate) fn capture_channels_with_time(
             }
             _ => frozen.and_then(|channel| channel.extension_source.clone()),
         };
+        if export.is_some() && enabled {
+            export_timed |= definition.as_ref().is_some_and(|definition| match definition.source {
+                ChannelSource::Video { .. } | ChannelSource::Sequence { .. } => true,
+                ChannelSource::Extension => {
+                    media.is_some_and(|node| super::sequence::sequence_node(engine, node.id()).is_ok())
+                }
+                _ => false,
+            });
+        }
         let extension_warning = match (&definition, media) {
             (Some(definition), Some(AppNode::Media(media)))
                 if definition.source == ChannelSource::Extension && block_time.is_none() =>
@@ -1166,7 +1214,9 @@ pub(crate) fn capture_channels_with_time(
             kinect_control: None,
         });
     }
-    sources.update(&channels)?;
+    if export.is_none() {
+        sources.update(&channels)?;
+    }
     let extension_epoch = engine
         .extension_registry()
         .filter(|_| {
@@ -1203,6 +1253,7 @@ pub(crate) fn capture_channels_with_time(
         guards: Arc::from(guards),
         channels,
         assets,
+        export_timed,
         #[cfg(feature = "video-files")]
         video_warmups,
     };

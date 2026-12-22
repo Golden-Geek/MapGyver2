@@ -64,6 +64,8 @@ pub use assets::{AssetNode, asset};
 pub(crate) use assets::{locator_path, parse_file};
 pub use authoring::{apply_operation, channel, initialize, validate_project};
 pub use capture::{CapturedChannels, capture_channels, capture_channels_at};
+#[cfg(browser_preview)]
+pub(crate) use capture::{ExportSample, capture_export_channels};
 pub use channel_node::ChannelNode;
 pub(crate) mod channels;
 pub(crate) mod fx;

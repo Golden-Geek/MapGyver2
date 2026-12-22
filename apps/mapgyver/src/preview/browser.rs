@@ -697,6 +697,11 @@ impl Owner {
             .enumerate()
             .map(|(slot, extent)| {
                 let (sender, receiver) = readback_channel();
+                let sender = if capture_rate.is_some() {
+                    sender.with_notifier(notifier.clone())
+                } else {
+                    sender
+                };
                 frames.push(receiver);
                 #[cfg(all(windows, feature = "native-video"))]
                 {

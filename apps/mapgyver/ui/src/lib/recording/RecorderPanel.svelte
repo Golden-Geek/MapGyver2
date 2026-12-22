@@ -5,11 +5,12 @@
 	import folderIcon from 'golden_ui/style/icons/node/folder.svg';
 	import playIcon from 'golden_ui/style/icons/play.svg';
 	import settingsIcon from 'golden_ui/style/icons/settings.svg';
+	import exportIcon from 'golden_ui/style/icons/preset/save.svg';
 	import { useDocumentSelection } from '../selection.svelte';
 	import recorderIcon from '../icons/nodes/recorder.svg';
 	import addSourceIcon from './add-source.svg';
 	import addTrackIcon from './add-track.svg';
-	import { useRecorder } from './state.svelte';
+	import { isMediaExportSource, useRecorder } from './state.svelte';
 
 	let props: PanelProps = $props();
 	export const setPanelState = (_next: PanelState) => {};
@@ -118,6 +119,14 @@
 					: 'Select a Media, Channel or Screen to add it as a track'}
 				disabled={createDisabled || !source}
 				onclick={() => source && void add(source.uuid)} />
+			<IconButton
+				icon={exportIcon}
+				label="Export selected media"
+				disabled={!recorder.canExport ||
+					!selected ||
+					!isMediaExportSource(selected) ||
+					!session?.isNodeEnabledInHierarchy(selected.node_id)}
+				onclick={() => selected && recorder.openExport(selected)} />
 		</div>
 	</header>
 

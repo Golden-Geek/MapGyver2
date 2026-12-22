@@ -44,6 +44,7 @@ pub(in crate::media::extensions) fn describe(
             Playback {
                 owner,
                 parent: None,
+                export: false,
                 observed: now,
                 curves: &OnceCell::new(),
             },
@@ -84,6 +85,7 @@ pub(in crate::media::extensions) fn frame_pose(
             Playback {
                 owner,
                 parent: Some(source),
+                export: false,
                 observed: now,
                 curves: &OnceCell::new(),
             },
@@ -183,6 +185,7 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: Value) -> Result<Ve
         Playback {
             owner,
             parent,
+            export: false,
             observed: now,
             curves: &cache,
         },

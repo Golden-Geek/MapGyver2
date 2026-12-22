@@ -1,14 +1,35 @@
 use super::ChannelRenderer;
-use crate::{app::render_quality::Precision, media::particle};
+use crate::media::particle;
 use golden_time::{Clock, PlaybackRate, ShowPosition};
-use golden_video::{
-    Extent2D, OutputId, PassId, TextureId,
-    plan::{BlendMode, PlanOutput, RenderPass, RenderPlan},
-    runtime::{LatePolicy, PlanActivation, RequestId},
-};
+use golden_video::runtime::RequestId;
 use std::sync::Arc;
 
 impl ChannelRenderer {
+    pub(crate) fn export_sources_ready(&self) -> Result<bool, String> {
+        for channel in &self.channels {
+            if let Some(error) = &channel.extension_failure {
+                return Err(error.to_string());
+            }
+            if let Some(error) = &channel.picture_failure {
+                return Err(error.to_string());
+            }
+            #[cfg(feature = "video-files")]
+            if channel.block_video_waiting {
+                return Ok(false);
+            }
+            #[cfg(all(windows, feature = "native-video"))]
+            if channel.shader_pending.is_some() {
+                return Ok(false);
+            }
+            if channel.preview_waiting
+                || channel.resolution.availability == crate::media::resolution::ChannelAvailability::Unavailable
+            {
+                return Ok(false);
+            }
+        }
+        self.recording_particles_ready()
+    }
+
     pub(crate) fn recording_particles_ready(&self) -> Result<bool, String> {
         if self.channels.iter().any(|channel| channel.particle_program_pending) {
             if let Some(Err(error)) = particle::behavior::compiler::prepared_default() {
@@ -27,73 +48,5 @@ impl ChannelRenderer {
 
     pub(crate) fn wake_recording_clock(&self) {
         self.runtime.wake();
-    }
-
-    /// Keep the simulation allocations alive while retiring the rejected take's full-size
-    /// predecessor. No recording frame is delivered from this temporary 1×1 output.
-    pub(crate) fn hold_recording_particles(
-        &mut self,
-        output: OutputId,
-        extent: Extent2D,
-    ) -> Result<Option<RequestId>, String> {
-        let Some(desired) = &self.desired else { return Ok(None) };
-        let time = self.read_time().map_err(|error| error.to_string())?;
-        let clock = (particle::camera::now(), time.show_position().as_nanos() as f64 * 1.0e-9);
-        let descriptor = Precision::High.target(extent);
-        let mut plan = RenderPlan::default();
-        for channel in &desired.capture.channels {
-            let Some(scene) = &channel.particle else { continue };
-            let Some(entry) = self.entries.get(&channel.reference) else {
-                continue;
-            };
-            if entry.particle_pools.is_empty() {
-                continue;
-            }
-            let Some(linked) = self
-                .particles
-                .as_ref()
-                .and_then(|worker| worker.program(channel.reference))
-            else {
-                continue;
-            };
-            let (operations, pattern_source) = scene.held_operations(linked, clock, entry.particle_patterns)?;
-            plan.external_textures.extend(pattern_source);
-            plan.passes.extend(
-                entry
-                    .particle_pools
-                    .iter()
-                    .zip(operations)
-                    .map(|(&output, operation)| RenderPass {
-                        id: PassId::new(output.get()).unwrap(),
-                        output,
-                        descriptor,
-                        operation,
-                    }),
-            );
-        }
-        if plan.passes.is_empty() {
-            return Ok(None);
-        }
-        let target = TextureId::new(1).unwrap(); // Reserved preview-pass namespace.
-        let operation = particle::composite_pools(plan.passes.iter().map(|pass| pass.output), BlendMode::Normal, None);
-        plan.passes.push(RenderPass {
-            id: PassId::new(target.get()).unwrap(),
-            output: target,
-            descriptor,
-            operation,
-        });
-        plan.outputs.push(PlanOutput {
-            id: output,
-            source: target,
-        });
-        self.runtime
-            .submit_plan(
-                self.snapshot().project,
-                plan,
-                PlanActivation::NextFrame(time.epoch()),
-                LatePolicy::Activate,
-            )
-            .map(Some)
-            .map_err(|error| error.to_string())
     }
 }

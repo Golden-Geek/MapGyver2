@@ -246,6 +246,26 @@ pub(super) fn capture_preview_with_time(
     })
 }
 
+#[cfg(browser_preview)]
+pub(super) fn capture_media_export(
+    engine: &AppEngine,
+    reference: crate::media::protocol::ChannelReference,
+    limit: usize,
+    sample: crate::media::ExportSample,
+) -> Result<CapturedPreview, String> {
+    let channels = crate::media::capture_export_channels(engine, reference, limit, sample)?;
+    Ok(CapturedPreview {
+        channels,
+        screens: Vec::new(),
+        catalog: Vec::new(),
+        outputs: Vec::new(),
+        allocation_pending: false,
+        editors: Vec::new(),
+        statuses: Vec::new(),
+        guards: Vec::new(),
+    })
+}
+
 /// Union of editor demand and enabled outputs. Channel and Screen passes remain shared, while
 /// closing/minimizing all previews cannot withdraw an authored virtual output.
 pub fn capture_presentation(

@@ -1,5 +1,30 @@
 # Recorder
 
+## Export Media
+
+Right-click a Media or Channel and choose **Export Media**, or select it and use
+**Export selected media** in the Recorder panel. A Media uses its primary output. A Channel
+exports that output. The dialog offers resolution, frame rate, video format and output folder.
+It opens with the Recorder's settings and shares its folder organization and file naming rules.
+
+- **Automatic** exports the authored duration of a Sequence or an extension timeline, or the
+  selected playback range of a video file. For a looping timeline, it exports one cycle.
+- **Manual** exports from time zero for the entered number of seconds. Use it for a shorter
+  take or for media with no finite duration. The encoder writes one frame for each frame
+  timestamp before the requested end, so a duration between frame boundaries rounds up
+  to the next output frame.
+
+Export uses a separate renderer and timeline position. It advances as soon as the renderer and
+encoder are ready, without waiting for wall-clock playback. It saves automatically after the
+last frame, and the dialog shows progress and the saved folder. **Cancel export** discards the
+unfinished take. Export writes video. Virtual audio, Matrix, and live inputs use Realtime recording.
+
+The [Windows export check](../../apps/mapgyver/tests/headless/media-export.mjs) verifies encoded
+frame counts and colors for both duration modes and a video file, plus cancellation. Run it
+with `--ui` for the two workbench entry points and `--previs` for the original Carriage example.
+
+## Recording a show
+
 The red-dotted gear beside the top-bar Record button opens the **Recorder** track outliner
 and its settings in the Inspector. The outliner is docked with Medias and Screens by default.
 Select a Media, Channel or Screen, then use **Add selected source as a track**, or use **Add video track** to
@@ -80,8 +105,5 @@ records when takes prepare, start, stop, save, cancel, or fail.
 - A take snapshots its source identities and format on Record. Subsequent project settings
   changes apply to the next take. Live changes to the chosen sources can still appear in the
   current take. Project replacement fences off the old take's render and audio feeds.
-- When two full render plans for a particle edit would exceed the recorder's GPU budget, it
-  can hold the particle simulation while retiring the old plan and installing the edit. The
-  last rendered video frame fills any capture ticks occupied by the swap.
 - The Windows native and portable routes use their existing source support. A source
   unsupported by the active renderer is not made available by the Recorder.

@@ -1285,18 +1285,6 @@ impl Scene {
         (!room_owner || room_face) && self.solid.as_ref().is_some_and(|mesh| mesh.has_defocus())
     }
 
-    #[cfg(browser_preview)]
-    pub(in crate::media) fn held_operations(
-        &self,
-        linked: &Linked,
-        clock: (f64, f64),
-        pattern_texture: Option<TextureId>,
-    ) -> Result<(Vec<RenderOperation>, Option<ExternalTexture>), String> {
-        let mut held = self.clone();
-        held.paused = true;
-        held.operations(linked, clock, [None; MAX_PROCEDURE_TEXTURES], pattern_texture)
-    }
-
     pub(in crate::media) fn needs_data_texture(&self) -> bool {
         !self.extended_forces.is_empty()
             || self

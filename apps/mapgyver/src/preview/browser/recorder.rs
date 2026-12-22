@@ -1,17 +1,11 @@
 //! A transient uncompressed render consumer. It never uses browser JPEGs or native window pixels.
 use super::*;
-use crate::media::resolution::ChannelAvailability;
+use crate::media::{ExportSample, resolution::ChannelAvailability};
+use crate::preview::capture::capture_media_export;
 use crate::preview::layout::RecordingAtlas;
 use golden_time::{Clock, MonotonicTime, RationalRate, Rounding, TimeError};
 use golden_video::runtime::{FailureCode, RequestId};
 use std::sync::atomic::{AtomicU64, Ordering};
-
-const HANDOFF_OUTPUT: usize = 1;
-
-enum Handoff {
-    Installing(RequestId),
-    Retrying,
-}
 
 #[derive(Default)]
 struct RecordingClock(AtomicU64);
@@ -31,28 +25,44 @@ struct FrameStepper {
 }
 
 impl FrameStepper {
-    fn advance(&mut self, renderer: &ChannelRenderer) -> Result<(), String> {
-        self.index += 1;
+    fn position(&self, index: u64) -> Result<u64, String> {
         let time = self
             .rate
-            .duration_for(self.index, Rounding::Ceil)
+            .duration_for(index, Rounding::Ceil)
             .map_err(|error| error.to_string())?;
-        let time = u64::try_from(time.as_nanos()).map_err(|error| error.to_string())?;
+        u64::try_from(time.as_nanos()).map_err(|error| error.to_string())
+    }
+
+    fn advance(&mut self, renderer: &ChannelRenderer) -> Result<(), String> {
+        self.index += 1;
+        let time = self.position(self.index)?;
         self.clock.0.store(time, Ordering::Release);
         renderer.wake_recording_clock();
         Ok(())
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExportStep {
+    Capture,
+    Prepare,
+    Readback,
+}
+
+struct Export {
+    take: uuid::Uuid,
+    step: Option<ExportStep>,
+}
+
 pub(crate) struct Renderer {
     owner: Owner,
     atlas: RecordingAtlas,
     capture: Option<CapturedPreview>,
-    installed: Option<PlanIdentity>,
+    installed: Option<(RequestId, PlanIdentity)>,
     reset: Option<RequestId>,
-    handoff: Option<Handoff>,
     generation: u64,
-    stepper: Option<FrameStepper>,
+    stepper: FrameStepper,
+    export: Option<Export>,
     recording: bool,
 }
 
@@ -62,18 +72,18 @@ impl Renderer {
         generation: u64,
         extent: Extent2D,
         fps: u32,
-        realtime: bool,
+        export: Option<uuid::Uuid>,
         sources: Vec<PreviewSource>,
         notifier: WorkerNotifier,
     ) -> Result<Self, String> {
         let atlas = RecordingAtlas::new(extent, sources.into())?;
         // Golden bounds a particle integration step to 100 ms. At low output rates,
         // integrate intermediate samples so every encoded frame still spans 1/fps.
-        let steps_per_frame = if realtime { 1 } else { 10u32.div_ceil(fps) };
+        let steps_per_frame = 10u32.div_ceil(fps);
         let rate = RationalRate::new(fps * steps_per_frame, 1).map_err(|error| error.to_string())?;
         let mut owner = Owner::new(
             runtime,
-            [atlas.extent, Extent2D::new(1, 1).unwrap()].into_iter(),
+            [atlas.extent].into_iter(),
             Some(rate),
             #[cfg(native_d3d11)]
             preferred_adapter(runtime)?,
@@ -84,59 +94,57 @@ impl Renderer {
             notifier,
             None,
         )?;
-        let stepper = (!realtime).then(|| FrameStepper {
+        let stepper = FrameStepper {
             clock: Arc::default(),
             rate,
             index: 0,
             steps_per_frame,
             steps_until_capture: 0,
-        });
-        let reset = stepper
-            .as_ref()
-            .map(|stepper| owner.renderer.use_recording_clock(stepper.clock.clone()))
-            .transpose()?;
+        };
+        let reset = Some(owner.renderer.use_recording_clock(stepper.clock.clone())?);
         Ok(Self {
             owner,
             atlas,
             capture: None,
             installed: None,
             reset,
-            handoff: None,
             generation,
             stepper,
+            export: export.map(|take| Export { take, step: None }),
             recording: false,
         })
     }
 
-    pub(crate) fn begin(&mut self, reset_time: bool, show_action: bool) -> Result<(), String> {
+    pub(crate) fn begin(&mut self) -> Result<(), String> {
         self.recording = true;
-        if let Some(stepper) = &mut self.stepper {
-            stepper.clock = Arc::default();
-            stepper.index = 0;
-            self.reset = Some(self.owner.renderer.use_recording_clock(stepper.clock.clone())?);
-            return Ok(());
-        }
-        // Discard the pre-roll. A show action requires a newly installed render plan before
-        // the first frame can satisfy this take, even if the authored structure is identical.
-        for receiver in &self.owner.frames {
-            let _ = receiver.try_recv();
-        }
-        if reset_time {
-            self.reset = Some(self.owner.renderer.reset_recording_time()?);
-        }
-        if reset_time || show_action {
-            self.capture = None;
-            self.installed = None;
+        let _ = self.owner.frames[0].try_recv();
+        self.stepper.clock = Arc::default();
+        self.stepper.index = 0;
+        self.reset = Some(self.owner.renderer.use_recording_clock(self.stepper.clock.clone())?);
+        if let Some(export) = &mut self.export {
+            export.step = Some(ExportStep::Readback);
         }
         Ok(())
     }
 
     pub(crate) fn advance(&mut self) -> Result<(), String> {
-        if let Some(stepper) = &mut self.stepper {
-            stepper.steps_until_capture = stepper.steps_per_frame - 1;
-            stepper.advance(&self.owner.renderer)?;
+        self.stepper.steps_until_capture = self.stepper.steps_per_frame - 1;
+        self.next_step()
+    }
+
+    fn next_step(&mut self) -> Result<(), String> {
+        if let Some(export) = &mut self.export {
+            if self
+                .capture
+                .as_ref()
+                .is_some_and(|capture| capture.channels.export_timed)
+            {
+                export.step = Some(ExportStep::Capture);
+                return Ok(());
+            }
+            export.step = Some(ExportStep::Readback);
         }
-        Ok(())
+        self.stepper.advance(&self.owner.renderer)
     }
 
     pub(crate) fn service(
@@ -159,77 +167,67 @@ impl Renderer {
                 self.reset = None;
                 continue;
             }
-            if let Some(Handoff::Installing(request)) = self.handoff {
-                if outcome.request == request {
-                    match outcome.result {
-                        OutcomeKind::Installed { .. } => {
-                            self.handoff = Some(Handoff::Retrying);
-                            self.capture = None;
-                        }
-                        OutcomeKind::Rejected(error) => return Err(format!("Recorder render handoff: {error}")),
-                        _ => return Err("The recorder render handoff was interrupted".into()),
-                    }
-                }
-                continue;
-            }
             if self.reset.is_some() || self.capture.is_none() || Some(outcome.request) != renderer.latest_request() {
                 continue;
             }
             match outcome.result {
                 OutcomeKind::Installed { generation, .. } => {
-                    self.installed = Some(generation.identity);
-                    self.handoff = None;
+                    self.installed = Some((outcome.request, generation.identity));
                 }
                 OutcomeKind::Rejected(error) if error.code() == FailureCode::StaleSource => {
                     self.capture = None;
-                }
-                OutcomeKind::Rejected(error)
-                    if error.code() == FailureCode::ResourcePressure
-                        && self.stepper.is_none()
-                        && self.handoff.is_none()
-                        && renderer
-                            .snapshot()
-                            .resources
-                            .is_some_and(|resources| resources.active.is_some()) =>
-                {
-                    let Some(request) =
-                        renderer.hold_recording_particles(output(HANDOFF_OUTPUT), Extent2D::new(1, 1).unwrap())?
-                    else {
-                        return Err(format!("Recorder render plan: {error}"));
-                    };
-                    self.handoff = Some(Handoff::Installing(request));
                 }
                 OutcomeKind::Rejected(error) => return Err(format!("Recorder render plan: {error}")),
                 _ => {}
             }
         }
         let state = renderer.snapshot();
-        if state.state == RuntimeState::Stopped || self.stepper.is_some() && self.recording && state.failure.is_some() {
+        if state.state == RuntimeState::Stopped || self.recording && state.failure.is_some() {
             return Err(state
                 .failure
                 .map_or_else(|| "The recorder renderer stopped".into(), |error| error.to_string()));
         }
-        if self.reset.is_some() || matches!(self.handoff, Some(Handoff::Installing(_))) {
+        if self.reset.is_some() {
             return Ok(());
         }
         let current = |capture: &CapturedPreview| capture.is_current_at(runtime.extension_registry().epoch());
-        if renderer.set_file_root(root)? || !self.capture.as_ref().is_some_and(current) {
-            if self.stepper.is_some() && self.recording {
+        let changed = renderer.set_file_root(root)? || !self.capture.as_ref().is_some_and(current);
+        let export_step = self.export.as_ref().and_then(|export| export.step);
+        if changed || export_step == Some(ExportStep::Capture) {
+            if changed && self.recording {
                 return Err("A recording source changed during frame-perfect capture".into());
             }
             let sources = self.atlas.sources.clone();
             let time = renderer.read_time().map_err(|error| error.to_string())?;
+            let sample = self
+                .export
+                .as_ref()
+                .map(|export| {
+                    let index = if export_step.is_some() {
+                        self.stepper.index + 1
+                    } else {
+                        0
+                    };
+                    Ok::<_, String>(ExportSample {
+                        take: export.take,
+                        position: self.stepper.position(index)?,
+                    })
+                })
+                .transpose()?;
             let capture = runtime
                 .capture_app(move |engine| {
-                    capture_preview_with_time(engine, &sources, config::MAX_CAPTURE_CHANNELS, 128, Some(time))
+                    if let Some(sample) = sample {
+                        let reference = sources[0].reference().ok_or("Export Media needs a media channel")?;
+                        capture_media_export(engine, reference, config::MAX_CAPTURE_CHANNELS, sample)
+                    } else {
+                        capture_preview_with_time(engine, &sources, config::MAX_CAPTURE_CHANNELS, 128, Some(time))
+                    }
                 })
                 .map_err(|error| error.to_string())??;
             if runtime.current_project_generation().get() != self.generation {
                 return Err("The project changed while preparing recording sources".into());
             }
-            if self.stepper.is_some() {
-                capture.channels.validate_frame_perfect()?;
-            }
+            capture.channels.validate_recording_sources(self.export.is_some())?;
             for source in self.atlas.sources.iter() {
                 if let PreviewSource::Screen { screen } = source
                     && !capture.screens.iter().any(|route| route.screen.id() == *screen)
@@ -268,15 +266,44 @@ impl Renderer {
                 return if current(&capture) { Err(error) } else { Ok(()) };
             }
             self.capture = Some(capture);
-        } else if let Err(error) = renderer.refresh()
-            && self.capture.as_ref().is_some_and(current)
-        {
-            return Err(error);
+            if export_step.is_some() {
+                self.export.as_mut().unwrap().step = Some(ExportStep::Prepare);
+                self.installed = None;
+                return Ok(());
+            }
+        } else if export_step != Some(ExportStep::Readback) {
+            match renderer.refresh() {
+                Ok(Some(_)) if export_step.is_some() => {
+                    self.installed = None;
+                    return Ok(());
+                }
+                Err(error) if self.capture.as_ref().is_some_and(current) => return Err(error),
+                _ => {}
+            }
+        }
+        if export_step == Some(ExportStep::Prepare) {
+            // Hold the previous tick until the next sample's exact plan and decoded inputs
+            // have finished preparing. Only then give the GPU a new content deadline.
+            let _ = self.owner.frames[0].try_recv();
+            if state.prepared
+                && !state.latest_desired
+                && !state.preparing
+                && !state.waiting_for_resources
+                && renderer.export_sources_ready()?
+            {
+                self.export.as_mut().unwrap().step = Some(ExportStep::Readback);
+                self.stepper.advance(renderer)?;
+            }
+            return Ok(());
         }
         if let Ok(frame) = self.owner.frames[0].try_recv() {
-            let ready = self.installed == Some(frame.plan)
+            let installed = self
+                .installed
+                .is_some_and(|(request, plan)| plan == frame.plan && Some(request) == renderer.latest_request());
+            let ready = installed
             && state.state == RuntimeState::Running
             && renderer.recording_particles_ready()?
+            && (self.export.is_none() || renderer.export_sources_ready()?)
             // Do not arm a direct file/live track on an unavailable source placeholder.
             && self.atlas.sources.iter().filter_map(|source| source.reference()).all(|reference| {
                 renderer.channels().iter().any(|channel| {
@@ -285,20 +312,23 @@ impl Renderer {
                         && !channel.preview_waiting
                 })
             });
-            if ready
-                && let Some(stepper) = &mut self.stepper
-                && stepper.steps_until_capture > 0
-            {
-                stepper.steps_until_capture -= 1;
-                stepper.advance(renderer)?;
+            if ready && let Some(export) = &mut self.export {
+                export.step = None;
+            }
+            if ready && self.stepper.steps_until_capture > 0 {
+                self.stepper.steps_until_capture -= 1;
+                self.next_step()?;
             } else if ready {
                 self.atlas.unpack(frame.pixels, collect)?;
-            } else if let Some(stepper) = &mut self.stepper {
+            } else {
                 if self.recording {
+                    if self.export.is_some() && !installed {
+                        return Ok(());
+                    }
                     return Err("The recorder lost its prepared frame-perfect source".into());
                 }
                 // Let a replacement for an arming placeholder activate on the next tick.
-                stepper.advance(renderer)?;
+                self.stepper.advance(renderer)?;
             }
         }
         Ok(())

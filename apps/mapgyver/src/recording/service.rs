@@ -13,7 +13,7 @@ use golden_core::{
     ui_sync::UiEditIntent,
 };
 use golden_io::WorkerNotifier;
-use golden_io::{BoundedWorker, RetirementPool, WorkerLimits};
+use golden_io::{BoundedWorker, RetirementPool, WorkerContext, WorkerLimits};
 use serde_json::json;
 use std::{
     collections::VecDeque,
@@ -80,6 +80,7 @@ pub(crate) fn start(
                         audio: &audio,
                         notifier: notifier.clone(),
                         recording_demand: &recording_demand,
+                        context: &context,
                         cancelled: &cancelled,
                     };
                     let result = if runtime.current_project_generation().get() == generation {
@@ -99,7 +100,11 @@ pub(crate) fn start(
                             owner.log(LogLevel::Success, format_args!("Saved to {}", folder.display()));
                         }
                         Ok(None) => {
-                            let message = "Recording cancelled before the take started";
+                            let message = if spec.export.is_some() {
+                                "Media export cancelled"
+                            } else {
+                                "Recording cancelled before the take started"
+                            };
                             state.status = TakeStatus {
                                 message: Some(message.into()),
                                 ..Default::default()
@@ -131,7 +136,7 @@ impl Renderer {
     fn begin(&mut self, reset_time: bool, show_action: bool) -> Result<(), String> {
         match self {
             Self::Live(renderer) => renderer.begin(reset_time, show_action),
-            Self::FramePerfect(renderer) => renderer.begin(reset_time, show_action),
+            Self::FramePerfect(renderer) => renderer.begin(),
         }
     }
 
@@ -168,6 +173,7 @@ struct TakeOwner<'a> {
     audio: &'a AudioHub,
     notifier: WorkerNotifier,
     recording_demand: &'a crate::preview::recording::RecordingDemand,
+    context: &'a WorkerContext<(), ()>,
     cancelled: &'a dyn Fn() -> bool,
 }
 
@@ -267,7 +273,7 @@ impl TakeOwner<'_> {
                     self.generation,
                     spec.extent,
                     spec.fps,
-                    false,
+                    spec.export.map(|_| spec.id),
                     sources,
                     self.notifier.clone(),
                 )?))
@@ -340,19 +346,31 @@ impl TakeOwner<'_> {
             state.status.phase = RecorderPhase::Recording;
             state.status.folder = Some(staging.path.to_string_lossy().into_owned());
         }
-        self.log(LogLevel::Info, "Recording started");
+        self.log(
+            LogLevel::Info,
+            if spec.export.is_some() {
+                "Media export started"
+            } else {
+                "Recording started"
+            },
+        );
         let mut written = 0u32;
         let mut interrupted = None;
         let mut frame_deadline = Instant::now() + FRAME_PERFECT_TIMEOUT;
         let captured = (|| -> Result<Duration, String> {
             loop {
+                let wake = self.context.wake_checkpoint();
                 let now = Instant::now();
+                let mut advanced = false;
                 let stop = self.stop_time().or_else(|| {
                     self.interrupted().then(|| {
                         interrupted = Some("The host or project changed. The take was stopped.".into());
                         now
                     })
                 });
+                if spec.export.is_some() && stop.is_some() {
+                    return Err("Media export cancelled".into());
+                }
                 if stop.is_some() {
                     self.log(
                         LogLevel::Info,
@@ -377,12 +395,15 @@ impl TakeOwner<'_> {
                         written = due;
                     }
                 } else if frames.ready() {
-                    frames.write_frame_perfect(&mut encoders, || self.interrupted())?;
+                    frames.write_frame_perfect(&mut encoders, || {
+                        self.interrupted() || spec.export.is_some() && self.stop_time().is_some()
+                    })?;
                     written = written.checked_add(1).ok_or("The take reached its frame limit")?;
                     frames.clear();
-                    if stop.is_none() {
+                    if stop.is_none() && !spec.export.is_some_and(|export| written == export.frames) {
                         renderer.as_mut().expect("frame-perfect video renderer").advance()?;
                         frame_deadline = Instant::now() + FRAME_PERFECT_TIMEOUT;
+                        advanced = true;
                     }
                 } else if stop.is_none() && now >= frame_deadline {
                     return Err("Timed out waiting for the next frame in frame-perfect recording".into());
@@ -392,13 +413,23 @@ impl TakeOwner<'_> {
                     state.status.frames = written;
                     state.status.repeated_frames = frames.repeats;
                 }
+                if spec.export.is_some_and(|export| written == export.frames) {
+                    return Ok(duration(written, spec.fps));
+                }
                 if stop.is_some() {
                     if written == 0 {
                         return Err("Stopped before the first post-action frame was ready".into());
                     }
                     return Ok(duration(written, spec.fps));
                 }
-                thread::sleep(Duration::from_millis(2));
+                if advanced {
+                    continue;
+                }
+                if spec.realtime {
+                    thread::sleep(Duration::from_millis(2));
+                } else {
+                    self.context.wait_until(wake, Instant::now() + Duration::from_millis(2));
+                }
             }
         })();
         drop(renderer);
@@ -407,6 +438,10 @@ impl TakeOwner<'_> {
             encoder.end();
         }
         let closed = encode::await_all(&mut encoders, Duration::from_secs(25), || false);
+        if spec.export.is_some() && self.arming_cancelled() {
+            staging.preserve = false;
+            return Ok(None);
+        }
         let take_duration = captured
             .as_ref()
             .copied()
@@ -448,6 +483,9 @@ impl TakeOwner<'_> {
                 "capturedSamplesPerChannel": audio_frames, "embeddedInVideos": embedded_audio,
             })),
         });
+        if let Some(export) = spec.export {
+            manifest["exportDurationNs"] = json!(export.length.as_nanos() as u64);
+        }
         let take = RecordedTake {
             first_video: output.videos.into_iter().next(),
             note: interrupted,

@@ -5,13 +5,15 @@
 
 	const recorder = useRecorder();
 	const label = $derived(
-		recorder.phase === 'arming'
-			? 'Cancel arming'
-			: recorder.phase === 'recording'
-				? 'Stop recording'
-				: recorder.phase === 'finalizing'
-					? 'Saving take…'
-					: 'Record'
+		recorder.canStop && recorder.snapshot?.status.targetFrames
+			? 'Cancel export'
+			: recorder.phase === 'arming'
+				? 'Cancel arming'
+				: recorder.phase === 'recording'
+					? 'Stop recording'
+					: recorder.phase === 'finalizing'
+						? 'Saving take…'
+						: 'Record'
 	);
 
 	const starting = $derived(!recorder.canStop && recorder.phase !== 'finalizing');

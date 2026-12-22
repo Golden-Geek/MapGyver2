@@ -58,6 +58,7 @@
 	import { provideRecorder, recorderTrackType } from '../lib/recording/state.svelte';
 	import RecorderPanel from '../lib/recording/RecorderPanel.svelte';
 	import RecorderToolbar from '../lib/recording/RecorderToolbar.svelte';
+	import MediaExportDialog from '../lib/recording/MediaExportDialog.svelte';
 	const host = useApplicationHost(),
 		preview = usePreview();
 	provideDocumentSelection();
@@ -66,14 +67,14 @@
 			return CanvasSourceViewport;
 	});
 	provideThumbnailSize();
-	provideRecorder();
+	const recorder = provideRecorder();
 	provideVideoStatus();
 	registerParameterVisibility();
 	registerSenderAdornment();
 	registerMediaTargetPicker();
 	registerMatrixContextMenu();
 	registerMatrixPresetLinkDrop();
-	registerMediaContextMenus();
+	registerMediaContextMenus(recorder.openExport, () => recorder.canExport);
 	registerCompositionContextMenu();
 	registerActionIcon('remove', removeIcon);
 	registerNodeInspectorMatcher(
@@ -327,6 +328,11 @@
 		{#snippet footer()}<VideoRuntimeFooter />{/snippet}
 	</MainWindow>
 	<GenerationDialog />
+	{#if recorder.exportSource}
+		{#key recorder.exportSource.uuid}
+			<MediaExportDialog source={recorder.exportSource} />
+		{/key}
+	{/if}
 </div>
 
 <style>

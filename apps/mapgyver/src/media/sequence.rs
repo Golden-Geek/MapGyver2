@@ -510,7 +510,7 @@ pub(super) fn sources(engine: &AppEngine, owner: NodeId) -> Result<Vec<super::pr
     Ok(result)
 }
 
-pub(super) fn sequence_node(engine: &AppEngine, owner: NodeId) -> Result<&SequenceNode, String> {
+pub(crate) fn sequence_node(engine: &AppEngine, owner: NodeId) -> Result<&SequenceNode, String> {
     crate::parameters::domain_children(engine, owner)?
         .into_iter()
         .find_map(|id| match engine.nodes.get(id)? {
@@ -518,6 +518,41 @@ pub(super) fn sequence_node(engine: &AppEngine, owner: NodeId) -> Result<&Sequen
             _ => None,
         })
         .ok_or_else(|| "Sequence media has no timeline".into())
+}
+
+pub(crate) fn export_duration(
+    engine: &AppEngine,
+    reference: ChannelReference,
+) -> Result<Option<std::time::Duration>, String> {
+    let reference = super::reference::Resolver::new(engine).canonical(reference)?;
+    let AppNode::Media(media) = engine
+        .node_id_by_uuid(reference.media.0)
+        .and_then(|id| engine.nodes.get(id))
+        .filter(|node| node.node_data().effective_enabled)
+        .ok_or("Choose an enabled media source")?
+    else {
+        return Err("Choose a media output with an assigned source".into());
+    };
+    match media.kind() {
+        MediaKind::Sequence | MediaKind::Extension => Ok(sequence_node(engine, media.id())
+            .ok()
+            .filter(|node| node.node_data().effective_enabled)
+            .map(|node| node.compile(Vec::new()))
+            .transpose()?
+            .map(|score| std::time::Duration::from_nanos(score.duration()))),
+        MediaKind::Video if cfg!(feature = "video-files") => Ok(media
+            .video_control()
+            .and_then(|control| control.sequence_duration_ms(reference.channel))
+            .filter(|&millis| millis > 0.0)
+            .map(|millis| std::time::Duration::from_secs_f64(millis / 1000.0))),
+        MediaKind::Composition
+        | MediaKind::Picture
+        | MediaKind::Shader
+        | MediaKind::SolidColor
+        | MediaKind::Text
+        | MediaKind::ParticleSystem => Ok(None),
+        _ => Err("This source requires Realtime recording".into()),
+    }
 }
 
 pub(super) fn spatial_output(engine: &AppEngine, id: NodeId) -> Option<ChannelReference> {
@@ -563,12 +598,7 @@ pub(super) fn sample_position(
     observed: std::time::Instant,
 ) -> Result<u64, String> {
     let position = if let Some(position) = parent {
-        let score = timeline.compile(Vec::new())?;
-        if score.looping {
-            position % score.duration()
-        } else {
-            position.min(score.duration())
-        }
+        bound_position(timeline, position)?
     } else {
         match timeline.playback_cursor() {
             Some(mut cursor) => cursor.sample_at(observed).map_err(|error| error.to_string())?,
@@ -576,6 +606,15 @@ pub(super) fn sample_position(
         }
     };
     Ok(timeline.frame_position_ns(position))
+}
+
+pub(super) fn bound_position(timeline: &SequenceNode, position: u64) -> Result<u64, String> {
+    let score = timeline.compile(Vec::new())?;
+    Ok(if score.looping {
+        position % score.duration()
+    } else {
+        position.min(score.duration())
+    })
 }
 
 pub(super) fn capture(
@@ -615,7 +654,11 @@ pub(super) fn capture(
     if !admitted {
         return Ok(None);
     }
-    let position = sample_position(timeline, parent.map(|time| time.position), instances.observed)?;
+    let position = if let Some(export) = instances.export {
+        bound_position(timeline, parent.map_or(export.position, |time| time.position))?
+    } else {
+        sample_position(timeline, parent.map(|time| time.position), instances.observed)?
+    };
     let mut sequence_values = instances.values(parent).clone();
     if !preset_track::sample(engine, timeline.id(), position, budget, &mut sequence_values)? {
         return Ok(None);

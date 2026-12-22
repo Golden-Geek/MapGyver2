@@ -30,6 +30,7 @@ use std::{
 pub(in crate::media) struct Playback<'a> {
     pub owner: NodeId,
     pub parent: Option<u64>,
+    pub export: bool,
     pub observed: Instant,
     pub curves: &'a OnceCell<std::sync::Arc<ProcessTreeSnapshot>>,
 }
@@ -317,7 +318,10 @@ impl Binding {
         samples: &mut Samples,
     ) -> Result<(), String> {
         let timeline = sequence::sequence_node(engine, playback.owner)?;
-        let position = sequence::sample_position(timeline, playback.parent, playback.observed)?;
+        let position = match playback.parent.filter(|_| playback.export) {
+            Some(position) => sequence::bound_position(timeline, position)?,
+            None => sequence::sample_position(timeline, playback.parent, playback.observed)?,
+        };
         let fade = prepare_block_fade(engine).ok();
         let mut active = Vec::new();
         for (id, mut entries) in tracks {

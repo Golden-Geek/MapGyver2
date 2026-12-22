@@ -1,11 +1,40 @@
 import { channelOwner } from './hierarchy';
-import { appState, registerNodeContextMenuContributor } from 'golden_ui';
+import { appState, registerNodeContextMenuContributor, type UiNodeDto } from 'golden_ui';
 import { sendPatchMetaIntent } from 'golden_ui/store/ui-intents';
 import { invokeMediaEdit } from './operations';
 import type { ChannelMoveDirection } from './generated/ChannelMoveDirection';
 import { mediaEditorsFor, openEditorIcon, openMediaEditor } from './editors';
+import { isMediaExportSource } from '../recording/state.svelte';
+import exportIcon from 'golden_ui/style/icons/preset/save.svg';
 
-export function registerMediaContextMenus() {
+export function registerMediaContextMenus(
+	openExport: (node: UiNodeDto) => void,
+	canExport: () => boolean
+) {
+	registerNodeContextMenuContributor('mapgyver.media-export', {
+		match: ({ node }) => isMediaExportSource(node),
+		items: ({ node, session, closeMenu }) => [
+			{
+				id: 'mapgyver-media-export',
+				label: 'Export Media…',
+				icon: exportIcon,
+				disabled:
+					!canExport() ||
+					!session ||
+					session.loading.visible ||
+					session.hasActiveEditSession ||
+					!session.isNodeEnabledInHierarchy(node.node_id),
+				action: () => {
+					closeMenu();
+					if (
+						appState.session === session &&
+						session?.getNodeData(node.node_id)?.uuid === node.uuid
+					)
+						openExport(node);
+				}
+			}
+		]
+	});
 	registerNodeContextMenuContributor('mapgyver.media-editor', {
 		items: ({ node, session, closeMenu }) => {
 			if (!session) return [];

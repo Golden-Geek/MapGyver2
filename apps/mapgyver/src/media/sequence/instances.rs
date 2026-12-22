@@ -50,6 +50,7 @@ pub(in crate::media) struct PlaybackChannels<'a> {
     engine: &'a AppEngine,
     resolver: Resolver<'a>,
     pub observed: Instant,
+    pub export: Option<super::super::capture::ExportSample>,
     aliases: HashMap<ChannelReference, (ChannelReference, BlockTime)>,
     values: HashMap<Uuid, super::animation::Samples>,
     empty: super::animation::Samples,
@@ -62,6 +63,7 @@ impl<'a> PlaybackChannels<'a> {
             engine,
             resolver: Resolver::new(engine),
             observed: Instant::now(),
+            export: None,
             aliases: HashMap::new(),
             values: HashMap::new(),
             empty: Default::default(),
@@ -71,6 +73,22 @@ impl<'a> PlaybackChannels<'a> {
 
     pub fn values(&self, time: Option<BlockTime>) -> &super::animation::Samples {
         time.and_then(|time| self.values.get(&time.path)).unwrap_or(&self.empty)
+    }
+
+    pub fn position(&self, time: Option<BlockTime>) -> Option<u64> {
+        time.map(|time| time.position)
+            .or_else(|| self.export.map(|sample| sample.position))
+    }
+
+    pub fn video_key(&self, mut reference: ChannelReference) -> ChannelReference {
+        if let Some(sample) = self.export {
+            let hash = Sha256::new()
+                .chain_update(sample.take.as_bytes())
+                .chain_update(reference.media.0.0.as_bytes())
+                .finalize();
+            reference.media = MediaId(NodeUuid(Uuid::from_bytes(hash[..16].try_into().unwrap())));
+        }
+        reference
     }
 
     pub(super) fn set_values(&mut self, time: BlockTime, values: super::animation::Samples) {
@@ -167,7 +185,7 @@ impl<'a> PlaybackChannels<'a> {
         };
         let (control, guard) = media
             .video_control()?
-            .block_control(reference, &file, time.position)
+            .block_control(self.video_key(reference), &file, time.position)
             .ok()?;
         guards.extend(source_guards);
         guards.extend([media.guard(), channel.guard(), guard]);

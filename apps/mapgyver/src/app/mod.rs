@@ -247,6 +247,8 @@ impl ProjectLifecycle for AppNode {
             Some(crate::audio::inspect(engine))
         } else if namespace == crate::recording::NAMESPACE && operation == "inspect" {
             Some(crate::recording::inspect(engine))
+        } else if namespace == crate::recording::NAMESPACE && operation == "inspect-export" {
+            Some(crate::recording::inspect_export(engine, payload))
         } else {
             None
         }

@@ -108,30 +108,6 @@ pub(crate) fn raster_view(
     RenderOperation::ProcedureRaster(draw)
 }
 
-#[cfg(particle_gpu)]
-pub(crate) fn composite_pools(
-    sources: impl IntoIterator<Item = golden_video::TextureId>,
-    blend: golden_video::plan::BlendMode,
-    background: Option<golden_video::TextureId>,
-) -> golden_video::plan::RenderOperation {
-    use golden_video::plan::{BlendMode, Layer, RenderOperation, SampleFilter};
-    RenderOperation::Composite {
-        layers: background
-            .into_iter()
-            .map(|source| (source, BlendMode::Normal))
-            .chain(sources.into_iter().map(|source| (source, blend)))
-            .map(|(source, blend)| Layer {
-                source: source.into(),
-                opacity: golden_video::Opacity::OPAQUE,
-                opacity_envelope: None,
-                blend,
-                filter: SampleFilter::Linear,
-                mapping: None,
-            })
-            .collect(),
-    }
-}
-
 const NORMALIZED_CURVE_RANGE: CurveRangeConstraint = CurveRangeConstraint::DEFAULT;
 
 fn normalized_curve(label: &str) -> CurveNode {

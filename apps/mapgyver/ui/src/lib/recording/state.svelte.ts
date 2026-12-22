@@ -10,10 +10,18 @@ import {
 import { useDocumentSelection } from '../selection.svelte';
 import type { RecorderEdit } from './generated/RecorderEdit';
 import type { RecorderSnapshot } from './generated/RecorderSnapshot';
+import type { MediaExportSettings } from './generated/MediaExportSettings';
 
 const key = Symbol('mapgyver-recorder');
 const namespace = 'mapgyver.recorder';
 export const recorderTrackType = 'mapgyver.recorder.track';
+const mediaExportTypes = new Set([
+	'mapgyver.media',
+	'mapgyver.media.reference',
+	'mapgyver.media.channel',
+	'mapgyver.media.reference.output'
+]);
+export const isMediaExportSource = (node: UiNodeDto) => mediaExportTypes.has(node.node_type);
 
 function parameter(session: WorkbenchSession, node: UiNodeDto, declaration: string) {
 	const child = node.children
@@ -27,9 +35,13 @@ export function provideRecorder() {
 	let snapshot = $state.raw<RecorderSnapshot | null>(null);
 	let error = $state<string | null>(null);
 	let pending = $state(false);
+	let exportSource = $state<{ uuid: string; label: string } | null>(null);
 	let revision = 0;
 	const phase = $derived(snapshot?.status.phase ?? 'idle');
 	const canStop = $derived(phase === 'arming' || phase === 'recording');
+	const canExport = $derived(
+		!!snapshot?.supported && !pending && !canStop && phase !== 'finalizing'
+	);
 	const session = $derived(appState.session);
 	const root = $derived(snapshot && session?.graph.state.nodesById.getByUuid(snapshot.recorder));
 	const tracks = $derived(
@@ -96,6 +108,11 @@ export function provideRecorder() {
 	}
 
 	$effect(() => {
+		void appState.session?.projectGeneration;
+		exportSource = null;
+	});
+
+	$effect(() => {
 		const session = appState.session;
 		const generation = session?.snapshotGeneration;
 		const connected = session?.status === 'connected';
@@ -119,31 +136,36 @@ export function provideRecorder() {
 		};
 	});
 
-	async function edit(kind: RecorderEdit['kind'], source: string | null = null) {
-		const session = appState.session;
+	function edit(kind: 'addTrack' | 'start' | 'stop', source: string | null = null) {
 		const recorder = snapshot?.recorder;
+		if (!recorder) return null;
+		return submit(kind === 'addTrack' ? { kind, recorder, source } : { kind, recorder });
+	}
+
+	async function submit(payload: RecorderEdit) {
+		const session = appState.session;
 		const generation = session?.snapshotGeneration;
 		const current = () =>
 			session === appState.session && session?.snapshotGeneration === generation;
 		if (
 			!session ||
-			!recorder ||
+			payload.recorder !== snapshot?.recorder ||
 			pending ||
 			session.loading.visible ||
-			(kind === 'start' && startBlock)
+			(payload.kind === 'start' && startBlock)
 		)
 			return null;
-		const payload: RecorderEdit =
-			kind === 'addTrack' ? { kind, recorder, source } : { kind, recorder };
 		pending = true;
 		error = null;
 		try {
-			const result = await session.invokeAppOperation({
-				kind: 'invokeAppOperation',
-				namespace,
-				operation: 'edit',
-				payload
-			});
+			const exportAction =
+				payload.kind === 'export' ||
+				(payload.kind === 'stop' && snapshot?.status.targetFrames != null);
+			const result = await session.invokeAppOperation(
+				{ kind: 'invokeAppOperation', namespace, operation: 'edit', payload },
+				undefined,
+				exportAction ? { activity: 'background' } : undefined
+			);
 			await inspect(session, current);
 			return current() ? result : null;
 		} catch (reason) {
@@ -152,6 +174,28 @@ export function provideRecorder() {
 		} finally {
 			if (current()) pending = false;
 		}
+	}
+
+	function openExport(node: UiNodeDto) {
+		if (!canExport || !isMediaExportSource(node)) return;
+		error = null;
+		exportSource = { uuid: node.uuid, label: node.meta.label };
+	}
+
+	async function inspectExport(source: string) {
+		const session = appState.session;
+		if (!session) throw new Error('The project is unavailable');
+		return (await session.invokeAppOperation(
+			{ kind: 'invokeAppOperation', namespace, operation: 'inspect-export', payload: source },
+			undefined,
+			{ activity: 'background' }
+		)) as MediaExportSettings;
+	}
+
+	function startExport(request: Extract<RecorderEdit, { kind: 'export' }>['request']) {
+		const recorder = snapshot?.recorder;
+		if (!recorder || !canExport) return null;
+		return submit({ kind: 'export', recorder, request });
 	}
 
 	const state = {
@@ -170,6 +214,15 @@ export function provideRecorder() {
 		get canStop() {
 			return canStop;
 		},
+		get canExport() {
+			return canExport;
+		},
+		get exportSource() {
+			return exportSource;
+		},
+		closeExport() {
+			exportSource = null;
+		},
 		get startBlock() {
 			return startBlock;
 		},
@@ -180,6 +233,9 @@ export function provideRecorder() {
 			return tracks;
 		},
 		edit,
+		openExport,
+		inspectExport,
+		startExport,
 		openSettings,
 		openPanelAndSettings
 	};

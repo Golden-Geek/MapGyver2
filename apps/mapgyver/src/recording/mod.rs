@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use std::{
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::{Instant, SystemTime},
+    time::{Duration, Instant, SystemTime},
 };
 use ts_rs::TS;
 use uuid::Uuid;
@@ -170,7 +170,7 @@ impl RecorderNode {
     }
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, TS)]
 pub(super) enum Codec {
     H264,
     H265,
@@ -201,6 +201,13 @@ pub(super) struct Spec {
     reset_time: bool,
     sequence: Option<(NodeUuid, SequenceAction)>,
     column: Option<NodeUuid>,
+    export: Option<ExportLimit>,
+}
+
+#[derive(Clone, Copy)]
+struct ExportLimit {
+    length: Duration,
+    frames: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -244,6 +251,7 @@ pub struct TakeStatus {
     repeated_frames: u32,
     folder: Option<String>,
     message: Option<String>,
+    target_frames: Option<u32>,
 }
 
 #[derive(Clone, Default)]
@@ -265,11 +273,13 @@ impl Controller {
         if state.spec.is_some() {
             return Err("A take is already in progress".into());
         }
+        let target_frames = spec.export.map(|export| export.frames);
         *state = State {
             spec: Some(spec),
             last_video: state.last_video.take(),
             status: TakeStatus {
                 phase: RecorderPhase::Arming,
+                target_frames,
                 ..Default::default()
             },
             ..Default::default()
@@ -317,10 +327,48 @@ pub enum RecorderEdit {
         #[ts(type = "string")]
         recorder: NodeUuid,
     },
+    Export {
+        #[ts(type = "string")]
+        recorder: NodeUuid,
+        request: MediaExportRequest,
+    },
     Stop {
         #[ts(type = "string")]
         recorder: NodeUuid,
     },
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, TS)]
+#[serde(tag = "mode", rename_all = "camelCase", deny_unknown_fields)]
+pub enum ExportRange {
+    Automatic,
+    Manual { seconds: f64 },
+}
+
+#[derive(Deserialize, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MediaExportRequest {
+    #[ts(type = "string")]
+    source: NodeUuid,
+    range: ExportRange,
+    #[ts(optional = nullable)]
+    extent: Option<[u32; 2]>,
+    #[ts(optional = nullable)]
+    fps: Option<u32>,
+    #[ts(optional = nullable)]
+    directory: Option<String>,
+    #[ts(optional = nullable)]
+    codec: Option<Codec>,
+}
+
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+struct MediaExportSettings {
+    duration_seconds: Option<f64>,
+    extent: [u32; 2],
+    fps: u32,
+    directory: String,
+    codec: Codec,
 }
 
 fn children(engine: &AppEngine, parent: NodeId) -> impl Iterator<Item = &AppNode> {
@@ -408,6 +456,21 @@ pub(crate) fn inspect(engine: &AppEngine) -> Result<Value, String> {
     serde_json::to_value(snapshot).map_err(|error| error.to_string())
 }
 
+pub(crate) fn inspect_export(engine: &AppEngine, payload: &Value) -> Result<Value, String> {
+    let source = serde_json::from_value(payload.clone()).map_err(|error| error.to_string())?;
+    let (_, duration) = export_source(engine, source)?;
+    let node = recorder(engine).ok_or("Project Recorder is missing")?;
+    let size = node.extent.get_ref();
+    serde_json::to_value(MediaExportSettings {
+        duration_seconds: duration.map(|duration| duration.as_secs_f64()),
+        extent: [size.x as u32, size.y as u32],
+        fps: *node.fps.get_ref() as u32,
+        directory: node.directory.get_ref().clone(),
+        codec: codec(node),
+    })
+    .map_err(|error| error.to_string())
+}
+
 pub(crate) fn apply(engine: &mut AppEngine, operation: &str, payload: Value) -> Result<Value, String> {
     if operation == "begin-take" {
         let id = serde_json::from_value(payload).map_err(|error| error.to_string())?;
@@ -465,7 +528,7 @@ pub(crate) fn apply(engine: &mut AppEngine, operation: &str, payload: Value) -> 
             Ok(json!(id))
         }
         RecorderEdit::Start { recorder } => {
-            let result = request_start(engine, recorder);
+            let result = request_start(engine, recorder, None);
             if let Err(error) = &result {
                 log_message(
                     LogLevel::Error,
@@ -476,6 +539,7 @@ pub(crate) fn apply(engine: &mut AppEngine, operation: &str, payload: Value) -> 
             }
             result
         }
+        RecorderEdit::Export { recorder, request } => request_start(engine, recorder, Some(request)),
         RecorderEdit::Stop { recorder } => {
             selected(engine, recorder)?.controller.stop();
             Ok(Value::Null)
@@ -483,12 +547,12 @@ pub(crate) fn apply(engine: &mut AppEngine, operation: &str, payload: Value) -> 
     }
 }
 
-fn request_start(engine: &AppEngine, recorder: NodeUuid) -> Result<Value, String> {
+fn request_start(engine: &AppEngine, recorder: NodeUuid, export: Option<MediaExportRequest>) -> Result<Value, String> {
     let node = selected(engine, recorder)?;
     if !cfg!(browser_preview) {
         return Err("Recording is unavailable in this build".into());
     }
-    let spec = capture(engine, node)?;
+    let spec = capture(engine, node, export)?;
     let id = spec.id;
     node.controller.start(spec)?;
     log_message(
@@ -498,6 +562,35 @@ fn request_start(engine: &AppEngine, recorder: NodeUuid) -> Result<Value, String
         format!("Preparing take {id}"),
     );
     Ok(json!(id))
+}
+
+fn export_source(engine: &AppEngine, source: NodeUuid) -> Result<(Track, Option<Duration>), String> {
+    let reference = crate::media::resolve_source_node(engine, source)?;
+    let duration = crate::media::sequence::export_duration(engine, reference)?;
+    let label = engine
+        .node_id_by_uuid(source)
+        .and_then(|id| engine.nodes.get(id))
+        .ok_or("Media source is missing")?
+        .node_data()
+        .meta
+        .label
+        .clone();
+    Ok((
+        Track {
+            label,
+            source: PreviewSource::Channel { reference },
+        },
+        duration,
+    ))
+}
+
+fn codec(node: &RecorderNode) -> Codec {
+    match node.codec.get_ref().as_str() {
+        "H.265" => Codec::H265,
+        "ProRes" => Codec::ProRes,
+        "HAP" => Codec::Hap,
+        _ => Codec::H264,
+    }
 }
 
 fn resolve_source(engine: &AppEngine, source: NodeUuid) -> Result<PreviewSource, String> {
@@ -521,31 +614,44 @@ fn reference(value: &NodeReference) -> Option<NodeUuid> {
     (!uuid.0.is_nil()).then_some(uuid)
 }
 
-fn capture(engine: &AppEngine, node: &RecorderNode) -> Result<Spec, String> {
+fn capture(engine: &AppEngine, node: &RecorderNode, export: Option<MediaExportRequest>) -> Result<Spec, String> {
     if !node.node_data().effective_enabled {
         return Err("Enable the Recorder first".into());
     }
     let mut tracks = Vec::new();
-    for child in children(engine, node.id()) {
-        if let AppNode::RecorderTrack(track) = child
-            && child.node_data().effective_enabled
-        {
-            let label = &track.node_data().meta.label;
-            let source = reference(track.source.get_ref())
-                .ok_or_else(|| format!("{label} has no source"))
-                .and_then(|source| resolve_source(engine, source).map_err(|error| format!("{label}: {error}")))?;
-            tracks.push(Track {
-                label: label.clone(),
-                source,
-            });
+    let export_length = if let Some(request) = &export {
+        let (track, duration) = export_source(engine, request.source)?;
+        tracks.push(track);
+        Some(match request.range {
+            ExportRange::Automatic => duration.ok_or("This media has no known duration. Enter a manual duration.")?,
+            ExportRange::Manual { seconds } => Duration::try_from_secs_f64(seconds)
+                .ok()
+                .filter(|duration| !duration.is_zero())
+                .ok_or("Enter a positive export duration in seconds")?,
+        })
+    } else {
+        for child in children(engine, node.id()) {
+            if let AppNode::RecorderTrack(track) = child
+                && child.node_data().effective_enabled
+            {
+                let label = &track.node_data().meta.label;
+                let source = reference(track.source.get_ref())
+                    .ok_or_else(|| format!("{label} has no source"))
+                    .and_then(|source| resolve_source(engine, source).map_err(|error| format!("{label}: {error}")))?;
+                tracks.push(Track {
+                    label: label.clone(),
+                    source,
+                });
+            }
         }
-    }
+        None
+    };
     if tracks.len() > MAX_TRACKS {
         return Err(format!("At most {MAX_TRACKS} video tracks can be recorded"));
     }
     let audio: Vec<_> = [*node.audio_left.get_ref(), *node.audio_right.get_ref()]
         .into_iter()
-        .filter(|&lane| lane > 0)
+        .filter(|&lane| export.is_none() && lane > 0)
         .map(|lane| (lane - 1) as usize)
         .collect();
     if !audio.is_empty() && !cfg!(feature = "video-files") {
@@ -554,22 +660,18 @@ fn capture(engine: &AppEngine, node: &RecorderNode) -> Result<Spec, String> {
     if tracks.is_empty() && audio.is_empty() {
         return Err("Add a video track or assign a virtual audio output first".into());
     }
-    let size = node.extent.get_ref();
-    let width = size.x as u32;
-    let height = size.y as u32;
-    let codec = match node.codec.get_ref().as_str() {
-        "H.265" => Codec::H265,
-        "ProRes" => Codec::ProRes,
-        "HAP" => Codec::Hap,
-        _ => Codec::H264,
-    };
+    let size = export.as_ref().and_then(|request| request.extent).map_or_else(
+        || [node.extent.get_ref().x, node.extent.get_ref().y],
+        |extent| extent.map(f64::from),
+    );
+    let [width, height] = size.map(|dimension| dimension as u32);
+    let codec = export
+        .as_ref()
+        .and_then(|request| request.codec)
+        .unwrap_or_else(|| codec(node));
     if !tracks.is_empty() {
         let alignment = if matches!(codec, Codec::Hap) { 4 } else { 2 };
-        if size.x != f64::from(width)
-            || size.y != f64::from(height)
-            || width % alignment != 0
-            || height % alignment != 0
-        {
+        if size != [f64::from(width), f64::from(height)] || width % alignment != 0 || height % alignment != 0 {
             return Err(format!(
                 "The selected format needs whole-pixel width and height divisible by {alignment}"
             ));
@@ -578,11 +680,37 @@ fn capture(engine: &AppEngine, node: &RecorderNode) -> Result<Spec, String> {
             return Err("The combined recording resolution exceeds the two-UHD-frame pixel budget".into());
         }
     }
+    if export.is_some() && (!(16..=4096).contains(&width) || !(16..=4096).contains(&height)) {
+        return Err("Use a resolution between 16 and 4096 pixels per side".into());
+    }
     let extent = Extent2D::new(width, height).map_err(|error| error.to_string())?;
-    let directory = node.directory.get_ref().trim();
+    let directory = export
+        .as_ref()
+        .and_then(|request| request.directory.as_deref())
+        .unwrap_or_else(|| node.directory.get_ref())
+        .trim();
     if directory.is_empty() || directory.len() > 4096 || directory.contains('\0') {
         return Err("Choose a valid output folder".into());
     }
+    let fps = export
+        .as_ref()
+        .and_then(|request| request.fps)
+        .unwrap_or(*node.fps.get_ref() as u32);
+    if !(1..=120).contains(&fps) {
+        return Err("Choose a frame rate from 1 to 120 fps".into());
+    }
+    let export_limit = export_length
+        .map(|length| {
+            let rate = golden_time::RationalRate::new(fps, 1).map_err(|error| error.to_string())?;
+            let frames = rate
+                .ticks_for(length, golden_time::Rounding::Ceil)
+                .ok()
+                .and_then(|frames| u32::try_from(frames).ok())
+                .filter(|&frames| frames > 0)
+                .ok_or("Export duration is out of range")?;
+            Ok::<_, String>(ExportLimit { length, frames })
+        })
+        .transpose()?;
     let spec = Spec {
         id: Uuid::new_v4(),
         requested_at: SystemTime::now(),
@@ -599,23 +727,26 @@ fn capture(engine: &AppEngine, node: &RecorderNode) -> Result<Spec, String> {
         },
         codec,
         extent,
-        fps: *node.fps.get_ref() as u32,
-        realtime: *node.realtime.get_ref(),
+        fps,
+        realtime: export.is_none() && *node.realtime.get_ref(),
         tracks,
         audio,
         embed_audio: *node.embed_audio.get_ref(),
         reset_time: *node.reset_time.get_ref(),
-        sequence: reference(node.sequence.get_ref()).map(|uuid| {
-            (
-                uuid,
-                match node.sequence_action.get_ref().as_str() {
-                    "Play" => SequenceAction::Play,
-                    "Stop" => SequenceAction::Stop,
-                    _ => SequenceAction::Restart,
-                },
-            )
-        }),
-        column: reference(node.matrix_column.get_ref()),
+        sequence: reference(node.sequence.get_ref())
+            .filter(|_| export.is_none())
+            .map(|uuid| {
+                (
+                    uuid,
+                    match node.sequence_action.get_ref().as_str() {
+                        "Play" => SequenceAction::Play,
+                        "Stop" => SequenceAction::Stop,
+                        _ => SequenceAction::Restart,
+                    },
+                )
+            }),
+        column: reference(node.matrix_column.get_ref()).filter(|_| export.is_none()),
+        export: export_limit,
     };
     if !spec.realtime && (!spec.audio.is_empty() || spec.sequence.is_some() || spec.column.is_some()) {
         return Err("Turn on Realtime to record virtual audio or run Sequence and Matrix start actions".into());
@@ -697,5 +828,6 @@ pub fn export_typescript(directory: impl AsRef<std::path::Path>) -> Result<(), B
     let config = ts_rs::Config::new().with_out_dir(directory.as_ref());
     RecorderSnapshot::export_all(&config)?;
     RecorderEdit::export_all(&config)?;
+    MediaExportSettings::export_all(&config)?;
     Ok(())
 }
