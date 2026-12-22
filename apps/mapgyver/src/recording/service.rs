@@ -27,6 +27,7 @@ use std::{
 use uuid::Uuid;
 
 const ARM_TIMEOUT: Duration = Duration::from_secs(15);
+const OFFLINE_RENDER_ARM_TIMEOUT: Duration = Duration::from_secs(180);
 const READBACK_TIMEOUT: Duration = Duration::from_secs(3);
 const FRAME_PERFECT_TIMEOUT: Duration = Duration::from_secs(20);
 const VIDEO_QUEUE_BYTES: usize = 64 * 1024 * 1024;
@@ -289,9 +290,16 @@ impl TakeOwner<'_> {
             ))
         };
         let mut frames = Frames::new(files.len());
-        let deadline = Instant::now() + ARM_TIMEOUT;
+        let started = Instant::now();
+        let audio_deadline = started + ARM_TIMEOUT;
+        // The offline renderer can spend longer compiling shaders for the first frame.
+        let render_deadline = if renderer.is_some() && !spec.realtime {
+            started + OFFLINE_RENDER_ARM_TIMEOUT
+        } else {
+            audio_deadline
+        };
         let mut heard = audio.is_none();
-        while Instant::now() < deadline {
+        while Instant::now() < render_deadline {
             if self.arming_cancelled() {
                 return Ok(None);
             }
@@ -299,7 +307,7 @@ impl TakeOwner<'_> {
             if let Some((input, _)) = &audio {
                 heard |= input.packets.try_iter().count() > 0;
             }
-            if frames.ready() && heard {
+            if (frames.ready() && heard) || (!heard && Instant::now() >= audio_deadline) {
                 break;
             }
             thread::sleep(Duration::from_millis(3));
