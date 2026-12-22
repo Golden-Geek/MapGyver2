@@ -79,7 +79,7 @@ const server = createServer(async (req, res) => {
 					{
 						type: 'llm',
 						key: model,
-						capabilities: { vision: true },
+						capabilities: { vision: true, reasoning: { allowed_options: ['on', 'off'] } },
 						loaded_instances: [{ id: model }]
 					}
 				]
@@ -94,6 +94,7 @@ const server = createServer(async (req, res) => {
 	const payload = JSON.parse(raw);
 	calls.push(payload);
 	assert.equal(payload.model, model);
+	assert.equal(payload.reasoning_effort, 'none');
 	const input = payload.messages[1].content;
 	if (input === 'wait') return;
 	let output = input === '#FF0000' ? { red: 255 } : { words: 1 };
@@ -161,6 +162,8 @@ async function check(reopen) {
 	const providers = graph.nodes.find((n) => n.decl_id === 'ai_providers');
 	assert.equal(child(providers, 'provider').data.param.value.Enum, 'lm_studio');
 	const local = child(providers, 'lm_studio');
+	const skip = child(local, 'skip_reasoning');
+	assert.equal(skip.data.param.value.Bool, reopen);
 	if (!liveKey && !reopen) {
 		const ack = await query('intent', {
 			kind: 'setParam',
@@ -203,6 +206,7 @@ async function check(reopen) {
 			);
 	}
 	if (reopen) {
+		evidence.skipReasoningPersisted = true;
 		assert.equal(await picker.inputValue(), model);
 		assert.deepEqual(child(local, 'model').data.param.value, { Str: model });
 		evidence.persisted = true;
@@ -223,6 +227,7 @@ async function check(reopen) {
 	if (other) {
 		await picker.selectOption(other);
 		assert.equal(await picker.inputValue(), other);
+		if (!liveKey) await page.getByText(/Skip Reasoning has no effect/).waitFor();
 		evidence.switched = true;
 	}
 	await picker.selectOption(model);
@@ -232,6 +237,18 @@ async function check(reopen) {
 		model
 	);
 	const connection = page.locator('.connection').filter({ has: picker });
+	if (!liveKey) await connection.getByText(/Skip Reasoning can save tokens/).waitFor();
+	assert(
+		(
+			await query('intent', {
+				kind: 'setParam',
+				node: skip.node_id,
+				value: { Bool: true },
+				behaviour: 'Append'
+			})
+		).success
+	);
+	evidence.skipReasoning = true;
 	const vision = (await connection.locator('.capabilities').innerText()).includes('Vision');
 	assert(await connection.evaluate((element) => element.scrollWidth <= element.clientWidth));
 	evidence.vision = vision;
