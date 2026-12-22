@@ -386,8 +386,8 @@ fn pcm_producer_keeps_feeding_golden_while_an_authoring_call_holds_the_project_a
         #[cfg(browser_preview)]
         virtual_ids: vec![lane],
     }));
-    #[cfg(all(windows, target_arch = "x86_64"))]
-    let (_unused_tap, ndi_reader) = virtual_output_tap(&config, &limits, 8).unwrap();
+    #[cfg(any(browser_preview, all(windows, target_arch = "x86_64")))]
+    let (_unused_tap, tap_reader) = virtual_output_tap(&config, &limits, 8).unwrap();
     let pool = golden_io::RetirementPool::new(NonZeroUsize::new(2).unwrap());
     let _playback = start(
         runtime.clone(),
@@ -396,8 +396,8 @@ fn pcm_producer_keeps_feeding_golden_while_an_authoring_call_holds_the_project_a
         &config,
         &limits,
         &pool,
-        #[cfg(all(windows, target_arch = "x86_64"))]
-        ndi_reader,
+        #[cfg(any(browser_preview, all(windows, target_arch = "x86_64")))]
+        tap_reader,
         #[cfg(browser_preview)]
         crate::recording::AudioHub::default(),
     )
