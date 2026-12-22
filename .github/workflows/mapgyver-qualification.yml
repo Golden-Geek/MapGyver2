@@ -9,7 +9,7 @@ on:
         default: all
         options: [all, desktop, linux-arm, windows-x64, windows-arm64, extension-previs, extension-installed-sdk, extension-lifecycle, extension-video, extension-audio, extension-timeline, extension-graph, extension-resources, extension-native-control, extension-native-linux, extension-native-macos, extension-native-external, extension-native-gpu]
       package_run:
-        description: Qualification run containing the installers for extension-installed-sdk
+        description: Installer run for extension-installed-sdk or optional reuse with extension-previs
         type: string
       windows_x64_package_run:
         description: Optional replacement package run for the Windows x64 installed SDK check
@@ -28,20 +28,20 @@ permissions:
 
 jobs:
   desktop:
-    if: inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'windows-x64' || inputs.platform == 'extension-previs'
+    if: inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'windows-x64' || (inputs.platform == 'extension-previs' && inputs.package_run == '')
     uses: ./.github/workflows/mapgyver-platform.yml
     with:
       qualification: ${{ inputs.platform != 'extension-previs' }}
       windows_x64_only: ${{ inputs.platform == 'windows-x64' }}
 
   linux-arm:
-    if: inputs.platform == 'all' || inputs.platform == 'linux-arm' || inputs.platform == 'extension-previs'
+    if: inputs.platform == 'all' || inputs.platform == 'linux-arm' || (inputs.platform == 'extension-previs' && inputs.package_run == '')
     uses: ./.github/workflows/mapgyver-linux-arm.yml
     with:
       qualification: ${{ inputs.platform != 'extension-previs' }}
 
   windows-arm64:
-    if: inputs.platform == 'all' || inputs.platform == 'windows-arm64' || inputs.platform == 'extension-previs'
+    if: inputs.platform == 'all' || inputs.platform == 'windows-arm64' || (inputs.platform == 'extension-previs' && inputs.package_run == '')
     uses: ./.github/workflows/mapgyver-windows-arm64.yml
     with:
       qualification: ${{ inputs.platform != 'extension-previs' }}
@@ -53,6 +53,9 @@ jobs:
     name: Installed Previs (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    permissions:
+      actions: read
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -89,15 +92,33 @@ jobs:
         with:
           node-version-file: .nvmrc
           architecture: ${{ matrix.target == 'windows-arm64' && 'arm64' || '' }}
+      - name: Check that the installer run used the same production sources
+        if: inputs.package_run != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PACKAGE_RUN: ${{ inputs.package_run }}
+        run: |
+          [[ "$PACKAGE_RUN" =~ ^[0-9]+$ ]]
+          package_head=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN" --jq .head_sha)
+          [[ "$package_head" =~ ^[0-9a-f]{40}$ ]]
+          git fetch --no-tags --depth=1 origin "$package_head"
+          git diff --exit-code "$package_head" HEAD -- . \
+            ':(exclude)apps/mapgyver/tests' ':(exclude)extensions/previs/tests' \
+            ':(exclude).github/workflows' ':(exclude)docs'
       - uses: actions/download-artifact@v8
         with:
           name: ${{ matrix.artifact }}
           path: ${{ runner.temp }}/previs-package
+          github-token: ${{ inputs.package_run != '' && github.token || '' }}
+          run-id: ${{ inputs.package_run || github.run_id }}
       - uses: actions/download-artifact@v8
         if: matrix.target == 'windows-arm64'
         with:
           name: mapgyver-ffmpeg-windows-arm64
           path: ${{ runner.temp }}/previs-ffmpeg-arm64
+          github-token: ${{ inputs.package_run != '' && github.token || '' }}
+          run-id: ${{ inputs.package_run || github.run_id }}
       - uses: docker/setup-qemu-action@v4
         if: matrix.target == 'debian-armhf'
         with:
@@ -128,7 +149,7 @@ jobs:
             "$relocated/MapGyver 2.app" "$ARCHITECTURE")
           export MAPGYVER_TEST_BINARY
           mkdir "$RUNNER_TEMP/previs"
-          node extensions/previs/tests/portable.mjs "$RUNNER_TEMP/previs/playback"
+          node extensions/previs/tests/portable.mjs "$RUNNER_TEMP/previs/playback" --desktop
           node extensions/previs/tests/recorder.mjs "$RUNNER_TEMP/previs/recorder" --headless --smoke
       - name: Check Previs after Windows installation
         if: runner.os == 'Windows'
@@ -151,7 +172,7 @@ jobs:
             param($binary, $evidence, $runtimePin)
             $env:MAPGYVER_TEST_BINARY = $binary
             $env:MAPGYVER_VIDEO_RUNTIME_PIN = $runtimePin
-            node extensions/previs/tests/portable.mjs "$env:RUNNER_TEMP/previs/playback"
+            node extensions/previs/tests/portable.mjs "$env:RUNNER_TEMP/previs/playback" --desktop
             if ($LASTEXITCODE) { throw 'Previs playback failed.' }
             node extensions/previs/tests/recorder.mjs "$env:RUNNER_TEMP/previs/recorder" --headless --smoke
             if ($LASTEXITCODE) { throw 'Previs recording failed.' }
@@ -164,8 +185,8 @@ jobs:
             ${{ runner.temp }}/previs/*/proof.json
             ${{ runner.temp }}/previs/*/*.jpg
             ${{ runner.temp }}/previs/*/app.log
-            ${{ runner.temp }}/previs/playback/host/host.log
-            ${{ runner.temp }}/previs/playback/host/last-preview.jpg
+            ${{ runner.temp }}/previs/*/host/host.log
+            ${{ runner.temp }}/previs/*/host/last-preview.jpg
           if-no-files-found: warn
 
   extension-installed-sdk:

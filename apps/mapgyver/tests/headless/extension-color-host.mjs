@@ -3,15 +3,22 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openInitialScreenHeadless } from './initial-screen-host.mjs';
+import { openInitialScreenDesktop, openInitialScreenHeadless } from './initial-screen-host.mjs';
 
-export async function runColorHost(directory, name, args, check, { executable } = {}) {
+export async function runColorHost(
+	directory,
+	name,
+	args,
+	check,
+	{ executable, desktop = false } = {}
+) {
 	const ffmpeg = process.env.MAPGYVER_TEST_FFMPEG ?? 'ffmpeg';
 	const python = process.env.MAPGYVER_TEST_PYTHON;
 	const root = path.join(directory, name);
 	await mkdir(root, { recursive: true });
 	const registry = path.join(root, 'registry.json');
-	const host = await openInitialScreenHeadless(root, {
+	const openHost = desktop ? openInitialScreenDesktop : openInitialScreenHeadless;
+	const host = await openHost(root, {
 		executable,
 		environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' },
 		launchArgs: ['--show-output', ...args, '--export-extension-registry', registry]
@@ -86,21 +93,23 @@ sys.stdout.buffer.write(sample.tobytes())
 	}
 	async function frame(label, reference, expected, [x, y] = [0.5, 0.5]) {
 		const deadline = Date.now() + 15000;
+		const source = 'kind' in reference ? reference : { kind: 'Channel', reference };
+		const matches =
+			typeof expected === 'function'
+				? expected
+				: (rgb) => rgb.every((value, index) => Math.abs(value - expected[index]) <= 8);
 		let image;
 		let rgb;
 		while (Date.now() < deadline) {
 			const response = await request('browser-preview', {
-				source: JSON.stringify({ kind: 'Channel', reference }),
+				source: JSON.stringify(source),
 				quality: 'high',
 				refresh: true
 			});
 			if (response.status === 200) {
 				image = Buffer.from(await response.arrayBuffer());
 				rgb = Array.from(readPixel(image, x, y));
-				if (
-					rgb.length === 3 &&
-					rgb.every((value, index) => Math.abs(value - expected[index]) <= 8)
-				) {
+				if (rgb.length === 3 && matches(rgb)) {
 					console.log(JSON.stringify({ label, rgb }));
 					return image;
 				}
@@ -111,6 +120,15 @@ sys.stdout.buffer.write(sample.tobytes())
 		assert.fail(`${label}: last pixel ${JSON.stringify(rgb)}\n${host.log()}`);
 	}
 	try {
+		if (desktop) {
+			// This fixture has no external browser client. A WebSocket snapshot here
+			// means the native WebView has loaded the workbench and connected.
+			const deadline = Date.now() + 60000;
+			while (!host.log().includes('[ui-ws] snapshot request_id=')) {
+				assert(Date.now() < deadline && host.app.exitCode === null, host.log());
+				await delay(100);
+			}
+		}
 		token = (await post('session', {})).token;
 		await check({
 			report: JSON.parse(await readFile(registry, 'utf8')),
