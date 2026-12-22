@@ -835,6 +835,15 @@ pub(super) fn effective_definition_with_samples(
 }
 
 fn configure_resolution(engine: &mut AppEngine, owner: MediaId, size: SizePolicy) -> Result<(), String> {
+    let edits = resolution_edits(engine, owner, size)?;
+    for edit in edits {
+        engine.edits.push(edit);
+    }
+    Ok(())
+}
+
+pub(super) fn resolution_edits(engine: &AppEngine, owner: MediaId, size: SizePolicy) -> Result<Vec<Edit>, String> {
+    let mut edits = Vec::new();
     let (id, _) = media(engine, owner)?;
     if engine
         .nodes
@@ -852,20 +861,20 @@ fn configure_resolution(engine: &mut AppEngine, owner: MediaId, size: SizePolicy
         if extent.width() > 16384 || extent.height() > 16384 {
             return Err("Resolution must contain whole pixels in 1..16384 per axis".into());
         }
-        engine.edits.push(Edit::SetParam {
+        edits.push(Edit::SetParam {
             node: parameter,
             value: golden_core::parameter::ParamValue::Vec2(extent.width().into(), extent.height().into()),
             behaviour: golden_core::parameter::ParameterEventBehaviour::Append,
         });
     }
-    engine.edits.push(Edit::PatchMeta {
+    edits.push(Edit::PatchMeta {
         node: parameter,
         patch: golden_core::node::NodeMetaPatch {
             enabled: Some(matches!(size, SizePolicy::Fixed { .. })),
             ..Default::default()
         },
     });
-    Ok(())
+    Ok(edits)
 }
 
 pub fn validate_project(engine: &AppEngine) -> Result<(), String> {

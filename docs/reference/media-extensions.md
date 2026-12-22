@@ -359,7 +359,8 @@ asks for a single camera angle.
 {
   "generation": {
     "service": "studio.enamel.framing@1",
-    "settings": [["camera", "lens"]],
+    "frameSize": true,
+    "settings": [["camera", "lens"], ["camera", "share_sample"]],
     "cueFields": [["instruction"]]
   }
 }
@@ -371,6 +372,17 @@ its record. The app supplies unwrapped values. A bound timeline adds
 `duration`, `fps` and sorted `cues` with `at` in seconds. Use an empty
 `cueFields` list without a timeline. Reserve `previous` and `openingFrame`
 for review. Project identities and the replacement guard stay with the host.
+
+The optional `frameSize` flag in the example requires minor 10. Set it to
+true and declare `frameSize` in the service request as a record with positive
+integer `width` and `height` in pixels. The host resolves the first channel's
+output size for generation and local staging. The desktop offers ratio presets
+and custom dimensions. Reserve the `frameSize` input key for this purpose.
+
+String parameters in `settings` are editable in the generation dialog.
+Use descriptive parameter labels. The host keeps labels and write paths
+outside the model request. Saving text and resolution uses one guarded
+project edit. Generation uses a fresh snapshot and needs a separate click.
 
 Publish a read-only QuickJS service under one permission scope and declare
 all three methods in `usesServices`. Follow the [Golden generation service

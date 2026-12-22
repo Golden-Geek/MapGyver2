@@ -16,6 +16,8 @@ use serde_json::{Value, json};
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(super) struct Binding {
     pub(super) service: ContractKey,
+    #[serde(default)]
+    pub(super) frame_size: bool,
     pub(super) settings: Vec<Vec<LocalId>>,
     pub(super) cue_fields: Vec<Vec<LocalId>>,
 }
@@ -33,6 +35,10 @@ pub(super) fn schema() -> Schema {
     Schema::Record {
         fields: vec![
             field("service", string(192)),
+            super::Field {
+                required: false,
+                ..field("frameSize", Schema::Boolean)
+            },
             field("settings", paths()),
             field("cueFields", paths()),
         ],
@@ -118,7 +124,15 @@ impl Binding {
         check_paths(
             fields,
             &self.settings,
-            &["duration", "fps", "cues", "previous", "openingFrame", "reviewFrames"],
+            &[
+                "duration",
+                "fps",
+                "cues",
+                "previous",
+                "openingFrame",
+                "reviewFrames",
+                "frameSize",
+            ],
         )?;
         if !self.cue_fields.is_empty() {
             let cue = timeline

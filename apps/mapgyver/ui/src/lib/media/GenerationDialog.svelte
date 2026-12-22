@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { ConfirmationDialog } from 'golden_ui';
-	import { generation } from './generation.svelte';
+	import { generation, ratios, type Ratio } from './generation.svelte';
 	const job = $derived(generation.current);
 	let expanded = $state(false);
 	let elapsed = $state(0);
@@ -42,7 +42,15 @@
 			];
 		const active = job;
 		const buttons = [];
-		if (job.phase === 'ready')
+		if (job.phase === 'ready' && job.dirty)
+			buttons.push({
+				id: 'save',
+				label: 'Save settings',
+				tone: 'primary' as const,
+				disabled: !job.validSize,
+				action: () => active.saveSettings()
+			});
+		else if (job.phase === 'ready')
 			buttons.push({
 				id: 'generate',
 				label: 'Generate',
@@ -98,21 +106,67 @@
 				<strong>{providers[source.provider] ?? source.provider}</strong><span>{source.model}</span>
 			</div>
 			{#if job.phase === 'ready'}
-				<p>
-					Send these directions to the selected model. No images will be shared. Review the result
-					before applying changes.
-				</p>
-				<div class="inputs">
-					<div>{describe(source.input)}</div>
-					{#if Array.isArray(source.input.cues)}
-						{#each source.input.cues as cue}
-							{@const { at, ...fields } = cue}
-							<div class="cue">
-								<strong>{Number(at).toFixed(2)} s</strong><span>{describe(fields)}</span>
-							</div>
-						{/each}
+				<div class="brief">
+					{#if source.input.frameSize}
+						<div class="format">
+							<label
+								>Frame Ratio
+								<select
+									value={job.ratio}
+									onchange={(e) => job.setRatio(e.currentTarget.value as Ratio)}>
+									{#each [...Object.keys(ratios), 'Custom'] as ratio}<option>{ratio}</option>{/each}
+								</select>
+							</label>
+							{#if job.ratio === 'Custom'}
+								<label
+									>Width <input type="number" min="1" max="16384" bind:value={job.width} /></label>
+								<label
+									>Height <input
+										type="number"
+										min="1"
+										max="16384"
+										bind:value={job.height} /></label>
+							{/if}
+							{#if job.validSize}<strong>{job.width} × {job.height} px</strong>{:else}<span
+									class="issue">Use whole pixels from 1 to 16384.</span
+								>{/if}
+							{#if typeof source.input.duration === 'number'}<span
+									>{source.input.duration} s · {source.input.fps} fps</span
+								>{/if}
+						</div>
 					{/if}
+					{#each source.textFields as field}
+						<label
+							>{field.label}
+							<textarea rows="2" bind:value={job.fields[field.key]}></textarea>
+						</label>
+					{/each}
+					<div class="inputs">
+						<div>
+							{describe(
+								Object.fromEntries(
+									Object.entries(source.input).filter(
+										([key]) =>
+											!source.textFields.some((f) => f.key === key) &&
+											!(source.input.frameSize && ['frameSize', 'duration', 'fps'].includes(key))
+									)
+								)
+							)}
+						</div>
+						{#if Array.isArray(source.input.cues)}
+							{#each source.input.cues as cue}
+								{@const { at, ...fields } = cue}
+								<div class="cue">
+									<strong>{Number(at).toFixed(2)} s</strong><span>{describe(fields)}</span>
+								</div>
+							{/each}
+						{/if}
+					</div>
 				</div>
+				<small
+					>{job.dirty
+						? 'Save these settings to the media before generating. You can undo this edit.'
+						: 'Generate sends these directions without images. Review the draft before applying changes.'}</small>
 			{:else if busy}
 				{@const progress = job.progress}
 				<div class="busy">
@@ -211,6 +265,55 @@
 {/if}
 
 <style>
+	:global(.gc-confirmation-dialog):has(.brief) {
+		inline-size: min(42rem, calc(100vw - 2.5rem));
+	}
+	.brief {
+		display: grid;
+		gap: 0.75rem;
+		max-block-size: 58vh;
+		overflow: auto;
+		padding: 0.2rem;
+		font-size: 0.84rem;
+	}
+	.format {
+		display: flex;
+		align-items: end;
+		flex-wrap: wrap;
+		gap: 0.65rem;
+	}
+	.format strong,
+	.format span {
+		padding-block: 0.4rem;
+	}
+	.format span:last-child {
+		margin-inline-start: auto;
+	}
+	.brief label {
+		display: grid;
+		gap: 0.3rem;
+		font-weight: 500;
+	}
+	.brief :is(input, textarea, select) {
+		color: inherit;
+		font: inherit;
+		font-weight: 400;
+		background: rgb(0 0 0 / 22%);
+		border: 1px solid rgb(255 255 255 / 16%);
+		border-radius: 0.32rem;
+		padding: 0.4rem 0.5rem;
+	}
+	.brief textarea {
+		resize: vertical;
+		line-height: 1.35;
+	}
+	.brief input {
+		inline-size: 5.6rem;
+	}
+	.brief select {
+		color-scheme: dark;
+		min-inline-size: 7rem;
+	}
 	.busy {
 		display: grid;
 		gap: 0.65rem;

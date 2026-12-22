@@ -14,8 +14,22 @@ type Inputs = {
 	service: string;
 	provider: string;
 	model: string;
-	input: Record<string, unknown>;
+	textFields: { key: string; path: string[]; label: string }[];
+	input: Record<string, unknown> & { frameSize?: { width: number; height: number } };
 };
+export const ratios = { '16:9': 16 / 9, '16:10': 16 / 10, '4:3': 4 / 3, '2.35:1': 2.35 };
+export type Ratio = keyof typeof ratios | 'Custom';
+
+function putText(settings: Record<string, Data>, path: string[], value: string) {
+	let parent = settings;
+	for (const segment of path.slice(0, -1)) {
+		const entry = (parent[segment] ??= { folder: Object.create(null) }) as {
+			folder: Record<string, Data>;
+		};
+		parent = entry.folder;
+	}
+	parent[path.at(-1)!] = { parameter: { Str: value } };
+}
 type Clip = { layer: number; label: string; startFrame: number; endFrame: number; fields: Data };
 type Output = {
 	summary: string;
@@ -78,6 +92,50 @@ class Generation {
 	readonly project: WorkbenchSession['projectGeneration'];
 	readonly controller = new AbortController();
 	source = $state.raw<Inputs>();
+	fields = $state<Record<string, string>>({});
+	ratio = $state<Ratio>('Custom');
+	width = $state(0);
+	height = $state(0);
+	setRatio(ratio: Ratio) {
+		this.ratio = ratio;
+		if (ratio !== 'Custom') this.height = Math.round(this.width / ratios[ratio]);
+	}
+	get validSize() {
+		return (
+			!this.source?.input.frameSize ||
+			[this.width, this.height].every((n) => Number.isInteger(n) && n >= 1 && n <= 16384)
+		);
+	}
+	get resized() {
+		const size = this.source?.input.frameSize;
+		return Boolean(size && (this.width !== size.width || this.height !== size.height));
+	}
+	get dirty() {
+		const source = this.source;
+		return (
+			this.resized || !!source?.textFields.some(({ key }) => this.fields[key] !== source.input[key])
+		);
+	}
+	async saveSettings() {
+		const source = this.source;
+		if (!source || !this.current() || this.phase !== 'ready' || !this.validSize || !this.dirty)
+			return;
+		const settings: Record<string, Data> = Object.create(null);
+		for (const { key, path } of source.textFields)
+			if (this.fields[key] !== source.input[key]) putText(settings, path, this.fields[key]);
+		this.phase = 'applying';
+		try {
+			await operation(this.session, 'applyExtensionPatch', {
+				media: this.media,
+				guard: source.guard,
+				settings,
+				...(this.resized && { frameSize: { width: this.width, height: this.height } })
+			});
+			if (this.current()) await this.load();
+		} catch (e) {
+			this.fail(e);
+		}
+	}
 	result = $state.raw<Output>();
 	phase = $state<
 		| 'loading'
@@ -139,6 +197,16 @@ class Generation {
 				media: this.media
 			})) as Inputs;
 			if (!this.source.model) throw Error('Select a model under Preferences → AI Providers.');
+			const { input, textFields } = this.source;
+			this.fields = Object.fromEntries(textFields.map(({ key }) => [key, String(input[key])]));
+			if (input.frameSize) {
+				this.width = input.frameSize.width;
+				this.height = input.frameSize.height;
+				this.ratio =
+					(Object.keys(ratios) as (keyof typeof ratios)[]).find(
+						(key) => Math.round(this.width / ratios[key]) === this.height
+					) ?? 'Custom';
+			}
 			this.phase = 'ready';
 		} catch (e) {
 			this.fail(e);
@@ -146,7 +214,8 @@ class Generation {
 	}
 	async generate(visual = false) {
 		const source = this.source;
-		if (!source || !this.current() || !['ready', 'review'].includes(this.phase)) return;
+		if (!source || !this.current() || this.dirty || !['ready', 'review'].includes(this.phase))
+			return;
 		const previous = this.result?.proposal;
 		if (
 			visual

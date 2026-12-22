@@ -2,7 +2,12 @@
 //! resolves all write destinations from one bound source and its own timeline.
 use crate::{
     app::{AppEngine, AppNode},
-    media::{authoring, protocol::MediaId, source_parameters::children},
+    media::{
+        authoring,
+        protocol::{ChannelId, ChannelReference, MediaId, SizePolicy},
+        resolution,
+        source_parameters::children,
+    },
 };
 use golden_core::{
     edit::Edit,
@@ -117,6 +122,23 @@ pub(in crate::media) fn inspect(engine: &AppEngine, payload: &Value) -> Result<V
     snapshot(engine, target, input)
 }
 
+fn frame_size(engine: &AppEngine, media: MediaId) -> Result<golden_video::Extent2D, String> {
+    let (id, _) = authoring::media(engine, media)?;
+    let Some(AppNode::Media(node)) = engine.nodes.get(id) else {
+        return Err("Expected media".into());
+    };
+    let channel = children(engine, node.channels_node().ok_or("Missing channels")?)
+        .next()
+        .ok_or("Missing output")?;
+    resolution::channel_extent(
+        engine,
+        ChannelReference {
+            media,
+            channel: ChannelId(channel.node_data().meta.uuid),
+        },
+    )
+}
+
 pub(in crate::media) fn generation(engine: &AppEngine, payload: &Value, describe: bool) -> Result<Value, String> {
     let media = MediaId::deserialize(&payload["media"]).map_err(|e| e.to_string())?;
     let mut target = target(engine, media)?;
@@ -132,7 +154,25 @@ pub(in crate::media) fn generation(engine: &AppEngine, payload: &Value, describe
         settings: binding.settings.clone(),
         cue_fields: binding.cue_fields.clone(),
     };
-    binding.request(engine, snapshot(engine, target, input)?)
+    let root = target.root;
+    let mut request = binding.request(engine, snapshot(engine, target, input)?)?;
+    if binding.frame_size {
+        request["input"]["frameSize"] = json!(frame_size(engine, media)?);
+    }
+    // Keep write paths and display labels in the trusted UI, outside the provider input.
+    let mut text_fields = Vec::new();
+    for path in &binding.settings {
+        let key = path.last().ok_or("Missing generation path")?.as_str();
+        if request["input"][key].is_string() {
+            let id = super::input::live_field(engine, root, path).ok_or("Missing input field")?;
+            let node = engine.nodes.get(id).ok_or("Missing input field")?;
+            if matches!(node.engine_param_snapshot().map(|p| p.value), Some(ParamValue::Str(_))) {
+                text_fields.push(json!({"key": key, "path": path, "label": node.node_data().meta.label}));
+            }
+        }
+    }
+    request["textFields"] = Value::Array(text_fields);
+    Ok(request)
 }
 
 fn snapshot(engine: &AppEngine, target: Target<'_>, input: Inputs) -> Result<Value, String> {
@@ -210,6 +250,8 @@ struct Patch {
     media: MediaId,
     guard: Value,
     settings: Fields,
+    #[serde(rename = "frameSize")]
+    frame_size: Option<golden_video::Extent2D>,
     layers: Option<Vec<Layer>>,
 }
 pub(in crate::media) fn validate(engine: &AppEngine, payload: &Value) -> Result<Value, String> {
@@ -223,7 +265,20 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: &Value) -> Result<V
     if patch.guard != target.guard {
         return Err("Extension inputs changed. Prepare the patch again.".into());
     }
-    let mut edits = engine.prepare_authored_patch(target.root, values(patch.settings))?;
+    let mut edits = Vec::new();
+    if !patch.settings.is_empty() {
+        edits.extend(engine.prepare_authored_patch(target.root, values(patch.settings))?);
+    }
+    if let Some(extent) = patch.frame_size {
+        if !target.generation.is_some_and(|binding| binding.frame_size) {
+            return Err("This source does not support generation sizing".into());
+        }
+        edits.extend(authoring::resolution_edits(
+            engine,
+            patch.media,
+            SizePolicy::Fixed { extent },
+        )?);
+    }
     if let Some(layers) = patch.layers {
         let seq = target.sequence.ok_or("Source has no timeline")?;
         if layers.len() > 256 || layers.iter().map(|l| l.clips.len()).sum::<usize>() > 2048 {

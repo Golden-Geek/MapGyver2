@@ -11,6 +11,13 @@ const fov = schema.number(1, 179);
 const result = schema.record([schema.field('fov', fov)]);
 const frames = schema.list(schema.integer(0, 0), 1, 1);
 const input = schema.record([
+	schema.field(
+		'frameSize',
+		schema.record([
+			schema.field('width', schema.integer(1, 16384)),
+			schema.field('height', schema.integer(1, 16384))
+		])
+	),
 	schema.field('share_sample', schema.boolean()),
 	schema.field('previous', result, false),
 	schema.field('reviewFrames', frames, false),
@@ -49,7 +56,7 @@ export default defineExtension({
 	version: '2.0.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 9 },
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 10 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
 	],
 	permissions: [
@@ -398,6 +405,7 @@ export default defineExtension({
 				editor: 'scene',
 				generation: {
 					service: key,
+					frameSize: true,
 					settings: [
 						['camera', 'lens'],
 						['camera', 'share_sample']

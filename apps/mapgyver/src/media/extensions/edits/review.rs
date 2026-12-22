@@ -1,11 +1,10 @@
 //! Desktop-only staging for read-only package samplers. A command has one
 //! target, one reviewed snapshot and a bounded set of frame numbers.
-use super::{AppEngine, AppNode, Fields, MediaId, Node, Value, authoring, children, generation, json, target, values};
+use super::{AppEngine, AppNode, Fields, MediaId, Value, authoring, generation, json, target, values};
 use crate::{
     media::{
         extensions::{Output, active_source},
-        protocol::{ChannelId, ChannelReference},
-        rendering, resolution,
+        rendering,
     },
     preview::browser::drafts,
 };
@@ -107,14 +106,7 @@ fn stage(runtime: &Host, request: Request, cancelled: &AtomicBool) -> Result<Vec
             if !matches!(source.output, Output::Triangles) {
                 return Err("This source has no geometric preview".into());
             }
-            let channel = children(engine, node.channels_node().ok_or("Missing channels")?)
-                .next()
-                .ok_or("Missing output")?;
-            let reference = ChannelReference {
-                media,
-                channel: ChannelId(channel.node_data().meta.uuid),
-            };
-            let size = resolution::channel_extent(engine, reference)?;
+            let size = super::frame_size(engine, media)?;
             let scale = (512.0 / f64::from(size.width().max(size.height()))).min(1.0);
             let edge = |n: u32| (f64::from(n) * scale).round().max(1.0) as u32;
             let extent = Extent2D::new(edge(size.width()), edge(size.height())).map_err(|e| e.to_string())?;
