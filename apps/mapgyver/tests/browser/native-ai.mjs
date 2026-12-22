@@ -64,6 +64,7 @@ for (const { name } of cases) {
 
 const model = liveKey || 'fixture/small';
 const calls = [];
+const counts = Array.from({ length: 8192 }, (_, i) => i % 65);
 let installed = true;
 const server = createServer(async (req, res) => {
 	res.setHeader('content-type', 'application/json');
@@ -104,6 +105,8 @@ const server = createServer(async (req, res) => {
 	const input = payload.messages[1].content;
 	if (input === 'wait') return;
 	let output = input === '#FF0000' ? { red: 255 } : { words: 1 };
+	if (input === 'batch') output = { counts };
+	if (input === 'over-limit') output = { counts: [...counts, 1] };
 	if (input === 'invalid' || (input === 'recover' && !retry)) output = { words: 99 };
 	if (Array.isArray(input)) {
 		assert.equal(input.length, 2);
@@ -395,6 +398,20 @@ async function check(reopen) {
 		}
 		if (!liveKey && name === 'word-count') {
 			assert.equal(calls.length, 4);
+			const batch = (input) => generate({ id: randomUUID(), service: owner + '.batch@1', input });
+			const large = await batch('batch');
+			assert.deepEqual(large.output, counts);
+			assert.equal(calls.length, 5);
+			await assert.rejects(batch('over-limit'));
+			assert.equal(calls.length, 7);
+			evidence.largeBatch = {
+				replyValues: counts.length + 2,
+				replyBytes: Buffer.byteLength(JSON.stringify({ counts })),
+				outputValues: counts.length + 1,
+				outputBytes: Buffer.byteLength(JSON.stringify(counts)),
+				verifiedEveryCount: true,
+				extraItemRejected: true
+			};
 			evidence.recovery = {};
 			for (const input of ['truncate', 'recover']) {
 				const before = calls.length;
