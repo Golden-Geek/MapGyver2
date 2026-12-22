@@ -18,6 +18,7 @@ pub(super) struct Binding {
     pub(super) service: ContractKey,
     #[serde(default)]
     pub(super) frame_size: bool,
+    pub(super) focus: Option<super::edits::focus::Binding>,
     pub(super) settings: Vec<Vec<LocalId>>,
     pub(super) cue_fields: Vec<Vec<LocalId>>,
 }
@@ -35,6 +36,10 @@ pub(super) fn schema() -> Schema {
     Schema::Record {
         fields: vec![
             field("service", string(192)),
+            super::Field {
+                required: false,
+                ..field("focus", super::edits::focus::schema())
+            },
             super::Field {
                 required: false,
                 ..field("frameSize", Schema::Boolean)
@@ -120,6 +125,11 @@ impl Binding {
                 DiagnosticPhase::Prepare,
                 "Generation methods must share one permission scope",
             ));
+        }
+        if let Some(focus) = &self.focus {
+            focus
+                .validate(context, fields, timeline)
+                .map_err(|why| invalid(DiagnosticPhase::Prepare, why))?;
         }
         check_paths(
             fields,

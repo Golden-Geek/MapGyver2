@@ -23,6 +23,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+pub(super) mod focus;
 #[cfg(browser_preview)]
 pub(crate) mod review;
 
@@ -155,7 +156,24 @@ pub(in crate::media) fn generation(engine: &AppEngine, payload: &Value, describe
         cue_fields: binding.cue_fields.clone(),
     };
     let root = target.root;
+    let rows = if payload["focus"] == true {
+        Some(
+            binding
+                .focus
+                .as_ref()
+                .ok_or("Focused edits unavailable")?
+                .snapshot(engine, root, target.sequence)?,
+        )
+    } else {
+        None
+    };
     let mut request = binding.request(engine, snapshot(engine, target, input)?)?;
+    if let Some(focus) = binding.focus {
+        request["focusService"] = json!(focus.service);
+        if let Some(rows) = rows {
+            request["focusRows"] = rows;
+        }
+    }
     if binding.frame_size {
         request["input"]["frameSize"] = json!(frame_size(engine, media)?);
     }
@@ -250,6 +268,7 @@ struct Patch {
     media: MediaId,
     guard: Value,
     settings: Fields,
+    focus: Option<focus::Patch>,
     #[serde(rename = "frameSize")]
     frame_size: Option<golden_video::Extent2D>,
     layers: Option<Vec<Layer>>,
@@ -264,6 +283,17 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: &Value) -> Result<V
     let target = target(engine, patch.media)?;
     if patch.guard != target.guard {
         return Err("Extension inputs changed. Prepare the patch again.".into());
+    }
+    if let Some(focus) = patch.focus {
+        if !patch.settings.is_empty() || patch.layers.is_some() || patch.frame_size.is_some() {
+            return Err("Focused edits cannot replace settings or layers".into());
+        }
+        let binding = target
+            .generation
+            .as_ref()
+            .and_then(|b| b.focus.as_ref())
+            .ok_or("Focused edits unavailable")?;
+        return binding.prepare(engine, target.root, target.sequence, focus);
     }
     let mut edits = Vec::new();
     if !patch.settings.is_empty() {

@@ -414,6 +414,45 @@ Use consistent, specific diagnostics. Automatic corrections keep a valid
 proposal when the revision fails or has an equal or larger nonzero warning
 count. Repeated diagnostics stop repair. Applying a proposal remains manual.
 
+### Editing selected rows
+
+On `mapgyver.media.source@1` minor 11, add an optional `generation.focus`
+binding. The collection path is relative to media settings. Use direct
+parameter names for row fields. The optional tracks binding addresses the
+timeline's clip track collection. Here is a package without a timeline.
+
+```ts
+focus: {
+    service: 'studio.enamel.focus@1',
+    collection: ['tiles'],
+    fields: ['location', 'size', 'turn', 'z', 'paint']
+}
+```
+
+Set `key` and `group` to string or enum field names for named rows and
+group mentions. Omitting `key` uses each row's label. For animation, use
+e.g. `tracks: {target: 'target', property: 'property', fields: ['from', 'to']}`.
+The target and property are text or enum selectors. Only integer, float,
+vector and color fields are editable.
+
+Declare a separate read-only generation service using the same three
+methods as above. Its request is `{prompt, rows}`. Each row includes
+`name`, optional `group`, and `values` keyed by field name. All values
+are numeric arrays, including one element for a scalar. Tracks include
+`property`, `start` and `duration` in seconds. Use the zero-based index
+within this request for each slot. The service's local
+`compose-generation` must return `{changes: [{slot, field, value}]}`.
+Use absolute values and preserve component counts. Validate package
+semantics here. See [Enamel](../../apps/mapgyver/tests/fixtures/extensions/enamel/extension.ts)
+and [Previs](../../extensions/previs/focus.ts).
+
+The desktop resolves selected rows and mentions, keeps UUIDs local,
+checks the original values and shows a diff. The host checks membership,
+the original project guard, field types and parameter constraints before
+applying the changes together. A focused patch cannot replace collections,
+layers or frame size. No timeline or frame data beyond the selected rows
+is included in this request.
+
 ### Staging a generated view
 
 For triangle sources on `mapgyver.media.source@1` minor 6, include

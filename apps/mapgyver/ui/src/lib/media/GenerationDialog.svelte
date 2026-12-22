@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { ConfirmationDialog } from 'golden_ui';
+	import { displayRow } from './focus';
 	import { generation, ratios, type Ratio } from './generation.svelte';
 	const job = $derived(generation.current);
 	let expanded = $state(false);
@@ -57,6 +58,41 @@
 				tone: 'primary' as const,
 				action: () => active.generate()
 			});
+		if (job.phase === 'ready' && !job.dirty && job.source?.focusService)
+			buttons.push({ id: 'focus', label: 'Edit selection', action: () => active.focus() });
+		if (job.phase === 'focus') {
+			buttons.push({
+				id: 'suggest',
+				label: 'Suggest changes',
+				tone: 'primary' as const,
+				disabled: !job.canEdit,
+				action: () => active.suggest()
+			});
+			buttons.push({
+				id: 'back',
+				label: 'Back',
+				action: () => {
+					active.error = '';
+					active.phase = 'ready';
+				}
+			});
+		}
+		if (job.phase === 'focused') {
+			buttons.push({
+				id: 'apply',
+				label: 'Apply selection',
+				tone: 'primary' as const,
+				action: () => active.applySelection()
+			});
+			buttons.push({
+				id: 'back',
+				label: 'Revise request',
+				action: () => {
+					active.diff = undefined;
+					active.phase = 'focus';
+				}
+			});
+		}
 		if (job.phase === 'review' && job.result) {
 			if (!job.result.issues.length)
 				buttons.push({
@@ -182,6 +218,85 @@
 					>{job.dirty
 						? 'Save these settings to the media before generating. You can undo this edit.'
 						: 'Generate sends these directions without images. Review the draft before applying changes.'}</small>
+			{:else if job.phase === 'focus'}
+				{@const scope = job.scope}
+				<div class="brief selection">
+					<label
+						>Requested changes
+						<textarea
+							rows="3"
+							bind:value={job.prompt}
+							placeholder="Describe the edit. Use @name or select rows below."></textarea>
+					</label>
+					<small
+						>Use @group:name for a group or @track:name.property for motion. Quote names containing
+						spaces.</small>
+					<div class="filter">
+						<input
+							type="search"
+							aria-label="Filter targets"
+							placeholder="Filter objects and tracks"
+							bind:value={job.filter} />
+						<strong>{scope.targets.length} selected</strong>
+					</div>
+					<div class="targets">
+						{#each job.rows as row, index (row.id)}
+							{#if displayRow(row).toLowerCase().includes(job.filter.trim().toLowerCase())}
+								<label>
+									<input
+										type="checkbox"
+										checked={scope.references.has(row.id) || job.picked.includes(row.id)}
+										disabled={scope.references.has(row.id)}
+										onchange={(e) => {
+											if (!job) return;
+											job.picked = e.currentTarget.checked
+												? [...job.picked, row.id]
+												: job.picked.filter((id) => id !== row.id);
+										}} />
+									<span>{displayRow(row)}</span><small>#{index + 1}</small>
+								</label>
+							{/if}
+						{/each}
+					</div>
+					{#each scope.errors as error}<span class="issue">{error}</span>{/each}
+					{#if scope.targets.length}
+						<details open>
+							<summary>Values shared with {source.model}</summary>
+							<div class="inputs">
+								{#each scope.targets as target}
+									<div>
+										<strong>#{job.rows.indexOf(target) + 1} · {displayRow(target)}</strong
+										><br />{Object.entries(target.values)
+											.map(([field, v]) => field + ' ' + JSON.stringify(Object.values(v)[0]))
+											.join(' · ')}
+									</div>
+								{/each}
+							</div>
+						</details>
+					{/if}
+				</div>
+				<small
+					>Only the request and selected rows are sent. Select tracks explicitly to edit animated
+					values. No frames are shared.</small>
+			{:else if job.phase === 'focused' && job.diff}
+				<div class="brief selection">
+					<strong>Review selected changes</strong>
+					<div class="inputs">
+						{#each job.diff.changes as change}
+							{@const target = job.scope.targets[change.slot]}
+							<div>
+								<strong
+									>#{job.rows.indexOf(target) + 1} · {displayRow(target)} · {change.field}</strong>
+								<div class="difference">
+									{JSON.stringify(Object.values(change.before)[0])} → {JSON.stringify(
+										Object.values(change.value)[0]
+									)}
+								</div>
+							</div>
+						{/each}
+					</div>
+					<small>Only these values change. Undo restores them together.</small>
+				</div>
 			{:else if busy}
 				{@const progress = job.progress}
 				<div class="busy">
@@ -213,6 +328,8 @@
 						{#if job.sheet}
 							<img alt="Previous draft" src={job.sheet} />
 							<small>Previous draft · Waiting for revision</small>
+						{:else if job.task === 'Editing selection'}
+							<small>Waiting for the selected changes. Review each value before applying.</small>
 						{:else}
 							<small
 								>Frames appear after validation. Your scene stays unchanged until you apply the
@@ -290,6 +407,50 @@
 {/if}
 
 <style>
+	.selection {
+		grid-template-rows: auto;
+	}
+	.selection .filter,
+	.selection .targets label {
+		display: flex;
+		align-items: center;
+		gap: 0.65rem;
+	}
+	.selection .filter input {
+		flex: 1;
+	}
+	.selection .targets {
+		overflow: auto;
+		max-height: 22vh;
+		min-height: 5rem;
+		background: rgb(0 0 0 / 15%);
+		border-radius: 0.4rem;
+	}
+	.selection .targets label {
+		padding: 0.4rem 0.6rem;
+		cursor: pointer;
+		overflow-wrap: anywhere;
+	}
+	.selection .targets label:has(:checked) {
+		background: rgb(94 147 211 / 25%);
+	}
+	.selection .targets small {
+		margin-left: auto;
+	}
+	.selection .targets input {
+		inline-size: auto;
+		accent-color: var(--gc-color-selection);
+	}
+	.selection summary {
+		cursor: pointer;
+		margin-bottom: 0.4rem;
+	}
+	.selection .inputs {
+		max-block-size: 20vh;
+	}
+	.difference {
+		font-variant-numeric: tabular-nums;
+	}
 	.corrections,
 	.corrections label,
 	.repeat {

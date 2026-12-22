@@ -1,4 +1,5 @@
 import { draftPreview } from './draft-preview';
+import { type FocusRow, resolveFocus, selection, focusedInput, focusedChanges } from './focus';
 import {
 	appState,
 	generateFromExtension,
@@ -10,6 +11,8 @@ import { MEDIA_NAMESPACE } from './generated/constants';
 
 type Data = Parameters<WorkbenchSession['invokeAppOperation']>[0]['payload'];
 type Inputs = {
+	focusService?: string;
+	focusRows?: FocusRow[];
 	guard: { owner: GenerationAction['owner'] };
 	service: string;
 	provider: string;
@@ -92,6 +95,92 @@ class Generation {
 	readonly project: WorkbenchSession['projectGeneration'];
 	readonly controller = new AbortController();
 	source = $state.raw<Inputs>();
+	rows = $state.raw<FocusRow[]>([]);
+	picked = $state<string[]>([]);
+	prompt = $state('');
+	filter = $state('');
+	diff = $state.raw<ReturnType<typeof focusedChanges>>();
+	get scope() {
+		return resolveFocus(this.rows, this.picked, this.prompt);
+	}
+	get canEdit() {
+		return !!this.prompt.trim() && !!this.scope.targets.length && !this.scope.errors.length;
+	}
+	private async readRows() {
+		const { focusRows, ...source } = (await operation(this.session, 'mediaGenerationInputs', {
+			media: this.media,
+			focus: true
+		})) as Inputs;
+		if (!focusRows || JSON.stringify(source) !== JSON.stringify(this.source))
+			throw Error('The media or provider changed. Open generation again.');
+		return focusRows;
+	}
+	async focus() {
+		if (!this.current() || this.phase !== 'ready' || this.dirty) return;
+		this.phase = 'loading';
+		try {
+			this.rows = await this.readRows();
+			if (!this.current()) return;
+			this.picked = selection(this.session, this.rows);
+			this.phase = 'focus';
+		} catch (e) {
+			this.fail(e);
+		}
+	}
+	async suggest() {
+		const source = this.source;
+		if (!source?.focusService || !this.current() || this.phase !== 'focus' || !this.canEdit) return;
+		const { targets } = this.scope;
+		const input = focusedInput(this.prompt, targets);
+		this.error = '';
+		this.task = 'Editing selection';
+		this.estimate = 0;
+		this.started = performance.now();
+		this.phase = 'generating';
+		try {
+			if (JSON.stringify(await this.readRows()) !== JSON.stringify(this.rows))
+				throw Error('The selection changed. Open generation again.');
+			if (!this.current()) return;
+			const reply = await generateFromExtension(
+				this.session,
+				{
+					owner: source.guard.owner,
+					service: source.focusService,
+					input,
+					expected: [source.provider, source.model]
+				},
+				this.controller.signal
+			);
+			if (!this.current()) return;
+			this.phase = 'validating';
+			this.tokens.input += reply.usage.inputTokens;
+			this.tokens.output += reply.usage.outputTokens;
+			const focus = focusedChanges(reply.output, targets);
+			const patch = { media: this.media, guard: source.guard, settings: {}, focus };
+			await operation(this.session, 'validateExtensionPatch', patch);
+			if (!this.current()) return;
+			this.diff = focus;
+			this.phase = 'focused';
+		} catch (e) {
+			this.error = e instanceof Error ? e.message : String(e);
+			this.phase = 'focus';
+		}
+	}
+	async applySelection() {
+		if (!this.current() || this.phase !== 'focused' || !this.source || !this.diff) return;
+		this.phase = 'applying';
+		try {
+			await operation(this.session, 'applyExtensionPatch', {
+				media: this.media,
+				guard: this.source.guard,
+				settings: {},
+				focus: this.diff
+			});
+			if (generation.current === this) generation.current = undefined;
+		} catch (e) {
+			this.fail(e);
+		}
+	}
 	fields = $state<Record<string, string>>({});
 	ratio = $state<Ratio>('Custom');
 	width = $state(0);
@@ -140,6 +229,8 @@ class Generation {
 	phase = $state<
 		| 'loading'
 		| 'ready'
+		| 'focus'
+		| 'focused'
 		| 'generating'
 		| 'validating'
 		| 'rendering'

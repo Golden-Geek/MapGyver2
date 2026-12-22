@@ -49,14 +49,56 @@ const output = schema.record([
 	schema.field('issues', schema.list(schema.string(128), 4)),
 	schema.field('settings', schema.record([schema.field('camera', camera)]))
 ]);
+const focusKey = 'studio.enamel.focus@1';
+const focusFields = ['location', 'size', 'turn', 'z', 'paint'];
+const focusNames = ['location', 'size', 'turn', 'z', 'paint'];
+const numbers = schema.list(schema.number(-1000000, 1000000), 4, 1);
+const focusInput = schema.record([
+	schema.field('prompt', schema.string(8192)),
+	schema.field(
+		'rows',
+		schema.list(
+			schema.record([
+				schema.field('name', schema.string(1024)),
+
+				schema.field(
+					'values',
+					schema.record([
+						schema.field('location', numbers, false),
+						schema.field('size', numbers, false),
+						schema.field('turn', numbers, false),
+						schema.field('z', numbers, false),
+						schema.field('paint', numbers, false)
+					])
+				)
+			]),
+			256,
+			1
+		)
+	)
+]);
+const updates = schema.record([
+	schema.field(
+		'changes',
+		schema.list(
+			schema.record([
+				schema.field('slot', schema.integer(0, 255)),
+				schema.field('field', schema.enum(focusNames)),
+				schema.field('value', numbers)
+			]),
+			512
+		)
+	)
+]);
+const focusBudget = { maxInputBytes: 196608, maxOutputBytes: 196608, timeoutMs: 400 };
 export default defineExtension({
 	id: 'studio.enamel',
 	name: 'Enamel tiles',
 	description: 'Overlapping tiles with a separate depth channel.',
-	version: '2.0.0',
+	version: '2.1.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 10 },
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 11 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
 	],
 	permissions: [
@@ -65,9 +107,51 @@ export default defineExtension({
 		{ kind: 'aiGeneration', scope, required: false }
 	],
 	usesServices: [
+		{ owner, key: focusKey, methods: ['prepare', 'finish', 'compose-generation'] },
 		{ owner, key, methods: ['prepare', 'finish', 'compose-generation', 'sample-generation'] }
 	],
 	publishesServices: [
+		{
+			owner,
+			key: focusKey,
+			minor: 0,
+			effect: 'readOnly',
+			cancellation: 'cancel',
+			methods: [
+				{
+					id: 'prepare',
+					handler: 'focus-prepare',
+					scope,
+					budget: focusBudget,
+					input: schema.document(focusInput),
+					output: schema.document(
+						schema.record([
+							schema.field('instructions', schema.string(2048)),
+							schema.field('input', schema.string(131072)),
+							schema.field('imageCount', schema.integer(0, 0))
+						])
+					)
+				},
+				{
+					id: 'finish',
+					handler: 'focus-finish',
+					scope,
+					budget: focusBudget,
+					input: schema.document(updates),
+					output: schema.document(updates)
+				},
+				{
+					id: 'compose-generation',
+					handler: 'focus-compose',
+					scope,
+					budget: focusBudget,
+					input: schema.document(
+						schema.record([schema.field('request', focusInput), schema.field('result', updates)])
+					),
+					output: schema.document(updates)
+				}
+			]
+		},
 		{
 			owner,
 			key,
@@ -129,6 +213,14 @@ export default defineExtension({
 		}
 	],
 	activate(ctx) {
+		ctx.services.bind('focus-prepare', (request) => ({
+			instructions:
+				'Edit only selected tiles. Return changes indexed by zero-based row slot. Each value is an array matching its original length. Use linear RGBA for paint.',
+			input: JSON.stringify(request),
+			imageCount: 0
+		}));
+		ctx.services.bind('focus-finish', (value) => value);
+		ctx.services.bind('focus-compose', ({ result }) => result);
 		ctx.services.bind('prepare', ({ share_sample, ...request }) => ({
 			imageCount: share_sample && request.previous && request.reviewFrames ? 1 : 0,
 			instructions: 'Recommend a vertical field of view in degrees.',
@@ -404,6 +496,7 @@ export default defineExtension({
 				output: 'triangles',
 				editor: 'scene',
 				generation: {
+					focus: { service: focusKey, collection: ['tiles'], fields: focusFields },
 					service: key,
 					frameSize: true,
 					settings: [
