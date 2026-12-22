@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { openNativeEditor } from './native-editor.mjs';
@@ -34,30 +34,39 @@ export async function openInstalledMedia(cases, { linkedAccount = false } = {}) 
 		env: { ...process.env, ...environment, APPDATA: profile }
 	});
 	const launchArguments = [];
-	for (const { name, directory = 'apps/mapgyver/tests/fixtures/extensions/' + name } of cases) {
+	for (const {
+		name,
+		archive: prebuilt,
+		directory = 'apps/mapgyver/tests/fixtures/extensions/' + name
+	} of cases) {
 		const archive = path.join(root, name + '.golden-extension');
-		await run(
-			process.execPath,
-			[
-				'golden/packages/golden-extension-tool/cli.mjs',
-				'pack',
-				directory,
-				'--host',
-				sdk,
-				'--out',
-				archive,
-				'--json'
-			],
-			{
-				windowsHide: true,
-				env: {
-					...process.env,
-					GOLDEN_EXTENSION_ARCHIVE:
-						process.env.GOLDEN_EXTENSION_ARCHIVE ??
-						path.resolve('golden/target/debug/golden_extension_archive.exe')
+		if (prebuilt) {
+			// Exercise the shipped package bytes with the installed host.
+			await copyFile(prebuilt, archive);
+		} else {
+			await run(
+				process.execPath,
+				[
+					'golden/packages/golden-extension-tool/cli.mjs',
+					'pack',
+					directory,
+					'--host',
+					sdk,
+					'--out',
+					archive,
+					'--json'
+				],
+				{
+					windowsHide: true,
+					env: {
+						...process.env,
+						GOLDEN_EXTENSION_ARCHIVE:
+							process.env.GOLDEN_EXTENSION_ARCHIVE ??
+							path.resolve('golden/target/debug/golden_extension_archive.exe')
+					}
 				}
-			}
-		);
+			);
+		}
 		proof.archives['studio.' + name] = await digest(archive);
 		launchArguments.push('--install-extension', archive);
 	}
