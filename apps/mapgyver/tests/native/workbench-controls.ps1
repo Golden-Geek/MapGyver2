@@ -1,6 +1,7 @@
 param(
     [Parameter(Mandatory = $true)][int]$ProcessId,
     [Parameter(Mandatory = $true)][string]$Controls,
+    [switch]$Button,
     [switch]$PreviewBounds
 )
 $ErrorActionPreference = 'Stop'
@@ -38,6 +39,7 @@ function Find-Control([string]$name, [switch]$Bounds) {
             }
             foreach ($control in $controls) {
                 try {
+                    if ($Button -and $control.Current.ControlType -ne [System.Windows.Automation.ControlType]::Button) { continue }
                     if ($Bounds) {
                         $rect = $control.Current.BoundingRectangle
                         if (!$control.Current.IsOffscreen -and $rect.Width -gt 40 -and $rect.Height -gt 40) {

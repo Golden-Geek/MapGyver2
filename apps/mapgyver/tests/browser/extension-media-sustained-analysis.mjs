@@ -7,12 +7,12 @@ import { pixelFrames, recordedSources } from './particle-screen-recording.mjs';
 
 const decodeSize = { width: 192, height: 108 };
 const decodeSettings = { windowsHide: true };
-const tokenKey = ({ device, serial }) => `${device.runtime}/${device.generation}/${serial}`;
+export const tokenKey = ({ device, serial }) => `${device.runtime}/${device.generation}/${serial}`;
 const cpuMs = (interval, frequency) => (interval.end - interval.begin) * 1000 / frequency;
 const exactInteger = (_, value, context) =>
 	Number.isInteger(value) && !Number.isSafeInteger(value) ? context.source : value;
 
-function distribution(values) {
+export function distribution(values) {
 	if (!values.length) return null;
 	const sorted = values.toSorted((a, b) => a - b);
 	const quantile = (q) => sorted[Math.ceil(sorted.length * q) - 1];
@@ -52,7 +52,7 @@ export async function inspectMediaPixels(file, kind, expected) {
 	return pixels;
 }
 
-async function loadTrace(directory, receipt) {
+export async function loadTrace(directory, receipt) {
 	const [name, ...extra] = (await readdir(directory)).filter((name) => name.endsWith('.jsonl'));
 	assert(name && extra.length === 0);
 	const rows = createInterface({ input: createReadStream(path.join(directory, name)), crlfDelay: Infinity });
