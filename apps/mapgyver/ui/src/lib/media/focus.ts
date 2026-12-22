@@ -1,11 +1,14 @@
 import type { WorkbenchSession } from 'golden_ui';
+import { authoredRowLabel } from './authored-rows.ts';
 
 type Numeric = Record<string, number | number[]>;
+type FocusFolder = { id: string; label: string };
 export type FocusRow = {
 	id: string;
 	label: string;
 	name: string;
 	group?: string;
+	folders?: FocusFolder[];
 	enabled?: boolean;
 	context?: Record<string, Numeric>;
 	clip?: string;
@@ -25,9 +28,50 @@ export function displayRow(row: FocusRow) {
 				' s · ' +
 				Number(row.duration?.toFixed(4)) +
 				' s long'
-		: row.name +
-				(row.group ? ' · ' + row.group : '') +
-				(row.enabled === false ? ' · Disabled' : '');
+		: authoredRowLabel(row.label, row.name) + (row.enabled === false ? ' · Disabled' : '');
+}
+
+export function focusTree(rows: FocusRow[], filter: string, collapsed: Set<string>) {
+	const members = new Map<string, string[]>();
+	for (const row of rows)
+		for (const folder of row.folders ?? []) {
+			if (!members.has(folder.id)) members.set(folder.id, []);
+			members.get(folder.id)!.push(row.id);
+		}
+	const term = filter.trim().toLowerCase();
+	const seen = new Set<string>();
+	const visible: {
+		id: string;
+		label: string;
+		depth: number;
+		members: string[];
+		expanded?: boolean;
+	}[] = [];
+	for (const row of rows) {
+		const folders = row.folders ?? [];
+		const label = displayRow(row);
+		if (
+			term &&
+			![label, row.name, row.group ?? '', ...folders.map((folder) => folder.label)].some((value) =>
+				value.toLowerCase().includes(term)
+			)
+		)
+			continue;
+		let show = true;
+		for (const [depth, folder] of folders.entries()) {
+			const expanded = !!term || !collapsed.has(folder.id);
+			if (!seen.has(folder.id)) {
+				seen.add(folder.id);
+				visible.push({ ...folder, depth, members: members.get(folder.id)!, expanded });
+			}
+			if (!expanded) {
+				show = false;
+				break;
+			}
+		}
+		if (show) visible.push({ id: row.id, label, depth: folders.length, members: [row.id] });
+	}
+	return visible;
 }
 
 export function selection(session: WorkbenchSession, rows: FocusRow[]) {
@@ -35,7 +79,11 @@ export function selection(session: WorkbenchSession, rows: FocusRow[]) {
 	for (const selected of session.selectedNodesIds) {
 		let node = session.getNodeData(selected);
 		while (node) {
-			const targets = rows.filter((r) => r.id === node!.uuid || r.clip === node!.uuid);
+			const uuid = node.uuid;
+			const targets = rows.filter(
+				(row) =>
+					row.id === uuid || row.clip === uuid || row.folders?.some((folder) => folder.id === uuid)
+			);
 			if (targets.length) {
 				for (const target of targets) ids.add(target.id);
 				break;
@@ -62,7 +110,18 @@ export function resolveFocus(rows: FocusRow[], picked: string[], prompt: string)
 			key = lower(match[2] ?? match[3]);
 		const candidates = rows.filter((r) =>
 			kind === 'group'
-				? !r.clip && lower(r.group ?? '') === key
+				? !r.clip &&
+					(lower(r.group ?? '') === key ||
+						r.folders?.some(
+							(folder, depth, path) =>
+								lower(folder.label) === key ||
+								lower(
+									path
+										.slice(0, depth + 1)
+										.map((part) => part.label)
+										.join('/')
+								) === key
+						))
 				: kind === 'track'
 					? !!r.clip && (lower(r.name + '.' + r.property) === key || lower(r.name) === key)
 					: !r.clip && lower(r.name) === key
@@ -74,8 +133,14 @@ export function resolveFocus(rows: FocusRow[], picked: string[], prompt: string)
 				errors.push('Choose which rows match ' + mention);
 		} else for (const row of candidates) references.add(row.id);
 	}
-	const targets = rows.filter((r) => approved.has(r.id) || references.has(r.id));
-	return { targets, references, errors };
+	const wholeScene = !approved.size && !references.size && !errors.length;
+	const objects = rows.filter((row) => !row.clip);
+	const targets = wholeScene
+		? objects.length
+			? objects
+			: rows
+		: rows.filter((row) => approved.has(row.id) || references.has(row.id));
+	return { targets, references, errors, wholeScene };
 }
 
 function numbers(value: Numeric) {

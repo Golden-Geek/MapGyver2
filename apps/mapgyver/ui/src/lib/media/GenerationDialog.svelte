@@ -2,7 +2,7 @@
 	import { ConfirmationDialog } from 'golden_ui';
 	import { outgoingCaption } from './references';
 	import ReferenceBoard from './ReferenceBoard.svelte';
-	import { displayRow } from './focus';
+	import { displayRow, focusTree } from './focus';
 	import { generation, ratios, type Ratio } from './generation.svelte';
 	const job = $derived(generation.current);
 	let expanded = $state(false);
@@ -102,7 +102,7 @@
 				action: () => active.request()
 			});
 		if (job.phase === 'ready' && !job.dirty && job.source?.model && job.source.focusService)
-			buttons.push({ id: 'focus', label: 'Edit selection', action: () => active.focus() });
+			buttons.push({ id: 'focus', label: 'Revise scene', action: () => active.focus() });
 		if (job.phase === 'focus') {
 			buttons.push({
 				id: 'suggest',
@@ -123,7 +123,7 @@
 		if (job.phase === 'focused') {
 			buttons.push({
 				id: 'apply',
-				label: 'Apply selection',
+				label: 'Apply changes',
 				tone: 'primary' as const,
 				action: () => active.applySelection()
 			});
@@ -198,10 +198,14 @@
 					<strong>Review images for {source.model}</strong>
 					<small
 						>Send these JPEGs and captions once with {job.phase === 'focus'
-							? 'your request and selected rows'
+							? job.scope.wholeScene
+								? 'your request and scene values'
+								: 'your request and selected values'
 							: 'your scene directions'}. Automatic corrections use text only.</small>
 					{#if job.phase === 'focus'}<p>
-							{job.prompt} · {job.scope.targets.map(displayRow).join(', ')}
+							{job.prompt} · {job.scope.wholeScene
+								? 'Whole scene'
+								: job.scope.targets.map(displayRow).join(', ')}
 						</p>{/if}
 					{#each job.references as item, i}
 						<figure>
@@ -315,53 +319,67 @@
 							: 'Generate sends these directions without images. Review the draft before applying changes.'}</small>
 			{:else if job.phase === 'focus'}
 				{@const scope = job.scope}
+				{@const tree = focusTree(job.rows, job.filter, job.collapsedFolders)}
+				{@const picked = new Set([...job.picked, ...scope.references])}
 				<div class="brief selection">
 					<label
 						>Requested changes
 						<textarea
 							rows="3"
 							bind:value={job.prompt}
-							placeholder="Describe the edit. Use @name or select rows below."></textarea>
+							placeholder="Describe what should change in the scene."></textarea>
 					</label>
 					<small
-						>Use @group:name for a group or @track:name.property for motion. Quote names containing
-						spaces.</small>
+						>Clear the selection to revise the whole scene. Select targets or use @name,
+						@group:name, or @track:name.property to narrow the edit.</small>
 					<div class="filter">
 						<input
 							type="search"
 							aria-label="Filter targets"
 							placeholder="Filter objects and tracks"
 							bind:value={job.filter} />
-						<strong>{scope.targets.length} selected</strong>
+						<strong>{scope.wholeScene ? 'Whole scene' : scope.targets.length + ' selected'}</strong>
+						{#if job.picked.length}
+							<button
+								type="button"
+								class="clear-targets"
+								onclick={() => job?.setPicked(job.picked, false)}>Clear selection</button>
+						{/if}
 					</div>
 					<div class="targets">
-						{#each job.rows as row, index (row.id)}
-							{#if displayRow(row).toLowerCase().includes(job.filter.trim().toLowerCase())}
+						{#each tree as entry (entry.id)}
+							{@const selected = entry.members.filter((id) => picked.has(id)).length}
+							<div class="target-row" style:padding-inline-start={0.6 + entry.depth * 1.2 + 'rem'}>
+								{#if entry.expanded !== undefined}
+									<button
+										class="folder-toggle"
+										type="button"
+										aria-expanded={entry.expanded}
+										aria-label={(entry.expanded ? 'Collapse ' : 'Expand ') + entry.label}
+										disabled={!!job.filter.trim()}
+										onclick={() => job?.toggleFolder(entry.id)}
+										>{entry.expanded ? '▾' : '▸'}</button>
+								{/if}
 								<label>
 									<input
 										type="checkbox"
-										checked={scope.references.has(row.id) || job.picked.includes(row.id)}
-										disabled={scope.references.has(row.id)}
-										onchange={(e) => {
-											if (!job) return;
-											job.picked = e.currentTarget.checked
-												? [...job.picked, row.id]
-												: job.picked.filter((id) => id !== row.id);
-										}} />
-									<span>{displayRow(row)}</span><small>#{index + 1}</small>
+										checked={selected === entry.members.length}
+										indeterminate={selected > 0 && selected < entry.members.length}
+										disabled={entry.members.every((id) => scope.references.has(id))}
+										onchange={(e) => job?.setPicked(entry.members, e.currentTarget.checked)} />
+									<span class:folder={entry.expanded !== undefined}>{entry.label}</span>
 								</label>
-							{/if}
+							</div>
 						{/each}
 					</div>
 					{#each scope.errors as error}<span class="issue">{error}</span>{/each}
 					{#if scope.targets.length}
-						<details open>
+						<details open={!scope.wholeScene}>
 							<summary>Values shared with {source.model}</summary>
 							<div class="inputs">
 								{#each scope.targets as target}
 									<div>
-										<strong>#{job.rows.indexOf(target) + 1} · {displayRow(target)}</strong
-										><br />{Object.entries(target.values)
+										<strong>{displayRow(target)}</strong><br />{Object.entries(target.values)
 											.map(([field, v]) => field + ' ' + JSON.stringify(Object.values(v)[0]))
 											.join(' · ')}
 									</div>
@@ -372,18 +390,18 @@
 				</div>
 				<small
 					>{job.references.length
-						? 'Review the images before sending them with your request and selected rows.'
-						: 'Only the request and selected rows are sent. No frames are shared.'} Select tracks explicitly
-					to edit animated values.</small>
+						? 'Review the images before sending.'
+						: scope.wholeScene
+							? 'The model receives the scene object values. Add motion tracks to edit their keys.'
+							: 'The model receives the values for the selected targets.'}</small>
 			{:else if job.phase === 'focused' && job.diff}
 				<div class="brief selection">
-					<strong>Review selected changes</strong>
+					<strong>Review changes</strong>
 					<div class="inputs">
 						{#each job.diff.changes as change}
-							{@const target = job.scope.targets[change.slot]}
+							{@const target = job.rows.find((row) => row.id === job.diff?.scope[change.slot])!}
 							<div>
-								<strong
-									>#{job.rows.indexOf(target) + 1} · {displayRow(target)} · {change.field}</strong>
+								<strong>{displayRow(target)} · {change.field}</strong>
 								<div class="difference">
 									{JSON.stringify(Object.values(change.before)[0])} → {JSON.stringify(
 										Object.values(change.value)[0]
@@ -595,7 +613,8 @@
 		grid-template-rows: auto;
 	}
 	.selection .filter,
-	.selection .targets label {
+	.selection .target-row,
+	.selection .target-row label {
 		display: flex;
 		align-items: center;
 		gap: 0.65rem;
@@ -610,16 +629,30 @@
 		background: rgb(0 0 0 / 15%);
 		border-radius: 0.4rem;
 	}
-	.selection .targets label {
+	.selection .target-row {
 		padding: 0.4rem 0.6rem;
+	}
+	.selection .target-row label {
+		flex: 1;
 		cursor: pointer;
 		overflow-wrap: anywhere;
 	}
-	.selection .targets label:has(:checked) {
+	.selection .target-row:has(:checked) {
 		background: rgb(94 147 211 / 25%);
 	}
-	.selection .targets small {
-		margin-left: auto;
+	.selection .folder-toggle,
+	.selection .clear-targets {
+		padding: 0;
+		border: 0;
+		background: transparent;
+		color: inherit;
+		cursor: pointer;
+	}
+	.selection .clear-targets {
+		text-decoration: underline;
+	}
+	.selection .target-row .folder {
+		font-weight: 600;
 	}
 	.selection .targets input {
 		inline-size: auto;
