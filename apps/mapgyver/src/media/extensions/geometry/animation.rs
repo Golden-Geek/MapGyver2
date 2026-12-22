@@ -1,11 +1,14 @@
 //! Bind typed package tracks to existing geometry inputs without evaluating
 //! package code during rendering. The document remains the editable base pose.
+pub(in crate::media) mod editor;
 use super::{
     AppEngine, AuthoredDefinition, AuthoredField, Binding as Layout, Field, Lanes, Node, NodeId, Path, Samples, Schema,
     children, declared_field, field, live_field, string,
 };
+use crate::media::sequence::animation::adjustments;
 use crate::media::{extensions::keys, sequence};
 use glam::{DQuat, EulerRot};
+use golden_core::node::NodeUuid;
 use golden_core::{
     extensions::ExtensionCatalogContext,
     node::curve::{CurveKeyNode, curve_from_snapshot},
@@ -205,10 +208,22 @@ impl Binding {
         if !timeline.node_data().effective_enabled {
             return Ok(());
         }
+        let tracks = self.tracks(engine, layout, root, timeline, false)?;
+        self.sample_tracks(engine, tracks, playback, samples)
+    }
+
+    fn tracks(
+        &self,
+        engine: &AppEngine,
+        layout: &Layout,
+        root: NodeId,
+        timeline: &golden_timeline::nodes::SequenceNode,
+        include_disabled: bool,
+    ) -> Result<HashMap<NodeId, Vec<Track>>, String> {
         let binding = timeline
             .timeline_binding()
             .ok_or("Missing animation timeline binding")?;
-        let position = sequence::sample_position(timeline, playback.parent, playback.observed)?;
+
         let mut rows = HashMap::new();
         if let (Some(key), Some(collection)) = (&self.row_key, &layout.collection) {
             let owner = live_field(engine, root, collection).ok_or("Missing geometry collection")?;
@@ -222,7 +237,7 @@ impl Binding {
         let mut pending = vec![timeline.id()];
         let mut remaining = 32768usize;
         while let Some(parent) = pending.pop() {
-            for layer in children(engine, parent).filter(|n| n.node_data().effective_enabled) {
+            for layer in children(engine, parent).filter(|n| include_disabled || n.node_data().effective_enabled) {
                 if layer.as_any().is::<GroupNode>() {
                     pending.push(layer.id());
                     continue;
@@ -230,7 +245,9 @@ impl Binding {
                 if !layer.as_any().is::<ClipLayerNode>() {
                     continue;
                 }
-                for child in children(engine, layer.id()).filter(|n| n.node_data().effective_enabled) {
+                for child in
+                    children(engine, layer.id()).filter(|n| include_disabled || n.node_data().effective_enabled)
+                {
                     let Some(clip) = child.as_any().downcast_ref::<ClipNode>() else {
                         continue;
                     };
@@ -241,7 +258,9 @@ impl Binding {
                         .ok_or("Missing clip timing")?
                         .block();
                     let collection = binding.tracks(engine, clip.id())?;
-                    for row in children(engine, collection).filter(|n| n.node_data().effective_enabled) {
+                    for row in
+                        children(engine, collection).filter(|n| include_disabled || n.node_data().effective_enabled)
+                    {
                         remaining = remaining.checked_sub(1).ok_or("Too many animation tracks")?;
                         let target = selector(engine, row.id(), &self.target)?;
                         let property = selector(engine, row.id(), &self.property)?;
@@ -260,14 +279,25 @@ impl Binding {
                         };
                         let id = live_field(engine, scope, &output.path).ok_or("Missing animation destination")?;
                         let list = tracks.entry(id).or_default();
+                        let from = live_field(engine, row.id(), &self.from).ok_or("Missing track origin")?;
                         let track = Track {
+                            clip: clip.id(),
+                            source: engine
+                                .nodes
+                                .get(from)
+                                .ok_or("Invalid track origin")?
+                                .node_data()
+                                .meta
+                                .uuid,
                             row: row.id(),
                             block,
                             mode: output.mode,
                         };
                         // One block owns one contribution to a property. A later
                         // row with the same destination replaces that contribution.
-                        if let Some(last) = list.last_mut().filter(|last| last.block.id == block.id) {
+                        if !include_disabled
+                            && let Some(last) = list.last_mut().filter(|last| last.block.id == block.id)
+                        {
                             *last = track;
                         } else {
                             list.push(track);
@@ -276,6 +306,18 @@ impl Binding {
                 }
             }
         }
+        Ok(tracks)
+    }
+
+    fn sample_tracks(
+        &self,
+        engine: &AppEngine,
+        tracks: HashMap<NodeId, Vec<Track>>,
+        playback: Playback<'_>,
+        samples: &mut Samples,
+    ) -> Result<(), String> {
+        let timeline = sequence::sequence_node(engine, playback.owner)?;
+        let position = sequence::sample_position(timeline, playback.parent, playback.observed)?;
         let fade = prepare_block_fade(engine).ok();
         let mut active = Vec::new();
         for (id, mut entries) in tracks {
@@ -364,11 +406,24 @@ impl Binding {
             lanes[..v.count].copy_from_slice(&v.values[..v.count]);
             Ok(lanes)
         };
-        Ok(mix(track.mode, endpoint(&self.from)?, endpoint(&self.to)?, progress))
+        let mut value = mix(track.mode, endpoint(&self.from)?, endpoint(&self.to)?, progress);
+        if let Some(delta) = adjustments::sample(engine, track.clip, track.source, t.clamp(0., 1.), playback.curves) {
+            if track.mode == Mode::Rotation {
+                value = angles(quat(value) * quat([delta[0], delta[1], delta[2], 0.]));
+            } else {
+                for i in 0..3 {
+                    value[i] += delta[i];
+                }
+            }
+        }
+        Ok(value)
     }
 }
 
+#[derive(Clone, Copy)]
 struct Track {
+    clip: NodeId,
+    source: NodeUuid,
     row: NodeId,
     block: Block,
     mode: Mode,
@@ -400,15 +455,17 @@ fn mix(mode: Mode, from: [f64; 4], to: [f64; 4], t: f64) -> [f64; 4] {
             }
         }
         Mode::Linear => std::array::from_fn(|i| from[i] * (1. - t) + to[i] * t),
-        Mode::Rotation => {
-            // Golden 3D uses X/Y clockwise and Z counterclockwise, applied XYZ.
-            let quat = |v: [f64; 4]| {
-                DQuat::from_euler(EulerRot::ZYX, v[2].to_radians(), -v[1].to_radians(), -v[0].to_radians())
-            };
-            let (z, y, x) = quat(from).slerp(quat(to), t).to_euler(EulerRot::ZYX);
-            [-x.to_degrees(), -y.to_degrees(), z.to_degrees(), 0.]
-        }
+        Mode::Rotation => angles(quat(from).slerp(quat(to), t)),
     }
+}
+
+// Golden 3D applies XYZ in degrees, X/Y clockwise and Z counterclockwise.
+fn quat(v: [f64; 4]) -> DQuat {
+    DQuat::from_euler(EulerRot::ZYX, v[2].to_radians(), -v[1].to_radians(), -v[0].to_radians())
+}
+fn angles(q: DQuat) -> [f64; 4] {
+    let (z, y, x) = q.to_euler(EulerRot::ZYX);
+    [-x.to_degrees(), -y.to_degrees(), z.to_degrees(), 0.]
 }
 
 fn convert(base: &ParamValue, v: [f64; 4]) -> Result<ParamValue, String> {

@@ -4,7 +4,7 @@ import type { UiNodeDto, WorkbenchSession } from 'golden_ui';
 import { children, objectFor, type SpatialObject } from './scene';
 import { type V3 } from './geometry';
 
-import { spatialObjects, type SpatialBindings } from './spatial-bindings';
+import { spatialObjects, type Motion, type SpatialBindings } from './spatial-bindings';
 
 interface ModifierType {
 	label: string;
@@ -13,6 +13,7 @@ interface ModifierType {
 	programs: string[];
 }
 interface Info {
+	motion?: Motion;
 	controls?: Record<string, number>;
 	spatial?: SpatialBindings;
 	collection?: string[] | null;
@@ -49,7 +50,8 @@ export function extensionScene(session: WorkbenchSession, media: UiNodeDto, root
 			} catch (e) {
 				if (!stopped) problem = String(e);
 			}
-			if (!stopped) timer = setTimeout(refresh, 600);
+			if (!stopped)
+				timer = setTimeout(refresh, info?.motion?.playing ? 16 : info?.motion ? 85 : 600);
 		}
 		untrack(() => void refresh());
 		return () => {
@@ -89,7 +91,8 @@ export function extensionScene(session: WorkbenchSession, media: UiNodeDto, root
 	const objects = $derived.by(() => {
 		const result: SpatialObject[] = [];
 		if (!info) return result;
-		if (info.spatial) return spatialObjects(session, root, info.spatial, info.collection);
+		if (info.spatial)
+			return spatialObjects(session, root, info.spatial, info.collection, info.motion?.pose);
 		function parentOf(field: UiNodeDto | null) {
 			if (!field) return null;
 			const parent = read(session.graph.state.parentById.get(field.node_id));
@@ -200,6 +203,9 @@ export function extensionScene(session: WorkbenchSession, media: UiNodeDto, root
 					}
 				}))
 			);
+		},
+		get motion() {
+			return info?.motion;
 		},
 		get rows() {
 			return rows;

@@ -201,6 +201,26 @@ overlap and fade weights. The last row for a destination in one clip wins.
 A completed block holds its endpoint through gaps unless it has an explicit
 fade-out. A parent Sequence supplies local block time without seeking the
 source. Rendering reads typed track data without running package scripts.
+
+### Editing animated transforms
+
+A geometry source that declares both spatial and animation bindings gets the
+shared playhead and transform editing controls in the 3D Editor. Bind a
+three-component endpoint pair to each animated gizmo property. Viewport handles
+use the same evaluated properties as the renderer. The Inspector continues to
+show authored values.
+
+Offset mode translates the base pose and all matching endpoints, including
+disabled tracks. Rotations compose in world space. Keyframe mode stores a
+three-axis Golden animation lane under each contributing clip. The lane targets
+the track's start parameter by UUID. Corrections use normalized local time,
+independent of the Progress curve. Translation and scale add to the sampled
+value. Rotation composes after the interpolated orientation. New corrections
+start at zero at unedited boundaries. Changing block duration retimes the keys.
+
+Pause before editing. A stale playhead, a missing active track in keyframe
+mode or a partially faded rotation prevents the gesture. Select an individual
+clip to open its correction curves in the Sequence Editor.
 See [Paper fold](../../apps/mapgyver/tests/fixtures/extensions/fold/extension.ts)
 and the [installed playback check](../../extensions/previs/tests/playback.mjs).
 

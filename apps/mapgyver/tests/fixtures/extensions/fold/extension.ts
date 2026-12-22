@@ -353,6 +353,7 @@ export default defineExtension({
 						to: ['final'],
 						outputs: [
 							{ target: 'paper', property: 'Ink', path: ['paper', 'ink'], mode: 'linear' },
+							{ target: 'paper', property: 'Slide', path: ['paper', 'anchor'], mode: 'linear' },
 							{ target: 'paper', property: 'Turn', path: ['paper', 'tilt'], mode: 'rotation' }
 						]
 					},

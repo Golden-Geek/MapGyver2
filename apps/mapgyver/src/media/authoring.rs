@@ -103,6 +103,15 @@ fn label(engine: &AppEngine, parent: NodeId, requested: Option<String>, fallback
 }
 
 pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) -> Result<Value, String> {
+    #[cfg(particle_gpu)]
+    if operation == "editSpatialMotion" {
+        let edits = super::extensions::geometry::editor::prepare(engine, payload)?;
+        for edit in edits {
+            engine.edits.push(edit);
+        }
+        notify_changed(engine)?;
+        return Ok(Value::Null);
+    }
     if operation == "applyExtensionPatch" {
         let edits = super::extensions::edits::prepare(engine, &payload)?;
         for edit in edits {

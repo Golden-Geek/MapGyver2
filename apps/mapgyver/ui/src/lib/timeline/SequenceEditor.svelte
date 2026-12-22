@@ -142,6 +142,56 @@
 	const cueTiming = $derived(
 		sequence.creatable_user_items?.some((item) => item.node_type === clipLayer) ?? false
 	);
+	let spatialClips = $state.raw(new Set<number>());
+	function below(id: number, parent: number) {
+		let current: number | undefined = id;
+		while (current != null) {
+			if (current === parent) return true;
+			current = session.graph.state.parentById.get(current);
+		}
+		return false;
+	}
+	$effect(() => {
+		const selected = selectedId;
+		const owner = session.graph.state.parentById.get(sequence.node_id);
+		spatialClips = new Set();
+		if (
+			!cueTiming ||
+			owner == null ||
+			selected == null ||
+			selected === owner ||
+			!below(selected, owner) ||
+			isInSequence(selected)
+		)
+			return;
+		let disposed = false;
+		untrack(
+			() =>
+				void session
+					.invokeAppOperation(
+						{
+							kind: 'invokeAppOperation',
+							namespace: 'mapgyver.media',
+							operation: 'spatialScene',
+							payload: { media: owner }
+						},
+						undefined,
+						{ activity: 'background' }
+					)
+					.then((result) => {
+						if (disposed) return;
+						const links =
+							(result as { motion?: { links: number[][] } } | null)?.motion?.links ?? [];
+						spatialClips = new Set(
+							links.filter(([, , field]) => below(field, selected)).map(([clip]) => clip)
+						);
+					})
+					.catch(() => {})
+		);
+		return () => {
+			disposed = true;
+		};
+	});
 	const visibleAnimations = new SvelteSet<string>();
 	const animationLanes = (block: UiNodeDto) =>
 		children(block).filter((node) => node.node_type === 'mapgyver.sequence.animation');
@@ -198,6 +248,8 @@
 	function clearOnBackground(event: PointerEvent) {
 		const target = event.target;
 		if (event.button !== 0 || !editor || !(target instanceof Element)) return;
+		// A clip selection also identifies a scene object in the 3D Editor.
+		if (cueTiming && target.closest('[data-content-panel-id="scene-editor"]')) return;
 		const inside = editor.contains(target);
 		const belongsHere = selectedId != null && isInSequence(selectedId);
 		if (!belongsHere || (!inside && !target.closest('[data-panel-id], [role="tab"]'))) return;
@@ -1647,9 +1699,10 @@
 							{magnet}
 							{fps}
 							targets={targets(block.node.uuid)}
-							selected={block.members
-								? selectedGroup(block.members.map((m) => m.node))
-								: selectedId === block.node.node_id}
+							selected={(block.members ?? [block]).some((b) => spatialClips.has(b.node.node_id)) ||
+								(block.members
+									? selectedGroup(block.members.map((m) => m.node))
+									: selectedId === block.node.node_id)}
 							onselect={() =>
 								block.members
 									? session.selectNodes(
@@ -1849,10 +1902,10 @@
 					{@render contents()}
 				{/if}
 			</SequenceLayerRow>
-			{#if !mini && isFileLayer(row.node.node_type)}
-				{#each row.blocks as block (block.node.uuid)}
+			{#if !mini && (isFileLayer(row.node.node_type) || row.node.node_type === clipLayer)}
+				{#each row.blocks.flatMap((b) => b.members ?? [b]) as block (block.node.uuid)}
 					{#each animationLanes(block.node) as lane (lane.uuid)}
-						{#if visibleAnimations.has(lane.uuid)}
+						{#if row.node.node_type === clipLayer ? selectedId != null && below(selectedId, block.node.node_id) : visibleAnimations.has(lane.uuid)}
 							<SequenceAnimationLane
 								{session}
 								{lane}
@@ -1863,7 +1916,10 @@
 								{position}
 								{fps}
 								{locked}
-								onclose={() => hideAnimation(block.node.uuid, lane.uuid)}
+								onclose={() =>
+									row.node.node_type === clipLayer
+										? select(row.node)
+										: hideAnimation(block.node.uuid, lane.uuid)}
 								oninsert={(position) =>
 									void authorMedia({
 										kind: 'InsertSequenceAnimationKey',

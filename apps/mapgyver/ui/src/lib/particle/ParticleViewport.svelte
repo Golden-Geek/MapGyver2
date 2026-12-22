@@ -178,11 +178,42 @@
 	});
 	const objectsById = $derived(new Map(objects.map((object) => [object.node.node_id, object])));
 	const gizmoNodes = $derived(new Set(objects.map(({ node }) => node.uuid)));
+	const motion = $derived(extension?.motion);
+	let keyMode = $state(false);
+	const timeline = $derived(
+		motion && children(session, media).find((n) => n.uuid === motion?.sequence)
+	);
+	const transport = (name: string) =>
+		timeline && children(session, timeline).find((n) => n.decl_id === name);
+	const frames = $derived.by(() => {
+		const data = transport('duration_ms')?.data;
+		return motion && data?.kind === 'parameter' && data.param.value.kind === 'float'
+			? Math.round((data.param.value.value * motion.fps) / 1000)
+			: 0;
+	});
+	function movePlayhead(name: string, frame?: number) {
+		const control = transport(name);
+		if (control && motion)
+			void session.sendIntent({
+				kind: 'setParam',
+				node: control.node_id,
+				value:
+					frame == null
+						? { kind: 'trigger' }
+						: { kind: 'float', value: (1000 * frame) / motion.fps },
+				behaviour: 'Coalesce'
+			});
+	}
 	function selectedObject(id: number | null) {
+		let linked = false;
 		while (id != null && id !== scene.node_id) {
 			const found = objectsById.get(id);
 			if (found) return found;
-			id = session.graph.state.parentById.get(id) ?? null;
+			const link = !linked && motion?.links.find(([clip, row]) => id === row || id === clip);
+			if (link) {
+				linked = true;
+				id = link[2];
+			} else id = session.graph.state.parentById.get(id) ?? null;
 		}
 		return null;
 	}
@@ -418,7 +449,16 @@
 	);
 
 	const editState = $state(createLatestEditGestureState());
-	type Reference = { parameters: { id: number; uuid: string }[] };
+	type Reference = {
+		motion?: { sequence: string; at: string; key: boolean };
+		parameters: { id: number; uuid: string }[];
+	};
+	function reference(parameters: Reference['parameters']): Reference {
+		return {
+			parameters,
+			motion: motion && { sequence: motion.sequence, at: motion.at, key: keyMode }
+		};
+	}
 	type Drag = NonNullable<ReturnType<typeof spatialEdit>>;
 	const gesture = new LatestEditGesture<
 		WorkbenchSession,
@@ -438,7 +478,20 @@
 				end: () => host.sendIntent({ kind: 'endEdit', client_edit_id: id })
 			});
 		},
-		move: async (host, { parameters }, _handle, { values }) => {
+		move: async (host, { parameters, motion }, _handle, { values }) => {
+			if (motion) {
+				await host.invokeAppOperation({
+					kind: 'invokeAppOperation',
+					namespace: 'mapgyver.media',
+					operation: 'editSpatialMotion',
+					payload: {
+						media: media.uuid,
+						...motion,
+						values: parameters.map(({ uuid }, i) => ({ parameter: uuid, value: values[i].value }))
+					}
+				});
+				return;
+			}
 			const intents = parameters.map(({ id, uuid }, i): UiEditIntent => {
 				if (host.getNodeData(id)?.uuid !== uuid)
 					throw Error('Particle parameter is no longer available');
@@ -489,7 +542,7 @@
 					? 'Move output camera target'
 					: `${tools.find(({ id }) => id === transformTool)!.label} ${selection.node.meta.label}`;
 		const parameters = drag.params.map(({ node_id: id, uuid }) => ({ id, uuid }));
-		if (gesture.start({ parameters }, { label })) {
+		if (gesture.start(reference(parameters), { label })) {
 			event.stopPropagation();
 			prime(event, { id: event.pointerId, drag });
 		}
@@ -696,7 +749,7 @@
 				}
 				if (
 					parameters.length &&
-					gesture.start({ parameters }, { label: 'Move output camera and target' })
+					gesture.start(reference(parameters), { label: 'Move output camera and target' })
 				) {
 					gesture.move({ values });
 					gesture.finish();
@@ -811,6 +864,7 @@
 <div class="viewport-controls" role="presentation" onkeydown={key}>
 	<div class="editor-body">
 		<ParticleOutliner
+			linkedObject={motion ? selection?.node.node_id : undefined}
 			{external}
 			menus={extension?.menus}
 			behavior={extension?.behavior}
@@ -823,6 +877,39 @@
 			{overriddenGizmos}
 			bind:filters={gizmoFilters} />
 		<div class="editor-canvas particle-canvas">
+			{#if motion && timeline}
+				{@const frame = Math.round((Number(motion.at) * motion.fps) / 1e9)}
+				<div class="motion-controls" role="group" aria-label="Scene animation">
+					<button
+						class="view-button"
+						disabled={editState.active}
+						aria-label={motion.playing ? 'Pause scene' : 'Play scene'}
+						onclick={() => movePlayhead(motion?.playing ? 'pause' : 'play')}>
+						<svg aria-hidden="true" viewBox="0 0 16 16"
+							><path d={motion.playing ? 'M3 2h4v12H3zm6 0h4v12H9z' : 'M3 1l11 7-11 7z'} /></svg>
+					</button>
+					<input
+						aria-label="Scene frame"
+						type="range"
+						min="0"
+						max={frames}
+						value={frame}
+						disabled={editState.active || motion.playing}
+						oninput={(e) => movePlayhead('position_ms', e.currentTarget.valueAsNumber)} />
+					<output>{frame} / {frames}</output>
+					<button
+						class="view-button motion-mode"
+						aria-label="Keyframe mode"
+						aria-pressed={keyMode}
+						disabled={editState.active}
+						title={keyMode
+							? 'Drag to key the active track at this frame'
+							: 'Drag to offset the entire motion'}
+						onclick={() => (keyMode = !keyMode)}>
+						<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 1l7 7-7 7-7-7z" /></svg>
+						{keyMode ? 'Keyframe' : 'Offset'}</button>
+				</div>
+			{/if}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The 3D application owns keyboard framing and pointer capture; the scene list provides button navigation.) -->
 			<div
 				class="aperture"
@@ -1035,6 +1122,36 @@
 		font-size: 0.72rem;
 		font-variant-numeric: tabular-nums;
 		pointer-events: none;
+	}
+	.motion-controls {
+		position: absolute;
+		z-index: 3;
+		bottom: 0.6rem;
+		left: 50%;
+		translate: -50% 0;
+		display: flex;
+		align-items: center;
+		gap: 0.45rem;
+		background: #222630f2;
+		color: #d7deeb;
+		border: 1px solid #737d8e60;
+		border-radius: 0.5rem;
+		width: min(30rem, max(15rem, 100% - 8rem));
+		padding: 0.2rem;
+		font-size: 0.75rem;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+	.motion-controls input {
+		min-width: 0;
+		flex: 1;
+		accent-color: var(--gc-color-selection);
+	}
+	.motion-controls .motion-mode {
+		width: 6rem;
+		display: flex;
+		gap: 0.25rem;
+		justify-content: center;
 	}
 	.viewport-toolbar {
 		position: absolute;

@@ -73,6 +73,44 @@ pub(super) fn schema(path: impl Fn() -> Schema) -> Schema {
 }
 
 impl Spatial {
+    /// Only actual gizmo bindings are writable from the viewport.
+    pub(super) fn handles(
+        &self,
+        engine: &super::AppEngine,
+        root: super::NodeId,
+        layout: &Binding,
+    ) -> std::collections::HashSet<super::NodeId> {
+        use super::{Node, children, live_field};
+        let mut ids = std::collections::HashSet::new();
+        for object in &self.objects {
+            let Some(owner) = live_field(engine, root, &object.path) else {
+                continue;
+            };
+            let mut add = |id| {
+                for path in [Some(&object.position), object.rotation.as_ref(), object.scale.as_ref()]
+                    .into_iter()
+                    .flatten()
+                {
+                    ids.extend(live_field(engine, id, path));
+                }
+            };
+            if layout.collection.as_ref() == Some(&object.path) {
+                for row in children(engine, owner) {
+                    add(row.id());
+                }
+            } else {
+                add(owner);
+            }
+        }
+        if let Some(camera) = &self.camera
+            && let Some(id) = live_field(engine, root, &camera.path)
+        {
+            ids.extend(live_field(engine, id, &camera.eye));
+            ids.extend(live_field(engine, id, &camera.target));
+        }
+        ids
+    }
+
     pub(super) fn validate(&self, layout: &Binding, fields: &[AuthoredField]) -> ContractResult<()> {
         let reject = |msg| invalid(DiagnosticPhase::Prepare, msg);
         if self.objects.is_empty() && self.camera.is_none() {

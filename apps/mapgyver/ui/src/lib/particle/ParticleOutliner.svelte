@@ -33,6 +33,7 @@
 		behavior = null,
 		objects,
 		external = false,
+		linkedObject,
 		gizmoNodes,
 		hiddenGizmos,
 		overriddenGizmos,
@@ -42,6 +43,7 @@
 		media: UiNodeDto;
 		scene: UiNodeDto;
 		external?: boolean;
+		linkedObject?: number;
 		menus?: { parent: number; item: UiCreatableUserItem }[];
 		behavior?: UiNodeDto | null;
 		objects: SpatialObject[];
@@ -241,7 +243,10 @@
 			{#each matching as { node, kind } (node.uuid)}
 				<div
 					role="treeitem"
-					aria-selected={session.selectedNodesIds.includes(node.node_id)}
+					aria-selected={linkedObject === node.node_id ||
+						session.selectedNodesIds.includes(node.node_id)}
+					class:linked={linkedObject === node.node_id &&
+						!session.selectedNodesIds.includes(node.node_id)}
 					data-tree-node-id={node.node_id}
 					data-scene-kind={kind}>
 					<OutlinerItem
@@ -309,6 +314,11 @@
 	}
 	.fixed-objects > div {
 		padding: 0.18rem 0;
+	}
+	.fixed-objects .linked {
+		border-radius: 0.35rem;
+		background: color-mix(in srgb, var(--gc-color-selection) 18%, transparent);
+		box-shadow: inset 2px 0 var(--gc-color-selection);
 	}
 	.fixed-objects [data-scene-kind='camera'] :global(.outliner-item-icon) {
 		content: url('../icons/nodes/particle-camera.svg');

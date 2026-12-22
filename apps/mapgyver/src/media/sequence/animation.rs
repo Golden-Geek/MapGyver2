@@ -1,4 +1,6 @@
 //! Clip-local parameter tracks. Golden owns the editable nodes and their history.
+#[cfg(particle_gpu)]
+pub(in crate::media) mod adjustments;
 #[cfg(native_d3d11)]
 use super::super::fx;
 use super::super::{

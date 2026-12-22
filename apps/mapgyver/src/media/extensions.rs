@@ -585,10 +585,10 @@ pub(super) fn spatial_scene(engine: &AppEngine, payload: &serde_json::Value) -> 
     let Some(AppNode::Media(media)) = engine.nodes.get(id) else {
         return Err("Expected media".into());
     };
-    if let Some((_, source, _)) = active_source(engine, media)
+    if let Some((root, source, _)) = active_source(engine, media)
         && let Some(binding) = source.geometry
     {
-        return Ok(binding.describe());
+        return geometry::editor::describe(engine, id, root, &binding);
     }
     #[cfg(native_d3d11)]
     return scene::inspect(engine, payload);
