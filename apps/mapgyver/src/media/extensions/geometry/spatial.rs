@@ -78,6 +78,49 @@ pub(super) fn schema(path: impl Fn() -> Schema) -> Schema {
 }
 
 impl Spatial {
+    pub(super) fn has_transform(&self, path: &Path) -> bool {
+        self.objects.iter().any(|role| &role.path == path)
+    }
+
+    pub(super) fn frame_targets(
+        &self,
+        engine: &super::AppEngine,
+        root: super::NodeId,
+        layout: &Binding,
+    ) -> Result<Vec<serde_json::Value>, String> {
+        use super::{Node, live_field};
+        let path = layout.collection.as_ref().ok_or("Missing frame collection")?;
+        let parent = live_field(engine, root, path).ok_or("Missing frame objects")?;
+        let roles = self
+            .objects
+            .iter()
+            .find(|o| o.path == *path)
+            .ok_or("Missing frame transforms")?;
+        let key = self.items.as_ref().and_then(|i| i.key.as_ref());
+        let mut targets = Vec::new();
+        for row in engine
+            .authored_collection_rows(parent)
+            .filter(|r| r.node_data().effective_enabled)
+        {
+            let field = |path: &[super::LocalId]| engine.nodes.get(live_field(engine, row.id(), path)?);
+            let name = key
+                .and_then(|k| field(std::slice::from_ref(k))?.engine_param_snapshot())
+                .and_then(|p| match p.value {
+                    ParamValue::Str(s) if !s.trim().is_empty() => Some(s),
+                    _ => None,
+                })
+                .unwrap_or_else(|| row.node_data().meta.label.to_string());
+            let uuid = |path: &Path| field(path).map(|p| p.node_data().meta.uuid);
+            targets.push(serde_json::json!({
+                "id": row.node_data().meta.uuid,
+                "name": name,
+                "position": uuid(&roles.position).ok_or("Missing position")?,
+                "scale": roles.scale.as_ref().and_then(uuid)
+            }));
+        }
+        Ok(targets)
+    }
+
     /// Only actual gizmo bindings are writable from the viewport.
     pub(super) fn handles(
         &self,
@@ -123,7 +166,7 @@ impl Spatial {
                 .collection
                 .as_ref()
                 .ok_or_else(|| reject("Scene items require a geometry collection"))?;
-            if !self.objects.iter().any(|object| object.path == *path) {
+            if !self.has_transform(path) {
                 return Err(reject("Scene items require spatial bindings on their collection"));
             }
             items.validate(fields, path).map_err(|why| reject(why))?;

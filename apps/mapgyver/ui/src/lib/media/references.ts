@@ -1,13 +1,17 @@
 // Dialog-local artwork. Only the displayed JPEG and its directions are
 // attached to a request. Never pass filenames, original bytes or image metadata.
+import type { Frame } from './frame-guides';
 export type Point = [number, number];
 export type Mark = {
+	slot?: number;
+	depth?: number;
 	kind: 'pen' | 'block' | 'arrow';
 	points: Point[];
 	color: string;
 	label: string;
 };
 export type Reference = {
+	frame?: Frame;
 	base: HTMLCanvasElement;
 	marks: Mark[];
 	redo: Mark[];
@@ -96,7 +100,7 @@ export function flatten(base: HTMLCanvasElement, marks: Mark[]) {
 	}
 	throw Error('Could not fit this image into a JPEG for the selected provider.');
 }
-export function sheet(w: number, h: number, image?: ImageBitmap): Reference {
+export function sheet(w: number, h: number, image?: ImageBitmap | HTMLImageElement): Reference {
 	const base = document.createElement('canvas');
 	[base.width, base.height] = dimensions(w, h);
 	const ctx = base.getContext('2d')!;
@@ -134,8 +138,18 @@ export function outgoingCaption(entry: Reference) {
 			const color = [1, 3, 5].map((i) =>
 				Number((parseInt(m.color.slice(i, i + 2), 16) / 255).toFixed(4))
 			);
+			const target = m.slot == null ? undefined : entry.frame?.targets[m.slot];
 			return (
 				m.kind +
+				(target
+					? ' ' +
+						(m.kind === 'arrow' ? 'move' : 'scale') +
+						' @' +
+						target.name +
+						(m.kind === 'arrow' && m.depth != null && Number.isFinite(m.depth)
+							? ' to camera depth ' + Number(m.depth.toFixed(5))
+							: '')
+					: '') +
 				(m.label ? ' ' + JSON.stringify(m.label) : '') +
 				' sRGB [' +
 				color.join(',') +
@@ -146,6 +160,21 @@ export function outgoingCaption(entry: Reference) {
 				')'
 			);
 		});
+	if (entry.frame) {
+		const { eye, target, roll, fov } = entry.frame.guides;
+		const vec = (v: readonly number[]) => v.map((n) => Number(n.toFixed(5))).join(',');
+		notes.unshift(
+			'Camera eye [' +
+				vec(eye) +
+				'], aim [' +
+				vec(target) +
+				'], vertical FOV ' +
+				Number(fov.toFixed(4)) +
+				' deg, roll ' +
+				Number(roll.toFixed(4)) +
+				' deg.'
+		);
+	}
 	return !notes.length
 		? caption
 		: [caption.trim(), 'Marks (0–1 from top left)', ...notes].filter(Boolean).join('\n');

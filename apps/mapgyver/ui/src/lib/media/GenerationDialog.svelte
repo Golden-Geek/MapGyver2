@@ -97,10 +97,11 @@
 			buttons.push({
 				id: 'generate',
 				label: job.references.length ? 'Review & send' : 'Generate',
+				disabled: !job.source?.model,
 				tone: 'primary' as const,
 				action: () => active.request()
 			});
-		if (job.phase === 'ready' && !job.dirty && job.source?.focusService)
+		if (job.phase === 'ready' && !job.dirty && job.source?.model && job.source.focusService)
 			buttons.push({ id: 'focus', label: 'Edit selection', action: () => active.focus() });
 		if (job.phase === 'focus') {
 			buttons.push({
@@ -181,7 +182,8 @@
 		{:else if job.source}
 			{@const source = job.source}
 			<div class="provider">
-				<strong>{providers[source.provider] ?? source.provider}</strong><span>{source.model}</span>
+				<strong>{providers[source.provider] ?? source.provider}</strong><span
+					>{source.model || 'Local frame edits only · Choose a model in Preferences for AI'}</span>
 			</div>
 			{#if job.referencePage === 'edit'}
 				<ReferenceBoard
@@ -189,7 +191,8 @@
 					bind:busy={job.reading}
 					width={job.width || 16}
 					height={job.height || 9}
-					duration={job.duration} />
+					duration={job.duration}
+					{job} />
 			{:else if job.referencePage === 'share'}
 				<div class="brief references">
 					<strong>Review images for {source.model}</strong>
@@ -513,7 +516,11 @@
 							onclick={() => {
 								if (job) job.references = [];
 							}}>Remove all</button
-						>{:else}<span>Pictures or sketches · optional</span>{/if}
+						>{:else}<span
+							>{source.frameGuides
+								? 'Freeze a frame, sketch or import pictures'
+								: 'Pictures or sketches · optional'}</span
+						>{/if}
 				</div>
 			{/if}
 			{#if job.tokens.input || job.tokens.output}<small

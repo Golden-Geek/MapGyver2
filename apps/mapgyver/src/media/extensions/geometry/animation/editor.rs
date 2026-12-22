@@ -55,9 +55,55 @@ pub(in crate::media::extensions) fn describe(
     Ok(result)
 }
 
+/// Sample independently of the transport, using its current frame by default.
+/// Keep the requested source time as well as the frame-aligned result so that
+/// a subsequent key uses exactly the same sampling path.
+pub(in crate::media::extensions) fn frame_pose(
+    engine: &AppEngine,
+    owner: NodeId,
+    root: NodeId,
+    layout: &Layout,
+    requested: Option<u64>,
+) -> Result<(Samples, u64, u64), String> {
+    let timeline = sequence::sequence_node(engine, owner)?;
+    let now = Instant::now();
+    let source = match requested {
+        Some(ns) => ns,
+        None => sequence::sample_position(timeline, None, now)?,
+    };
+    if source > timeline.compile(Vec::new())?.duration() {
+        return Err("Choose a frame within the timeline".into());
+    }
+    let at = sequence::sample_position(timeline, Some(source), now)?;
+    let mut samples = Samples::new();
+    if let Some(animation) = &layout.animation {
+        animation.sample(
+            engine,
+            layout,
+            root,
+            Playback {
+                owner,
+                parent: Some(source),
+                observed: now,
+                curves: &OnceCell::new(),
+            },
+            &mut samples,
+        )?;
+    }
+    Ok((samples, source, at))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Frozen {
+    guard: Value,
+    source: u64,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
+    frozen: Option<Frozen>,
     media: NodeUuid,
     sequence: NodeUuid,
     at: String,
@@ -111,7 +157,20 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: Value) -> Result<Ve
         return Err("Pause playback to edit motion".into());
     }
     let now = Instant::now();
-    let at = sequence::sample_position(timeline, None, now)?;
+    let parent = if let Some(frozen) = request.frozen {
+        crate::media::extensions::edits::check_frame(
+            engine,
+            crate::media::protocol::MediaId(request.media),
+            &frozen.guard,
+        )?;
+        if frozen.source > timeline.compile(Vec::new())?.duration() {
+            return Err("Frame outside timeline".into());
+        }
+        Some(frozen.source)
+    } else {
+        None
+    };
+    let at = sequence::sample_position(timeline, parent, now)?;
     if request.at != at.to_string() {
         return Err("The playhead moved. Start the edit again.".into());
     }
@@ -123,7 +182,7 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: Value) -> Result<Ve
         active.clone(),
         Playback {
             owner,
-            parent: None,
+            parent,
             observed: now,
             curves: &cache,
         },

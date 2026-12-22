@@ -1,5 +1,32 @@
 import { defineExtension, schema } from '@golden/sdk';
 
+const guideNumber = schema.number(-1e12, 1e12);
+const lane = schema.list(guideNumber, 4, 4);
+const guideVector = schema.list(guideNumber, 3, 3);
+const guideInputs = schema.record([
+	schema.field('uniforms', schema.list(lane, 3)),
+	schema.field('rows', schema.list(schema.list(lane, 5), 128, 0))
+]);
+const guides = schema.record([
+	schema.field('eye', guideVector),
+	schema.field('target', guideVector),
+	schema.field('roll', guideNumber),
+	schema.field('fov', schema.number(1, 179)),
+	schema.field(
+		'items',
+		schema.list(
+			schema.record([
+				schema.field('form', schema.enum(['box', 'sphere', 'anchor', 'skip'])),
+				schema.field('center', guideVector),
+				schema.field('rotation', guideVector),
+				schema.field('size', guideVector)
+			]),
+			128,
+			0
+		)
+	)
+]);
+
 const gpu = { kind: 'gpu', scope: 'triangles' } as const;
 const settings = 'studio.enamel:settings';
 
@@ -107,10 +134,10 @@ export default defineExtension({
 	id: 'studio.enamel',
 	name: 'Enamel tiles',
 	description: 'Overlapping tiles with a separate depth channel.',
-	version: '2.7.0',
+	version: '2.8.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 16 },
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 17 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
 	],
 	permissions: [
@@ -120,7 +147,11 @@ export default defineExtension({
 	],
 	usesServices: [
 		{ owner, key: focusKey, methods: ['prepare', 'finish', 'compose-generation'] },
-		{ owner, key, methods: ['prepare', 'finish', 'compose-generation', 'sample-generation'] }
+		{
+			owner,
+			key,
+			methods: ['prepare', 'finish', 'compose-generation', 'sample-generation', 'frame-guides']
+		}
 	],
 	publishesServices: [
 		{
@@ -167,7 +198,7 @@ export default defineExtension({
 		{
 			owner,
 			key,
-			minor: 0,
+			minor: 1,
 			effect: 'readOnly',
 			cancellation: 'cancel',
 			methods: [
@@ -204,6 +235,14 @@ export default defineExtension({
 					output: schema.document(output)
 				},
 				{
+					id: 'frame-guides',
+					handler: 'frame-guides',
+					scope,
+					budget: { maxInputBytes: 196608, maxOutputBytes: 196608, timeoutMs: 400 },
+					input: schema.document(guideInputs),
+					output: schema.document(guides)
+				},
+				{
 					id: 'sample-generation',
 					handler: 'sample-generation',
 					scope,
@@ -230,6 +269,18 @@ export default defineExtension({
 				'Edit only selected tiles. Return changes indexed by zero-based row slot. Each value is an array matching its original length. Use linear RGBA for paint.',
 			input: JSON.stringify(request),
 			imageCount: request.references?.length ?? 0
+		}));
+		ctx.services.bind('frame-guides', ({ uniforms, rows }) => ({
+			eye: uniforms[0].slice(0, 3),
+			target: uniforms[1].slice(0, 3),
+			fov: uniforms[2][0],
+			roll: 0,
+			items: rows.map((row) => ({
+				form: 'anchor' as const,
+				center: row[2].slice(0, 3),
+				rotation: row[3].slice(0, 3),
+				size: row[4].slice(0, 3)
+			}))
 		}));
 		ctx.services.bind('focus-finish', (value) => value);
 		ctx.services.bind('focus-compose', ({ result }) => result);
@@ -542,6 +593,7 @@ export default defineExtension({
 				editor: 'scene',
 				generation: {
 					referenceImages: true,
+					frameGuides: true,
 					cueTitles: true,
 					focus: {
 						service: focusKey,

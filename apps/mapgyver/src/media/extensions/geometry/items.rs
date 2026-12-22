@@ -16,7 +16,7 @@ use std::collections::HashSet;
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Catalog {
-    key: Option<LocalId>,
+    pub(super) key: Option<LocalId>,
     visibility: Option<LocalId>,
     minimum: u32,
     presets: Vec<Preset>,

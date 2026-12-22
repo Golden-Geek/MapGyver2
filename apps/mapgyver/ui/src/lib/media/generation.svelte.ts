@@ -1,4 +1,5 @@
-import { attachments, type Reference } from './references';
+import { captureFrame, verifyFrame, type Frame, type FrameEdit } from './frame-guides';
+import { attachments, sheet, type Reference } from './references';
 import { draftPreview } from './draft-preview';
 import {
 	type FocusRow,
@@ -19,11 +20,12 @@ import { MEDIA_NAMESPACE } from './generated/constants';
 
 type Data = Parameters<WorkbenchSession['invokeAppOperation']>[0]['payload'];
 type Inputs = {
+	frameGuides?: boolean;
 	referenceImages?: boolean;
 	sceneBaseline?: string[];
 	focusService?: string;
 	focusRows?: FocusRow[];
-	guard: { owner: GenerationAction['owner'] };
+	guard: { owner: GenerationAction['owner']; sequence?: string };
 	service: string;
 	provider: string;
 	model: string;
@@ -61,7 +63,12 @@ function operation(session: WorkbenchSession, operation: string, payload: Data) 
 	return session.invokeAppOperation(
 		{ kind: 'invokeAppOperation', namespace: MEDIA_NAMESPACE, operation, payload },
 		undefined,
-		{ activity: operation === 'applyExtensionPatch' ? 'user' : 'background' }
+		{
+			activity:
+				operation === 'applyExtensionPatch' || operation === 'editSpatialMotion'
+					? 'user'
+					: 'background'
+		}
 	);
 }
 
@@ -94,7 +101,7 @@ function remember(key: string, seconds: number) {
 	if (timings.size >= 32) timings.delete(timings.keys().next().value!);
 	timings.set(key, samples);
 }
-class Generation {
+export class Generation {
 	started = $state(0);
 	estimate = $state(0);
 	task = $state('');
@@ -116,8 +123,11 @@ class Generation {
 			!this.reading &&
 			this.references.every(
 				(entry) =>
-					entry.at == null ||
-					(Number.isFinite(entry.at) && entry.at >= 0 && entry.at <= this.duration)
+					entry.marks.every(
+						(mark) => mark.depth == null || (Number.isFinite(mark.depth) && mark.depth > 0.02)
+					) &&
+					(entry.at == null ||
+						(Number.isFinite(entry.at) && entry.at >= 0 && entry.at <= this.duration))
 			)
 		);
 	}
@@ -333,12 +343,67 @@ class Generation {
 		this.error = e instanceof Error ? e.message : String(e);
 		this.phase = 'failed';
 	}
+	async freeze(time?: number): Promise<Reference> {
+		if (!this.current() || !this.source?.frameGuides) throw Error('Frame capture unavailable.');
+		const { frame, photo } = await captureFrame(
+			this.media,
+			this.source.guard,
+			time == null ? undefined : Math.round(time * 1e9),
+			this.controller.signal
+		);
+		const selected = selection(
+			this.session,
+			frame.targets.map((t) => ({ ...t, label: t.name, values: {} }))
+		);
+		const ids = this.phase === 'focus' ? this.scope.targets.map((t) => t.id) : selected;
+		const candidates = frame.targets
+			.map((t, i) => (ids.includes(t.id) ? i : -1))
+			.filter((i) => i >= 0);
+		if (candidates.length === 1) frame.preferred = candidates[0];
+		return {
+			...sheet(photo.naturalWidth, photo.naturalHeight, photo),
+			frame,
+			at: Number(frame.at) / 1e9
+		};
+	}
+	async applyFrame(frame: Frame, edit: FrameEdit, key: boolean) {
+		if (
+			!this.current() ||
+			!this.source?.frameGuides ||
+			!frame.editable ||
+			this.phase !== 'ready' ||
+			this.dirty
+		)
+			throw Error('Return to scene generation before applying a local edit.');
+		if (frame.guard !== this.source.guard)
+			throw Error('Capture a fresh frame to edit the updated scene.');
+		await operation(this.session, 'editSpatialMotion', {
+			media: this.media,
+			sequence: this.source.guard.sequence!,
+			at: frame.at,
+			key,
+			frozen: { guard: this.source.guard, source: frame.source },
+			values: [{ parameter: edit.parameter, value: [...edit.value] }]
+		});
+		try {
+			await this.load();
+			const next = await this.freeze(frame.source / 1e9);
+			if (!next.frame || !verifyFrame(frame, next.frame, edit))
+				throw Error('Projection differs from the preview.');
+			return next;
+		} catch (e) {
+			throw Error(
+				'Edit applied. Could not verify the new frame. Check the scene or undo. ' + String(e)
+			);
+		}
+	}
 	async load() {
 		try {
 			this.source = (await operation(this.session, 'mediaGenerationInputs', {
 				media: this.media
 			})) as Inputs;
-			if (!this.source.model) throw Error('Select a model under Preferences → AI Providers.');
+			if (!this.source.model && !this.source.frameGuides)
+				throw Error('Select a model under Preferences → AI Providers.');
 			const { input, textFields, sceneBaseline } = this.source;
 			if (sceneBaseline) {
 				this.scene = sceneContext(sceneBaseline, await this.readRows());

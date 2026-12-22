@@ -589,6 +589,30 @@ reduce this further before the model call. The app checks the original
 project guard and shared values again before each call. Focused requests
 remain scoped to the selection regardless of this checkbox.
 
+### Freezing a camera frame
+
+On media source 1.17, a triangle source with a timeline, spatial collection
+and reference images can opt in with `generation.frameGuides: true`.
+Declare a read-only `frame-guides` method on the same service and scope.
+See [Previs](../../extensions/previs/guides.ts) and
+[Enamel](../../apps/mapgyver/tests/fixtures/extensions/enamel/extension.ts).
+
+The host samples the specified timeline frame or current playhead, then
+renders the first output view offscreen. The method receives `uniforms`
+and `rows`. These contain four-number vectors in the package's declared
+input order, excluding host slots and disabled rows. Empty collections
+send zero rows, including when a background uses a dummy draw.
+
+Return `eye`, `target`, `roll`, vertical `fov` in degrees and one guide
+in `items` per enabled row. Each guide supplies `center`, full `size`,
+Euler `rotation` and `form`. Use `box` or `sphere` for proportional resizing,
+`anchor` for translation only and `skip` for objects without a stable
+camera-space target. Match the rendered pose, including any shader camera
+motion. The host resolves all editable addresses from the spatial roles.
+A source with motion editing supports a local transform at the captured
+time. Applying checks the original project and edit history, then samples
+the result again. A reference image requires separate sharing approval.
+
 ### Staging a generated view
 
 For triangle sources on `mapgyver.media.source@1` minor 6, include

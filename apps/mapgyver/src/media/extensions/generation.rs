@@ -22,6 +22,8 @@ pub(super) struct Binding {
     pub(super) cue_titles: bool,
     #[serde(default)]
     reference_images: bool,
+    #[serde(default)]
+    pub(super) frame_guides: bool,
     pub(super) focus: Option<super::edits::focus::Binding>,
     pub(super) settings: Vec<Vec<LocalId>>,
     pub(super) cue_fields: Vec<Vec<LocalId>>,
@@ -43,6 +45,10 @@ pub(super) fn schema() -> Schema {
             super::Field {
                 required: false,
                 ..field("cueTitles", Schema::Boolean)
+            },
+            super::Field {
+                required: false,
+                ..field("frameGuides", Schema::Boolean)
             },
             super::Field {
                 required: false,
@@ -119,6 +125,15 @@ impl Binding {
                 )
             })?;
         let mut methods = vec!["prepare", "finish", "compose-generation"];
+        if self.frame_guides {
+            if !self.reference_images || timeline.is_none() {
+                return Err(invalid(
+                    DiagnosticPhase::Prepare,
+                    "Frame guides need references and a timeline",
+                ));
+            }
+            methods.push("frame-guides");
+        }
         if service.methods.iter().any(|m| m.id.as_str() == "sample-generation") {
             methods.push("sample-generation");
         }
@@ -213,6 +228,9 @@ impl Binding {
             return Err("Select a model in AI Providers".into());
         };
         let mut request = json!({"guard":snapshot["guard"],"service":self.service,"input":input,"provider":provider,"model":model.trim()});
+        if self.frame_guides {
+            request["frameGuides"] = json!(true);
+        }
         if self.reference_images {
             request["referenceImages"] = json!(true);
         }

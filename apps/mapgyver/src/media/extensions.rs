@@ -214,7 +214,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
     builder.catalog(ContractDescriptor {
         owner: "mapgyver".parse().unwrap(),
         key: source_key().clone(),
-        minor: 16,
+        minor: 17,
         documentation: "Add a media source with typed settings under Media Parameters and a prepared render binding. A canvas-marks source declares its ordered collection paths and parameter record in canvasInput. A gpu-field uses the package's host-sized Golden Video program and its declared shader inputs. A triangles source binds named channels and typed parameter paths to a Golden Video triangle program through geometry. Declare geometry.spatial to bind object and camera parameters to the 3D Editor. An optional timeline names package-owned cue, layer and clip authored types plus the tracks collection on each clip.".into(),
         input: empty.clone(),
         output: empty,
@@ -344,6 +344,13 @@ pub(crate) fn prepare_catalog(
     }
     if let Some(binding) = &source.generation {
         binding.validate(context, fields, timeline.as_ref())?;
+        #[cfg(particle_gpu)]
+        if binding.frame_guides && !source.geometry.as_ref().is_some_and(geometry::Binding::supports_guides) {
+            return Err(invalid(
+                DiagnosticPhase::Prepare,
+                "Frame guides require a spatial geometry collection",
+            ));
+        }
     }
     match (source.output, &source.canvas_input) {
         (Output::CanvasMarks, Some(binding)) => binding.validate(fields)?,

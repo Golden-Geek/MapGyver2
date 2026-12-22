@@ -111,6 +111,12 @@ fn vector(value: &super::ParamValue) -> Option<[f32; 4]> {
 }
 
 impl Binding {
+    pub(super) fn supports_guides(&self) -> bool {
+        self.collection
+            .as_ref()
+            .is_some_and(|path| self.spatial.as_ref().is_some_and(|spatial| spatial.has_transform(path)))
+    }
+
     pub(super) fn describe(&self) -> serde_json::Value {
         match &self.spatial {
             Some(spatial) => serde_json::json!({"spatial":spatial,"collection":self.collection}),
@@ -232,6 +238,35 @@ impl Binding {
             animation.sample(engine, self, root, playback, values.to_mut())?;
         }
         self.assemble(engine, root, renderer, view, &values, None)
+    }
+
+    /// Give the package only the same numeric values its shader already consumes.
+    /// Keep user labels and all writable parameter addresses on the host side.
+    pub(super) fn freeze(
+        &self,
+        engine: &AppEngine,
+        root: NodeId,
+        renderer: QualifiedId,
+        pose: &Samples,
+    ) -> Result<(Source, serde_json::Value, serde_json::Value), String> {
+        let targets = self
+            .spatial
+            .as_ref()
+            .ok_or("Missing spatial roles")?
+            .frame_targets(engine, root, self)?;
+        let source = self.assemble(engine, root, renderer, 0, pose, None)?;
+        let data = &source.data;
+        let rows = data
+            .values
+            .chunks(self.fields.len().max(1))
+            .take(targets.len())
+            .collect::<Vec<_>>();
+        let input = serde_json::json!({"uniforms": &data.parameters[VIEW_SLOTS..], "rows":rows});
+        Ok((
+            source,
+            input,
+            serde_json::json!({"targets":targets,"editable":self.animation.is_some()}),
+        ))
     }
 
     /// Use the same numeric slots as playback. Replacement rows are complete

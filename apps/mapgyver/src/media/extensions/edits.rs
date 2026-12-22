@@ -144,6 +144,16 @@ fn frame_size(engine: &AppEngine, media: MediaId) -> Result<golden_video::Extent
     )
 }
 
+#[cfg(particle_gpu)]
+pub(super) fn check_frame(engine: &AppEngine, media: MediaId, expected: &Value) -> Result<(), String> {
+    let source = target(engine, media)?;
+    // Like a focused patch, this runs inside the gesture's own edit session.
+    if source.guard != *expected || !source.generation.is_some_and(|g| g.frame_guides) {
+        return Err("The scene changed. Capture a new frame.".into());
+    }
+    Ok(())
+}
+
 pub(in crate::media) fn generation(engine: &AppEngine, payload: &Value, describe: bool) -> Result<Value, String> {
     let media = MediaId::deserialize(&payload["media"]).map_err(|e| e.to_string())?;
     let mut target = target(engine, media)?;
