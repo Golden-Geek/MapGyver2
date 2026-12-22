@@ -6,6 +6,8 @@ export type FocusRow = {
 	label: string;
 	name: string;
 	group?: string;
+	enabled?: boolean;
+	context?: Record<string, Numeric>;
 	clip?: string;
 	property?: string;
 	start?: number;
@@ -23,7 +25,9 @@ export function displayRow(row: FocusRow) {
 				' s · ' +
 				Number(row.duration?.toFixed(4)) +
 				' s long'
-		: row.name + (row.group ? ' · ' + row.group : '');
+		: row.name +
+				(row.group ? ' · ' + row.group : '') +
+				(row.enabled === false ? ' · Disabled' : '');
 }
 
 export function selection(session: WorkbenchSession, rows: FocusRow[]) {
@@ -82,8 +86,14 @@ function numbers(value: Numeric) {
 export function focusedInput(prompt: string, targets: FocusRow[]) {
 	return {
 		prompt: prompt.trim(),
-		rows: targets.map(({ name, property, start, duration, group, values }) => ({
+		rows: targets.map(({ name, property, start, duration, group, values, enabled, context }) => ({
 			name,
+			...(context && {
+				enabled,
+				context: Object.fromEntries(
+					Object.entries(context).map(([field, value]) => [field, numbers(value)])
+				)
+			}),
 			...(group && { group }),
 			...(property && { property, start, duration }),
 			values: Object.fromEntries(

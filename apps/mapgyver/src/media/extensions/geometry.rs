@@ -49,6 +49,8 @@ pub(super) struct Binding {
     collection: Option<Path>,
     fields: Vec<Path>,
     instances_per_row: u32,
+    #[serde(default)]
+    draw_empty: bool,
     spatial: Option<spatial::Spatial>,
     animation: Option<animation::Binding>,
 }
@@ -91,6 +93,10 @@ pub(super) fn schema() -> Schema {
             },
             field("fields", list(0, 128, path())),
             field("instancesPerRow", Schema::Integer { min: 1, max: 4_194_304 }),
+            Field {
+                required: false,
+                ..field("drawEmpty", Schema::Boolean)
+            },
         ],
     }
 }
@@ -158,7 +164,7 @@ impl Binding {
                 }
                 *max_rows
             }
-            None if program.inputs == 0 && self.fields.is_empty() => 1,
+            None if program.inputs == 0 && self.fields.is_empty() && !self.draw_empty => 1,
             None => return Err(reject("Geometry fields and texture inputs require a collection")),
         };
         if rows
@@ -293,8 +299,9 @@ impl Binding {
         let mut values = Vec::new();
         let mut rows = 1u32;
         if let Some(trees) = staged {
-            rows = trees.len() as u32;
-            for row in trees {
+            rows = 0;
+            for row in trees.into_iter().filter(|row| row.node.node_data().meta.enabled) {
+                rows += 1;
                 for path in &self.fields {
                     let field = path.iter().try_fold(row, |tree, id| {
                         tree.children
@@ -312,7 +319,7 @@ impl Binding {
         } else if let Some(path) = &self.collection {
             let collection = live_field(engine, root, path).ok_or("Missing geometry collection")?;
             rows = 0;
-            for row in children(engine, collection) {
+            for row in children(engine, collection).filter(|row| row.node_data().effective_enabled) {
                 for path in &self.fields {
                     values.push(read(row.id(), path)?);
                 }
@@ -320,6 +327,12 @@ impl Binding {
             }
         }
         parameters[VIEW_SLOTS - 1] = [0., rows as f32, self.instances_per_row as f32, 0.];
+        // A procedural background can still need a draw when there are no enabled
+        // rows. Keep the logical count zero and supply one all-zero input row.
+        if rows == 0 && self.draw_empty {
+            values.resize(self.fields.len(), [0.; 4]);
+            rows = 1;
+        }
         let instances = rows
             .checked_mul(self.instances_per_row)
             .ok_or("Excessive geometry instance count")?;

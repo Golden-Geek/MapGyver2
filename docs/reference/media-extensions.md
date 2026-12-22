@@ -303,6 +303,21 @@ With `generation.cueTitles: true`, replacing layers also names default
 numbered cues from the first nonempty string in `cueFields` order.
 The host preserves custom titles and undoes the changes with the scene.
 
+### Empty scenes and disabled items
+
+Media source 1.14 accepts `geometry.drawEmpty: true` for triangle
+programs with a row collection. Use `minRows: 0` for a collection that
+can be cleared and `initialRows: 1` for one default item. Declare
+`rowCanBeDisabled: true` to let users turn off a whole row in the
+outliner and Inspector. Its node, tracks and authored parameters persist.
+The renderer packs enabled rows in order. Use the built-in switch for
+whole items and reserve a visibility parameter for independent signals.
+
+By default zero rows produce no draw. With `drawEmpty`, zero enabled
+rows supply one zero-filled texture row and dispatch `instancesPerRow`
+instances so a package can draw a background. The logical count at
+`frame[6].y` stays zero. Handle this case before drawing object geometry.
+
 ## Timelines
 
 Require `mapgyver.media.source@1` minor 2 to give each media instance its own
@@ -493,9 +508,17 @@ timeline's clip track collection. Here is a package without a timeline.
 focus: {
     service: 'studio.enamel.focus@1',
     collection: ['tiles'],
-    fields: ['location', 'size', 'turn', 'z', 'paint']
+    fields: ['location', 'size', 'z', 'paint']
 }
 ```
+
+On minor 14, add `context: ['turn']` to provide selected items' current
+rotation for reference. Context fields use the same numeric array
+representation as editable fields and must be disjoint from them.
+When opted in, accept optional `context` and `enabled` fields in the
+service's row schema. The former contains read-only parameter values,
+the latter the item's effective Golden enabled state. Both are omitted
+from track rows. Neither is writable through a focused edit.
 
 Set `key` and `group` to string or enum field names for named rows and
 group mentions. Omitting `key` uses each row's label. For animation, use

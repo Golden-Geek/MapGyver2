@@ -63,6 +63,10 @@ struct Output {
 
 @vertex
 fn vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u32) -> Output {
+    if frame[6].y == 0.0 {
+        let screen = array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));
+        return Output(vec4f(screen[corner%3u],0.99,1), vec4f(0.03,0.12,0.36,1));
+    }
     let points = array<vec2f, 3>(vec2f(-0.5, -0.5), vec2f(0.5, -0.5), vec2f(0, 0.5));
     let tile = geometry[index];
     let local = vec3f(points[corner], tile.coat.w - 0.25) * tile.size.xyz;

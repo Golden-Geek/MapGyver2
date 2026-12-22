@@ -22,6 +22,7 @@ pub(in crate::media::extensions) struct Binding {
     collection: Vec<LocalId>,
     key: Option<LocalId>,
     group: Option<LocalId>,
+    context: Option<Vec<LocalId>>,
     fields: Vec<LocalId>,
     tracks: Option<Tracks>,
 }
@@ -49,6 +50,7 @@ pub(in crate::media::extensions) fn schema() -> Schema {
             field("collection", list()),
             optional("key", string(64)),
             optional("group", string(64)),
+            optional("context", list()),
             field("fields", list()),
             optional(
                 "tracks",
@@ -150,11 +152,12 @@ impl Binding {
         let Some(AuthoredDefinition::Collection { fields: rows, .. }) = declared_field(fields, &self.collection) else {
             return Err("Missing focus collection");
         };
-        check(
-            rows,
-            &self.fields,
-            &self.key.iter().chain(&self.group).collect::<Vec<_>>(),
-        )?;
+        // Context fields are sent only for selected rows and are never writable.
+        let mut fields = self.fields.clone();
+        if let Some(context) = &self.context {
+            fields.extend(context.iter().cloned());
+        }
+        check(rows, &fields, &self.key.iter().chain(&self.group).collect::<Vec<_>>())?;
         if let Some(tracks) = &self.tracks {
             let timeline = timeline.ok_or("Missing focus timeline")?;
             let clip = timeline
@@ -249,6 +252,20 @@ impl Binding {
                 item["start"] = json!(start);
                 item["duration"] = json!(duration);
             } else {
+                if let Some(context) = &self.context {
+                    item["enabled"] = json!(
+                        engine
+                            .nodes
+                            .get(row.id)
+                            .ok_or("Missing focus row")?
+                            .node_data()
+                            .effective_enabled
+                    );
+                    item["context"] = json!({});
+                    for field in context {
+                        item["context"][field.as_str()] = json!(read(field)?);
+                    }
+                }
                 item["name"] = json!(
                     self.key
                         .as_ref()

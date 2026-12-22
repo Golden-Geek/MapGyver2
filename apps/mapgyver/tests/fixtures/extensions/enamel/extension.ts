@@ -59,8 +59,8 @@ const output = schema.record([
 	schema.field('settings', schema.record([schema.field('camera', camera)]))
 ]);
 const focusKey = 'studio.enamel.focus@1';
-const focusFields = ['location', 'size', 'turn', 'z', 'paint'];
-const focusNames = ['location', 'size', 'turn', 'z', 'paint'];
+const focusFields = ['location', 'size', 'z', 'paint'];
+const focusNames = ['location', 'size', 'z', 'paint'];
 const numbers = schema.list(schema.number(-1000000, 1000000), 4, 1);
 const focusInput = schema.record([
 	schema.field('references', references, false),
@@ -70,13 +70,14 @@ const focusInput = schema.record([
 		schema.list(
 			schema.record([
 				schema.field('name', schema.string(1024)),
+				schema.field('enabled', schema.boolean(), false),
+				schema.field('context', schema.record([schema.field('turn', numbers)]), false),
 
 				schema.field(
 					'values',
 					schema.record([
 						schema.field('location', numbers, false),
 						schema.field('size', numbers, false),
-						schema.field('turn', numbers, false),
 						schema.field('z', numbers, false),
 						schema.field('paint', numbers, false)
 					])
@@ -105,10 +106,10 @@ export default defineExtension({
 	id: 'studio.enamel',
 	name: 'Enamel tiles',
 	description: 'Overlapping tiles with a separate depth channel.',
-	version: '2.3.0',
+	version: '2.4.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 13 },
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 14 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
 	],
 	permissions: [
@@ -341,7 +342,7 @@ export default defineExtension({
 		},
 		{
 			id: settings,
-			schema: 2,
+			schema: 3,
 			label: 'Enamel tiles',
 			help: '',
 			fields: [
@@ -420,7 +421,9 @@ export default defineExtension({
 					help: '',
 					definition: {
 						kind: 'collection',
-						minRows: 1,
+						minRows: 0,
+						initialRows: 1,
+						rowCanBeDisabled: true,
 						maxRows: 32,
 						fields: [
 							{
@@ -513,7 +516,12 @@ export default defineExtension({
 				generation: {
 					referenceImages: true,
 					cueTitles: true,
-					focus: { service: focusKey, collection: ['tiles'], fields: focusFields },
+					focus: {
+						service: focusKey,
+						collection: ['tiles'],
+						fields: focusFields,
+						context: ['turn']
+					},
 					service: key,
 					frameSize: true,
 					settings: [
@@ -529,9 +537,10 @@ export default defineExtension({
 					tracks: 'coats'
 				},
 				geometry: {
+					drawEmpty: true,
 					spatial: {
 						items: {
-							minimum: 1,
+							minimum: 0,
 							presets: [
 								{ id: 'tile', label: 'Tile', values: [{ field: 'z', value: { Float: 0.65 } }] }
 							]
