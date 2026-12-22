@@ -1,0 +1,232 @@
+//! Compile typed track bindings once. Frame sampling only reads immutable values,
+//! and uses the same contribution rules as paused, nested and exported samples.
+use super::super::{Data, VIEW_SLOTS, vector};
+use super::*;
+use golden_core::parameter::{ParameterConstraints, prepare_param_value_for_target_owned};
+use golden_time::TimeSnapshot;
+use golden_timeline::{extensions::PreparedBlockFade, nodes::PlaybackCursor};
+use golden_video::{
+    TextureDescriptor,
+    image::{FrameImageSource, ImageData},
+    procedure::ProcedureFrameParameters,
+};
+use std::{
+    num::NonZeroU64,
+    sync::{Arc, OnceLock},
+    time::Duration,
+};
+
+struct Lane {
+    slots: Vec<usize>,
+    base: ParamValue,
+    constraints: ParameterConstraints,
+    entries: Vec<Track>,
+    layer: BlockLayer,
+    segments: HashMap<NodeId, Segment>,
+}
+
+pub(in crate::media::extensions::geometry) struct Motion {
+    owner: NodeId,
+    clock: Arc<OnceLock<(Instant, u64)>>,
+    cursor: PlaybackCursor,
+    fps: u32,
+    fade: Option<PreparedBlockFade>,
+    uniforms: Vec<Lane>,
+    rows: Vec<Lane>,
+    retained: usize,
+}
+
+impl PartialEq for Motion {
+    fn eq(&self, other: &Self) -> bool {
+        self.owner == other.owner && Arc::ptr_eq(&self.clock, &other.clock)
+    }
+}
+impl std::fmt::Debug for Motion {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Motion")
+            .field("owner", &self.owner)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Binding {
+    pub(in crate::media::extensions::geometry) fn compile_live(
+        &self,
+        engine: &AppEngine,
+        layout: &Layout,
+        root: NodeId,
+        playback: &Playback<'_>,
+        samples: &Samples,
+    ) -> Result<Option<Arc<Motion>>, String> {
+        let Some(clock) = &playback.clock else { return Ok(None) };
+        if playback.parent.is_some() || playback.export {
+            return Ok(None);
+        }
+        let timeline = sequence::sequence_node(engine, playback.owner)?;
+        let Some(cursor) = timeline
+            .playback_cursor()
+            .filter(|c| c.is_playing() && timeline.node_data().effective_enabled)
+        else {
+            return Ok(None);
+        };
+        let mut motion = Motion {
+            owner: playback.owner,
+            clock: clock.clone(),
+            cursor,
+            fps: timeline.fps(),
+            fade: prepare_block_fade(engine).ok(),
+            uniforms: Vec::new(),
+            rows: Vec::new(),
+            retained: size_of::<Motion>(),
+        };
+        let tracks = self.tracks(engine, layout, root, timeline, false)?;
+        let mut slots: HashMap<NodeId, (bool, Vec<usize>)> = HashMap::new();
+        let mut record = |scope, path: &Path, uniform, index| {
+            if let Some(id) = live_field(engine, scope, path)
+                && tracks.contains_key(&id)
+            {
+                slots.entry(id).or_insert_with(|| (uniform, Vec::new())).1.push(index);
+            }
+        };
+        for (i, path) in layout.uniforms.iter().enumerate() {
+            record(root, path, true, i + VIEW_SLOTS);
+        }
+        if let Some(collection) = layout
+            .collection
+            .as_ref()
+            .and_then(|path| live_field(engine, root, path))
+        {
+            for (row, item) in engine
+                .authored_collection_rows(collection)
+                .filter(|n| n.node_data().effective_enabled)
+                .enumerate()
+            {
+                for (i, path) in layout.fields.iter().enumerate() {
+                    record(item.id(), path, false, row * layout.fields.len() + i);
+                }
+            }
+        }
+        for (id, mut entries) in tracks {
+            let Some((uniform, slots)) = slots.remove(&id) else {
+                continue;
+            };
+            let field = engine
+                .nodes
+                .get(id)
+                .and_then(Node::engine_process_tree_parameter_state)
+                .ok_or("Missing animation field")?;
+            let base = samples.get(&id).cloned().unwrap_or(field.value);
+            let lanes = Lanes::from_value(&base).ok_or("Invalid animation base")?;
+            entries.sort_by_key(|t| t.block.start);
+            let layer = BlockLayer::new(entries.iter().map(|t| t.block).collect())?;
+            let mut segments = HashMap::with_capacity(entries.len());
+            for track in &entries {
+                let segment = self.segment(engine, track, playback, &lanes)?;
+                let keys = segment
+                    .progress
+                    .iter()
+                    .chain(segment.adjustments.iter().flatten().flatten())
+                    .map(|curve| curve.key_count())
+                    .sum::<usize>();
+                motion.retained = motion
+                    .retained
+                    .saturating_add(2 * size_of::<Segment>() + size_of::<Track>() * 4 + keys * 512);
+                segments.insert(track.row, segment);
+            }
+            motion.retained += 2 * size_of::<Lane>() + slots.capacity() * size_of::<usize>();
+            let lane = Lane {
+                slots,
+                entries,
+                base,
+                constraints: field.constraints,
+                layer,
+                segments,
+            };
+            if uniform {
+                motion.uniforms.push(lane);
+            } else {
+                motion.rows.push(lane);
+            }
+        }
+        if let Some(crate::app::AppNode::Media(media)) = engine.nodes.get(playback.owner)
+            && let Some(param) =
+                children(engine, timeline.id()).find(|n| n.node_data().meta.decl_id.0.as_str() == "position_ms")
+        {
+            let _ = media.sampled_transport.set((timeline.id(), param.id()));
+        }
+        Ok(Some(Arc::new(motion)))
+    }
+}
+
+impl Motion {
+    fn position(&self, time: TimeSnapshot) -> Option<(u64, u64)> {
+        // Anchor once per capture across all views. Round elapsed frame counts
+        // before transport sampling so scheduler jitter cannot toggle adjacent poses.
+        let now = time.monotonic().as_nanos();
+        let &(anchor, start) = self.clock.get_or_init(|| (Instant::now(), now));
+        let fps = u128::from(self.fps);
+        let elapsed = (u128::from(now.saturating_sub(start)) * fps + 500_000_000) / 1_000_000_000;
+        let ns = u64::try_from((elapsed * 1_000_000_000 + fps / 2) / fps).ok()?;
+        let at = self
+            .cursor
+            .clone()
+            .sample_at(anchor.checked_add(Duration::from_nanos(ns))?)
+            .ok()?;
+        let frame = (u128::from(at) * fps + fps / 2) / 1_000_000_000;
+        Some((frame as u64, ((frame * 1_000_000_000 + fps / 2) / fps) as u64))
+    }
+
+    fn write(&self, at: u64, lanes: &[Lane], out: &mut [[f32; 4]]) {
+        let mut active = Vec::new();
+        for lane in lanes {
+            let Ok(Some(value)) = contribute(
+                at,
+                &lane.base,
+                &lane.entries,
+                &lane.layer,
+                self.fade.as_ref(),
+                &mut active,
+                |track, t| Ok(lane.segments[&track.row].sample(t)),
+            ) else {
+                continue;
+            };
+            if let Ok(value) = prepare_param_value_for_target_owned(value, &lane.base, &lane.constraints)
+                && let Some(value) = vector(&value)
+            {
+                for &slot in &lane.slots {
+                    out[slot] = value;
+                }
+            }
+        }
+    }
+}
+
+impl ProcedureFrameParameters for Motion {
+    fn apply(&self, time: TimeSnapshot, parameters: &mut [[f32; 4]]) {
+        if let Some((_, at)) = self.position(time) {
+            self.write(at, &self.uniforms, parameters);
+        }
+    }
+    fn retained_bytes(&self) -> usize {
+        self.retained
+    }
+}
+
+pub(in crate::media::extensions::geometry) struct Rows {
+    pub(in crate::media::extensions::geometry) motion: Arc<Motion>,
+    pub(in crate::media::extensions::geometry) data: Arc<Data>,
+    pub(in crate::media::extensions::geometry) descriptor: TextureDescriptor,
+}
+impl FrameImageSource for Rows {
+    fn sample(&self, time: TimeSnapshot) -> Option<(NonZeroU64, Arc<ImageData>)> {
+        let (frame, at) = self.motion.position(time)?;
+        let mut rows = self.data.values.clone();
+        self.motion.write(at, &self.motion.rows, &mut rows);
+        let bytes = rows.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
+        let image = ImageData::new(self.descriptor, bytes).ok()?;
+        Some((NonZeroU64::new(frame + 1)?, Arc::new(image)))
+    }
+    fn retained_bytes(&self) -> usize {
+        size_of::<Self>() + self.motion.retained + self.data.values.capacity() * 16 + self.data.parameters.len() * 16
+    }
+}

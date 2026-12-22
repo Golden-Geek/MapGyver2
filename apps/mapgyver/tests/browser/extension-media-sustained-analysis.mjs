@@ -97,15 +97,15 @@ export async function loadTrace(directory, receipt) {
 			assert(!schedule.has(entry.frame_index), 'a slot appears once');
 			schedule.set(entry.frame_index, entry);
 		}
-		for (const type of ['FrameCpu', 'Gpu', 'GpuPass', 'Output']) {
+		for (const type of ['FrameCpu', 'Gpu', 'GpuPass', 'Output', 'SourceUse']) {
 			const event = row.event[type];
 			if (!event?.token || event.token.device.runtime !== device.runtime ||
 				event.token.device.generation !== device.generation) continue;
 			if (type === 'Gpu' && event.context !== 'Renderer') continue;
 			const key = tokenKey(event.token);
-			if (!frames.has(key)) frames.set(key, { GpuPass: [], Output: [] });
+			if (!frames.has(key)) frames.set(key, { GpuPass: [], Output: [], SourceUse: [] });
 			const batch = frames.get(key);
-			if (type === 'GpuPass' || type === 'Output') batch[type].push(event);
+			if (type === 'GpuPass' || type === 'Output' || type === 'SourceUse') batch[type].push(event);
 			else {
 				assert.equal(batch[type], undefined, `one ${type} for ${key}`);
 				batch[type] = event;

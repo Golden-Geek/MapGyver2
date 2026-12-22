@@ -235,6 +235,11 @@ impl Binding {
             .ok_or("Unknown geometry view")? as u32;
         let mut values = std::borrow::Cow::Borrowed(samples);
         if let Some(animation) = &self.animation {
+            if let Some(motion) = animation.compile_live(engine, self, root, &playback, samples)? {
+                let mut source = self.assemble(engine, root, renderer, view, samples, None)?;
+                source.motion = Some(motion);
+                return Ok(source);
+            }
             animation.sample(engine, self, root, playback, values.to_mut())?;
         }
         self.assemble(engine, root, renderer, view, &values, None)
@@ -393,6 +398,7 @@ impl Binding {
             .checked_mul(self.instances_per_row)
             .ok_or("Excessive geometry instance count")?;
         Ok(Source {
+            motion: None,
             editor: self.spatial.is_some(),
             view,
             data: Arc::new(Data {
@@ -421,6 +427,7 @@ struct Data {
 
 #[derive(Clone, PartialEq)]
 pub(in crate::media) struct Source {
+    motion: Option<Arc<animation::frame::Motion>>,
     editor: bool,
     view: u32,
     data: Arc<Data>,
@@ -448,15 +455,27 @@ impl Source {
                 color_encoding: ColorEncoding::Linear,
                 alpha_mode: AlphaMode::Opaque,
             };
-            let bytes = self
-                .data
-                .values
-                .iter()
-                .flatten()
-                .flat_map(|x| x.to_le_bytes())
-                .collect();
-            let image = ImageStream::new(descriptor);
-            image.publish(Some(ImageData::new(descriptor, bytes).map_err(|e| e.to_string())?))?;
+            let image = if let Some(motion) = &self.motion {
+                ImageStream::sampled(
+                    descriptor,
+                    Arc::new(animation::frame::Rows {
+                        motion: motion.clone(),
+                        data: self.data.clone(),
+                        descriptor,
+                    }),
+                )
+            } else {
+                let bytes = self
+                    .data
+                    .values
+                    .iter()
+                    .flatten()
+                    .flat_map(|x| x.to_le_bytes())
+                    .collect();
+                let image = ImageStream::new(descriptor);
+                image.publish(Some(ImageData::new(descriptor, bytes).map_err(|e| e.to_string())?))?;
+                image
+            };
             Some((descriptor, image))
         } else {
             None
@@ -483,7 +502,7 @@ impl Prepared {
         self.source.data.instances == 0
     }
     pub(in crate::media) fn shares_owner(&self, other: &Self) -> bool {
-        self.source.data == other.source.data
+        self.source.motion == other.source.motion && self.source.data == other.source.data
     }
 
     pub(in crate::media) fn bind(
@@ -502,6 +521,11 @@ impl Prepared {
                 input.as_slice(),
             )
             .map_err(|e| e.to_string())?;
+        let dispatch = if let Some(motion) = &self.source.motion {
+            dispatch.with_frame_parameters(motion.clone())
+        } else {
+            dispatch
+        };
         let texture = self
             .texture
             .as_ref()
@@ -522,7 +546,13 @@ impl Prepared {
             .value()
             .map_err(|e| e.message.clone())?
             .view(owner, RasterParameters::new(&prefix).unwrap())
-            .map(RenderOperation::ProcedureRaster)
+            .map(|raster| {
+                RenderOperation::ProcedureRaster(if let Some(motion) = &self.source.motion {
+                    raster.with_frame_parameters(motion.clone())
+                } else {
+                    raster
+                })
+            })
             .map_err(|e| e.to_string())
     }
 }

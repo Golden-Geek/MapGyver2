@@ -1,6 +1,7 @@
 //! Bind typed package tracks to existing geometry inputs without evaluating
 //! package code during rendering. The document remains the editable base pose.
 pub(in crate::media) mod editor;
+pub(super) mod frame;
 use super::{
     AppEngine, AuthoredDefinition, AuthoredField, Binding as Layout, Field, Lanes, Node, NodeId, Path, Samples, Schema,
     children, declared_field, field, live_field, string,
@@ -32,6 +33,7 @@ pub(in crate::media) struct Playback<'a> {
     pub parent: Option<u64>,
     pub export: bool,
     pub observed: Instant,
+    pub clock: Option<std::sync::Arc<std::sync::OnceLock<(Instant, u64)>>>,
     pub curves: &'a OnceCell<std::sync::Arc<ProcessTreeSnapshot>>,
 }
 
@@ -331,76 +333,44 @@ impl Binding {
                 .or_else(|| read(engine, id))
                 .ok_or("Missing animation base value")?;
             let base_lanes = Lanes::from_value(&base).ok_or("Invalid animation base")?;
-            let mode = entries[0].mode;
             entries.sort_by_key(|t| t.block.start);
             let layer = BlockLayer::new(entries.iter().map(|t| t.block).collect())?;
-            if let Some(fade) = &fade {
-                layer.sample_with_fade(position, &mut active, fade);
-            } else {
-                layer.sample(position, &mut active);
-            }
-            let mut value = base_lanes.values;
-            if active.is_empty() {
-                // Keep the final endpoint through gaps. A deliberate fade-out
-                // releases the parameter back to its authored value.
-                let Some(last) = entries
-                    .iter()
-                    .filter(|t| t.block.start <= position)
-                    .max_by_key(|t| t.block.start + t.block.length)
-                else {
-                    continue;
-                };
-                if last.block.fade_out > 0 {
-                    continue;
-                }
-                value = self.evaluate(engine, last, 1., &playback, &base_lanes)?;
-            } else {
-                let mut selected = 1. - active.iter().map(|s| s.weight).sum::<f64>();
-                let mut cursor = entries.iter();
-                for sample in &active {
-                    let track = cursor
-                        .find(|t| t.block.id == sample.id)
-                        .ok_or("Unknown animation block")?;
-                    let t = sample.source_time as f64 / track.block.length as f64;
-                    let next = self.evaluate(engine, track, t, &playback, &base_lanes)?;
-                    if mode == Mode::Step {
-                        if sample.weight >= selected {
-                            selected = sample.weight;
-                            value = next;
-                        }
-                    } else {
-                        value = mix(mode, value, next, sample.opacity);
-                    }
-                }
-            }
-            let result = convert(&base, value)?;
+            let Some(result) = contribute(
+                position,
+                &base,
+                &entries,
+                &layer,
+                fade.as_ref(),
+                &mut active,
+                |track, t| Ok(self.segment(engine, track, &playback, &base_lanes)?.sample(t)),
+            )?
+            else {
+                continue;
+            };
             let field = engine.nodes.get(id).ok_or("Missing animation parameter")?;
             samples.insert(id, field.engine_prepare_param_value(result)?);
         }
         Ok(())
     }
 
-    fn evaluate(
+    fn segment(
         &self,
         engine: &AppEngine,
         track: &Track,
-        t: f64,
         playback: &Playback<'_>,
         base: &Lanes,
-    ) -> Result<[f64; 4], String> {
-        let mut progress = t.clamp(0., 1.);
-        if let Some(curve) = self
+    ) -> Result<Segment, String> {
+        let progress = if let Some(curve) = self
             .progress
             .as_ref()
             .and_then(|path| live_field(engine, track.row, path))
             && engine.nodes.get(curve).is_some_and(|n| n.node_data().effective_enabled)
             && children(engine, curve).any(|n| n.as_any().is::<CurveKeyNode>())
         {
-            let tree = playback.curves.get_or_init(|| engine.process_tree_snapshot());
-            if let Some(value) = curve_from_snapshot(tree, curve).and_then(|c| c.sample(progress)) {
-                progress = value.clamp(0., 1.);
-            }
-        }
+            curve_from_snapshot(playback.curves.get_or_init(|| engine.process_tree_snapshot()), curve)
+        } else {
+            None
+        };
         let endpoint = |path| -> Result<[f64; 4], String> {
             let v = live_field(engine, track.row, path)
                 .and_then(|id| read(engine, id))
@@ -410,9 +380,38 @@ impl Binding {
             lanes[..v.count].copy_from_slice(&v.values[..v.count]);
             Ok(lanes)
         };
-        let mut value = mix(track.mode, endpoint(&self.from)?, endpoint(&self.to)?, progress);
-        if let Some(delta) = adjustments::sample(engine, track.clip, track.source, t.clamp(0., 1.), playback.curves) {
-            if track.mode == Mode::Rotation {
+        Ok(Segment {
+            mode: track.mode,
+            from: endpoint(&self.from)?,
+            to: endpoint(&self.to)?,
+            progress,
+            adjustments: adjustments::curves(engine, track.clip, track.source, playback.curves),
+        })
+    }
+}
+
+struct Segment {
+    mode: Mode,
+    from: [f64; 4],
+    to: [f64; 4],
+    progress: Option<golden_core::node::curve::Curve>,
+    adjustments: Option<[Option<golden_core::node::curve::Curve>; 3]>,
+}
+impl Segment {
+    fn sample(&self, t: f64) -> [f64; 4] {
+        let t = t.clamp(0., 1.);
+        let progress = self
+            .progress
+            .as_ref()
+            .and_then(|curve| curve.sample(t))
+            .unwrap_or(t)
+            .clamp(0., 1.);
+        let mut value = mix(self.mode, self.from, self.to, progress);
+        if let Some(axes) = &self.adjustments {
+            let delta = axes
+                .each_ref()
+                .map(|axis| axis.as_ref().and_then(|curve| curve.sample(t)).unwrap_or(0.));
+            if self.mode == Mode::Rotation {
                 value = angles(quat(value) * quat([delta[0], delta[1], delta[2], 0.]));
             } else {
                 for i in 0..3 {
@@ -420,8 +419,61 @@ impl Binding {
                 }
             }
         }
-        Ok(value)
+        value
     }
+}
+
+fn contribute(
+    position: u64,
+    base: &ParamValue,
+    entries: &[Track],
+    layer: &BlockLayer,
+    fade: Option<&golden_timeline::extensions::PreparedBlockFade>,
+    active: &mut Vec<golden_timeline::BlockSample>,
+    mut evaluate: impl FnMut(&Track, f64) -> Result<[f64; 4], String>,
+) -> Result<Option<ParamValue>, String> {
+    let mode = entries[0].mode;
+    let base_lanes = Lanes::from_value(base).ok_or("Invalid animation base")?;
+    if let Some(fade) = fade {
+        layer.sample_with_fade(position, active, fade);
+    } else {
+        layer.sample(position, active);
+    }
+    let mut value = base_lanes.values;
+    if active.is_empty() {
+        // Keep the final endpoint through gaps. A deliberate fade-out
+        // releases the parameter back to its authored value.
+        let Some(last) = entries
+            .iter()
+            .filter(|t| t.block.start <= position)
+            .max_by_key(|t| t.block.start + t.block.length)
+        else {
+            return Ok(None);
+        };
+        if last.block.fade_out > 0 {
+            return Ok(None);
+        }
+        value = evaluate(last, 1.)?;
+    } else {
+        let mut selected = 1. - active.iter().map(|s| s.weight).sum::<f64>();
+        let mut cursor = entries.iter();
+        for sample in active.iter() {
+            let track = cursor
+                .find(|t| t.block.id == sample.id)
+                .ok_or("Unknown animation block")?;
+            let t = sample.source_time as f64 / track.block.length as f64;
+            let next = evaluate(track, t)?;
+            if mode == Mode::Step {
+                if sample.weight >= selected {
+                    selected = sample.weight;
+                    value = next;
+                }
+            } else {
+                value = mix(mode, value, next, sample.opacity);
+            }
+        }
+    }
+    convert(base, value).map(Some)
 }
 
 #[derive(Clone, Copy)]

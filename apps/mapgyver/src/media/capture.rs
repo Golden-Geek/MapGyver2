@@ -481,6 +481,8 @@ fn capture_channels_at_sample(
     let mut guarded_matrices = HashSet::new();
     let mut retained_matrices = HashSet::new();
     let mut guarded_media = HashSet::new();
+    #[cfg(particle_gpu)]
+    let frame_clock = Arc::new(std::sync::OnceLock::new());
     let mut pending = std::collections::VecDeque::new();
     let mut hidden_roots = HashSet::new();
     for &reference in references {
@@ -1099,6 +1101,7 @@ fn capture_channels_at_sample(
                     playback.values(block_time),
                     #[cfg(particle_gpu)]
                     super::extensions::geometry::Playback {
+                        clock: Some(frame_clock.clone()),
                         owner: media.id(),
                         parent: playback.position(block_time),
                         export: export.is_some(),

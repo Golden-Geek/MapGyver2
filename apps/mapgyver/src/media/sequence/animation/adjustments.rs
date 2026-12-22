@@ -23,11 +23,20 @@ pub(in crate::media) fn sample(
     at: f64,
     cache: &OnceCell<Arc<ProcessTreeSnapshot>>,
 ) -> Option<[f64; 3]> {
+    Some(curves(engine, clip, source, cache)?.map(|axis| axis.and_then(|c| c.sample(at)).unwrap_or(0.)))
+}
+
+pub(in crate::media) fn curves(
+    engine: &AppEngine,
+    clip: NodeId,
+    source: NodeUuid,
+    cache: &OnceCell<Arc<ProcessTreeSnapshot>>,
+) -> Option<[Option<golden_core::node::curve::Curve>; 3]> {
     let lane = lane(engine, clip, source).filter(|n| n.node_data().effective_enabled)?;
     let tree = cache.get_or_init(|| engine.process_tree_snapshot());
-    let mut result = [0.; 3];
+    let mut result = [None, None, None];
     for (out, id) in result.iter_mut().zip(axes(engine, lane.id())) {
-        *out = curve_from_snapshot(tree, id).and_then(|c| c.sample(at)).unwrap_or(0.);
+        *out = curve_from_snapshot(tree, id);
     }
     Some(result)
 }

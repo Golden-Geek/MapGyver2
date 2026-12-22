@@ -42,6 +42,7 @@ pub(in crate::media::extensions) fn describe(
             engine,
             tracks,
             Playback {
+                clock: None,
                 owner,
                 parent: None,
                 export: false,
@@ -83,6 +84,7 @@ pub(in crate::media::extensions) fn frame_pose(
             layout,
             root,
             Playback {
+                clock: None,
                 owner,
                 parent: Some(source),
                 export: false,
@@ -183,6 +185,7 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: Value) -> Result<Ve
         engine,
         active.clone(),
         Playback {
+            clock: None,
             owner,
             parent,
             export: false,

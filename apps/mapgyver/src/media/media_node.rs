@@ -102,6 +102,8 @@ pub struct MediaNode {
     pulses: crate::matrix::controls::Pulses,
     #[state(default = RevisionSource::default())]
     membership: RevisionSource,
+    #[state(default = OnceLock::new())]
+    pub(super) sampled_transport: OnceLock<(golden_core::node::NodeId, golden_core::node::NodeId)>,
     #[state(default = RevisionSource::default())]
     source_lifecycle: RevisionSource,
     #[state(default = OnceLock::new())]
@@ -713,6 +715,15 @@ impl Node for MediaNode {
         self.pulses.result(ctx, id, &event);
     }
     fn on_param_change(&mut self, ctx: &mut ProcessCtx, parameter: golden_core::node::NodeId, _old_value: ParamValue) {
+        // Only suppress position feedback sent by the transport driving a
+        // frame-sampled source. Seeks, play state, edits and routing still invalidate.
+        if let Some(&(owner, position)) = self.sampled_transport.get()
+            && parameter == position
+            && matches!(ctx.current_event().map(|event| &event.kind),
+                Some(golden_core::events::EventKind::ParamChanged {source: Some(source), ..}) if *source == owner)
+        {
+            return;
+        }
         if parameter == self.video_current_position_ms.id()
             && ctx.current_event().is_some_and(|event| {
                 matches!(&event.kind,
