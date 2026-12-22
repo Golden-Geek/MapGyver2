@@ -150,6 +150,13 @@ class Generation {
 	error = $state('');
 	tokens = $state({ input: 0, output: 0 });
 	rounds = $state(0);
+	autoRepairs = $state(0);
+	reviewRevisions = $state(false);
+	private limit = $state(5);
+	get remaining() {
+		return Math.max(0, this.limit - this.rounds);
+	}
+	correction = $state('');
 	sheet = $state('');
 	reviewed = $state('');
 	get canReview() {
@@ -158,17 +165,19 @@ class Generation {
 			(this.result.allowImageReview === undefined || this.result.allowImageReview === true) &&
 			this.sheet &&
 			!this.stopped &&
-			this.rounds < Math.min(5, this.result.repairLimit ?? 0)
+			this.remaining > 0
 		);
 	}
 	private stopped = $state(false);
+	private textStalled = $state(false);
 	get canRepair() {
 		const result = this.result;
 		return !!(
 			result?.proposal &&
 			!this.stopped &&
+			!this.textStalled &&
 			(result.issues.length || result.warnings.length) &&
-			this.rounds < Math.min(5, result.repairLimit ?? 0)
+			this.remaining > 0
 		);
 	}
 	private patch?: ReturnType<typeof buildPatch>;
@@ -213,6 +222,40 @@ class Generation {
 		}
 	}
 	async generate(visual = false) {
+		const initial = this.phase === 'ready';
+		const repeatVisual = visual && this.reviewRevisions;
+		this.reviewRevisions = false;
+		const budget = initial ? this.autoRepairs : repeatVisual ? this.remaining : 1;
+		const start = this.rounds;
+		this.correction = '';
+		this.error = '';
+		await this.attempt(visual, !initial && repeatVisual);
+		while (
+			this.current() &&
+			this.phase === 'review' &&
+			this.rounds - start < budget &&
+			(repeatVisual ? this.canReview : initial && this.canRepair)
+		) {
+			await this.attempt(repeatVisual, true);
+		}
+		if (
+			this.current() &&
+			this.phase === 'review' &&
+			(initial || repeatVisual) &&
+			this.rounds > start
+		) {
+			const n = this.rounds - start;
+			const outstanding = (this.result?.issues.length ?? 0) + (this.result?.warnings.length ?? 0);
+			this.correction =
+				(repeatVisual ? 'Visual review' : 'Automatic correction') +
+				' · ' +
+				n +
+				(n === 1 ? ' pass' : ' passes') +
+				' · ' +
+				(outstanding ? outstanding + ' unresolved' : 'No reported issues');
+		}
+	}
+	private async attempt(visual: boolean, automatic: boolean) {
 		const source = this.source;
 		if (!source || !this.current() || this.dirty || !['ready', 'review'].includes(this.phase))
 			return;
@@ -238,7 +281,13 @@ class Generation {
 				.sort((a, b) => a - b) ?? [];
 		this.estimate = history.length >= 2 ? history[Math.floor((history.length - 1) / 2)] : 0;
 		this.started = performance.now();
-		this.task = mode;
+		this.task = automatic
+			? mode +
+				' · ' +
+				(this.rounds + 1) +
+				' of ' +
+				(visual ? this.limit : Math.min(this.limit, this.autoRepairs))
+			: mode;
 		this.progress = undefined;
 		this.phase = 'generating';
 		try {
@@ -276,8 +325,26 @@ class Generation {
 				!Array.isArray(result.warnings)
 			)
 				throw Error('Invalid generation result.');
-			if (this.patch && result.issues.length) {
-				throw Error('The repair failed validation. ' + result.issues[0]);
+			// A revision may tighten the original package limit, never extend it.
+			this.limit = Math.min(
+				this.limit,
+				Number.isInteger(result.repairLimit) ? result.repairLimit! : 0
+			);
+			const stalled =
+				automatic &&
+				this.result &&
+				result.warnings.length > 0 &&
+				result.warnings.length >= this.result.warnings.length;
+			if (this.patch && (result.issues.length || stalled)) {
+				const message = result.issues.length
+					? 'The repair failed validation. ' + result.issues[0]
+					: 'The revision did not reduce the number of warnings.';
+				if (visual || !automatic) throw Error(message);
+				// Stop retrying with text, but keep the separate, consented visual path open.
+				this.textStalled = true;
+				this.error = 'Showing the previous valid proposal. ' + message;
+				this.phase = 'review';
+				return;
 			}
 			if (
 				previous &&
@@ -315,6 +382,7 @@ class Generation {
 					if (!this.current()) return;
 				}
 				if (visual) {
+					this.textStalled = false;
 					this.reviewed = unchanged
 						? 'The model returned the same proposal.'
 						: 'The model revised the proposal. Inspect the new frames before applying.';

@@ -144,7 +144,7 @@ export default defineExtension({
 			proposal: { fov },
 			reviewFrames: [0],
 			summary: 'Set field of view to ' + fov + ' degrees.',
-			warnings: [],
+			warnings: fov < 15 ? ['Lens is too narrow. Use at least 15 degrees.'] : [],
 			issues: [],
 			settings: { camera: { folder: { lens: { parameter: { Float: fov } } } } }
 		}));

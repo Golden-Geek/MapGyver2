@@ -163,6 +163,21 @@
 						{/if}
 					</div>
 				</div>
+				<div class="corrections">
+					<label
+						>Auto-correct
+						<select bind:value={job.autoRepairs}>
+							<option value={0}>Off</option>
+							{#each [1, 2, 3, 4, 5] as n}<option value={n}
+									>Up to {n} {n === 1 ? 'pass' : 'passes'}</option
+								>{/each}
+						</select>
+					</label>
+					<small
+						>{job.autoRepairs
+							? 'Send the proposal and diagnostics for text-only corrections within the media review limit.'
+							: 'Check locally and let me request corrections.'}</small>
+				</div>
 				<small
 					>{job.dirty
 						? 'Save these settings to the media before generating. You can undo this edit.'
@@ -222,6 +237,7 @@
 					{/if}
 					<div class="details">
 						<strong>{result.summary}</strong>
+						{#if job.correction}<small>{job.correction}</small>{/if}
 						{#if job.sheet}
 							{#if job.reviewed}<small>{job.reviewed}</small>{/if}
 							{#if result.allowImageReview === false}
@@ -232,16 +248,25 @@
 									and corrections.</small
 								>{/if}
 						{/if}
+						{#if job.canReview && job.remaining > 1}
+							<label class="repeat">
+								<input type="checkbox" bind:checked={job.reviewRevisions} />
+								Allow Review frames to also send up to {job.remaining - 1} revised {job.remaining ===
+								2
+									? 'sheet'
+									: 'sheets'} from this draft to {source.model} automatically.
+							</label>
+						{/if}
 						<div class="inputs">
+							{#each [...result.issues, ...result.warnings] as warning}<div class="issue">
+									{warning}
+								</div>{/each}
 							{#each result.layers ?? [] as layer, i}
 								<div class="cue">
 									<strong>{layer.label}</strong><span
 										>{blocks(result.clips?.filter((c) => c.layer === i).length ?? 0)}</span>
 								</div>
 							{/each}
-							{#each [...result.issues, ...result.warnings] as warning}<div class="issue">
-									{warning}
-								</div>{/each}
 						</div>
 						{#if !result.issues.length}
 							<p>
@@ -265,6 +290,27 @@
 {/if}
 
 <style>
+	.corrections,
+	.corrections label,
+	.repeat {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		font-size: 0.83rem;
+	}
+	.corrections label {
+		white-space: nowrap;
+	}
+	.corrections select {
+		font: inherit;
+		color-scheme: dark;
+		border-radius: 0.32rem;
+		padding: 0.35rem;
+	}
+	.repeat {
+		align-items: start;
+		line-height: 1.35;
+	}
 	:global(.gc-confirmation-dialog):has(.brief) {
 		inline-size: min(42rem, calc(100vw - 2.5rem));
 	}

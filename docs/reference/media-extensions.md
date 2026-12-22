@@ -404,6 +404,16 @@ It checks the reviewed inputs and provider selection, then validates the
 draft against the original guard. Editing a cue invalidates a pending draft.
 The initial request contains no images.
 
+The desktop's **Auto-correct** setting is per request. With explicit opt-in,
+the host can repeat text repair while issues or warnings remain. Return an
+accurate `repairLimit` with each composition. A subsequent result can lower
+the available budget. Text and visual requests share it. A separate opt-in
+at **Review frames** permits sending revised sheets from that review to the
+same model. The host checks the original guard and provider before each pass.
+Use consistent, specific diagnostics. Automatic corrections keep a valid
+proposal when the revision fails or has an equal or larger nonzero warning
+count. Repeated diagnostics stop repair. Applying a proposal remains manual.
+
 ### Staging a generated view
 
 For triangle sources on `mapgyver.media.source@1` minor 6, include
