@@ -567,7 +567,7 @@ export class Generation {
 					JSON.stringify([this.result.issues, this.result.warnings])
 			) {
 				this.stopped = true;
-				this.error = 'The model returned the same diagnostics. Further repairs have stopped.';
+				this.error = 'Checks found the same issues. Further repairs have stopped.';
 			}
 			if (!result.issues.length) {
 				const patch = buildPatch(this.media, source.guard, result);
@@ -597,8 +597,8 @@ export class Generation {
 				if (visual) {
 					this.textStalled = false;
 					this.reviewed = unchanged
-						? 'The model returned the same proposal.'
-						: 'The model revised the proposal. Inspect the new frames before applying.';
+						? 'The proposal is unchanged.'
+						: 'The proposal changed during review. Inspect the new frames before applying.';
 					if (unchanged) this.stopped = true;
 				} else this.reviewed = '';
 				this.sheet = sheet;
