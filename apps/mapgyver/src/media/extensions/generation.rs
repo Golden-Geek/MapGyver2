@@ -162,6 +162,7 @@ impl Binding {
                 "fps",
                 "cues",
                 "previous",
+                "currentScene",
                 "openingFrame",
                 "reviewFrames",
                 "frameSize",

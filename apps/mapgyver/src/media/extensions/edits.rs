@@ -174,6 +174,9 @@ pub(in crate::media) fn generation(engine: &AppEngine, payload: &Value, describe
     let mut request = binding.request(engine, snapshot(engine, target, input)?)?;
     if let Some(focus) = binding.focus {
         request["focusService"] = json!(focus.service);
+        if let Some(keys) = focus.baseline(engine, root)? {
+            request["sceneBaseline"] = json!(keys);
+        }
         if let Some(rows) = rows {
             request["focusRows"] = rows;
         }

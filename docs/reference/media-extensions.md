@@ -569,6 +569,26 @@ applying the changes together. A focused patch cannot replace collections,
 layers or frame size. The app sends only the selected rows and prompt,
 plus any explicitly approved references.
 
+### Using current items in generation
+
+On media source 1.16, a focus binding that declares `context` may also
+declare `baseline: {collection: ['baseline'], key: 'identity'}`.
+Use a separate typed collection in media settings with one text or enum
+key per item. Include this list in the same full replacement patch as the
+new items, using their final keys after any procedural expansion. Omit
+it for partial edits. The host compares exact, distinct names. Supply
+unique, stable IDs so folder changes leave the comparison unchanged.
+
+Accept an optional `currentScene` in the full generation request.
+When the user checks **Use current scene**, the app sends
+`{rows, added, disabled, removed}` on the first request and each correction.
+Rows use the focus format above and contain only enabled objects. Each
+other list contains names. Added names may include disabled items.
+No clip rows, UUIDs or baseline collection are sent. The package can
+reduce this further before the model call. The app checks the original
+project guard and shared values again before each call. Focused requests
+remain scoped to the selection regardless of this checkbox.
+
 ### Staging a generated view
 
 For triangle sources on `mapgyver.media.source@1` minor 6, include

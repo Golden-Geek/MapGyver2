@@ -18,7 +18,30 @@ const references = schema.list(
 	8,
 	1
 );
+const numbers = schema.list(schema.number(-1000000, 1000000), 4, 1);
+const objectRow = schema.record([
+	schema.field('name', schema.string(1024)),
+	schema.field('enabled', schema.boolean(), false),
+	schema.field('context', schema.record([schema.field('turn', numbers)]), false),
+
+	schema.field(
+		'values',
+		schema.record([
+			schema.field('location', numbers, false),
+			schema.field('size', numbers, false),
+			schema.field('z', numbers, false),
+			schema.field('paint', numbers, false)
+		])
+	)
+]);
+const currentScene = schema.record([
+	schema.field('rows', schema.list(objectRow, 128, 0)),
+	schema.field('added', schema.list(schema.string(1024), 128, 0)),
+	schema.field('disabled', schema.list(schema.string(1024), 128, 0)),
+	schema.field('removed', schema.list(schema.string(1024), 128, 0))
+]);
 const input = schema.record([
+	schema.field('currentScene', currentScene, false),
 	schema.field('references', references, false),
 	schema.field(
 		'frameSize',
@@ -61,32 +84,10 @@ const output = schema.record([
 const focusKey = 'studio.enamel.focus@1';
 const focusFields = ['location', 'size', 'z', 'paint'];
 const focusNames = ['location', 'size', 'z', 'paint'];
-const numbers = schema.list(schema.number(-1000000, 1000000), 4, 1);
 const focusInput = schema.record([
 	schema.field('references', references, false),
 	schema.field('prompt', schema.string(8192)),
-	schema.field(
-		'rows',
-		schema.list(
-			schema.record([
-				schema.field('name', schema.string(1024)),
-				schema.field('enabled', schema.boolean(), false),
-				schema.field('context', schema.record([schema.field('turn', numbers)]), false),
-
-				schema.field(
-					'values',
-					schema.record([
-						schema.field('location', numbers, false),
-						schema.field('size', numbers, false),
-						schema.field('z', numbers, false),
-						schema.field('paint', numbers, false)
-					])
-				)
-			]),
-			256,
-			1
-		)
-	)
+	schema.field('rows', schema.list(objectRow, 256, 1))
 ]);
 const updates = schema.record([
 	schema.field(
@@ -106,10 +107,10 @@ export default defineExtension({
 	id: 'studio.enamel',
 	name: 'Enamel tiles',
 	description: 'Overlapping tiles with a separate depth channel.',
-	version: '2.6.0',
+	version: '2.7.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 15 },
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 16 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
 	],
 	permissions: [
@@ -342,7 +343,7 @@ export default defineExtension({
 		},
 		{
 			id: settings,
-			schema: 5,
+			schema: 6,
 			label: 'Enamel tiles',
 			help: '',
 			fields: [
@@ -409,6 +410,31 @@ export default defineExtension({
 									constraints: {
 										policy: 'Reject'
 									}
+								}
+							}
+						]
+					}
+				},
+				{
+					id: 'baseline',
+					label: 'Generation baseline',
+					help: 'IDs from the last applied generation. Used to compare additions and removals.',
+					required: true,
+					definition: {
+						kind: 'collection',
+						minRows: 0,
+						initialRows: 0,
+						maxRows: 128,
+						fields: [
+							{
+								id: 'identity',
+								label: 'Original ID',
+								required: true,
+								help: 'Object name at generation time.',
+								definition: {
+									kind: 'parameter',
+									default: { Str: 'tile' },
+									constraints: { policy: 'Reject' }
 								}
 							}
 						]
@@ -519,6 +545,7 @@ export default defineExtension({
 					cueTitles: true,
 					focus: {
 						service: focusKey,
+						baseline: { collection: ['baseline'], key: 'identity' },
 						collection: ['tiles'],
 						fields: focusFields,
 						context: ['turn']

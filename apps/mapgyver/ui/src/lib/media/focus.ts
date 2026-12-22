@@ -103,6 +103,22 @@ export function focusedInput(prompt: string, targets: FocusRow[]) {
 	};
 }
 
+// Compare stable keys, never folder order. Clips and disabled values stay local.
+export function sceneContext(baseline: string[], rows: FocusRow[]) {
+	const objects = rows.filter((row) => !row.clip);
+	const names = new Set(objects.map((row) => row.name));
+	const before = new Set(baseline);
+	return {
+		rows: focusedInput(
+			'',
+			objects.filter((r) => r.enabled !== false)
+		).rows,
+		added: [...names].filter((name) => !before.has(name)),
+		disabled: objects.filter((r) => r.enabled === false).map((r) => r.name),
+		removed: [...before].filter((name) => !names.has(name))
+	};
+}
+
 export function focusedChanges(result: unknown, targets: FocusRow[]) {
 	const reply = result as { changes: Change[] };
 	if (!Array.isArray(reply?.changes) || !reply.changes.length)

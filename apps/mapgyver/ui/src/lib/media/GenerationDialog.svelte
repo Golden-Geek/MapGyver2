@@ -240,6 +240,27 @@
 								>{/if}
 						</div>
 					{/if}
+					{#if job.scene}
+						{@const scene = job.scene}
+						<div class="scene-context">
+							<label
+								><input type="checkbox" bind:checked={job.shareScene} /> Use current scene</label>
+							<small
+								>Share visible object settings and IDs for generation and corrections. Only names
+								are shared for disabled and removed objects. Applying replaces the scene and
+								timeline.</small>
+							<details open={job.shareScene}>
+								<summary
+									>{scene.rows.length} visible · {scene.added.length} added · {scene.disabled
+										.length} disabled · {scene.removed.length} removed</summary>
+								{#each [['Added', scene.added], ['Disabled', scene.disabled], ['Removed', scene.removed], ['Visible', scene.rows.map((r) => r.name)]] as [label, names]}
+									{#if Array.isArray(names) && names.length}
+										<div><strong>{label}</strong> {names.map((n) => '@' + n).join('  ')}</div>
+									{/if}
+								{/each}
+							</details>
+						</div>
+					{/if}
 					{#each source.textFields as field}
 						<label
 							>{field.label}
@@ -631,6 +652,42 @@
 	:global(.gc-confirmation-dialog):has(.brief) {
 		inline-size: min(42rem, calc(100vw - 2.5rem));
 	}
+	.scene-context {
+		display: grid;
+		gap: 0.3rem;
+		padding: 0.65rem;
+		background: #ffffff08;
+		border: 1px solid #ffffff20;
+		border-radius: 0.4rem;
+	}
+	.scene-context label {
+		display: flex;
+		flex-direction: row;
+		align-items: center;
+		gap: 0.45rem;
+		font-weight: 600;
+	}
+	.scene-context input {
+		flex: 0 0 1rem;
+		inline-size: 1rem;
+		block-size: 1rem;
+		accent-color: var(--gc-color-selection);
+	}
+	.scene-context details {
+		max-block-size: 14vh;
+		overflow: auto;
+	}
+	.scene-context summary {
+		cursor: pointer;
+	}
+	.scene-context details div {
+		overflow-wrap: anywhere;
+		padding-top: 0.28rem;
+		line-height: 1.4;
+	}
+	.scene-context strong {
+		margin-right: 0.4rem;
+	}
 	.brief {
 		display: grid;
 		gap: 0.75rem;
@@ -652,12 +709,13 @@
 	.format span:last-child {
 		margin-inline-start: auto;
 	}
-	.brief label {
+	.brief > label,
+	.format label {
 		display: grid;
 		gap: 0.3rem;
 		font-weight: 500;
 	}
-	.brief :is(input, textarea, select) {
+	.brief :is(input:not([type='checkbox']), textarea, select) {
 		color: inherit;
 		font: inherit;
 		font-weight: 400;
@@ -670,7 +728,7 @@
 		resize: vertical;
 		line-height: 1.35;
 	}
-	.brief input {
+	.format input {
 		inline-size: 5.6rem;
 	}
 	.brief select {

@@ -25,6 +25,13 @@ pub(in crate::media::extensions) struct Binding {
     context: Option<Vec<LocalId>>,
     fields: Vec<LocalId>,
     tracks: Option<Tracks>,
+    baseline: Option<Baseline>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Baseline {
+    collection: Vec<LocalId>,
+    key: LocalId,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,6 +58,12 @@ pub(in crate::media::extensions) fn schema() -> Schema {
             optional("key", string(64)),
             optional("group", string(64)),
             optional("context", list()),
+            optional(
+                "baseline",
+                Schema::Record {
+                    fields: vec![field("collection", list()), field("key", string(64))],
+                },
+            ),
             field("fields", list()),
             optional(
                 "tracks",
@@ -152,7 +165,18 @@ impl Binding {
         let Some(AuthoredDefinition::Collection { fields: rows, .. }) = declared_field(fields, &self.collection) else {
             return Err("Missing focus collection");
         };
-        // Context fields are sent only for selected rows and are never writable.
+        if let Some(baseline) = &self.baseline {
+            let Some(AuthoredDefinition::Collection { fields: keys, .. }) =
+                declared_field(fields, &baseline.collection)
+            else {
+                return Err("Missing generation baseline collection");
+            };
+            if self.context.is_none() || self.collection == baseline.collection {
+                return Err("Generation context needs context fields and a distinct baseline collection");
+            }
+            check(keys, &[], &[&baseline.key])?;
+        }
+        // Context fields describe the selection or an explicitly shared snapshot. They are never writable.
         let mut fields = self.fields.clone();
         if let Some(context) = &self.context {
             fields.extend(context.iter().cloned());
@@ -220,6 +244,29 @@ impl Binding {
             }
         }
         Ok(rows)
+    }
+
+    /// Previous keys stay in the local dialog. Only the resulting delta is shared on opt-in.
+    pub(super) fn baseline(&self, engine: &AppEngine, root: NodeId) -> Result<Option<Vec<String>>, String> {
+        let Some(binding) = &self.baseline else { return Ok(None) };
+        let parent = live_field(engine, root, &binding.collection).ok_or("Missing generation baseline")?;
+        engine
+            .authored_collection_rows(parent)
+            .map(|row| {
+                let id =
+                    live_field(engine, row.id(), std::slice::from_ref(&binding.key)).ok_or("Missing baseline key")?;
+                match engine
+                    .nodes
+                    .get(id)
+                    .and_then(|n| n.engine_param_snapshot())
+                    .map(|p| p.value)
+                {
+                    Some(ParamValue::Str(s) | ParamValue::Enum(s)) => Ok(s),
+                    _ => Err("Invalid generation baseline key".into()),
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some)
     }
 
     pub(super) fn snapshot(

@@ -1,6 +1,13 @@
 import { attachments, type Reference } from './references';
 import { draftPreview } from './draft-preview';
-import { type FocusRow, resolveFocus, selection, focusedInput, focusedChanges } from './focus';
+import {
+	type FocusRow,
+	resolveFocus,
+	sceneContext,
+	selection,
+	focusedInput,
+	focusedChanges
+} from './focus';
 import {
 	appState,
 	generateFromExtension,
@@ -13,6 +20,7 @@ import { MEDIA_NAMESPACE } from './generated/constants';
 type Data = Parameters<WorkbenchSession['invokeAppOperation']>[0]['payload'];
 type Inputs = {
 	referenceImages?: boolean;
+	sceneBaseline?: string[];
 	focusService?: string;
 	focusRows?: FocusRow[];
 	guard: { owner: GenerationAction['owner'] };
@@ -125,6 +133,8 @@ class Generation {
 		if (this.phase === 'focus') return this.suggest(images);
 		if (this.phase === 'ready') return this.generate(false, images);
 	}
+	shareScene = $state(false);
+	scene = $state.raw<ReturnType<typeof sceneContext>>();
 	rows = $state.raw<FocusRow[]>([]);
 	picked = $state<string[]>([]);
 	prompt = $state('');
@@ -329,7 +339,11 @@ class Generation {
 				media: this.media
 			})) as Inputs;
 			if (!this.source.model) throw Error('Select a model under Preferences → AI Providers.');
-			const { input, textFields } = this.source;
+			const { input, textFields, sceneBaseline } = this.source;
+			if (sceneBaseline) {
+				this.scene = sceneContext(sceneBaseline, await this.readRows());
+				if (!this.current()) return;
+			}
 			this.fields = Object.fromEntries(textFields.map(({ key }) => [key, String(input[key])]));
 			if (input.frameSize) {
 				this.width = input.frameSize.width;
@@ -424,6 +438,14 @@ class Generation {
 			if (!this.current()) return;
 			if (JSON.stringify(check) !== JSON.stringify(source))
 				throw Error('The media or provider changed. Open generation again.');
+			const input = { ...source.input };
+			if (this.shareScene && this.scene && source.sceneBaseline) {
+				const currentScene = sceneContext(source.sceneBaseline, await this.readRows());
+				if (!this.current()) return;
+				if (JSON.stringify(this.scene) !== JSON.stringify(currentScene))
+					throw Error('The scene changed. Open generation again.');
+				input.currentScene = currentScene;
+			}
 			if (previous) this.rounds++;
 			const reply = await generateFromExtension(
 				this.session,
@@ -431,8 +453,8 @@ class Generation {
 					owner: source.guard.owner,
 					service: source.service,
 					input: previous
-						? { ...source.input, previous, ...(visual && { reviewFrames }) }
-						: { ...source.input, ...metadata },
+						? { ...input, previous, ...(visual && { reviewFrames }) }
+						: { ...input, ...metadata },
 					reviewImages,
 					expected: [source.provider, source.model]
 				},
