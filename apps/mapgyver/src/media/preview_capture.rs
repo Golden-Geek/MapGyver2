@@ -19,7 +19,7 @@ pub(crate) fn capture_editor_channels(
     references: &[ChannelReference],
     editors: &[PreviewSource],
     limit: usize,
-    time: Option<golden_time::TimeSnapshot>,
+    time: impl Into<super::CaptureTime>,
 ) -> Result<CapturedChannels, String> {
     let mut roots = references.to_vec();
     let mut virtuals = Vec::new();

@@ -10,11 +10,7 @@ use golden_video::{
     image::{FrameImageSource, ImageData},
     procedure::ProcedureFrameParameters,
 };
-use std::{
-    num::NonZeroU64,
-    sync::{Arc, OnceLock},
-    time::Duration,
-};
+use std::{num::NonZeroU64, sync::Arc, time::Duration};
 
 struct Lane {
     slots: Vec<usize>,
@@ -25,10 +21,19 @@ struct Lane {
     segments: HashMap<NodeId, Segment>,
 }
 
+enum Timing {
+    Live(PlaybackCursor),
+    #[cfg(browser_preview)]
+    Recording {
+        duration: u64,
+        looping: bool,
+    },
+}
+
 pub(in crate::media::extensions::geometry) struct Motion {
     owner: NodeId,
-    clock: Arc<OnceLock<(Instant, u64)>>,
-    cursor: PlaybackCursor,
+    clock: Arc<FrameClock>,
+    timing: Timing,
     fps: u32,
     fade: Option<PreparedBlockFade>,
     uniforms: Vec<Lane>,
@@ -50,7 +55,7 @@ impl std::fmt::Debug for Motion {
 }
 
 impl Binding {
-    pub(in crate::media::extensions::geometry) fn compile_live(
+    pub(in crate::media::extensions::geometry) fn compile_motion(
         &self,
         engine: &AppEngine,
         layout: &Layout,
@@ -63,16 +68,29 @@ impl Binding {
             return Ok(None);
         }
         let timeline = sequence::sequence_node(engine, playback.owner)?;
-        let Some(cursor) = timeline
-            .playback_cursor()
-            .filter(|c| c.is_playing() && timeline.node_data().effective_enabled)
-        else {
+        if !timeline.node_data().effective_enabled {
             return Ok(None);
+        }
+        let timing = match clock.as_ref() {
+            FrameClock::Live(_) => {
+                let Some(cursor) = timeline.playback_cursor().filter(PlaybackCursor::is_playing) else {
+                    return Ok(None);
+                };
+                Timing::Live(cursor)
+            }
+            #[cfg(browser_preview)]
+            FrameClock::Recording => {
+                let score = timeline.compile(Vec::new())?;
+                Timing::Recording {
+                    duration: score.duration(),
+                    looping: score.looping,
+                }
+            }
         };
         let mut motion = Motion {
             owner: playback.owner,
             clock: clock.clone(),
-            cursor,
+            timing,
             fps: timeline.fps(),
             fade: prepare_block_fade(engine).ok(),
             uniforms: Vec::new(),
@@ -148,7 +166,8 @@ impl Binding {
                 motion.rows.push(lane);
             }
         }
-        if let Some(crate::app::AppNode::Media(media)) = engine.nodes.get(playback.owner)
+        if matches!(motion.timing, Timing::Live(_))
+            && let Some(crate::app::AppNode::Media(media)) = engine.nodes.get(playback.owner)
             && let Some(param) =
                 children(engine, timeline.id()).find(|n| n.node_data().meta.decl_id.0.as_str() == "position_ms")
         {
@@ -160,18 +179,38 @@ impl Binding {
 
 impl Motion {
     fn position(&self, time: TimeSnapshot) -> Option<(u64, u64)> {
-        // Anchor once per capture across all views. Round elapsed frame counts
-        // before transport sampling so scheduler jitter cannot toggle adjacent poses.
-        let now = time.monotonic().as_nanos();
-        let &(anchor, start) = self.clock.get_or_init(|| (Instant::now(), now));
         let fps = u128::from(self.fps);
-        let elapsed = (u128::from(now.saturating_sub(start)) * fps + 500_000_000) / 1_000_000_000;
-        let ns = u64::try_from((elapsed * 1_000_000_000 + fps / 2) / fps).ok()?;
-        let at = self
-            .cursor
-            .clone()
-            .sample_at(anchor.checked_add(Duration::from_nanos(ns))?)
-            .ok()?;
+        let at = match &self.timing {
+            Timing::Live(cursor) => {
+                // All views in this capture share one anchor. Remove scheduler
+                // jitter before advancing the transport across cues and loops.
+                let FrameClock::Live(origin) = self.clock.as_ref() else {
+                    return None;
+                };
+                let now = time.monotonic().as_nanos();
+                let &(anchor, start) = origin.get_or_init(|| (Instant::now(), now));
+                let elapsed = (u128::from(now.saturating_sub(start)) * fps + 500_000_000) / 1_000_000_000;
+                let ns = u64::try_from((elapsed * 1_000_000_000 + fps / 2) / fps).ok()?;
+                cursor
+                    .clone()
+                    .sample_at(anchor.checked_add(Duration::from_nanos(ns))?)
+                    .ok()?
+            }
+            #[cfg(browser_preview)]
+            Timing::Recording { duration, looping } => {
+                // A manual frame-perfect take starts at zero. Read the actual
+                // recorder timestamp, even if the timeline uses a different rate.
+                let elapsed = u64::try_from(time.show_position().as_nanos()).ok()?;
+                let at = if *looping {
+                    elapsed % duration
+                } else {
+                    elapsed.min(*duration)
+                };
+                // Preserve subframe samples, just as a single-channel export does.
+                // Two recorder ticks can land inside one timeline frame.
+                return Some((at, at));
+            }
+        };
         let frame = (u128::from(at) * fps + fps / 2) / 1_000_000_000;
         Some((frame as u64, ((frame * 1_000_000_000 + fps / 2) / fps) as u64))
     }
@@ -219,12 +258,12 @@ pub(in crate::media::extensions::geometry) struct Rows {
 }
 impl FrameImageSource for Rows {
     fn sample(&self, time: TimeSnapshot) -> Option<(NonZeroU64, Arc<ImageData>)> {
-        let (frame, at) = self.motion.position(time)?;
+        let (key, at) = self.motion.position(time)?;
         let mut rows = self.data.values.clone();
         self.motion.write(at, &self.motion.rows, &mut rows);
         let bytes = rows.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
         let image = ImageData::new(self.descriptor, bytes).ok()?;
-        Some((NonZeroU64::new(frame + 1)?, Arc::new(image)))
+        Some((NonZeroU64::new(key.checked_add(1)?)?, Arc::new(image)))
     }
     fn retained_bytes(&self) -> usize {
         size_of::<Self>() + self.motion.retained + self.data.values.capacity() * 16 + self.data.parameters.len() * 16

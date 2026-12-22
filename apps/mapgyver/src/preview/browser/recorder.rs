@@ -220,7 +220,13 @@ impl Renderer {
                         let reference = sources[0].reference().ok_or("Export Media needs a media channel")?;
                         capture_media_export(engine, reference, config::MAX_CAPTURE_CHANNELS, sample)
                     } else {
-                        capture_preview_with_time(engine, &sources, config::MAX_CAPTURE_CHANNELS, 128, Some(time))
+                        capture_preview_with_time(
+                            engine,
+                            &sources,
+                            config::MAX_CAPTURE_CHANNELS,
+                            128,
+                            crate::media::CaptureTime::Recording(time),
+                        )
                     }
                 })
                 .map_err(|error| error.to_string())??;

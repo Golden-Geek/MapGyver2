@@ -36,10 +36,18 @@ and mask rendering on supported renderers. It does not record the desktop or oth
 Click a track to inspect it. Click the outliner's background or its **Video tracks** heading to
 return to Recorder settings. Set the destination, resolution, frame rate and video format there.
 **Realtime** is on by default and follows the live show. Turn it off for frame-perfect capture
-of particles, shaders and static media. Each video frame advances the recorder's own clock by
-one frame at the chosen rate. The take can take longer to capture than it takes to play back.
+of particles, shaders, animated extension media and static media. Each video frame advances
+the recorder's own clock by one frame at the chosen rate. The take can take longer to
+capture than it takes to play back.
 Keep Realtime on for audio, Video, Sequence, Matrix and live inputs. Changes to a recorded source
 during frame-perfect capture interrupt the take.
+
+For synchronized views of an animated extension, enable each desired Channel and add each
+one as a separate video track. Turn **Realtime** off. The Recorder samples the extension
+timeline from zero on every track, even when the editor is paused. Looping timelines wrap
+at their duration. Other timelines hold their final pose. Recording leaves the editor
+playhead alone.
+
 All video tracks in a take share those settings. Up to eight tracks can be authored. The renderer
 also checks the combined pixel budget and GPU texture limits. H.264
 and H.265 use MP4. ProRes 422 and Hap use MOV. Video is opaque. The Recorder scales the entire

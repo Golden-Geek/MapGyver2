@@ -421,14 +421,39 @@ pub fn capture_channels_at(
     capture_channels_with_time(engine, references, limit, Some(time), &[])
 }
 
+/// Live captures follow each media transport. Frame-perfect takes sample
+/// every channel from the same clock, independently of the editor playhead.
+#[derive(Clone, Copy)]
+pub(crate) enum CaptureTime {
+    Live(Option<golden_time::TimeSnapshot>),
+    #[cfg(browser_preview)]
+    Recording(golden_time::TimeSnapshot),
+}
+
+impl From<Option<golden_time::TimeSnapshot>> for CaptureTime {
+    fn from(time: Option<golden_time::TimeSnapshot>) -> Self {
+        Self::Live(time)
+    }
+}
+
+impl CaptureTime {
+    pub(crate) fn snapshot(self) -> Option<golden_time::TimeSnapshot> {
+        match self {
+            Self::Live(time) => time,
+            #[cfg(browser_preview)]
+            Self::Recording(time) => Some(time),
+        }
+    }
+}
+
 pub(crate) fn capture_channels_with_time(
     engine: &AppEngine,
     references: &[ChannelReference],
     limit: usize,
-    time: Option<golden_time::TimeSnapshot>,
+    clock: impl Into<CaptureTime>,
     _editors: &[crate::preview::protocol::PreviewSource],
 ) -> Result<CapturedChannels, String> {
-    capture_channels_at_sample(engine, references, limit, time, _editors, None)
+    capture_channels_at_sample(engine, references, limit, clock, _editors, None)
 }
 
 #[cfg(browser_preview)]
@@ -445,10 +470,12 @@ fn capture_channels_at_sample(
     engine: &AppEngine,
     references: &[ChannelReference],
     limit: usize,
-    time: Option<golden_time::TimeSnapshot>,
+    clock: impl Into<CaptureTime>,
     _editors: &[crate::preview::protocol::PreviewSource],
     export: Option<ExportSample>,
 ) -> Result<CapturedChannels, String> {
+    let clock = clock.into();
+    let time = clock.snapshot();
     if references.len() > limit {
         return Err("channel capture exceeds admitted demand count".into());
     }
@@ -482,7 +509,11 @@ fn capture_channels_at_sample(
     let mut retained_matrices = HashSet::new();
     let mut guarded_media = HashSet::new();
     #[cfg(particle_gpu)]
-    let frame_clock = Arc::new(std::sync::OnceLock::new());
+    let frame_clock = Arc::new(match clock {
+        CaptureTime::Live(_) => super::extensions::geometry::FrameClock::Live(std::sync::OnceLock::new()),
+        #[cfg(browser_preview)]
+        CaptureTime::Recording(_) => super::extensions::geometry::FrameClock::Recording,
+    });
     let mut pending = std::collections::VecDeque::new();
     let mut hidden_roots = HashSet::new();
     for &reference in references {

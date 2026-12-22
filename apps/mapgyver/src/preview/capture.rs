@@ -140,8 +140,10 @@ pub(super) fn capture_preview_with_time(
     sources: &[PreviewSource],
     maximum_sources: usize,
     maximum_surfaces: usize,
-    time: Option<golden_time::TimeSnapshot>,
+    clock: impl Into<crate::media::CaptureTime>,
 ) -> Result<CapturedPreview, String> {
+    let clock = clock.into();
+    let time = clock.snapshot();
     let mut seen = HashSet::new();
     let mut channels = Vec::new();
     let mut screens = Vec::new();
@@ -219,7 +221,7 @@ pub(super) fn capture_preview_with_time(
     }
     let mut unique = HashSet::new();
     channels.retain(|source| unique.insert(*source));
-    let channels = crate::media::capture_editor_channels(engine, &channels, &editors, maximum_sources, time)?;
+    let channels = crate::media::capture_editor_channels(engine, &channels, &editors, maximum_sources, clock)?;
     for (source, reference) in playback_observers {
         if let Some(matrix) =
             crate::matrix::capture::playback_observation(engine, reference, channels.project, time, &mut guards)?

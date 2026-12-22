@@ -71,12 +71,22 @@ impl RecordingAtlas {
                     point(column, row + 1),
                 ],
             };
+            // A native-size tile is a pixel copy. Linear filtering here can
+            // mix neighbours when the atlas offset rounds a UV between texels.
+            let native_size = plan
+                .passes
+                .iter()
+                .any(|pass| pass.output == source && pass.descriptor.extent == self.tile);
             layers.push(Layer {
                 source: source.into(),
                 opacity: Opacity::OPAQUE,
                 opacity_envelope: None,
                 blend: BlendMode::Normal,
-                filter: SampleFilter::Linear,
+                filter: if native_size {
+                    SampleFilter::Nearest
+                } else {
+                    SampleFilter::Linear
+                },
                 mapping: Some(ProjectiveMapping::new(UnitRect::FULL, quad).map_err(|error| error.to_string())?),
             });
         }

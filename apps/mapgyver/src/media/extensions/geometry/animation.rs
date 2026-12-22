@@ -28,12 +28,18 @@ use std::{
     time::Instant,
 };
 
+pub(in crate::media) enum FrameClock {
+    Live(std::sync::OnceLock<(Instant, u64)>),
+    #[cfg(browser_preview)]
+    Recording,
+}
+
 pub(in crate::media) struct Playback<'a> {
     pub owner: NodeId,
     pub parent: Option<u64>,
     pub export: bool,
     pub observed: Instant,
-    pub clock: Option<std::sync::Arc<std::sync::OnceLock<(Instant, u64)>>>,
+    pub clock: Option<std::sync::Arc<FrameClock>>,
     pub curves: &'a OnceCell<std::sync::Arc<ProcessTreeSnapshot>>,
 }
 

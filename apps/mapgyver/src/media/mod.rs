@@ -63,6 +63,7 @@ pub(crate) use web::service::start_headless as start_headless_web;
 pub use assets::{AssetNode, asset};
 pub(crate) use assets::{locator_path, parse_file};
 pub use authoring::{apply_operation, channel, initialize, validate_project};
+pub(crate) use capture::CaptureTime;
 pub use capture::{CapturedChannels, capture_channels, capture_channels_at};
 #[cfg(browser_preview)]
 pub(crate) use capture::{ExportSample, capture_export_channels};

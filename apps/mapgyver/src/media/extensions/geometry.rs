@@ -24,7 +24,7 @@ mod animation;
 pub(super) mod items;
 pub(in crate::media) use animation::editor;
 mod spatial;
-pub(in crate::media) use animation::Playback;
+pub(in crate::media) use animation::{FrameClock, Playback};
 
 pub(super) fn key() -> &'static ContractKey {
     static KEY: OnceLock<ContractKey> = OnceLock::new();
@@ -235,7 +235,7 @@ impl Binding {
             .ok_or("Unknown geometry view")? as u32;
         let mut values = std::borrow::Cow::Borrowed(samples);
         if let Some(animation) = &self.animation {
-            if let Some(motion) = animation.compile_live(engine, self, root, &playback, samples)? {
+            if let Some(motion) = animation.compile_motion(engine, self, root, &playback, samples)? {
                 let mut source = self.assemble(engine, root, renderer, view, samples, None)?;
                 source.motion = Some(motion);
                 return Ok(source);
