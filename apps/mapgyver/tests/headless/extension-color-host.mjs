@@ -19,10 +19,12 @@ export async function runColorHost(
 	const registry = path.join(root, 'registry.json');
 	const openHost = desktop ? openInitialScreenDesktop : openInitialScreenHeadless;
 	const desktopTimeout = Number(process.env.MAPGYVER_NATIVE_DESKTOP_TIMEOUT_MS ?? 60000);
+	const frameTimeout = Number(process.env.MAPGYVER_TEST_PREVIEW_TIMEOUT_MS ?? 15000);
 	assert(Number.isFinite(desktopTimeout) && desktopTimeout > 0);
+	assert(Number.isFinite(frameTimeout) && frameTimeout > 0);
 	const host = await openHost(root, {
 		executable,
-		...(desktop && { watchdogMs: desktopTimeout + 120000 }),
+		watchdogMs: (desktop ? desktopTimeout : 0) + Math.max(120000, frameTimeout * 4),
 		environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' },
 		launchArgs: ['--show-output', ...args, '--export-extension-registry', registry]
 	});
@@ -95,7 +97,7 @@ sys.stdout.buffer.write(sample.tobytes())
 		);
 	}
 	async function frame(label, reference, expected, [x, y] = [0.5, 0.5]) {
-		const deadline = Date.now() + 15000;
+		const deadline = Date.now() + frameTimeout;
 		const source = 'kind' in reference ? reference : { kind: 'Channel', reference };
 		const matches =
 			typeof expected === 'function'
