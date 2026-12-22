@@ -1,6 +1,6 @@
 {
 	"shader": "draw.wgsl",
-	"capacity": 64,
+	"capacity": 1536,
 	"stride": 64,
 	"vertices": 3,
 	"parameters": 8,

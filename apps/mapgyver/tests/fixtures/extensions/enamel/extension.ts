@@ -106,7 +106,7 @@ export default defineExtension({
 	id: 'studio.enamel',
 	name: 'Enamel tiles',
 	description: 'Overlapping tiles with a separate depth channel.',
-	version: '2.4.0',
+	version: '2.5.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
 		{ id: 'mapgyver.media.source', major: 1, minMinor: 14 },
@@ -342,7 +342,7 @@ export default defineExtension({
 		},
 		{
 			id: settings,
-			schema: 3,
+			schema: 4,
 			label: 'Enamel tiles',
 			help: '',
 			fields: [
@@ -424,7 +424,7 @@ export default defineExtension({
 						minRows: 0,
 						initialRows: 1,
 						rowCanBeDisabled: true,
-						maxRows: 32,
+						maxRows: 768,
 						fields: [
 							{
 								id: 'location',
