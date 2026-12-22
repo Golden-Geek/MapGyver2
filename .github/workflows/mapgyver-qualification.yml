@@ -39,6 +39,7 @@ jobs:
       qualification: ${{ inputs.platform != 'extension-previs' }}
       windows_x64_only: ${{ inputs.platform == 'windows-x64' || (inputs.platform == 'extension-previs' && inputs.previs_target == 'windows-x64') }}
       apple_silicon_only: ${{ inputs.platform == 'extension-previs' && inputs.previs_target == 'macos-arm64' }}
+      apple_silicon_runner: ${{ inputs.platform == 'extension-previs' && 'macos-26' || 'macos-15' }}
 
   linux-arm:
     if: inputs.platform == 'all' || inputs.platform == 'linux-arm' || (inputs.platform == 'extension-previs' && inputs.package_run == '' && (inputs.previs_target == 'all' || startsWith(inputs.previs_target, 'debian-')))
@@ -71,7 +72,7 @@ jobs:
           const targets = [
             {target: 'windows-x64', runner: 'windows-latest', artifact: 'mapgyver2-windows-x64-release'},
             {target: 'windows-arm64', runner: 'windows-11-arm', artifact: 'mapgyver2-windows-arm64-release'},
-            {target: 'macos-arm64', runner: target === 'macos-arm64' ? 'macos-26' : 'macos-15', artifact: 'mapgyver2-macos-arm64-release', architecture: 'arm64'},
+            {target: 'macos-arm64', runner: 'macos-26', artifact: 'mapgyver2-macos-arm64-release', architecture: 'arm64'},
             {target: 'macos-x86_64', runner: 'macos-15-intel', artifact: 'mapgyver2-macos-x86_64-release', architecture: 'x86_64'},
             {target: 'ubuntu-amd64', runner: 'ubuntu-24.04', artifact: 'mapgyver2-ubuntu-24.04-amd64-release', image: 'ubuntu:24.04'},
             {target: 'debian-arm64', runner: 'ubuntu-24.04-arm', artifact: 'mapgyver2-debian-13-arm64', image: 'debian:trixie'},
