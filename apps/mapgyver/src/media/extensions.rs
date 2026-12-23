@@ -32,6 +32,7 @@ mod field_input;
 mod generation;
 #[cfg(particle_gpu)]
 pub(super) mod geometry;
+#[cfg(particle_gpu)]
 pub(crate) use geometry::track_authoring::prepare_project as prepare_animation_tracks;
 mod input;
 #[cfg(native_d3d11)]

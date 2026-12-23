@@ -115,6 +115,10 @@
 			}
 		}} />
 	<strong>{selected.size} selected</strong>
+	{#if picked.length}
+		<button type="button" class="clear-targets" onclick={() => (picked = [])}
+			>Clear selection</button>
+	{/if}
 </div>
 <div
 	class="outliner-content"
@@ -196,6 +200,14 @@
 	}
 	.outliner-search {
 		padding: 0.4rem 0.5rem;
+	}
+	.clear-targets {
+		padding: 0;
+		border: 0;
+		background: transparent;
+		color: inherit;
+		cursor: pointer;
+		text-decoration: underline;
 	}
 	.outliner-content {
 		block-size: clamp(8rem, 27vh, 18rem);

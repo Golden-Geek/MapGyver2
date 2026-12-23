@@ -152,7 +152,13 @@ pub(super) fn capture_preview_with_time(
     let mut screens = Vec::new();
     let mut statuses = Vec::new();
     let mut playback_observers = Vec::new();
-    let mut guards = vec![membership_guard(engine)?];
+    let mut guards = Vec::new();
+    if sources
+        .iter()
+        .any(|source| matches!(source, PreviewSource::Screen { .. }))
+    {
+        guards.push(membership_guard(engine)?);
+    }
     let mut editors = Vec::new();
     for &source in sources {
         if !seen.insert(source.image_source()) {

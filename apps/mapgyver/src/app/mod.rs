@@ -274,6 +274,7 @@ impl ProjectLifecycle for AppNode {
     }
 
     fn prepare_project_candidate(engine: &mut AppEngine) -> Result<(), String> {
+        #[cfg(particle_gpu)]
         crate::media::extensions::prepare_animation_tracks(engine)?;
         crate::media::sequence::outputs::prepare_project(engine)?;
         crate::media::validate_project(engine)?;
