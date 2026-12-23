@@ -13,6 +13,18 @@ to disable a package or revoke a scope later. File and device selection still
 binds access to the specific resources you choose. Extensions that include
 native helpers use the [native trust review](../../golden/docs/architecture/native-helper-control.md).
 
+Choose **Install from Git URL** and paste a public GitHub repository URL to
+download its latest stable release for review. The release tag must match the
+extension version and include one `.golden-extension` asset. Enable the
+downloaded revision after reviewing its permissions.
+
+The Extension Manager checks saved repository URLs when it opens. Use
+**Check for Updates** to refresh the results and **Review update** to download
+a newer release. The active revision keeps running until you apply the update.
+Earlier archives remain available in the version picker. The desktop smoke
+check uses the published Slime release in two isolated profiles. [GitHub
+install and update check](../../apps/mapgyver/tests/browser/native-extension-repository.mjs)
+
 - Ship the whole extension against an unchanged host build. Declare its schema,
   shaders, render bindings and editor tools in the package. A capability missing
   from the public SDK is platform work. Exercise it with independent packages
