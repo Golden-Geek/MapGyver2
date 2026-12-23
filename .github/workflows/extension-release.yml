@@ -41,7 +41,8 @@ jobs:
           cache-dependency-path: .golden-author/package-lock.json
       - name: Install pinned SDK tools
         run: |
-          test "$(npm --version)" = 11.17.0
+          npm_version=$(node -p "require('./.golden-author/tools/bootstrap/toolchain.json').node.npm_version")
+          if [[ $(npm --version) != "$npm_version" ]]; then npm install --global "npm@$npm_version"; fi
           rustup toolchain install "$(cat .golden-author/tools/bootstrap/rust-version)" --profile minimal
           npm ci --prefix .golden-author
           cargo +"$(cat .golden-author/tools/bootstrap/rust-version)" build --locked --release \
