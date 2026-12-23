@@ -88,7 +88,7 @@ jobs:
     needs: [desktop, linux-arm, windows-arm64, previs-targets]
     name: Installed Previs (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ matrix.target == 'debian-armhf' && 100 || 30 }}
     permissions:
       actions: read
       contents: read
@@ -194,6 +194,7 @@ jobs:
           name: previs-${{ matrix.target }}
           path: |
             ${{ runner.temp }}/previs/*/proof.json
+            ${{ runner.temp }}/previs/*/runs.json
             ${{ runner.temp }}/previs/*/*.jpg
             ${{ runner.temp }}/previs/*/app.log
             ${{ runner.temp }}/previs/*/host/host.log
