@@ -1,5 +1,11 @@
 # MapGyver media extension guide
 
+Start a new repository from the [MapGyver Extension SDK template](https://github.com/Golden-Geek/MapGyverExtensionSDK).
+It includes a color generator, a host SDK export, a package check, and a
+workflow that publishes the installable archive on a matching version tag.
+Existing extensions can pin the same repository's reusable workflows and use
+its exported declarations from a submodule.
+
 Use the [Golden Extension SDK](../../golden/packages/golden-sdk/README.md) to
 declare an extension and export the host SDK from the MapGyver build you target.
 
