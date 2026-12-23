@@ -146,7 +146,7 @@ track. A source layer containing different targets stays intact.
 Block modes include `source`, `all`, `cues` and `markers`. The latter filters
 cue boundaries using a required Boolean at `clipLayout.marker` relative to the
 cue's authored fields. An action crossing a boundary stays whole. See the
-[Previs declaration](../../extensions/previs/extension.ts) for all four modes.
+[Previs declaration](https://github.com/Golden-Geek/Previs/blob/main/extension.ts) for all four modes.
 
 The read-only `clipLayout` media operation accepts a sequence UUID in
 `sequence` and returns the bound settings UUID, track collection ID and layout,
@@ -222,7 +222,7 @@ Pause before editing. A stale playhead, a missing active track in keyframe
 mode or a partially faded rotation prevents the gesture. Select an individual
 clip to open its correction curves in the Sequence Editor.
 See [Paper fold](../../apps/mapgyver/tests/fixtures/extensions/fold/extension.ts)
-and the [installed playback check](../../extensions/previs/tests/playback.mjs).
+and the [installed playback check](https://github.com/Golden-Geek/Previs/blob/main/tests/playback.mjs).
 
 ### Editing a triangle scene in 3D
 
@@ -518,7 +518,7 @@ Return the number of references as `imageCount`
 and allow zero through eight in the output schema. Golden checks this
 against the separately supplied JPEGs. Extensions never receive image
 bytes, paths or filenames. A repair receives no references. Continue to
-handle explicit frame review separately. [Previs](../../extensions/previs/custom.ts)
+handle explicit frame review separately. [Previs](https://github.com/Golden-Geek/Previs/blob/main/custom.ts)
 and [Enamel](../../apps/mapgyver/tests/fixtures/extensions/enamel/extension.ts)
 show how to distinguish these inputs.
 
@@ -560,7 +560,7 @@ within this request for each slot. The service's local
 `compose-generation` must return `{changes: [{slot, field, value}]}`.
 Use absolute values and preserve component counts. Validate package
 semantics here. See [Enamel](../../apps/mapgyver/tests/fixtures/extensions/enamel/extension.ts)
-and [Previs](../../extensions/previs/focus.ts).
+and [Previs](https://github.com/Golden-Geek/Previs/blob/main/focus.ts).
 
 The desktop resolves selected rows and mentions, keeps UUIDs local,
 checks the original values and shows a diff. The host checks membership,
@@ -594,7 +594,7 @@ remain scoped to the selection regardless of this checkbox.
 On media source 1.17, a triangle source with a timeline, spatial collection
 and reference images can opt in with `generation.frameGuides: true`.
 Declare a read-only `frame-guides` method on the same service and scope.
-See [Previs](../../extensions/previs/guides.ts) and
+See [Previs](https://github.com/Golden-Geek/Previs/blob/main/guides.ts) and
 [Enamel](../../apps/mapgyver/tests/fixtures/extensions/enamel/extension.ts).
 
 The host samples the specified timeline frame or current playhead, then
@@ -650,8 +650,8 @@ input for `prepare`. The app adds that list alongside `previous` only for
 visual review. Explain the sheet order and frame units in the model prompt.
 The package receives no image data. The host checks a single JPEG against
 the 1,024 pixel and 512 KiB limits, and counts the request against the same
-repair budget. See the [package sampler](../../extensions/previs/materialize.ts)
-and the [workbench integration check](../../extensions/previs/tests/workbench.mjs).
+repair budget. See the [package sampler](https://github.com/Golden-Geek/Previs/blob/main/materialize.ts)
+and the [workbench integration check](https://github.com/Golden-Geek/Previs/blob/main/tests/workbench.mjs).
 
 ## Canvas sources
 

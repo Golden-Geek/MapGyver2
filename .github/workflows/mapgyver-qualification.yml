@@ -97,6 +97,8 @@ jobs:
       matrix: ${{ fromJSON(needs.previs-targets.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v6
+      - name: Check out the pinned Previs package
+        run: git submodule update --init -- extensions/previs
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -112,8 +114,10 @@ jobs:
           package_head=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$PACKAGE_RUN" --jq .head_sha)
           [[ "$package_head" =~ ^[0-9a-f]{40}$ ]]
           git fetch --no-tags --depth=1 origin "$package_head"
+          # The installed check loads the current archive into the reused host.
           git diff --exit-code "$package_head" HEAD -- . \
-            ':(exclude)apps/mapgyver/tests' ':(exclude)extensions/previs/tests' \
+            ':(exclude)apps/mapgyver/tests' ':(exclude)extensions' \
+            ':(exclude).gitmodules' ':(exclude)README.md' \
             ':(exclude).github/workflows' ':(exclude)docs'
       - uses: actions/download-artifact@v8
         with:

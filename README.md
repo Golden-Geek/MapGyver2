@@ -14,6 +14,10 @@ For an existing checkout, run `git submodule update --init --recursive`. Use the
 
 Continue product work from the [current status](docs/progress/mapgyver-status.md), which links to the active plans and earlier implementation records. Historical MapGyver 2 prereleases through `1.0.0b4` are linked from the [original Chataigne2 release page](https://github.com/Golden-Geek/Chataigne2/releases).
 
+## Extensions
+
+[Previs](https://github.com/Golden-Geek/Previs), [Slime](https://github.com/Golden-Geek/Slime), and [Point Cloud](https://github.com/Golden-Geek/PointCloud) each have their own repository with source, installable archives, and build instructions. MapGyver pins their revisions under `extensions/` for integration and qualification. Commit package changes in the extension repository before updating its pin here.
+
 ## MCP authoring
 
 Run `npm ci --prefix golden/tools/mcp` from this checkout, then start MapGyver normally or in headless mode. Configure your MCP client to launch the following stdio server. Replace the example path with the absolute path to your checkout.

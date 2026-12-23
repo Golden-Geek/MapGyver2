@@ -2,3 +2,12 @@
 	path = golden
 	url = https://github.com/Golden-Geek/GoldenCore.git
 	branch = main
+[submodule "extensions/previs"]
+	path = extensions/previs
+	url = https://github.com/Golden-Geek/Previs.git
+[submodule "extensions/slime"]
+	path = extensions/slime
+	url = https://github.com/Golden-Geek/Slime.git
+[submodule "extensions/point-cloud"]
+	path = extensions/point-cloud
+	url = https://github.com/Golden-Geek/PointCloud.git
