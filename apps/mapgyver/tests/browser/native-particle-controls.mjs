@@ -28,8 +28,7 @@ const graph = async () => (await post('snapshot', { scope: 'wholeGraph' })).node
 const tab = (name) => page.getByRole('tab').filter({ hasText: new RegExp('^' + name + '$') });
 const inspector = (node) =>
 	page.locator('.parameter-inspector[data-node-id="' + node.node_id + '"]');
-const inspectorHeader = (node) =>
-	page.locator(`.inspector-header[data-node-id="${node.node_id}"]`);
+const inspectorHeader = (node) => page.locator(`.inspector-header[data-node-id="${node.node_id}"]`);
 const section = (node) => page.locator(`.node-inspector[data-node-id="${node.node_id}"]`);
 
 try {
@@ -268,13 +267,23 @@ try {
 	assert.deepEqual(await get(particleChild(withForce, force, 'field')), { Enum: 'Drag' });
 	await slider(particleChild(withForce, force, 'damping')).waitFor();
 
-	await viewport.locator('.grid-overlay linearGradient').first().waitFor({ state: 'attached' });
-	const hasFade = await viewport
-		.locator('.grid-overlay linearGradient')
-		.evaluateAll((gradients) =>
-			gradients.some((gradient) => gradient.querySelector('stop[stop-opacity="0"]'))
-		);
-	assert(hasFade, 'visible working grid has a transparent edge');
+	const grid = viewport.locator('canvas.grid-overlay');
+	await grid.waitFor();
+	assert(
+		await grid.evaluate((canvas) => {
+			const { width, height } = canvas;
+			const data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+			let visible = false;
+			let transparent = false;
+			for (let i = 3; i < data.length; i += 4) {
+				visible ||= data[i] > 0;
+				transparent ||= data[i] === 0;
+				if (visible && transparent) return true;
+			}
+			return false;
+		}),
+		'The grid paints visible lines with a transparent edge'
+	);
 	const zoom = await viewport.evaluate(async (element) => {
 		const read = () => Number(element.dataset.cameraDistance);
 		const before = read();

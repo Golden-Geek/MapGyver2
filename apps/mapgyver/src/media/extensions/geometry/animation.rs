@@ -1,7 +1,11 @@
 //! Bind typed package tracks to existing geometry inputs without evaluating
 //! package code during rendering. The document remains the editable base pose.
+pub(in crate::media) mod authoring;
 pub(in crate::media) mod editor;
 pub(super) mod frame;
+#[cfg(test)]
+#[path = "animation/tests/mod.rs"]
+mod tests;
 use super::{
     AppEngine, AuthoredDefinition, AuthoredField, Binding as Layout, Field, Lanes, Node, NodeId, Path, Samples, Schema,
     children, declared_field, field, live_field, string,
@@ -52,17 +56,21 @@ pub(super) struct Binding {
     to: Path,
     progress: Option<Path>,
     row_key: Option<Path>,
+    blend: Option<Path>,
     outputs: Vec<Output>,
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Output {
     /// An omitted target routes to a matching row key instead of a uniform.
     target: Option<String>,
     property: String,
     path: Path,
     mode: Mode,
+    endpoints: Option<[Path; 2]>,
+    #[serde(default)]
+    relative_to_first: bool,
 }
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -83,6 +91,21 @@ pub(super) fn schema(path: impl Fn() -> Schema) -> Schema {
             field("property", string(96)),
             field("path", path()),
             field("mode", keys(&["linear", "rotation", "step"])),
+            Field {
+                required: false,
+                ..field(
+                    "endpoints",
+                    Schema::List {
+                        min_items: 2,
+                        max_items: 2,
+                        item: Box::new(path()),
+                    },
+                )
+            },
+            Field {
+                required: false,
+                ..field("relativeToFirst", Schema::Boolean)
+            },
         ],
     };
     Schema::Record {
@@ -98,6 +121,10 @@ pub(super) fn schema(path: impl Fn() -> Schema) -> Schema {
             Field {
                 required: false,
                 ..field("rowKey", path())
+            },
+            Field {
+                required: false,
+                ..field("blend", path())
             },
             field(
                 "outputs",
@@ -156,6 +183,11 @@ impl Binding {
         {
             return Err("Animation progress must name a curve");
         }
+        if let Some(path) = &self.blend
+            && !matches!(authoring::optional_parameter(track, path), Some(ParamValue::Enum(mode)) if mode == "Override")
+        {
+            return Err("Animation blend requires an optional Enum parameter defaulting to Override");
+        }
         let rows = if let Some(key) = &self.row_key {
             let Some(AuthoredDefinition::Collection { fields: row, .. }) =
                 layout.collection.as_ref().and_then(|p| declared_field(fields, p))
@@ -189,6 +221,15 @@ impl Binding {
                 return Err("Animation outputs need distinct selectors and unique bound geometry inputs");
             }
             let default = parameter(scope, &output.path)?;
+            if let Some(endpoints) = &output.endpoints
+                && (endpoints[0] == endpoints[1]
+                    || endpoints.iter().any(|path| {
+                        !authoring::optional_parameter(track, path)
+                            .is_some_and(|value| std::mem::discriminant(value) == std::mem::discriminant(default))
+                    }))
+            {
+                return Err("Typed endpoints must name distinct optional parameters of the destination type");
+            }
             let n = Lanes::from_value(default)
                 .ok_or("Animation output must be numeric")?
                 .count;
@@ -200,6 +241,12 @@ impl Binding {
             }
             if matches!(default, ParamValue::Bool(_) | ParamValue::Int(_)) && output.mode != Mode::Step {
                 return Err("Discrete parameters require step interpolation");
+            }
+            if self.blend.is_some() && (output.mode == Mode::Step || output.relative_to_first) {
+                return Err("Editable blending requires continuous, nonrelative outputs");
+            }
+            if output.relative_to_first && (output.mode != Mode::Linear || !matches!(default, ParamValue::Float(_))) {
+                return Err("Relative tracks require a linear Float output");
             }
         }
         Ok(())
@@ -273,11 +320,7 @@ impl Binding {
                         remaining = remaining.checked_sub(1).ok_or("Too many animation tracks")?;
                         let target = selector(engine, row.id(), &self.target)?;
                         let property = selector(engine, row.id(), &self.property)?;
-                        let Some(output) = self
-                            .outputs
-                            .iter()
-                            .find(|o| o.property == property && o.target.as_ref().is_none_or(|t| t == &target))
-                        else {
+                        let Some(output) = self.output(&target, &property) else {
                             continue;
                         };
                         let scope = if output.target.is_some() {
@@ -289,6 +332,16 @@ impl Binding {
                         let id = live_field(engine, scope, &output.path).ok_or("Missing animation destination")?;
                         let list = tracks.entry(id).or_default();
                         let from = live_field(engine, row.id(), &self.from).ok_or("Missing track origin")?;
+                        let reference = if output.relative_to_first {
+                            Some(
+                                read(engine, from)
+                                    .and_then(|value| Lanes::from_value(&value))
+                                    .ok_or("Invalid relative track origin")?
+                                    .values[0],
+                            )
+                        } else {
+                            None
+                        };
                         let track = Track {
                             clip: clip.id(),
                             source: engine
@@ -301,6 +354,14 @@ impl Binding {
                             row: row.id(),
                             block,
                             mode: output.mode,
+                            reference,
+                            endpoints: self.endpoint_ids(engine, row.id(), output)?,
+                            additive: self
+                                .blend
+                                .as_ref()
+                                .and_then(|path| live_field(engine, row.id(), path))
+                                .and_then(|id| read(engine, id))
+                                == Some(ParamValue::Enum("Add".into())),
                         };
                         // One block owns one contribution to a property. A later
                         // row with the same destination replaces that contribution.
@@ -377,19 +438,19 @@ impl Binding {
         } else {
             None
         };
-        let endpoint = |path| -> Result<[f64; 4], String> {
-            let v = live_field(engine, track.row, path)
-                .and_then(|id| read(engine, id))
+        let endpoint = |id| -> Result<[f64; 4], String> {
+            let v = read(engine, id)
                 .and_then(|value| Lanes::from_value(&value))
                 .ok_or("Missing animation endpoint")?;
-            let mut lanes = base.values;
+            let mut lanes = if track.additive { [0.; 4] } else { base.values };
             lanes[..v.count].copy_from_slice(&v.values[..v.count]);
             Ok(lanes)
         };
         Ok(Segment {
             mode: track.mode,
-            from: endpoint(&self.from)?,
-            to: endpoint(&self.to)?,
+            fixed_endpoints: self.blend.is_some(),
+            from: endpoint(track.endpoints[0])?,
+            to: endpoint(track.endpoints[1])?,
             progress,
             adjustments: adjustments::curves(engine, track.clip, track.source, playback.curves),
         })
@@ -398,6 +459,7 @@ impl Binding {
 
 struct Segment {
     mode: Mode,
+    fixed_endpoints: bool,
     from: [f64; 4],
     to: [f64; 4],
     progress: Option<golden_core::node::curve::Curve>,
@@ -406,12 +468,15 @@ struct Segment {
 impl Segment {
     fn sample(&self, t: f64) -> [f64; 4] {
         let t = t.clamp(0., 1.);
-        let progress = self
-            .progress
-            .as_ref()
-            .and_then(|curve| curve.sample(t))
-            .unwrap_or(t)
-            .clamp(0., 1.);
+        let progress = if self.fixed_endpoints && (t == 0. || t == 1.) {
+            t
+        } else {
+            self.progress
+                .as_ref()
+                .and_then(|curve| curve.sample(t))
+                .unwrap_or(t)
+                .clamp(0., 1.)
+        };
         let mut value = mix(self.mode, self.from, self.to, progress);
         if let Some(axes) = &self.adjustments {
             let delta = axes
@@ -436,10 +501,22 @@ fn contribute(
     layer: &BlockLayer,
     fade: Option<&golden_timeline::extensions::PreparedBlockFade>,
     active: &mut Vec<golden_timeline::BlockSample>,
-    mut evaluate: impl FnMut(&Track, f64) -> Result<[f64; 4], String>,
+    mut sample_track: impl FnMut(&Track, f64) -> Result<[f64; 4], String>,
 ) -> Result<Option<ParamValue>, String> {
     let mode = entries[0].mode;
     let base_lanes = Lanes::from_value(base).ok_or("Invalid animation base")?;
+    let offset = entries[0]
+        .reference
+        .map_or(0., |reference| base_lanes.values[0] - reference);
+    let mut evaluate = |track: &Track, t| -> Result<[f64; 4], String> {
+        let mut sample = sample_track(track, t)?;
+        sample[0] += offset;
+        Ok(if track.additive {
+            add(mode, base_lanes.values, sample)
+        } else {
+            sample
+        })
+    };
     if let Some(fade) = fade {
         layer.sample_with_fade(position, active, fade);
     } else {
@@ -489,6 +566,17 @@ struct Track {
     row: NodeId,
     block: Block,
     mode: Mode,
+    reference: Option<f64>,
+    endpoints: [NodeId; 2],
+    additive: bool,
+}
+
+fn add(mode: Mode, base: [f64; 4], offset: [f64; 4]) -> [f64; 4] {
+    if mode == Mode::Rotation {
+        angles(quat(base) * quat(offset))
+    } else {
+        std::array::from_fn(|i| base[i] + offset[i])
+    }
 }
 
 fn read(engine: &AppEngine, id: NodeId) -> Option<ParamValue> {

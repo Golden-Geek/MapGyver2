@@ -529,7 +529,7 @@ pub(in crate::media) fn inspect(engine: &AppEngine, payload: &Value) -> Result<V
         .get(id)
         .and_then(|n| n.as_any().downcast_ref::<crate::media::MediaNode>())
         .ok_or("Expected media")?;
-    let Some((root, source, renderer)) = active_source(engine, media) else {
+    let Ok((root, source, renderer)) = active_source(engine, media) else {
         return Ok(Value::Null);
     };
     if !matches!(source.output, Output::Sprites) {

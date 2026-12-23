@@ -32,6 +32,7 @@ mod field_input;
 mod generation;
 #[cfg(particle_gpu)]
 pub(super) mod geometry;
+pub(crate) use geometry::track_authoring::prepare_project as prepare_animation_tracks;
 mod input;
 #[cfg(native_d3d11)]
 pub(crate) mod scene;
@@ -214,7 +215,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
     builder.catalog(ContractDescriptor {
         owner: "mapgyver".parse().unwrap(),
         key: source_key().clone(),
-        minor: 17,
+        minor: 19,
         documentation: "Add a media source with typed settings under Media Parameters and a prepared render binding. A canvas-marks source declares its ordered collection paths and parameter record in canvasInput. A gpu-field uses the package's host-sized Golden Video program and its declared shader inputs. A triangles source binds named channels and typed parameter paths to a Golden Video triangle program through geometry. Declare geometry.spatial to bind object and camera parameters to the 3D Editor. An optional timeline names package-owned cue, layer and clip authored types plus the tracks collection on each clip.".into(),
         input: empty.clone(),
         output: empty,
@@ -493,7 +494,8 @@ pub(crate) fn prepare_catalog(
         }
         if let Some(binding) = &timeline {
             media.children.push(super::authoring::timeline_tree(
-                golden_timeline::nodes::SequenceNode::with_binding(binding.clone()),
+                golden_timeline::nodes::SequenceNode::with_binding(binding.clone())
+                    .with_companion_layers(super::sequence::EXTENSION_TIMELINE_LAYERS),
             ));
         }
         let mut settings = settings.instantiate();
@@ -523,22 +525,39 @@ pub(super) fn settings_node(engine: &AppEngine, media: NodeId) -> Option<NodeId>
         .map(Node::id)
 }
 
-fn active_source(engine: &AppEngine, media: &super::MediaNode) -> Option<(NodeId, Source, QualifiedId)> {
-    let identity = media.extension_source()?;
-    let root = settings_node(engine, media.id())?;
-    engine.authored_extension_lease(root).ok()?;
-    let registry = engine.extension_registry()?;
-    let entry = registry
-        .plan()?
-        .contributions
-        .iter()
-        .find(|entry| entry.key.contract == *source_key() && entry.key.implementation == identity)?;
-    let source = decode(entry)?;
-    if engine.authored_extension_type(root)?.id != source.settings {
-        return None;
+fn active_source(engine: &AppEngine, media: &super::MediaNode) -> Result<(NodeId, Source, QualifiedId), String> {
+    let identity = media
+        .extension_source()
+        .ok_or("This media has no valid extension source ID.")?;
+    let root = settings_node(engine, media.id())
+        .ok_or_else(|| format!("Media Parameters is missing the settings for {identity}."))?;
+    let settings = engine
+        .authored_extension_type(root)
+        .ok_or_else(|| format!("The saved settings for {identity} have no authored type."))?;
+    engine.authored_extension_lease(root).map_err(|error| {
+        format!(
+            "Could not load {} settings (schema {}) because {}. Check the active revision in Manage Extensions.",
+            settings.id, settings.schema, error.message
+        )
+    })?;
+    let entry = engine
+        .extension_registry()
+        .and_then(|registry| registry.plan())
+        .and_then(|plan| {
+            plan.contributions
+                .iter()
+                .find(|entry| entry.key.contract == *source_key() && entry.key.implementation == identity)
+        })
+        .ok_or_else(|| format!("The active revision does not provide {identity}. Check Manage Extensions."))?;
+    let source = decode(entry).ok_or_else(|| format!("The active revision has an invalid source for {identity}."))?;
+    if settings.id != source.settings {
+        return Err(format!(
+            "The saved settings for {identity} use {} but the active source requires {}.",
+            settings.id, source.settings
+        ));
     }
     let renderer = source.renderer_id(&identity);
-    Some((root, source, renderer))
+    Ok((root, source, renderer))
 }
 
 #[cfg(particle_gpu)]
@@ -556,7 +575,7 @@ fn viewport_media<'a>(
         .get(parent.node_data().parent?)?
         .as_any()
         .downcast_ref::<super::MediaNode>()?;
-    let (settings, source, renderer) = active_source(engine, media)?;
+    let (settings, source, renderer) = active_source(engine, media).ok()?;
     let owner = media.extension_source()?;
     let editor = QualifiedId::new(owner.owner().clone(), source.editor?);
     (settings == target && editor == *view).then_some((media, source.output, renderer))
@@ -592,10 +611,10 @@ pub(super) fn spatial_scene(engine: &AppEngine, payload: &serde_json::Value) -> 
     let Some(AppNode::Media(media)) = engine.nodes.get(id) else {
         return Err("Expected media".into());
     };
-    if let Some((root, source, _)) = active_source(engine, media)
+    if let Ok((root, source, _)) = active_source(engine, media)
         && let Some(binding) = source.geometry
     {
-        return geometry::editor::describe(engine, id, root, &binding);
+        return geometry::editor::describe(engine, id, root, &binding, payload.get("live"));
     }
     #[cfg(native_d3d11)]
     return scene::inspect(engine, payload);
@@ -612,11 +631,9 @@ pub(super) fn capture(
     #[cfg(particle_gpu)] playback: geometry::Playback<'_>,
     _guards: &mut Vec<golden_io::RevisionGuard>,
 ) -> Result<Option<CapturedSource>, String> {
-    let Some((root, source, renderer)) = active_source(engine, media) else {
-        return Ok(Some(CapturedSource::Failed(
-            "The extension source or its settings are unavailable. Check the active revision in Manage Extensions."
-                .into(),
-        )));
+    let (root, source, renderer) = match active_source(engine, media) {
+        Ok(source) => source,
+        Err(error) => return Ok(Some(CapturedSource::Failed(error.into()))),
     };
     match source.output {
         Output::CanvasMarks => {

@@ -133,6 +133,9 @@ async function exerciseEditors(name, reference) {
 	const field = child(child(cues()[0], 'extension_settings'), 'instruction');
 	await set(field, { Str: 'Frame ' + name });
 	await editor.getByRole('group', { name: 'Add layer' }).getByRole('button').click();
+	await page
+		.getByRole('menuitem', { name: tiles ? 'Tile motion' : 'Paper motion', exact: true })
+		.click();
 	const layers = () =>
 		children(node(timeline.uuid)).filter((n) => n.node_type === 'golden.timeline.clips');
 	await until(() => layers().length === 1);
@@ -145,6 +148,24 @@ async function exerciseEditors(name, reference) {
 	const panel = page.locator('[data-panel-id="scene-editor"]');
 	const canvas = panel.getByRole('application', { name: 'Scene 3D viewport' });
 	await canvas.waitFor();
+	assert.equal(
+		await panel
+			.getByRole('button', { name: 'Show only selected gizmos' })
+			.getAttribute('aria-pressed'),
+		'true'
+	);
+	const cameraGuide = canvas.locator(`[data-camera-guide][data-particle-pick="${camera.uuid}"]`);
+	const cameraToggle = panel.getByRole('button', { name: 'Camera guides', exact: true });
+	const guidesToggle = panel.getByRole('button', { name: 'Guides', exact: true });
+	await cameraGuide.locator('path.wire').waitFor();
+	assert.equal(await canvas.locator(`[data-particle-pick="${subject.uuid}"]`).count(), 0);
+	await guidesToggle.click();
+	await cameraGuide.waitFor();
+	await cameraToggle.click();
+	await cameraGuide.waitFor({ state: 'detached' });
+	await cameraToggle.click();
+	await cameraGuide.waitFor();
+	await guidesToggle.click();
 	const row = (n) =>
 		panel.locator('[role="treeitem"][data-tree-node-id="' + n.node_id + '"] .outliner-item-label');
 	await row(subject).click();
@@ -356,6 +377,16 @@ try {
 	await sample(back, red);
 	stage = 'front ink';
 	await sample(front, green);
+	stage = 'independent fullscreen resolve';
+	const recolor = child(
+		child(child(node(front.media), 'parameters'), 'extension_settings'),
+		'recolor'
+	);
+	await set(recolor, { Bool: true });
+	await sample(back, green);
+	await sample(front, green);
+	await set(recolor, { Bool: false });
+	await sample(back, red);
 	stage = 'nested uniform';
 	const paper = child(child(child(node(front.media), 'parameters'), 'extension_settings'), 'paper');
 	await set(child(paper, 'ink'), { Color: [1, 0, 0, 1] });

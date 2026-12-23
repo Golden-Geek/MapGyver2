@@ -121,6 +121,7 @@ async function verifyFile(status, expectedFrames, fps) {
 	assert.equal(pixels.length, 3 * expectedFrames);
 	return {
 		file,
+		extent: [stream.width, stream.height],
 		manifest,
 		frames: Array.from({ length: expectedFrames }, (_, n) => [...pixels.subarray(3 * n, 3 * n + 3)])
 	};
@@ -144,11 +145,11 @@ try {
 	token = (await post('session', {})).token;
 	const { recorder } = await inspect();
 	await post('project-save', { path: path.join(directory, 'export.mapgyver') });
-	const exportMedia = (source, range, fps = 12) =>
+	const exportMedia = (source, range, fps = 12, extent = null) =>
 		op('recorder', 'edit', {
 			kind: 'export',
 			recorder,
-			request: { source, range, fps, extent: [160, 96], directory: 'Exports', codec: 'H264' }
+			request: { source, range, fps, extent, directory: 'Exports', codec: 'H264' }
 		});
 	const automatic = { mode: 'automatic' };
 	const sequence = await create('Sequence', 'Export timeline');
@@ -161,11 +162,24 @@ try {
 		await media({ kind: 'ConfigureChannel', reference, source: { kind: 'SolidColor', rgba } });
 	}
 	const nodes = await graph();
-	const timeline = child(
-		nodes,
-		nodes.find((node) => node.uuid === sequence.media),
-		'timeline'
-	);
+	const node = (uuid) => nodes.find((entry) => entry.uuid === uuid);
+	const setResolution = async (reference, size) => {
+		const resolution = child(
+			nodes,
+			child(nodes, node(reference.media), 'parameters'),
+			'parameters/resolution'
+		);
+		await intent({ kind: 'patchMeta', node: resolution.node_id, patch: { enabled: true } });
+		await set(resolution, { Vec2: size });
+	};
+	const inspectExport = (source) => op('recorder', 'inspect-export', source);
+	await setResolution(sequence, [160, 96]);
+	await setResolution(red, [8192, 4608]);
+	const oversized = await inspectExport(red.channel);
+	assert.deepEqual(oversized.sourceExtent, [8192, 4608]);
+	assert.deepEqual(oversized.extent, [4096, 2304]);
+	await setResolution(red, [320, 180]);
+	const timeline = child(nodes, node(sequence.media), 'timeline');
 	const position = child(nodes, timeline, 'position_ms');
 	await set(child(nodes, timeline, 'duration_ms'), { Float: 4000 });
 	await set(position, { Float: 3000 });
@@ -206,13 +220,15 @@ try {
 	const playhead = async () =>
 		(await graph()).find((node) => node.uuid === position.uuid).data.param.value;
 	const before = await playhead();
-	const settings = await op('recorder', 'inspect-export', sequence.media);
+	const settings = await inspectExport(sequence.media);
 	assert.equal(settings.durationSeconds, 4);
+	assert.deepEqual(settings.extent, [160, 96]);
 	const start = performance.now();
 	await exportMedia(sequence.media, automatic);
 	const auto = await waitForStatus('saved');
 	const wallMs = performance.now() - start;
 	const full = await verifyFile(auto, 48, 12);
+	assert.deepEqual(full.extent, [160, 96]);
 	assert.equal(full.manifest.exportDurationNs, 4000000000);
 	assertColors(full.frames, [...Array(24).fill(0), ...Array(24).fill(2)]);
 	assert.deepEqual(await playhead(), before);
@@ -228,19 +244,22 @@ try {
 	const video = await create('Video', 'Exported source file');
 	await media({ kind: 'ConfigureVideoFile', reference: video, file: full.file });
 	for (const deadline = performance.now() + 10000; ;) {
-		const { durationSeconds } = await op('recorder', 'inspect-export', video.media);
-		if (durationSeconds !== null) {
+		const { durationSeconds, sourceExtent, extent } = await inspectExport(video.media);
+		if (durationSeconds !== null && sourceExtent !== null) {
 			assert.equal(durationSeconds, 4);
+			assert.deepEqual(sourceExtent, [160, 96]);
+			assert.deepEqual(extent, [160, 96]);
 			break;
 		}
-		assert(performance.now() < deadline, 'The file duration was not discovered');
+		assert(performance.now() < deadline, 'The file duration or dimensions were not discovered');
 		await delay(30);
 	}
 	await exportMedia(video.media, automatic);
 	const decoded = await verifyFile(await waitForStatus('saved'), 48, 12);
+	assert.deepEqual(decoded.extent, [160, 96]);
 	assertColors(decoded.frames, [...Array(24).fill(0), ...Array(24).fill(2)]);
 
-	await exportMedia(red.media, { mode: 'manual', seconds: 120 });
+	await exportMedia(red.media, { mode: 'manual', seconds: 120 }, 12, [160, 96]);
 	await waitForStatus('recording');
 	await op('recorder', 'edit', { kind: 'stop', recorder });
 	const cancelled = await waitForStatus('idle');
@@ -287,16 +306,35 @@ try {
 		});
 		assert.equal(await duration.inputValue(), 'manual');
 		await dialog.getByLabel('Duration (seconds)').fill('0.2');
-		await dialog.getByLabel('Width', { exact: true }).fill('160');
-		await dialog.getByLabel('Height', { exact: true }).fill('96');
+		const width = dialog.getByLabel('Width', { exact: true });
+		const height = dialog.getByLabel('Height', { exact: true });
+		const anamorphic = dialog.getByRole('checkbox', { name: 'Allow anamorphic stretching' });
+		assert.equal(await width.inputValue(), '320');
+		assert.equal(await height.inputValue(), '180');
+		assert.equal(await anamorphic.isChecked(), false);
+		await width.fill('160');
+		assert.equal(await height.inputValue(), '90');
+		await height.fill('54');
+		assert.equal(await width.inputValue(), '96');
+		const format = dialog.getByLabel('Video format');
+		await format.selectOption('Hap');
+		assert.equal(await height.inputValue(), '56');
+		assert.equal(await width.inputValue(), '100');
+		await format.selectOption('H264');
+		await anamorphic.check();
+		await height.fill('96');
+		assert.equal(await width.inputValue(), '100');
+		await anamorphic.uncheck();
+		assert.equal(await width.inputValue(), '170');
+		await anamorphic.check();
+		await width.fill('160');
 		await dialog.getByLabel('Frames per second').fill('10');
 		await dialog.getByLabel('Output folder').fill('Exports');
 		await dialog.getByRole('button', { name: 'Export', exact: true }).click();
 		await dialog.getByText('Saved 2 frames', { exact: true }).waitFor();
-		assertColors(
-			(await verifyFile(await inspect().then((value) => value.status), 2, 10)).frames,
-			[0, 0]
-		);
+		const stretched = await verifyFile(await inspect().then((value) => value.status), 2, 10);
+		assert.deepEqual(stretched.extent, [160, 96]);
+		assertColors(stretched.frames, [0, 0]);
 		await dialog.getByRole('button', { name: 'Close', exact: true }).click();
 		await medias.getByRole('button', { name: 'Export timeline', exact: true }).click();
 		await page.locator('.gc-dv-tab[data-panel-type="recorder"]').click();
@@ -305,6 +343,8 @@ try {
 		const range = sequenceDialog.getByRole('combobox', { name: 'Duration', exact: true });
 		await range.waitFor();
 		assert.equal(await range.inputValue(), 'automatic');
+		assert.equal(await sequenceDialog.getByLabel('Width', { exact: true }).inputValue(), '160');
+		assert.equal(await sequenceDialog.getByLabel('Height', { exact: true }).inputValue(), '96');
 		await sequenceDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
 	}
 	const results = {

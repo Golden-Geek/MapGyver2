@@ -4,5 +4,6 @@
 	"stride": 16,
 	"vertices": 6,
 	"parameters": 12,
-	"inputs": 0
+	"inputs": 0,
+	"resolve": true
 }

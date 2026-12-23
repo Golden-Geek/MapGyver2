@@ -1,10 +1,10 @@
 // Translate a package's typed bindings into the same spatial objects as native scenes.
 import { untrack } from 'svelte';
-import type { UiNodeDto, WorkbenchSession } from 'golden_ui';
+import type { ParamValue, UiNodeDto, WorkbenchSession } from 'golden_ui';
 import { children, objectFor, type SpatialObject } from './scene';
 import { type V3 } from './geometry';
 
-import { spatialObjects, type Motion, type SpatialBindings } from './spatial-bindings';
+import { bindSpatialObjects, type Motion, type SpatialBindings } from './spatial-bindings';
 
 interface ModifierType {
 	label: string;
@@ -13,7 +13,6 @@ interface ModifierType {
 	programs: string[];
 }
 interface Info {
-	motion?: Motion;
 	controls?: Record<string, number>;
 	spatial?: SpatialBindings;
 	collection?: string[] | null;
@@ -26,38 +25,140 @@ interface Info {
 	failure?: boolean;
 	error?: string;
 }
-export function extensionScene(session: WorkbenchSession, media: UiNodeDto, root: UiNodeDto) {
+
+interface MotionWindow {
+	frames: Motion['pose'][];
+	rate: number;
+	ageMs: number;
+	processingMs: number;
+}
+
+export function extensionScene(
+	session: WorkbenchSession,
+	media: UiNodeDto,
+	root: UiNodeDto,
+	preview: () => ReadonlyMap<number, ParamValue> | undefined
+) {
 	let info = $state.raw<Info | null>(null);
+	let motion = $state.raw<Motion | undefined>(undefined);
+	let motionWindow = $state.raw<{ samples: MotionWindow; start: number }>();
+	let livePose = $state.raw<Motion['pose']>();
 	let problem = $state('');
+	const sequenceId = $derived(motion?.sequence);
+	const timeline = $derived(
+		sequenceId ? session.graph.state.nodesById.getByUuid(sequenceId) : undefined
+	);
+	function transport(name: string) {
+		const control = timeline && children(session, timeline).find((node) => node.decl_id === name);
+		return control?.data.kind === 'parameter' ? control.data.param.value : undefined;
+	}
+	const playingValue = $derived(transport('playing'));
+	const transportPlaying = $derived(playingValue?.kind === 'bool' && playingValue.value);
+	const pausedPosition = $derived.by(() => {
+		if (transportPlaying) return undefined;
+		const position = transport('position_ms');
+		return position?.kind === 'float' ? position.value : undefined;
+	});
+	let readSoon: (() => void) | undefined;
+	let readAfterCurrent: (() => Promise<void>) | undefined;
 	$effect(() => {
 		let stopped = false,
 			timer: ReturnType<typeof setTimeout>;
-		async function refresh() {
+		let description = '';
+		let running: Promise<void> | undefined;
+		let changed = false;
+		async function read() {
+			const start = performance.now();
 			try {
+				const fields = boundObjects?.fieldIds;
 				const next = (await session.invokeAppOperation(
 					{
 						kind: 'invokeAppOperation',
 						namespace: 'mapgyver.media',
 						operation: 'spatialScene',
-						payload: { media: media.node_id }
+						payload: { media: media.node_id, ...(fields && { live: [...fields].slice(-512) }) }
 					},
 					undefined,
 					{ activity: 'background' }
-				)) as Info | null;
+				)) as (Info & { motion?: Motion; motionWindow?: MotionWindow }) | null;
 				if (stopped) return;
-				if (JSON.stringify(next) !== JSON.stringify(info)) info = next;
+				const { motion: sample, motionWindow: window, ...metadata } = next ?? {};
+				const received = performance.now();
+				const encoded = JSON.stringify(metadata);
+				if (description !== encoded) {
+					description = encoded;
+					info = next && metadata;
+				}
+				if (JSON.stringify(sample) !== JSON.stringify(motion)) motion = sample;
+				motionWindow = window && {
+					samples: window,
+					start: received - window.ageMs - Math.max(0, received - start - window.processingMs) / 2
+				};
 				problem = next?.failure ? (next.message ?? '') : '';
 			} catch (e) {
 				if (!stopped) problem = String(e);
 			}
-			if (!stopped)
-				timer = setTimeout(refresh, info?.motion?.playing ? 16 : info?.motion ? 85 : 600);
 		}
-		untrack(() => void refresh());
+		function refresh() {
+			clearTimeout(timer);
+			if (stopped) return;
+			running ??= read().finally(() => {
+				running = undefined;
+				if (stopped) return;
+				const delay = changed
+					? 0
+					: motion?.playing && motionWindow
+						? 130
+						: motion?.playing
+							? 16
+							: 600;
+				changed = false;
+				timer = setTimeout(refresh, delay);
+			});
+			return running;
+		}
+		readSoon = () => {
+			clearTimeout(timer);
+			if (running) changed = true;
+			else timer = setTimeout(refresh, 0);
+		};
+		readAfterCurrent = async () => {
+			await running;
+			await refresh();
+		};
+		untrack(refresh);
 		return () => {
 			stopped = true;
 			clearTimeout(timer);
+			readSoon = undefined;
+			readAfterCurrent = undefined;
 		};
+	});
+	$effect(() => {
+		const window = motionWindow;
+		if (!window) {
+			livePose = undefined;
+			return;
+		}
+		if (!transportPlaying) {
+			livePose = undefined;
+			return;
+		}
+		const {
+			samples: { frames, rate },
+			start
+		} = window;
+		let request = 0;
+		function sample(now: number) {
+			const frame = Math.min(
+				frames.length - 1,
+				Math.max(0, Math.floor(((now - start) * rate) / 1000))
+			);
+			livePose = frames[frame];
+			if (frame < frames.length - 1) request = requestAnimationFrame(sample);
+		}
+		sample(performance.now());
+		return () => cancelAnimationFrame(request);
 	});
 	const collections = $derived(
 		(info?.modifierTypes ?? []).flatMap((spec) => {
@@ -88,11 +189,86 @@ export function extensionScene(session: WorkbenchSession, media: UiNodeDto, root
 				row
 			);
 	}
+	type Graph = WorkbenchSession['graph']['state'];
+	let previousGraph: Graph | undefined;
+	let authoredRevision = 0;
+	let timelineRevision = 0;
+	function inSubtree(graph: Graph, id: number, rootId: number) {
+		for (
+			let ancestor: number | undefined = id;
+			ancestor != null;
+			ancestor = graph.parentById.get(ancestor)
+		) {
+			if (ancestor === rootId) return true;
+		}
+		return false;
+	}
+	const revisions = $derived.by(() => {
+		const graph = session.graph.state;
+		const before = previousGraph;
+		previousGraph = graph;
+		const sequence = timeline?.node_id;
+		let authored = false;
+		let animation = false;
+		if (before) {
+			graph.nodesById.forEachChange(before.nodesById, (id) => {
+				authored ||= inSubtree(graph, id, root.node_id) || inSubtree(before, id, root.node_id);
+				if (animation || sequence == null) return;
+				// Position and play state are observed separately. Ignore transport feedback
+				// here so playback can continue to use its rolling sample window.
+				const node = graph.nodesById.get(id) ?? before.nodesById.get(id);
+				if (
+					node?.data.kind === 'parameter' &&
+					graph.parentById.get(id) === sequence &&
+					['position_ms', 'preview_position_ms', 'playing', 'cancel_preview'].includes(node.decl_id)
+				)
+					return;
+				animation = inSubtree(graph, id, sequence) || inSubtree(before, id, sequence);
+			});
+		}
+		return {
+			spatial: authored ? ++authoredRevision : authoredRevision,
+			animation: animation ? ++timelineRevision : timelineRevision
+		};
+	});
+	const spatialRevision = $derived(revisions.spatial);
+	const animationRevision = $derived(revisions.animation);
+	$effect(() => {
+		pausedPosition;
+		spatialRevision;
+		animationRevision;
+		readSoon?.();
+	});
+	let previousBinding: ReturnType<typeof bindSpatialObjects> | null = null;
+	const boundObjects = $derived.by(() => {
+		const bindings = info?.spatial;
+		if (!bindings) return (previousBinding = null);
+		// A transform gesture can rebuild its guide from the captured binding and
+		// the pointer sample while one authored update is in flight.
+		if (preview() && previousBinding) return previousBinding;
+		const collection = info?.collection;
+		spatialRevision;
+		session.selectedNodeId;
+		return (previousBinding = untrack(() =>
+			bindSpatialObjects(session, root, bindings, collection)
+		));
+	});
 	const objects = $derived.by(() => {
 		const result: SpatialObject[] = [];
 		if (!info) return result;
-		if (info.spatial)
-			return spatialObjects(session, root, info.spatial, info.collection, info.motion?.pose);
+		const bound = boundObjects;
+		const values = preview();
+		if (bound) {
+			let pose = livePose ?? motion?.pose;
+			if (values?.size) {
+				pose = { ...pose };
+				for (const [id, value] of values) {
+					if (value.kind === 'vec3') pose[id] = { Vec3: value.value };
+					else if (value.kind === 'float') pose[id] = { Float: value.value };
+				}
+			}
+			return untrack(() => bound.sample(pose));
+		}
 		function parentOf(field: UiNodeDto | null) {
 			if (!field) return null;
 			const parent = read(session.graph.state.parentById.get(field.node_id));
@@ -117,47 +293,65 @@ export function extensionScene(session: WorkbenchSession, media: UiNodeDto, root
 						: 1;
 		if (model) {
 			const extent = (info.bounds ?? [1, 1, 1]).map((v) => Math.max(v * factor, 0.001)) as V3;
-			const object = objectFor(session, model, 0, {
-				kind: 'spatial',
-				roles: {
-					translation: control('position'),
-					rotation: control('rotation'),
-					extent: control('scale')
+			const object = objectFor(
+				session,
+				model,
+				0,
+				{
+					kind: 'spatial',
+					roles: {
+						translation: control('position'),
+						rotation: control('rotation'),
+						extent: control('scale')
+					},
+					unitExtent: extent
 				},
-				unitExtent: extent
-			});
+				values
+			);
 			if (object) result.push(object);
 		}
 		const camera = parentOf(control('eye'));
 		if (camera) {
-			const object = objectFor(session, camera, 0, {
-				kind: 'camera',
-				roles: {
-					translation: control('eye'),
-					cameraTarget: control('target'),
-					rotation: control('angles')
+			const object = objectFor(
+				session,
+				camera,
+				0,
+				{
+					kind: 'camera',
+					roles: {
+						translation: control('eye'),
+						cameraTarget: control('target'),
+						rotation: control('angles')
+					},
+					fields: {
+						target_position: control('target'),
+						field_of_view: control('fov'),
+						view_height: control('span'),
+						projection: control('projection'),
+						roll: control('roll')
+					},
+					guideSize: Math.max(1, Math.hypot(...(info.bounds ?? [1, 1, 1])) * factor * 0.08)
 				},
-				fields: {
-					target_position: control('target'),
-					field_of_view: control('fov'),
-					view_height: control('span'),
-					projection: control('projection'),
-					roll: control('roll')
-				},
-				guideSize: Math.max(1, Math.hypot(...(info.bounds ?? [1, 1, 1])) * factor * 0.08)
-			});
+				values
+			);
 			if (object) result.push(object);
 		}
 		for (const row of rows) {
-			const object = objectFor(session, row, 0, {
-				kind: 'field',
-				roles: {
-					translation: rowField(row, 'position'),
-					rotation: rowField(row, 'rotation'),
-					radius: rowField(row, 'radius')
+			const object = objectFor(
+				session,
+				row,
+				0,
+				{
+					kind: 'field',
+					roles: {
+						translation: rowField(row, 'position'),
+						rotation: rowField(row, 'rotation'),
+						radius: rowField(row, 'radius')
+					},
+					fields: { global: rowField(row, 'global'), field: rowField(row, 'mode') }
 				},
-				fields: { global: rowField(row, 'global'), field: rowField(row, 'mode') }
-			});
+				values
+			);
 			if (object) {
 				if (object.params.rotation && !object.fieldKind) object.fieldKind = typeOf(row)?.label;
 				result.push(object);
@@ -183,6 +377,7 @@ export function extensionScene(session: WorkbenchSession, media: UiNodeDto, root
 			: null;
 	}
 	return {
+		refresh: () => readAfterCurrent?.(),
 		get items() {
 			const items = info?.spatial?.items;
 			const parent =
@@ -215,13 +410,16 @@ export function extensionScene(session: WorkbenchSession, media: UiNodeDto, root
 			);
 		},
 		get motion() {
-			return info?.motion;
+			return motion;
 		},
 		get rows() {
 			return rows;
 		},
 		get objects() {
 			return objects;
+		},
+		get authoredObjects() {
+			return boundObjects?.objects ?? objects;
 		},
 		get revision() {
 			return info?.spatial ? root.node_id : info?.draftCount ? info.revision : null;

@@ -33,6 +33,13 @@ use std::sync::OnceLock;
 pub const MEDIA_LAYER: &str = "mapgyver.sequence.media_layer";
 pub const MEDIA_BLOCK: &str = "mapgyver.sequence.media_block";
 
+const FILE_AUDIO: LayerFactory = LayerFactory {
+    node_type: AUDIO_LAYER,
+    label: "Audio Layer",
+    create: || Box::new(audio_clip::AudioLayerNode::new()),
+};
+pub(super) const EXTENSION_TIMELINE_LAYERS: &[LayerFactory] = &[FILE_AUDIO];
+
 fn editable() -> NodeUserPermissions {
     NodeUserPermissions {
         can_edit_name: true,
@@ -42,7 +49,7 @@ fn editable() -> NodeUserPermissions {
     }
 }
 
-pub(super) fn timeline() -> SequenceNode {
+pub(crate) fn timeline() -> SequenceNode {
     static LAYERS: OnceLock<Vec<LayerFactory>> = OnceLock::new();
     SequenceNode::with_layers(LAYERS.get_or_init(|| {
         GENERIC_LAYERS
@@ -53,11 +60,7 @@ pub(super) fn timeline() -> SequenceNode {
                     label: "Media Layer",
                     create: || Box::new(MediaLayerNode::new()),
                 },
-                "golden.timeline.audio" => LayerFactory {
-                    node_type: AUDIO_LAYER,
-                    label: "Audio Layer",
-                    create: || Box::new(audio_clip::AudioLayerNode::new()),
-                },
+                "golden.timeline.audio" => FILE_AUDIO,
                 _ => *layer,
             })
             .chain([LayerFactory {
@@ -67,6 +70,7 @@ pub(super) fn timeline() -> SequenceNode {
             }])
             .collect()
     }))
+    .with_companion_layers(EXTENSION_TIMELINE_LAYERS)
 }
 
 #[node("mapgyver.sequence.media_layer", label = "Media Layer", user_permissions = editable())]

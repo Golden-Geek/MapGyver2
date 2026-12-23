@@ -21,7 +21,8 @@ pub(in crate::media) fn stage_plan(
         if view.empty() {
             return Err("The draft has no drawable instances".into());
         }
-        let (_, operation) = owners.append(media, view, None, &mut plan, &mut next, limits)?;
+        let (targets, draw) = owners.append(media, view, None, &mut plan, &mut next, limits)?;
+        let (_, operation) = resolve(view, targets.owner, draw, None, &mut plan, &mut next, extent)?;
         let source = allocate(&mut next)?;
         plan.passes.push(RenderPass {
             id: PassId::new(source.get()).unwrap(),
@@ -35,6 +36,32 @@ pub(in crate::media) fn stage_plan(
         });
     }
     Ok(plan)
+}
+
+pub(super) fn resolve(
+    view: &Prepared,
+    owner: TextureId,
+    draw: RenderOperation,
+    previous: Option<TextureId>,
+    plan: &mut RenderPlan,
+    next: &mut u64,
+    extent: Extent2D,
+) -> Result<(Option<TextureId>, RenderOperation), String> {
+    if !view.has_resolve() {
+        return Ok((None, draw));
+    }
+    let surface = match previous {
+        Some(surface) => surface,
+        None => allocate(next)?,
+    };
+    let operation = view.resolve(owner, surface)?;
+    plan.passes.push(RenderPass {
+        id: PassId::new(surface.get()).unwrap(),
+        output: surface,
+        descriptor: crate::app::render_quality::Precision::High.target(extent),
+        operation: draw,
+    });
+    Ok((Some(surface), operation))
 }
 
 #[derive(Clone, Copy)]

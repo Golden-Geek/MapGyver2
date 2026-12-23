@@ -43,6 +43,7 @@ const {
 } = await openInstalledMedia(cases);
 const { page } = native;
 const project = path.join(root, 'Scores.mapgyver');
+const audioPath = path.join(root, 'Sync tone.wav');
 const items = (parent, kind) =>
 	children(parent).filter((n) => n.node_type === 'golden.timeline.' + kind);
 const number = (parent, field) => child(parent, field).data.param.value.Float;
@@ -119,6 +120,23 @@ async function drag(marker, current, delta, invert = false) {
 }
 const saved = [];
 try {
+	const pcmBytes = 48000 * 2;
+	const wav = Buffer.alloc(44 + pcmBytes);
+	wav.write('RIFF');
+	wav.writeUInt32LE(36 + pcmBytes, 4);
+	wav.write('WAVEfmt ', 8);
+	wav.writeUInt32LE(16, 16);
+	wav.writeUInt16LE(1, 20);
+	wav.writeUInt16LE(1, 22);
+	wav.writeUInt32LE(48000, 24);
+	wav.writeUInt32LE(96000, 28);
+	wav.writeUInt16LE(2, 32);
+	wav.writeUInt16LE(16, 34);
+	wav.write('data', 36);
+	wav.writeUInt32LE(pcmBytes, 40);
+	for (let i = 0; i < 48000; i++)
+		wav.writeInt16LE(Math.round(10000 * Math.sin((i * 440 * 2 * Math.PI) / 48000)), 44 + i * 2);
+	await writeFile(audioPath, wav);
 	await session();
 	for (const fixture of cases) {
 		const { name, label, layer, field, change, tracks, member } = fixture;
@@ -152,7 +170,9 @@ try {
 		await until(() => cues(id).length === 2);
 		assert.deepEqual(node(instruction.uuid).data.param.value, change);
 		stage = name + ' add layer';
-		await editor.getByRole('group', { name: 'Add layer' }).getByRole('button').click();
+		const addLayer = editor.getByRole('group', { name: 'Add layer' }).getByRole('button');
+		await addLayer.click();
+		await page.getByRole('menuitem', { name: layer, exact: true }).click();
 		await until(() => layers(id).length === 1);
 		assert.equal(layers(id)[0].meta.label, layer);
 		assert.equal(settings(layers(id)[0]).authored_type, 'studio.' + name + ':layer');
@@ -178,7 +198,10 @@ try {
 		await refresh();
 		const before = timing(id);
 		assert(before.start < before.a && before.end > before.a && before.end < before.b);
-		const marker = editor.getByRole('button', { name: first.meta.label, exact: true });
+		const marker = editor.getByRole('button', {
+			name: change.Str ?? first.meta.label,
+			exact: true
+		});
 		stage = name + ' stretch';
 		await drag(marker, before, 40);
 		await until(() => timing(id).a > before.a);
@@ -228,6 +251,51 @@ try {
 		const detached = timing(id);
 		assert.deepEqual({ ...detached, a: ripple.a }, ripple);
 		assert.equal(await toggle.getAttribute('aria-pressed'), 'true');
+		stage = name + ' audio and waveform';
+		await addLayer.click();
+		await page.getByRole('menuitem', { name: 'Audio Layer', exact: true }).click();
+		const audioLayer = () =>
+			children(timeline(id)).find((node) => node.node_type === 'mapgyver.sequence.audio_layer');
+		await until(audioLayer);
+		assert.equal(settings(audioLayer()), undefined);
+		const { block: audio } = await intent({
+			kind: 'invokeAppOperation',
+			namespace: 'mapgyver.media',
+			operation: 'edit',
+			payload: {
+				kind: 'DropSequenceFile',
+				layer: audioLayer().uuid,
+				path: audioPath,
+				start_ms: 1000
+			}
+		});
+		const waveform = editor.locator(
+			`[data-audio-block="${audio}"] [data-sequence-waveform] path:not(.baseline)`
+		);
+		await waveform.waitFor({ state: 'attached' });
+		assert.match(await waveform.getAttribute('d'), /M.+V/);
+		await refresh();
+		const audioTiming = child(child(node(audio), 'parameters'), 'parameters/timing');
+		assert.equal(number(audioTiming, 'start_ms'), 1000);
+		assert.equal(number(audioTiming, 'length_ms'), 1000);
+		stage = name + ' snap cue to audio';
+		const audioEnd = 2 * child(timeline(id), 'fps').data.param.value.Int;
+		const ruler = await bar.boundingBox();
+		assert(ruler);
+		await drag(
+			marker,
+			detached,
+			((audioEnd - detached.a) * ruler.width) / detached.duration + 4,
+			true
+		);
+		await until(() => timing(id).a !== detached.a);
+		await delay(250);
+		await refresh();
+		assert.equal(timing(id).a, audioEnd, 'Cue snapped to the end of the audio block');
+		stage = name + ' undo cue snap';
+		await intent({ kind: 'undo' });
+		await until(() => timing(id).a === detached.a);
+		assert(node(audio), 'Undo restored cue timing with the audio block still present');
 		await editor.screenshot({ path: path.join(root, name + '.png') });
 		saved.push({
 			id,
@@ -235,6 +303,7 @@ try {
 			clip: clip.uuid,
 			collection: collection.uuid,
 			instruction: instruction.uuid,
+			audio,
 			change,
 			detached
 		});
@@ -276,11 +345,21 @@ try {
 		assert.deepEqual(node(entry.instruction).data.param.value, entry.change);
 		assert.equal(node(entry.collection).children.length, 2);
 		assert.equal(child(node(entry.clip), 'follow_cues').data.param.value.Bool, false);
+		assert.equal(
+			child(child(node(entry.audio), 'parameters'), 'parameters/file').data.param.value.File,
+			audioPath
+		);
 		const editor = await open(entry.id, entry.label);
 		await editor
 			.locator('[data-timeline-clip="' + entry.clip + '"]')
 			.locator('.block')
 			.waitFor();
+		await editor
+			.locator(`[data-audio-block="${entry.audio}"] [data-sequence-waveform] path:not(.baseline)`)
+			.waitFor({ state: 'attached' });
+		await editor.getByRole('group', { name: 'Add layer' }).getByRole('button').click();
+		await page.getByRole('menuitem', { name: 'Audio Layer', exact: true }).waitFor();
+		await page.keyboard.press('Escape');
 	}
 	await verifyHost();
 	assert.deepEqual(errors, []);

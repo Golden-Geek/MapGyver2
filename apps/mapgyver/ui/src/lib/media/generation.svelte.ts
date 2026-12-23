@@ -13,6 +13,7 @@ import {
 	appState,
 	generateFromExtension,
 	type GenerationAction,
+	type ParamValue,
 	type WorkbenchSession,
 	type UiNodeDto
 } from 'golden_ui';
@@ -25,7 +26,7 @@ type Inputs = {
 	sceneBaseline?: string[];
 	focusService?: string;
 	focusRows?: FocusRow[];
-	guard: { owner: GenerationAction['owner']; sequence?: string };
+	guard: { owner: GenerationAction['owner']; history: string; sequence?: string };
 	service: string;
 	provider: string;
 	model: string;
@@ -112,6 +113,7 @@ export class Generation {
 	readonly project: WorkbenchSession['projectGeneration'];
 	readonly controller = new AbortController();
 	source = $state.raw<Inputs>();
+	savingAiPreference = $state(false);
 	references = $state.raw<Reference[]>([]);
 	referencePage = $state<'edit' | 'share'>();
 	reading = $state(false);
@@ -132,7 +134,14 @@ export class Generation {
 		);
 	}
 	request() {
-		if (!this.current() || !this.validReferences || this.referencePage === 'edit') return;
+		if (
+			!this.current() ||
+			this.savingAiPreference ||
+			!this.source?.model ||
+			!this.validReferences ||
+			this.referencePage === 'edit'
+		)
+			return;
 		if (this.references.length && this.referencePage !== 'share') {
 			this.referencePage = 'share';
 			return;
@@ -147,7 +156,6 @@ export class Generation {
 	scene = $state.raw<ReturnType<typeof sceneContext>>();
 	rows = $state.raw<FocusRow[]>([]);
 	picked = $state<string[]>([]);
-	collapsedFolders = $state.raw(new Set<string>());
 	prompt = $state('');
 	filter = $state('');
 	diff = $state.raw<ReturnType<typeof focusedChanges>>();
@@ -157,18 +165,62 @@ export class Generation {
 	get canEdit() {
 		return !!this.prompt.trim() && !!this.scope.targets.length && !this.scope.errors.length;
 	}
-	setPicked(ids: string[], checked: boolean) {
-		const picked = new Set(this.picked);
-		for (const id of ids) {
-			if (checked) picked.add(id);
-			else picked.delete(id);
-		}
-		this.picked = [...picked];
+	get canConfigureAi() {
+		return (this.phase === 'ready' || this.phase === 'focus') && !this.referencePage;
 	}
-	toggleFolder(id: string) {
-		const collapsed = new Set(this.collapsedFolders);
-		if (!collapsed.delete(id)) collapsed.add(id);
-		this.collapsedFolders = collapsed;
+	private async readSource(): Promise<Inputs> {
+		return (await operation(this.session, 'mediaGenerationInputs', {
+			media: this.media
+		})) as Inputs;
+	}
+	async changeAiPreference(
+		node: UiNodeDto,
+		value: ParamValue,
+		destination: Pick<Inputs, 'provider' | 'model'>
+	) {
+		const source = this.source;
+		if (
+			!source ||
+			!this.current() ||
+			!this.canConfigureAi ||
+			this.savingAiPreference ||
+			node.data.kind !== 'parameter' ||
+			this.session.hasActiveEditSession
+		)
+			return;
+		const behaviour = node.data.param.event_behaviour;
+		this.savingAiPreference = true;
+		this.error = '';
+		const changed = 'The media or provider settings changed. Open generation again.';
+		try {
+			await this.session.runEditBarrier(async () => {
+				if (JSON.stringify(await this.readSource()) !== JSON.stringify(source))
+					throw Error(changed);
+				if (!this.current() || this.session.getNodeData(node.node_id)?.uuid !== node.uuid) return;
+				let history: number | undefined;
+				await this.session.sendIntent(
+					{ kind: 'setParam', node: node.node_id, value, behaviour },
+					([ack]) => {
+						if (ack?.status === 'applied') history = ack.history?.current_history_state_id;
+					}
+				);
+				if (history === undefined) throw Error('Could not save the AI setting.');
+				const updated = await this.readSource();
+				if (!this.current()) return;
+				// The preference write advances shared history. Keep every other scene guard.
+				const expected = {
+					...source,
+					...destination,
+					guard: { ...source.guard, history: String(history) }
+				};
+				if (JSON.stringify(updated) !== JSON.stringify(expected)) throw Error(changed);
+				this.source = updated;
+			});
+		} catch (error) {
+			if (this.current()) this.error = error instanceof Error ? error.message : String(error);
+		} finally {
+			this.savingAiPreference = false;
+		}
 	}
 	private async readRows() {
 		const { focusRows, ...source } = (await operation(this.session, 'mediaGenerationInputs', {
@@ -180,7 +232,7 @@ export class Generation {
 		return focusRows;
 	}
 	async focus() {
-		if (!this.current() || this.phase !== 'ready' || this.dirty) return;
+		if (!this.current() || this.phase !== 'ready' || this.dirty || this.savingAiPreference) return;
 		this.phase = 'loading';
 		try {
 			this.rows = await this.readRows();
@@ -273,7 +325,14 @@ export class Generation {
 	}
 	async saveSettings() {
 		const source = this.source;
-		if (!source || !this.current() || this.phase !== 'ready' || !this.validSize || !this.dirty)
+		if (
+			!source ||
+			!this.current() ||
+			this.phase !== 'ready' ||
+			this.savingAiPreference ||
+			!this.validSize ||
+			!this.dirty
+		)
 			return;
 		const settings: Record<string, Data> = Object.create(null);
 		for (const { key, path } of source.textFields)
@@ -413,11 +472,7 @@ export class Generation {
 	}
 	async load() {
 		try {
-			this.source = (await operation(this.session, 'mediaGenerationInputs', {
-				media: this.media
-			})) as Inputs;
-			if (!this.source.model && !this.source.frameGuides)
-				throw Error('Select a model under Preferences → AI Providers.');
+			this.source = await this.readSource();
 			const { input, textFields, sceneBaseline } = this.source;
 			if (sceneBaseline) {
 				this.scene = sceneContext(sceneBaseline, await this.readRows());
@@ -511,9 +566,7 @@ export class Generation {
 		this.phase = 'generating';
 		try {
 			// Reject edits made while reviewing the disclosure before any data leaves the app.
-			const check = (await operation(this.session, 'mediaGenerationInputs', {
-				media: this.media
-			})) as Inputs;
+			const check = await this.readSource();
 			if (!this.current()) return;
 			if (JSON.stringify(check) !== JSON.stringify(source))
 				throw Error('The media or provider changed. Open generation again.');

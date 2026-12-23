@@ -39,7 +39,6 @@ struct Inputs {
 
 struct Target<'a> {
     root: NodeId,
-    #[cfg(particle_gpu)]
     geometry: Option<super::geometry::Binding>,
     sequence: Option<&'a SequenceNode>,
     generation: Option<super::generation::Binding>,
@@ -51,7 +50,7 @@ fn target(engine: &AppEngine, media: MediaId) -> Result<Target<'_>, String> {
     let Some(AppNode::Media(node)) = engine.nodes.get(id) else {
         return Err("Expected extension media".into());
     };
-    let (root, source, _) = super::active_source(engine, node).ok_or("Extension source is unavailable")?;
+    let (root, source, _) = super::active_source(engine, node)?;
     let lease = engine.authored_extension_lease(root).map_err(|e| e.to_string())?;
     let sequence = if source.timeline.is_some() {
         let seq = children(engine, id)
@@ -78,7 +77,6 @@ fn target(engine: &AppEngine, media: MediaId) -> Result<Target<'_>, String> {
     });
     Ok(Target {
         root,
-        #[cfg(particle_gpu)]
         geometry: source.geometry,
         sequence,
         guard,
@@ -171,13 +169,12 @@ pub(in crate::media) fn generation(engine: &AppEngine, payload: &Value, describe
     };
     let root = target.root;
     let rows = if payload["focus"] == true {
-        Some(
-            binding
-                .focus
-                .as_ref()
-                .ok_or("Focused edits unavailable")?
-                .snapshot(engine, root, target.sequence)?,
-        )
+        Some(binding.focus.as_ref().ok_or("Focused edits unavailable")?.snapshot(
+            engine,
+            root,
+            target.sequence,
+            target.geometry.as_ref(),
+        )?)
     } else {
         None
     };
@@ -323,7 +320,7 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: &Value) -> Result<V
         if matches!(item, super::geometry::items::Action::Add(_))
             && let Some(binding) = target.generation.as_ref().and_then(|b| b.focus.as_ref())
         {
-            let rows = binding.snapshot(engine, target.root, target.sequence)?;
+            let rows = binding.snapshot(engine, target.root, target.sequence, target.geometry.as_ref())?;
             for entry in rows.as_array().ok_or("Missing item snapshot")? {
                 if let Some(name) = entry["name"].as_str() {
                     reserved.insert(name.to_lowercase());
@@ -341,7 +338,7 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: &Value) -> Result<V
             .as_ref()
             .and_then(|b| b.focus.as_ref())
             .ok_or("Focused edits unavailable")?;
-        return binding.prepare(engine, target.root, target.sequence, focus);
+        return binding.prepare(engine, target.root, target.sequence, target.geometry.as_ref(), focus);
     }
     let mut edits = Vec::new();
     if !patch.settings.is_empty() {

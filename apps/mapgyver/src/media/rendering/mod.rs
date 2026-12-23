@@ -155,6 +155,8 @@ struct Entry {
     field: Option<field::Targets>,
     #[cfg(particle_gpu)]
     geometry: Option<geometry::Targets>,
+    #[cfg(particle_gpu)]
+    geometry_surface: Option<TextureId>,
     #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
     subtitles: Option<(TextureId, uuid::Uuid)>,
     sender_external_only: bool,

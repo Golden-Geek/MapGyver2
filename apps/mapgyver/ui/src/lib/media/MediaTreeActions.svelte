@@ -18,8 +18,16 @@
 	$effect(() => {
 		const current = session;
 		const media = node.uuid;
+		// Rows can mount before a project switch releases the intent barrier.
+		void current?.graphTransitionRevision;
 		canGenerate = false;
-		if (!hasDesktopHost() || !current || current.status !== 'connected' || !packageGeneration)
+		if (
+			!hasDesktopHost() ||
+			!current ||
+			current.status !== 'connected' ||
+			current.loading.visible ||
+			!packageGeneration
+		)
 			return;
 		let live = true;
 		untrack(

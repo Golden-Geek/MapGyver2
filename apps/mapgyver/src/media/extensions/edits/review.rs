@@ -118,7 +118,7 @@ async fn freeze_frame(state: tauri::State<'_, Arc<Stage>>, request: Freeze) -> R
                 let Some(AppNode::Media(node)) = engine.nodes.get(id) else {
                     return Err("Expected media".into());
                 };
-                let (_, _, renderer) = active_source(engine, node).ok_or("Missing package source")?;
+                let (_, _, renderer) = active_source(engine, node)?;
                 let layout = t.geometry.ok_or("Missing geometry")?;
                 let (pose, time, at) =
                     crate::media::extensions::geometry::editor::frame_pose(engine, id, t.root, &layout, requested)?;
@@ -201,7 +201,7 @@ fn stage(runtime: &Host, request: Request, cancelled: &AtomicBool) -> Result<Vec
             let Some(AppNode::Media(node)) = engine.nodes.get(id) else {
                 return Err("Expected media".into());
             };
-            let (_, source, _) = active_source(engine, node).ok_or("Missing package source")?;
+            let (_, source, _) = active_source(engine, node)?;
             if !matches!(source.output, Output::Triangles) {
                 return Err("This source has no geometric preview".into());
             }
@@ -239,7 +239,7 @@ fn stage(runtime: &Host, request: Request, cancelled: &AtomicBool) -> Result<Vec
                 let Some(AppNode::Media(node)) = engine.nodes.get(id) else {
                     return Err("Expected media".into());
                 };
-                let (root, source, renderer) = active_source(engine, node).ok_or("Missing package source")?;
+                let (root, source, renderer) = active_source(engine, node)?;
                 let edits = engine.prepare_authored_patch(root, values(fields))?;
                 source
                     .geometry

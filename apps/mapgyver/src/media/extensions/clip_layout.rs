@@ -216,7 +216,7 @@ pub(in crate::media) fn inspect(engine: &AppEngine, payload: &Value) -> Result<V
     let Some(AppNode::Media(media)) = seq.node_data().parent.and_then(|id| engine.nodes.get(id)) else {
         return Ok(Value::Null);
     };
-    let Some((settings, source, _)) = active_source(engine, media) else {
+    let Ok((settings, source, _)) = active_source(engine, media) else {
         return Ok(Value::Null);
     };
     let Some(layout) = source.clip_layout else {

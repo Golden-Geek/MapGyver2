@@ -123,6 +123,62 @@ fn write_stereo(path: &std::path::Path, frames: u32, sample: impl Fn(u32) -> i16
 }
 
 #[test]
+fn previs_audio_uses_the_restored_timeline_transport() {
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../extensions/previs/examples/Carriage-100kmh.mapgyver");
+    let json = std::fs::read_to_string(example).unwrap();
+    let mut engine = golden_core::app::from_sparse_project_json::<AppNode>(&json).unwrap();
+    golden_core::app::prepare_engine_for_runtime(&mut engine).unwrap();
+    let (owner, media) = engine
+        .nodes
+        .iter()
+        .find_map(|(id, node)| match node {
+            AppNode::Media(media) if media.kind() == MediaKind::Extension => {
+                Some((id, MediaId(media.node_data().meta.uuid)))
+            }
+            _ => None,
+        })
+        .unwrap();
+    let timeline = child(&engine, owner, "timeline");
+
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("cue-reference.wav");
+    write_stereo(&file, 48_000, |_| 8192);
+    file_clip(&mut engine, timeline, &file, 1000.0);
+    let project = registry::Source::capture(&engine).unwrap();
+    let owners = project.registry.sequences();
+    assert!(owners.contains(&media));
+    assert!(sequence::audio::capture(&engine, &owners).unwrap().plans.is_empty());
+
+    set(&mut engine, timeline, "play", ParamValue::Trigger());
+    let mut mix = Mix::default();
+    assert!(mix.install(sequence::audio::capture(&engine, &owners).unwrap(), directory.path()));
+    let outputs = HashMap::from([(voice::LEFT.parse().unwrap(), 0)]);
+    let mut pcm = [0.0f32; 480];
+    let mut render = |instant| {
+        let frames = pcm.len();
+        pcm.fill(0.0);
+        mix.render(
+            &mut pcm,
+            block_time(instant, frames),
+            frames,
+            48_000,
+            &outputs,
+            1,
+            &project.guard,
+            &Default::default(),
+        );
+        pcm
+    };
+    let now = Instant::now();
+    assert_eq!(render(now + Duration::from_millis(100)), [0.0; 480]);
+    assert_eq!(render(now + Duration::from_millis(1200)), [0.25; 480]);
+    assert_eq!(render(now + Duration::from_millis(2100)), [0.0; 480]);
+    set(&mut engine, timeline, "pause", ParamValue::Trigger());
+    assert!(sequence::audio::capture(&engine, &owners).unwrap().plans.is_empty());
+}
+
+#[test]
 fn sequence_gain_edits_ramp_without_flushing_pcm_or_interrupting_other_clips() {
     let directory = tempfile::tempdir().unwrap();
     let file = directory.path().join("steady.wav");

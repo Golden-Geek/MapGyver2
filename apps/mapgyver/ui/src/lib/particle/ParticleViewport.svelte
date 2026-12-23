@@ -3,8 +3,8 @@
 	import { mediaChannels } from '../media/hierarchy';
 	import { onDestroy, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
-	import { fade } from 'svelte/transition';
 	import { appState, type UiEditIntent, type UiNodeDto, type WorkbenchSession } from 'golden_ui';
+	import type { ParamValue } from 'golden_ui/types';
 	import { hasDesktopHost, hasNativePresentation } from 'golden_ui/host/desktop';
 	import { createEditSession } from 'golden_ui/store/session/edit-session';
 	import {
@@ -16,6 +16,7 @@
 	import { usePreview } from '../preview/context.svelte';
 	import { useVideoStatus } from '../runtime/context.svelte';
 	import { useViewSource } from '../preview/view-source.svelte';
+	import { sequenceScrub } from '../timeline/sequence-scrub.svelte';
 	import { createParticleCamera, viewIdentity } from './portable-camera';
 	import PreviewMessage from '../preview/PreviewMessage.svelte';
 	import BehaviorEditor from './BehaviorEditor.svelte';
@@ -23,6 +24,7 @@
 	import ParticleOutliner from './ParticleOutliner.svelte';
 	import { spatialEdit } from './drag';
 	import ViewCube from './ViewCube.svelte';
+	import ViewportGrid from './ViewportGrid.svelte';
 	import { viewportIcons } from './viewport-icons';
 	import {
 		handles,
@@ -41,13 +43,11 @@
 		faceOrbit,
 		frame,
 		frameAll,
-		gridLines,
 		height,
 		home,
 		orbitByPixels,
 		panByPixels,
 		project,
-		projectGridLine,
 		rasterParameters,
 		segment,
 		width,
@@ -84,7 +84,13 @@
 		media: UiNodeDto;
 		scene: UiNodeDto;
 	} = $props();
-	const extension = untrack(() => (external ? extensionScene(session, media, scene) : null));
+	let presented = $state.raw<{
+		object: number | undefined;
+		values: ReadonlyMap<number, ParamValue>;
+	}>();
+	const extension = untrack(() =>
+		external ? extensionScene(session, media, scene, () => presented?.values) : null
+	);
 	let aperture: HTMLDivElement = $state()!;
 	let apertureWidth = $state(width);
 	let apertureHeight = $state(height);
@@ -100,8 +106,14 @@
 	let wheelFrame = 0;
 	let wheelGoal: number | null = null;
 	let showGuides = $state(true);
+	let showCameraGuides = $state(true);
+	let throughCamera = $state(false);
 	const hiddenGizmos = new SvelteSet<string>();
-	let gizmoFilters = $state({ forces: true, emitters: true, onlySelected: false });
+	let gizmoFilters = $state({
+		forces: true,
+		emitters: true,
+		onlySelected: untrack(() => external)
+	});
 	const view = $derived(camera(orbit, viewport));
 	const activeFace = $derived(
 		orbit.orthographic === 1
@@ -111,7 +123,7 @@
 	const parameters = $derived(rasterParameters(view));
 	const native = hasNativePresentation();
 	const desktop = hasDesktopHost();
-	const canNavigate = native || desktop;
+	const canNavigate = $derived((native || desktop) && !throughCamera);
 	const viewId = viewIdentity();
 	const portable = createParticleCamera(viewId);
 	const owner = usePreview();
@@ -126,9 +138,11 @@
 	});
 	const video = useViewSource(() =>
 		channel
-			? native
-				? { kind: 'ParticleView', reference: channel }
-				: { kind: 'BrowserParticleView', reference: channel, view: viewId }
+			? throughCamera
+				? { kind: 'Channel', reference: channel }
+				: native
+					? { kind: 'ParticleView', reference: channel }
+					: { kind: 'BrowserParticleView', reference: channel, view: viewId }
 			: null
 	);
 	const outputExtent = useViewSource(() =>
@@ -152,7 +166,7 @@
 	});
 	let portableDiagnostics = $state<string | null>(null);
 	$effect(() => {
-		if (!native && desktop && channel && session.projectGeneration != null) {
+		if (!throughCamera && !native && desktop && channel && session.projectGeneration != null) {
 			portable.update(session.projectGeneration, channel, parameters);
 		}
 	});
@@ -163,8 +177,8 @@
 		if (!native && desktop && reference && generation != null)
 			return portable.observe(generation, reference, (message) => (portableDiagnostics = message));
 	});
-	const objects = $derived.by(() => {
-		if (extension) return extension.objects;
+	const nativeObjects = $derived.by(() => {
+		if (extension) return [];
 		const result: SpatialObject[] = [];
 		let directions = 0;
 		for (const node of sceneChildren) {
@@ -176,33 +190,91 @@
 		}
 		return result;
 	});
+	const objects = $derived.by(() => {
+		if (extension) return extension.objects;
+		if (!presented) return nativeObjects;
+		const { object: id, values } = presented;
+		let directions = 0;
+		return nativeObjects.map((object) => {
+			const index = directions;
+			if (object.kind === 'directional') directions++;
+			return object.node.node_id === id
+				? (objectFor(session, object.node, index, undefined, values) ?? object)
+				: object;
+		});
+	});
+	const authoredObjects = $derived(extension?.authoredObjects ?? nativeObjects);
+	const hasCamera = $derived(authoredObjects.some(({ kind }) => kind === 'camera'));
 	const objectsById = $derived(new Map(objects.map((object) => [object.node.node_id, object])));
-	const gizmoNodes = $derived(new Set(objects.map(({ node }) => node.uuid)));
+	const gizmoNodes = $derived(new Set(authoredObjects.map(({ node }) => node.uuid)));
 	const motion = $derived(extension?.motion);
+	const sequenceId = $derived(motion?.sequence);
+	const timelineFps = $derived(motion?.fps);
 	let keyMode = $state(false);
 	const timeline = $derived(
-		motion && children(session, media).find((n) => n.uuid === motion?.sequence)
+		sequenceId ? children(session, media).find((n) => n.uuid === sequenceId) : undefined
 	);
-	const transport = (name: string) =>
-		timeline && children(session, timeline).find((n) => n.decl_id === name);
+	let seekError = $state('');
+	const scrub = sequenceScrub(
+		() => session,
+		() => timeline,
+		(error) => (seekError = error)
+	);
+	function transport(name: string) {
+		for (const id of timeline?.children ?? []) {
+			const node = session.getNodeData(id);
+			if (node?.decl_id === name) return node;
+		}
+	}
+	const playing = $derived.by(() => {
+		const data = transport('playing')?.data;
+		return data?.kind === 'parameter' && data.param.value.kind === 'bool'
+			? data.param.value.value
+			: (motion?.playing ?? false);
+	});
+	const acceptedPosition = $derived.by(() => {
+		const data = transport('position_ms')?.data;
+		return data?.kind === 'parameter' && data.param.value.kind === 'float'
+			? data.param.value.value
+			: Number(motion?.at ?? 0) / 1e6;
+	});
+	const framePosition = $derived(scrub.position ?? acceptedPosition);
+	const motionReady = $derived(
+		!motion ||
+			Math.round((Number(motion.at) * motion.fps) / 1e9) ===
+				Math.round((acceptedPosition * motion.fps) / 1000)
+	);
 	const frames = $derived.by(() => {
 		const data = transport('duration_ms')?.data;
-		return motion && data?.kind === 'parameter' && data.param.value.kind === 'float'
-			? Math.round((data.param.value.value * motion.fps) / 1000)
+		return timelineFps && data?.kind === 'parameter' && data.param.value.kind === 'float'
+			? Math.round((data.param.value.value * timelineFps) / 1000)
 			: 0;
 	});
-	function movePlayhead(name: string, frame?: number) {
+	function movePlayhead(name: 'play' | 'pause') {
 		const control = transport(name);
 		if (control && motion)
 			void session.sendIntent({
 				kind: 'setParam',
 				node: control.node_id,
-				value:
-					frame == null
-						? { kind: 'trigger' }
-						: { kind: 'float', value: (1000 * frame) / motion.fps },
+				value: { kind: 'trigger' },
 				behaviour: 'Coalesce'
 			});
+	}
+	let sliderDrag: { id: number; moved: boolean } | undefined;
+	function slideFrame(input: HTMLInputElement) {
+		if (!timelineFps) return;
+		if (sliderDrag) sliderDrag.moved = true;
+		scrub.seek((1000 * input.valueAsNumber) / timelineFps, sliderDrag ? 'drag' : 'commit');
+	}
+	function endFrameSlide(
+		event: PointerEvent & { currentTarget: HTMLInputElement },
+		cancel: boolean
+	) {
+		if (sliderDrag?.id !== event.pointerId) return;
+		const moved = sliderDrag.moved;
+		sliderDrag = undefined;
+		if (cancel) scrub.seek(0, 'cancel');
+		else if (moved) slideFrame(event.currentTarget);
 	}
 	function selectedObject(id: number | null) {
 		let linked = false;
@@ -233,7 +305,7 @@
 	const foldersByObject = $derived.by(() => {
 		const parents = session.graph.state.parentById;
 		return new Map(
-			objects.map(({ node }) => {
+			authoredObjects.map(({ node }) => {
 				const folders: UiNodeDto[] = [];
 				for (
 					let id = parents.get(node.node_id);
@@ -252,7 +324,7 @@
 		if (gizmoFilters.forces && gizmoFilters.emitters && soloRoots === null) return overridden;
 		const filteredFolders = new Set<string>();
 		const availableFolders = new Set<string>();
-		for (const { node, kind } of objects) {
+		for (const { node, kind } of authoredObjects) {
 			const folders = foldersByObject.get(node.node_id) ?? [];
 			const isForce =
 				kind === 'directional' ||
@@ -266,7 +338,8 @@
 			const filtered =
 				(isForce && !gizmoFilters.forces) ||
 				(isEmitter && !gizmoFilters.emitters) ||
-				(soloRoots !== null &&
+				(!(external && kind === 'camera') &&
+					soloRoots !== null &&
 					!soloRoots.has(node.node_id) &&
 					!folders.some((folder) => soloRoots.has(folder.node_id)));
 			if (filtered) overridden.add(node.uuid);
@@ -280,10 +353,11 @@
 	});
 	const visibleObjects = $derived(
 		objects.filter(
-			({ node }) =>
+			({ node, kind }) =>
 				!overriddenGizmos.has(node.uuid) &&
 				!hiddenGizmos.has(node.uuid) &&
-				!foldersByObject.get(node.node_id)?.some((folder) => hiddenGizmos.has(folder.uuid))
+				!foldersByObject.get(node.node_id)?.some((folder) => hiddenGizmos.has(folder.uuid)) &&
+				(external && kind === 'camera' ? showCameraGuides : showGuides)
 		)
 	);
 	let groupSample = $state.raw<{
@@ -396,24 +470,19 @@
 			})
 			.join(' ');
 	}
-	const grid = $derived.by(() => {
-		const { lines, origin, radius } = gridLines(orbit, view);
-		return lines.flatMap(({ key, wire, opacity }) => {
-			const projected = projectGridLine(view, wire, origin, radius);
-			return projected ? [{ key, ...projected, opacity }] : [];
-		});
-	});
-	function fadeGrid(node: SVGSVGElement) {
-		return fade(node, {
-			duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180
-		});
-	}
-	const projected = $derived(
+	const guideWires = $derived(
 		visibleObjects.map((object) => ({
 			object,
+			wires: shapeWires(object, outputAspect),
+			outerWires: outerFadeWires(object)
+		}))
+	);
+	const projected = $derived(
+		guideWires.map(({ object, wires, outerWires }) => ({
+			object,
 			at: project(view, object.position),
-			path: wirePath(shapeWires(object, outputAspect)),
-			outerPath: wirePath(outerFadeWires(object))
+			path: wirePath(wires),
+			outerPath: wirePath(outerWires)
 		}))
 	);
 	const gizmos = $derived(
@@ -451,10 +520,12 @@
 	const editState = $state(createLatestEditGestureState());
 	type Reference = {
 		motion?: { sequence: string; at: string; key: boolean };
+		object?: number;
 		parameters: { id: number; uuid: string }[];
 	};
 	function reference(parameters: Reference['parameters']): Reference {
 		return {
+			object: selection?.node.node_id,
 			parameters,
 			motion: motion && { sequence: motion.sequence, at: motion.at, key: keyMode }
 		};
@@ -475,7 +546,10 @@
 					await host.sendIntent({ kind: 'beginEdit', client_edit_id: id, label });
 					return host.hasActiveEditSession;
 				},
-				end: () => host.sendIntent({ kind: 'endEdit', client_edit_id: id })
+				end: async () => {
+					await host.sendIntent({ kind: 'endEdit', client_edit_id: id });
+					if (extension?.motion) await extension.refresh();
+				}
 			});
 		},
 		move: async (host, { parameters, motion }, _handle, { values }) => {
@@ -502,12 +576,24 @@
 		},
 		accepted: () => {},
 		active: () => {},
-		finished: () => {}
+		finished: () => {},
+		present: (update) => {
+			presented = update
+				? {
+						object: update.reference.object,
+						values: new Map(
+							update.reference.parameters.map(({ id }, i) => [id, update.sample.values[i]])
+						)
+					}
+				: undefined;
+		}
 	});
 	type Pointer =
 		{ id: number; drag: Drag } | { id: number; mode: 'orbit' | 'pan'; start: V2; initial: Orbit };
 	let pointer: Pointer | null = null;
-	function position(event: PointerEvent): V2 {
+	let pointerFrame = 0;
+	let pointerPoint: V2 | undefined;
+	function position(event: Pick<PointerEvent, 'clientX' | 'clientY'>): V2 {
 		const box = aperture.getBoundingClientRect();
 		return [
 			((event.clientX - box.left) * viewport[0]) / box.width,
@@ -529,6 +615,9 @@
 			!selection ||
 			pointer ||
 			cameraAnimating ||
+			playing ||
+			!motionReady ||
+			scrub.position != null ||
 			editState.closing ||
 			session.hasActiveEditSession
 		)
@@ -554,6 +643,7 @@
 		return objects.find((object) => object.node.uuid === uuid);
 	}
 	function pointerDown(event: PointerEvent) {
+		if (throughCamera) return;
 		if (pointer || editState.closing || (event.target as Element).closest('.view-cube')) return;
 		if (
 			event.button === 2 ||
@@ -574,7 +664,17 @@
 	}
 	function pointerMove(event: PointerEvent) {
 		if (!pointer || pointer.id !== event.pointerId) return;
-		const at = position(event);
+		pointerPoint = [event.clientX, event.clientY];
+		if (!pointerFrame) pointerFrame = requestAnimationFrame(presentPointer);
+	}
+	function presentPointer() {
+		cancelAnimationFrame(pointerFrame);
+		pointerFrame = 0;
+		const point = pointerPoint;
+		pointerPoint = undefined;
+		if (!pointer || !point) return;
+		const [clientX, clientY] = point;
+		const at = position({ clientX, clientY });
 		if ('drag' in pointer) {
 			gesture.move(pointer.drag.value(at));
 			return;
@@ -589,6 +689,9 @@
 	function finish(cancel = false) {
 		const active = pointer;
 		if (!active) return;
+		cancelAnimationFrame(pointerFrame);
+		pointerFrame = 0;
+		pointerPoint = undefined;
 		pointer = null;
 		if ('drag' in active) {
 			if (cancel) gesture.move(active.drag.initial);
@@ -604,7 +707,10 @@
 	}
 	function onup(event: PointerEvent) {
 		if (pointer?.id !== event.pointerId) return;
-		if ('drag' in pointer) pointerMove(event);
+		if (pointerPoint || 'drag' in pointer) {
+			pointerPoint = [event.clientX, event.clientY];
+			presentPointer();
+		}
 		finish();
 	}
 	function cancelWheel() {
@@ -709,6 +815,7 @@
 		else if (next !== 'scale') immersiveTool = next;
 	}
 	function key(event: KeyboardEvent) {
+		if (throughCamera) return;
 		const target = event.target as HTMLElement;
 		if (target.closest('input, textarea, select, [contenteditable="true"]')) return;
 		if (
@@ -735,7 +842,15 @@
 				const delta = selection.cameraPose.basis[index].map(
 					(v) => v * sign * (event.shiftKey ? 2 : 0.2)
 				);
-				if (pointer || editState.active || session.hasActiveEditSession) return;
+				if (
+					pointer ||
+					editState.active ||
+					session.hasActiveEditSession ||
+					playing ||
+					!motionReady ||
+					scrub.position != null
+				)
+					return;
 				const parameters: Reference['parameters'] = [];
 				const values: Drag['initial']['values'] = [];
 				for (const node of [selection.params.translation, selection.params.cameraTarget]) {
@@ -777,86 +892,113 @@
 		cancelWheel();
 		cancelAnimationFrame(cameraFrame);
 		portable.dispose();
+		scrub.seek(0, 'cancel');
 		finish(true);
 	});
 </script>
 
 {#snippet navigation()}
 	<div class="viewport-toolbar" role="group" aria-label="Viewport controls">
-		<div class="transform-tools" role="group" aria-label="Transform tool">
-			{#each transformTools as { id, label, key } (id)}
-				<button
-					class="view-button transform-tool"
-					aria-pressed={transformTool === id}
-					aria-label={`${label} (${key})`}
-					title={`${label} (${key})`}
-					disabled={editState.active}
-					onclick={() => setTool(id)}>
-					<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons[id]} /></svg>
-				</button>
-			{/each}
-		</div>
-		{#if transformTool === 'rotate'}
-			<div class="rotation-space" role="group" aria-label="Rotation space">
-				{#each rotationSpaces as { id, label } (id)}
-					<button
-						class="view-button"
-						aria-pressed={rotationSpace === id}
-						title={`Rotate around ${label.toLowerCase()} axes`}
-						disabled={editState.active}
-						onclick={() => (rotationSpace = id)}>{label}</button>
-				{/each}
-			</div>
-		{/if}
-		{#if selection?.cameraPose && transformTool === 'move'}
+		{#if external && hasCamera}
 			<button
 				class="view-button"
-				aria-label="Move camera and target together"
-				title="Move camera and target together"
-				aria-pressed={linkedCamera}
-				disabled={!canLinkCamera || editState.active}
-				onclick={() => (linkCamera = !linkCamera)}>
-				<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons.linkCamera} /></svg>
+				aria-label="Preview output camera"
+				title="Preview output camera"
+				aria-pressed={throughCamera}
+				disabled={!channel || editState.active}
+				onclick={() => {
+					finish(true);
+					throughCamera = !throughCamera;
+				}}>
+				<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons.cameraPreview} /></svg>
 			</button>
 		{/if}
-		<button
-			class="view-button"
-			aria-label="Frame selected object (F)"
-			title="Frame selected object (F)"
-			disabled={!selection || editState.active || !canNavigate || cameraAnimating}
-			onclick={() => frameObject()}>
-			<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons.frame} /></svg>
-		</button>
-		<button
-			class="view-button"
-			aria-label="Home · Frame all (H)"
-			title="Home · Frame all (H)"
-			disabled={!canNavigate || editState.active}
-			onclick={goHome}>
-			<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons.home} /></svg>
-		</button>
-		<button
-			class="view-button"
-			aria-label="Guides"
-			title="Toggle guides"
-			aria-pressed={showGuides}
-			onclick={() => {
-				showGuides = !showGuides;
-			}}>
-			<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons.guides} /></svg>
-		</button>
-		{#if selection?.cameraPose && !external}
-			<label class="path-range" title="Camera path range in seconds, past and future">
-				<span>Path</span>
-				<input
-					type="range"
-					aria-label="Camera path range"
-					aria-valuetext={`${cameraPathRange} seconds`}
-					min={0.25}
-					max={6}
-					step={0.25}
-					bind:value={cameraPathRange} />
-			</label>
+		{#if !throughCamera}
+			<div class="transform-tools" role="group" aria-label="Transform tool">
+				{#each transformTools as { id, label, key } (id)}
+					<button
+						class="view-button transform-tool"
+						aria-pressed={transformTool === id}
+						aria-label={`${label} (${key})`}
+						title={`${label} (${key})`}
+						disabled={editState.active}
+						onclick={() => setTool(id)}>
+						<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons[id]} /></svg>
+					</button>
+				{/each}
+			</div>
+			{#if transformTool === 'rotate'}
+				<div class="rotation-space" role="group" aria-label="Rotation space">
+					{#each rotationSpaces as { id, label } (id)}
+						<button
+							class="view-button"
+							aria-pressed={rotationSpace === id}
+							title={`Rotate around ${label.toLowerCase()} axes`}
+							disabled={editState.active}
+							onclick={() => (rotationSpace = id)}>{label}</button>
+					{/each}
+				</div>
+			{/if}
+			{#if selection?.cameraPose && transformTool === 'move'}
+				<button
+					class="view-button"
+					aria-label="Move camera and target together"
+					title="Move camera and target together"
+					aria-pressed={linkedCamera}
+					disabled={!canLinkCamera || editState.active}
+					onclick={() => (linkCamera = !linkCamera)}>
+					<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons.linkCamera} /></svg>
+				</button>
+			{/if}
+			<button
+				class="view-button"
+				aria-label="Frame selected object (F)"
+				title="Frame selected object (F)"
+				disabled={!selection || editState.active || !canNavigate || cameraAnimating}
+				onclick={() => frameObject()}>
+				<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons.frame} /></svg>
+			</button>
+			<button
+				class="view-button"
+				aria-label="Home · Frame all (H)"
+				title="Home · Frame all (H)"
+				disabled={!canNavigate || editState.active}
+				onclick={goHome}>
+				<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons.home} /></svg>
+			</button>
+			<button
+				class="view-button"
+				aria-label="Guides"
+				title="Toggle guides"
+				aria-pressed={showGuides}
+				onclick={() => {
+					showGuides = !showGuides;
+				}}>
+				<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons.guides} /></svg>
+			</button>
+			{#if external && hasCamera}
+				<button
+					class="view-button"
+					aria-label="Camera guides"
+					title="Show camera and frustum"
+					aria-pressed={showCameraGuides}
+					onclick={() => (showCameraGuides = !showCameraGuides)}>
+					<svg aria-hidden="true" viewBox="0 0 16 16"><path d={viewportIcons.camera} /></svg>
+				</button>
+			{/if}
+			{#if selection?.cameraPose && !external}
+				<label class="path-range" title="Camera path range in seconds, past and future">
+					<span>Path</span>
+					<input
+						type="range"
+						aria-label="Camera path range"
+						aria-valuetext={`${cameraPathRange} seconds`}
+						min={0.25}
+						max={6}
+						step={0.25}
+						bind:value={cameraPathRange} />
+				</label>
+			{/if}
 		{/if}
 	</div>
 {/snippet}
@@ -864,12 +1006,12 @@
 <div class="viewport-controls" role="presentation" onkeydown={key}>
 	<div class="editor-body">
 		<ParticleOutliner
-			linkedObject={motion ? selection?.node.node_id : undefined}
+			linkedObject={sequenceId ? selection?.node.node_id : undefined}
 			{external}
 			menus={extension?.menus}
 			catalog={extension?.items}
 			behavior={extension?.behavior}
-			{objects}
+			objects={authoredObjects}
 			{session}
 			{media}
 			{scene}
@@ -878,16 +1020,16 @@
 			{overriddenGizmos}
 			bind:filters={gizmoFilters} />
 		<div class="editor-canvas particle-canvas">
-			{#if motion && timeline}
-				{@const frame = Math.round((Number(motion.at) * motion.fps) / 1e9)}
+			{#if timelineFps && timeline}
+				{@const frame = Math.round((framePosition * timelineFps) / 1000)}
 				<div class="motion-controls" role="group" aria-label="Scene animation">
 					<button
 						class="view-button"
 						disabled={editState.active}
-						aria-label={motion.playing ? 'Pause scene' : 'Play scene'}
-						onclick={() => movePlayhead(motion?.playing ? 'pause' : 'play')}>
+						aria-label={playing ? 'Pause scene' : 'Play scene'}
+						onclick={() => movePlayhead(playing ? 'pause' : 'play')}>
 						<svg aria-hidden="true" viewBox="0 0 16 16"
-							><path d={motion.playing ? 'M3 2h4v12H3zm6 0h4v12H9z' : 'M3 1l11 7-11 7z'} /></svg>
+							><path d={playing ? 'M3 2h4v12H3zm6 0h4v12H9z' : 'M3 1l11 7-11 7z'} /></svg>
 					</button>
 					<input
 						aria-label="Scene frame"
@@ -895,9 +1037,17 @@
 						min="0"
 						max={frames}
 						value={frame}
-						disabled={editState.active || motion.playing}
-						oninput={(e) => movePlayhead('position_ms', e.currentTarget.valueAsNumber)} />
-					<output>{frame} / {frames}</output>
+						disabled={editState.active || playing}
+						onpointerdown={(e) => {
+							if (e.button === 0) sliderDrag = { id: e.pointerId, moved: false };
+						}}
+						oninput={(e) => slideFrame(e.currentTarget)}
+						onpointerup={(e) => endFrameSlide(e, false)}
+						onpointercancel={(e) => endFrameSlide(e, true)}
+						onlostpointercapture={(e) => endFrameSlide(e, true)} />
+					<output class="frame-counter" style:--frame-digits={String(frames).length}>
+						<span>{frame}</span> / {frames}
+					</output>
 					<button
 						class="view-button motion-mode"
 						aria-label="Keyframe mode"
@@ -948,39 +1098,24 @@
 					<VideoPreview
 						session={owner.session}
 						source={video.wire}
-						rasterParameters={native ? parameters : undefined}
-						browserFill={!native}
+						rasterParameters={native && !throughCamera ? parameters : undefined}
+						browserFill={!native && !throughCamera}
 						onextent={video.onextent}
 						lifetime={session.projectGeneration ?? 0}
-						label={external ? 'Scene draft' : 'Live particle simulation'}>
+						label={throughCamera
+							? 'Output camera'
+							: external
+								? 'Scene draft'
+								: 'Live particle simulation'}>
 						{#if renderMessage && !diagnostics}<PreviewMessage message={renderMessage} />{/if}
 					</VideoPreview>
 				{:else}
 					<div class="offline">No particle channel.</div>
 				{/if}
-				{#if showGuides}
-					<svg
-						aria-hidden="true"
-						viewBox={`0 0 ${viewport.join(' ')}`}
-						preserveAspectRatio="none"
-						class="grid-overlay"
-						transition:fadeGrid>
-						{#each grid as { key, line: [[x1, y1], [x2, y2]], opacity, stops } (key)}
-							{@const gradient = `${viewId}-grid-${key}`}
-							<linearGradient id={gradient} gradientUnits="userSpaceOnUse" {x1} {y1} {x2} {y2}>
-								{#each stops as { offset, alpha }}
-									<stop {offset} stop-color="#8da6c3" stop-opacity={alpha} />
-								{/each}
-							</linearGradient>
-							<path
-								class="grid"
-								stroke={`url(#${gradient})`}
-								d={`M${x1},${y1}L${x2},${y2}`}
-								{opacity} />
-						{/each}
-					</svg>
+				{#if !throughCamera}
+					<ViewportGrid {orbit} {view} visible={showGuides} />
 				{/if}
-				{#if showGuides}
+				{#if !throughCamera && (showGuides || (external && showCameraGuides && hasCamera))}
 					<svg
 						aria-hidden="true"
 						viewBox={`0 0 ${viewport.join(' ')}`}
@@ -1010,6 +1145,7 @@
 							{@const chosen = selection?.node.uuid === object.node.uuid}
 							<g
 								data-particle-pick={object.node.uuid}
+								data-camera-guide={external && object.kind === 'camera' ? '' : undefined}
 								class:chosen
 								class:inactive={!session.isNodeEnabledInHierarchy(object.node.node_id)}
 								style:--wire={colorFor[object.kind]}>
@@ -1017,7 +1153,14 @@
 								<path class="wire" d={path} />
 								<path class="hit" d={outerPath ? `${path} ${outerPath}` : path} />
 								{#if at}
-									<circle class="marker" cx={at[0]} cy={at[1]} r={chosen ? 6 : 5} />
+									{#if external && object.kind === 'camera'}
+										<path
+											class="camera-marker"
+											transform={`translate(${at[0] - 8} ${at[1] - 8})`}
+											d={viewportIcons.camera} />
+									{:else}
+										<circle class="marker" cx={at[0]} cy={at[1]} r={chosen ? 6 : 5} />
+									{/if}
 									<circle class="marker-hit" cx={at[0]} cy={at[1]} r="12" />
 									{#if chosen}<text x={at[0] + 10} y={at[1] - 12}>{object.node.meta.label}</text
 										>{/if}
@@ -1072,19 +1215,22 @@
 				{/if}
 			</div>
 			{@render navigation()}
-			{#if editorFps}
-				<output class="editor-rate" aria-label="Particle editor target frame rate">
-					{editorFps} fps
+			{#if editorFps && !throughCamera}
+				<output
+					class="editor-rate"
+					aria-label="3D draft target frame rate"
+					title="Configured render target for the 3D draft">
+					3D target · {editorFps} fps
 				</output>
 			{/if}
-			<ViewCube
-				{view}
-				active={activeFace}
-				transitioning={cameraAnimating}
-				disabled={!canNavigate || editState.active}
-				onsnap={snap} />
-			{#if editState.error}
-				<div class="particle-edit-error" role="alert">{editState.error}</div>
+			{#if !throughCamera}<ViewCube
+					{view}
+					active={activeFace}
+					transitioning={cameraAnimating}
+					disabled={!canNavigate || editState.active}
+					onsnap={snap} />{/if}
+			{#if editState.error || seekError}
+				<div class="particle-edit-error" role="alert">{editState.error || seekError}</div>
 			{/if}
 		</div>
 	</div>
@@ -1147,6 +1293,16 @@
 		min-width: 0;
 		flex: 1;
 		accent-color: var(--gc-color-selection);
+	}
+	.frame-counter {
+		flex: none;
+		inline-size: calc((var(--frame-digits) * 2 + 3) * 1ch);
+		font-family: var(--font-mono, monospace);
+	}
+	.frame-counter span {
+		display: inline-block;
+		inline-size: calc(var(--frame-digits) * 1ch);
+		text-align: end;
 	}
 	.motion-controls .motion-mode {
 		width: 6rem;
@@ -1260,22 +1416,19 @@
 		background: #131820;
 		font-size: 0.76rem;
 	}
-	.guides,
-	.grid-overlay {
+	.guides {
 		position: absolute;
 		inset: 0;
 		width: 100%;
 		height: 100%;
 		pointer-events: none;
 	}
-	.guides path,
-	.grid {
+	.guides path {
 		fill: none;
 		vector-effect: non-scaling-stroke;
 	}
-	.grid {
-		stroke-opacity: 0.14;
-		stroke-width: 1;
+	.guides .camera-marker {
+		fill: var(--wire);
 	}
 	.wire,
 	.marker {

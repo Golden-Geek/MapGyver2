@@ -552,6 +552,10 @@ jobs:
         if: inputs.video_offscreen
         shell: pwsh
         run: node apps/mapgyver/tests/browser/native-extension-geometry.mjs "$env:RUNNER_TEMP/geometry"
+      - name: Verify the Previs lens and depth of field
+        if: inputs.video_offscreen
+        shell: pwsh
+        run: node extensions/previs/tests/optics.mjs "$env:RUNNER_TEMP/optics"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
@@ -564,6 +568,10 @@ jobs:
             ${{ runner.temp }}/geometry/*.png
             ${{ runner.temp }}/geometry/*.jpg
             ${{ runner.temp }}/geometry/failure.log
+            ${{ runner.temp }}/optics/proof.json
+            ${{ runner.temp }}/optics/*.png
+            ${{ runner.temp }}/optics/*.jpg
+            ${{ runner.temp }}/optics/app.log
           if-no-files-found: ignore
 
   extension-graph:

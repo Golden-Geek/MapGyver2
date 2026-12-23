@@ -214,6 +214,36 @@ A completed block holds its endpoint through gaps unless it has an explicit
 fade-out. A parent Sequence supplies local block time without seeking the
 source. Rendering reads typed track data without running package scripts.
 
+Media source 1.18 accepts `relativeToFirst: true` on linear Float outputs.
+It offsets the absolute track samples by the difference between the authored
+parameter and the first enabled track's From value. The authored value also
+applies before the first block and when a fade releases the track.
+
+Media source 1.19 lets an output declare `endpoints` as a pair of track-relative
+paths. Declare these as trailing optional parameters marked `compatibleAddition`
+with the same value type as the destination. The initial `from` and `to` paths
+remain the fallback for older rows. When a project opens with its package active,
+the host copies the legacy components into the typed parameters. The Inspector
+shows the pair for the selected property and retains the ordinary row rename action.
+
+Declare an optional track-relative `blend` path to a compatible Enum parameter
+with `Override` as its default and `Add` as the other value. Override supplies
+the interpolated track value. Add applies the interpolated offset to the base
+parameter, then Golden Timeline blends the result by the block's fade and overlap
+weights. Rotation offsets compose with the base orientation. This selector is
+available for continuous outputs and preserves the exact From and To values at
+the start and end of local interpolation. Destination constraints still apply.
+
+### Resolving a triangle view
+
+Media source 1.18 accepts an optional `resolveWhen` path on each geometry view.
+It names a required Boolean settings parameter. Declare `resolve: true` in the
+[triangle program](../../golden/crates/golden_video/triangles.md) and require triangle
+contract minor 1. The enabled view writes an RGBA16 float intermediate with
+`frame[6].w = 1`. Its fullscreen resolve samples that intermediate at binding
+19. Other views, and ordinary draws while the switch is off, render directly to
+the channel with `frame[6].w = 0`. The 3D Editor's orbit view also draws directly.
+
 ### Editing animated transforms
 
 A geometry source that declares both spatial and animation bindings gets the

@@ -1,6 +1,7 @@
 @group(0) @binding(0) var<uniform> frame: array<vec4f, 14>;
 @group(0) @binding(1) var<storage, read_write> pool: array<vec4f>;
 @group(0) @binding(2) var<storage, read> geometry: array<vec4f>;
+@group(0) @binding(19) var paper: texture_2d<f32>;
 
 @compute @workgroup_size(64)
 fn advance(@builtin(global_invocation_id) id: vec3u) {
@@ -51,6 +52,10 @@ struct Output {
 
 @vertex
 fn vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u32) -> Output {
+    if frame[1].w < -2.5 {
+        let corners = array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));
+        return Output(vec4f(corners[corner],0,1),vec3f(0));
+    }
     let sheet = array<vec3f, 6>(vec3f(-0.5, -0.5, 0.4), vec3f(0.5, -0.5, 0), vec3f(-0.5, 0.5, 0),
                               vec3f(-0.5, 0.5, 0), vec3f(0.5, -0.5, 0), vec3f(0.5, 0.5, 0.4));
     let ink = geometry[index].rgb * select(1.0, 0.55, corner < 3u);
@@ -60,5 +65,9 @@ fn vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u3
 
 @fragment
 fn pixel(in: Output) -> @location(0) vec4f {
+    if frame[1].w < -2.5 {
+        let ink = textureLoad(paper,vec2i(in.clip.xy),0);
+        return vec4f(ink.brg,ink.a);
+    }
     return vec4f(select(in.color, in.color.yzx, frame[6].x > 0.5), 1);
 }

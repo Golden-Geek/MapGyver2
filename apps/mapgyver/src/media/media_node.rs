@@ -612,7 +612,13 @@ impl Node for MediaNode {
         }
         self.publish_video(ctx, None);
         #[cfg(feature = "video-files")]
-        if self.kind() == MediaKind::Sequence {
+        if self.kind() == MediaKind::Sequence
+            || ctx.tree_snapshot().is_some_and(|tree| {
+                tree.find_child_by_decl_id(self.id(), "timeline")
+                    .and_then(|id| tree.node(id))
+                    .is_some_and(|node| node.node_type == "golden.timeline.sequence")
+            })
+        {
             let media = super::protocol::MediaId(self.node_data().meta.uuid);
             let lifetime = self.source_lifecycle.reader();
             ctx.register_ancestor_runtime(self.id(), move |owner| {

@@ -359,9 +359,9 @@ async function run(name) {
 		await set(particles, 'paused', { Bool: false });
 		if (checkCadence) {
 			assert(panel, 'editor pressure verifies the exposed rate through the debug frontend');
-			const readRate = panel.getByLabel('Particle editor target frame rate', { exact: true });
+			const readRate = panel.getByLabel('3D draft target frame rate', { exact: true });
 			const waitForRate = (fps) =>
-				readRate.filter({ hasText: new RegExp('^' + fps + ' fps$') }).waitFor({ timeout: 16000 });
+				readRate.filter({ hasText: new RegExp('^3D target · ' + fps + ' fps$') }).waitFor({ timeout: 16000 });
 			await waitForRate(30);
 			await delay(400);
 			const beforeLoad = await lastStep();

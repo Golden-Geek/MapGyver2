@@ -27,7 +27,7 @@ golden_core::define_node_enum!(
         ParticleCamera(crate::media::particle::CameraNode),
         ParticleBehaviorDefinition(crate::media::particle::behavior::DefinitionNode),
         ParticleBehaviorInstance(crate::media::particle::behavior::InstanceNode),
-        Sequence(golden_timeline::nodes::SequenceNode),
+        Sequence(golden_timeline::nodes::SequenceNode => crate::media::sequence::timeline),
         SequenceCueManager(golden_timeline::nodes::CueManagerNode),
         SequenceGroup(golden_timeline::nodes::GroupNode),
         SequenceCue(golden_timeline::nodes::CueNode),
@@ -274,6 +274,7 @@ impl ProjectLifecycle for AppNode {
     }
 
     fn prepare_project_candidate(engine: &mut AppEngine) -> Result<(), String> {
+        crate::media::extensions::prepare_animation_tracks(engine)?;
         crate::media::sequence::outputs::prepare_project(engine)?;
         crate::media::validate_project(engine)?;
         crate::recording::validate(engine)?;

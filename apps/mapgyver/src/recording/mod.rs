@@ -36,6 +36,9 @@ pub(crate) use service::{AudioHub, start};
 
 pub(crate) const NAMESPACE: &str = "mapgyver.recorder";
 const MAX_TRACKS: usize = 8;
+const MIN_EXPORT_SIDE: u32 = 16;
+const MAX_EXPORT_SIDE: u32 = 4096;
+const MAX_RECORDING_PIXELS: u64 = 2 * 3840 * 2160;
 
 #[golden_core::node("mapgyver.recorder", label = "Recorder")]
 #[children(
@@ -176,6 +179,12 @@ pub(super) enum Codec {
     H265,
     ProRes,
     Hap,
+}
+
+impl Codec {
+    fn extent_alignment(self) -> u32 {
+        if matches!(self, Self::Hap) { 4 } else { 2 }
+    }
 }
 
 #[derive(Clone)]
@@ -366,6 +375,7 @@ pub struct MediaExportRequest {
 struct MediaExportSettings {
     duration_seconds: Option<f64>,
     extent: [u32; 2],
+    source_extent: Option<[u32; 2]>,
     fps: u32,
     directory: String,
     codec: Codec,
@@ -458,15 +468,17 @@ pub(crate) fn inspect(engine: &AppEngine) -> Result<Value, String> {
 
 pub(crate) fn inspect_export(engine: &AppEngine, payload: &Value) -> Result<Value, String> {
     let source = serde_json::from_value(payload.clone()).map_err(|error| error.to_string())?;
-    let (_, duration) = export_source(engine, source)?;
+    let (track, duration) = export_source(engine, source)?;
     let node = recorder(engine).ok_or("Project Recorder is missing")?;
-    let size = node.extent.get_ref();
+    let codec = codec(node);
+    let source_extent = export_source_extent(engine, track.source);
     serde_json::to_value(MediaExportSettings {
         duration_seconds: duration.map(|duration| duration.as_secs_f64()),
-        extent: [size.x as u32, size.y as u32],
+        extent: default_export_extent(node, source_extent, codec),
+        source_extent,
         fps: *node.fps.get_ref() as u32,
         directory: node.directory.get_ref().clone(),
-        codec: codec(node),
+        codec,
     })
     .map_err(|error| error.to_string())
 }
@@ -584,6 +596,26 @@ fn export_source(engine: &AppEngine, source: NodeUuid) -> Result<(Track, Option<
     ))
 }
 
+fn export_source_extent(engine: &AppEngine, source: PreviewSource) -> Option<[u32; 2]> {
+    let extent = crate::media::resolution::channel_extent_with_file_metadata(engine, source.reference()?).ok()?;
+    Some([extent.width(), extent.height()])
+}
+
+fn default_export_extent(node: &RecorderNode, source_extent: Option<[u32; 2]>, codec: Codec) -> [u32; 2] {
+    let recorder = node.extent.get_ref();
+    let size = source_extent.map_or([recorder.x, recorder.y], |extent| extent.map(f64::from));
+    let [width, height] = size;
+    let scale = 1.0_f64
+        .max(f64::from(MIN_EXPORT_SIDE) / width.min(height))
+        .min(f64::from(MAX_EXPORT_SIDE) / width.max(height))
+        .min((MAX_RECORDING_PIXELS as f64 / (width * height)).sqrt());
+    let alignment = codec.extent_alignment();
+    size.map(|side| {
+        let aligned = (side * scale / f64::from(alignment)).floor() as u32 * alignment;
+        aligned.clamp(MIN_EXPORT_SIDE, MAX_EXPORT_SIDE)
+    })
+}
+
 fn codec(node: &RecorderNode) -> Codec {
     match node.codec.get_ref().as_str() {
         "H.265" => Codec::H265,
@@ -660,27 +692,35 @@ fn capture(engine: &AppEngine, node: &RecorderNode, export: Option<MediaExportRe
     if tracks.is_empty() && audio.is_empty() {
         return Err("Add a video track or assign a virtual audio output first".into());
     }
-    let size = export.as_ref().and_then(|request| request.extent).map_or_else(
-        || [node.extent.get_ref().x, node.extent.get_ref().y],
-        |extent| extent.map(f64::from),
-    );
-    let [width, height] = size.map(|dimension| dimension as u32);
     let codec = export
         .as_ref()
         .and_then(|request| request.codec)
         .unwrap_or_else(|| codec(node));
+    let size = if let Some(request) = &export {
+        request
+            .extent
+            .unwrap_or_else(|| default_export_extent(node, export_source_extent(engine, tracks[0].source), codec))
+            .map(f64::from)
+    } else {
+        [node.extent.get_ref().x, node.extent.get_ref().y]
+    };
+    let [width, height] = size.map(|dimension| dimension as u32);
     if !tracks.is_empty() {
-        let alignment = if matches!(codec, Codec::Hap) { 4 } else { 2 };
+        let alignment = codec.extent_alignment();
         if size != [f64::from(width), f64::from(height)] || width % alignment != 0 || height % alignment != 0 {
             return Err(format!(
                 "The selected format needs whole-pixel width and height divisible by {alignment}"
             ));
         }
-        if u64::from(width) * u64::from(height) * tracks.len() as u64 > 2 * 3840 * 2160 {
+        if u64::from(width) * u64::from(height) * tracks.len() as u64 > MAX_RECORDING_PIXELS {
             return Err("The combined recording resolution exceeds the two-UHD-frame pixel budget".into());
         }
     }
-    if export.is_some() && (!(16..=4096).contains(&width) || !(16..=4096).contains(&height)) {
+    if export.is_some()
+        && [width, height]
+            .iter()
+            .any(|side| !(MIN_EXPORT_SIDE..=MAX_EXPORT_SIDE).contains(side))
+    {
         return Err("Use a resolution between 16 and 4096 pixels per side".into());
     }
     let extent = Extent2D::new(width, height).map_err(|error| error.to_string())?;

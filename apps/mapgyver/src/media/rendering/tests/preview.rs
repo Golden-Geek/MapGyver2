@@ -426,6 +426,47 @@ fn check_particle_views(case: CameraCase) {
 }
 
 #[test]
+fn channel_status_keeps_its_extent_alongside_3d_editor_status() {
+    use crate::preview::{capture::capture_preview, protocol::PreviewSource};
+    let mut engine = engine();
+    let reference = create(&mut engine, MediaKind::SolidColor);
+    let extent = Extent2D::new(1920, 720).unwrap();
+    edit(
+        &mut engine,
+        MediaEdit::ConfigureMediaResolution {
+            media: reference.media,
+            size: SizePolicy::Fixed { extent },
+        },
+    );
+    let channel = PreviewSource::Channel { reference };
+    let capture = capture_preview(&engine, &[channel], 8, 8).unwrap();
+    let mut renderer = renderer();
+    let request = renderer.publish(capture.channels.clone(), routes(reference)).unwrap();
+    installed(&renderer, request);
+    let baseline = capture.statuses(renderer.channels());
+    assert_eq!(baseline.len(), 1);
+    assert_eq!(baseline[0].source, channel);
+    assert_eq!(baseline[0].extent, Some(extent));
+
+    for editor in [
+        PreviewSource::ParticleView { reference },
+        PreviewSource::BrowserParticleView {
+            reference,
+            view: uuid::Uuid::new_v4(),
+        },
+    ] {
+        let capture = capture_preview(&engine, &[editor, channel], 8, 8).unwrap();
+        let statuses = capture.statuses(renderer.channels());
+        assert_eq!(statuses.len(), 2);
+        assert!(statuses.contains(&baseline[0]));
+        let editor_status = statuses.iter().find(|status| status.source == editor).unwrap();
+        assert_eq!(editor_status.extent, Some(Extent2D::new(1280, 720).unwrap()));
+        assert!(editor_status.error.is_none());
+    }
+    close(renderer);
+}
+
+#[test]
 fn preview_reuses_channel_textures_and_withdraws_geometry_without_revoking_other_outputs() {
     let mut engine = engine();
     let reference = create(&mut engine, MediaKind::SolidColor);

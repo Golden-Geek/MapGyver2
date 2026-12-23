@@ -56,22 +56,25 @@ impl CapturedPreview {
         use crate::media::resolution::ChannelAvailability;
         let mut statuses = self.statuses.clone();
         for channel in channels {
-            let editor = self
+            // A 3D view shares channel demand and already has its own viewport status.
+            let cell_editor = self
                 .editors
                 .iter()
-                .find(|source| source.reference() == Some(channel.reference))
+                .find(|source| {
+                    matches!(source, PreviewSource::MatrixCell { .. }) && source.reference() == Some(channel.reference)
+                })
                 .copied();
-            let editor_dependency = editor.and_then(|_| self.channels.editor_dependency(channel.reference));
+            let editor_dependency = cell_editor.and_then(|_| self.channels.editor_dependency(channel.reference));
             let source_channel = editor_dependency
                 .and_then(|reference| channels.iter().find(|channel| channel.reference == reference))
                 .unwrap_or(channel);
-            let (error, message) = if editor.is_some() && editor_dependency.is_none() {
+            let (error, message) = if cell_editor.is_some() && editor_dependency.is_none() {
                 (Some("Assign media to this cell to see a preview.".into()), None)
             } else {
                 warnings::channel(&self.channels, channels, source_channel)
             };
             statuses.push(PreviewStatus {
-                source: editor.unwrap_or(PreviewSource::Channel {
+                source: cell_editor.unwrap_or(PreviewSource::Channel {
                     reference: channel.reference,
                 }),
                 extent: channel.resolution.extent,

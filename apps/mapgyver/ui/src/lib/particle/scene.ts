@@ -203,7 +203,8 @@ export function objectFor(
 		fields?: Record<string, UiNodeDto | null | undefined>;
 		unitExtent?: V3;
 		guideSize?: number;
-	}
+	},
+	preview?: ReadonlyMap<number, ParamValue>
 ): SpatialObject | null {
 	if (node.node_type === behaviorDefinitionType) return null;
 	const declaredKind = external?.kind ?? kinds[node.node_type as keyof typeof kinds];
@@ -284,7 +285,14 @@ export function objectFor(
 			: null;
 	const params: SpatialObject['params'] = {};
 	const values = new Map<string, ParamValue>();
-	for (const child of groupParams ?? particleParameterChildren(session, node)) {
+	function sampled(child: UiNodeDto): UiNodeDto {
+		const value = preview?.get(child.node_id);
+		return value && child.data.kind === 'parameter'
+			? { ...child, data: { ...child.data, param: { ...child.data.param, value } } }
+			: child;
+	}
+	for (const parameter of groupParams ?? particleParameterChildren(session, node)) {
+		const child = sampled(parameter);
 		if (child.data.kind !== 'parameter') continue;
 		// Older hosts use lens/projection for the lens, not the camera's projection mode.
 		const field =
@@ -304,12 +312,14 @@ export function objectFor(
 	}
 	if (external) {
 		for (const role of roles) {
-			const child = external.roles[role];
+			const field = external.roles[role];
+			const child = field && sampled(field);
 			if (child?.data.kind === 'parameter' && child.data.param.value.kind === roleKinds[role])
 				params[role] = child as ParameterNode;
 		}
 		for (const [name, child] of Object.entries(external.fields ?? {}))
-			if (child?.data.kind === 'parameter') values.set(name, child.data.param.value);
+			if (child?.data.kind === 'parameter')
+				values.set(name, preview?.get(child.node_id) ?? child.data.param.value);
 	}
 	const kind = declaredKind ?? (Object.keys(params).length ? 'spatial' : null);
 	if (!kind) return null;

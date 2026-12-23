@@ -2,7 +2,9 @@
 	import { ConfirmationDialog } from 'golden_ui';
 	import { outgoingCaption } from './references';
 	import ReferenceBoard from './ReferenceBoard.svelte';
-	import { displayRow, focusTree } from './focus';
+	import { displayRow } from './focus';
+	import FocusOutliner from './FocusOutliner.svelte';
+	import GenerationProvider from './GenerationProvider.svelte';
 	import { generation, ratios, type Ratio } from './generation.svelte';
 	const job = $derived(generation.current);
 	let expanded = $state(false);
@@ -90,30 +92,36 @@
 				id: 'save',
 				label: 'Save settings',
 				tone: 'primary' as const,
-				disabled: !job.validSize,
+				disabled: !job.validSize || job.savingAiPreference,
 				action: () => active.saveSettings()
 			});
 		else if (job.phase === 'ready')
 			buttons.push({
 				id: 'generate',
 				label: job.references.length ? 'Review & send' : 'Generate',
-				disabled: !job.source?.model,
+				disabled: !job.source?.model || job.savingAiPreference,
 				tone: 'primary' as const,
 				action: () => active.request()
 			});
 		if (job.phase === 'ready' && !job.dirty && job.source?.model && job.source.focusService)
-			buttons.push({ id: 'focus', label: 'Revise scene', action: () => active.focus() });
+			buttons.push({
+				id: 'focus',
+				label: 'Revise scene',
+				disabled: job.savingAiPreference,
+				action: () => active.focus()
+			});
 		if (job.phase === 'focus') {
 			buttons.push({
 				id: 'suggest',
 				label: job.references.length ? 'Review & send' : 'Suggest changes',
 				tone: 'primary' as const,
-				disabled: !job.canEdit,
+				disabled: !job.source?.model || !job.canEdit || job.savingAiPreference,
 				action: () => active.request()
 			});
 			buttons.push({
 				id: 'back',
 				label: 'Back',
+				disabled: job.savingAiPreference,
 				action: () => {
 					active.error = '';
 					active.phase = 'ready';
@@ -154,7 +162,7 @@
 		buttons.push({
 			id: 'close',
 			label: job.phase === 'failed' ? 'Close' : 'Cancel',
-			disabled: job.phase === 'applying',
+			disabled: job.phase === 'applying' || job.savingAiPreference,
 			action: () => active.close()
 		});
 		return buttons;
@@ -181,10 +189,14 @@
 			<img class="expanded" alt="Enlarged draft frames in timeline order" src={job.sheet} />
 		{:else if job.source}
 			{@const source = job.source}
-			<div class="provider">
-				<strong>{providers[source.provider] ?? source.provider}</strong><span
-					>{source.model || 'Local frame edits only · Choose a model in Preferences for AI'}</span>
-			</div>
+			{#if job.canConfigureAi}
+				<GenerationProvider {job} />
+			{:else}
+				<div class="provider">
+					<strong>{providers[source.provider] ?? source.provider}</strong>
+					{#if source.model}<span>{source.model}</span>{/if}
+				</div>
+			{/if}
 			{#if job.referencePage === 'edit'}
 				<ReferenceBoard
 					bind:entries={job.references}
@@ -319,59 +331,26 @@
 							: 'Generate sends these directions without images. Review the draft before applying changes.'}</small>
 			{:else if job.phase === 'focus'}
 				{@const scope = job.scope}
-				{@const tree = focusTree(job.rows, job.filter, job.collapsedFolders)}
-				{@const picked = new Set([...job.picked, ...scope.references])}
 				<div class="brief selection">
 					<label
 						>Requested changes
 						<textarea
 							rows="3"
 							bind:value={job.prompt}
-							placeholder="Describe what should change in the scene."></textarea>
+							placeholder="Describe the edit. Use @name or select targets in the outliner."
+						></textarea>
 					</label>
 					<small
-						>Clear the selection to revise the whole scene. Select targets or use @name,
-						@group:name, or @track:name.property to narrow the edit.</small>
-					<div class="filter">
-						<input
-							type="search"
-							aria-label="Filter targets"
-							placeholder="Filter objects and tracks"
-							bind:value={job.filter} />
-						<strong>{scope.wholeScene ? 'Whole scene' : scope.targets.length + ' selected'}</strong>
-						{#if job.picked.length}
-							<button
-								type="button"
-								class="clear-targets"
-								onclick={() => job?.setPicked(job.picked, false)}>Clear selection</button>
-						{/if}
-					</div>
-					<div class="targets">
-						{#each tree as entry (entry.id)}
-							{@const selected = entry.members.filter((id) => picked.has(id)).length}
-							<div class="target-row" style:padding-inline-start={0.6 + entry.depth * 1.2 + 'rem'}>
-								{#if entry.expanded !== undefined}
-									<button
-										class="folder-toggle"
-										type="button"
-										aria-expanded={entry.expanded}
-										aria-label={(entry.expanded ? 'Collapse ' : 'Expand ') + entry.label}
-										disabled={!!job.filter.trim()}
-										onclick={() => job?.toggleFolder(entry.id)}
-										>{entry.expanded ? '▾' : '▸'}</button>
-								{/if}
-								<label>
-									<input
-										type="checkbox"
-										checked={selected === entry.members.length}
-										indeterminate={selected > 0 && selected < entry.members.length}
-										disabled={entry.members.every((id) => scope.references.has(id))}
-										onchange={(e) => job?.setPicked(entry.members, e.currentTarget.checked)} />
-									<span class:folder={entry.expanded !== undefined}>{entry.label}</span>
-								</label>
-							</div>
-						{/each}
-					</div>
+						>Clear the selection to revise the whole scene. Use @group:name for a group or
+						@track:name.property for motion. Quote names containing spaces.</small>
+					<FocusOutliner
+						session={job.session}
+						media={job.media}
+						targets={job.rows}
+						references={scope.references}
+						bind:picked={job.picked}
+						bind:query={job.filter} />
+					{#if scope.wholeScene}<strong>Whole scene</strong>{/if}
 					{#each scope.errors as error}<span class="issue">{error}</span>{/each}
 					{#if scope.targets.length}
 						<details open={!scope.wholeScene}>
@@ -518,7 +497,7 @@
 				<div class="attachments">
 					<button
 						type="button"
-						disabled={job.phase === 'ready' && job.dirty}
+						disabled={job.savingAiPreference || (job.phase === 'ready' && job.dirty)}
 						onclick={() => {
 							if (job) {
 								job.error = '';
@@ -611,52 +590,6 @@
 
 	.selection {
 		grid-template-rows: auto;
-	}
-	.selection .filter,
-	.selection .target-row,
-	.selection .target-row label {
-		display: flex;
-		align-items: center;
-		gap: 0.65rem;
-	}
-	.selection .filter input {
-		flex: 1;
-	}
-	.selection .targets {
-		overflow: auto;
-		max-height: 22vh;
-		min-height: 5rem;
-		background: rgb(0 0 0 / 15%);
-		border-radius: 0.4rem;
-	}
-	.selection .target-row {
-		padding: 0.4rem 0.6rem;
-	}
-	.selection .target-row label {
-		flex: 1;
-		cursor: pointer;
-		overflow-wrap: anywhere;
-	}
-	.selection .target-row:has(:checked) {
-		background: rgb(94 147 211 / 25%);
-	}
-	.selection .folder-toggle,
-	.selection .clear-targets {
-		padding: 0;
-		border: 0;
-		background: transparent;
-		color: inherit;
-		cursor: pointer;
-	}
-	.selection .clear-targets {
-		text-decoration: underline;
-	}
-	.selection .target-row .folder {
-		font-weight: 600;
-	}
-	.selection .targets input {
-		inline-size: auto;
-		accent-color: var(--gc-color-selection);
 	}
 	.selection summary {
 		cursor: pointer;

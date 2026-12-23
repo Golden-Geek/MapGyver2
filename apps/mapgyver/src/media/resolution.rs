@@ -20,7 +20,22 @@ pub fn default_canvas() -> Extent2D {
 /// Authored sizing first; automatic IO sources use fenced preparation metadata, never engine IO.
 pub(crate) fn channel_extent(
     engine: &crate::app::AppEngine,
+    reference: super::protocol::ChannelReference,
+) -> Result<Extent2D, String> {
+    resolve_channel_extent(engine, reference, false)
+}
+
+pub(crate) fn channel_extent_with_file_metadata(
+    engine: &crate::app::AppEngine,
+    reference: super::protocol::ChannelReference,
+) -> Result<Extent2D, String> {
+    resolve_channel_extent(engine, reference, true)
+}
+
+fn resolve_channel_extent(
+    engine: &crate::app::AppEngine,
     mut reference: super::protocol::ChannelReference,
+    probe_files: bool,
 ) -> Result<Extent2D, String> {
     let mut seen = std::collections::HashSet::new();
     // Validate virtual channel membership once; do not resolve the full Reference chain per hop.
@@ -53,9 +68,21 @@ pub(crate) fn channel_extent(
         let Some(crate::app::AppNode::MediaManager(manager)) = engine.nodes.get(manager) else {
             unreachable!()
         };
-        return manager.resolutions.extent(reference).ok_or_else(|| {
-            "source dimensions are unavailable; wait for source preparation or configure its Resolution".into()
-        });
+        return manager
+            .resolutions
+            .extent(reference)
+            .or_else(|| {
+                if probe_files {
+                    manager
+                        .resolutions
+                        .file_extent(&definition.source, engine.project_directory())
+                } else {
+                    None
+                }
+            })
+            .ok_or_else(|| {
+                "source dimensions are unavailable; wait for source preparation or configure its Resolution".into()
+            });
     }
 }
 

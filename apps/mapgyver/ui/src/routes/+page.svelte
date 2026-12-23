@@ -37,6 +37,7 @@
 	import CompositionPanel from '../lib/spatial/SpatialPanel.svelte';
 	import MatrixPanel from '../lib/matrix/MatrixPanel.svelte';
 	import SequenceEditorPanel from '../lib/timeline/SequenceEditorPanel.svelte';
+	import GeometryTrackInspector from '../lib/timeline/GeometryTrackInspector.svelte';
 	import { sceneEditor } from '../lib/media/editors';
 	import ParticleEditorPanel from '../lib/particle/ParticleEditorPanel.svelte';
 	import DomainInspector from '../lib/DomainInspector.svelte';
@@ -77,6 +78,22 @@
 	registerMediaContextMenus(recorder.openExport, () => recorder.canExport);
 	registerCompositionContextMenu();
 	registerActionIcon('remove', removeIcon);
+	registerNodeInspectorMatcher(
+		'mapgyver.geometry-track',
+		(node) => {
+			if (node.user_item_kind !== 'golden.extension.row') return false;
+			const graph = appState.session?.graph.state;
+			let parent = node.node_id;
+			for (let depth = 0; graph && depth < 3; depth++) {
+				const id = graph.parentById.get(parent);
+				if (id === undefined) return false;
+				if (graph.nodesById.get(id)?.node_type === 'golden.timeline.clip') return true;
+				parent = id;
+			}
+			return false;
+		},
+		{ component: GeometryTrackInspector }
+	);
 	registerNodeInspectorMatcher(
 		'mapgyver.derived.channels',
 		(node) => {

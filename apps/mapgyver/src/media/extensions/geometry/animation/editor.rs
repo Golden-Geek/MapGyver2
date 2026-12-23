@@ -2,7 +2,7 @@
 //! Resolve all addresses and validate the entire gesture sample before enqueueing.
 use super::{
     AppEngine, Layout, Mode, Node, NodeId, NodeUuid, ParamValue, Playback, Samples, Track, adjustments, angles,
-    children, convert, live_field, quat, read, sequence,
+    children, convert, quat, read, sequence,
 };
 use crate::{app::AppNode, media::extensions::active_source};
 use golden_core::{edit::Edit, parameter::ParameterEventBehaviour};
@@ -22,6 +22,7 @@ pub(in crate::media::extensions) fn describe(
     owner: NodeId,
     root: NodeId,
     layout: &Layout,
+    live: Option<&Value>,
 ) -> Result<Value, String> {
     let mut result = layout.describe();
     let (Some(animation), Some(_)) = (&layout.animation, &layout.spatial) else {
@@ -29,31 +30,46 @@ pub(in crate::media::extensions) fn describe(
     };
     let timeline = sequence::sequence_node(engine, owner)?;
     let now = Instant::now();
-    let at = sequence::sample_position(timeline, None, now)?;
     let tracks = animation.tracks(engine, layout, root, timeline, false)?;
     let mut links: Vec<_> = tracks
         .iter()
         .flat_map(|(id, tracks)| tracks.iter().map(move |track| [track.clip, track.row, *id]))
         .collect();
     links.sort_unstable_by_key(|[clip, row, field]| (clip.0, row.0, field.0));
-    let mut pose = Samples::new();
-    if timeline.node_data().effective_enabled {
-        animation.sample_tracks(
-            engine,
-            tracks,
-            Playback {
-                clock: None,
-                owner,
-                parent: None,
-                export: false,
-                observed: now,
-                curves: &OnceCell::new(),
-            },
-            &mut pose,
-        )?;
-    }
+    let active = timeline.node_data().effective_enabled;
+    let playing = active && playing(engine, timeline);
+    let playback = Playback {
+        clock: None,
+        owner,
+        parent: None,
+        export: false,
+        observed: now,
+        curves: &OnceCell::new(),
+    };
+    let (at, pose) = if let Some(fields) = live.filter(|_| playing) {
+        let fields = fields
+            .as_array()
+            .filter(|fields| fields.len() <= 512)
+            .ok_or("Too many live gizmo fields")?;
+        let requested = fields
+            .iter()
+            .cloned()
+            .map(serde_json::from_value)
+            .collect::<Result<HashSet<NodeId>, _>>()
+            .map_err(|error| error.to_string())?;
+        let (at, pose, window) = animation.preview_window(engine, timeline, tracks, &requested, &playback)?;
+        result["motionWindow"] = window;
+        (at, pose)
+    } else {
+        let at = sequence::sample_position(timeline, None, now)?;
+        let mut pose = Samples::new();
+        if active {
+            animation.sample_tracks(engine, tracks, playback, &mut pose)?;
+        }
+        (at, pose)
+    };
     result["motion"] = json!({"sequence":timeline.node_data().meta.uuid,"at":at.to_string(),"fps":timeline.fps(),
-        "playing":playing(engine,timeline),"links":links,"pose":pose});
+        "playing":playing,"links":links,"pose":pose});
     Ok(result)
 }
 
@@ -149,7 +165,7 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: Value) -> Result<Ve
     let Some(AppNode::Media(media)) = engine.nodes.get(owner) else {
         return Err("Expected media".into());
     };
-    let (root, source, _) = active_source(engine, media).ok_or("This scene is unavailable")?;
+    let (root, source, _) = active_source(engine, media)?;
     let layout = source.geometry.ok_or("Missing geometry bindings")?;
     let spatial = layout.spatial.as_ref().ok_or("Missing spatial roles")?;
     let animation = layout.animation.as_ref().ok_or("Missing motion binding")?;
@@ -248,10 +264,8 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: Value) -> Result<Ve
             // The same world transform applied to every endpoint commutes
             // with interpolation. Local correction curves remain unchanged.
             let mut ids = HashSet::from([id]);
-            for track in entries {
-                for path in [&animation.from, &animation.to] {
-                    ids.insert(live_field(engine, track.row, path).ok_or("Missing motion endpoint")?);
-                }
+            for track in entries.iter().filter(|track| !track.additive) {
+                ids.extend(track.endpoints);
             }
             for field in ids {
                 let old = vector(&read(engine, field).ok_or("Invalid motion endpoint")?)?;

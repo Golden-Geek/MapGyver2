@@ -1,7 +1,7 @@
 //! A focused patch updates existing parameters by local row UUID and field.
 //! No provider can supply a node address, a replacement collection or a layer.
 use super::super::{
-    AuthoredDefinition, ContractKey, ExtensionCatalogContext, Field, Schema, field,
+    AuthoredDefinition, ContractKey, ExtensionCatalogContext, Field, Schema, field, geometry,
     input::{declared_field, live_field},
     string,
 };
@@ -131,6 +131,17 @@ struct Row<'a> {
     id: NodeId,
     fields: &'a [LocalId],
     timing: Option<(NodeUuid, f64, f64)>,
+}
+
+impl Row<'_> {
+    fn field(&self, engine: &AppEngine, geometry: Option<&geometry::Binding>, field: &LocalId) -> Option<NodeId> {
+        if self.timing.is_some()
+            && let Some(id) = geometry.and_then(|layout| layout.track_field(engine, self.id, field))
+        {
+            return Some(id);
+        }
+        live_field(engine, self.id, std::slice::from_ref(field))
+    }
 }
 
 impl Binding {
@@ -274,13 +285,14 @@ impl Binding {
         engine: &AppEngine,
         root: NodeId,
         sequence: Option<&SequenceNode>,
+        geometry: Option<&geometry::Binding>,
     ) -> Result<Value, String> {
         let mut result = vec![];
         for row in self.rows(engine, root, sequence)? {
             let node = engine.nodes.get(row.id).ok_or("Missing focus row")?.node_data();
             let meta = &node.meta;
             let read = |field: &LocalId| -> Result<ParamValue, String> {
-                let id = live_field(engine, row.id, std::slice::from_ref(field)).ok_or("Missing focused parameter")?;
+                let id = row.field(engine, geometry, field).ok_or("Missing focused parameter")?;
                 Ok(engine
                     .nodes
                     .get(id)
@@ -298,6 +310,9 @@ impl Binding {
                 item["clip"] = json!(clip);
                 item["name"] = json!(name(&t.target)?);
                 item["property"] = json!(name(&t.property)?);
+                if let Some(blend) = geometry.and_then(|layout| layout.track_blend(engine, row.id)) {
+                    item["blend"] = json!(blend);
+                }
                 item["start"] = json!(start);
                 item["duration"] = json!(duration);
             } else {
@@ -355,6 +370,7 @@ impl Binding {
         engine: &AppEngine,
         root: NodeId,
         sequence: Option<&SequenceNode>,
+        geometry: Option<&geometry::Binding>,
         patch: Patch,
     ) -> Result<Vec<Edit>, String> {
         let rows = self.rows(engine, root, sequence)?;
@@ -388,7 +404,9 @@ impl Binding {
             if !row.fields.contains(&change.field) {
                 return Err("Field outside the selected scope".into());
             }
-            let id = live_field(engine, row.id, &[change.field]).ok_or("Missing focus field")?;
+            let id = row
+                .field(engine, geometry, &change.field)
+                .ok_or("Missing focus field")?;
             if !touched.insert(id) {
                 return Err("Duplicate focus field".into());
             }

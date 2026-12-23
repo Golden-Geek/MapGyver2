@@ -21,6 +21,21 @@ struct Lane {
     segments: HashMap<NodeId, Segment>,
 }
 
+impl Lane {
+    fn value(
+        &self,
+        at: u64,
+        fade: Option<&PreparedBlockFade>,
+        active: &mut Vec<golden_timeline::BlockSample>,
+    ) -> Option<ParamValue> {
+        let value = contribute(at, &self.base, &self.entries, &self.layer, fade, active, |track, t| {
+            Ok(self.segments[&track.row].sample(t))
+        })
+        .ok()??;
+        prepare_param_value_for_target_owned(value, &self.base, &self.constraints).ok()
+    }
+}
+
 enum Timing {
     Live(PlaybackCursor),
     #[cfg(browser_preview)]
@@ -124,22 +139,12 @@ impl Binding {
                 }
             }
         }
-        for (id, mut entries) in tracks {
+        for (id, entries) in tracks {
             let Some((uniform, slots)) = slots.remove(&id) else {
                 continue;
             };
-            let field = engine
-                .nodes
-                .get(id)
-                .and_then(Node::engine_process_tree_parameter_state)
-                .ok_or("Missing animation field")?;
-            let base = samples.get(&id).cloned().unwrap_or(field.value);
-            let lanes = Lanes::from_value(&base).ok_or("Invalid animation base")?;
-            entries.sort_by_key(|t| t.block.start);
-            let layer = BlockLayer::new(entries.iter().map(|t| t.block).collect())?;
-            let mut segments = HashMap::with_capacity(entries.len());
-            for track in &entries {
-                let segment = self.segment(engine, track, playback, &lanes)?;
+            let lane = self.compile_lane(engine, id, slots, entries, playback, samples.get(&id).cloned())?;
+            for segment in lane.segments.values() {
                 let keys = segment
                     .progress
                     .iter()
@@ -149,17 +154,8 @@ impl Binding {
                 motion.retained = motion
                     .retained
                     .saturating_add(2 * size_of::<Segment>() + size_of::<Track>() * 4 + keys * 512);
-                segments.insert(track.row, segment);
             }
-            motion.retained += 2 * size_of::<Lane>() + slots.capacity() * size_of::<usize>();
-            let lane = Lane {
-                slots,
-                entries,
-                base,
-                constraints: field.constraints,
-                layer,
-                segments,
-            };
+            motion.retained += 2 * size_of::<Lane>() + lane.slots.capacity() * size_of::<usize>();
             if uniform {
                 motion.uniforms.push(lane);
             } else {
@@ -174,6 +170,88 @@ impl Binding {
             let _ = media.sampled_transport.set((timeline.id(), param.id()));
         }
         Ok(Some(Arc::new(motion)))
+    }
+
+    fn compile_lane(
+        &self,
+        engine: &AppEngine,
+        id: NodeId,
+        slots: Vec<usize>,
+        mut entries: Vec<Track>,
+        playback: &Playback<'_>,
+        base: Option<ParamValue>,
+    ) -> Result<Lane, String> {
+        let field = engine
+            .nodes
+            .get(id)
+            .and_then(Node::engine_process_tree_parameter_state)
+            .ok_or("Missing animation field")?;
+        let base = base.unwrap_or(field.value);
+        let lanes = Lanes::from_value(&base).ok_or("Invalid animation base")?;
+        entries.sort_by_key(|track| track.block.start);
+        let layer = BlockLayer::new(entries.iter().map(|track| track.block).collect())?;
+        let segments = entries
+            .iter()
+            .map(|track| {
+                self.segment(engine, track, playback, &lanes)
+                    .map(|segment| (track.row, segment))
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Lane {
+            slots,
+            base,
+            constraints: field.constraints,
+            entries,
+            layer,
+            segments,
+        })
+    }
+
+    /// Sample a short window on the current transport clock. Reuse the compiled
+    /// curves across the window, and send only transforms the editor can display.
+    pub(super) fn preview_window(
+        &self,
+        engine: &AppEngine,
+        timeline: &golden_timeline::nodes::SequenceNode,
+        mut tracks: HashMap<NodeId, Vec<Track>>,
+        requested: &HashSet<NodeId>,
+        playback: &Playback<'_>,
+    ) -> Result<(u64, Samples, serde_json::Value), String> {
+        const SAMPLES: usize = 31;
+        const RATE: u32 = 30;
+        let lanes = requested
+            .iter()
+            .filter_map(|id| tracks.remove(id).map(|entries| (*id, entries)))
+            .map(|(id, entries)| {
+                self.compile_lane(engine, id, Vec::new(), entries, playback, None)
+                    .map(|lane| (id, lane))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let fade = prepare_block_fade(engine).ok();
+        let mut active = Vec::new();
+        let now = Instant::now();
+        let at = sequence::sample_position(timeline, None, now)?;
+        let frames = (0..SAMPLES)
+            .map(|index| {
+                let time = now + Duration::from_secs_f64(index as f64 / f64::from(RATE));
+                let position = sequence::sample_position(timeline, None, time)?;
+                Ok(lanes
+                    .iter()
+                    .filter_map(|(id, lane)| {
+                        lane.value(position, fade.as_ref(), &mut active)
+                            .map(|value| (*id, value))
+                    })
+                    .collect::<Samples>())
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        let sent = Instant::now();
+        let window = serde_json::json!({
+            "rate": RATE,
+            "frames": frames,
+            "ageMs": sent.duration_since(now).as_secs_f64()*1000.,
+            "processingMs": sent.duration_since(playback.observed).as_secs_f64()*1000.,
+        });
+        Ok((at, frames.into_iter().next().unwrap_or_default(), window))
     }
 }
 
@@ -218,19 +296,10 @@ impl Motion {
     fn write(&self, at: u64, lanes: &[Lane], out: &mut [[f32; 4]]) {
         let mut active = Vec::new();
         for lane in lanes {
-            let Ok(Some(value)) = contribute(
-                at,
-                &lane.base,
-                &lane.entries,
-                &lane.layer,
-                self.fade.as_ref(),
-                &mut active,
-                |track, t| Ok(lane.segments[&track.row].sample(t)),
-            ) else {
-                continue;
-            };
-            if let Ok(value) = prepare_param_value_for_target_owned(value, &lane.base, &lane.constraints)
-                && let Some(value) = vector(&value)
+            if let Some(value) = lane
+                .value(at, self.fade.as_ref(), &mut active)
+                .as_ref()
+                .and_then(vector)
             {
                 for &slot in &lane.slots {
                     out[slot] = value;

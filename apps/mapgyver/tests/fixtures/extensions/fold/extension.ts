@@ -10,8 +10,8 @@ export default defineExtension({
 	version: '2.0.0',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 1, minMinor: 8 },
-		{ id: 'golden.video.triangles', major: 1, minMinor: 0 }
+		{ id: 'mapgyver.media.source', major: 1, minMinor: 19 },
+		{ id: 'golden.video.triangles', major: 1, minMinor: 1 }
 	],
 	permissions: [{ kind: 'gpu', scope: 'triangles', required: true }],
 	views: [
@@ -139,6 +139,48 @@ export default defineExtension({
 										policy: 'Reject'
 									}
 								}
+							},
+							{
+								id: 'angle_start',
+								label: 'Initial angle',
+								help: '',
+								required: false,
+								compatibleAddition: true,
+								definition: {
+									kind: 'parameter' as const,
+									default: { Float: 0 },
+									constraints: { policy: 'Reject' as const }
+								}
+							},
+							{
+								id: 'angle_end',
+								label: 'Final angle',
+								help: '',
+								required: false,
+								compatibleAddition: true,
+								definition: {
+									kind: 'parameter',
+									default: { Float: 0 },
+									constraints: { policy: 'Reject' }
+								}
+							},
+							{
+								id: 'composition',
+								label: 'Composition',
+								help: '',
+								required: false,
+								compatibleAddition: true,
+								definition: {
+									kind: 'parameter',
+									default: { Enum: 'Override' },
+									constraints: {
+										policy: 'Reject',
+										enum_options: [
+											{ variant_id: 'replace', label: 'Replace', value: { Enum: 'Override' } },
+											{ variant_id: 'offset', label: 'Offset', value: { Enum: 'Add' } }
+										]
+									}
+								}
 							}
 						]
 					}
@@ -147,10 +189,21 @@ export default defineExtension({
 		},
 		{
 			id: settings,
-			schema: 2,
+			schema: 3,
 			label: 'Paper fold',
 			help: '',
 			fields: [
+				{
+					id: 'recolor',
+					label: 'Recolor Back',
+					help: '',
+					required: true,
+					definition: {
+						kind: 'parameter',
+						default: { Bool: false },
+						constraints: { policy: 'Reject' }
+					}
+				},
 				{
 					id: 'passes',
 					label: 'Paper layers',
@@ -351,10 +404,18 @@ export default defineExtension({
 						property: ['component'],
 						from: ['initial'],
 						to: ['final'],
+						blend: ['composition'],
 						outputs: [
 							{ target: 'paper', property: 'Ink', path: ['paper', 'ink'], mode: 'linear' },
 							{ target: 'paper', property: 'Slide', path: ['paper', 'anchor'], mode: 'linear' },
-							{ target: 'paper', property: 'Turn', path: ['paper', 'tilt'], mode: 'rotation' }
+							{ target: 'paper', property: 'Turn', path: ['paper', 'tilt'], mode: 'rotation' },
+							{
+								target: 'paper',
+								property: 'Lens',
+								path: ['view', 'angle'],
+								mode: 'linear',
+								endpoints: [['angle_start'], ['angle_end']]
+							}
 						]
 					},
 					spatial: {
@@ -375,7 +436,7 @@ export default defineExtension({
 					},
 					views: [
 						{ id: 'front', label: 'Front', enabled: true },
-						{ id: 'reverse', label: 'Back', enabled: true }
+						{ id: 'reverse', label: 'Back', enabled: true, resolveWhen: ['recolor'] }
 					],
 					uniforms: [
 						['view', 'origin'],

@@ -38,6 +38,7 @@ pub(super) fn channel_result(engine: &AppEngine, reference: ChannelReference) ->
 
 pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Value) -> Option<Result<Value, String>> {
     match operation {
+        "geometryTrack" => return Some(super::extensions::geometry::track_authoring::inspect(engine, payload)),
         "clipLayout" => return Some(super::extensions::clip_layout::inspect(engine, payload)),
         "hasMediaGeneration" | "mediaGenerationInputs" => {
             return Some(super::extensions::edits::generation(

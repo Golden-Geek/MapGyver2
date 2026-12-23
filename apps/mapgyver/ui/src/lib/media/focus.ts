@@ -1,4 +1,4 @@
-import type { WorkbenchSession } from 'golden_ui';
+import type { NodeId, UiNodeDto, WorkbenchSession } from 'golden_ui';
 import { authoredRowLabel } from './authored-rows.ts';
 
 type Numeric = Record<string, number | number[]>;
@@ -13,6 +13,7 @@ export type FocusRow = {
 	context?: Record<string, Numeric>;
 	clip?: string;
 	property?: string;
+	blend?: string;
 	start?: number;
 	duration?: number;
 	values: Record<string, Numeric>;
@@ -31,47 +32,61 @@ export function displayRow(row: FocusRow) {
 		: authoredRowLabel(row.label, row.name) + (row.enabled === false ? ' · Disabled' : '');
 }
 
-export function focusTree(rows: FocusRow[], filter: string, collapsed: Set<string>) {
-	const members = new Map<string, string[]>();
-	for (const row of rows)
-		for (const folder of row.folders ?? []) {
-			if (!members.has(folder.id)) members.set(folder.id, []);
-			members.get(folder.id)!.push(row.id);
+type FocusBranch = {
+	target?: FocusRow;
+	targets: string[];
+	selectable: boolean;
+	search: string;
+};
+
+/** Project only the authored paths that lead to targets approved by the host. */
+export function focusHierarchy(
+	graph: WorkbenchSession['graph']['state'],
+	media: string,
+	rows: FocusRow[]
+) {
+	const byId = new Map(rows.map((row) => [row.id, row]));
+	const branches = new Map<NodeId, FocusBranch>();
+	const paths = new Set<NodeId>();
+	let root: NodeId | null = null;
+	for (const node of graph.nodesById.values()) {
+		const target = byId.get(node.uuid);
+		if (!target) continue;
+		const ancestors: UiNodeDto[] = [];
+		let parent = graph.nodesById.get(graph.parentById.get(node.node_id) ?? -1);
+		while (parent && parent.uuid !== media) {
+			ancestors.push(parent);
+			parent = graph.nodesById.get(graph.parentById.get(parent.node_id) ?? -1);
 		}
-	const term = filter.trim().toLowerCase();
-	const seen = new Set<string>();
-	const visible: {
-		id: string;
-		label: string;
-		depth: number;
-		members: string[];
-		expanded?: boolean;
-	}[] = [];
-	for (const row of rows) {
-		const folders = row.folders ?? [];
-		const label = displayRow(row);
-		if (
-			term &&
-			![label, row.name, row.group ?? '', ...folders.map((folder) => folder.label)].some((value) =>
-				value.toLowerCase().includes(term)
-			)
-		)
-			continue;
-		let show = true;
-		for (const [depth, folder] of folders.entries()) {
-			const expanded = !!term || !collapsed.has(folder.id);
-			if (!seen.has(folder.id)) {
-				seen.add(folder.id);
-				visible.push({ ...folder, depth, members: members.get(folder.id)!, expanded });
+		if (!parent) continue;
+		root = parent.node_id;
+		paths.add(root);
+		const labels: string[] = [];
+		for (const ancestor of ancestors.reverse()) {
+			paths.add(ancestor.node_id);
+			const visible = target.clip
+				? ancestor.node_type.startsWith('golden.timeline.')
+				: ancestor.node_type === 'folder' &&
+					!['parameters', 'extension_settings'].includes(ancestor.decl_id);
+			if (!visible) continue;
+			labels.push(ancestor.meta.label);
+			let branch = branches.get(ancestor.node_id);
+			if (!branch) {
+				branch = { targets: [], selectable: !target.clip, search: labels.join(' ').toLowerCase() };
+				branches.set(ancestor.node_id, branch);
 			}
-			if (!expanded) {
-				show = false;
-				break;
-			}
+			branch.targets.push(target.id);
 		}
-		if (show) visible.push({ id: row.id, label, depth: folders.length, members: [row.id] });
+		branches.set(node.node_id, {
+			target,
+			targets: [target.id],
+			selectable: true,
+			search: [...labels, displayRow(target), target.name, target.group ?? '']
+				.join(' ')
+				.toLowerCase()
+		});
 	}
-	return visible;
+	return { root, branches, paths };
 }
 
 export function selection(session: WorkbenchSession, rows: FocusRow[]) {
@@ -151,20 +166,23 @@ function numbers(value: Numeric) {
 export function focusedInput(prompt: string, targets: FocusRow[]) {
 	return {
 		prompt: prompt.trim(),
-		rows: targets.map(({ name, property, start, duration, group, values, enabled, context }) => ({
-			name,
-			...(context && {
-				enabled,
-				context: Object.fromEntries(
-					Object.entries(context).map(([field, value]) => [field, numbers(value)])
+		rows: targets.map(
+			({ name, property, blend, start, duration, group, values, enabled, context }) => ({
+				name,
+				...(context && {
+					enabled,
+					context: Object.fromEntries(
+						Object.entries(context).map(([field, value]) => [field, numbers(value)])
+					)
+				}),
+				...(group && { group }),
+				...(property && { property, start, duration }),
+				...(blend && { blend }),
+				values: Object.fromEntries(
+					Object.entries(values).map(([field, value]) => [field, numbers(value)])
 				)
-			}),
-			...(group && { group }),
-			...(property && { property, start, duration }),
-			values: Object.fromEntries(
-				Object.entries(values).map(([field, value]) => [field, numbers(value)])
-			)
-		}))
+			})
+		)
 	};
 }
 
@@ -185,7 +203,8 @@ export function sceneContext(baseline: string[], rows: FocusRow[]) {
 }
 
 export function focusedChanges(result: unknown, targets: FocusRow[]) {
-	const reply = result as { changes: Change[] };
+	const reply = result as { changes: Change[]; issue?: string };
+	if (typeof reply?.issue === 'string' && reply.issue) throw Error(reply.issue);
 	if (!Array.isArray(reply?.changes) || !reply.changes.length)
 		throw Error('The model returned no changes.');
 	const seen = new Set<string>();

@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 mod animation;
 pub(super) mod items;
+pub(in crate::media) use animation::authoring as track_authoring;
 pub(in crate::media) use animation::editor;
 mod spatial;
 pub(in crate::media) use animation::{FrameClock, Playback};
@@ -32,11 +33,12 @@ pub(super) fn key() -> &'static ContractKey {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct View {
     id: LocalId,
     label: String,
     enabled: bool,
+    resolve_when: Option<Path>,
 }
 
 type Path = Vec<LocalId>;
@@ -74,6 +76,10 @@ pub(super) fn schema() -> Schema {
                             field("id", string(64)),
                             field("label", string(96)),
                             field("enabled", Schema::Boolean),
+                            Field {
+                                required: false,
+                                ..field("resolveWhen", path())
+                            },
                         ],
                     },
                 ),
@@ -154,6 +160,21 @@ impl Binding {
             return Err(reject(
                 "Triangle programs require five view registers followed by one register per required numeric uniform",
             ));
+        }
+        for path in self.views.iter().filter_map(|view| view.resolve_when.as_ref()) {
+            if !program.resolve.unwrap_or_default()
+                || !matches!(
+                    declared_field(fields, path),
+                    Some(AuthoredDefinition::Parameter {
+                        default: super::ParamValue::Bool(_),
+                        ..
+                    })
+                )
+            {
+                return Err(reject(
+                    "A geometry resolve requires a resolving program and a Boolean switch",
+                ));
+            }
         }
         let rows = match &self.collection {
             Some(path) => {
@@ -338,18 +359,27 @@ impl Binding {
         samples: &Samples,
         staged: Option<Vec<&NodeTree>>,
     ) -> Result<Source, String> {
-        let read = |scope, path: &Path| {
+        let value = |scope, path: &Path| {
             let node = live_field(engine, scope, path).ok_or("Missing geometry parameter")?;
-            match samples.get(&node) {
-                Some(sample) => vector(sample),
-                None => engine
-                    .nodes
-                    .get(node)
-                    .and_then(Node::engine_param_snapshot)
-                    .and_then(|p| vector(&p.value)),
-            }
-            .ok_or("Expected a finite numeric geometry value")
+            samples
+                .get(&node)
+                .cloned()
+                .or_else(|| {
+                    engine
+                        .nodes
+                        .get(node)
+                        .and_then(Node::engine_param_snapshot)
+                        .map(|p| p.value)
+                })
+                .ok_or("Missing geometry parameter value")
         };
+        let read = |scope, path| vector(&value(scope, path)?).ok_or("Expected a finite numeric geometry value");
+        let resolve = self.views[view as usize]
+            .resolve_when
+            .as_ref()
+            .map(|path| value(root, path))
+            .transpose()?
+            .is_some_and(|value| matches!(value, super::ParamValue::Bool(true)));
         let mut parameters = vec![[0.; 4]; VIEW_SLOTS];
         for path in &self.uniforms {
             parameters.push(read(root, path)?);
@@ -401,6 +431,7 @@ impl Binding {
             motion: None,
             editor: self.spatial.is_some(),
             view,
+            resolve,
             data: Arc::new(Data {
                 renderer,
                 parameters: parameters.into(),
@@ -430,6 +461,7 @@ pub(in crate::media) struct Source {
     motion: Option<Arc<animation::frame::Motion>>,
     editor: bool,
     view: u32,
+    resolve: bool,
     data: Arc<Data>,
 }
 
@@ -538,21 +570,41 @@ impl Prepared {
         Ok((texture, RenderOperation::Procedure(dispatch)))
     }
 
-    pub(in crate::media) fn view(&self, owner: TextureId) -> Result<RenderOperation, String> {
+    pub(in crate::media) fn has_resolve(&self) -> bool {
+        self.source.resolve
+    }
+
+    fn view_prefix(&self, intermediate: bool) -> RasterParameters {
         let mut prefix = [[0.; 4]; VIEW_SLOTS];
         prefix[VIEW_SLOTS - 1] = self.source.data.parameters[VIEW_SLOTS - 1];
         prefix[VIEW_SLOTS - 1][0] = self.source.view as f32;
+        prefix[VIEW_SLOTS - 1][3] = f32::from(u8::from(intermediate));
+        RasterParameters::new(&prefix).unwrap()
+    }
+
+    pub(in crate::media) fn view(&self, owner: TextureId) -> Result<RenderOperation, String> {
         self.program
             .value()
             .map_err(|e| e.message.clone())?
-            .view(owner, RasterParameters::new(&prefix).unwrap())
-            .map(|raster| {
-                RenderOperation::ProcedureRaster(if let Some(motion) = &self.source.motion {
-                    raster.with_frame_parameters(motion.clone())
-                } else {
-                    raster
-                })
-            })
+            .view(owner, self.view_prefix(self.has_resolve()))
+            .map(|raster| self.operation(raster))
             .map_err(|e| e.to_string())
+    }
+
+    pub(in crate::media) fn resolve(&self, owner: TextureId, surface: TextureId) -> Result<RenderOperation, String> {
+        self.program
+            .value()
+            .map_err(|e| e.message.clone())?
+            .resolve(owner, surface, self.view_prefix(false))
+            .map(|raster| self.operation(raster))
+            .map_err(|e| e.to_string())
+    }
+
+    fn operation(&self, raster: golden_video::plan::ProcedureRaster) -> RenderOperation {
+        RenderOperation::ProcedureRaster(if let Some(motion) = &self.source.motion {
+            raster.with_frame_parameters(motion.clone())
+        } else {
+            raster
+        })
     }
 }

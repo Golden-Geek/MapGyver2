@@ -265,7 +265,8 @@ pub(super) fn build(
         |_channel| {
             #[cfg(particle_gpu)]
             if let Some(PreparedSource::Geometry(view)) = paint.get(&_channel.reference) {
-                return (1, 1 + usize::from(view.has_input()));
+                let resolve = usize::from(view.has_resolve());
+                return (1 + resolve, 1 + usize::from(view.has_input()) + 2 * resolve);
             }
             #[cfg(particle_gpu)]
             if let Some(PreparedSource::Field(field)) = paint.get(&_channel.reference) {
@@ -352,6 +353,8 @@ pub(super) fn build(
                     field: None,
                     #[cfg(particle_gpu)]
                     geometry: None,
+                    #[cfg(particle_gpu)]
+                    geometry_surface: None,
                     #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
                     subtitles: None,
                     sender_external_only: false,
@@ -377,6 +380,8 @@ pub(super) fn build(
             };
             #[cfg(particle_gpu)]
             let previous_geometry = entry.geometry.take();
+            #[cfg(particle_gpu)]
+            let previous_geometry_surface = entry.geometry_surface.take();
             #[cfg(particle_gpu)]
             entry.optical_flows.clear();
             #[cfg(particle_gpu)]
@@ -759,8 +764,22 @@ pub(super) fn build(
                                     ) {
                                         Ok((targets, draw)) => {
                                             entry.geometry = Some(targets);
-                                            operation = draw;
-                                            resolution.availability = ChannelAvailability::Ready;
+                                            match super::geometry::resolve(
+                                                view,
+                                                targets.owner,
+                                                draw,
+                                                previous_geometry_surface,
+                                                &mut submission.plan,
+                                                next,
+                                                extent,
+                                            ) {
+                                                Ok((surface, draw)) => {
+                                                    entry.geometry_surface = surface;
+                                                    operation = draw;
+                                                    resolution.availability = ChannelAvailability::Ready;
+                                                }
+                                                Err(error) => extension_failure = Some(error.into()),
+                                            }
                                         }
                                         Err(e) => extension_failure = Some(e.into()),
                                     }
@@ -1304,7 +1323,8 @@ pub(super) fn build(
                 .field
                 .into_iter()
                 .flat_map(super::field::Targets::textures)
-                .chain(entry.geometry.map(|t| t.owner));
+                .chain(entry.geometry.map(|t| t.owner))
+                .chain(entry.geometry_surface);
             #[cfg(not(particle_gpu))]
             let field = std::iter::empty();
             #[cfg(particle_gpu)]

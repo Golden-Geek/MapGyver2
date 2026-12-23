@@ -4,8 +4,12 @@
 
 Right-click a Media or Channel and choose **Export Media**, or select it and use
 **Export selected media** in the Recorder panel. A Media uses its primary output. A Channel
-exports that output. The dialog offers resolution, frame rate, video format and output folder.
-It opens with the Recorder's settings and shares its folder organization and file naming rules.
+exports that output. The dialog starts at the selected output's resolution, adjusted to fit
+the encoder's dimension limits. Editing either dimension scales the other to preserve the
+source aspect ratio, with rounding for the selected format. Turn on **Allow anamorphic
+stretching** to set width and height independently. If the source dimensions are unavailable,
+the dialog uses the Recorder's resolution. Frame rate, format, and folder defaults come from
+the Recorder, along with folder organization and file naming rules.
 
 - **Automatic** exports the authored duration of a Sequence or an extension timeline, or the
   selected playback range of a video file. For a looping timeline, it exports one cycle.

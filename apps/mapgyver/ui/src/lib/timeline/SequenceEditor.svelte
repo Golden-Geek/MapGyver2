@@ -39,6 +39,7 @@
 	import SequenceFilmstrip from './SequenceFilmstrip.svelte';
 	import SequenceAnimationLane from './SequenceAnimationLane.svelte';
 	import SequenceWaveform from './SequenceWaveform.svelte';
+	import { sequenceScrub } from './sequence-scrub.svelte';
 	import { FilmstripCache } from './filmstrip-cache.svelte';
 	import { mediaIcons } from '../icons/tree';
 	import type { MediaKind } from '../media/generated/MediaKind';
@@ -274,12 +275,12 @@
 	}
 
 	const duration = $derived(scalar(sequence, 'duration_ms', 30000));
-	let seekFeedback = $state.raw<{ generation: number; value: number } | null>(null);
-	const position = $derived(
-		seekFeedback?.generation === session.snapshotGeneration
-			? seekFeedback.value
-			: scalar(sequence, 'position_ms')
+	const scrub = sequenceScrub(
+		() => session,
+		() => sequence,
+		(error) => (message = error)
 	);
+	const position = $derived(scrub.position ?? scalar(sequence, 'position_ms'));
 	const fps = $derived(scalar(sequence, 'fps', 60));
 	const playing = $derived(flag('playing'));
 	const movingView = $derived.by(() => {
@@ -951,54 +952,7 @@
 					}
 				);
 	}
-	let scrubGeneration: number | null = null;
-	let seekFinished = Promise.resolve();
-	function queueSeek(intent: ParameterEdit, generation: number, final: boolean) {
-		const sent = seekFinished.then(() => {
-			if (
-				session.snapshotGeneration === generation &&
-				session.graph.state.nodesById.getByUuid(sequence.uuid)
-			)
-				return send(intent);
-		});
-		// Preview points can coalesce within a scrub, but never across its release.
-		if (final) seekFinished = sent;
-		return sent;
-	}
-	function cancelSeek() {
-		seekFeedback = null;
-		const generation = scrubGeneration;
-		scrubGeneration = null;
-		if (
-			generation === session.snapshotGeneration &&
-			session.graph.state.nodesById.getByUuid(sequence.uuid)
-		)
-			queueSeek(set(sequence, 'cancel_preview', { kind: 'trigger' }), generation, true);
-	}
-	onDestroy(cancelSeek);
-	function seek(value: number, phase: 'drag' | 'commit' | 'cancel') {
-		if (phase === 'cancel') return cancelSeek();
-		if (scrubGeneration !== null && scrubGeneration !== session.snapshotGeneration) {
-			if (phase === 'commit') scrubGeneration = null;
-			return;
-		}
-		const generation = session.snapshotGeneration;
-		scrubGeneration = phase === 'drag' ? generation : null;
-		const feedback = { generation, value };
-		seekFeedback = feedback;
-		const sent = queueSeek(
-			set(sequence, phase === 'drag' ? 'preview_position_ms' : 'position_ms', {
-				kind: 'float',
-				value
-			}),
-			generation,
-			phase === 'commit'
-		);
-		if (phase === 'commit')
-			void sent.then(() => {
-				if (seekFeedback === feedback) seekFeedback = null;
-			});
-	}
+	onDestroy(() => scrub.seek(0, 'cancel'));
 	// Golden owns scrubbing and range zoom. The editor adds its own Shift snap targets
 	// and distinguishes a ruler context click from Golden's right-button drag.
 	let shiftScrub = false;
@@ -1024,7 +978,7 @@
 			);
 		}
 		if (phase !== 'drag') shiftScrub = false;
-		seek(value, phase);
+		scrub.seek(value, phase);
 	}
 	function changeDuration(value: number) {
 		void editTogether('Edit sequence duration', [
@@ -1236,7 +1190,7 @@
 						event?.isComposing
 					)
 						return false;
-					if (!event?.repeat && scrubGeneration === null && !rulerPress && !liveEdits.size) {
+					if (!event?.repeat && !scrub.dragging && !rulerPress && !liveEdits.size) {
 						if (command === 'view.home') setShortcutView(null, focused);
 						else {
 							const next = frameSelection(focused);
