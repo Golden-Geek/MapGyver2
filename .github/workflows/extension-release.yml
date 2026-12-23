@@ -1,0 +1,118 @@
+name: Package a MapGyver extension
+
+on:
+  workflow_call:
+    inputs:
+      archive_name:
+        description: Archive filename prefix
+        required: true
+        type: string
+      host_sdk_ref:
+        description: MapGyver2 commit containing the exported host SDK
+        required: true
+        type: string
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: Golden-Geek/MapGyver2
+          ref: ${{ inputs.host_sdk_ref }}
+          path: .mapgyver-host
+          sparse-checkout: docs/reference/extension-sdk
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          repository: Golden-Geek/GoldenCore
+          ref: 6fb218585bbc6f9f89ce1c779b5e8d20453e8e00
+          path: .golden-author
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .golden-author/.nvmrc
+          cache: npm
+          cache-dependency-path: .golden-author/package-lock.json
+      - name: Install pinned SDK tools
+        run: |
+          test "$(npm --version)" = 11.17.0
+          rustup toolchain install "$(cat .golden-author/tools/bootstrap/rust-version)" --profile minimal
+          npm ci --prefix .golden-author
+          cargo +"$(cat .golden-author/tools/bootstrap/rust-version)" build --locked --release \
+            --manifest-path .golden-author/Cargo.toml -p golden_extensions --bin golden_extension_archive
+      - name: Prepare package sources
+        env:
+          GOLDEN_AUTHOR: ${{ github.workspace }}/.golden-author
+        run: |
+          if [[ -f tools/prepare-release.sh ]]; then
+            bash tools/prepare-release.sh
+          fi
+      - name: Pack and verify the tag
+        env:
+          ARCHIVE_NAME: ${{ inputs.archive_name }}
+          GOLDEN_EXTENSION_ARCHIVE: ${{ github.workspace }}/.golden-author/target/release/golden_extension_archive
+        run: |
+          [[ "$ARCHIVE_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]
+          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == v* ]]
+          version=${GITHUB_REF_NAME#v}
+          [[ "$version" =~ ^[0-9][0-9A-Za-z.+-]{0,255}$ ]]
+          output="$RUNNER_TEMP/package/$ARCHIVE_NAME-$version.golden-extension"
+          mkdir -p "$(dirname "$output")"
+          tool=.golden-author/packages/golden-extension-tool/cli.mjs
+          sdk=.mapgyver-host/docs/reference/extension-sdk/sdk.json
+          node "$tool" pack . --host "$sdk" --out "$output" --json > "$RUNNER_TEMP/packed.json"
+          node "$tool" validate "$output" --host "$sdk" --json > "$RUNNER_TEMP/validated.json"
+          node --input-type=module - "$RUNNER_TEMP/validated.json" "$version" <<'JS'
+          import { readFileSync } from 'node:fs';
+          const [path, version] = process.argv.slice(2);
+          const report = JSON.parse(readFileSync(path, 'utf8'));
+          if (report.inspection.manifest.version !== version) {
+            throw Error(`The tag v${version} must match package version ${report.inspection.manifest.version}.`);
+          }
+          if (report.structure !== 'valid' || !report.compatibility?.compatible) {
+            throw Error('The archive did not pass host SDK validation.');
+          }
+          JS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: extension-release
+          path: ${{ runner.temp }}/package/*.golden-extension
+          if-no-files-found: error
+
+  publish:
+    needs: package
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: extension-release
+          path: ${{ runner.temp }}/package
+      - name: Publish the verified archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          archives=("$RUNNER_TEMP"/package/*.golden-extension)
+          test "${#archives[@]}" -eq 1
+          archive=${archives[0]}
+          tag=$GITHUB_REF_NAME
+          if release=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,assets); then
+            if [[ $(jq -r '.isDraft' <<< "$release") == false ]]; then
+              jq -e --arg name "${archive##*/}" '.assets | any(.name == $name)' <<< "$release"
+              exit
+            fi
+          else
+            gh release create "$tag" -R "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes
+          fi
+          gh release upload "$tag" "$archive" -R "$GITHUB_REPOSITORY" --clobber
+          options=()
+          if [[ ${tag%%+*} == *-* ]]; then options+=(--prerelease); fi
+          gh release edit "$tag" -R "$GITHUB_REPOSITORY" --draft=false "${options[@]}"
