@@ -3,6 +3,10 @@ name: Package a MapGyver extension
 on:
   workflow_call:
     inputs:
+      tag:
+        description: Existing version tag to package
+        required: true
+        type: string
       archive_name:
         description: Archive filename prefix
         required: true
@@ -20,6 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
       - uses: actions/checkout@v6
         with:
@@ -57,11 +62,12 @@ jobs:
       - name: Pack and verify the tag
         env:
           ARCHIVE_NAME: ${{ inputs.archive_name }}
+          RELEASE_TAG: ${{ inputs.tag }}
           GOLDEN_EXTENSION_ARCHIVE: ${{ github.workspace }}/.golden-author/target/release/golden_extension_archive
         run: |
           [[ "$ARCHIVE_NAME" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]
-          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" == v* ]]
-          version=${GITHUB_REF_NAME#v}
+          [[ "$RELEASE_TAG" == v* ]]
+          version=${RELEASE_TAG#v}
           [[ "$version" =~ ^[0-9][0-9A-Za-z.+-]{0,255}$ ]]
           output="$RUNNER_TEMP/package/$ARCHIVE_NAME-$version.golden-extension"
           mkdir -p "$(dirname "$output")"
@@ -99,12 +105,13 @@ jobs:
       - name: Publish the verified archive
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
           shopt -s nullglob
           archives=("$RUNNER_TEMP"/package/*.golden-extension)
           test "${#archives[@]}" -eq 1
           archive=${archives[0]}
-          tag=$GITHUB_REF_NAME
+          tag=$RELEASE_TAG
           if release=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft,assets); then
             if [[ $(jq -r '.isDraft' <<< "$release") == false ]]; then
               jq -e --arg name "${archive##*/}" '.assets | any(.name == $name)' <<< "$release"
