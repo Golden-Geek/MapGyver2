@@ -1,5 +1,9 @@
 use super::*;
 
+#[cfg(native_d3d11)]
+mod flat_scene;
+mod poses;
+
 fn track(start: u64, additive: bool) -> Track {
     Track {
         clip: NodeId(0),

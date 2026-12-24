@@ -548,6 +548,9 @@ jobs:
           cargo build --locked -p MapGyver --no-default-features --features native-video --bin MapGyver
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node apps/mapgyver/tests/browser/native-extension-timeline.mjs "$env:RUNNER_TEMP/timeline"
+      - name: Check geometry animation and reference poses
+        shell: pwsh
+        run: cargo test-fast --locked -p MapGyver --no-default-features --features native-video --lib geometry::animation::tests
       - name: Exercise both editors, camera gestures and channel previews on the same host
         if: inputs.video_offscreen
         shell: pwsh
@@ -556,6 +559,22 @@ jobs:
         if: inputs.video_offscreen
         shell: pwsh
         run: node extensions/previs/tests/optics.mjs "$env:RUNNER_TEMP/optics"
+      - name: Measure flat geometry sampling, uploads and rendering
+        if: inputs.video_offscreen
+        shell: pwsh
+        run: |
+          $adapter = Get-CimInstance Win32_VideoController |
+            Where-Object PNPDeviceID -Match '^PCI\\VEN_(10DE|8086|1002)' |
+            Sort-Object Name | Select-Object -First 1
+          if (!$adapter) {
+            Write-Warning 'No hardware D3D11 adapter is available for the flat scene measurement.'
+            exit 0
+          }
+          $env:MAPGYVER_SCENE_ADAPTER = $adapter.Name
+          $env:MAPGYVER_SCENE_BASELINE = "$env:RUNNER_TEMP/flat-scene.json"
+          $env:MAPGYVER_TEST_PREVIS_ARCHIVE = "$env:RUNNER_TEMP/optics/previs.golden-extension"
+          $env:MAPGYVER_TEST_PREVIS_EXAMPLE = (Resolve-Path 'extensions/previs/examples/Carriage-100kmh-optics.mapgyver').Path
+          cargo test-fast --locked -p MapGyver --no-default-features --features native-video --lib flat_scene_baseline -- --ignored --test-threads=1
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
@@ -572,6 +591,7 @@ jobs:
             ${{ runner.temp }}/optics/*.png
             ${{ runner.temp }}/optics/*.jpg
             ${{ runner.temp }}/optics/app.log
+            ${{ runner.temp }}/flat-scene.json
           if-no-files-found: ignore
 
   extension-graph:
