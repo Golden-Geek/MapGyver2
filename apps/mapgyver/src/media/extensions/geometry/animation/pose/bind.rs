@@ -25,11 +25,11 @@ impl Geometry {
     }
 }
 
-fn field(engine: &AppEngine, root: NodeId, path: &Path) -> Result<NodeId, String> {
+pub(super) fn field(engine: &AppEngine, root: NodeId, path: &Path) -> Result<NodeId, String> {
     live_field(engine, root, path).ok_or_else(|| format!("Missing field {path:?} on {root:?}"))
 }
 
-fn reference(engine: &AppEngine, id: Option<NodeId>) -> Result<NodeReference, String> {
+pub(super) fn reference(engine: &AppEngine, id: Option<NodeId>) -> Result<NodeReference, String> {
     let Some(id) = id else {
         return Ok(NodeReference::empty());
     };

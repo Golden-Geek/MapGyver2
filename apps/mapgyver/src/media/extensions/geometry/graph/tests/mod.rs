@@ -21,6 +21,7 @@ use golden_timeline::nodes::CLIP_LAYER;
 use golden_video::procedure::ProcedureFrameParameters;
 use serde_json::{Value, json};
 use std::sync::atomic::AtomicBool;
+mod assembly;
 
 include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -52,6 +53,12 @@ fn package() -> PackageArtifact {
     source["editor"] = json!("scene");
     let mut types = rig_types();
     let fields = types[0]["fields"].as_array_mut().unwrap();
+    let parts = fields.iter_mut().find(|f| f["id"] == "parts").unwrap();
+    parts["definition"]["fields"].as_array_mut().unwrap().push(folder(
+        "socket",
+        vec![param("link", ParamValue::Reference(NodeReference::empty()))],
+    ));
+    fields.push(param("bookmark", ParamValue::Reference(NodeReference::empty())));
     for (key, id) in [("eyeParent", "eye-parent"), ("targetParent", "target-parent")] {
         fields.push(param(id, ParamValue::Reference(NodeReference::empty())));
         source["geometry"]["camera"][key] = json!([id]);
@@ -63,7 +70,10 @@ fn package() -> PackageArtifact {
         "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":0},{"id":"golden.video.triangles","major":1,"minMinor":1}],
         "permissions":[{"kind":"gpu","scope":"triangles","required":true}],
         "authoredTypes":types,
-        "views":[{"id":"scene","label":"3D Editor","target":"lab.rig:settings","module":"ui/guide.js","category":"3D"}],
+        "views":[
+            {"id":"assembly-tools","label":"Inspection tools","target":"lab.rig:settings","module":"ui/tools.js"},
+            {"id":"scene","label":"3D Editor","target":"lab.rig:settings","module":"ui/guide.js","category":"3D"}
+        ],
         "contributes":[
             {"id":"lens","contract":"mapgyver.media.source","major":2,"kind":"contribute","data":camera},
             {"id":"background","contract":"golden.video.triangles","major":1,"kind":"contribute","execution":"video",
@@ -77,6 +87,10 @@ fn package() -> PackageArtifact {
     let camera_program =
         json!({"shader":"camera.wgsl","capacity":1,"stride":16,"vertices":3,"parameters":9,"inputs":0});
     let assets = [
+        (
+            "ui/tools.js".parse().unwrap(),
+            b"export default () => 'Inspect the hinge clearance'".to_vec(),
+        ),
         (
             "ui/guide.js".parse().unwrap(),
             b"export default function mount() {}".to_vec(),

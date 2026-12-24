@@ -11,6 +11,7 @@
 	import type { UiCreatableUserItem } from 'golden_ui';
 	import type { SpatialObject } from './scene';
 	import { assemblyRows, type Assembly } from './attachment-graph';
+	import AssemblyActions from './AssemblyActions.svelte';
 	import type { SceneItems } from './spatial-bindings';
 	import { MEDIA_NAMESPACE } from '../media/generated/constants';
 	import { forceIcon } from '../icons/particle';
@@ -252,8 +253,21 @@
 		const entry = menus.find(({ parent }) => String(parent) === choice.item_kind);
 		if (entry) await createUserItemAndSelect(entry.parent, entry.item);
 	};
+	// Undo can publish the collection before the corresponding pose arrives.
+	// Wait for matching membership before sending another guarded action.
+	const awaitingPose = $derived(
+		assembly &&
+			collection &&
+			(assembly.graph.length !== paths.size ||
+				assembly.graph.some(
+					(row) => !paths.has(row.node) || session.getNodeData(row.node)?.uuid !== row.id
+				))
+	);
 	const blocked = $derived(
-		session.status !== 'connected' || session.loading.visible || session.hasActiveEditSession
+		session.status !== 'connected' ||
+			session.loading.visible ||
+			session.hasActiveEditSession ||
+			!!awaitingPose
 	);
 	const items = $derived(
 		addTarget.creatable_user_items?.map((item) =>
@@ -463,23 +477,37 @@
 				</div>
 			{/each}
 		</div>
-		{#if attached && selected?.fields?.parent != null}
-			<fieldset class="attachment" disabled={playing || blocked || busy}>
-				<legend>Parent</legend>
-				<select aria-label="Attachment parent" bind:value={nextParent}>
-					<option value="">Scene root</option>
-					{#each parentOptions as { node } (node.uuid)}
-						<option value={node.uuid}>{display(node)}</option>
-					{/each}
-				</select>
-				{#if nextParent !== (selected.parent ?? '')}
-					{#if animated}<p>
-							Reparenting can change the animated path. A world pose holds only at this frame.
-						</p>{/if}
-					<button onclick={() => reparent('world')}>Keep world pose here</button>
-					<button onclick={() => reparent('local')}>Keep local transform</button>
+		{#if assembly && selected}
+			<div class="assembly-tools">
+				{#if attached && selected.fields?.parent != null}
+					<fieldset class="attachment" disabled={playing || blocked || busy}>
+						<legend>Parent</legend>
+						<select aria-label="Attachment parent" bind:value={nextParent}>
+							<option value="">Scene root</option>
+							{#each parentOptions as { node } (node.uuid)}
+								<option value={node.uuid}>{display(node)}</option>
+							{/each}
+						</select>
+						{#if nextParent !== (selected.parent ?? '')}
+							{#if animated}<p>
+									Reparenting can change the animated path. A world pose holds only at this frame.
+								</p>{/if}
+							<button onclick={() => reparent('world')}>Keep world pose here</button>
+							<button onclick={() => reparent('local')}>Keep local transform</button>
+						{/if}
+					</fieldset>
 				{/if}
-			</fieldset>
+				{#key selected.id}
+					<AssemblyActions
+						{session}
+						media={media.uuid}
+						{assembly}
+						{selected}
+						{refresh}
+						animated={!!animated}
+						disabled={!!playing || blocked || busy} />
+				{/key}
+			</div>
 		{/if}
 	{:else}
 		<ManagerListPanel
@@ -508,6 +536,11 @@
 		min-width: 0;
 		padding: 0.45rem;
 		border: 1px solid #8da6c340;
+	}
+	.assembly-tools {
+		display: grid;
+		gap: 0.4rem;
+		min-width: 0;
 	}
 	.attachment p {
 		margin: 0;

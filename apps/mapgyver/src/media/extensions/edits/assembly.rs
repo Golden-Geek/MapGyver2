@@ -1,0 +1,368 @@
+//! Resolve structural actions from the installed graph, never client-supplied
+//! destinations. The application operation owns the atomic history journal.
+use super::{AppEngine, AppNode, Edit, MediaId, Node, NodeId, ParamValue, Value, authoring, children, json, target};
+use crate::media::{
+    extensions::{
+        active_source,
+        geometry::{
+            MAX_DEPTH,
+            pose::{Clock, Sample, Values},
+        },
+        input::live_field,
+        source_contract::Geometry,
+    },
+    sequence::animation::{MAX_LANES, lanes},
+};
+use golden_core::{
+    app::ProjectNode,
+    node::{NodeReference, NodeUuid},
+    parameter::ParameterEventBehaviour,
+    ui_sync::UiDuplicateNodeSpec,
+};
+use serde::Deserialize;
+use std::collections::{HashMap, HashSet};
+
+#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum Mode {
+    Duplicate,
+    Subtree,
+    Retain,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Request {
+    media: MediaId,
+    guard: Value,
+    at: String,
+    row: NodeUuid,
+    mode: Mode,
+    review: Option<Value>,
+}
+
+fn ancestors(engine: &AppEngine, node: NodeId) -> impl Iterator<Item = NodeId> + '_ {
+    std::iter::successors(Some(node), |id| engine.nodes.get(*id)?.node_data().parent)
+}
+
+// The generic tree must not silently remove a rig via a row or one of its
+// folders. Removing the owning media still uses normal media policy.
+pub(in crate::media) fn validate_removals(engine: &AppEngine, selected: &HashSet<NodeId>) -> Result<(), String> {
+    let mut checked = HashSet::new();
+    for &id in selected {
+        let Some(media) = ancestors(engine, id).find_map(|p| match engine.nodes.get(p) {
+            Some(AppNode::Media(media)) => Some(media),
+            _ => None,
+        }) else {
+            continue;
+        };
+        if !checked.insert(media.id()) || ancestors(engine, media.id()).any(|p| selected.contains(&p)) {
+            continue;
+        }
+        let Ok((root, source, _)) = active_source(engine, media) else {
+            continue;
+        };
+        let Some(graph) = source.graph.filter(|g| g.spatial.is_some()) else {
+            continue;
+        };
+        let Some(collection) = graph.collection.and_then(|path| live_field(engine, root, &path)) else {
+            continue;
+        };
+        if engine
+            .authored_collection_rows(collection)
+            .any(|row| ancestors(engine, row.id()).any(|p| selected.contains(&p)))
+        {
+            return Err("Use Delete in the 3D Editor to review the assembly and its tracks".into());
+        }
+    }
+    Ok(())
+}
+
+fn identity(engine: &AppEngine, id: NodeId) -> NodeUuid {
+    engine
+        .nodes
+        .get(id)
+        .expect("live assembly member")
+        .node_data()
+        .meta
+        .uuid
+}
+
+fn describe(engine: &AppEngine, id: NodeId) -> Value {
+    let mut labels = ancestors(engine, id)
+        .take_while(|p| *p != engine.root)
+        .map(|p| engine.nodes.get(p).unwrap().node_data().meta.label.as_str())
+        .collect::<Vec<_>>();
+    labels.reverse();
+    json!({"id":identity(engine,id),"label":labels.last(),"path":labels.join(" / ")})
+}
+
+fn include(engine: &AppEngine, root: NodeId, ids: &mut HashSet<NodeUuid>) {
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        ids.insert(identity(engine, node));
+        pending.extend(children(engine, node).map(Node::id));
+    }
+}
+
+struct Plan {
+    geometry: Geometry,
+    media: NodeId,
+    at: u64,
+    roots: Vec<NodeId>,
+    changes: Vec<(NodeId, ParamValue)>,
+    review: Value,
+}
+
+impl Request {
+    fn plan(&self, engine: &AppEngine) -> Result<Plan, String> {
+        let t = target(engine, self.media)?;
+        if self.guard != t.guard {
+            return Err("The assembly changed. Review it again.".into());
+        }
+        let geometry = t.graph.ok_or("Missing spatial graph")?;
+        let (media, _) = authoring::media(engine, self.media)?;
+        let at = geometry.edit_time(engine, media, &self.at)?;
+        let graph = geometry.compile_pose(engine, media, MAX_DEPTH)?;
+        let root = graph.index(self.row).ok_or("Unknown assembly member")?;
+        if graph.rows()[root].spatial.is_none() {
+            return Err("This collection has no spatial binding".into());
+        }
+        let mut selected = HashSet::new();
+        let mut pending = vec![root];
+        while let Some(i) = pending.pop() {
+            selected.insert(graph.rows()[i].uuid);
+            if self.mode != Mode::Retain {
+                pending.extend(graph.children(i));
+            }
+        }
+        let mut roots = graph
+            .rows()
+            .iter()
+            .filter(|row| selected.contains(&row.uuid))
+            .map(|row| row.node)
+            .collect::<Vec<_>>();
+        let rows: Vec<_> = roots.iter().map(|&id| describe(engine, id)).collect();
+        let tracks = geometry.assembly_tracks(engine, media, &selected)?;
+        let mut clips = HashSet::new();
+        for track in &tracks {
+            clips.insert(track.clip);
+            roots.push(track.row);
+        }
+        let mut ids = HashSet::new();
+        for &id in &roots {
+            include(engine, id, &mut ids);
+        }
+        let mut motion = Vec::new();
+        for track in tracks {
+            let target = engine.node_id_by_uuid(track.target).ok_or("Missing track target")?;
+            let mut item = describe(engine, track.row);
+            item["target"] = describe(engine, target);
+            item["property"] = json!(track.property);
+            item["clip"] = describe(engine, track.clip);
+            motion.push(item);
+        }
+        // Correction lanes reference endpoint parameters below the authored tracks.
+        let mut clips = clips.into_iter().collect::<Vec<_>>();
+        clips.sort_unstable_by_key(|id| id.0);
+        for clip in clips {
+            let mut count = 0;
+            let mut added = 0;
+            for lane in lanes(engine, clip) {
+                count += 1;
+                if lane.target().is_some_and(|id| ids.contains(&id)) {
+                    motion.push(describe(engine, lane.id()));
+                    roots.push(lane.id());
+                    include(engine, lane.id(), &mut ids);
+                    added += 1;
+                }
+            }
+            if self.mode == Mode::Duplicate && count + added > MAX_LANES {
+                return Err("Too many animation lanes".into());
+            }
+        }
+        if self.mode == Mode::Duplicate {
+            return Ok(Plan {
+                geometry,
+                media,
+                at,
+                roots,
+                changes: vec![],
+                review: Value::Null,
+            });
+        }
+        let parents = graph
+            .rows()
+            .iter()
+            .filter_map(|r| r.spatial.as_ref()?.parent)
+            .collect::<HashSet<_>>();
+        let mut changes = graph.removal_values(engine, &geometry, t.root, at, &selected)?;
+        let mut links = Vec::new();
+        let mut blocked = false;
+        let repairs: HashMap<_, _> = changes
+            .iter()
+            .filter_map(|(id, value)| match value {
+                ParamValue::Reference(link) => Some((*id, link.uuid())),
+                _ => None,
+            })
+            .collect();
+        for id in engine.nodes.keys() {
+            if ids.contains(&identity(engine, id)) {
+                continue;
+            }
+            let node = engine.nodes.get(id).unwrap();
+            node.engine_visit_references(&mut |link| {
+                if !ids.contains(&link.uuid()) {
+                    return;
+                }
+                let (action, next) = if let Some(&next) = repairs.get(&id) {
+                    if parents.contains(&id) {
+                        ("reparent", engine.node_id_by_uuid(next).map(|p| describe(engine, p)))
+                    } else {
+                        ("detach", None)
+                    }
+                } else if ancestors(engine, id).any(|p| p == t.root)
+                    && node
+                        .engine_param_snapshot()
+                        .is_some_and(|p| !p.read_only && matches!(p.value, ParamValue::Reference(_)))
+                {
+                    changes.push((id, ParamValue::Reference(NodeReference::empty())));
+                    ("clear", None)
+                } else {
+                    blocked = true;
+                    ("blocked", None)
+                };
+                let target = engine.node_id_by_uuid(link.uuid()).expect("live removal target");
+                links.push(json!({
+                    "field": describe(engine,id),
+                    "target": describe(engine,target),
+                    "action": action,
+                    "next": next
+                }));
+            });
+        }
+        links.sort_by_key(|entry| entry["field"]["id"].as_str().unwrap().to_owned());
+        let review = json!({"rows":rows,"tracks":motion,"links":links,"blocked":blocked});
+        Ok(Plan {
+            geometry,
+            media,
+            at,
+            roots,
+            changes,
+            review,
+        })
+    }
+}
+
+pub(in crate::media) fn inspect(engine: &AppEngine, payload: &Value) -> Result<Value, String> {
+    let request = Request::deserialize(payload).map_err(|e| e.to_string())?;
+    if request.mode == Mode::Duplicate {
+        return Err("Choose a deletion mode".into());
+    }
+    Ok(request.plan(engine)?.review)
+}
+
+fn copy(engine: &mut AppEngine, roots: &[NodeId], row: NodeUuid) -> Result<NodeUuid, String> {
+    let specs = roots
+        .iter()
+        .map(|&source| {
+            let parent = engine
+                .nodes
+                .get(source)
+                .and_then(|n| n.node_data().parent)
+                .ok_or("Missing collection")?;
+            Ok(UiDuplicateNodeSpec {
+                source,
+                new_parent: parent,
+                new_prev_sibling: Some(source),
+                initial_params: vec![],
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let copies = engine
+        .ui_apply_duplicate_nodes_with_dependent_user_items(
+            specs,
+            vec![],
+            vec![],
+            Node::project_encode_data,
+            AppNode::project_decode_node,
+        )
+        .map_err(|e| e.to_string())?;
+    // Golden remaps links inside each persisted tree. Reconnect links across
+    // the copied trees by identity, including nested fields and motion targets.
+    let mut pending = roots.iter().copied().zip(copies).collect::<Vec<_>>();
+    let mut remap = HashMap::new();
+    let mut copied = Vec::new();
+    while let Some((old, new)) = pending.pop() {
+        remap.insert(identity(engine, old), identity(engine, new));
+        copied.push(new);
+        let before = children(engine, old).map(Node::id).collect::<Vec<_>>();
+        let after = children(engine, new).map(Node::id).collect::<Vec<_>>();
+        if before.len() != after.len()
+            || before.iter().zip(&after).any(|(a, b)| {
+                let a = engine.nodes.get(*a).unwrap();
+                let b = engine.nodes.get(*b).unwrap();
+                a.get_type() != b.get_type() || a.node_data().meta.decl_id != b.node_data().meta.decl_id
+            })
+        {
+            return Err("The copied schema changed".into());
+        }
+        pending.extend(before.into_iter().zip(after));
+    }
+    let mut changes = Vec::new();
+    for id in copied {
+        let node = engine.nodes.get(id).unwrap();
+        if let Some(param) = node.engine_param_snapshot()
+            && let ParamValue::Reference(link) = param.value
+            && let Some(&target) = remap.get(&link.uuid())
+        {
+            let mut next = NodeReference::new(target);
+            next.set_projection(link.projection);
+            changes.push((id, ParamValue::Reference(next)));
+        }
+    }
+    assign(engine, changes);
+    remap.get(&row).copied().ok_or_else(|| "Missing assembly copy".into())
+}
+
+fn assign(engine: &mut AppEngine, values: Vec<(NodeId, ParamValue)>) {
+    if !values.is_empty() {
+        engine.edits.push(Edit::SetParamsAtomic {
+            values,
+            behaviour: ParameterEventBehaviour::Append,
+        });
+    }
+}
+
+pub(in crate::media) fn apply(engine: &mut AppEngine, payload: Value) -> Result<Value, String> {
+    let request: Request = serde_json::from_value(payload).map_err(|e| e.to_string())?;
+    let plan = request.plan(engine)?;
+    let result = if request.mode == Mode::Duplicate {
+        json!({"row":copy(engine,&plan.roots,request.row)?})
+    } else {
+        if request.review.as_ref() != Some(&plan.review) {
+            return Err("The deletion differs from the review. Review it again.".into());
+        }
+        if plan.review["blocked"] != false {
+            return Err("Resolve outside references and review this deletion again".into());
+        }
+        assign(engine, plan.changes);
+        for node in plan.roots.into_iter().rev() {
+            engine.edits.push(Edit::RemoveNode { node });
+        }
+        Value::Null
+    };
+    engine.apply_edits().map_err(|e| e.to_string())?;
+    // Reject and roll back the entire operation on a bad link, limit, or pose.
+    let graph = plan.geometry.compile_pose(engine, plan.media, MAX_DEPTH)?;
+    graph.sample(
+        Sample {
+            clock: Clock::Draft,
+            at_ns: plan.at,
+            view: None,
+        },
+        &Values::new(),
+        &Values::new(),
+    )?;
+    Ok(result)
+}

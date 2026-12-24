@@ -23,6 +23,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+pub(in crate::media) mod assembly;
 pub(super) mod focus;
 #[cfg(browser_preview)]
 pub(crate) mod review;

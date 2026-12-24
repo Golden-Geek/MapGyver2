@@ -46,6 +46,24 @@ impl Geometry {
         at: &str,
         action: Action,
     ) -> Result<Vec<Edit>, String> {
+        let at_ns = self.edit_time(engine, media, at)?;
+        let graph = self.compile_pose(engine, media, MAX_DEPTH)?;
+        let values = graph.prepare(engine, at_ns, action)?;
+        if values.is_empty() {
+            return Ok(vec![]);
+        }
+        Ok(vec![Edit::SetParamsAtomic {
+            values,
+            behaviour: ParameterEventBehaviour::Append,
+        }])
+    }
+
+    pub(in crate::media::extensions) fn edit_time(
+        &self,
+        engine: &AppEngine,
+        media: NodeId,
+        at: &str,
+    ) -> Result<u64, String> {
         let at_ns = if self.animation.is_some() {
             let timeline = sequence::sequence_node(engine, media)?;
             if editor::playing(engine, timeline) {
@@ -60,15 +78,7 @@ impl Geometry {
         if at != at_ns.to_string() {
             return Err("The playhead moved. Refresh the spatial editor.".into());
         }
-        let graph = self.compile_pose(engine, media, MAX_DEPTH)?;
-        let values = graph.prepare(engine, at_ns, action)?;
-        if values.is_empty() {
-            return Ok(vec![]);
-        }
-        Ok(vec![Edit::SetParamsAtomic {
-            values,
-            behaviour: ParameterEventBehaviour::Append,
-        }])
+        Ok(at_ns)
     }
 }
 
@@ -114,6 +124,26 @@ impl Change {
             _ => Err("Incompatible spatial parameter".into()),
         }
     }
+}
+
+pub(super) type Desired = (NodeId, ParamValue, bool);
+
+pub(super) fn world_values(
+    fields: &SpatialFields,
+    local: &Values,
+    world: Transform,
+    new: Transform,
+) -> Result<[Desired; 3], String> {
+    let pivot = fields.pivot.map(|p| vector(local, p)).transpose()?.unwrap_or_default();
+    Ok([
+        (fields.position, vec3(new.local_point(world.point(pivot))), false),
+        (
+            fields.rotation,
+            vec3(angles(new.rotation.conjugate() * world.rotation)),
+            true,
+        ),
+        (fields.scale, ParamValue::Float(world.scale / new.scale), false),
+    ])
 }
 
 impl Compiled {
@@ -186,15 +216,7 @@ impl Compiled {
                         return Err("Reparenting can change the animated path. Confirm the change first.".into());
                     }
                     if matches!(mode, Preserve::World) {
-                        let pivot = fields.pivot.map(|p| vector(&local, p)).transpose()?.unwrap_or_default();
-                        let new = frame(next);
-                        desired.push((fields.position, vec3(new.local_point(world.point(pivot))), false));
-                        desired.push((
-                            fields.rotation,
-                            vec3(angles(new.rotation.conjugate() * world.rotation)),
-                            true,
-                        ));
-                        desired.push((fields.scale, ParamValue::Float(world.scale / new.scale), false));
+                        desired.extend(world_values(fields, &local, world, frame(next))?);
                     }
                     let reference = parent.map_or_else(NodeReference::empty, NodeReference::new);
                     updates.push((binding, ParamValue::Reference(reference)));
@@ -207,8 +229,19 @@ impl Compiled {
         if desired.is_empty() && updates.is_empty() {
             return Err("Missing handle value".into());
         }
+        self.solve(engine, at, &local, desired, updates)
+    }
+
+    pub(super) fn solve(
+        &mut self,
+        engine: &AppEngine,
+        at: u64,
+        local: &Values,
+        desired: Vec<Desired>,
+        mut updates: Vec<(NodeId, ParamValue)>,
+    ) -> Result<Vec<(NodeId, ParamValue)>, String> {
         for (id, value, rotation) in &desired {
-            self.adjust(engine, &local, *id, value, *rotation, &mut updates)?;
+            self.adjust(engine, local, *id, value, *rotation, &mut updates)?;
         }
         self.evaluate(self.base.clone())?;
         let sampled = self.local_fields(at, &Values::new())?;

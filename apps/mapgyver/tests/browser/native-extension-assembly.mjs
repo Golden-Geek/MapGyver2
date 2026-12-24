@@ -13,6 +13,7 @@ const {
 	proof,
 	errors,
 	session,
+	post,
 	intent,
 	set,
 	refresh,
@@ -69,6 +70,9 @@ try {
 	await set(child(panel, 'pivot'), { Vec3: [-1, 0, 0] });
 	await set(child(panel, 'dimensions'), { Vec3: [2, 2, 0.1] });
 	await set(child(panel, 'visible'), { Bool: true });
+	await set(child(child(pivot, 'socket'), 'link'), {
+		Reference: { uuid: child(panel, 'rotation').uuid }
+	});
 	stage = 'bind rotation track';
 	const add = async (parent, node_type) => {
 		await intent({ kind: 'createUserItem', parent: parent.node_id, node_type, initial_params: [] });
@@ -206,6 +210,118 @@ try {
 	assert.notEqual(await guide.getAttribute('d'), first);
 	proof.cases.push(stage);
 	await editor.screenshot({ path: path.join(root, 'assembly.png') });
+	await frame.press('Home');
+	await until(
+		async () => Number(await frame.inputValue()) === 0 && (await guide.getAttribute('d')) === first
+	);
+	await select(pivot);
+	const objects = () => children(node(parts.uuid));
+	const tracks = () => children(child(child(node(clip.uuid), 'extension_settings'), 'tracks'));
+	const target = (owner, key) => child(owner, key).data.param.value.Reference.uuid;
+	stage = 'assembly keyboard commands';
+	await canvas.focus();
+	await page.keyboard.press('Delete');
+	const cancel = page.getByRole('dialog', { name: /Delete / });
+	await cancel.getByText('Tracks to remove (1)', { exact: true }).waitFor();
+	await page.keyboard.press('Escape');
+	await cancel.waitFor({ state: 'detached' });
+	assert.equal(objects().length, 2);
+	await canvas.focus();
+	await page.keyboard.press('Control+d');
+	await until(() => objects().length === 4 && tracks().length === 2);
+	await until(async () => (await editor.locator('[data-scene-kind="spatial"]').count()) === 4);
+	await intent({ kind: 'undo' });
+	await until(() => objects().length === 2 && tracks().length === 1);
+	await until(async () => (await editor.locator('[data-scene-kind="spatial"]').count()) === 2);
+	proof.cases.push(stage);
+	stage = 'duplicate the animated subtree';
+	await select(pivot);
+	await button('Duplicate subtree').click();
+	await until(() => objects().length === 4 && tracks().length === 2);
+	const copies = objects().filter((n) => n.uuid !== panel.uuid && n.uuid !== pivot.uuid);
+	const copy = copies.find((n) => copies.some((item) => target(item, 'parent') === n.uuid));
+	assert(copy);
+	const copyPanel = copies.find((n) => target(n, 'parent') === copy.uuid);
+	const copyTrack = tracks().find((n) => target(n, 'target') === copyPanel.uuid);
+	assert(copyTrack);
+	assert.equal(target(child(copy, 'socket'), 'link'), child(copyPanel, 'rotation').uuid);
+	await row(copy).waitFor();
+	assert.equal(await row(copyPanel).getAttribute('aria-level'), '2');
+	await intent({ kind: 'undo' });
+	await until(() => objects().length === 2 && tracks().length === 1);
+	await intent({ kind: 'redo' });
+	await until(() => node(copy.uuid) && node(copyTrack.uuid));
+	proof.cases.push(stage);
+	stage = 'review and retain children';
+	const dialog = page.getByRole('dialog', { name: /Delete / });
+	const deletion = async () => {
+		await select(node(copy.uuid));
+		await button('Delete…').click();
+		await dialog.getByText('Tracks to remove (1)', { exact: true }).waitFor();
+		await dialog.getByText('Objects to remove (2)', { exact: true }).waitFor();
+	};
+	await deletion();
+	await dialog.getByRole('radio', { name: 'Keep children and reparent them' }).check();
+	await dialog.getByText('Tracks to remove (0)', { exact: true }).waitFor();
+	await dialog.getByText('References affected (1)', { exact: true }).waitFor();
+	await dialog.getByRole('button', { name: 'Delete and reparent' }).click();
+	await until(() => !node(copy.uuid) && objects().length === 3);
+	assert.equal(tracks().length, 2);
+	assert.deepEqual(child(node(copyPanel.uuid), 'position').data.param.value.Vec3, [1, 0, 0]);
+	await intent({ kind: 'undo' });
+	await until(() => node(copy.uuid) && target(node(copyPanel.uuid), 'parent') === copy.uuid);
+	proof.cases.push(stage);
+	stage = 'review and delete subtree';
+	await deletion();
+	await dialog.screenshot({ path: path.join(root, 'removal.png') });
+	await dialog.getByRole('button', { name: 'Delete subtree' }).click();
+	await until(() => objects().length === 2 && tracks().length === 1);
+	assert(node(pivot.uuid) && node(panel.uuid) && node(track.uuid));
+	assert(!node(copy.uuid) && !node(copyPanel.uuid) && !node(copyTrack.uuid));
+	await intent({ kind: 'undo' });
+	await until(() => objects().length === 4 && tracks().length === 2);
+	proof.cases.push(stage);
+	stage = 'save and reopen both assemblies';
+	const project = path.join(root, 'Assemblies.mapgyver');
+	assert((await post('project-save', { path: project })).ok);
+	await post('project-new', {});
+	await until(() => !node(media.uuid));
+	assert.equal((await post('project-load', { path: project })).path, project);
+	await until(() => node(media.uuid) && node(copyPanel.uuid) && node(copyTrack.uuid));
+	assert.equal(target(node(copyPanel.uuid), 'parent'), copy.uuid);
+	assert.equal(target(node(copyTrack.uuid), 'target'), copyPanel.uuid);
+	assert.equal(
+		target(child(node(copy.uuid), 'socket'), 'link'),
+		child(node(copyPanel.uuid), 'rotation').uuid
+	);
+	assert.equal(target(node(panel.uuid), 'parent'), pivot.uuid);
+	assert.equal(target(node(track.uuid), 'target'), panel.uuid);
+	const reopened = await intent({
+		kind: 'invokeAppOperation',
+		namespace: 'mapgyver.media',
+		operation: 'spatialScene',
+		payload: { media: node(media.uuid).node_id }
+	});
+	assert.equal(reopened.graph.length, 4);
+	assert.equal(reopened.motion.links.length, 2);
+	assert.equal(reopened.guides.items.length, 2);
+	proof.cases.push(stage);
+	stage = 'open a package tool alongside the shared 3D editor';
+	await page.locator('.gc-dv-tab[data-content-panel-id="media-manager"]').click();
+	await page
+		.locator(
+			'section[data-panel-id="media-manager"] [data-tree-node-id="' +
+				node(media.uuid).node_id +
+				'"]'
+		)
+		.first()
+		.getByRole('button', { name: 'Open Inspection tools', exact: true })
+		.click();
+	await page
+		.frameLocator('iframe[title="Inspection tools"]')
+		.getByText('Inspect the hinge clearance', { exact: true })
+		.waitFor();
+	proof.cases.push(stage);
 	await verifyHost();
 	assert.deepEqual(errors, []);
 	await writeFile(path.join(root, 'proof.json'), JSON.stringify(proof, null, 2) + '\n');

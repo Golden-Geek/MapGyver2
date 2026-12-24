@@ -9,6 +9,7 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+pub(in crate::media::extensions) mod assembly;
 mod bind;
 mod draw;
 mod edit;

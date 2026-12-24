@@ -163,6 +163,12 @@ uniforms. Preparation checks these dimensions before any invocation.
 
 ## Editing an assembly
 
+Declare a view in category `3D` on the media settings to open the shared 3D
+Editor. Additional views on those settings can provide package-specific tools
+and inspectors. Each view outside `3D` gets its own media row action and opens
+through Golden's extension view API. Declaration order does not affect access
+to the shared editor.
+
 The 3D Editor uses `reviewView` even when another enabled output appears
 first. In Attachments, the parent reference determines the tree. Folders
 shows the authored collection hierarchy. Moving a row into a folder leaves
@@ -184,6 +190,21 @@ additive offsets and unwrapped angular turns. Scale changes multiply the
 base and endpoints by the same ratio. The host checks constraints and
 resamples the result before applying the edit. Undo groups a drag into
 one history entry.
+
+**Duplicate subtree** copies the selected row, its attached descendants and
+their motion tracks in the original Golden folders and clips. It assigns new
+identities and redirects internal links, including links to nested fields.
+Links to objects outside the copy keep their original targets. Disabled
+tracks stay disabled. A collection limit rejects the entire copy.
+
+**Delete** shows the affected objects, tracks and surviving references.
+Choose whether to delete the subtree or keep the children. Retained
+children attach to the nearest surviving parent or the scene root and keep
+their current world pose. Camera endpoints attached to a removed row
+become world-space points at the current frame. The review identifies
+other local links that will be cleared. Resolve outside dependencies
+before deleting. Changes to the project or playhead invalidate the review.
+Each action takes one undo step.
 
 ## Reviewed changes
 

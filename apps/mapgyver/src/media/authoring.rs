@@ -104,6 +104,12 @@ fn label(engine: &AppEngine, parent: NodeId, requested: Option<String>, fallback
 
 pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) -> Result<Value, String> {
     #[cfg(particle_gpu)]
+    if operation == "editSpatialStructure" {
+        let result = super::extensions::edits::assembly::apply(engine, payload)?;
+        notify_changed(engine)?;
+        return Ok(result);
+    }
+    #[cfg(particle_gpu)]
     if matches!(operation, "editSpatialMotion" | "editSpatialGraph") {
         let edits = if operation == "editSpatialGraph" {
             super::extensions::edits::edit_graph(engine, payload)?

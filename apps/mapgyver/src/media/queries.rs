@@ -52,6 +52,10 @@ pub(crate) fn query_operation(engine: &AppEngine, operation: &str, payload: &Val
         _ => {}
     }
     #[cfg(particle_gpu)]
+    if operation == "inspectSpatialRemoval" {
+        return Some(super::extensions::edits::assembly::inspect(engine, payload));
+    }
+    #[cfg(particle_gpu)]
     if operation == "spatialScene" {
         return Some(super::extensions::spatial_scene(engine, payload));
     }

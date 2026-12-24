@@ -25,6 +25,7 @@ use std::sync::Arc;
 mod animation;
 mod graph;
 pub use animation::pose;
+pub(super) use graph::MAX_DEPTH;
 pub(super) mod items;
 pub(in crate::media) use animation::authoring as track_authoring;
 pub(in crate::media) use animation::editor;

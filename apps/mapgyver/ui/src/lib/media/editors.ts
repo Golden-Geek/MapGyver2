@@ -43,9 +43,10 @@ export function extensionEditor(session: WorkbenchSession, node: UiNodeDto) {
 	const target =
 		parameters?.children.map((id) => session.getNodeData(id)).find(isSettings) ??
 		children.find(isSettings);
-	const view =
-		target && extensionViews(session).find((view) => view.target === target.authored_type);
-	if (target && view) return { target, view };
+	if (!target) return;
+	const views = extensionViews(session).filter((view) => view.target === target.authored_type);
+	const view = views.find((item) => item.category === '3D') ?? views[0];
+	if (view) return { target, view, views };
 }
 
 export function mediaEditorsFor(session: WorkbenchSession, node: UiNodeDto) {
@@ -58,15 +59,11 @@ export function mediaEditorsFor(session: WorkbenchSession, node: UiNodeDto) {
 	}
 	const extension = extensionEditor(session, node);
 	if (extension) {
-		actions.push(
-			extension.view.category === '3D'
-				? sceneEditor
-				: {
-						label: `Open ${extension.view.label}`,
-						panelId: extension.view.id,
-						icon: openEditorIcon
-					}
-		);
+		if (extension.view.category === '3D') actions.push(sceneEditor);
+		for (const view of extension.views) {
+			if (view.category === '3D') continue;
+			actions.push({ label: `Open ${view.label}`, panelId: view.id, icon: openEditorIcon });
+		}
 	} else if (!actions.length) {
 		const kind = mediaIconKind(node, (id) => session.getNodeData(id));
 		const editor = kind && editorsByKind[kind];
@@ -86,10 +83,12 @@ export function openMediaEditor(session: WorkbenchSession, node: UiNodeDto, pane
 	}
 	const extension = extensionEditor(session, current);
 	if (extension) {
-		const { target, view } = extension;
 		session.selectNode(current.node_id);
-		if (view.category === '3D') openPanel(sceneEditor);
-		else openExtensionView(session, view, target);
+		if (panelId === sceneEditor.panelId) openPanel(sceneEditor);
+		else {
+			const view = extension.views.find((item) => item.id === panelId);
+			if (view) openExtensionView(session, view, extension.target);
+		}
 		return;
 	}
 	const kind = mediaIconKind(current, (id) => session.getNodeData(id));

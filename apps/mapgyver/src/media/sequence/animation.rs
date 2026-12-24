@@ -34,7 +34,7 @@ use ts_rs::TS;
 
 pub(super) const LANE: &str = "mapgyver.sequence.animation";
 const KEY: &str = "mapgyver.sequence.animation_key";
-const MAX_LANES: usize = 256;
+pub(in crate::media) const MAX_LANES: usize = 256;
 const MAX_KEYS: usize = 4096;
 const MAX_TARGETS: usize = 2048;
 const MAX_PATH_DEPTH: usize = 24;
@@ -197,7 +197,7 @@ impl AnimationLane {
             self.revision.advance();
         }
     }
-    fn target(&self) -> Option<NodeUuid> {
+    pub(in crate::media) fn target(&self) -> Option<NodeUuid> {
         let target = self.target.get_ref();
         (!target.is_empty()).then_some(target.uuid)
     }
@@ -212,7 +212,7 @@ pub(in crate::media) fn read<T: ParameterValueType + PartialEq>(values: &Samples
         .unwrap_or_else(|| handle.get_ref().clone())
 }
 
-fn lanes(engine: &AppEngine, block: NodeId) -> impl Iterator<Item = &AnimationLane> {
+pub(in crate::media) fn lanes(engine: &AppEngine, block: NodeId) -> impl Iterator<Item = &AnimationLane> {
     source_parameters::children(engine, block)
         .filter_map(|child| match child {
             AppNode::SequenceAnimationLane(lane) => Some(lane.as_ref()),

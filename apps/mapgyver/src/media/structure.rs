@@ -11,7 +11,7 @@ pub(crate) fn validate_ui_intent(engine: &AppEngine, intent: &UiEditIntent) -> R
         UiEditIntent::InvokeAppOperation {
             namespace, operation, ..
         } if namespace == super::protocol::MEDIA_NAMESPACE
-            && operation == "applyExtensionPatch"
+            && matches!(operation.as_str(), "applyExtensionPatch" | "editSpatialStructure")
             && engine.has_active_edit_session() =>
         {
             Err("Finish the current edit before replacing media content".into())
@@ -272,6 +272,8 @@ pub(super) fn validate_move(engine: &AppEngine, id: NodeId, parent: NodeId) -> R
 
 fn validate_removals(engine: &AppEngine, nodes: &[NodeId]) -> Result<(), String> {
     let selected = nodes.iter().copied().collect::<HashSet<_>>();
+    #[cfg(particle_gpu)]
+    super::extensions::edits::assembly::validate_removals(engine, &selected)?;
     let mut channels_by_owner = HashMap::<NodeId, usize>::new();
     let mut ancestor_removed = HashMap::<NodeId, bool>::new();
     for id in &selected {
