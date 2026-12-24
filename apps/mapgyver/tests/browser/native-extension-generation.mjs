@@ -145,9 +145,21 @@ try {
 	await set(child(local, 'port'), { Int: model.port });
 	await set(child(local, 'model'), { Str: model.model });
 	const generation = page.getByRole('dialog', { name: /Generate.*Assembly/ });
-	const startGeneration = async () => {
+	const addSketch = async () => {
+		await generation.getByRole('button', { name: 'Add references', exact: true }).click();
+		await generation.getByRole('button', { name: 'New sketch', exact: true }).click();
+		await generation.getByRole('button', { name: 'Done', exact: true }).click();
+	};
+	const startGeneration = async ({ automatic = 0, image = false } = {}) => {
 		await (await mediaRow()).getByRole('button', { name: 'Generate with AI', exact: true }).click();
-		await generation.getByRole('button', { name: 'Generate', exact: true }).click();
+		await generation.getByLabel('Auto-correct').selectOption(String(automatic));
+		if (image) {
+			await addSketch();
+			await generation.getByRole('button', { name: 'Review & send', exact: true }).click();
+			await generation.getByRole('button', { name: 'Send with 1 image', exact: true }).click();
+		} else {
+			await generation.getByRole('button', { name: 'Generate', exact: true }).click();
+		}
 	};
 	model.holdNext();
 	await startGeneration();
@@ -194,8 +206,122 @@ try {
 	proof.cases.push(stage);
 	assert.equal(model.calls.length, 3);
 
-	stage = 'block a tool proposal with a scoped clearance error';
 	await generation.getByRole('button', { name: 'Close', exact: true }).click();
+	const endOfRepair = (call) =>
+		JSON.parse(call.messages[1].content).repair.changes.find(
+			(change) => change.at.fields[0] === 'end'
+		).value.value[1];
+	stage = 'keep the improved draft when a second automatic repair fails';
+	model.replyWith(45, 65, 'Fixture repair unavailable');
+	await startGeneration({ automatic: 2, image: true });
+	await generation.getByText(/Kept the previous draft/).waitFor();
+	await generation.screenshot({ path: path.join(root, 'retained-repair.png') });
+	assert.equal(model.calls.length, 6);
+	assert.equal(model.calls[3].messages[1].content[0].type, 'image_url');
+	assert.equal(endOfRepair(model.calls[4]), 50);
+	assert.equal(endOfRepair(model.calls[5]), 70);
+	assert.equal(JSON.parse(model.calls[4].messages[1].content).capturedAngle, 180);
+	assert.equal(JSON.parse(model.calls[5].messages[1].content).capturedAngle, 180);
+	assert.equal(
+		JSON.parse(model.calls[4].messages[1].content).repair.diagnostics[0].constraint,
+		true
+	);
+	assert.equal(
+		JSON.parse(model.calls[5].messages[1].content).repair.diagnostics[0].code,
+		'settling-margin'
+	);
+	await refresh();
+	assert.equal(endAngle(), 180);
+	await generation.getByRole('button', { name: 'Apply changes' }).click();
+	await until(() => endAngle() === 70);
+	await intent({ kind: 'undo' });
+	await until(() => endAngle() === 180);
+	proof.cases.push(stage);
+
+	stage = 'reject a repair that changes the approved route before model dispatch';
+	model.replyWith(85);
+	await startGeneration();
+	await generation.getByRole('button', { name: 'Request repair' }).click();
+	await generation.getByText(/approved provider routes changed/).waitFor();
+	assert.equal(model.calls.length, 7);
+	await generation.getByRole('button', { name: 'Apply changes' }).click();
+	await until(() => endAngle() === 90);
+	await intent({ kind: 'undo' });
+	await until(() => endAngle() === 180);
+	proof.cases.push(stage);
+
+	stage = 'cancel a repair and preserve the original reviewed draft';
+	await startGeneration();
+	await generation.getByRole('button', { name: 'Request repair' }).waitFor();
+	model.holdNext();
+	await generation.getByRole('button', { name: 'Request repair' }).click();
+	await until(() => model.calls.length === 9);
+	await generation.getByRole('button', { name: 'Cancel repair', exact: true }).click();
+	await generation
+		.getByText('Repair cancelled. Kept the previous draft.', { exact: true })
+		.waitFor();
+	await until(() => model.closed === 2);
+	model.release();
+	await generation.getByRole('button', { name: 'Apply changes' }).click();
+	await until(() => endAngle() === 50);
+	await intent({ kind: 'undo' });
+	await until(() => endAngle() === 180);
+	proof.cases.push(stage);
+
+	stage = 'send a repair image only after fresh consent';
+	await startGeneration();
+	await generation.getByRole('button', { name: 'Request repair' }).waitFor();
+	await addSketch();
+	await generation.getByRole('button', { name: 'Review images & repair', exact: true }).click();
+	await generation.getByText('Review images for ' + model.model).waitFor();
+	await generation.screenshot({ path: path.join(root, 'repair-image-consent.png') });
+	assert.equal(model.calls.length, 10);
+	model.replyWith(75);
+	await generation.getByRole('button', { name: 'Send with 1 image', exact: true }).click();
+	await generation.getByText('The repair improved the proposal.', { exact: true }).waitFor();
+	assert.equal(model.calls.length, 11);
+	const visualRepair = model.calls[10].messages[1].content;
+	assert.equal(visualRepair[0].type, 'image_url');
+	assert.equal(
+		JSON.parse(visualRepair.at(-1).text).repair.diagnostics[0].code,
+		'requested-angle-band'
+	);
+	await generation.getByRole('button', { name: 'Apply changes' }).click();
+	await until(() => endAngle() === 80);
+	await intent({ kind: 'undo' });
+	await until(() => endAngle() === 180);
+	proof.cases.push(stage);
+
+	stage = 'repair a hard host staging failure against the same captured context';
+	model.replyWith(110, 75);
+	await startGeneration({ automatic: 1 });
+	await generation.getByText('The repair improved the proposal.', { exact: true }).waitFor();
+	assert.equal(model.calls.length, 13);
+	const hardRepair = JSON.parse(model.calls[12].messages[1].content).repair.diagnostics[0];
+	assert.equal(hardRepair.code, 'stage_rejected');
+	assert.equal(hardRepair.severity, 'error');
+	assert.match(hardRepair.actual, /out of scope/i);
+	await generation.getByRole('button', { name: 'Apply changes' }).click();
+	await until(() => endAngle() === 80);
+	await intent({ kind: 'undo' });
+	await until(() => endAngle() === 180);
+	proof.cases.push(stage);
+
+	stage = 'stop automatic repairs when the model repeats the proposal';
+	model.replyWith(45, 45);
+	await startGeneration({ automatic: 2 });
+	await generation
+		.getByText('The repair did not improve the proposal. Kept the previous draft.', { exact: true })
+		.waitFor();
+	assert.equal(model.calls.length, 15);
+	assert.equal(await generation.getByRole('button', { name: 'Request repair' }).count(), 0);
+	await generation.getByRole('button', { name: 'Apply changes' }).click();
+	await until(() => endAngle() === 50);
+	await intent({ kind: 'undo' });
+	await until(() => endAngle() === 180);
+	proof.cases.push(stage);
+
+	stage = 'block a tool proposal with a scoped clearance error';
 	await (
 		await mediaRow()
 	)

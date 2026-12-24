@@ -5,7 +5,9 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod metadata;
+mod rank;
 pub(super) use metadata::Metadata;
+pub(super) use rank::Rank;
 
 #[cfg(test)]
 #[path = "tests/diff.rs"]
@@ -270,7 +272,7 @@ struct ItemChange {
     fields: Vec<FieldChange>,
 }
 
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Severity {
     Info,
@@ -283,6 +285,7 @@ pub(super) enum Severity {
 pub(super) struct Diagnostic {
     pub(super) code: String,
     pub(super) severity: Severity,
+    pub(super) constraint: bool,
     pub(super) source: String,
     pub(super) subjects: Vec<LocalId>,
     pub(super) subject_paths: Vec<Vec<String>>,
@@ -305,6 +308,10 @@ pub(super) struct Diff {
 }
 
 impl Diff {
+    pub(super) fn rank(&self) -> Rank {
+        Rank::from_diagnostics(&self.diagnostics)
+    }
+
     pub(super) fn add_diagnostics(&mut self, diagnostics: impl IntoIterator<Item = Diagnostic>) {
         self.diagnostics.extend(diagnostics);
     }
@@ -348,6 +355,7 @@ pub(super) fn compare(
                     diagnostics.push(Diagnostic {
                         code: "track_removed".into(),
                         severity: Severity::Warning,
+                        constraint: false,
                         source: "mapgyver.timeline".into(),
                         subjects: vec![handle.clone()],
                         subject_paths: vec![original.item.path.clone()],

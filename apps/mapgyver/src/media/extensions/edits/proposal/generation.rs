@@ -1,14 +1,18 @@
 use super::*;
+use golden_core::extensions::ai::ApprovedRoute;
 use serde::{Deserialize, Serialize};
 use tauri::{Runtime, WebviewWindow, async_runtime};
+
+const MAX_REPAIRS: u8 = 2;
 
 pub(super) struct Input {
     service: ContractKey,
     project: WireCounter,
     history: u64,
-    expected: [String; 2],
+    pub(super) expected: [String; 2],
     request: Value,
     reference_images: bool,
+    repairs: bool,
 }
 
 #[derive(Deserialize)]
@@ -21,7 +25,7 @@ pub(in crate::media::extensions) struct GenerationBegin {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::media::extensions) struct GenerationRun {
     media: MediaId,
     session: Uuid,
@@ -29,6 +33,9 @@ pub(in crate::media::extensions) struct GenerationRun {
     references: Vec<Reference>,
     #[serde(default)]
     images: Vec<String>,
+    repair: Option<Uuid>,
+    #[serde(default)]
+    share_images: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -40,9 +47,119 @@ struct Reference {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(in crate::media::extensions) struct GenerationReview {
     review: Uuid,
     usage: AiUsage,
+    can_repair: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    notice: Option<String>,
+}
+
+struct Repair {
+    routes: Vec<ApprovedRoute>,
+    context: Value,
+}
+
+impl Pending {
+    fn can_repair(&self) -> bool {
+        !self.repair_stopped
+            && self.repairs < MAX_REPAIRS
+            && self.capture.generation.as_ref().is_some_and(|input| input.repairs)
+            && self
+                .edit
+                .as_ref()
+                .is_some_and(|review| review.evaluation().rank.needs_repair())
+    }
+
+    fn begin_repair(&mut self, revision: Uuid) -> Result<Repair, String> {
+        if revision != self.revision || !self.inspected || !self.can_repair() {
+            return Err("This review is unavailable for repair".into());
+        }
+        let review = self.edit.as_ref().ok_or("Missing proposal to repair")?;
+        let session = review.generation.as_ref().ok_or("Missing generation to repair")?;
+        let repair = Repair {
+            routes: session.routes().cloned().collect(),
+            context: repair_context(review.data()),
+        };
+        self.repairs += 1;
+        Ok(repair)
+    }
+
+    fn finish_generation(
+        &mut self,
+        output: Result<(Result<Review, String>, AiUsage), String>,
+        repairing: bool,
+    ) -> Result<GenerationReview, String> {
+        self.generating = None;
+        let (candidate, usage) = output.unwrap_or_else(|error| (Err(error), AiUsage::default()));
+        let mut notice = None;
+        match (candidate, &self.edit) {
+            (Ok(_), Some(_)) if self.repair_stopped => {
+                notice = Some("Repair cancelled. Kept the previous draft.".into());
+            }
+            (Ok(candidate), Some(current))
+                if candidate.data()["changes"] == current.data()["changes"]
+                    || candidate.evaluation().rank >= current.evaluation().rank =>
+            {
+                self.repair_stopped = true;
+                notice = Some("The repair did not improve the proposal. Kept the previous draft.".into());
+            }
+            (Ok(candidate), _) => {
+                self.edit = Some(candidate);
+                self.revision = Uuid::new_v4();
+                self.inspected = false;
+                if repairing {
+                    notice = Some("The repair improved the proposal.".into());
+                }
+            }
+            (Err(error), Some(_)) => {
+                notice = Some(if self.repair_stopped {
+                    "Repair cancelled. Kept the previous draft.".into()
+                } else {
+                    format!("Kept the previous draft. {error}")
+                });
+                self.repair_stopped = true;
+            }
+            (Err(error), None) => return Err(error),
+        }
+        Ok(GenerationReview {
+            review: self.revision,
+            usage,
+            can_repair: self.can_repair(),
+            notice,
+        })
+    }
+}
+
+fn repair_context(review: &Value) -> Value {
+    let limit = schema::MAX_REPAIR_DIAGNOSTICS as usize;
+    let mut diagnostics: Vec<_> = review["diff"]["diagnostics"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|issue| issue["severity"] != "info" || issue["constraint"] == true)
+        .collect();
+    diagnostics.sort_by_key(|issue| {
+        (
+            issue["severity"] != "error",
+            issue["constraint"] != true,
+            issue["severity"] != "warning",
+        )
+    });
+    let omitted = diagnostics.len().saturating_sub(limit);
+    let diagnostics: Vec<_> = diagnostics
+        .into_iter()
+        .take(limit)
+        .map(|issue| {
+            let mut issue = issue.clone();
+            if let Some(fields) = issue.as_object_mut() {
+                fields.remove("subjectPaths");
+            }
+            issue
+        })
+        .collect();
+    json!({"changes":review["changes"], "diagnostics":diagnostics, "omittedDiagnostics":omitted})
 }
 
 impl Sessions {
@@ -87,6 +204,7 @@ impl Sessions {
                     expected: request.expected,
                     request: input,
                     reference_images: generation.reference_images,
+                    repairs: generation.repairs,
                 });
                 Ok::<_, String>(capture)
             })
@@ -104,12 +222,14 @@ impl Sessions {
     ) -> Result<GenerationReview, String> {
         let token = json!(request.session);
         let (cancel, mut cancelled) = async_runtime::channel(1);
-        let capture = self.access(request.media, &token, false, |p| {
-            if p.capture.generation.is_none() || p.generating.is_some() || p.edit.is_some() {
-                return Err("This generation request is unavailable");
+        let (capture, repair) = self.access(request.media, &token, false, |p| {
+            if p.capture.generation.is_none() || p.generating.is_some() || request.repair.is_some() != p.edit.is_some()
+            {
+                return Err("This generation request is unavailable".to_string());
             }
+            let repair = request.repair.map(|revision| p.begin_repair(revision)).transpose()?;
             p.generating = Some(cancel);
-            Ok(p.capture.clone())
+            Ok((p.capture.clone(), repair))
         })??;
         let dispatch = async {
             capture.current(host)?;
@@ -117,7 +237,8 @@ impl Sessions {
             let mut input = config.request.clone();
             if !request.images.is_empty() || !request.references.is_empty() {
                 let duration = input["duration"].as_f64().unwrap_or(0.0);
-                if !config.reference_images
+                if !request.share_images
+                    || !config.reference_images
                     || request.images.len() > 8
                     || request.images.len() != request.references.len()
                     || request.references.iter().any(|reference| {
@@ -128,8 +249,12 @@ impl Sessions {
                 }
                 input["references"] = json!(request.references);
             }
+            let routes = repair.map(|repair| {
+                input["repair"] = repair.context;
+                repair.routes
+            });
             let action = AiGenerationRequest {
-                id: request.session.to_string(),
+                id: Uuid::new_v4().to_string(),
                 selection: capture.publisher.selection.clone(),
                 generation: capture.publisher.generation,
                 project: config.project,
@@ -137,44 +262,49 @@ impl Sessions {
                 input,
                 images: request.images,
             };
-            let (output, session) = golden_core::host::generate_reviewed(
-                window,
-                action,
-                config.expected.clone(),
-                config.history,
-                async move {
-                    cancelled.recv().await;
-                },
-            )
-            .await?;
+            let cancel = async move {
+                cancelled.recv().await;
+            };
+            let (output, session) = if let Some(routes) = routes {
+                golden_core::host::retry_reviewed_generation(
+                    window,
+                    action,
+                    config.expected.clone(),
+                    config.history,
+                    routes,
+                    cancel,
+                )
+                .await?
+            } else {
+                golden_core::host::generate_reviewed(window, action, config.expected.clone(), config.history, cancel)
+                    .await?
+            };
             let host = host.clone();
+            let usage = output.usage;
             let prepared = async_runtime::spawn_blocking(move || {
                 host.check_generation(&session).map_err(|error| error.message)?;
-                let edit = capture.stage(&host, output.output)?;
+                let changes = output.output["changes"].clone();
+                let edit = match capture.stage(&host, output.output) {
+                    Ok(edit) => edit,
+                    Err(error) => {
+                        capture.current(&host)?;
+                        capture.rejected_generation(changes, error)?
+                    }
+                };
                 host.check_generation(&session).map_err(|error| error.message)?;
-                Ok::<_, String>((
-                    Review {
-                        edit,
-                        generation: Some(session),
-                    },
-                    output.usage,
-                ))
+                Ok::<_, String>(Review {
+                    edit,
+                    generation: Some(session),
+                })
             })
             .await
-            .map_err(|error| error.to_string())??;
-            Ok::<_, String>(prepared)
+            .map_err(|error| error.to_string())?;
+            Ok::<_, String>((prepared, usage))
         }
         .await;
 
-        self.access(request.media, &token, false, |pending| {
-            pending.generating = None;
-            let (review, usage) = dispatch?;
-            pending.revision = Uuid::new_v4();
-            pending.edit = Some(review);
-            Ok(GenerationReview {
-                review: pending.revision,
-                usage,
-            })
+        self.access(request.media, &token, false, |p| {
+            p.finish_generation(dispatch, request.repair.is_some())
         })?
     }
 }

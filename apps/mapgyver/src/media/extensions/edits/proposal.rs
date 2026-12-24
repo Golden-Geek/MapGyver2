@@ -184,7 +184,7 @@ impl Capture {
             if e.has_active_edit_session() || t.guard != capture.guard {
                 return Err("The captured project changed".into());
             }
-            capture.check_extent(e)
+            capture.check_preview(e)
         };
         if let Some(view) = self.view.clone() {
             host.capture_extension_view_command(view, move |e, _| check(e))
@@ -204,7 +204,17 @@ impl Capture {
         Ok(())
     }
 
-    fn stage(self: &Arc<Self>, host: &Host, mut result: Value) -> Result<AuthoredEditReview<Value>, String> {
+    fn check_preview(&self, engine: &AppEngine) -> Result<(), String> {
+        self.check_extent(engine)?;
+        if let Some(config) = &self.generation
+            && crate::media::extensions::generation::destination(engine)? != config.expected
+        {
+            return Err("The AI destination changed. Start generation again.".into());
+        }
+        Ok(())
+    }
+
+    fn stage(self: &Arc<Self>, host: &Host, mut result: Value) -> Result<AuthoredEditReview<Evaluation>, String> {
         self.current(host)?;
         let (scope, edits) = self.bindings.decode(&self.policy, &result)?;
         let metadata = diff::Metadata::read(&result["review"])?;
@@ -229,7 +239,7 @@ impl Capture {
         changes: Value,
         metadata: &diff::Metadata,
         removals: &BTreeSet<RemovalConflict>,
-    ) -> Result<Value, String> {
+    ) -> Result<Evaluation, String> {
         let after = self
             .bindings
             .describe(view, &summary.created, Some(&self.before_addresses))?;
@@ -285,7 +295,45 @@ impl Capture {
             review["pose"] =
                 json!({"atNs":sample["at"],"reviewView":graph.review_view,"extent":self.extent,"objects":objects});
         }
-        Ok(review)
+        Ok(Evaluation {
+            data: review,
+            rank: diff.rank(),
+        })
+    }
+
+    fn rejected_generation(&self, changes: Value, error: String) -> Result<AuthoredEditReview<Evaluation>, String> {
+        let mut diff = diff::compare(
+            &self.before,
+            &self.before,
+            &BTreeSet::new(),
+            self.track_collection.as_ref(),
+            self.graph.as_ref().and_then(|g| g.animation.as_ref()),
+            &diff::Metadata::default(),
+            &self.publisher.selection.package.to_string(),
+        )?;
+        diff.add_diagnostics([diff::Diagnostic {
+            code: "stage_rejected".into(),
+            severity: diff::Severity::Error,
+            constraint: false,
+            source: "mapgyver.proposal".into(),
+            subjects: Vec::new(),
+            subject_paths: Vec::new(),
+            time: None,
+            expected: "A valid scoped edit".into(),
+            actual: error,
+            remedy: None,
+        }]);
+        let data = json!({
+            "changes":changes,
+            "after":self.before,
+            "diff":diff,
+            "canApply":false,
+            "resources":{"outputPixels": u64::from(self.extent.width()) * u64::from(self.extent.height())}
+        });
+        Ok(AuthoredEditReview::Blocked(Evaluation {
+            data,
+            rank: diff.rank(),
+        }))
     }
 }
 
@@ -295,19 +343,30 @@ struct Pending {
     edit: Option<Review>,
     inspected: bool,
     generating: Option<tauri::async_runtime::Sender<()>>,
+    repairs: u8,
+    repair_stopped: bool,
+}
+
+struct Evaluation {
+    data: Value,
+    rank: diff::Rank,
 }
 
 struct Review {
-    edit: AuthoredEditReview<Value>,
+    edit: AuthoredEditReview<Evaluation>,
     generation: Option<GenerationSession>,
 }
 
 impl Review {
-    fn data(&self) -> &Value {
+    fn evaluation(&self) -> &Evaluation {
         match &self.edit {
             AuthoredEditReview::Prepared(edit) => edit.review(),
             AuthoredEditReview::Blocked(review) => review,
         }
+    }
+
+    fn data(&self) -> &Value {
+        &self.evaluation().data
     }
 }
 
@@ -426,7 +485,7 @@ impl Sessions {
                     return Err("Resolve the proposal errors before applying changes".into());
                 };
                 host.apply_authored_edits(edit, prepared.generation, move |engine, _, _| {
-                    capture.check_extent(engine)?;
+                    capture.check_preview(engine)?;
                     Ok(vec![])
                 })
                 .map_err(|e| e.to_string())?;
@@ -436,6 +495,15 @@ impl Sessions {
                 self.take(media, &request["session"], false)?;
                 Ok(Value::Null)
             }
+            Some("cancel-repair") => self.access(media, &request["session"], false, |p| {
+                if p.edit.is_some()
+                    && let Some(stop) = &p.generating
+                {
+                    p.repair_stopped = true;
+                    let _ = stop.try_send(());
+                }
+                Ok(Value::Null)
+            })?,
             _ => Err("Unknown proposal request".into()),
         }
     }
@@ -447,6 +515,8 @@ impl Sessions {
             edit: None,
             inspected: false,
             generating: None,
+            repairs: 0,
+            repair_stopped: false,
         });
         Ok(())
     }
@@ -460,6 +530,9 @@ impl Sessions {
         }
         if review && !p.inspected {
             return Err("Inspect the reviewed changes before applying them".into());
+        }
+        if review && p.generating.is_some() {
+            return Err("Finish the repair before applying changes".into());
         }
         if review && p.edit.as_ref().is_some_and(|entry| entry.data()["canApply"] != true) {
             return Err("Resolve the proposal errors before applying changes".into());

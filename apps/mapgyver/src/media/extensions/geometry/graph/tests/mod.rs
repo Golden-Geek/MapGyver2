@@ -40,7 +40,8 @@ fn package() -> PackageArtifact {
     let data = source.as_object_mut().unwrap();
     let mut generation = data.remove("generation").unwrap();
     generation["frameGuides"] = json!(false);
-    generation["referenceImages"] = json!(false);
+    generation["referenceImages"] = json!(true);
+    generation["repairs"] = json!(true);
     data["geometry"]["views"][1]
         .as_object_mut()
         .unwrap()
@@ -85,7 +86,7 @@ fn package() -> PackageArtifact {
     source["geometry"]["camera"]["targetBounds"] = json!(["target-bounds"]);
     let manifest = json!({
         "format":"golden.package/1","sdkAbi":1,"id":"lab.rig","name":"Inspection","version":"1.0.0",
-        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":5},{"id":"golden.video.triangles","major":1,"minMinor":1}],
+        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":6},{"id":"golden.video.triangles","major":1,"minMinor":1}],
         "permissions":[
             {"kind":"gpu","scope":"triangles","required":true},
             {"kind":"aiGeneration","scope":"plan","required":false},

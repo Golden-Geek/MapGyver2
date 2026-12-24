@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 
 pub(super) fn service(policy: &Policy) -> Value {
     let text = json!({"kind":"string","maxBytes":256});
+    let prompt = json!({"kind":"string","maxBytes":8192});
     let number = json!({"kind":"number"});
     let capture = json!({"kind":"record","fields":[
         {"name":"lensSpeed","schema":number},
@@ -16,11 +17,18 @@ pub(super) fn service(policy: &Policy) -> Value {
             {"name":"at","schema":number},{"name":"focusSpeed","schema":number},
             {"name":"travelSpeed","schema":number}
         ]}}},
-        {"name":"snapshot","schema":schema::snapshot()}
+        {"name":"snapshot","schema":schema::snapshot()},
+        schema::repair_input(),
+        {"name":"references","required":false,"schema":{"kind":"list","maxItems":8,"item":{
+            "kind":"record","fields":[
+                {"name":"caption","schema":prompt},
+                {"name":"at","required":false,"schema":number}
+            ]
+        }}}
     ]});
     let local = json!({"kind":"record","fields":[
         {"name":"hinge","schema":text},{"name":"motion","schema":text},
-        {"name":"summary","schema":text},{"name":"route","schema":text}
+        {"name":"summary","schema":prompt},{"name":"route","schema":text}
     ]});
     let route = json!({"kind":"record","fields":[
         {"name":"handle","schema":text},{"name":"contract","schema":text},
@@ -47,7 +55,7 @@ pub(super) fn service(policy: &Policy) -> Value {
         "prepare",
         local.clone(),
         json!({"kind":"record","fields":[
-            {"name":"instructions","schema":text},{"name":"input","schema":text}
+            {"name":"instructions","schema":text},{"name":"input","schema":prompt}
         ]}),
     );
     let finish = method("finish", answer.clone(), answer.clone());

@@ -60,6 +60,7 @@
 		{/if}
 		<p>Expected {issue.expected}</p>
 		{#if issue.remedy}<p>{issue.remedy}</p>{/if}
+		{#if issue.constraint}<small class="severity">User constraint</small>{/if}
 		<small class="severity">{issue.severity}</small><small>{issue.source} · {issue.code}</small>
 	</div>
 {/snippet}
@@ -142,7 +143,7 @@
 				{/if}
 			{/each}
 		</ul>
-	{:else}
+	{:else if review.canApply}
 		<p>No authored changes.</p>
 	{/if}
 	{#if review.diff.replacements.length}

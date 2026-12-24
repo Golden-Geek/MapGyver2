@@ -121,6 +121,7 @@ pub(super) fn describe(engine: &AppEngine, media: MediaId, target: &Target<'_>) 
         "textFields": text_fields,
         "reviewed": true,
         "referenceImages": generation.reference_images,
-        "frameGuides": generation.frame_guides
+        "frameGuides": generation.frame_guides,
+        "repairs": generation.repairs
     }))
 }

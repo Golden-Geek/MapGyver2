@@ -138,3 +138,41 @@ fn metadata_must_match_staged_identities_fields_and_scope() {
         assert!(evaluate(&invalid).is_err(), "{path}");
     }
 }
+
+#[test]
+fn repair_rank_prioritizes_validity_and_constraints_then_warning_intervals() {
+    let issue = |severity, constraint, time: Option<(u64, u64)>| Diagnostic {
+        code: "test".into(),
+        severity,
+        constraint,
+        source: "fixture".into(),
+        subjects: Vec::new(),
+        subject_paths: Vec::new(),
+        time: time.map(|(start, length)| TimeRange {
+            start_ns: start.to_string(),
+            length_ns: length.to_string(),
+        }),
+        expected: "Clearance".into(),
+        actual: "Overlap".into(),
+        remedy: None,
+    };
+    let rank = |issues: &[Diagnostic]| Rank::from_diagnostics(issues);
+    let hard = rank(&[issue(Severity::Error, false, None)]);
+    let constraint = rank(&[issue(Severity::Warning, true, Some((1, 1)))]);
+    let general = rank(&[
+        issue(Severity::Warning, false, None),
+        issue(Severity::Warning, false, None),
+    ]);
+    assert!(general < constraint && constraint < hard);
+    let overlapping = rank(&[
+        issue(Severity::Warning, false, Some((1, 5))),
+        issue(Severity::Warning, false, Some((3, 5))),
+    ]);
+    let disjoint = rank(&[
+        issue(Severity::Warning, false, Some((1, 5))),
+        issue(Severity::Warning, false, Some((7, 5))),
+    ]);
+    assert!(overlapping < disjoint && disjoint < general);
+    assert!(hard.needs_repair());
+    assert!(!rank(&[issue(Severity::Info, false, None)]).needs_repair());
+}

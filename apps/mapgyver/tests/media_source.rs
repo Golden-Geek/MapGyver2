@@ -443,6 +443,17 @@ fn generation_requires_scoped_methods_and_the_shared_result() {
     let mut f = rig();
     f.source.as_object_mut().unwrap().remove("proposals");
     assert!(f.prepare().unwrap_err().contains("proposal policy"));
+
+    let mut f = rig();
+    f.source["generation"]["repairs"] = json!(true);
+    assert!(f.prepare().unwrap_err().contains("optional repair input"));
+    let Schema::Record { fields } = &mut f.service.methods[4].input.root else {
+        unreachable!("fixture preflight record");
+    };
+    fields.push(schema::repair_input());
+    assert!(f.prepare().unwrap().generation.unwrap().repairs);
+    f.source["generation"]["settings"][0]["alias"] = json!("repair");
+    assert!(f.prepare().unwrap_err().contains("reserved alias"));
 }
 
 #[test]

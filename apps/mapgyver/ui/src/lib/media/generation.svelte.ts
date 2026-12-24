@@ -26,6 +26,7 @@ type Inputs = {
 	reviewed?: boolean;
 	frameGuides?: boolean;
 	referenceImages?: boolean;
+	repairs?: boolean;
 	sceneBaseline?: string[];
 	focusService?: string;
 	focusRows?: FocusRow[];
@@ -155,6 +156,7 @@ export class Generation {
 		this.referencePage = undefined;
 		if (this.phase === 'focus') return this.suggest(images);
 		if (this.phase === 'ready') return this.generate(false, images);
+		if (this.phase === 'review' && this.source.reviewed) return this.repairReviewed(images);
 	}
 	shareScene = $state(false);
 	scene = $state.raw<ReturnType<typeof sceneContext>>();
@@ -399,6 +401,7 @@ export class Generation {
 	private stopped = $state(false);
 	private textStalled = $state(false);
 	get canRepair() {
+		if (this.source?.reviewed) return this.proposalCanRepair;
 		const result = this.result;
 		return !!(
 			result?.proposal &&
@@ -411,6 +414,8 @@ export class Generation {
 	private patch?: ReturnType<typeof buildPatch>;
 	private proposalSession?: string;
 	private proposalToken?: string;
+	private proposalCanRepair = $state(false);
+	repairing = $state(false);
 	proposalReview = $state.raw<ProposalReview>();
 	constructor(session: WorkbenchSession, node: UiNodeDto) {
 		this.session = session;
@@ -570,28 +575,83 @@ export class Generation {
 			);
 			this.proposalSession = captured.session;
 			if (!this.current()) return this.discardReviewed();
-			const { metadata, reviewImages } = attachments(images);
-			const reply = await invoke<{
-				review: string;
-				usage: { inputTokens: number; outputTokens: number };
-			}>(proposalPlugin + 'generate_media_proposal', {
-				request: { media: this.media, session: captured.session, images: reviewImages, ...metadata }
-			});
-			if (!this.current()) return this.discardReviewed();
-			this.phase = 'validating';
-			const review = await requestProposal<ProposalReview>(this.media, {
-				kind: 'inspect',
-				review: reply.review
-			});
-			if (!this.current()) return this.discardReviewed();
-			this.tokens.input += reply.usage.inputTokens;
-			this.tokens.output += reply.usage.outputTokens;
-			this.proposalToken = reply.review;
-			this.proposalReview = review;
-			this.phase = 'review';
+			await this.runReviewed(captured.session, images);
+			for (
+				let attempt = 0;
+				attempt < this.autoRepairs && this.current() && this.canRepair;
+				attempt++
+			)
+				await this.repairReviewed([]);
 		} catch (error) {
 			if (this.current()) this.fail(error);
 			else this.discardReviewed();
+		}
+	}
+
+	private async runReviewed(session: string, images: Reference[], repair?: string) {
+		const { metadata, reviewImages } = attachments(images);
+		if (reviewImages.length) this.references = [];
+		const reply = await invoke<{
+			review: string;
+			usage: { inputTokens: number; outputTokens: number };
+			canRepair: boolean;
+			notice?: string;
+		}>(proposalPlugin + 'generate_media_proposal', {
+			request: {
+				media: this.media,
+				session,
+				repair,
+				shareImages: reviewImages.length > 0,
+				images: reviewImages,
+				...metadata
+			}
+		});
+		if (!this.current()) return this.discardReviewed();
+		this.phase = 'validating';
+		const review = await requestProposal<ProposalReview>(this.media, {
+			kind: 'inspect',
+			review: reply.review
+		});
+		if (!this.current()) return this.discardReviewed();
+		this.tokens.input += reply.usage.inputTokens;
+		this.tokens.output += reply.usage.outputTokens;
+		this.proposalToken = reply.review;
+		this.proposalReview = review;
+		this.proposalCanRepair = reply.canRepair;
+		this.correction = reply.notice ?? '';
+		this.phase = 'review';
+	}
+
+	async repairReviewed(images: Reference[]) {
+		if (
+			!this.current() ||
+			this.phase !== 'review' ||
+			!this.proposalCanRepair ||
+			!this.proposalSession ||
+			!this.proposalToken
+		)
+			return;
+		this.repairing = true;
+		this.task = 'Repairing proposal';
+		this.started = performance.now();
+		this.phase = 'generating';
+		this.error = '';
+		try {
+			await this.runReviewed(this.proposalSession, images, this.proposalToken);
+		} catch (error) {
+			if (this.current()) this.fail(error);
+			else this.discardReviewed();
+		} finally {
+			this.repairing = false;
+		}
+	}
+
+	async cancelReviewedRepair() {
+		if (!this.repairing || !this.proposalSession) return;
+		try {
+			await requestProposal(this.media, { kind: 'cancel-repair', session: this.proposalSession });
+		} catch (error) {
+			if (this.current() && this.repairing) this.error = String(error);
 		}
 	}
 
@@ -600,6 +660,7 @@ export class Generation {
 		this.proposalSession = undefined;
 		this.proposalToken = undefined;
 		this.proposalReview = undefined;
+		this.proposalCanRepair = false;
 		if (session) void requestProposal(this.media, { kind: 'discard', session }).catch(() => {});
 	}
 	private async attempt(visual: boolean, automatic: boolean, images: Reference[] = []) {

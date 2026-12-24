@@ -116,6 +116,7 @@ pub(super) fn diagnostic(view: &AppEngine, capture: &Capture, after: &Snapshot, 
     Diagnostic {
         code: code.into(),
         severity: Severity::Error,
+        constraint: false,
         source: origin.into(),
         subjects,
         subject_paths,

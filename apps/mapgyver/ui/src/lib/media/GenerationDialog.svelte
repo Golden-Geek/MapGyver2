@@ -157,9 +157,22 @@
 				buttons.push({ id: 'visual', label: 'Review frames', action: () => active.generate(true) });
 			}
 			if (job.canRepair) {
-				buttons.push({ id: 'repair', label: 'Request repair', action: () => active.generate() });
+				buttons.push({
+					id: 'repair',
+					label:
+						active.source?.reviewed && active.references.length
+							? 'Review images & repair'
+							: 'Request repair',
+					action: () => (active.source?.reviewed ? active.request() : active.generate())
+				});
 			}
 		}
+		if (job.repairing)
+			buttons.push({
+				id: 'cancel-repair',
+				label: 'Cancel repair',
+				action: () => active.cancelReviewedRepair()
+			});
 		buttons.push({
 			id: 'close',
 			label: job.phase === 'failed' ? 'Close' : 'Cancel',
@@ -214,7 +227,9 @@
 							? job.scope.wholeScene
 								? 'your request and scene values'
 								: 'your request and selected values'
-							: 'your scene directions'}. Automatic corrections use text only.</small>
+							: job.phase === 'review'
+								? 'the proposed changes, diagnostics and original directions'
+								: 'your scene directions'}. Automatic corrections use text only.</small>
 					{#if job.phase === 'focus'}<p>
 							{job.prompt} · {job.scope.wholeScene
 								? 'Whole scene'
@@ -309,12 +324,12 @@
 						{/if}
 					</div>
 				</div>
-				{#if !source.reviewed}<div class="corrections">
+				{#if !source.reviewed || source.repairs}<div class="corrections">
 						<label
 							>Auto-correct
 							<select bind:value={job.autoRepairs}>
 								<option value={0}>Off</option>
-								{#each [1, 2, 3, 4, 5] as n}<option value={n}
+								{#each source.reviewed ? [1, 2] : [1, 2, 3, 4, 5] as n}<option value={n}
 										>Up to {n} {n === 1 ? 'pass' : 'passes'}</option
 									>{/each}
 							</select>
@@ -435,6 +450,10 @@
 				</div>
 			{:else if job.phase === 'review' && job.proposalReview}
 				<ProposalChanges review={job.proposalReview} />
+				{#if job.correction}<p role="status">{job.correction}</p>{/if}
+				{#if job.canRepair && !job.references.length}<small>
+						Request repair sends the proposed changes, diagnostics and original directions as text.
+					</small>{/if}
 			{:else if job.phase === 'review' && job.result}
 				{@const result = job.result}
 				<div class="review" class:withFrames={!!job.sheet}>
@@ -497,7 +516,7 @@
 				</div>
 			{:else if job.phase === 'applying'}<p role="status">Applying changes…</p>
 			{/if}
-			{#if source.referenceImages && !job.referencePage && (job.phase === 'ready' || job.phase === 'focus')}
+			{#if source.referenceImages && !job.referencePage && (job.phase === 'ready' || job.phase === 'focus' || (source.reviewed && job.phase === 'review' && job.canRepair))}
 				<div class="attachments">
 					<button
 						type="button"

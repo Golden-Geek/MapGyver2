@@ -19,6 +19,7 @@ type Totals = { items: number; tracks: number };
 export type Diagnostic = {
 	code: string;
 	severity: 'warning' | 'error' | 'info';
+	constraint: boolean;
 	source: string;
 	subjects: string[];
 	subjectPaths: string[][];

@@ -10,6 +10,7 @@ The opt-in desktop host exposes geometry from minor 0 and the `proposals`
 policy from minor 1. The optional `proposals.tools` field requires minor 2.
 The desktop `generation` field requires minor 3. Proposals that use
 `rename` require minor 4. Optional `proposals.reviewMetadata` requires minor 5.
+Reviewed repairs and constraint diagnostics require minor 6.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -52,6 +53,20 @@ approved routes and returns the same
 used by manual editing. The workbench keeps the approved generation with
 the staged edit and verifies both at Apply. Discard cancels an outstanding
 request and releases the staged changes.
+
+Set `generation.repairs` to `true` and add the [optional repair field](../../apps/mapgyver/src/media/extensions/source_contract/schema.rs)
+to the preflight input. Keep `repair` available for the host. A retry supplies
+the same captured project inputs and an object with the best draft's `changes`,
+up to 64 actionable `diagnostics` and the count in `omittedDiagnostics`. Use
+that feedback to prepare a corrected proposal against the original snapshot.
+Return the same approved routes. The host checks the route identities and
+revisions before model dispatch.
+
+The workbench offers up to two repair attempts per capture. It ranks candidates
+by hard failures, broken user constraints, warning count and affected intervals.
+The best reviewed draft survives a failed, repeated or non-improving repair.
+Automatic repair sends text. Adding images to a manual repair opens the image
+consent page again for that send.
 
 Guide requests require reference images and a geometry
 binding. Select the view used for review, image size and guides by
@@ -302,7 +317,7 @@ Set `proposals.reviewMetadata` to `true` and require minor 5 to include an optio
 | --- | --- |
 | `replacements` | `{ removed, added }` pairs a removed item with a newly added item of the same kind in the same captured root. Each handle is used once. |
 | `overrides` | `{ at, decision }` addresses a retained field. Use `keep-local` for an equal value, `accept-generated` for a changed value, or `detach` for a reference that is explicitly cleared. |
-| `diagnostics` | `{ code, severity, subjects?, time?, expected, actual, remedy? }` describes a rule check. Use a stable local ID for `code` and `info`, `warning` or `error` for severity. |
+| `diagnostics` | `{ code, severity, subjects?, time?, expected, actual, remedy?, constraint? }` describes a rule check. Use a stable local ID for `code` and `info`, `warning` or `error` for severity. Set `constraint` to `true` when the diagnostic identifies a broken user requirement. |
 
 Replacement and override entries describe the actual staged edits. Model
 regeneration policy and persistent provenance with the package's typed fields.

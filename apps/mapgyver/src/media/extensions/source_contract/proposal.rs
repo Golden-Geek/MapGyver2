@@ -67,13 +67,19 @@ impl From<Literal> for ParamValue {
 
 impl Policy {
     pub fn result_schema(&self) -> SchemaDocument {
-        schema::proposal_result(self.operations.iter().any(|op| op == "rename"), self.review_metadata)
+        schema::proposal_result(
+            self.operations.iter().any(|op| op == "rename"),
+            self.review_metadata,
+            true,
+        )
     }
 
     pub(super) fn accepts_result_schema(&self, output: &SchemaDocument) -> bool {
+        let rename = self.operations.iter().any(|op| op == "rename");
         *output == schema::result()
             || *output == self.result_schema()
-            || *output == schema::proposal_result(self.operations.iter().any(|op| op == "rename"), false)
+            || *output == schema::proposal_result(rename, false, false)
+            || (self.review_metadata && *output == schema::proposal_result(rename, true, false))
     }
 
     pub(in crate::media::extensions) fn validate(&self, timeline: bool) -> Result<(), String> {

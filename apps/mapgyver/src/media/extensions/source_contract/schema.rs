@@ -2,6 +2,8 @@
 use super::*;
 use golden_core::extensions::TaggedVariant;
 
+pub const MAX_REPAIR_DIAGNOSTICS: u32 = 64;
+
 fn optional(name: &str, schema: Schema) -> Field {
     Field {
         required: false,
@@ -71,6 +73,7 @@ pub(in crate::media::extensions) fn generation() -> Field {
             optional("cueTitles", Schema::Boolean),
             optional("referenceImages", Schema::Boolean),
             optional("frameGuides", Schema::Boolean),
+            optional("repairs", Schema::Boolean),
         ]),
     )
 }
@@ -203,41 +206,74 @@ fn changes(rename: bool) -> Schema {
 
 /// The package returns data. Approval and session identities are host-owned.
 pub fn result() -> SchemaDocument {
-    proposal_result(false, false)
+    proposal_result(false, false, false)
 }
 
-pub(super) fn proposal_result(rename: bool, metadata: bool) -> SchemaDocument {
+pub(super) fn proposal_result(rename: bool, metadata: bool, constraint_diagnostics: bool) -> SchemaDocument {
     let mut fields = vec![field("changes", changes(rename))];
     if metadata {
-        fields.push(review_metadata());
+        fields.push(review_metadata(constraint_diagnostics));
     }
     document(record(fields))
 }
 
-fn review_metadata() -> Field {
+fn review_metadata(constraint_diagnostics: bool) -> Field {
     let replacement = record(vec![field("removed", id()), field("added", id())]);
     let resolution = record(vec![
         field("at", record(vec![field("handle", id()), field("fields", path())])),
         field("decision", keys(&["keep-local", "accept-generated", "detach"])),
     ]);
-    let diagnostic = record(vec![
+    let mut diagnostic = vec![
         field("code", id()),
         field("severity", keys(&["info", "warning", "error"])),
         optional("subjects", list(1, 16, id())),
-        optional(
-            "time",
-            record(vec![field("startNs", string(20)), field("lengthNs", string(20))]),
-        ),
+        optional("time", diagnostic_time()),
         field("expected", string(512)),
         field("actual", string(512)),
         optional("remedy", string(512)),
-    ]);
+    ];
+    if constraint_diagnostics {
+        diagnostic.push(optional("constraint", Schema::Boolean));
+    }
     optional(
         "review",
         record(vec![
             optional("replacements", list(1, 256, replacement)),
             optional("overrides", list(1, 256, resolution)),
-            optional("diagnostics", list(1, 256, diagnostic)),
+            optional("diagnostics", list(1, 256, record(diagnostic))),
+        ]),
+    )
+}
+
+fn diagnostic_time() -> Schema {
+    record(vec![field("startNs", string(20)), field("lengthNs", string(20))])
+}
+
+/// Optional `repair` field for an opted-in preflight method.
+pub fn repair_input() -> Field {
+    let diagnostic = record(vec![
+        field("code", id()),
+        field("severity", keys(&["info", "warning", "error"])),
+        field("constraint", Schema::Boolean),
+        field("source", string(256)),
+        field("subjects", list(0, 16, id())),
+        optional("time", diagnostic_time()),
+        field("expected", string(2048)),
+        field("actual", string(2048)),
+        optional("remedy", string(2048)),
+    ]);
+    optional(
+        "repair",
+        record(vec![
+            field("changes", changes(true)),
+            field("diagnostics", list(1, MAX_REPAIR_DIAGNOSTICS, diagnostic)),
+            field(
+                "omittedDiagnostics",
+                Schema::Integer {
+                    min: 0,
+                    max: i64::from(u32::MAX),
+                },
+            ),
         ]),
     )
 }
@@ -326,10 +362,11 @@ pub fn request() -> SchemaDocument {
         ("begin", vec![]),
         (
             "preview",
-            vec![session(), field("changes", changes(true)), review_metadata()],
+            vec![session(), field("changes", changes(true)), review_metadata(true)],
         ),
         ("inspect", vec![review()]),
         ("apply", vec![review()]),
         ("discard", vec![session()]),
+        ("cancel-repair", vec![session()]),
     ]))
 }

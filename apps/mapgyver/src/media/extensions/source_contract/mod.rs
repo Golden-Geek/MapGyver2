@@ -79,6 +79,8 @@ pub struct Generation {
     pub cue_titles: bool,
     #[serde(default)]
     pub frame_size: bool,
+    #[serde(default)]
+    pub repairs: bool,
 }
 
 #[derive(Deserialize)]
@@ -244,6 +246,7 @@ impl Generation {
                     )
                     || !aliases.insert(name)
                     || !paths.insert(&binding.path)
+                    || (self.repairs && name == "repair")
                 {
                     return Err(format!("{at} invalid, duplicate or reserved alias or path '{name}'"));
                 }
@@ -270,6 +273,12 @@ impl Generation {
                 .find(|m| m.id.as_str() == name)
                 .ok_or_else(|| format!("generation.service missing {name}"))
         };
+        if self.repairs
+            && !matches!(&method("preflight")?.input.root,
+            Schema::Record { fields } if fields.contains(&schema::repair_input()))
+        {
+            return Err("generation.repairs requires the optional repair input on preflight".into());
+        }
         let scope = &method("prepare")?.scope;
         for name in ["preflight", "finish", "compose-generation"] {
             if &method(name)?.scope != scope {

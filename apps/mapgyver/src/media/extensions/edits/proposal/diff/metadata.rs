@@ -35,6 +35,8 @@ struct Report {
     code: LocalId,
     severity: Severity,
     #[serde(default)]
+    constraint: bool,
+    #[serde(default)]
     subjects: Vec<LocalId>,
     time: Option<TimeRange>,
     expected: String,
@@ -155,6 +157,7 @@ impl Metadata {
             diff.diagnostics.push(Diagnostic {
                 code: report.code.to_string(),
                 severity: report.severity,
+                constraint: report.constraint,
                 source: format!("extension:{package}"),
                 subjects: report.subjects.clone(),
                 subject_paths: report
