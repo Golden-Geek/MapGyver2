@@ -3,26 +3,21 @@
 	import { ConfirmationDialog, type ExtensionViewToolsProps } from 'golden_ui';
 	import { hasDesktopHost } from 'golden_ui/host/desktop';
 	import { onDestroy } from 'svelte';
+	import ProposalChanges from './ProposalChanges.svelte';
+	import {
+		proposalPlugin as plugin,
+		requestProposal as request,
+		type ProposalReview
+	} from './proposal-review';
 
 	type Tool = { id: string; label: string };
 	type Binding = { media: string; tools: Tool[] };
-	type Address = { handle: string; fields: string[] };
-	type Snapshot = {
-		items: { handle: string; label: string; root: string }[];
-		fields: { at: Address; label: string; value: unknown }[];
-	};
-	type Review = {
-		changes: { kind: string; at?: Address; handle?: string; label?: string }[];
-		before: Snapshot;
-		after: Snapshot;
-	};
 
 	const { view, session, invokeAction }: ExtensionViewToolsProps = $props();
-	const plugin = 'plugin:mapgyver-media-preview|';
 	const componentId = $props.id();
 	const titleId = componentId + '-proposal';
 	let binding = $state<Binding | null>(null);
-	let review = $state<{ title: string; token: string; data: Review }>();
+	let review = $state<{ title: string; token: string; data: ProposalReview }>();
 	let busy = $state(false);
 	let error = $state('');
 	let closed = false;
@@ -43,9 +38,6 @@
 			current = false;
 		};
 	});
-
-	const request = <T,>(media: string, request: unknown, extra = {}) =>
-		invoke<T>(plugin + 'media_proposal', { media, request, ...extra });
 
 	function discard() {
 		const previous = pending;
@@ -86,7 +78,7 @@
 				changes: proposal?.changes
 			});
 			if (closed) return;
-			const data = await request<Review>(media, { kind: 'inspect', review: staged.review });
+			const data = await request<ProposalReview>(media, { kind: 'inspect', review: staged.review });
 			if (!closed) review = { title: tool.label, token: staged.review, data };
 		} catch (cause) {
 			discard();
@@ -111,17 +103,6 @@
 			busy = false;
 		}
 	}
-
-	function field(snapshot: Snapshot, at: Address) {
-		return snapshot.fields.find(
-			(f) =>
-				f.at.handle === at.handle &&
-				f.at.fields.length === at.fields.length &&
-				f.at.fields.every((name, i) => name === at.fields[i])
-		);
-	}
-	const label = (snapshot: Snapshot, handle?: string) =>
-		snapshot.items.find((item) => item.handle === handle)?.label;
 
 	function mountReview(node: HTMLDivElement) {
 		document.body.appendChild(node);
@@ -155,21 +136,7 @@
 				{ id: 'apply', label: 'Apply changes', tone: 'primary', disabled: busy, action: apply },
 				{ id: 'discard', label: 'Discard', defaultFocus: true, disabled: busy, action: discard }
 			]}>
-			<ul class="changes" aria-label="Proposed changes">
-				{#each review.data.changes as change}
-					{@const handle = change.at?.handle ?? change.handle}
-					{@const before = change.at && field(review.data.before, change.at)}
-					{@const after = change.at && field(review.data.after, change.at)}
-					<li>
-						<strong>{change.kind}</strong>
-						{label(review.data.after, handle) ?? label(review.data.before, handle) ?? change.label}
-						{after?.label ?? before?.label ?? ''}
-						{#if before && after}
-							<code>{JSON.stringify(before.value)} → {JSON.stringify(after.value)}</code>
-						{/if}
-					</li>
-				{/each}
-			</ul>
+			<ProposalChanges review={review.data} />
 		</ConfirmationDialog>
 	</div>
 {/if}
@@ -184,14 +151,5 @@
 	.tools p {
 		flex-basis: 100%;
 		margin: 0;
-	}
-	.changes {
-		max-height: 45vh;
-		overflow: auto;
-		overflow-wrap: anywhere;
-		padding-inline-start: 1.5rem;
-	}
-	.changes code {
-		display: block;
 	}
 </style>

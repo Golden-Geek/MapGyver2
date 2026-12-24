@@ -22,6 +22,7 @@ use golden_video::procedure::ProcedureFrameParameters;
 use serde_json::{Value, json};
 use std::sync::atomic::AtomicBool;
 mod assembly;
+mod generation;
 #[cfg(browser_preview)]
 mod proposal;
 
@@ -37,7 +38,9 @@ fn package() -> PackageArtifact {
     )))
     .unwrap();
     let data = source.as_object_mut().unwrap();
-    data.remove("generation");
+    let mut generation = data.remove("generation").unwrap();
+    generation["frameGuides"] = json!(false);
+    generation["referenceImages"] = json!(false);
     data["geometry"]["views"][1]
         .as_object_mut()
         .unwrap()
@@ -53,6 +56,7 @@ fn package() -> PackageArtifact {
     camera["geometry"]["columns"] = json!([]);
     camera["geometry"]["instancesPerRow"] = json!(1);
     source["editor"] = json!("scene");
+    source["generation"] = generation;
     source["proposals"]["tools"] = json!([{"id":"calibrate","view":"assembly-tools","label":"Calibrate hinge"}]);
     let mut types = rig_types();
     let fields = types[0]["fields"].as_array_mut().unwrap();
@@ -70,14 +74,21 @@ fn package() -> PackageArtifact {
     source["geometry"]["camera"]["targetBounds"] = json!(["target-bounds"]);
     let manifest = json!({
         "format":"golden.package/1","sdkAbi":1,"id":"lab.rig","name":"Inspection","version":"1.0.0",
-        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":2},{"id":"golden.video.triangles","major":1,"minMinor":1}],
+        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":3},{"id":"golden.video.triangles","major":1,"minMinor":1}],
         "permissions":[
             {"kind":"gpu","scope":"triangles","required":true},
+            {"kind":"aiGeneration","scope":"plan","required":false},
+            {"kind":"service","scope":"plan","required":true},
             {"kind":"projectRead","scope":"assembly-tools","required":false},
             {"kind":"command","scope":"assembly-tools","required":false},
             {"kind":"projectWrite","scope":"assembly-tools","required":false}
         ],
         "authoredTypes":types,
+        "behavior":"behavior.js",
+        "publishes":[generation::motion()],
+        "usesServices":[{"owner":"lab.rig","key":"lab.rig.plan@1",
+            "methods":["preflight","prepare","finish","compose-generation"]}],
+        "publishesServices":[generation::service()],
         "views":[
             {"id":"assembly-tools","label":"Inspection tools","target":"lab.rig:settings","module":"ui/tools.js"},
             {"id":"scene","label":"3D Editor","target":"lab.rig:settings","module":"ui/guide.js","category":"3D"}
@@ -95,6 +106,14 @@ fn package() -> PackageArtifact {
     let camera_program =
         json!({"shader":"camera.wgsl","capacity":1,"stride":16,"vertices":3,"parameters":9,"inputs":0});
     let assets = [
+        (
+            "behavior.js".parse().unwrap(),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/media-source/rig-generation.js"
+            ))
+            .to_vec(),
+        ),
         (
             "ui/tools.js".parse().unwrap(),
             include_bytes!(concat!(

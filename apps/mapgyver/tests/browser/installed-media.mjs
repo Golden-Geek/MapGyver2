@@ -38,6 +38,7 @@ export async function openInstalledMedia(cases, { linkedAccount = false } = {}) 
 		name,
 		packageId = 'studio.' + name,
 		archive: prebuilt,
+		dependencies = [],
 		directory = 'apps/mapgyver/tests/fixtures/extensions/' + name
 	} of cases) {
 		const archive = path.join(root, name + '.golden-extension');
@@ -53,6 +54,10 @@ export async function openInstalledMedia(cases, { linkedAccount = false } = {}) 
 					directory,
 					'--host',
 					sdk,
+					...dependencies.flatMap((name) => [
+						'--dependency',
+						path.join(root, name + '.golden-extension')
+					]),
 					'--out',
 					archive,
 					'--json'

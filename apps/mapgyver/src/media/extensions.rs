@@ -102,6 +102,9 @@ struct Source {
     #[cfg(particle_gpu)]
     #[serde(skip)]
     proposals: Option<source_contract::Policy>,
+    #[cfg(particle_gpu)]
+    #[serde(skip)]
+    reviewed_generation: Option<source_contract::Generation>,
 }
 
 #[derive(Deserialize)]
@@ -287,10 +290,13 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
             ..field("geometry", source_contract::schema::geometry())
         });
         fields.push(source_contract::schema::proposals());
+        if cfg!(browser_preview) {
+            fields.push(source_contract::schema::generation());
+        }
         builder.catalog(ContractDescriptor {
             key: source_contract_key().clone(),
-            minor: 2,
-            documentation: "Declare named media views, a review view, scoped transform references, numeric output columns, typed animation tracks and scoped tools for reviewed proposals.".into(),
+            minor: if cfg!(browser_preview) { 3 } else { 2 },
+            documentation: "Declare named media views, a review view, scoped transform references, numeric output columns, typed animation tracks and scoped tools for reviewed proposals. Check for the generation field to use route-bound desktop generation.".into(),
             contribution: Some(document(Schema::Record { fields })),
             ..descriptor.clone()
         })?;
@@ -496,16 +502,17 @@ pub(crate) fn prepare_catalog(
     #[cfg(not(particle_gpu))]
     let _ = view;
     #[cfg(particle_gpu)]
-    match (&source.output, &source.geometry, &source.graph) {
+    let review_layout = match (&source.output, &source.geometry, &source.graph) {
         (Output::Triangles, layout, graph) => {
             let program =
                 golden_video::extension::TriangleProgram::read(context.artifact(), binding.declaration.data.as_ref())
                     .map_err(|error| invalid(DiagnosticPhase::Prepare, &error.to_string()))?;
             let editor = view.is_some_and(|view| view.category.as_deref() == Some("3D"));
             if let Some(graph) = graph {
-                graph.check_binding(&program, fields, context, timeline.as_ref(), editor)?;
+                Some(graph.check_binding(&program, fields, context, timeline.as_ref(), editor)?)
             } else if let Some(layout) = layout {
                 layout.validate(&program, fields, context, timeline.as_ref(), editor)?;
+                None
             } else {
                 return Err(invalid(DiagnosticPhase::Prepare, "Missing geometry binding"));
             }
@@ -516,7 +523,30 @@ pub(crate) fn prepare_catalog(
                 "Only triangle sources require a geometry binding",
             ));
         }
-        _ => {}
+        _ => None,
+    };
+    #[cfg(particle_gpu)]
+    if let Some(generation) = &source.reviewed_generation {
+        if source.proposals.is_none() {
+            return Err(invalid(
+                DiagnosticPhase::Prepare,
+                "generation requires a proposal policy",
+            ));
+        }
+        let manifest = context.artifact().manifest();
+        let cue = timeline
+            .as_ref()
+            .and_then(|binding| binding.identity_for("golden.timeline.cue"))
+            .and_then(|id| context.authored_type(&id.id));
+        generation
+            .validate(
+                &manifest.id,
+                &manifest.publishes_services,
+                fields,
+                cue.as_ref().map(|cue| cue.declaration().fields.as_slice()),
+                review_layout.as_ref(),
+            )
+            .map_err(|why| invalid(DiagnosticPhase::Prepare, &why))?;
     }
     let icon = match source.icon {
         Icon::Color => include_bytes!("../../ui/src/lib/icons/nodes/solid_color.svg").as_slice(),
@@ -601,9 +631,16 @@ fn decode(entry: &ResolvedContribution) -> Option<Source> {
             .map(serde_json::from_value)
             .transpose()
             .ok()?;
+        let reviewed_generation = data
+            .as_object_mut()?
+            .remove("generation")
+            .map(serde_json::from_value)
+            .transpose()
+            .ok()?;
         let mut source: Source = serde_json::from_value(data).ok()?;
         source.proposals = proposals;
         source.graph = graph;
+        source.reviewed_generation = reviewed_generation;
         return Some(source);
     }
     (entry.key.contract == *source_key())

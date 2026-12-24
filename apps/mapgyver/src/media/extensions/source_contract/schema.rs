@@ -58,25 +58,25 @@ pub(in crate::media::extensions) fn proposals() -> Field {
     )
 }
 
-pub fn contribution() -> SchemaDocument {
+pub(in crate::media::extensions) fn generation() -> Field {
     let aliases = || list(0, 64, record(vec![field("alias", id()), field("path", path())]));
+    optional(
+        "generation",
+        record(vec![
+            field("service", string(192)),
+            field("settings", aliases()),
+            field("cueFields", aliases()),
+            optional("frameSize", Schema::Boolean),
+            optional("cueTitles", Schema::Boolean),
+            optional("referenceImages", Schema::Boolean),
+            optional("frameGuides", Schema::Boolean),
+        ]),
+    )
+}
+
+pub fn contribution() -> SchemaDocument {
     let mut fields = super::super::source_fields();
-    fields.extend([
-        optional("geometry", geometry()),
-        proposals(),
-        optional(
-            "generation",
-            record(vec![
-                field("service", string(192)),
-                field("settings", aliases()),
-                field("cueFields", aliases()),
-                optional("frameSize", Schema::Boolean),
-                optional("cueTitles", Schema::Boolean),
-                optional("referenceImages", Schema::Boolean),
-                optional("frameGuides", Schema::Boolean),
-            ]),
-        ),
-    ]);
+    fields.extend([optional("geometry", geometry()), proposals(), generation()]);
     document(record(fields))
 }
 
@@ -200,6 +200,83 @@ fn changes() -> Schema {
 /// The package returns data. Approval and session identities are host-owned.
 pub fn result() -> SchemaDocument {
     document(record(vec![field("changes", changes())]))
+}
+
+/// Local input for the publisher. It describes only the scoped proposal
+/// roots using local handles and typed values.
+pub fn snapshot() -> Schema {
+    let address = || record(vec![field("handle", id()), field("fields", list(0, 16, id()))]);
+    let number = || Schema::Number { min: None, max: None };
+    let unit = || string(32);
+    let label = || string(1024);
+    let vector = |len| vec![field("value", list(len, len, number()))];
+    let item = record(vec![
+        field("handle", id()),
+        field("label", label()),
+        field("enabled", Schema::Boolean),
+        field("branch", keys(&["root", "row", "folder"])),
+        optional("parent", address()),
+        optional("root", keys(ROOTS)),
+        optional("schema", string(192)),
+        optional("ownerLabel", label()),
+        optional("timeNs", unit()),
+        optional("startNs", unit()),
+        optional("lengthNs", unit()),
+    ]);
+    let value = union(vec![
+        ("bool", vec![field("value", Schema::Boolean)]),
+        (
+            "int",
+            vec![field(
+                "value",
+                Schema::Integer {
+                    min: i64::from(i32::MIN),
+                    max: i64::from(i32::MAX),
+                },
+            )],
+        ),
+        ("float", vec![field("value", number())]),
+        ("str", vec![field("value", string(65536))]),
+        ("enum", vec![field("value", id())]),
+        ("vec2", vector(2)),
+        ("vec3", vector(3)),
+        ("color", vector(4)),
+        (
+            "reference",
+            vec![optional("target", address()), optional("unavailable", Schema::Boolean)],
+        ),
+    ]);
+    record(vec![
+        field("items", list(0, 4096, item)),
+        field(
+            "fields",
+            list(
+                0,
+                4096,
+                record(vec![
+                    field("at", address()),
+                    field("label", label()),
+                    field("value", value),
+                    field("readOnly", Schema::Boolean),
+                ]),
+            ),
+        ),
+        field("selected", list(0, 4096, id())),
+        field("operations", list(1, OPERATIONS.len() as u32, keys(OPERATIONS))),
+        field(
+            "extent",
+            record(vec![field("width", number()), field("height", number())]),
+        ),
+        optional("reviewView", id()),
+        optional(
+            "timeline",
+            record(vec![
+                field("fps", number()),
+                field("durationNs", unit()),
+                field("atNs", unit()),
+            ]),
+        ),
+    ])
 }
 
 pub fn request() -> SchemaDocument {

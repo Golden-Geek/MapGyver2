@@ -86,6 +86,8 @@ fn main() -> std::io::Result<()> {
                     "cancel_stage",
                     "media_proposal",
                     "media_proposal_tools",
+                    "capture_media_generation",
+                    "generate_media_proposal",
                 ]),
             )
             .plugin("mapgyver-file-preview", file_preview),

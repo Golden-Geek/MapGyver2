@@ -31,7 +31,7 @@ fn rig() -> Fixture {
         max_rows: 64,
         max_instances: 128,
     };
-    let methods = ["prepare", "finish", "compose-generation", "frame-guides"].map(|id| {
+    let methods = ["prepare", "finish", "compose-generation", "frame-guides", "preflight"].map(|id| {
         let empty = json!({"root":{"kind":"record","fields":[]}});
         let input = if id == "frame-guides" {
             json!(layout.guide_input())

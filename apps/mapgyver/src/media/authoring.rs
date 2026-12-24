@@ -122,6 +122,14 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         notify_changed(engine)?;
         return Ok(Value::Null);
     }
+    #[cfg(browser_preview)]
+    if operation == "editGenerationInputs" {
+        for edit in super::extensions::edits::edit_generation_inputs(engine, payload)? {
+            engine.edits.push(edit);
+        }
+        notify_changed(engine)?;
+        return Ok(Value::Null);
+    }
     if operation == "applyExtensionPatch" {
         let edits = super::extensions::edits::prepare(engine, &payload)?;
         for edit in edits {

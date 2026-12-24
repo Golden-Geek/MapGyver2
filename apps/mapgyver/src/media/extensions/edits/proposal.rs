@@ -14,7 +14,8 @@ use crate::media::{
 use golden_core::{
     application::ProductionRuntime,
     extensions::{
-        ExtensionViewRequest, QualifiedId,
+        ActiveExtension, AiGenerationRequest, AiUsage, ContractKey, ExtensionViewRequest, QualifiedId, WireCounter,
+        ai::GenerationSession,
         structural::{PreparedEdit, ReviewContext},
     },
     node::NodeUuid,
@@ -27,7 +28,9 @@ use std::{
 };
 use uuid::Uuid;
 
+mod generation;
 mod snapshot;
+pub(super) use generation::{GenerationBegin, GenerationReview, GenerationRun};
 use snapshot::Bindings;
 
 type Host = ProductionRuntime<AppNode>;
@@ -79,6 +82,7 @@ struct Capture {
     at: u64,
     before: Value,
     view: Option<ExtensionViewRequest>,
+    generation: Option<generation::Input>,
 }
 
 impl Capture {
@@ -136,6 +140,7 @@ impl Capture {
             at,
             before,
             view: None,
+            generation: None,
         })
     }
 
@@ -219,8 +224,14 @@ impl Capture {
 struct Pending {
     capture: Arc<Capture>,
     revision: Uuid,
-    edit: Option<PreparedEdit<Value>>,
+    edit: Option<Review>,
     inspected: bool,
+    generating: Option<tauri::async_runtime::Sender<()>>,
+}
+
+struct Review {
+    edit: PreparedEdit<Value>,
+    generation: Option<GenerationSession>,
 }
 
 #[derive(Default)]
@@ -290,25 +301,26 @@ impl Sessions {
                 };
                 let capture = Arc::new(capture.map_err(|e| e.to_string())??);
                 let result = json!({"session":capture.session,"snapshot":capture.before});
-                *self.0.lock().map_err(|_| "Proposal session unavailable")? = Some(Pending {
-                    capture,
-                    revision: Uuid::new_v4(),
-                    edit: None,
-                    inspected: false,
-                });
+                self.replace(capture)?;
                 Ok(result)
             }
             Some("preview") => {
                 let revision = Uuid::new_v4();
                 let capture = self.access(media, &request["session"], false, |p| {
+                    if p.capture.generation.is_some() {
+                        return Err("Generation changes must come from the approved service");
+                    }
                     p.revision = revision;
                     p.edit = None;
                     p.inspected = false;
-                    p.capture.clone()
-                })?;
+                    Ok(p.capture.clone())
+                })??;
                 let prepared = capture.stage(host, request["changes"].take())?;
                 self.access(media, &json!(revision), true, |p| {
-                    p.edit = Some(prepared);
+                    p.edit = Some(Review {
+                        edit: prepared,
+                        generation: None,
+                    });
                     json!({"review":revision})
                 })
             }
@@ -317,7 +329,7 @@ impl Sessions {
                 capture.current(host)?;
                 self.access(media, &request["review"], true, |p| {
                     let edit = p.edit.as_ref().ok_or("Proposal already consumed")?;
-                    let mut data = edit.review().clone();
+                    let mut data = edit.edit.review().clone();
                     data["before"] = capture.before.clone();
                     p.inspected = true;
                     Ok(data)
@@ -327,7 +339,7 @@ impl Sessions {
                 let (capture, edit) = self.take(media, &request["review"], true)?;
                 let prepared = edit.ok_or("Proposal already consumed")?;
                 capture.current(host)?;
-                host.apply_authored_edits(prepared, None, move |engine, _, _| {
+                host.apply_authored_edits(prepared.edit, prepared.generation, move |engine, _, _| {
                     capture.check_extent(engine)?;
                     Ok(vec![])
                 })
@@ -342,12 +354,18 @@ impl Sessions {
         }
     }
 
-    fn take(
-        &self,
-        media: MediaId,
-        token: &Value,
-        review: bool,
-    ) -> Result<(Arc<Capture>, Option<PreparedEdit<Value>>), String> {
+    fn replace(&self, capture: Arc<Capture>) -> Result<(), String> {
+        *self.0.lock().map_err(|_| "Proposal session unavailable")? = Some(Pending {
+            capture,
+            revision: Uuid::new_v4(),
+            edit: None,
+            inspected: false,
+            generating: None,
+        });
+        Ok(())
+    }
+
+    fn take(&self, media: MediaId, token: &Value, review: bool) -> Result<(Arc<Capture>, Option<Review>), String> {
         let mut slot = self.0.lock().map_err(|_| "Proposal session unavailable")?;
         let p = slot.as_ref().ok_or("No active proposal")?;
         let id = if review { p.revision } else { p.capture.session };

@@ -43,9 +43,36 @@ pub(crate) fn plugin<R: Runtime>(runtime: Arc<OnceLock<Host>>) -> TauriPlugin<R>
             freeze_frame,
             cancel_stage,
             media_proposal,
-            media_proposal_tools
+            media_proposal_tools,
+            capture_media_generation,
+            generate_media_proposal
         ])
         .build()
+}
+
+#[tauri::command]
+async fn capture_media_generation(
+    state: tauri::State<'_, Arc<Stage>>,
+    request: super::proposal::GenerationBegin,
+) -> Result<Value, String> {
+    let stage = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let host = stage.runtime.get().ok_or("Proposal runtime unavailable")?;
+        stage.proposals.begin_generation(host, request)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn generate_media_proposal<R: Runtime>(
+    state: tauri::State<'_, Arc<Stage>>,
+    window: tauri::WebviewWindow<R>,
+    request: super::proposal::GenerationRun,
+) -> Result<super::proposal::GenerationReview, String> {
+    let stage = state.inner().clone();
+    let host = stage.runtime.get().ok_or("Proposal runtime unavailable")?;
+    stage.proposals.generate(host, &window, request).await
 }
 
 #[tauri::command]
@@ -160,7 +187,11 @@ pub(in crate::media::extensions) fn freeze(
             };
             let (_, active, renderer) = active_source(engine, node)?;
             let size = super::frame_size(engine, media, active.graph.as_ref().map(|g| &g.review_view))?;
-            let key = t.generation.filter(|g| g.frame_guides).map(|g| g.service);
+            let key = t
+                .generation
+                .filter(|g| g.frame_guides)
+                .map(|g| g.service)
+                .or_else(|| t.reviewed_generation.filter(|g| g.frame_guides).map(|g| g.service));
             let (source, input, result) = if let Some(graph) = active.graph {
                 graph.freeze(engine, id, t.root, renderer, requested)?
             } else {

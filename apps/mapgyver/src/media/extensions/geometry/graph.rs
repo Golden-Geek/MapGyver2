@@ -20,7 +20,7 @@ impl Geometry {
         context: &ExtensionCatalogContext<'_>,
         timeline: Option<&TimelineBinding>,
         editor: bool,
-    ) -> ContractResult<()> {
+    ) -> ContractResult<crate::media::source_contract::Layout> {
         let reject = |msg: &str| invalid(DiagnosticPhase::Prepare, msg);
         if editor && self.spatial.is_none() && self.camera.is_none() {
             return Err(reject("A 3D editor needs spatial rows or a camera"));
@@ -40,8 +40,7 @@ impl Geometry {
             _ => None,
         };
         self.validate(fields, tracks, program)
-            .map_err(|message| reject(&message))?;
-        Ok(())
+            .map_err(|message| reject(&message))
     }
 
     pub(in crate::media::extensions) fn capture(

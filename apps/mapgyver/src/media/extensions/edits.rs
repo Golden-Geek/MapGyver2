@@ -29,6 +29,10 @@ pub(super) mod focus;
 pub(in crate::media::extensions) mod proposal;
 #[cfg(browser_preview)]
 pub(crate) mod review;
+#[cfg(browser_preview)]
+mod reviewed_inputs;
+#[cfg(browser_preview)]
+pub(in crate::media) use reviewed_inputs::edit as edit_generation_inputs;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -47,6 +51,8 @@ struct Target<'a> {
     geometry: Option<super::geometry::Binding>,
     sequence: Option<&'a SequenceNode>,
     generation: Option<super::generation::Binding>,
+    #[cfg(particle_gpu)]
+    reviewed_generation: Option<super::source_contract::Generation>,
     guard: Value,
 }
 
@@ -88,6 +94,8 @@ fn target(engine: &AppEngine, media: MediaId) -> Result<Target<'_>, String> {
         sequence,
         guard,
         generation: source.generation,
+        #[cfg(particle_gpu)]
+        reviewed_generation: source.reviewed_generation,
     })
 }
 
@@ -187,7 +195,10 @@ fn frame_size(engine: &AppEngine, media: MediaId, review: Option<&LocalId>) -> R
 pub(super) fn check_frame(engine: &AppEngine, media: MediaId, expected: &Value) -> Result<(), String> {
     let source = target(engine, media)?;
     // Like a focused patch, this runs inside the gesture's own edit session.
-    if source.guard != *expected || !source.generation.is_some_and(|g| g.frame_guides) {
+    if source.guard != *expected
+        || !(source.generation.is_some_and(|g| g.frame_guides)
+            || source.reviewed_generation.is_some_and(|g| g.frame_guides))
+    {
         return Err("The scene changed. Capture a new frame.".into());
     }
     Ok(())
@@ -196,6 +207,14 @@ pub(super) fn check_frame(engine: &AppEngine, media: MediaId, expected: &Value) 
 pub(in crate::media) fn generation(engine: &AppEngine, payload: &Value, describe: bool) -> Result<Value, String> {
     let media = MediaId::deserialize(&payload["media"]).map_err(|e| e.to_string())?;
     let mut target = target(engine, media)?;
+    #[cfg(browser_preview)]
+    if target.reviewed_generation.is_some() {
+        return if describe {
+            Ok(Value::Bool(true))
+        } else {
+            reviewed_inputs::describe(engine, media, &target)
+        };
+    }
     if describe {
         return Ok(Value::Bool(target.generation.is_some()));
     }

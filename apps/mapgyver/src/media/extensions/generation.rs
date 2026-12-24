@@ -213,21 +213,9 @@ impl Binding {
             }
             input["cues"] = Value::Array(cues);
         }
-        let tree = engine.process_tree_snapshot();
-        let ai = preferences_root_from_snapshot(&tree)
-            .and_then(|id| tree.find_child_by_decl_id(id, PREFERENCES_AI_DECL_ID))
-            .ok_or("Missing AI Preferences")?;
-        let value = |parent, id: &str| tree.node(tree.find_child_by_decl_id(parent, id)?)?.param_value.as_ref();
-        let Some(ParamValue::Enum(provider)) = value(ai, "provider") else {
-            return Err("Select an AI provider in Preferences".into());
-        };
-        let Some(ParamValue::Str(model)) = tree
-            .find_child_by_decl_id(ai, provider)
-            .and_then(|id| value(id, "model"))
-        else {
-            return Err("Select a model in AI Providers".into());
-        };
-        let mut request = json!({"guard":snapshot["guard"],"service":self.service,"input":input,"provider":provider,"model":model.trim()});
+        let [provider, model] = destination(engine)?;
+        let mut request =
+            json!({"guard":snapshot["guard"],"service":self.service,"input":input,"provider":provider,"model":model});
         if self.frame_guides {
             request["frameGuides"] = json!(true);
         }
@@ -236,6 +224,24 @@ impl Binding {
         }
         Ok(request)
     }
+}
+
+pub(super) fn destination(engine: &AppEngine) -> Result<[String; 2], String> {
+    let tree = engine.process_tree_snapshot();
+    let ai = preferences_root_from_snapshot(&tree)
+        .and_then(|id| tree.find_child_by_decl_id(id, PREFERENCES_AI_DECL_ID))
+        .ok_or("Missing AI Preferences")?;
+    let value = |parent, id: &str| tree.node(tree.find_child_by_decl_id(parent, id)?)?.param_value.as_ref();
+    let Some(ParamValue::Enum(provider)) = value(ai, "provider") else {
+        return Err("Select an AI provider in Preferences".into());
+    };
+    let Some(ParamValue::Str(model)) = tree
+        .find_child_by_decl_id(ai, provider)
+        .and_then(|id| value(id, "model"))
+    else {
+        return Err("Select a model in AI Providers".into());
+    };
+    Ok([provider.clone(), model.trim().to_owned()])
 }
 
 fn copy_fields(target: &mut Value, paths: &[Vec<LocalId>], values: &Value) -> Result<(), String> {

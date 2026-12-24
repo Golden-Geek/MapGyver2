@@ -1,0 +1,199 @@
+// Run against the installed source-2 generation rig emitted by the graph integration test.
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { openInstalledMedia } from './installed-media.mjs';
+import { rigModel } from './rig-model.mjs';
+
+const archive = process.env.MAPGYVER_TEST_RIG_ARCHIVE;
+assert(archive, 'Set MAPGYVER_TEST_RIG_ARCHIVE when running the graph tests and this editor test');
+const {
+	native,
+	root,
+	proof,
+	errors,
+	session,
+	post,
+	intent,
+	set,
+	refresh,
+	node,
+	children,
+	child,
+	verifyHost
+} = await openInstalledMedia([
+	{ name: 'rig', packageId: 'lab.rig', archive },
+	{ name: 'rig-motion', packageId: 'lab.motion-kit', dependencies: ['rig'] }
+]);
+const { page } = native;
+let stage = 'create';
+let model;
+async function until(test) {
+	const end = Date.now() + 8000;
+	do {
+		await refresh();
+		if (await test()) return;
+		await delay(80);
+	} while (Date.now() < end);
+	throw Error('Timed out during ' + stage);
+}
+try {
+	await session();
+	const { reference } = await intent({
+		kind: 'invokeAppOperation',
+		namespace: 'mapgyver.media',
+		operation: 'edit',
+		payload: {
+			kind: 'CreateMediaByType',
+			media_type: 'blueprint::extensions::lab.rig:source',
+			label: 'Assembly'
+		}
+	});
+	await refresh();
+	const media = node(reference.media);
+	const settings = child(child(media, 'parameters'), 'extension_settings');
+	const parts = child(settings, 'parts');
+	const lens = child(settings, 'lens');
+	await set(child(lens, 'eye'), { Vec3: [0, 0, -5] });
+	await set(child(lens, 'angle'), { Float: 45 });
+	for (const label of ['Hinge', 'Panel']) {
+		await intent({
+			kind: 'createUserItem',
+			parent: parts.node_id,
+			node_type: 'golden.extension.row',
+			label,
+			initial_params: []
+		});
+	}
+	await refresh();
+	const [pivot, panel] = children(node(parts.uuid));
+	await set(child(pivot, 'position'), { Vec3: [1, 0, 0] });
+	await set(child(pivot, 'scale'), { Float: 2 });
+	await set(child(pivot, 'rotation'), { Vec3: [0, 0, 90] });
+	await set(child(panel, 'parent'), { Reference: { uuid: pivot.uuid } });
+	await set(child(panel, 'pivot'), { Vec3: [-1, 0, 0] });
+	await set(child(panel, 'dimensions'), { Vec3: [2, 2, 0.1] });
+	await set(child(panel, 'visible'), { Bool: true });
+	await set(child(child(pivot, 'socket'), 'link'), {
+		Reference: { uuid: child(panel, 'rotation').uuid }
+	});
+	stage = 'bind rotation track';
+	const add = async (parent, node_type) => {
+		await intent({ kind: 'createUserItem', parent: parent.node_id, node_type, initial_params: [] });
+		await refresh();
+		return children(node(parent.uuid)).find((n) => !parent.children?.includes(n.node_id));
+	};
+	const layer = await add(child(media, 'timeline'), 'golden.timeline.clips');
+	const clip = await add(layer, 'golden.timeline.clip');
+	const track = await add(
+		child(child(clip, 'extension_settings'), 'tracks'),
+		'golden.extension.row'
+	);
+	await set(child(track, 'target'), { Reference: { uuid: panel.uuid } });
+	await set(child(track, 'end'), { Vec3: [0, 180, 0] });
+	const copy = await add(node(parts.uuid), 'golden.extension.row');
+	await set(child(copy, 'position'), { Vec3: [1, 0, 0] });
+	const copyTrack = await add(
+		node(child(child(clip, 'extension_settings'), 'tracks').uuid),
+		'golden.extension.row'
+	);
+	await set(child(copyTrack, 'target'), { Reference: { uuid: copy.uuid } });
+	await set(child(copyTrack, 'end'), { Vec3: [0, 180, 0] });
+	const hingePosition = () => child(node(pivot.uuid), 'position').data.param.value.Vec3[0];
+	const endAngle = () => child(node(track.uuid), 'end').data.param.value.Vec3[1];
+	const mediaRow = async () => {
+		await page.locator('.gc-dv-tab[data-content-panel-id="media-manager"]').click();
+		return page
+			.locator(
+				'section[data-panel-id="media-manager"] [data-tree-node-id="' +
+					node(media.uuid).node_id +
+					'"]'
+			)
+			.first();
+	};
+	stage = 'review a manual tool on the generation-enabled source';
+	await (
+		await mediaRow()
+	)
+		.getByRole('button', { name: 'Open Inspection tools', exact: true })
+		.click();
+	await page.getByRole('button', { name: 'Calibrate hinge', exact: true }).click();
+	const manual = page.getByRole('dialog', { name: 'Calibrate hinge' });
+	await manual.getByRole('list', { name: 'Proposed changes' }).waitFor();
+	assert.equal(hingePosition(), 1);
+	assert.equal(endAngle(), 180);
+	await manual.getByRole('button', { name: 'Apply changes' }).click();
+	await until(() => hingePosition() === 6 && endAngle() === 60);
+	await intent({ kind: 'undo' });
+	await until(() => hingePosition() === 1 && endAngle() === 180);
+	proof.cases.push(stage);
+
+	stage = 'cancel a pending reviewed generation';
+	model = await rigModel();
+	const preferences = await post('snapshot', { scope: 'wholeGraph' });
+	const providers = preferences.nodes.find((item) => item.decl_id === 'ai_providers');
+	const local = child(providers, 'lm_studio');
+	await set(child(providers, 'provider'), { Enum: 'lm_studio' });
+	await set(child(local, 'port'), { Int: model.port });
+	await set(child(local, 'model'), { Str: model.model });
+	const generation = page.getByRole('dialog', { name: /Generate.*Assembly/ });
+	const startGeneration = async () => {
+		await (await mediaRow()).getByRole('button', { name: 'Generate with AI', exact: true }).click();
+		await generation.getByRole('button', { name: 'Generate', exact: true }).click();
+	};
+	model.holdNext();
+	await startGeneration();
+	await until(() => model.calls.length === 1);
+	await generation.getByRole('button', { name: 'Cancel', exact: true }).click();
+	await generation.waitFor({ state: 'hidden' });
+	await until(() => model.closed === 1);
+	assert.equal(hingePosition(), 1);
+	assert.equal(endAngle(), 180);
+	model.release();
+	proof.cases.push(stage);
+
+	stage = 'apply exactly the generated pose and track from an installed provider';
+	await startGeneration();
+	await generation.getByRole('list', { name: 'Proposed changes' }).waitFor();
+	assert.equal(await generation.getByRole('listitem').count(), 2);
+	await generation.screenshot({ path: path.join(root, 'generation-review.png') });
+	await refresh();
+	assert.equal(hingePosition(), 1);
+	assert.equal(endAngle(), 180);
+	await generation.getByRole('button', { name: 'Apply changes' }).click();
+	await until(() => hingePosition() === 4 && endAngle() === 50);
+	assert.equal(child(node(copy.uuid), 'position').data.param.value.Vec3[0], 1);
+	assert.equal(child(node(copyTrack.uuid), 'end').data.param.value.Vec3[1], 180);
+	await intent({ kind: 'undo' });
+	await until(() => hingePosition() === 1 && endAngle() === 180);
+	proof.cases.push(stage);
+
+	stage = 'reject a generated review after the captured project changes';
+	await startGeneration();
+	await generation.getByRole('list', { name: 'Proposed changes' }).waitFor();
+	await set(child(node(pivot.uuid), 'position'), { Vec3: [2, 0, 0] });
+	await generation.getByRole('button', { name: 'Apply changes' }).click();
+	await generation
+		.getByRole('alert')
+		.filter({ hasText: /changed|stale/ })
+		.waitFor();
+	await refresh();
+	assert.equal(hingePosition(), 2);
+	assert.equal(endAngle(), 180);
+	proof.cases.push(stage);
+	assert.equal(model.calls.length, 3);
+	await verifyHost();
+	assert.deepEqual(errors, []);
+	await writeFile(path.join(root, 'proof.json'), JSON.stringify(proof, null, 2) + '\n');
+	console.log(JSON.stringify(proof));
+} catch (e) {
+	await page.screenshot({ path: path.join(root, 'failed.png') }).catch(() => {});
+	await writeFile(
+		path.join(root, 'failure.log'),
+		stage + '\n' + errors.join('\n') + '\n' + native.log()
+	);
+	throw Error(stage, { cause: e });
+} finally {
+	await Promise.all([native.close(), model?.close()]);
+}

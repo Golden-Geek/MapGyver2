@@ -6,6 +6,7 @@
 	import FocusOutliner from './FocusOutliner.svelte';
 	import GenerationProvider from './GenerationProvider.svelte';
 	import { generation, ratios, type Ratio } from './generation.svelte';
+	import ProposalChanges from './ProposalChanges.svelte';
 	const job = $derived(generation.current);
 	let expanded = $state(false);
 	let elapsed = $state(0);
@@ -144,8 +145,8 @@
 				}
 			});
 		}
-		if (job.phase === 'review' && job.result) {
-			if (!job.result.issues.length)
+		if (job.phase === 'review' && (job.proposalReview || job.result)) {
+			if (job.proposalReview || job.result?.issues.length === 0)
 				buttons.push({
 					id: 'apply',
 					label: 'Apply changes',
@@ -308,21 +309,22 @@
 						{/if}
 					</div>
 				</div>
-				<div class="corrections">
-					<label
-						>Auto-correct
-						<select bind:value={job.autoRepairs}>
-							<option value={0}>Off</option>
-							{#each [1, 2, 3, 4, 5] as n}<option value={n}
-									>Up to {n} {n === 1 ? 'pass' : 'passes'}</option
-								>{/each}
-						</select>
-					</label>
-					<small
-						>{job.autoRepairs
-							? 'Send the proposal and diagnostics for text-only corrections within the media review limit.'
-							: 'Check locally and let me request corrections.'}</small>
-				</div>
+				{#if !source.reviewed}<div class="corrections">
+						<label
+							>Auto-correct
+							<select bind:value={job.autoRepairs}>
+								<option value={0}>Off</option>
+								{#each [1, 2, 3, 4, 5] as n}<option value={n}
+										>Up to {n} {n === 1 ? 'pass' : 'passes'}</option
+									>{/each}
+							</select>
+						</label>
+						<small
+							>{job.autoRepairs
+								? 'Send the proposal and diagnostics for text-only corrections within the media review limit.'
+								: 'Check locally and let me request corrections.'}</small>
+					</div>
+				{/if}
 				<small
 					>{job.dirty
 						? 'Save these settings to the media before generating. You can undo this edit.'
@@ -431,6 +433,8 @@
 						{/if}
 					{/if}
 				</div>
+			{:else if job.phase === 'review' && job.proposalReview}
+				<ProposalChanges review={job.proposalReview} />
 			{:else if job.phase === 'review' && job.result}
 				{@const result = job.result}
 				<div class="review" class:withFrames={!!job.sheet}>

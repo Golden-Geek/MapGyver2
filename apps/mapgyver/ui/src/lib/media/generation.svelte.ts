@@ -18,9 +18,12 @@ import {
 	type UiNodeDto
 } from 'golden_ui';
 import { MEDIA_NAMESPACE } from './generated/constants';
+import { invoke } from '@tauri-apps/api/core';
+import { proposalPlugin, requestProposal, type ProposalReview } from './proposal-review';
 
 type Data = Parameters<WorkbenchSession['invokeAppOperation']>[0]['payload'];
 type Inputs = {
+	reviewed?: boolean;
 	frameGuides?: boolean;
 	referenceImages?: boolean;
 	sceneBaseline?: string[];
@@ -65,10 +68,11 @@ function operation(session: WorkbenchSession, operation: string, payload: Data) 
 		{ kind: 'invokeAppOperation', namespace: MEDIA_NAMESPACE, operation, payload },
 		undefined,
 		{
-			activity:
-				operation === 'applyExtensionPatch' || operation === 'editSpatialMotion'
-					? 'user'
-					: 'background'
+			activity: ['applyExtensionPatch', 'editSpatialMotion', 'editGenerationInputs'].includes(
+				operation
+			)
+				? 'user'
+				: 'background'
 		}
 	);
 }
@@ -335,16 +339,24 @@ export class Generation {
 		)
 			return;
 		const settings: Record<string, Data> = Object.create(null);
-		for (const { key, path } of source.textFields)
-			if (this.fields[key] !== source.input[key]) putText(settings, path, this.fields[key]);
+		const text: Record<string, string> = Object.create(null);
+		for (const { key, path } of source.textFields) {
+			if (this.fields[key] === source.input[key]) continue;
+			if (source.reviewed) text[key] = this.fields[key];
+			else putText(settings, path, this.fields[key]);
+		}
 		this.phase = 'applying';
 		try {
-			await operation(this.session, 'applyExtensionPatch', {
-				media: this.media,
-				guard: source.guard,
-				settings,
-				...(this.resized && { frameSize: { width: this.width, height: this.height } })
-			});
+			await operation(
+				this.session,
+				source.reviewed ? 'editGenerationInputs' : 'applyExtensionPatch',
+				{
+					media: this.media,
+					guard: source.guard,
+					...(source.reviewed ? { text } : { settings }),
+					...(this.resized && { frameSize: { width: this.width, height: this.height } })
+				}
+			);
 			if (this.current()) await this.load();
 		} catch (e) {
 			this.fail(e);
@@ -397,6 +409,9 @@ export class Generation {
 		);
 	}
 	private patch?: ReturnType<typeof buildPatch>;
+	private proposalSession?: string;
+	private proposalToken?: string;
+	proposalReview = $state.raw<ProposalReview>();
 	constructor(session: WorkbenchSession, node: UiNodeDto) {
 		this.session = session;
 		this.media = node.uuid;
@@ -413,6 +428,7 @@ export class Generation {
 		);
 	}
 	private fail(e: unknown) {
+		this.discardReviewed();
 		this.error = e instanceof Error ? e.message : String(e);
 		this.phase = 'failed';
 	}
@@ -493,6 +509,10 @@ export class Generation {
 		}
 	}
 	async generate(visual = false, images: Reference[] = []) {
+		if (this.source?.reviewed) {
+			if (this.phase === 'ready') await this.generateReviewed(this.source, images);
+			return;
+		}
 		const initial = this.phase === 'ready';
 		const repeatVisual = visual && this.reviewRevisions;
 		this.reviewRevisions = false;
@@ -525,6 +545,62 @@ export class Generation {
 				' · ' +
 				(outstanding ? outstanding + ' unresolved' : 'No reported issues');
 		}
+	}
+	private async generateReviewed(source: Inputs, images: Reference[]) {
+		if (!this.current() || this.dirty || !source.model) return;
+		this.error = '';
+		this.task = 'Generating proposal';
+		this.started = performance.now();
+		this.phase = 'generating';
+		try {
+			const selected = this.session.selectedNodesIds.flatMap((id) => {
+				const uuid = this.session.getNodeData(id)?.uuid;
+				return uuid ? [uuid] : [];
+			});
+			const captured = await invoke<{ session: string }>(
+				proposalPlugin + 'capture_media_generation',
+				{
+					request: {
+						media: this.media,
+						guard: source.guard,
+						expected: [source.provider, source.model],
+						selected
+					}
+				}
+			);
+			this.proposalSession = captured.session;
+			if (!this.current()) return this.discardReviewed();
+			const { metadata, reviewImages } = attachments(images);
+			const reply = await invoke<{
+				review: string;
+				usage: { inputTokens: number; outputTokens: number };
+			}>(proposalPlugin + 'generate_media_proposal', {
+				request: { media: this.media, session: captured.session, images: reviewImages, ...metadata }
+			});
+			if (!this.current()) return this.discardReviewed();
+			this.phase = 'validating';
+			const review = await requestProposal<ProposalReview>(this.media, {
+				kind: 'inspect',
+				review: reply.review
+			});
+			if (!this.current()) return this.discardReviewed();
+			this.tokens.input += reply.usage.inputTokens;
+			this.tokens.output += reply.usage.outputTokens;
+			this.proposalToken = reply.review;
+			this.proposalReview = review;
+			this.phase = 'review';
+		} catch (error) {
+			if (this.current()) this.fail(error);
+			else this.discardReviewed();
+		}
+	}
+
+	private discardReviewed() {
+		const session = this.proposalSession;
+		this.proposalSession = undefined;
+		this.proposalToken = undefined;
+		this.proposalReview = undefined;
+		if (session) void requestProposal(this.media, { kind: 'discard', session }).catch(() => {});
 	}
 	private async attempt(visual: boolean, automatic: boolean, images: Reference[] = []) {
 		const source = this.source;
@@ -686,10 +762,14 @@ export class Generation {
 		}
 	}
 	async apply() {
-		if (!this.patch || !this.current() || this.phase !== 'review') return;
+		if ((!this.patch && !this.proposalToken) || !this.current() || this.phase !== 'review') return;
 		this.phase = 'applying';
 		try {
-			await operation(this.session, 'applyExtensionPatch', this.patch);
+			if (this.proposalToken) {
+				await requestProposal(this.media, { kind: 'apply', review: this.proposalToken });
+				this.proposalSession = undefined;
+				this.proposalToken = undefined;
+			} else if (this.patch) await operation(this.session, 'applyExtensionPatch', this.patch);
 			if (generation.current === this) generation.current = undefined;
 		} catch (e) {
 			this.fail(e);
@@ -698,6 +778,7 @@ export class Generation {
 	close() {
 		if (this.phase === 'applying') return;
 		this.controller.abort();
+		this.discardReviewed();
 		if (generation.current === this) generation.current = undefined;
 	}
 }

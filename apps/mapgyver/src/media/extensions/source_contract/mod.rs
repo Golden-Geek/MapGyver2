@@ -184,7 +184,7 @@ impl<'a> Package<'a> {
             if source.proposals.is_none() {
                 return Err("generation requires a proposal policy".into());
             }
-            binding.validate(self, settings, cue, layout.as_ref())?;
+            binding.validate(self.owner, self.services, settings, cue, layout.as_ref())?;
         }
         Ok(Prepared {
             geometry: source.geometry,
@@ -196,9 +196,10 @@ impl<'a> Package<'a> {
 }
 
 impl Generation {
-    fn validate(
+    pub(in crate::media::extensions) fn validate(
         &self,
-        package: &Package<'_>,
+        owner: &PackageId,
+        services: &[ServiceDescriptor],
         settings: &[AuthoredField],
         cue: Option<&[AuthoredField]>,
         layout: Option<&Layout>,
@@ -228,6 +229,7 @@ impl Generation {
                             | "title"
                             | "previous"
                             | "currentScene"
+                            | "snapshot"
                             | "openingFrame"
                             | "reviewFrames"
                             | "frameSize"
@@ -250,12 +252,11 @@ impl Generation {
                 }
             }
         }
-        let service = package
-            .services
+        let service = services
             .iter()
             .find(|s| {
                 s.key == self.service
-                    && &s.owner == package.owner
+                    && &s.owner == owner
                     && s.execution == ServiceExecution::QuickJs
                     && s.effect == ServiceEffect::ReadOnly
             })
@@ -268,7 +269,7 @@ impl Generation {
                 .ok_or_else(|| format!("generation.service missing {name}"))
         };
         let scope = &method("prepare")?.scope;
-        for name in ["finish", "compose-generation"] {
+        for name in ["preflight", "finish", "compose-generation"] {
             if &method(name)?.scope != scope {
                 return Err(format!("{name} has a different scope"));
             }

@@ -8,7 +8,7 @@ contract. A host that advertises only major 1 cannot run these declarations.
 
 The opt-in desktop host exposes geometry from minor 0 and the `proposals`
 policy from minor 1. The optional `proposals.tools` field requires minor 2.
-Check for the separate `generation` field before declaring a service.
+The desktop `generation` field requires minor 3.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -34,13 +34,25 @@ declaration.
 The host copies scalar, vector, enum, text and color values under those names.
 Reserve `duration`, `fps`, `cues`, `at`, `title`, `previous`, `currentScene`,
 `openingFrame`, `reviewFrames`, `frameSize`, `references`, `guard`, `session`,
-`review`, `constructor` and `prototype`. Keep credentials, image permission and
+`review`, `snapshot`, `constructor` and `prototype`. Keep credentials, image permission and
 project addresses in the host.
 
-Use one read-only QuickJS service and one permission scope for `prepare`,
-`finish`, `compose-generation` and the optional `frame-guides`. Composition
-returns the same [typed change set](../../apps/mapgyver/src/media/extensions/source_contract/proposal.rs)
-used by manual editing. Guide requests require reference images and a geometry
+Use one read-only QuickJS service and one permission scope for `preflight`,
+`prepare`, `finish`, `compose-generation` and the optional `frame-guides`.
+List the methods under `usesServices` and declare `service` and
+`aiGeneration` for that scope. Preflight receives the aliased inputs,
+the [scoped snapshot](../../apps/mapgyver/src/media/extensions/source_contract/schema.rs)
+under `snapshot` and any consented reference captions. It returns a
+`request` for prepare and a `routes` list of exact catalog selections.
+Use short route handles in the prompt. Compose receives the local request
+and the validated finish result in `{ request, result }`. It can invoke
+approved routes and returns the same
+[typed change set](../../apps/mapgyver/src/media/extensions/source_contract/proposal.rs)
+used by manual editing. The workbench keeps the approved generation with
+the staged edit and verifies both at Apply. Discard cancels an outstanding
+request and releases the staged changes.
+
+Guide requests require reference images and a geometry
 binding. Select the view used for review, image size and guides by
 `geometry.reviewView`. In the example, Depth comes first and Color supplies
 the review. View IDs and trimmed labels must each be unique. A `resolveWhen`
