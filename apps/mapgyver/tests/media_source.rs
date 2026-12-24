@@ -1,0 +1,470 @@
+//! Validate the new media contract independently of rendering and project mutation.
+#![cfg(particle_gpu)]
+use golden_core::{
+    extensions::{AuthoredType, Schema, ServiceDescriptor, structural::Change},
+    node::{NodeReference, NodeUuid},
+    parameter::ParamValue,
+};
+use golden_video::extension::TriangleProgram;
+use mapgyver::media::source_contract::{Alias, Layout, Package, Prepared, Role, TransformRows, schema};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+fn field(id: &str, definition: Value) -> Value {
+    json!({"id":id,"label":id,"definition":definition})
+}
+
+fn param(id: &str, default: ParamValue) -> Value {
+    field(id, json!({"kind":"parameter","default":default}))
+}
+
+fn folder(id: &str, fields: Vec<Value>) -> Value {
+    field(id, json!({"kind":"folder","fields":fields}))
+}
+
+fn collection(id: &str, fields: Vec<Value>) -> Value {
+    field(
+        id,
+        json!({"kind":"collection","maxRows":64,"folderDepth":2,"rowCanBeDisabled":true,"fields":fields}),
+    )
+}
+
+fn authored(id: &str, fields: Vec<Value>) -> Value {
+    json!({"id":format!("lab.rig:{id}"),"label":id,"schema":1,"fields":fields})
+}
+
+struct Fixture {
+    source: Value,
+    types: Vec<Value>,
+    service: ServiceDescriptor,
+    program: Option<TriangleProgram>,
+}
+
+fn rig() -> Fixture {
+    let point = |id| param(id, ParamValue::Vec3(0., 0., 0.));
+    let scalar = |id| param(id, ParamValue::Float(1.));
+    let reference = |id| param(id, ParamValue::Reference(NodeReference::empty()));
+    let speed = |id| folder(id, vec![scalar("speed")]);
+    let roles = ["row", "camera", "global"].map(|role| json!({"variant_id":role,"label":role,"value":{"Enum":role}}));
+    let role = field(
+        "role",
+        json!({"kind":"parameter","default":{"Enum":"row"},"constraints":{"enum_options":roles}}),
+    );
+    let types = vec![
+        authored(
+            "settings",
+            vec![
+                folder(
+                    "lens",
+                    vec![
+                        point("eye"),
+                        point("target"),
+                        scalar("angle"),
+                        scalar("speed"),
+                        param("resolve", ParamValue::Bool(true)),
+                    ],
+                ),
+                speed("motor"),
+                collection(
+                    "parts",
+                    vec![
+                        reference("parent"),
+                        point("pivot"),
+                        point("position"),
+                        point("rotation"),
+                        scalar("scale"),
+                        point("center"),
+                        point("dimensions"),
+                        param("visible", ParamValue::Bool(false)),
+                        param("label", ParamValue::Str("Bearing".into())),
+                    ],
+                ),
+            ],
+        ),
+        authored("cue", vec![speed("focus"), speed("travel")]),
+        authored("layer", vec![scalar("gain")]),
+        authored(
+            "clip",
+            vec![collection(
+                "tracks",
+                vec![
+                    role,
+                    reference("target"),
+                    param("property", ParamValue::Str("turn".into())),
+                    point("start"),
+                    point("end"),
+                    scalar("low"),
+                    scalar("high"),
+                    field("curve", json!({"kind":"curve","enabled":true})),
+                ],
+            )],
+        ),
+    ];
+    let layout = Layout {
+        review_index: 1,
+        uniform_count: 4,
+        row_width: 4,
+        max_rows: 64,
+        max_instances: 128,
+    };
+    let methods = ["prepare", "finish", "compose-generation", "frame-guides"].map(|id| {
+        let empty = json!({"root":{"kind":"record","fields":[]}});
+        let input = if id == "frame-guides" {
+            json!(layout.guide_input())
+        } else {
+            empty.clone()
+        };
+        let output = if id == "compose-generation" {
+            json!(schema::result())
+        } else {
+            empty
+        };
+        json!({"id":id,"handler":id,"scope":"plan","input":input,"output":output,
+        "budget":{"maxInputBytes":196608,"maxOutputBytes":196608,"timeoutMs":400}})
+    });
+    let service = serde_json::from_value(json!({"owner":"lab.rig","key":"lab.rig.plan@1","minor":0,
+        "effect":"readOnly","cancellation":"cancel","methods":methods}))
+    .unwrap();
+    let program = serde_json::from_value(json!({"shader":"draw.wgsl","capacity":128,"stride":32,"vertices":3,
+        "inputs":1,"parameters":9,"resolve":true}))
+    .unwrap();
+    Fixture {
+        source: serde_json::from_str(include_str!("fixtures/media-source/rig.json")).unwrap(),
+        types,
+        service,
+        program: Some(program),
+    }
+}
+
+impl Fixture {
+    fn prepare(&self) -> Result<Prepared, String> {
+        let types: Vec<AuthoredType> = self
+            .types
+            .iter()
+            .cloned()
+            .map(|t| serde_json::from_value(t).unwrap())
+            .collect();
+        Package {
+            owner: &"lab.rig".parse().unwrap(),
+            types: &types,
+            services: std::slice::from_ref(&self.service),
+            triangles: self.program.as_ref(),
+        }
+        .prepare(&self.source)
+    }
+}
+
+#[test]
+fn repeated_leaves_and_review_by_id() {
+    let rig = rig().prepare().unwrap();
+    assert_eq!(
+        rig.layout.unwrap(),
+        Layout {
+            review_index: 1,
+            uniform_count: 4,
+            row_width: 4,
+            max_rows: 64,
+            max_instances: 128
+        }
+    );
+    let generation = rig.generation.unwrap();
+    let project = |bindings: &[Alias]| {
+        Alias::project(bindings, |p| {
+            Some(ParamValue::Float(match p[0].as_str() {
+                "lens" => 2.,
+                "motor" => 3.,
+                "focus" => 4.,
+                "travel" => 5.,
+                _ => unreachable!(),
+            }))
+        })
+        .unwrap()
+    };
+    assert_eq!(project(&generation.settings), json!({"lensSpeed":2.,"motorSpeed":3.}));
+    assert_eq!(
+        project(&generation.cue_fields),
+        json!({"focusSpeed":4.,"travelSpeed":5.})
+    );
+}
+
+#[test]
+fn rejects_aliases_paths_and_views_before_activation() {
+    for (pointer, value, why) in [
+        ("/generation/settings/1/alias", json!("lensSpeed"), "duplicate"),
+        ("/generation/cueFields/0/alias", json!("motorSpeed"), "duplicate"),
+        ("/generation/cueFields/1/alias", json!("at"), "reserved"),
+        ("/generation/settings/1/alias", json!("frameSize"), "reserved"),
+        ("/generation/settings/0/alias", json!("references"), "reserved"),
+        ("/generation/settings/0/alias", json!("__proto__"), "reserved"),
+        ("/generation/settings/1/path", json!(["speed"]), "speed"),
+        (
+            "/generation/settings/1/path",
+            json!(["parts", "position"]),
+            "parts.position",
+        ),
+        ("/generation/cueFields/1/path", json!(["travel"]), "travel"),
+        (
+            "/generation/settings/0/path",
+            json!(["lens", "missing"]),
+            "lens.missing",
+        ),
+        ("/geometry/reviewView", json!("normal"), "reviewView"),
+        ("/geometry/views/0/id", json!("color"), "views[1]"),
+        ("/geometry/views/1/resolveWhen", json!(["lens", "angle"]), "resolveWhen"),
+        ("/geometry/camera/fov", json!(["lens", "target"]), "camera.fov"),
+        ("/timeline/tracks", json!("parts"), "timeline.tracks"),
+        ("/settings", json!("other.rig:settings"), "package-owned"),
+        ("/proposals/roots/1", json!("settings"), "Duplicate"),
+        ("/proposals/operations/0", json!("launch"), "operations"),
+    ] {
+        let mut f = rig();
+        *f.source.pointer_mut(pointer).unwrap() = value;
+        let error = f.prepare().unwrap_err();
+        assert!(error.contains(why), "{pointer} returned {error}");
+    }
+    let mut f = rig();
+    f.types[0]["fields"][1]["required"] = json!(false);
+    assert!(f.prepare().is_err());
+    let mut f = rig();
+    f.source["generation"]["settings"][0] = json!(["lens", "speed"]);
+    assert!(f.prepare().is_err());
+}
+
+#[test]
+fn reject_mismatched_gpu_and_authoring_roles() {
+    for (pointer, value, why) in [
+        ("/spatial/scale", json!(["dimensions"]), "spatial.scale"),
+        ("/spatial/parent", json!(["label"]), "spatial.parent"),
+        ("/spatial/pivot", json!(["position"]), "spatial.pivot"),
+        ("/spatial/drawable", json!(["scale"]), "spatial.drawable"),
+        ("/columns/3/path", json!(["parent"]), "columns[3]"),
+        ("/columns/3/path", json!(["label"]), "columns[3]"),
+        ("/columns/2", json!({"kind":"world-rotation"}), "columns[2]"),
+        ("/columns/1", json!({"kind":"field","path":["rotation"]}), "world"),
+        ("/uniforms/3", json!(["lens", "target"]), "uniforms[3]"),
+        ("/instancesPerRow", json!(4194304), "capacity"),
+        ("/animation/target", json!(["property"]), "animation.target"),
+        ("/animation/outputs/0/from", json!(["low"]), "endpoints"),
+        ("/animation/outputs/0/mode", json!("linear"), "mode"),
+        ("/animation/outputs/1/role", json!("global"), "invalid target"),
+        ("/animation/outputs/2/path", json!(["motor", "error"]), "invalid target"),
+        ("/animation/progress", json!(["target"]), "progress"),
+    ] {
+        let mut f = rig();
+        *f.source["geometry"].pointer_mut(pointer).unwrap() = value;
+        let error = f.prepare().unwrap_err();
+        assert!(error.contains(why), "{pointer} returned {error}");
+    }
+    let mut f = rig();
+    f.types[0]["fields"][2]["definition"]["fields"][4]["definition"]["default"] = json!({"Float":0.0});
+    assert!(f.prepare().unwrap_err().contains("spatial.scale"));
+    let mut f = rig();
+    f.program.as_mut().unwrap().parameters = 4;
+    assert!(f.prepare().unwrap_err().contains("5 reserved"));
+    let mut f = rig();
+    f.program.as_mut().unwrap().inputs = 2;
+    assert!(f.prepare().unwrap_err().contains("texture inputs"));
+    let mut f = rig();
+    f.program.as_mut().unwrap().capacity = 127;
+    assert!(f.prepare().unwrap_err().contains("capacity"));
+}
+
+#[test]
+fn guide_limits_must_match_supplied_arrays() {
+    let mut f = rig();
+    for index in 0..20 {
+        let id = format!("gain{index}");
+        f.types[0]["fields"]
+            .as_array_mut()
+            .unwrap()
+            .push(param(&id, ParamValue::Float(1.0)));
+        f.source["geometry"]["uniforms"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!([id]));
+    }
+    f.program.as_mut().unwrap().parameters = 29;
+    let mut expected = Layout {
+        review_index: 1,
+        uniform_count: 22,
+        row_width: 4,
+        max_rows: 64,
+        max_instances: 128,
+    };
+    f.service.methods[3].input = expected.guide_input();
+    let error = f.prepare().unwrap_err();
+    assert!(
+        error.contains("frame-guides.input.uniforms") && error.contains("24") && error.contains("22"),
+        "{error}"
+    );
+    expected.uniform_count = 24;
+    f.service.methods[3].input = expected.guide_input();
+    assert_eq!(f.prepare().unwrap().layout.unwrap(), expected);
+    expected.max_rows = 63;
+    f.service.methods[3].input = expected.guide_input();
+    assert!(f.prepare().unwrap_err().contains("frame-guides.input.rows"));
+    expected.max_rows = 64;
+    expected.row_width = 3;
+    f.service.methods[3].input = expected.guide_input();
+    assert!(f.prepare().unwrap_err().contains("frame-guides.input.rows"));
+}
+
+#[test]
+fn references_survive_matching_labels_renaming_and_reordering() {
+    let animation = rig().prepare().unwrap().geometry.unwrap().animation.unwrap();
+    let uuid = |n| NodeUuid(uuid::Uuid::from_u128(n));
+    let row = |n| {
+        let mut r = NodeReference::new(uuid(n));
+        r.cached_name = Some("Bearing".into());
+        r
+    };
+    let turn = "turn".parse().unwrap();
+    let a = row(1);
+    let mut b = row(2);
+    for order in [[uuid(1), uuid(2)], [uuid(2), uuid(1)]] {
+        let rows = TransformRows::new(order).unwrap();
+        for r in [&a, &b] {
+            let (id, output) = rows.track(&animation, Role::Row, r, &turn).unwrap();
+            assert_eq!(id, Some(r.uuid));
+            assert_eq!(output.path[0].as_str(), "rotation");
+        }
+        assert_eq!(rows.parent(uuid(2), &a).unwrap(), Some(uuid(1)));
+        assert_eq!(rows.parent(uuid(1), &NodeReference::empty()).unwrap(), None);
+        b.cached_name = Some("Renamed".into());
+    }
+    let rows = TransformRows::new([a.uuid, b.uuid]).unwrap();
+    let mut projected = a.clone();
+    projected.relative_path_from_root = vec!["child".into()];
+    let other_media = row(3);
+    let non_transform = row(4);
+    for invalid in [other_media, non_transform, projected] {
+        assert!(rows.parent(b.uuid, &invalid).is_err());
+        assert!(rows.track(&animation, Role::Row, &invalid, &turn).is_err());
+    }
+    assert!(rows.parent(a.uuid, &a).is_err());
+    assert!(TransformRows::new([a.uuid, a.uuid]).is_err());
+    assert!(rows.track(&animation, Role::Row, &a, &"pan".parse().unwrap()).is_err());
+    assert!(
+        rows.track(&animation, Role::Row, &NodeReference::empty(), &turn)
+            .is_err()
+    );
+    for (role, key) in [(Role::Camera, "pan"), (Role::Global, "speed")] {
+        let property = key.parse().unwrap();
+        assert!(rows.track(&animation, role, &a, &property).is_err());
+        assert_eq!(
+            rows.track(&animation, role, &NodeReference::empty(), &property)
+                .unwrap()
+                .0,
+            None
+        );
+    }
+}
+
+#[test]
+fn proposals_decode_to_golden_changes_inside_captured_roots() {
+    let policy = rig().prepare().unwrap().proposals.unwrap();
+    let handles = BTreeMap::from([
+        ("root".parse().unwrap(), "settings".into()),
+        ("cue".parse().unwrap(), "cue".into()),
+    ]);
+    let parent = json!({"handle":"root","fields":["parts"]});
+    let create = |id| json!({"kind":"create","handle":id,"parent":parent,"branch":"row","label":"Rotor"});
+    let link =
+        json!({"kind":"reference","at":{"handle":"joint","fields":["parent"]},"target":{"handle":"body","fields":[]}});
+    let set = json!({"kind":"set","at":{"handle":"joint","fields":["scale"]},"value":{"kind":"float","value":2.5}});
+    let result = json!({"changes":[
+        create("joint"),link,set,create("body"),
+        {"kind":"move","handle":"joint","parent":parent,"after":"body"},
+        {"kind":"enable","at":{"handle":"joint","fields":[]},"enabled":false},
+        {"kind":"delete","handle":"joint"}
+    ]});
+    let changes = policy.decode(&result, &handles).unwrap();
+    assert!(matches!(&changes[..],[
+        Change::Create{..},Change::Reference(_,Some(path)),Change::Set(_,ParamValue::Float(2.5)),Change::Create{..},
+        Change::Move{..},Change::Enable(_,false),Change::Delete(_)
+    ] if path.handle.as_str()=="body"));
+    for (path, bad) in [
+        ("/changes/0/parent/handle", json!("unknown")),
+        ("/changes/0/handle", json!("root")),
+        ("/changes/1/target/handle", json!("cue")),
+        ("/changes/1/target/handle", json!("foreign")),
+        ("/changes/2/at/handle", json!("cue")),
+        ("/changes/2/at/fields", json!(["..", "secrets"])),
+        (
+            "/changes/2/value",
+            json!({"kind":"reference","value":uuid::Uuid::new_v4()}),
+        ),
+        ("/changes/4/after", json!("unknown")),
+        ("/changes/6/handle", json!("cue")),
+    ] {
+        let mut attempt = result.clone();
+        *attempt.pointer_mut(path).unwrap() = bad;
+        assert!(policy.decode(&attempt, &handles).is_err(), "accepted {path}");
+    }
+    let mut policy = policy;
+    policy.operations.retain(|op| op != "delete");
+    assert!(
+        policy
+            .decode(&result, &handles)
+            .unwrap_err()
+            .contains("Undeclared operation")
+    );
+}
+
+#[test]
+fn approval_carries_only_the_review_handle() {
+    let schema = schema::request().compile().unwrap();
+    for request in [
+        json!({"kind":"begin"}),
+        json!({"kind":"preview","session":"s1","changes":[]}),
+        json!({"kind":"inspect","review":"r1"}),
+        json!({"kind":"apply","review":"r1"}),
+        json!({"kind":"discard","session":"s1"}),
+    ] {
+        schema.validate(&request).unwrap();
+    }
+    for request in [
+        json!({"kind":"begin","project":"arbitrary"}),
+        json!({"kind":"preview","session":"s1","changes":[{"kind":"replace","path":"scene"}]}),
+        json!({"kind":"apply","session":"s1"}),
+        json!({"kind":"apply","review":"r1","changes":[]}),
+        json!({"kind":"apply","review":"r1","target":"anything"}),
+    ] {
+        assert!(schema.validate(&request).is_err(), "{request}");
+    }
+}
+
+#[test]
+fn generation_requires_scoped_methods_and_the_shared_result() {
+    let mut f = rig();
+    f.service.methods[2].output.root = Schema::Boolean;
+    assert!(f.prepare().unwrap_err().contains("compose-generation.output"));
+    let mut f = rig();
+    f.service.methods[3].scope = "other".parse().unwrap();
+    assert!(f.prepare().unwrap_err().contains("frame-guides"));
+    let mut f = rig();
+    f.source.as_object_mut().unwrap().remove("proposals");
+    assert!(f.prepare().unwrap_err().contains("proposal policy"));
+}
+
+#[test]
+fn spatial_rows_are_optional_for_camera_only_and_non_geometry_sources() {
+    let mut f = rig();
+    let geometry = f.source["geometry"].as_object_mut().unwrap();
+    for name in ["animation", "collection", "spatial"] {
+        geometry.remove(name);
+    }
+    geometry.insert("columns".into(), json!([]));
+    f.program.as_mut().unwrap().inputs = 0;
+    f.source.as_object_mut().unwrap().remove("generation");
+    let layout = f.prepare().unwrap().layout.unwrap();
+    assert_eq!((layout.review_index, layout.max_rows, layout.row_width), (1, 0, 0));
+    f.source = json!({"label":"Solid","settings":"lab.rig:solid","category":"generators","icon":"color","output":"linear-rgba","renderer":"fill"});
+    f.types = vec![authored(
+        "solid",
+        vec![param("tint", ParamValue::Color(0., 0., 0., 1.))],
+    )];
+    f.program = None;
+    let prepared = f.prepare().unwrap();
+    assert!(prepared.layout.is_none() && prepared.generation.is_none() && prepared.proposals.is_none());
+}

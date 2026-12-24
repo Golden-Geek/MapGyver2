@@ -1,0 +1,50 @@
+{
+  "label": "Inspection rig",
+  "category": "generators",
+  "icon": "media",
+  "settings": "lab.rig:settings",
+  "output": "triangles",
+  "renderer": "draw",
+  "timeline": { "cue": "lab.rig:cue", "layer": "lab.rig:layer", "clip": "lab.rig:clip", "tracks": "tracks" },
+  "geometry": {
+    "views": [
+      { "id": "depth", "label": "Depth", "enabled": true },
+      { "id": "color", "label": "Color", "enabled": true, "resolveWhen": ["lens", "resolve"] }
+    ],
+    "reviewView": "color",
+    "collection": ["parts"],
+    "spatial": {
+      "parent": ["parent"], "pivot": ["pivot"], "position": ["position"], "rotation": ["rotation"],
+      "scale": ["scale"], "boundsCenter": ["center"], "boundsSize": ["dimensions"], "drawable": ["visible"]
+    },
+    "camera": { "eye": ["lens", "eye"], "target": ["lens", "target"], "fov": ["lens", "angle"] },
+    "animation": {
+      "role": ["role"], "target": ["target"], "property": ["property"], "progress": ["curve"],
+      "outputs": [
+        { "role": "row", "property": "turn", "path": ["rotation"], "mode": "angular", "from": ["start"], "to": ["end"] },
+        { "role": "camera", "property": "pan", "path": ["lens", "eye"], "mode": "linear", "from": ["start"], "to": ["end"] },
+        { "role": "global", "property": "speed", "path": ["motor", "speed"], "mode": "linear", "from": ["low"], "to": ["high"] }
+      ]
+    },
+    "uniforms": [["lens", "eye"], ["lens", "target"], ["lens", "angle"], ["motor", "speed"]],
+    "columns": [
+      { "kind": "world-position" },
+      { "kind": "world-rotation" },
+      { "kind": "world-scale" },
+      { "kind": "field", "path": ["dimensions"] }
+    ],
+    "instancesPerRow": 2
+  },
+  "proposals": { "roots": ["settings", "clip"], "operations": ["create", "set", "reference", "move", "enable", "delete"] },
+  "generation": {
+    "service": "lab.rig.plan@1", "frameGuides": true, "referenceImages": true, "frameSize": true,
+    "settings": [
+      { "alias": "lensSpeed", "path": ["lens", "speed"] },
+      { "alias": "motorSpeed", "path": ["motor", "speed"] }
+    ],
+    "cueFields": [
+      { "alias": "focusSpeed", "path": ["focus", "speed"] },
+      { "alias": "travelSpeed", "path": ["travel", "speed"] }
+    ]
+  }
+}

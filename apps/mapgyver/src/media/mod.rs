@@ -11,6 +11,8 @@ pub(crate) mod creation;
 pub(crate) mod dependencies;
 pub(crate) mod explorer;
 pub(crate) mod extensions;
+#[cfg(particle_gpu)]
+pub use extensions::source_contract;
 pub(crate) mod folders;
 pub(crate) mod importing;
 mod kinect;

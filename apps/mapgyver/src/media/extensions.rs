@@ -37,6 +37,8 @@ pub(crate) use geometry::track_authoring::prepare_project as prepare_animation_t
 mod input;
 #[cfg(native_d3d11)]
 pub(crate) mod scene;
+#[cfg(particle_gpu)]
+pub mod source_contract;
 pub(super) mod warning;
 #[cfg(particle_gpu)]
 pub(super) use field_input::Stream as FieldInput;
@@ -205,14 +207,53 @@ fn solid_color_renderer() -> QualifiedId {
     "mapgyver:solid-color-renderer".parse().unwrap()
 }
 
-pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()> {
-    let empty = document(Schema::Record { fields: Vec::new() });
+fn source_fields() -> Vec<Field> {
     #[cfg(native_d3d11)]
     let outputs = &["linear-rgba", "canvas-marks", "gpu-field", "triangles", "sprites"];
     #[cfg(all(particle_gpu, not(native_d3d11)))]
     let outputs = &["linear-rgba", "canvas-marks", "gpu-field", "triangles"];
     #[cfg(not(particle_gpu))]
     let outputs = &["linear-rgba", "canvas-marks"];
+    vec![
+        field("label", string(96)),
+        field("category", keys(&["generators", "inputs"])),
+        field("icon", keys(&["color", "media"])),
+        field("settings", string(192)),
+        field("output", keys(outputs)),
+        Field {
+            required: false,
+            ..field("editor", string(64))
+        },
+        field("renderer", string(64)),
+        Field {
+            required: false,
+            ..field("canvasInput", canvas::input_binding_schema())
+        },
+        Field {
+            required: false,
+            ..field("timeline", TimelineDefinition::schema())
+        },
+    ]
+}
+
+pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()> {
+    let empty = document(Schema::Record { fields: Vec::new() });
+    let mut fields = source_fields();
+    fields.extend([
+        Field {
+            required: false,
+            ..field("clipLayout", clip_layout::schema())
+        },
+        Field {
+            required: false,
+            ..field("generation", generation::schema())
+        },
+        #[cfg(particle_gpu)]
+        Field {
+            required: false,
+            ..field("geometry", geometry::schema())
+        },
+    ]);
     builder.catalog(ContractDescriptor {
         owner: "mapgyver".parse().unwrap(),
         key: source_key().clone(),
@@ -220,26 +261,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
         documentation: "Add a media source with typed settings under Media Parameters and a prepared render binding. A canvas-marks source declares its ordered collection paths and parameter record in canvasInput. A gpu-field uses the package's host-sized Golden Video program and its declared shader inputs. A triangles source binds named channels and typed parameter paths to a Golden Video triangle program through geometry. Declare geometry.spatial to bind object and camera parameters to the 3D Editor. An optional timeline names package-owned cue, layer and clip authored types plus the tracks collection on each clip.".into(),
         input: empty.clone(),
         output: empty,
-        contribution: Some(document(Schema::Record {
-            fields: vec![
-                field("label", string(96)),
-                field("category", keys(&["generators", "inputs"])),
-                field("icon", keys(&["color", "media"])),
-                field("settings", string(192)),
-                field("output", keys(outputs)),
-                Field {
-                    required: false,
-                    ..field("editor", string(64))
-                },
-                field("renderer", string(64)),
-                Field { required: false, ..field("canvasInput", canvas::input_binding_schema()) },
-                Field { required: false, ..field("timeline", TimelineDefinition::schema()) },
-                Field { required: false, ..field("clipLayout", clip_layout::schema()) },
-                Field { required: false, ..field("generation", generation::schema()) },
-                #[cfg(particle_gpu)]
-                Field { required: false, ..field("geometry", geometry::schema()) },
-            ],
-        })),
+        contribution: Some(document(Schema::Record { fields })),
         cardinality: Cardinality::Multiple,
         participation: [Participation::Contribute].into(),
         selection: SelectionScope::None,

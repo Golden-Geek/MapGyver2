@@ -11,6 +11,9 @@ declare an extension and export the host SDK from the MapGyver build you target.
 
 For streamed geometry and the docked 3D editor, see [Streaming 3D sprite scenes](sprite-scenes.md).
 
+For hosts declaring `mapgyver.media.source@2`, see [Media source contract 2](media-source-contract.md)
+for spatial roles, scoped tracks, render columns, generation inputs and proposal review.
+
 Open **Available** in Extension Manager to review releases from the
 [signed catalog](extension-catalog.md). File, Git and catalog installs resolve
 required dependencies together and present a single approval step.

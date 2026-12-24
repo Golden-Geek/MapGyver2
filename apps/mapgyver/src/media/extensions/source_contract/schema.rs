@@ -1,0 +1,200 @@
+//! Contribution and proposal shapes for Golden's schema compiler.
+use super::*;
+use golden_core::extensions::TaggedVariant;
+
+fn optional(name: &str, schema: Schema) -> Field {
+    Field {
+        required: false,
+        ..field(name, schema)
+    }
+}
+
+fn list(min_items: u32, max_items: u32, item: Schema) -> Schema {
+    Schema::List {
+        min_items,
+        max_items,
+        item: Box::new(item),
+    }
+}
+
+fn record(fields: Vec<Field>) -> Schema {
+    Schema::Record { fields }
+}
+fn id() -> Schema {
+    string(64)
+}
+fn path() -> Schema {
+    list(1, 16, id())
+}
+
+fn union(choices: Vec<(&str, Vec<Field>)>) -> Schema {
+    Schema::TaggedUnion {
+        tag: "kind".into(),
+        variants: choices
+            .into_iter()
+            .map(|(name, fields)| TaggedVariant {
+                id: name.parse().unwrap(),
+                fields,
+            })
+            .collect(),
+    }
+}
+
+pub fn contribution() -> SchemaDocument {
+    let aliases = || list(0, 64, record(vec![field("alias", id()), field("path", path())]));
+    let mut fields = super::super::source_fields();
+    fields.extend([
+        optional("geometry", geometry()),
+        optional(
+            "proposals",
+            record(vec![
+                field("roots", list(1, 4, keys(ROOTS))),
+                field("operations", list(1, OPERATIONS.len() as u32, keys(OPERATIONS))),
+            ]),
+        ),
+        optional(
+            "generation",
+            record(vec![
+                field("service", string(192)),
+                field("settings", aliases()),
+                field("cueFields", aliases()),
+                optional("frameSize", Schema::Boolean),
+                optional("cueTitles", Schema::Boolean),
+                optional("referenceImages", Schema::Boolean),
+                optional("frameGuides", Schema::Boolean),
+            ]),
+        ),
+    ]);
+    document(record(fields))
+}
+
+fn geometry() -> Schema {
+    let view = record(vec![
+        field("id", id()),
+        field("label", string(96)),
+        field("enabled", Schema::Boolean),
+        optional("resolveWhen", path()),
+    ]);
+    let spatial = record(vec![
+        optional("parent", path()),
+        optional("pivot", path()),
+        field("position", path()),
+        field("rotation", path()),
+        field("scale", path()),
+        field("boundsCenter", path()),
+        field("boundsSize", path()),
+        field("drawable", path()),
+    ]);
+    let camera = record(vec![
+        field("eye", path()),
+        field("target", path()),
+        optional("fov", path()),
+        optional("roll", path()),
+    ]);
+    let column = union(vec![
+        ("field", vec![field("path", path())]),
+        ("world-position", vec![]),
+        ("world-rotation", vec![]),
+        ("world-scale", vec![]),
+    ]);
+    let output = record(vec![
+        field("role", keys(&["row", "camera", "global"])),
+        field("property", id()),
+        field("path", path()),
+        field("mode", keys(&["linear", "rotation", "angular", "step"])),
+        field("from", path()),
+        field("to", path()),
+    ]);
+    let animation = record(vec![
+        field("role", path()),
+        optional("target", path()),
+        field("property", path()),
+        optional("progress", path()),
+        optional("blend", path()),
+        field("outputs", list(1, 128, output)),
+    ]);
+    record(vec![
+        field("views", list(1, super::super::MAX_VIEWS, view)),
+        field("reviewView", id()),
+        optional("collection", path()),
+        optional("spatial", spatial),
+        optional("camera", camera),
+        optional("animation", animation),
+        field("uniforms", list(0, 128, path())),
+        field("columns", list(0, 128, column)),
+        field("instancesPerRow", Schema::Integer { min: 1, max: 4_194_304 }),
+        optional("drawEmpty", Schema::Boolean),
+    ])
+}
+
+fn value() -> Schema {
+    let number = || Schema::Number { min: None, max: None };
+    let mut choices = Vec::new();
+    for (name, ty) in [
+        ("bool", Schema::Boolean),
+        (
+            "int",
+            Schema::Integer {
+                min: i32::MIN.into(),
+                max: i32::MAX.into(),
+            },
+        ),
+        ("float", number()),
+        ("str", string(8192)),
+        ("enum", string(256)),
+        ("vec2", list(2, 2, number())),
+        ("vec3", list(3, 3, number())),
+        ("color", list(4, 4, number())),
+    ] {
+        choices.push((name, vec![field("value", ty)]));
+    }
+    union(choices)
+}
+
+fn changes() -> Schema {
+    let address = || record(vec![field("handle", id()), field("fields", list(0, 16, id()))]);
+    let operation = union(vec![
+        (
+            "create",
+            vec![
+                field("handle", id()),
+                field("parent", address()),
+                field("branch", keys(&["row", "folder"])),
+                field("label", string(128)),
+            ],
+        ),
+        ("set", vec![field("at", address()), field("value", value())]),
+        ("reference", vec![field("at", address()), optional("target", address())]),
+        (
+            "move",
+            vec![
+                field("handle", id()),
+                field("parent", address()),
+                optional("after", id()),
+            ],
+        ),
+        (
+            "enable",
+            vec![field("at", address()), field("enabled", Schema::Boolean)],
+        ),
+        ("delete", vec![field("handle", id())]),
+    ]);
+    list(0, 4096, operation)
+}
+
+/// The package returns data. Approval and session identities are host-owned.
+pub fn result() -> SchemaDocument {
+    document(record(vec![field("changes", changes())]))
+}
+
+pub fn request() -> SchemaDocument {
+    let session = || field("session", string(128));
+    let review = || field("review", string(128));
+    document(union(vec![
+        ("begin", vec![]),
+        ("preview", vec![session(), field("changes", changes())]),
+        ("inspect", vec![review()]),
+        ("apply", vec![review()]),
+        ("discard", vec![session()]),
+    ]))
+}

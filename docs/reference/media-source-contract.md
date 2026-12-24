@@ -1,0 +1,141 @@
+# Media source contract 2
+
+`mapgyver.media.source@2` defines package-owned media with optional geometry,
+timeline, generation and reviewed editing. The [Golden schema](../../apps/mapgyver/src/media/extensions/source_contract/schema.rs)
+and [inspection rig](../../apps/mapgyver/tests/fixtures/media-source/rig.json)
+specify the wire format. Check the target host's exported SDK before using this
+contract. A host that advertises only major 1 cannot run these declarations.
+
+The source owns the settings, cue, layer and clip types, the renderer and any
+generation service. Give changed authored types fresh identities. A field path
+is a nonempty array of declaration IDs. Start at the specified root and follow
+required Golden folders. Select a collection explicitly before addressing a row.
+Labels, array indices and project UUIDs are invalid as field selectors.
+
+## Generation and review
+
+Each entry of `generation.settings` and `generation.cueFields` has an explicit
+`alias` and `path`. Use a unique alias across both lists. A path can appear once
+per root. Aliases start with an ASCII letter and contain up to 64 ASCII letters,
+digits, underscores or hyphens. For example, two controls can have the same leaf
+declaration.
+
+```json
+[
+  { "alias": "lensSpeed", "path": ["lens", "speed"] },
+  { "alias": "motorSpeed", "path": ["motor", "speed"] }
+]
+```
+
+The host copies scalar, vector, enum, text and color values under those names.
+Reserve `duration`, `fps`, `cues`, `at`, `title`, `previous`, `currentScene`,
+`openingFrame`, `reviewFrames`, `frameSize`, `references`, `guard`, `session`,
+`review`, `constructor` and `prototype`. Keep credentials, image permission and
+project addresses in the host.
+
+Use one read-only QuickJS service and one permission scope for `prepare`,
+`finish`, `compose-generation` and the optional `frame-guides`. Composition
+returns the same [typed change set](../../apps/mapgyver/src/media/extensions/source_contract/proposal.rs)
+used by manual editing. Guide requests require reference images and a geometry
+binding. Select the view used for review, image size and guides by
+`geometry.reviewView`. In the example, Depth comes first and Color supplies
+the review. View IDs and trimmed labels must each be unique. A `resolveWhen`
+switch requires a Boolean parameter and a renderer with a resolve pass.
+
+## Spatial rows and tracks
+
+Use the collection's built-in row enablement for an entire assembly. A row
+whose `drawable` Boolean is false can still carry children. Organizational
+folders have no effect on attachment. Only a direct `Reference` to a row of
+this collection on this media instance can attach a child to a parent.
+A missing parent role or empty reference means a root. Include disabled
+rows in validation.
+
+| Spatial role | Required parameter and meaning |
+| --- | --- |
+| `position` | Vec3 giving the pivot position in parent space |
+| `rotation` | Vec3 of local X, Y, Z angles in degrees |
+| `scale` | Positive Float inherited uniformly by children |
+| `pivot` | Optional Vec3 in local metres, default zero |
+| `parent` | Optional Reference, empty by default |
+| `boundsCenter`, `boundsSize` | Local Vec3 center and nonnegative full size |
+| `drawable` | Boolean controlling the surface independently of descendants |
+
+Use metres, seconds, right-handed axes, Y up, forward +Z and column vectors.
+Apply X, then Y, then Z, so `R = Rz Ry Rx`. Sample local properties first.
+Use `L = T(position) R S(scale) T(-pivot)` and `W = Wparent L`. Apply surface
+dimensions only to the surface. The [numeric pose examples](../../apps/mapgyver/src/media/extensions/geometry/animation/tests/poses.rs)
+show the positive Y arc and offset pivot.
+
+Bind the clip's track collection using `timeline.tracks`. Each track has an
+Enum `role`, a property key (text or enum), and a Reference `target` when row
+outputs are available. Row tracks require a member of this media's collection.
+Camera and global tracks have an empty target and route to their declared
+uniforms. Camera eye and target are Vec3. Field of view and roll are optional
+Floats. Changing a label or display order cannot redirect a track.
+
+Declare one output per role and property pair, with a unique destination.
+Each output declares two distinct endpoint paths on the track with the exact
+destination type. Use `linear` for continuous values, `step` for discrete
+changes, `rotation` for normalized shortest-path quaternion interpolation and
+`angular` for signed degrees including full turns. Use a Golden curve for
+optional progress and an Enum for `override` or `add` blending.
+
+## Numeric render layout
+
+Golden Video owns two procedure registers. The MapGyver parameter block starts
+with four editor projection registers and a raster view selector. Follow them
+with one vec4 per numeric uniform in declaration order. The program's
+`parameters` must equal five plus the uniform count. View metadata stays outside
+the shared numeric inputs.
+
+With a collection, supply one texture and declare its ordered `columns`.
+A `field` column reads a numeric row path. Spatial rows additionally require
+each computed column exactly once.
+
+| Column | Contents |
+| --- | --- |
+| `world-position` | World position of the local origin in xyz, including pivot compensation |
+| `world-rotation` | Unit quaternion in xyzw order |
+| `world-scale` | Accumulated uniform scale in x |
+
+Zero-fill unused components. Keep the draw-index to row identity map in the host.
+Only drawable rows enter the texture. A source without a collection has zero
+texture inputs and no columns. Reserve at least
+`max(1, collection.maxRows) × instancesPerRow` instances in the triangle program.
+
+Use the [derived guide schema](../../apps/mapgyver/src/media/extensions/source_contract/geometry.rs)
+for the `frame-guides` input. Each lane contains exactly four Numbers. The
+`uniforms` list has exactly the declared uniform count, excluding host registers.
+The `rows` list permits zero through the collection capacity with exactly one
+lane per column. A schema capped at 22 uniforms cannot consume 24 supplied
+uniforms. Preparation checks these dimensions before any invocation.
+
+## Reviewed changes
+
+Declare the allowed `proposals.roots` from `settings`, `cue`, `layer` and
+`clip`. Timeline roots require a bound timeline. List only the operations the
+source uses. The host limits each request to the current media and its approved
+handles. Addresses contain a short `handle` and a list of fixed `fields`.
+An empty list addresses the item itself.
+
+| Operation | Data |
+| --- | --- |
+| `create` | New handle, parent address, `row` or `folder` branch and label |
+| `set` | Address `at` and a typed value with `kind` and `value` |
+| `reference` | Address `at` and optional target address. Omission clears the link |
+| `move` | Handle, parent address and optional preceding sibling handle `after` |
+| `enable` | Address `at` and Boolean `enabled` |
+| `delete` | Handle of a row or folder |
+
+The result contains a `changes` list of at most 4,096 operations within Golden's
+payload budget. A literal can be `bool`, `int`, `float`, `str`, `enum`, `vec2`,
+`vec3` or `color`. Structure is ordered. Assignments may reference a later
+creation. The host decodes changes into Golden structural operations. Golden
+checks the final addresses, types, ownership and permissions during preflight.
+
+A package view calls `begin` in the active media context. Send `session` and
+`changes` to `preview`. Use the resulting `review` handle for `inspect` and
+`apply`. Apply accepts only the reviewed handle and cannot carry replacement
+edits. Use `discard` with the session to abandon the proposal. The host owns
+capture, expiry, consent and single-use commit.

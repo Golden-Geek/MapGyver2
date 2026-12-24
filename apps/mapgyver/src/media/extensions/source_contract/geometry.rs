@@ -1,0 +1,463 @@
+use super::*;
+use golden_core::node::{NodeReference, NodeUuid};
+use std::mem::discriminant;
+
+/// Four projection registers followed by the raster view selector. Golden
+/// Video supplies its two procedure registers outside this parameter block.
+pub const VIEW_SLOTS: u32 = 5;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Geometry {
+    pub views: Vec<View>,
+    pub review_view: LocalId,
+    pub collection: Option<Path>,
+    pub spatial: Option<Spatial>,
+    pub camera: Option<Camera>,
+    pub animation: Option<Animation>,
+    pub uniforms: Vec<Path>,
+    pub columns: Vec<Column>,
+    pub instances_per_row: u32,
+    #[serde(default)]
+    pub draw_empty: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct View {
+    pub id: LocalId,
+    pub label: String,
+    pub enabled: bool,
+    pub resolve_when: Option<Path>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Column {
+    Field { path: Path },
+    WorldPosition,
+    WorldRotation,
+    WorldScale,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Spatial {
+    pub parent: Option<Path>,
+    pub pivot: Option<Path>,
+    pub position: Path,
+    pub rotation: Path,
+    pub scale: Path,
+    pub bounds_center: Path,
+    pub bounds_size: Path,
+    pub drawable: Path,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Camera {
+    pub eye: Path,
+    pub target: Path,
+    pub fov: Option<Path>,
+    pub roll: Option<Path>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Animation {
+    pub role: Path,
+    pub target: Option<Path>,
+    pub property: Path,
+    pub progress: Option<Path>,
+    pub blend: Option<Path>,
+    pub outputs: Vec<Output>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Output {
+    pub role: Role,
+    pub property: LocalId,
+    pub path: Path,
+    pub mode: Mode,
+    pub from: Path,
+    pub to: Path,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Row,
+    Camera,
+    Global,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Linear,
+    Rotation,
+    Angular,
+    Step,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Layout {
+    pub review_index: usize,
+    pub uniform_count: u32,
+    pub row_width: u32,
+    pub max_rows: u32,
+    pub max_instances: u32,
+}
+
+impl Layout {
+    pub fn guide_input(&self) -> SchemaDocument {
+        let list = |min_items, max_items, item| Schema::List {
+            min_items,
+            max_items,
+            item: Box::new(item),
+        };
+        let lane = || list(4, 4, Schema::Number { min: None, max: None });
+        document(Schema::Record {
+            fields: vec![
+                field("uniforms", list(self.uniform_count, self.uniform_count, lane())),
+                field(
+                    "rows",
+                    list(0, self.max_rows, list(self.row_width, self.row_width, lane())),
+                ),
+            ],
+        })
+    }
+
+    pub(super) fn check_guides(&self, input: &SchemaDocument) -> Result<(), String> {
+        input.check(Default::default()).map_err(|e| e.to_string())?;
+        let Schema::Record { fields } = &input.root else {
+            return Err("frame-guides.input must be a record".into());
+        };
+        let Schema::Record { fields: expected } = self.guide_input().root else {
+            unreachable!()
+        };
+        for field in expected {
+            let Some(actual) = fields.iter().find(|f| f.name == field.name && f.required) else {
+                return Err(format!("Missing frame-guides.input.{}", field.name));
+            };
+            if actual.schema != field.schema {
+                return Err(format!(
+                    "frame-guides.input.{} expected {:?}, got {:?}",
+                    field.name, field.schema, actual.schema
+                ));
+            }
+        }
+        if fields.len() != 2 {
+            return Err("Unexpected frame-guides.input field".into());
+        }
+        Ok(())
+    }
+}
+
+fn numeric(fields: &[AuthoredField], path: &Path) -> bool {
+    parameter(fields, path)
+        .ok()
+        .and_then(Lanes::from_value)
+        .is_some_and(|v| v.values.iter().all(|n| (*n as f32).is_finite()))
+}
+
+impl Geometry {
+    pub(super) fn validate(
+        &self,
+        settings: &[AuthoredField],
+        tracks: Option<&[AuthoredField]>,
+        program: &TriangleProgram,
+    ) -> Result<Layout, String> {
+        let mut ids = BTreeSet::new();
+        let mut labels = BTreeSet::new();
+        for (i, v) in self.views.iter().enumerate() {
+            if v.label.trim().is_empty() || !ids.insert(&v.id) || !labels.insert(v.label.trim()) {
+                return Err(format!("geometry.views[{i}] needs a unique ID and label"));
+            }
+            if let Some(path) = &v.resolve_when
+                && (!program.resolve.unwrap_or_default()
+                    || !matches!(parameter(settings, path), Ok(ParamValue::Bool(_))))
+            {
+                return Err(format!(
+                    "geometry.views[{i}].resolveWhen needs a resolving program and Boolean"
+                ));
+            }
+        }
+        let review_index = self
+            .views
+            .iter()
+            .position(|v| v.id == self.review_view)
+            .ok_or("Unknown geometry.reviewView")?;
+        let uniform_count = self.uniforms.len() as u32;
+        if program.parameters != VIEW_SLOTS + uniform_count {
+            return Err(format!(
+                "geometry.uniforms supplies {uniform_count} plus {VIEW_SLOTS} reserved, renderer declares {}",
+                program.parameters
+            ));
+        }
+        let mut uniforms = BTreeSet::new();
+        for (i, path) in self.uniforms.iter().enumerate() {
+            if !uniforms.insert(path) || !numeric(settings, path) {
+                return Err(format!("geometry.uniforms[{i}] expected a distinct numeric path"));
+            }
+        }
+        let (rows, max_rows) = if let Some(path) = &self.collection {
+            collection(settings, path).map_err(|e| format!("geometry.collection {e}"))?
+        } else {
+            (&[][..], 0)
+        };
+        if program.inputs != u32::from(self.collection.is_some())
+            || self.collection.is_none() != self.columns.is_empty()
+            || (self.collection.is_none() && (self.draw_empty || self.spatial.is_some()))
+        {
+            return Err("geometry.collection, columns and triangle texture inputs disagree".into());
+        }
+        let max_instances = max_rows
+            .max(1)
+            .checked_mul(self.instances_per_row)
+            .filter(|&count| count <= program.capacity)
+            .ok_or("geometry.instancesPerRow exceeds renderer capacity")?;
+        let mut row_paths = BTreeSet::new();
+        let mut world = BTreeSet::new();
+        for (i, output) in self.columns.iter().enumerate() {
+            let valid = match output {
+                Column::Field { path } => numeric(rows, path) && row_paths.insert(path),
+                Column::WorldPosition => world.insert("position"),
+                Column::WorldRotation => world.insert("rotation"),
+                Column::WorldScale => world.insert("scale"),
+            };
+            if !valid {
+                return Err(format!("geometry.columns[{i}] invalid or duplicate output"));
+            }
+        }
+        let world_columns = if self.spatial.is_some() { 3 } else { 0 };
+        if world.len() != world_columns {
+            return Err(
+                "geometry.columns requires exactly one world position, rotation and scale for spatial rows only".into(),
+            );
+        }
+        if let Some(s) = &self.spatial {
+            s.validate(rows)?;
+        }
+        if let Some(camera) = &self.camera {
+            let mut used = BTreeSet::new();
+            for (name, path, vector) in [
+                ("eye", Some(&camera.eye), true),
+                ("target", Some(&camera.target), true),
+                ("fov", camera.fov.as_ref(), false),
+                ("roll", camera.roll.as_ref(), false),
+            ] {
+                let Some(path) = path else { continue };
+                if !used.insert(path)
+                    || !uniforms.contains(path)
+                    || !matches!(
+                        (vector, parameter(settings, path)),
+                        (true, Ok(ParamValue::Vec3(..))) | (false, Ok(ParamValue::Float(_)))
+                    )
+                {
+                    return Err(format!("geometry.camera.{name} needs a distinct typed uniform"));
+                }
+            }
+        }
+        if let Some(a) = &self.animation {
+            a.validate(
+                self,
+                tracks.ok_or("geometry.animation requires a timeline")?,
+                settings,
+                rows,
+            )?;
+        }
+        Ok(Layout {
+            review_index,
+            uniform_count,
+            row_width: self.columns.len() as u32,
+            max_rows,
+            max_instances,
+        })
+    }
+}
+
+impl Spatial {
+    fn validate(&self, fields: &[AuthoredField]) -> Result<(), String> {
+        let mut used = BTreeSet::new();
+        for (name, path) in [
+            ("position", Some(&self.position)),
+            ("rotation", Some(&self.rotation)),
+            ("scale", Some(&self.scale)),
+            ("parent", self.parent.as_ref()),
+            ("pivot", self.pivot.as_ref()),
+            ("drawable", Some(&self.drawable)),
+            ("boundsCenter", Some(&self.bounds_center)),
+            ("boundsSize", Some(&self.bounds_size)),
+        ] {
+            let Some(path) = path else { continue };
+            let valid = match (name, parameter(fields, path)) {
+                ("parent", Ok(ParamValue::Reference(r))) => {
+                    r.is_empty() && r.projection.is_none() && r.relative_path_from_root.is_empty()
+                }
+                ("drawable", Ok(ParamValue::Bool(_))) => true,
+                ("scale", Ok(ParamValue::Float(s))) => *s > 0. && numeric(fields, path),
+                ("boundsSize", Ok(ParamValue::Vec3(x, y, z))) => {
+                    [*x, *y, *z].into_iter().all(|v| v >= 0.) && numeric(fields, path)
+                }
+                ("position" | "rotation" | "pivot" | "boundsCenter", Ok(ParamValue::Vec3(..))) => numeric(fields, path),
+                _ => false,
+            };
+            if !valid || !used.insert(path) {
+                return Err(format!("geometry.spatial.{name} invalid or shared role"));
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Animation {
+    fn validate(
+        &self,
+        geometry: &Geometry,
+        track: &[AuthoredField],
+        settings: &[AuthoredField],
+        rows: &[AuthoredField],
+    ) -> Result<(), String> {
+        if self.role == self.property
+            || !matches!(parameter(track,&self.role),Ok(ParamValue::Enum(s)) if matches!(s.as_str(),"row"|"camera"|"global"))
+            || !matches!(
+                parameter(track, &self.property),
+                Ok(ParamValue::Enum(_) | ParamValue::Str(_))
+            )
+        {
+            return Err("animation.role and property require distinct typed selectors".into());
+        }
+        if let Some(path) = &self.target
+            && !matches!(parameter(track,path),Ok(ParamValue::Reference(r)) if r.is_empty() && r.projection.is_none() && r.relative_path_from_root.is_empty())
+        {
+            return Err("animation.target must be an empty Reference".into());
+        }
+        if let Some(path) = &self.progress
+            && !matches!(declared_field(track, path), Some(AuthoredDefinition::Curve { .. }))
+        {
+            return Err("animation.progress must name a curve".into());
+        }
+        if let Some(path) = &self.blend
+            && (path == &self.role
+                || path == &self.property
+                || !matches!(parameter(track,path),Ok(ParamValue::Enum(mode)) if mode=="override"||mode=="add"))
+        {
+            return Err("animation.blend must name a blend mode".into());
+        }
+        let mut selectors = BTreeSet::new();
+        let mut destinations = BTreeSet::new();
+        for (i, o) in self.outputs.iter().enumerate() {
+            let row = o.role == Role::Row;
+            let source = if row { rows } else { settings };
+            let spatial = geometry.spatial.as_ref();
+            let path = &o.path;
+            let bound = if row {
+                self.target.is_some()
+                    && (geometry
+                        .columns
+                        .iter()
+                        .any(|c| matches!(c,Column::Field{path:p} if p==path))
+                        || spatial.is_some_and(|s| {
+                            [
+                                &s.position,
+                                &s.rotation,
+                                &s.scale,
+                                &s.drawable,
+                                &s.bounds_size,
+                                &s.bounds_center,
+                            ]
+                            .contains(&path)
+                                || s.pivot.as_ref() == Some(path)
+                        }))
+            } else {
+                let camera = geometry.camera.as_ref().is_some_and(|c| {
+                    path == &c.eye || path == &c.target || c.fov.as_ref() == Some(path) || c.roll.as_ref() == Some(path)
+                });
+                camera == (o.role == Role::Camera) && geometry.uniforms.contains(path)
+            };
+            let at = format!("animation.outputs[{i}]");
+            if !bound || !selectors.insert((o.role, &o.property)) || !destinations.insert((row, path)) {
+                return Err(format!("{at} invalid target, property or duplicate binding"));
+            }
+            let default = parameter(source, path)?;
+            if o.from == o.to
+                || [&o.from, &o.to]
+                    .iter()
+                    .any(|p| !parameter(track, p).is_ok_and(|v| discriminant(v) == discriminant(default)))
+            {
+                return Err(format!("{at} endpoints must match the property type"));
+            }
+            let rotation = row && spatial.is_some_and(|s| &s.rotation == path);
+            let valid = match o.mode {
+                Mode::Step => true,
+                Mode::Linear => {
+                    !rotation
+                        && matches!(
+                            default,
+                            ParamValue::Float(_) | ParamValue::Vec2(..) | ParamValue::Vec3(..) | ParamValue::Color(..)
+                        )
+                }
+                Mode::Rotation => matches!(default, ParamValue::Vec3(..)),
+                Mode::Angular => matches!(default, ParamValue::Float(_) | ParamValue::Vec3(..)),
+            };
+            if !valid {
+                return Err(format!("{at}.mode incompatible with property"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Membership comes exclusively from the bound collection on a single media
+/// instance. Include disabled rows. Display labels and runtime hints never bind.
+pub struct TransformRows(BTreeSet<NodeUuid>);
+
+impl TransformRows {
+    pub fn new(rows: impl IntoIterator<Item = NodeUuid>) -> Result<Self, String> {
+        let mut ids = BTreeSet::new();
+        for id in rows {
+            if id.is_nil() || !ids.insert(id) {
+                return Err("Missing or repeated transform identity".into());
+            }
+        }
+        Ok(Self(ids))
+    }
+
+    pub fn parent(&self, child: NodeUuid, parent: &NodeReference) -> Result<Option<NodeUuid>, String> {
+        if !self.0.contains(&child) || parent.uuid == child {
+            return Err("Invalid transform child or self-parent".into());
+        }
+        self.resolve(parent)
+    }
+
+    fn resolve(&self, target: &NodeReference) -> Result<Option<NodeUuid>, String> {
+        if target.projection.is_some() || !target.relative_path_from_root.is_empty() {
+            return Err("Expected a direct row reference".into());
+        }
+        if target.uuid.is_nil() {
+            return Ok(None);
+        }
+        if !self.0.contains(&target.uuid) {
+            return Err("Target outside the bound media collection".into());
+        }
+        Ok(Some(target.uuid))
+    }
+
+    pub fn track<'a>(
+        &self,
+        animation: &'a Animation,
+        role: Role,
+        target: &NodeReference,
+        property: &LocalId,
+    ) -> Result<(Option<NodeUuid>, &'a Output), String> {
+        let row = self.resolve(target)?;
+        if row.is_some() != (role == Role::Row) {
+            return Err("Track reference does not match target role".into());
+        }
+        let output = animation
+            .outputs
+            .iter()
+            .find(|o| o.role == role && &o.property == property)
+            .ok_or("Unknown animation property")?;
+        Ok((row, output))
+    }
+}
