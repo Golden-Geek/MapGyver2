@@ -79,10 +79,11 @@ fn exercise(runtime: &Runtime, root: &Path, packages: &Value) -> Value {
         output
     };
     let missing = json!({"status":"error","code":"provider_unavailable"});
-    let describe = json!({"route":PANEL,"request":{"op":"describe"}});
+    let build = json!({"op":"build","widthM":1,"angleDeg":90,"durationS":1});
+    let panel = json!({"route":PANEL,"request":build});
     let section = json!({"route":SLIM,"widthM":2});
     assert_eq!(invoke(PUBLISHER, "list", json!(true)), json!([]));
-    assert_eq!(invoke(PUBLISHER, "run", describe.clone()), missing);
+    assert_eq!(invoke(PUBLISHER, "run", panel.clone()), missing);
     let kit = install("mechanisms");
     assert_eq!(invoke(PUBLISHER, "list", json!(true)), json!([PANEL]));
     assert_eq!(invoke(KIT, "sample", section.clone()), missing);
@@ -116,13 +117,19 @@ fn exercise(runtime: &Runtime, root: &Path, packages: &Value) -> Value {
     }
     let active = manager.status().active;
     assert_eq!(invoke(PUBLISHER, "list", json!(true)), json!([PANEL, PLINTH]));
-    let build = json!({"op":"build","widthM":1,"angleDeg":90,"durationS":1});
     for (route, name) in [(PANEL, "kit"), (PLINTH, "plinths")] {
-        for (index, request) in [json!({"op":"describe"}), build.clone()].into_iter().enumerate() {
-            let reply = invoke(PUBLISHER, "run", json!({"route":route,"request":request}));
-            let expected = &packages[name]["authorTest"]["tests"][index]["actual"];
-            assert_eq!(reply, json!({"status":"ok","result":expected}));
-        }
+        let binding = plan
+            .contributions
+            .iter()
+            .find(|entry| entry.key.implementation.to_string() == route)
+            .unwrap();
+        assert_eq!(
+            binding.declaration.data.as_ref().unwrap(),
+            &packages[name]["descriptor"]
+        );
+        let reply = invoke(PUBLISHER, "run", json!({"route":route,"request":build}));
+        let expected = &packages[name]["authorTest"]["tests"][0]["actual"];
+        assert_eq!(reply, json!({"status":"ok","result":expected}));
     }
 
     // This is a separate root service call. The recipe decision has already returned.
@@ -157,10 +164,10 @@ fn exercise(runtime: &Runtime, root: &Path, packages: &Value) -> Value {
     let revoked = pending.wait().unwrap_err();
     assert_eq!(revoked.code, DiagnosticCode::StaleGeneration);
     assert_eq!(invoke(PUBLISHER, "list", json!(true)), json!([PLINTH]));
-    assert_eq!(invoke(PUBLISHER, "run", describe), missing);
+    assert_eq!(invoke(PUBLISHER, "run", panel), missing);
     assert_eq!(
         invoke(PUBLISHER, "run", json!({"route":PLINTH,"request":build})),
-        json!({"status":"ok","result":packages["plinths"]["authorTest"]["tests"][1]["actual"]})
+        json!({"status":"ok","result":packages["plinths"]["authorTest"]["tests"][0]["actual"]})
     );
     json!({
         "host":{"id":host.id,"build":host.build,"appSha256":digest(Path::new(APP)),
