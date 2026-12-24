@@ -425,6 +425,18 @@ jobs:
         run: node tools/release/catalog.mjs verify
       - run: npm ci
       - run: npm run check:mapgyver
+      - name: Omit FFmpeg bundle entries for the host built without video-files
+        shell: pwsh
+        run: |
+          $config = Get-Content -Raw -LiteralPath apps/mapgyver/tauri.windows.conf.json | ConvertFrom-Json
+          $remove = @{}
+          foreach ($entry in $config.bundle.resources.PSObject.Properties) {
+            if ($entry.Name.StartsWith('../../target/mapgyver-ffmpeg-runtime/')) {
+              $remove[$entry.Name] = $null
+            }
+          }
+          $overlay = @{ bundle = @{ resources = $remove } } | ConvertTo-Json -Compress -Depth 4
+          "TAURI_CONFIG=$overlay" >> $env:GITHUB_ENV
       - name: Build the desktop host with the verified catalog
         run: cargo build --locked -p MapGyver --no-default-features --features native-video --bin MapGyver
       - name: Resolve every published version against a clean host
