@@ -7,6 +7,7 @@
 		MainWindow,
 		useApplicationHost,
 		provideExtensionViewportBackground,
+		provideExtensionViewTools,
 		registerNodeInspector,
 		registerNodeInspectorMatcher,
 		registerActionIcon,
@@ -21,6 +22,7 @@
 	import { usePreview } from '../lib/preview/context.svelte';
 	import MediaManagerPanel from '../lib/media/MediaManagerPanel.svelte';
 	import GenerationDialog from '../lib/media/GenerationDialog.svelte';
+	import ProposalTools from '../lib/media/ProposalTools.svelte';
 	import MapGyverFileExplorer from '../lib/media/MapGyverFileExplorer.svelte';
 	import { provideThumbnailSize } from '../lib/media/thumbnail-size.svelte';
 	import { isBuiltinFx, isTextEffect } from '../lib/media/tree';
@@ -63,6 +65,7 @@
 	const host = useApplicationHost(),
 		preview = usePreview();
 	provideDocumentSelection();
+	provideExtensionViewTools(ProposalTools);
 	provideExtensionViewportBackground((_view, target) => {
 		if (target.decl_id === 'extension_settings' && target.authored_type)
 			return CanvasSourceViewport;

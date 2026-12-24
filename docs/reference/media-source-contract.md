@@ -7,8 +7,8 @@ specify the wire format. Check the target host's exported SDK before using this
 contract. A host that advertises only major 1 cannot run these declarations.
 
 The opt-in desktop host exposes geometry from minor 0 and the `proposals`
-policy from minor 1. Packages declaring this policy must require minor 1 or
-later. Check for the separate `generation` field before declaring a service.
+policy from minor 1. The optional `proposals.tools` field requires minor 2.
+Check for the separate `generation` field before declaring a service.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -257,3 +257,21 @@ workbench. The proposal policy confers no direct access to desktop commands.
    the session without changing the project. A session expires after 15 minutes.
    A changed project, media subtree, history, registry or output resolution
    requires a fresh capture.
+
+### Package tools
+
+Declare each tool under `proposals.tools` with a local `id`, a button
+`label` and the local `view` ID. The package must own the text view and
+target the source's settings type. Declare `projectRead`, `command` and
+`projectWrite` at that view ID. The tool is available when all three
+permissions are approved on the active revision.
+
+Export a named `action({ id, input })` from the view module. The workbench
+passes the captured snapshot as `input` after the user selects the tool.
+Return the same `{ changes }` structure used for preview. The action
+runs in the isolated editor worker. It has up to 1.5 seconds and a JSON
+input and output limit of 262,144 UTF-16 code units each.
+
+The workbench stages and inspects the result. The user can apply the
+reviewed changes as one history step or discard them. Attachment and
+permission checks are repeated before review and Apply.

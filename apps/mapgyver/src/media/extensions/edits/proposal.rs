@@ -14,7 +14,7 @@ use crate::media::{
 use golden_core::{
     application::ProductionRuntime,
     extensions::{
-        QualifiedId,
+        ExtensionViewRequest, QualifiedId,
         structural::{PreparedEdit, ReviewContext},
     },
     node::NodeUuid,
@@ -33,6 +33,37 @@ use snapshot::Bindings;
 type Host = ProductionRuntime<AppNode>;
 const LIFETIME: Duration = Duration::from_secs(15 * 60);
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::media::extensions) struct ViewTool {
+    view: ExtensionViewRequest,
+    id: LocalId,
+}
+
+fn tool_source(engine: &AppEngine, settings: NodeId) -> Option<(MediaId, Policy)> {
+    let parameters = engine.nodes.get(engine.nodes.get(settings)?.node_data().parent?)?;
+    let Some(AppNode::Media(media)) = engine.nodes.get(parameters.node_data().parent?) else {
+        return None;
+    };
+    let (active, source, _) = active_source(engine, media).ok()?;
+    (active == settings).then_some((MediaId(media.node_data().meta.uuid), source.proposals?))
+}
+
+pub(in crate::media::extensions) fn tools(host: &Host, view: ExtensionViewRequest) -> Result<Value, String> {
+    let id = view.id.clone();
+    host.capture_extension_view_command(view, move |engine, settings| {
+        let Some((media, policy)) = tool_source(engine, settings) else {
+            return Value::Null;
+        };
+        let tools: Vec<_> = policy.tools.iter().filter(|tool| &tool.view == id.local()).collect();
+        if tools.is_empty() {
+            return Value::Null;
+        }
+        json!({"media": media, "tools": tools})
+    })
+    .map_err(|error| error.to_string())
+}
+
 struct Capture {
     session: Uuid,
     expires: Instant,
@@ -47,6 +78,7 @@ struct Capture {
     extent: Extent2D,
     at: u64,
     before: Value,
+    view: Option<ExtensionViewRequest>,
 }
 
 impl Capture {
@@ -103,19 +135,25 @@ impl Capture {
             extent,
             at,
             before,
+            view: None,
         })
     }
 
     fn current(self: &Arc<Self>, host: &Host) -> Result<(), String> {
         let capture = self.clone();
-        host.capture_app(move |e| {
+        let check = move |e: &AppEngine| {
             e.check_authored_review_context(&capture.context)?;
             let t = target(e, capture.media)?;
             if e.has_active_edit_session() || t.guard != capture.guard {
                 return Err("The captured project changed".into());
             }
             capture.check_extent(e)
-        })
+        };
+        if let Some(view) = self.view.clone() {
+            host.capture_extension_view_command(view, move |e, _| check(e))
+        } else {
+            host.capture_app(check)
+        }
         .map_err(|e| e.to_string())?
     }
 
@@ -220,20 +258,37 @@ impl Sessions {
         media: MediaId,
         mut request: Value,
         selected: Vec<NodeUuid>,
+        tool: Option<ViewTool>,
     ) -> Result<Value, String> {
         schema::request()
             .compile()
             .and_then(|s| s.validate(&request))
             .map_err(|e| e.to_string())?;
-        if selected.len() > 4096 || (!selected.is_empty() && request["kind"] != "begin") {
+        if selected.len() > 4096 || ((!selected.is_empty() || tool.is_some()) && request["kind"] != "begin") {
             return Err("Selection is only available when starting a proposal".into());
         }
         match request["kind"].as_str() {
             Some("begin") => {
-                let capture = Arc::new(
+                let capture = if let Some(tool) = tool {
+                    let view = tool.view.clone();
+                    host.capture_extension_view_command(tool.view, move |engine, settings| {
+                        let (bound, policy) = tool_source(engine, settings).ok_or("Missing source for the view")?;
+                        if bound != media
+                            || !policy
+                                .tools
+                                .iter()
+                                .any(|entry| &entry.view == view.id.local() && entry.id == tool.id)
+                        {
+                            return Err("The tool is not declared for this media and view".into());
+                        }
+                        let mut capture = Capture::begin(engine, bound, selected)?;
+                        capture.view = Some(view);
+                        Ok::<_, String>(capture)
+                    })
+                } else {
                     host.capture_app(move |e| Capture::begin(e, media, selected))
-                        .map_err(|e| e.to_string())??,
-                );
+                };
+                let capture = Arc::new(capture.map_err(|e| e.to_string())??);
                 let result = json!({"session":capture.session,"snapshot":capture.before});
                 *self.0.lock().map_err(|_| "Proposal session unavailable")? = Some(Pending {
                     capture,

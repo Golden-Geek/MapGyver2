@@ -289,8 +289,8 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
         fields.push(source_contract::schema::proposals());
         builder.catalog(ContractDescriptor {
             key: source_contract_key().clone(),
-            minor: 1,
-            documentation: "Declare named media views, a review view, scoped transform references, numeric output columns, typed animation tracks and permitted roots and operations for reviewed proposals.".into(),
+            minor: 2,
+            documentation: "Declare named media views, a review view, scoped transform references, numeric output columns, typed animation tracks and scoped tools for reviewed proposals.".into(),
             contribution: Some(document(Schema::Record { fields })),
             ..descriptor.clone()
         })?;
@@ -388,6 +388,7 @@ pub(crate) fn prepare_catalog(
     if let Some(policy) = &source.proposals {
         policy
             .validate(timeline.is_some())
+            .and_then(|_| policy.validate_views(context, &source.settings))
             .map_err(|message| invalid(DiagnosticPhase::Prepare, &message))?;
     }
     if let Some(layout) = &source.clip_layout {

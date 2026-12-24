@@ -46,6 +46,14 @@ pub(in crate::media::extensions) fn proposals() -> Field {
         record(vec![
             field("roots", list(1, 4, keys(ROOTS))),
             field("operations", list(1, OPERATIONS.len() as u32, keys(OPERATIONS))),
+            optional(
+                "tools",
+                list(
+                    1,
+                    16,
+                    record(vec![field("view", id()), field("id", id()), field("label", string(96))]),
+                ),
+            ),
         ]),
     )
 }

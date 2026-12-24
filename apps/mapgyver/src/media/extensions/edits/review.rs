@@ -9,6 +9,7 @@ use crate::{
     preview::browser::drafts,
 };
 use golden_core::application::ProductionRuntime;
+use golden_core::extensions::ExtensionViewRequest;
 use golden_video::Extent2D;
 use serde::Deserialize;
 use std::sync::{
@@ -41,7 +42,8 @@ pub(crate) fn plugin<R: Runtime>(runtime: Arc<OnceLock<Host>>) -> TauriPlugin<R>
             stage_frames,
             freeze_frame,
             cancel_stage,
-            media_proposal
+            media_proposal,
+            media_proposal_tools
         ])
         .build()
 }
@@ -52,16 +54,28 @@ async fn media_proposal(
     media: MediaId,
     request: Value,
     selected: Option<Vec<golden_core::node::NodeUuid>>,
+    tool: Option<super::proposal::ViewTool>,
 ) -> Result<Value, String> {
     let stage = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let host = stage.runtime.get().ok_or("Proposal runtime unavailable")?;
         stage
             .proposals
-            .request(host, media, request, selected.unwrap_or_default())
+            .request(host, media, request, selected.unwrap_or_default(), tool)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn media_proposal_tools(
+    state: tauri::State<'_, Arc<Stage>>,
+    view: ExtensionViewRequest,
+) -> Result<Value, String> {
+    let host = state.runtime.get().ok_or("Proposal runtime unavailable")?.clone();
+    tauri::async_runtime::spawn_blocking(move || super::proposal::tools(&host, view))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[derive(Deserialize)]

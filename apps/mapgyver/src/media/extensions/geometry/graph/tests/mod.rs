@@ -53,6 +53,7 @@ fn package() -> PackageArtifact {
     camera["geometry"]["columns"] = json!([]);
     camera["geometry"]["instancesPerRow"] = json!(1);
     source["editor"] = json!("scene");
+    source["proposals"]["tools"] = json!([{"id":"calibrate","view":"assembly-tools","label":"Calibrate hinge"}]);
     let mut types = rig_types();
     let fields = types[0]["fields"].as_array_mut().unwrap();
     let parts = fields.iter_mut().find(|f| f["id"] == "parts").unwrap();
@@ -69,8 +70,13 @@ fn package() -> PackageArtifact {
     source["geometry"]["camera"]["targetBounds"] = json!(["target-bounds"]);
     let manifest = json!({
         "format":"golden.package/1","sdkAbi":1,"id":"lab.rig","name":"Inspection","version":"1.0.0",
-        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":1},{"id":"golden.video.triangles","major":1,"minMinor":1}],
-        "permissions":[{"kind":"gpu","scope":"triangles","required":true}],
+        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":2},{"id":"golden.video.triangles","major":1,"minMinor":1}],
+        "permissions":[
+            {"kind":"gpu","scope":"triangles","required":true},
+            {"kind":"projectRead","scope":"assembly-tools","required":false},
+            {"kind":"command","scope":"assembly-tools","required":false},
+            {"kind":"projectWrite","scope":"assembly-tools","required":false}
+        ],
         "authoredTypes":types,
         "views":[
             {"id":"assembly-tools","label":"Inspection tools","target":"lab.rig:settings","module":"ui/tools.js"},
@@ -91,7 +97,11 @@ fn package() -> PackageArtifact {
     let assets = [
         (
             "ui/tools.js".parse().unwrap(),
-            b"export default () => 'Inspect the hinge clearance'".to_vec(),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/media-source/rig-tools.js"
+            ))
+            .to_vec(),
         ),
         (
             "ui/guide.js".parse().unwrap(),

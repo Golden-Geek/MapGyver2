@@ -21,7 +21,10 @@ const {
 	children,
 	child,
 	verifyHost
-} = await openInstalledMedia([{ name: 'rig', packageId: 'lab.rig', archive }]);
+} = await openInstalledMedia([
+	{ name: 'rig', packageId: 'lab.rig', archive },
+	{ name: 'palette-tool' }
+]);
 const { page } = native;
 let stage = 'create';
 async function until(test) {
@@ -270,6 +273,7 @@ try {
 	assert.deepEqual(child(node(copyPanel.uuid), 'position').data.param.value.Vec3, [1, 0, 0]);
 	await intent({ kind: 'undo' });
 	await until(() => node(copy.uuid) && target(node(copyPanel.uuid), 'parent') === copy.uuid);
+	await until(async () => (await row(copyPanel).getAttribute('aria-level')) === '2');
 	proof.cases.push(stage);
 	stage = 'review and delete subtree';
 	await deletion();
@@ -391,6 +395,67 @@ try {
 		await until(() => pos() === 1);
 		proof.cases.push(stage);
 	}
+	stage = 'review the installed rig tool before applying its scene and track changes';
+	const calibrate = page.getByRole('button', { name: 'Calibrate hinge', exact: true });
+	const hingePosition = () => child(node(pivot.uuid), 'position').data.param.value.Vec3[0];
+	const endAngle = () => child(node(track.uuid), 'end').data.param.value.Vec3[1];
+	await calibrate.click();
+	const calibration = page.getByRole('dialog', { name: 'Calibrate hinge' });
+	await calibration.waitFor();
+	assert.equal(await calibration.getByRole('listitem').count(), 2);
+	await refresh();
+	assert.equal(hingePosition(), 1);
+	assert.equal(endAngle(), 180);
+	await page.screenshot({ path: path.join(root, 'proposal-review.png') });
+	await calibration.getByRole('button', { name: 'Discard' }).click();
+	await calibration.waitFor({ state: 'hidden' });
+	await refresh();
+	assert.equal(hingePosition(), 1);
+	assert.equal(endAngle(), 180);
+	await calibrate.click();
+	await calibration.getByRole('button', { name: 'Apply changes' }).click();
+	await until(() => hingePosition() === 6 && endAngle() === 60);
+	assert.equal(child(node(copy.uuid), 'position').data.param.value.Vec3[0], 1);
+	assert.equal(child(node(copyTrack.uuid), 'end').data.param.value.Vec3[1], 180);
+	await intent({ kind: 'undo' });
+	await until(() => hingePosition() === 1 && endAngle() === 180);
+	proof.cases.push(stage);
+
+	stage = 'review a color change from an independent installed package';
+	const palette = await intent({
+		kind: 'invokeAppOperation',
+		namespace: 'mapgyver.media',
+		operation: 'edit',
+		payload: {
+			kind: 'CreateMediaByType',
+			media_type: 'blueprint::extensions::studio.palette-tool:palette',
+			label: 'Palette'
+		}
+	});
+	await refresh();
+	const paletteMedia = node(palette.reference.media);
+	const color = () =>
+		child(child(child(node(paletteMedia.uuid), 'parameters'), 'extension_settings'), 'color').data
+			.param.value.Color;
+	await page.locator('.gc-dv-tab[data-content-panel-id="media-manager"]').click();
+	await page
+		.locator(
+			'section[data-panel-id="media-manager"] [data-tree-node-id="' + paletteMedia.node_id + '"]'
+		)
+		.first()
+		.getByRole('button', { name: 'Open Palette Editor', exact: true })
+		.click();
+	await page.frameLocator('iframe[title="Palette Editor"]').getByText('Choose a color').waitFor();
+	await page.getByRole('button', { name: 'Use blue', exact: true }).click();
+	const paletteReview = page.getByRole('dialog', { name: 'Use blue' });
+	await paletteReview.waitFor();
+	await refresh();
+	assert.deepEqual(color(), [1, 0, 0, 1]);
+	await paletteReview.getByRole('button', { name: 'Apply changes' }).click();
+	await until(() => color()[2] === 1);
+	await intent({ kind: 'undo' });
+	await until(() => color()[0] === 1);
+	proof.cases.push(stage);
 	await verifyHost();
 	assert.deepEqual(errors, []);
 	await writeFile(path.join(root, 'proof.json'), JSON.stringify(proof, null, 2) + '\n');

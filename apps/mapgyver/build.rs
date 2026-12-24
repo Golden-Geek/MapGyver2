@@ -85,6 +85,7 @@ fn main() -> std::io::Result<()> {
                     "freeze_frame",
                     "cancel_stage",
                     "media_proposal",
+                    "media_proposal_tools",
                 ]),
             )
             .plugin("mapgyver-file-preview", file_preview),

@@ -1,11 +1,24 @@
 use super::*;
-use golden_core::extensions::structural::{Branch, Change, Path as Address};
+use golden_core::extensions::{
+    ExtensionCatalogContext, ExtensionViewSurface, PermissionKind,
+    structural::{Branch, Change, Path as Address},
+};
+use serde::Serialize;
 use std::collections::BTreeMap;
 
 #[derive(Debug, Deserialize)]
 pub struct Policy {
     pub roots: Vec<String>,
     pub operations: Vec<String>,
+    #[serde(default)]
+    pub tools: Vec<Tool>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+pub struct Tool {
+    pub view: LocalId,
+    pub id: LocalId,
+    pub label: String,
 }
 
 fn id(value: &Value) -> Result<LocalId, String> {
@@ -59,6 +72,49 @@ impl Policy {
         }
         if !timeline && self.roots.iter().any(|name| name != "settings") {
             return Err("Timeline proposal roots require a bound timeline".into());
+        }
+        let mut tools = BTreeSet::new();
+        for tool in &self.tools {
+            if tool.label.trim().is_empty() || !tools.insert((&tool.view, &tool.id)) {
+                return Err("Each proposal tool requires a label and a unique ID in its view".into());
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::media::extensions) fn validate_views(
+        &self,
+        context: &ExtensionCatalogContext<'_>,
+        settings: &QualifiedId,
+    ) -> Result<(), String> {
+        let manifest = context.artifact().manifest();
+        for tool in &self.tools {
+            let id = QualifiedId::new(settings.owner().clone(), tool.view.clone());
+            if !context
+                .view(&id)
+                .is_some_and(|view| view.target == *settings && view.surface == ExtensionViewSurface::Text)
+            {
+                return Err(format!(
+                    "Proposal tool {} must use a text view of the media settings",
+                    tool.id
+                ));
+            }
+            for kind in [
+                PermissionKind::ProjectRead,
+                PermissionKind::Command,
+                PermissionKind::ProjectWrite,
+            ] {
+                if !manifest
+                    .permissions
+                    .iter()
+                    .any(|need| need.scope == tool.view && need.kind == kind)
+                {
+                    return Err(format!(
+                        "Proposal tool {} is missing a {:?} permission for {id}",
+                        tool.id, kind
+                    ));
+                }
+            }
         }
         Ok(())
     }

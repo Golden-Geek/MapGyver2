@@ -2,7 +2,7 @@ use super::*;
 use edits::proposal::Sessions;
 
 fn ask(rig: &Rig, sessions: &Sessions, request: Value) -> Result<Value, String> {
-    sessions.request(&rig.host, rig.color.media, request, vec![])
+    sessions.request(&rig.host, rig.color.media, request, vec![], None)
 }
 
 fn begin(rig: &Rig, sessions: &Sessions) -> Value {
@@ -71,7 +71,7 @@ fn scoped_capture_declares_the_review_view_and_clip_payload() {
     assert_eq!(target["value"]["target"]["handle"], key(&start, "parts", 1));
     assert!(
         sessions
-            .request(&rig.host, rig.camera.media, json!({"kind":"begin"}), vec![])
+            .request(&rig.host, rig.camera.media, json!({"kind":"begin"}), vec![], None)
             .is_err()
     );
     let patch = json!({"media":rig.color.media,"guard":rig.snapshot()["guard"],"settings":{}});
@@ -128,7 +128,7 @@ fn review_uses_the_same_animated_pose_as_apply_and_consumes_one_history_step() {
     assert!(ask(&rig, &sessions, json!({"kind":"apply","review":review,"changes":[]})).is_err());
     assert!(
         sessions
-            .request(&rig.host, rig.camera.media, apply.clone(), vec![])
+            .request(&rig.host, rig.camera.media, apply.clone(), vec![], None)
             .is_err()
     );
     ask(&rig, &sessions, apply.clone()).unwrap();
