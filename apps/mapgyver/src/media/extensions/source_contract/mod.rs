@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 mod geometry;
 mod proposal;
 pub mod schema;
+pub use super::geometry::pose;
 
 pub use geometry::{Animation, Camera, Column, Geometry, Layout, Mode, Output, Role, Spatial, TransformRows, View};
 pub use proposal::Policy;

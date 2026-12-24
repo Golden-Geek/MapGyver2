@@ -25,11 +25,10 @@ fn track(start: u64, additive: bool) -> Track {
 }
 
 fn lens(base: f64, tracks: &[Track], at: u64, from: f64, to: f64) -> Option<ParamValue> {
-    let layer = BlockLayer::new(tracks.iter().map(|track| track.block).collect()).unwrap();
+    let layer = Contributions::new(tracks.to_vec()).unwrap();
     contribute(
         at,
         &ParamValue::Float(base),
-        tracks,
         &layer,
         None,
         &mut Vec::new(),

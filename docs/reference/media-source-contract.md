@@ -49,7 +49,9 @@ whose `drawable` Boolean is false can still carry children. Organizational
 folders have no effect on attachment. Only a direct `Reference` to a row of
 this collection on this media instance can attach a child to a parent.
 A missing parent role or empty reference means a root. Include disabled
-rows in validation.
+rows in validation. Golden may store a recovery path, cached name and runtime
+ID alongside a reference. Bind exclusively by its persistent UUID. Reject
+projections, path-only references and UUIDs outside the bound collection.
 
 | Spatial role | Required parameter and meaning |
 | --- | --- |
@@ -66,6 +68,32 @@ Apply X, then Y, then Z, so `R = Rz Ry Rx`. Sample local properties first.
 Use `L = T(position) R S(scale) T(-pivot)` and `W = Wparent L`. Apply surface
 dimensions only to the surface. The [numeric pose examples](../../apps/mapgyver/src/media/extensions/geometry/animation/tests/poses.rs)
 show the positive Y arc and offset pivot.
+
+The [compiled pose](../../apps/mapgyver/src/media/extensions/geometry/animation/pose.rs)
+belongs to one captured media revision. Recompile after an authored change.
+A root has depth one. Reject a missing parent, parent cycle or excessive
+depth even in a disabled branch. Visit children in authored order. Only
+enabled, drawable surfaces contribute to the world-space box of an assembly.
+An assembly without a visible surface has no box. Its transform remains
+available to the editor. A disabled assembly suppresses all descendants.
+
+The camera can declare optional settings paths `eyeParent` and `targetParent`.
+Each must select a direct Reference to a spatial row in this media. Empty
+references leave the corresponding vector in world space. A bound vector
+is a local point in that row. With `targetParent`, an optional Boolean path
+`targetBounds` centers the target on the assembly box before applying the
+rotated and scaled local offset. A disabled attachment or missing requested
+box fails evaluation. Cameras resolve after the graph and cannot be parents.
+
+These [executable fixtures](../../apps/mapgyver/src/media/extensions/geometry/animation/pose/tests/mod.rs)
+use a one-second linear progression and no fades.
+
+| Input | Expected result |
+| --- | --- |
+| Root at (10, 0, 0) turns +180° around Y with a child at (2, 0, 0) | Child origins at 0, 0.5 and 1 s are (12, 0, 0), (10, 0, −2) and (8, 0, 0). Reverse scrubbing gives the same positions. |
+| That child has local size (2, 4, 6) and its parent is hidden | At 0.5 s the parent box spans (7, −2, −3) to (13, 2, −1). |
+| Same root turns +720° or −720° with angular interpolation | At 0.125 s the child reaches (10, 0, −2) or (10, 0, 2). Shortest-path rotation holds the initial orientation. |
+| Parent at (8, 0, 1), pivot (1, 0, 0), scale 2 and Y rotation −90°. Child at (3, 1, 4), pivot (−1, 0, 0), scale 0.5 | The child pin remains (0, 2, 5) throughout a half turn. The tip at local (1, 0, 0) reaches (2, 2, 5) halfway. |
 
 Bind the clip's track collection using `timeline.tracks`. Each track has an
 Enum `role`, a property key (text or enum), and a Reference `target` when row

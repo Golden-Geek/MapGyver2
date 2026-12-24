@@ -3,6 +3,7 @@
 pub(in crate::media) mod authoring;
 pub(in crate::media) mod editor;
 pub(super) mod frame;
+pub mod pose;
 #[cfg(test)]
 #[path = "animation/tests/mod.rs"]
 mod tests;
@@ -78,6 +79,9 @@ struct Output {
 enum Mode {
     Linear,
     Rotation,
+    // Source 2 uses right-handed XYZ. Keep the legacy convention for source 1.
+    #[serde(skip)]
+    SpatialRotation,
     Step,
 }
 
@@ -276,10 +280,6 @@ impl Binding {
         timeline: &golden_timeline::nodes::SequenceNode,
         include_disabled: bool,
     ) -> Result<HashMap<NodeId, Vec<Track>>, String> {
-        let binding = timeline
-            .timeline_binding()
-            .ok_or("Missing animation timeline binding")?;
-
         let mut rows = HashMap::new();
         if let (Some(key), Some(collection)) = (&self.row_key, &layout.collection) {
             let owner = live_field(engine, root, collection).ok_or("Missing geometry collection")?;
@@ -290,92 +290,62 @@ impl Binding {
             }
         }
         let mut tracks: HashMap<NodeId, Vec<Track>> = HashMap::new();
-        let mut pending = vec![timeline.id()];
-        let mut remaining = 32768usize;
-        while let Some(parent) = pending.pop() {
-            for layer in children(engine, parent).filter(|n| include_disabled || n.node_data().effective_enabled) {
-                if layer.as_any().is::<GroupNode>() {
-                    pending.push(layer.id());
-                    continue;
-                }
-                if !layer.as_any().is::<ClipLayerNode>() {
-                    continue;
-                }
-                for child in
-                    children(engine, layer.id()).filter(|n| include_disabled || n.node_data().effective_enabled)
-                {
-                    let Some(clip) = child.as_any().downcast_ref::<ClipNode>() else {
-                        continue;
-                    };
-                    let block = clip
-                        .timing_id()
-                        .and_then(|id| engine.nodes.get(id))
-                        .and_then(|n| n.as_any().downcast_ref::<BlockNode>())
-                        .ok_or("Missing clip timing")?
-                        .block();
-                    let collection = binding.tracks(engine, clip.id())?;
-                    for row in
-                        children(engine, collection).filter(|n| include_disabled || n.node_data().effective_enabled)
-                    {
-                        remaining = remaining.checked_sub(1).ok_or("Too many animation tracks")?;
-                        let target = selector(engine, row.id(), &self.target)?;
-                        let property = selector(engine, row.id(), &self.property)?;
-                        let Some(output) = self.output(&target, &property) else {
-                            continue;
-                        };
-                        let scope = if output.target.is_some() {
-                            root
-                        } else {
-                            let Some(id) = rows.get(&target) else { continue };
-                            id.ok_or_else(|| format!("Ambiguous animation target '{target}'"))?
-                        };
-                        let id = live_field(engine, scope, &output.path).ok_or("Missing animation destination")?;
-                        let list = tracks.entry(id).or_default();
-                        let from = live_field(engine, row.id(), &self.from).ok_or("Missing track origin")?;
-                        let reference = if output.relative_to_first {
-                            Some(
-                                read(engine, from)
-                                    .and_then(|value| Lanes::from_value(&value))
-                                    .ok_or("Invalid relative track origin")?
-                                    .values[0],
-                            )
-                        } else {
-                            None
-                        };
-                        let track = Track {
-                            clip: clip.id(),
-                            source: engine
-                                .nodes
-                                .get(from)
-                                .ok_or("Invalid track origin")?
-                                .node_data()
-                                .meta
-                                .uuid,
-                            row: row.id(),
-                            block,
-                            mode: output.mode,
-                            reference,
-                            endpoints: self.endpoint_ids(engine, row.id(), output)?,
-                            additive: self
-                                .blend
-                                .as_ref()
-                                .and_then(|path| live_field(engine, row.id(), path))
-                                .and_then(|id| read(engine, id))
-                                == Some(ParamValue::Enum("Add".into())),
-                        };
-                        // One block owns one contribution to a property. A later
-                        // row with the same destination replaces that contribution.
-                        if !include_disabled
-                            && let Some(last) = list.last_mut().filter(|last| last.block.id == block.id)
-                        {
-                            *last = track;
-                        } else {
-                            list.push(track);
-                        }
-                    }
-                }
+        visit_tracks(engine, timeline, include_disabled, |clip, block, row| {
+            let target = selector(engine, row, &self.target)?;
+            let property = selector(engine, row, &self.property)?;
+            let Some(output) = self.output(&target, &property) else {
+                return Ok(());
+            };
+            let scope = if output.target.is_some() {
+                root
+            } else {
+                let Some(id) = rows.get(&target) else { return Ok(()) };
+                id.ok_or_else(|| format!("Ambiguous animation target '{target}'"))?
+            };
+            let id = live_field(engine, scope, &output.path).ok_or("Missing animation destination")?;
+            let list = tracks.entry(id).or_default();
+            let from = live_field(engine, row, &self.from).ok_or("Missing track origin")?;
+            let reference = if output.relative_to_first {
+                Some(
+                    read(engine, from)
+                        .and_then(|value| Lanes::from_value(&value))
+                        .ok_or("Invalid relative track origin")?
+                        .values[0],
+                )
+            } else {
+                None
+            };
+            let track = Track {
+                clip,
+                source: engine
+                    .nodes
+                    .get(from)
+                    .ok_or("Invalid track origin")?
+                    .node_data()
+                    .meta
+                    .uuid,
+                row,
+                block,
+                mode: output.mode,
+                reference,
+                endpoints: self.endpoint_ids(engine, row, output)?,
+                additive: self
+                    .blend
+                    .as_ref()
+                    .and_then(|path| live_field(engine, row, path))
+                    .and_then(|id| read(engine, id))
+                    == Some(ParamValue::Enum("Add".into())),
+            };
+            // One block owns one contribution to a property. A later
+            // row with the same destination replaces that contribution.
+            if !include_disabled && let Some(last) = list.last_mut().filter(|last| last.block.id == block.id) {
+                *last = track;
+            } else {
+                list.push(track);
             }
-        }
+
+            Ok(())
+        })?;
         Ok(tracks)
     }
 
@@ -393,24 +363,25 @@ impl Binding {
         };
         let fade = prepare_block_fade(engine).ok();
         let mut active = Vec::new();
-        for (id, mut entries) in tracks {
+        for (id, entries) in tracks {
             let base = samples
                 .get(&id)
                 .cloned()
                 .or_else(|| read(engine, id))
                 .ok_or("Missing animation base value")?;
             let base_lanes = Lanes::from_value(&base).ok_or("Invalid animation base")?;
-            entries.sort_by_key(|t| t.block.start);
-            let layer = BlockLayer::new(entries.iter().map(|t| t.block).collect())?;
-            let Some(result) = contribute(
-                position,
-                &base,
-                &entries,
-                &layer,
-                fade.as_ref(),
-                &mut active,
-                |track, t| Ok(self.segment(engine, track, &playback, &base_lanes)?.sample(t)),
-            )?
+            let layer = Contributions::new(entries)?;
+            let Some(result) = contribute(position, &base, &layer, fade.as_ref(), &mut active, |track, t| {
+                Ok(compile_segment(
+                    engine,
+                    track,
+                    playback.curves,
+                    &base_lanes,
+                    self.progress.as_ref(),
+                    self.blend.is_some(),
+                )?
+                .sample(t))
+            })?
             else {
                 continue;
             };
@@ -419,42 +390,86 @@ impl Binding {
         }
         Ok(())
     }
+}
 
-    fn segment(
-        &self,
-        engine: &AppEngine,
-        track: &Track,
-        playback: &Playback<'_>,
-        base: &Lanes,
-    ) -> Result<Segment, String> {
-        let progress = if let Some(curve) = self
-            .progress
-            .as_ref()
-            .and_then(|path| live_field(engine, track.row, path))
-            && engine.nodes.get(curve).is_some_and(|n| n.node_data().effective_enabled)
-            && children(engine, curve).any(|n| n.as_any().is::<CurveKeyNode>())
-        {
-            curve_from_snapshot(playback.curves.get_or_init(|| engine.process_tree_snapshot()), curve)
-        } else {
-            None
-        };
-        let endpoint = |id| -> Result<[f64; 4], String> {
-            let v = read(engine, id)
-                .and_then(|value| Lanes::from_value(&value))
-                .ok_or("Missing animation endpoint")?;
-            let mut lanes = if track.additive { [0.; 4] } else { base.values };
-            lanes[..v.count].copy_from_slice(&v.values[..v.count]);
-            Ok(lanes)
-        };
-        Ok(Segment {
-            mode: track.mode,
-            fixed_endpoints: self.blend.is_some(),
-            from: endpoint(track.endpoints[0])?,
-            to: endpoint(track.endpoints[1])?,
-            progress,
-            adjustments: adjustments::curves(engine, track.clip, track.source, playback.curves),
-        })
+fn visit_tracks(
+    engine: &AppEngine,
+    timeline: &golden_timeline::nodes::SequenceNode,
+    include_disabled: bool,
+    mut visit: impl FnMut(NodeId, Block, NodeId) -> Result<(), String>,
+) -> Result<(), String> {
+    let binding = timeline
+        .timeline_binding()
+        .ok_or("Missing animation timeline binding")?;
+
+    let mut pending = vec![timeline.id()];
+    let mut remaining = 32768usize;
+    while let Some(parent) = pending.pop() {
+        for layer in children(engine, parent).filter(|n| include_disabled || n.node_data().effective_enabled) {
+            if layer.as_any().is::<GroupNode>() {
+                pending.push(layer.id());
+                continue;
+            }
+            if !layer.as_any().is::<ClipLayerNode>() {
+                continue;
+            }
+            for child in children(engine, layer.id()).filter(|n| include_disabled || n.node_data().effective_enabled) {
+                let Some(clip) = child.as_any().downcast_ref::<ClipNode>() else {
+                    continue;
+                };
+                let block = clip
+                    .timing_id()
+                    .and_then(|id| engine.nodes.get(id))
+                    .and_then(|n| n.as_any().downcast_ref::<BlockNode>())
+                    .ok_or("Missing clip timing")?
+                    .block();
+                let collection = binding.tracks(engine, clip.id())?;
+                for row in engine
+                    .authored_collection_rows(collection)
+                    .filter(|n| include_disabled || n.node_data().effective_enabled)
+                {
+                    remaining = remaining.checked_sub(1).ok_or("Too many animation tracks")?;
+
+                    visit(clip.id(), block, row.id())?;
+                }
+            }
+        }
     }
+    Ok(())
+}
+
+fn compile_segment(
+    engine: &AppEngine,
+    track: &Track,
+    curves: &OnceCell<std::sync::Arc<ProcessTreeSnapshot>>,
+    base: &Lanes,
+    progress_path: Option<&Path>,
+    fixed_endpoints: bool,
+) -> Result<Segment, String> {
+    let progress = if let Some(curve) = progress_path.and_then(|path| live_field(engine, track.row, path))
+        && engine.nodes.get(curve).is_some_and(|n| n.node_data().effective_enabled)
+        && children(engine, curve).any(|n| n.as_any().is::<CurveKeyNode>())
+    {
+        curve_from_snapshot(curves.get_or_init(|| engine.process_tree_snapshot()), curve)
+    } else {
+        None
+    };
+    let endpoint = |id| -> Result<[f64; 4], String> {
+        let v = read(engine, id)
+            .and_then(|value| Lanes::from_value(&value))
+            .ok_or("Missing animation endpoint")?;
+        let mut lanes = if track.additive { [0.; 4] } else { base.values };
+        lanes[..v.count].copy_from_slice(&v.values[..v.count]);
+        Ok(lanes)
+    };
+    Ok(Segment {
+        mode: track.mode,
+        fixed_endpoints,
+        from: endpoint(track.endpoints[0])?,
+        to: endpoint(track.endpoints[1])?,
+        progress,
+        adjustments: adjustments::curves(engine, track.clip, track.source, curves),
+    })
 }
 
 struct Segment {
@@ -482,8 +497,8 @@ impl Segment {
             let delta = axes
                 .each_ref()
                 .map(|axis| axis.as_ref().and_then(|curve| curve.sample(t)).unwrap_or(0.));
-            if self.mode == Mode::Rotation {
-                value = angles(quat(value) * quat([delta[0], delta[1], delta[2], 0.]));
+            if matches!(self.mode, Mode::Rotation | Mode::SpatialRotation) {
+                value = add(self.mode, value, [delta[0], delta[1], delta[2], 0.]);
             } else {
                 for i in 0..3 {
                     value[i] += delta[i];
@@ -494,15 +509,56 @@ impl Segment {
     }
 }
 
+// Index both active blocks and the last held endpoint. Scrubbing backwards
+// across a long series must not scan all earlier clips on every frame.
+struct Contributions {
+    entries: Vec<Track>,
+    blocks: BlockLayer,
+    by_id: HashMap<uuid::Uuid, usize>,
+    held: Vec<usize>,
+}
+impl Contributions {
+    fn new(mut entries: Vec<Track>) -> Result<Self, String> {
+        if entries.is_empty() {
+            return Err("Empty animation lane".into());
+        }
+        entries.sort_by_key(|t| t.block.start);
+        let blocks = BlockLayer::new(entries.iter().map(|t| t.block).collect())?;
+        let mut by_id = HashMap::with_capacity(entries.len());
+        let mut held = Vec::with_capacity(entries.len());
+        let mut last = 0;
+        for (i, t) in entries.iter().enumerate() {
+            if by_id.insert(t.block.id, i).is_some() {
+                return Err("Duplicate animation block for property".into());
+            }
+            let prior = entries[last].block;
+            if t.block.start + t.block.length >= prior.start + prior.length {
+                last = i;
+            }
+            held.push(last);
+        }
+        Ok(Self {
+            entries,
+            blocks,
+            by_id,
+            held,
+        })
+    }
+    fn previous(&self, at: u64) -> Option<&Track> {
+        let i = self.entries.partition_point(|t| t.block.start <= at).checked_sub(1)?;
+        Some(&self.entries[self.held[i]])
+    }
+}
+
 fn contribute(
     position: u64,
     base: &ParamValue,
-    entries: &[Track],
-    layer: &BlockLayer,
+    layer: &Contributions,
     fade: Option<&golden_timeline::extensions::PreparedBlockFade>,
     active: &mut Vec<golden_timeline::BlockSample>,
     mut sample_track: impl FnMut(&Track, f64) -> Result<[f64; 4], String>,
 ) -> Result<Option<ParamValue>, String> {
+    let entries = &layer.entries;
     let mode = entries[0].mode;
     let base_lanes = Lanes::from_value(base).ok_or("Invalid animation base")?;
     let offset = entries[0]
@@ -518,19 +574,15 @@ fn contribute(
         })
     };
     if let Some(fade) = fade {
-        layer.sample_with_fade(position, active, fade);
+        layer.blocks.sample_with_fade(position, active, fade);
     } else {
-        layer.sample(position, active);
+        layer.blocks.sample(position, active);
     }
     let mut value = base_lanes.values;
     if active.is_empty() {
         // Keep the final endpoint through gaps. A deliberate fade-out
         // releases the parameter back to its authored value.
-        let Some(last) = entries
-            .iter()
-            .filter(|t| t.block.start <= position)
-            .max_by_key(|t| t.block.start + t.block.length)
-        else {
+        let Some(last) = layer.previous(position) else {
             return Ok(None);
         };
         if last.block.fade_out > 0 {
@@ -539,11 +591,8 @@ fn contribute(
         value = evaluate(last, 1.)?;
     } else {
         let mut selected = 1. - active.iter().map(|s| s.weight).sum::<f64>();
-        let mut cursor = entries.iter();
         for sample in active.iter() {
-            let track = cursor
-                .find(|t| t.block.id == sample.id)
-                .ok_or("Unknown animation block")?;
+            let track = &entries[layer.by_id[&sample.id]];
             let t = sample.source_time as f64 / track.block.length as f64;
             let next = evaluate(track, t)?;
             if mode == Mode::Step {
@@ -572,7 +621,9 @@ struct Track {
 }
 
 fn add(mode: Mode, base: [f64; 4], offset: [f64; 4]) -> [f64; 4] {
-    if mode == Mode::Rotation {
+    if mode == Mode::SpatialRotation {
+        spatial_angles(spatial_quat(base) * spatial_quat(offset))
+    } else if mode == Mode::Rotation {
         angles(quat(base) * quat(offset))
     } else {
         std::array::from_fn(|i| base[i] + offset[i])
@@ -606,7 +657,16 @@ fn mix(mode: Mode, from: [f64; 4], to: [f64; 4], t: f64) -> [f64; 4] {
         }
         Mode::Linear => std::array::from_fn(|i| from[i] * (1. - t) + to[i] * t),
         Mode::Rotation => angles(quat(from).slerp(quat(to), t)),
+        Mode::SpatialRotation => spatial_angles(spatial_quat(from).slerp(spatial_quat(to), t)),
     }
+}
+
+fn spatial_quat(v: [f64; 4]) -> DQuat {
+    DQuat::from_euler(EulerRot::ZYX, v[2].to_radians(), v[1].to_radians(), v[0].to_radians()).normalize()
+}
+fn spatial_angles(q: DQuat) -> [f64; 4] {
+    let (z, y, x) = q.normalize().to_euler(EulerRot::ZYX);
+    [x.to_degrees(), y.to_degrees(), z.to_degrees(), 0.]
 }
 
 // Golden 3D applies XYZ in degrees, X/Y clockwise and Z counterclockwise.

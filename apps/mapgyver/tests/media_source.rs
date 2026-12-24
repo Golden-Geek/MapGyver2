@@ -10,6 +10,9 @@ use mapgyver::media::source_contract::{Alias, Layout, Package, Prepared, Role, T
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
+#[path = "media_source/pose.rs"]
+mod pose;
+
 fn field(id: &str, definition: Value) -> Value {
     json!({"id":id,"label":id,"definition":definition})
 }
@@ -152,6 +155,36 @@ impl Fixture {
         }
         .prepare(&self.source)
     }
+}
+
+#[test]
+fn camera_attachment_paths_are_typed_and_scoped() {
+    let mut f = rig();
+    let lens = f.types[0]["fields"][0]["definition"]["fields"].as_array_mut().unwrap();
+    for name in ["mount", "subject"] {
+        lens.push(param(name, ParamValue::Reference(NodeReference::empty())));
+    }
+    lens.push(param("frame", ParamValue::Bool(false)));
+    let camera = &mut f.source["geometry"]["camera"];
+    camera["eyeParent"] = json!(["lens", "mount"]);
+    camera["targetParent"] = json!(["lens", "subject"]);
+    camera["targetBounds"] = json!(["lens", "frame"]);
+    f.prepare().unwrap();
+    for (field, leaf) in [
+        ("targetBounds", "speed"),
+        ("eyeParent", "frame"),
+        ("targetParent", "mount"),
+    ] {
+        let saved = f.source["geometry"]["camera"][field].take();
+        f.source["geometry"]["camera"][field] = json!(["lens", leaf]);
+        assert!(f.prepare().unwrap_err().contains(field));
+        f.source["geometry"]["camera"][field] = saved;
+    }
+    f.source["geometry"]["camera"]
+        .as_object_mut()
+        .unwrap()
+        .remove("targetParent");
+    assert!(f.prepare().unwrap_err().contains("targetBounds"));
 }
 
 #[test]
@@ -334,10 +367,15 @@ fn references_survive_matching_labels_renaming_and_reordering() {
     }
     let rows = TransformRows::new([a.uuid, b.uuid]).unwrap();
     let mut projected = a.clone();
-    projected.relative_path_from_root = vec!["child".into()];
+    projected.projection = Some(golden_core::parameter::ParamValueProjection::Vec3X);
+    let mut hinted = a.clone();
+    hinted.relative_path_from_root = vec!["old".into(), "path".into()];
+    assert_eq!(rows.parent(b.uuid, &hinted).unwrap(), Some(a.uuid));
+    let mut path_only = NodeReference::empty();
+    path_only.relative_path_from_root = hinted.relative_path_from_root;
     let other_media = row(3);
     let non_transform = row(4);
-    for invalid in [other_media, non_transform, projected] {
+    for invalid in [other_media, non_transform, projected, path_only] {
         assert!(rows.parent(b.uuid, &invalid).is_err());
         assert!(rows.track(&animation, Role::Row, &invalid, &turn).is_err());
     }

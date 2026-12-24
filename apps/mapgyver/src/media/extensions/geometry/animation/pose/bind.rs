@@ -1,0 +1,303 @@
+use super::super::{Lanes, Mode, Track, live_field, read, selector, sequence, visit_tracks};
+use super::*;
+use crate::media::extensions::{
+    settings_node,
+    source_contract::{Animation, Column, Mode as Interpolation, Path, Role, TransformRows},
+};
+use golden_core::node::NodeReference;
+use golden_timeline::{Block, extensions::prepare_block_fade};
+use std::cell::OnceCell;
+
+impl Geometry {
+    /// Bind one prepared declaration to the settings and timeline of the
+    /// same media. Recompile on a source revision, never per output view.
+    pub fn compile_pose(&self, engine: &AppEngine, media: NodeId, max_depth: usize) -> Result<Compiled, String> {
+        let settings = settings_node(engine, media).ok_or("Missing source settings")?;
+        let mut tracks = Vec::new();
+        if self.animation.is_some() {
+            let timeline = sequence::sequence_node(engine, media)?;
+            visit_tracks(engine, timeline, true, |clip, block, row| {
+                tracks.push((clip, block, row));
+                Ok(())
+            })?;
+        }
+        compile(self, engine, settings, max_depth, tracks)
+    }
+}
+
+fn field(engine: &AppEngine, root: NodeId, path: &Path) -> Result<NodeId, String> {
+    live_field(engine, root, path).ok_or_else(|| format!("Missing field {path:?} on {root:?}"))
+}
+
+fn reference(engine: &AppEngine, id: Option<NodeId>) -> Result<NodeReference, String> {
+    let Some(id) = id else {
+        return Ok(NodeReference::empty());
+    };
+    match read(engine, id) {
+        Some(ParamValue::Reference(r)) => Ok(r),
+        _ => Err("Expected direct reference".into()),
+    }
+}
+
+fn numeric(engine: &AppEngine, values: &mut Values, root: NodeId, path: &Path) -> Result<NodeId, String> {
+    let id = field(engine, root, path)?;
+    if let std::collections::hash_map::Entry::Vacant(slot) = values.entry(id) {
+        let value = read(engine, id).ok_or("Missing pose parameter")?;
+        Lanes::from_value(&value).ok_or("Invalid numeric pose field")?;
+        slot.insert(value);
+    }
+    Ok(id)
+}
+
+pub(super) fn compile(
+    geometry: &Geometry,
+    engine: &AppEngine,
+    settings: NodeId,
+    max_depth: usize,
+    tracks: Vec<(NodeId, Block, NodeId)>,
+) -> Result<Compiled, String> {
+    let mut base = Values::new();
+    let mut rows = Vec::new();
+    if let Some(path) = &geometry.collection {
+        let collection = field(engine, settings, path)?;
+        for row in engine.authored_collection_rows(collection) {
+            let mut bind = |path: &Path| numeric(engine, &mut base, row.id(), path);
+            let spatial = match &geometry.spatial {
+                Some(s) => Some(SpatialFields {
+                    parent: s.parent.as_ref().map(|p| field(engine, row.id(), p)).transpose()?,
+                    pivot: s.pivot.as_ref().map(&mut bind).transpose()?,
+                    position: bind(&s.position)?,
+                    rotation: bind(&s.rotation)?,
+                    scale: bind(&s.scale)?,
+                    center: bind(&s.bounds_center)?,
+                    size: bind(&s.bounds_size)?,
+                    drawable: bind(&s.drawable)?,
+                }),
+                None => None,
+            };
+            let columns = geometry
+                .columns
+                .iter()
+                .map(|column| match column {
+                    Column::Field { path } => bind(path).map(Some),
+                    _ => Ok(None),
+                })
+                .collect::<Result<_, String>>()?;
+            rows.push(Row {
+                uuid: row.node_data().meta.uuid,
+                node: row.id(),
+                enabled: row.node_data().effective_enabled,
+                spatial,
+                columns,
+                parent: None,
+                children: 0..0,
+            });
+        }
+    }
+    let members = TransformRows::new(rows.iter().map(|row| row.uuid))?;
+    let indices: HashMap<_, _> = rows.iter().enumerate().map(|(i, row)| (row.uuid, i)).collect();
+    for row in &mut rows {
+        if let Some(s) = &row.spatial {
+            let parent = reference(engine, s.parent)?;
+            row.parent = members.parent(row.uuid, &parent)?.map(|uuid| indices[&uuid]);
+        }
+    }
+    let (children, order) = topology(&mut rows, max_depth)?;
+    let mut bind = |path: &Path| numeric(engine, &mut base, settings, path);
+    let uniforms = geometry.uniforms.iter().map(&mut bind).collect::<Result<_, _>>()?;
+    // The camera is a sink. References can only point into this transform
+    // graph, which cannot depend on the camera or any other media.
+    let attachment = |path: &Option<Path>| -> Result<Option<usize>, String> {
+        let id = path.as_ref().map(|p| field(engine, settings, p)).transpose()?;
+        Ok(members.resolve(&reference(engine, id)?)?.map(|uuid| indices[&uuid]))
+    };
+    let camera = match &geometry.camera {
+        Some(c) => Some(Camera {
+            eye: bind(&c.eye)?,
+            target: bind(&c.target)?,
+            eye_parent: attachment(&c.eye_parent)?,
+            target_parent: attachment(&c.target_parent)?,
+            target_bounds: c.target_bounds.as_ref().map(&mut bind).transpose()?,
+            fov: c.fov.as_ref().map(&mut bind).transpose()?,
+        }),
+        None => None,
+    };
+    let mut result = Compiled {
+        rows,
+        indices,
+        children,
+        order,
+        uniforms,
+        camera,
+        base,
+        tracks: Vec::new(),
+        fade: prepare_block_fade(engine).ok(),
+        last: Mutex::new(None),
+    };
+    // A track cannot hide an invalid authored base, even at time zero.
+    result.evaluate(result.base.clone())?;
+    if let Some(animation) = &geometry.animation {
+        result.bind_tracks(engine, settings, animation, &members, tracks)?;
+    }
+    Ok(result)
+}
+
+// Prefix counts provide contiguous child ranges without recursive traversal.
+// Queue roots in authored order and reject disconnected cycles after the walk.
+fn topology(rows: &mut [Row], max_depth: usize) -> Result<(Vec<usize>, Vec<usize>), String> {
+    let mut counts = vec![0; rows.len()];
+    let mut order = Vec::with_capacity(rows.len());
+    for (i, row) in rows.iter().enumerate() {
+        if let Some(parent) = row.parent {
+            counts[parent] += 1;
+        } else {
+            order.push(i);
+        }
+    }
+    let mut children = vec![0; rows.len() - order.len()];
+    let mut next = 0;
+    for (row, count) in rows.iter_mut().zip(counts) {
+        row.children = next..next;
+        next += count;
+    }
+    for i in 0..rows.len() {
+        if let Some(p) = rows[i].parent {
+            children[rows[p].children.end] = i;
+            rows[p].children.end += 1;
+        }
+    }
+    let mut first = 0;
+    for _ in 0..max_depth {
+        if first == order.len() {
+            break;
+        }
+        let end = order.len();
+        for cursor in first..end {
+            order.extend_from_slice(&children[rows[order[cursor]].children.clone()]);
+        }
+        first = end;
+    }
+    if first < order.len() {
+        return Err("Transform depth exceeds source limit".into());
+    }
+    if order.len() != rows.len() {
+        return Err("Cycle in spatial parent references".into());
+    }
+    Ok((children, order))
+}
+
+impl Compiled {
+    fn bind_tracks(
+        &mut self,
+        engine: &AppEngine,
+        settings: NodeId,
+        animation: &Animation,
+        members: &TransformRows,
+        tracks: Vec<(NodeId, Block, NodeId)>,
+    ) -> Result<(), String> {
+        let mut entries: HashMap<NodeId, Vec<Track>> = HashMap::new();
+        for (clip, block, row) in tracks {
+            let role = match selector(engine, row, &animation.role)?.as_str() {
+                "row" => Role::Row,
+                "camera" => Role::Camera,
+                "global" => Role::Global,
+                _ => return Err("Unknown animation role".into()),
+            };
+            let target = reference(
+                engine,
+                animation.target.as_ref().map(|p| field(engine, row, p)).transpose()?,
+            )?;
+            let property = selector(engine, row, &animation.property)?
+                .parse()
+                .map_err(|_| "Invalid track property")?;
+            let (uuid, output) = members.track(animation, role, &target, &property)?;
+            let scope = uuid.map_or(settings, |uuid| self.rows[self.indices[&uuid]].node);
+            let id = field(engine, scope, &output.path)?;
+            let base = self.base.get(&id).ok_or("Unbound animation destination")?;
+            let endpoints = [field(engine, row, &output.from)?, field(engine, row, &output.to)?];
+            let additive = match &animation.blend {
+                None => false,
+                Some(path) => match selector(engine, row, path)?.as_str() {
+                    "override" => false,
+                    "add" => true,
+                    _ => return Err("Unexpected animation blend".into()),
+                },
+            };
+            if additive && matches!(base, ParamValue::Bool(_) | ParamValue::Int(_)) {
+                return Err("Discrete animation cannot be additive".into());
+            }
+            for endpoint in endpoints {
+                let value = read(engine, endpoint).ok_or("Missing animation endpoint")?;
+                if std::mem::discriminant(&value) != std::mem::discriminant(base) || Lanes::from_value(&value).is_none()
+                {
+                    return Err("Animation endpoint must match the property type and be finite".into());
+                }
+                if let Some(uuid) = uuid
+                    && let Some(s) = &self.rows[self.indices[&uuid]].spatial
+                {
+                    if id == s.scale
+                        && let ParamValue::Float(n) = value
+                    {
+                        let scale = n + if additive { scalar(&self.base, id)? } else { 0. };
+                        if !scale.is_finite() || scale <= 0. {
+                            return Err("Invalid scale endpoint".into());
+                        }
+                    }
+                    if id == s.size
+                        && let ParamValue::Vec3(x, y, z) = value
+                    {
+                        let size = DVec3::new(x, y, z) + if additive { vector(&self.base, id)? } else { DVec3::ZERO };
+                        if !size.is_finite() || size.min_element() < 0. {
+                            return Err("Invalid bounds endpoint".into());
+                        }
+                    }
+                }
+            }
+            if !engine
+                .nodes
+                .get(row)
+                .ok_or("Missing track")?
+                .node_data()
+                .effective_enabled
+            {
+                continue;
+            }
+            let mode = match output.mode {
+                Interpolation::Rotation => Mode::SpatialRotation,
+                // Angular tracks interpolate unwrapped signed degrees. They
+                // convert to quaternions only after sampling and blending.
+                Interpolation::Linear | Interpolation::Angular => Mode::Linear,
+                Interpolation::Step => Mode::Step,
+            };
+            entries.entry(id).or_default().push(Track {
+                row,
+                clip,
+                block,
+                additive,
+                mode,
+                endpoints,
+                source: engine
+                    .nodes
+                    .get(endpoints[0])
+                    .ok_or("Missing endpoint")?
+                    .node_data()
+                    .meta
+                    .uuid,
+                reference: None,
+            });
+        }
+        let curves = OnceCell::new();
+        for (id, tracks) in entries {
+            let motion = TimedValues::compile(
+                engine,
+                tracks,
+                &self.base[&id],
+                animation.progress.as_ref(),
+                true,
+                &curves,
+            )?;
+            self.tracks.push((id, motion));
+        }
+        Ok(())
+    }
+}

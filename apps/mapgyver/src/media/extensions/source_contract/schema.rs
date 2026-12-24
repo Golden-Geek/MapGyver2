@@ -88,6 +88,9 @@ fn geometry() -> Schema {
     let camera = record(vec![
         field("eye", path()),
         field("target", path()),
+        optional("eyeParent", path()),
+        optional("targetParent", path()),
+        optional("targetBounds", path()),
         optional("fov", path()),
         optional("roll", path()),
     ]);

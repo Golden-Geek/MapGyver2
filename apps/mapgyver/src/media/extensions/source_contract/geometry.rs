@@ -54,9 +54,13 @@ pub struct Spatial {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Camera {
     pub eye: Path,
     pub target: Path,
+    pub eye_parent: Option<Path>,
+    pub target_parent: Option<Path>,
+    pub target_bounds: Option<Path>,
     pub fov: Option<Path>,
     pub roll: Option<Path>,
 }
@@ -239,6 +243,25 @@ impl Geometry {
         }
         if let Some(camera) = &self.camera {
             let mut used = BTreeSet::new();
+            for (name, path) in [
+                ("eyeParent", &camera.eye_parent),
+                ("targetParent", &camera.target_parent),
+            ] {
+                if let Some(path) = path
+                    && (self.spatial.is_none()
+                        || !used.insert(path)
+                        || !matches!(parameter(settings,path),Ok(ParamValue::Reference(r)) if r.is_empty() && r.projection.is_none() && r.relative_path_from_root.is_empty()))
+                {
+                    return Err(format!(
+                        "geometry.camera.{name} needs a direct Reference to a spatial row"
+                    ));
+                }
+            }
+            if let Some(path) = &camera.target_bounds
+                && (camera.target_parent.is_none() || !matches!(parameter(settings, path), Ok(ParamValue::Bool(_))))
+            {
+                return Err("geometry.camera.targetBounds needs a Boolean and targetParent".into());
+            }
             for (name, path, vector) in [
                 ("eye", Some(&camera.eye), true),
                 ("target", Some(&camera.target), true),
@@ -429,8 +452,10 @@ impl TransformRows {
         self.resolve(parent)
     }
 
-    fn resolve(&self, target: &NodeReference) -> Result<Option<NodeUuid>, String> {
-        if target.projection.is_some() || !target.relative_path_from_root.is_empty() {
+    pub(in crate::media::extensions) fn resolve(&self, target: &NodeReference) -> Result<Option<NodeUuid>, String> {
+        // Golden records a recovery path even on a direct reference. It is
+        // never a selector here. Only a scoped, persistent UUID can bind.
+        if target.projection.is_some() || (target.uuid.is_nil() && !target.relative_path_from_root.is_empty()) {
             return Err("Expected a direct row reference".into());
         }
         if target.uuid.is_nil() {

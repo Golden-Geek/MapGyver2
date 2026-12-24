@@ -16,9 +16,44 @@ struct Lane {
     slots: Vec<usize>,
     base: ParamValue,
     constraints: ParameterConstraints,
-    entries: Vec<Track>,
-    layer: BlockLayer,
+    motion: TimedValues,
+}
+
+pub(super) struct TimedValues {
+    layer: Contributions,
     segments: HashMap<NodeId, Segment>,
+}
+impl TimedValues {
+    pub(super) fn compile(
+        engine: &AppEngine,
+        entries: Vec<Track>,
+        base: &ParamValue,
+        progress: Option<&Path>,
+        fixed: bool,
+        curves: &OnceCell<Arc<ProcessTreeSnapshot>>,
+    ) -> Result<Self, String> {
+        let lanes = Lanes::from_value(base).ok_or("Invalid animation base")?;
+        let layer = Contributions::new(entries)?;
+        let segments = layer
+            .entries
+            .iter()
+            .map(|track| {
+                compile_segment(engine, track, curves, &lanes, progress, fixed).map(|segment| (track.row, segment))
+            })
+            .collect::<Result<_, _>>()?;
+        Ok(Self { layer, segments })
+    }
+    pub(super) fn sample(
+        &self,
+        at: u64,
+        base: &ParamValue,
+        fade: Option<&PreparedBlockFade>,
+        active: &mut Vec<golden_timeline::BlockSample>,
+    ) -> Result<Option<ParamValue>, String> {
+        contribute(at, base, &self.layer, fade, active, |track, t| {
+            Ok(self.segments[&track.row].sample(t))
+        })
+    }
 }
 
 impl Lane {
@@ -28,10 +63,7 @@ impl Lane {
         fade: Option<&PreparedBlockFade>,
         active: &mut Vec<golden_timeline::BlockSample>,
     ) -> Option<ParamValue> {
-        let value = contribute(at, &self.base, &self.entries, &self.layer, fade, active, |track, t| {
-            Ok(self.segments[&track.row].sample(t))
-        })
-        .ok()??;
+        let value = self.motion.sample(at, &self.base, fade, active).ok()??;
         prepare_param_value_for_target_owned(value, &self.base, &self.constraints).ok()
     }
 }
@@ -144,7 +176,7 @@ impl Binding {
                 continue;
             };
             let lane = self.compile_lane(engine, id, slots, entries, playback, samples.get(&id).cloned())?;
-            for segment in lane.segments.values() {
+            for segment in lane.motion.segments.values() {
                 let keys = segment
                     .progress
                     .iter()
@@ -177,7 +209,7 @@ impl Binding {
         engine: &AppEngine,
         id: NodeId,
         slots: Vec<usize>,
-        mut entries: Vec<Track>,
+        entries: Vec<Track>,
         playback: &Playback<'_>,
         base: Option<ParamValue>,
     ) -> Result<Lane, String> {
@@ -187,23 +219,19 @@ impl Binding {
             .and_then(Node::engine_process_tree_parameter_state)
             .ok_or("Missing animation field")?;
         let base = base.unwrap_or(field.value);
-        let lanes = Lanes::from_value(&base).ok_or("Invalid animation base")?;
-        entries.sort_by_key(|track| track.block.start);
-        let layer = BlockLayer::new(entries.iter().map(|track| track.block).collect())?;
-        let segments = entries
-            .iter()
-            .map(|track| {
-                self.segment(engine, track, playback, &lanes)
-                    .map(|segment| (track.row, segment))
-            })
-            .collect::<Result<_, _>>()?;
+        let motion = TimedValues::compile(
+            engine,
+            entries,
+            &base,
+            self.progress.as_ref(),
+            self.blend.is_some(),
+            playback.curves,
+        )?;
         Ok(Lane {
             slots,
             base,
             constraints: field.constraints,
-            entries,
-            layer,
-            segments,
+            motion,
         })
     }
 

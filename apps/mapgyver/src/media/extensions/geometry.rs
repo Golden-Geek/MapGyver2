@@ -21,6 +21,7 @@ use serde::Deserialize;
 use std::sync::Arc;
 
 mod animation;
+pub use animation::pose;
 pub(super) mod items;
 pub(in crate::media) use animation::authoring as track_authoring;
 pub(in crate::media) use animation::editor;
