@@ -14,9 +14,10 @@ use crate::media::{
 use golden_core::{
     application::ProductionRuntime,
     extensions::{
-        ActiveExtension, AiGenerationRequest, AiUsage, ContractKey, ExtensionViewRequest, QualifiedId, WireCounter,
+        ActiveExtension, AiGenerationRequest, AiUsage, ContractKey, ExtensionViewRequest, PackageVersion, QualifiedId,
+        WireCounter,
         ai::GenerationSession,
-        structural::{PreparedEdit, ReviewContext},
+        structural::{PreparedEdit, ReviewContext, Summary},
     },
     node::NodeUuid,
 };
@@ -28,6 +29,7 @@ use std::{
 };
 use uuid::Uuid;
 
+mod diff;
 mod generation;
 mod snapshot;
 pub(super) use generation::{GenerationBegin, GenerationReview, GenerationRun};
@@ -83,6 +85,11 @@ struct Capture {
     before: Value,
     view: Option<ExtensionViewRequest>,
     generation: Option<generation::Input>,
+    publisher: ActiveExtension,
+    version: PackageVersion,
+    source: QualifiedId,
+    tool: Option<LocalId>,
+    track_collection: Option<LocalId>,
 }
 
 impl Capture {
@@ -96,6 +103,23 @@ impl Capture {
         };
         let t = target(engine, media)?;
         let policy = t.proposals.ok_or("The source does not declare reviewed proposals")?;
+        let publisher = engine
+            .authored_extension_lease(t.root)
+            .map_err(|error| error.to_string())?
+            .identity()
+            .clone();
+        let version = engine
+            .extension_registry()
+            .and_then(|registry| registry.plan())
+            .and_then(|plan| plan.active.get(&publisher.selection.package))
+            .ok_or("Missing source package")?
+            .version
+            .clone();
+        let source = node.extension_source().ok_or("Missing source identity")?;
+        let track_collection = t
+            .sequence
+            .and_then(|seq| seq.timeline_binding())
+            .map(|binding| binding.track_collection().clone());
         let (_, _, renderer) = active_source(engine, node)?;
         let context = engine.authored_review_context(id)?;
         let extent = frame_size(engine, media, t.graph.as_ref().map(|g| &g.review_view))?;
@@ -141,6 +165,11 @@ impl Capture {
             before,
             view: None,
             generation: None,
+            publisher,
+            version,
+            source,
+            tool: None,
+            track_collection,
         })
     }
 
@@ -178,27 +207,34 @@ impl Capture {
         let capture = self.clone();
         let prepared = host
             .prepare_authored_edits_with_context(Some(self.context.clone()), scope, edits, move |view, summary| {
-                capture.evaluate(view, &summary.created, changes)
+                capture.evaluate(view, summary, changes)
             })
             .map_err(|e| e.to_string())?;
         self.current(host)?;
         Ok(prepared)
     }
 
-    fn evaluate(
-        &self,
-        view: &AppEngine,
-        created: &BTreeMap<LocalId, NodeUuid>,
-        changes: Value,
-    ) -> Result<Value, String> {
-        let after = self.bindings.describe(view, created)?;
-        let mut review = json!({"changes":changes,"after":after.data()});
+    fn evaluate(&self, view: &AppEngine, summary: &Summary, changes: Value) -> Result<Value, String> {
+        let after = self.bindings.describe(view, &summary.created)?;
+        let data = after.data();
+        let moved = summary
+            .moved
+            .iter()
+            .filter_map(|(id, _, _)| after.handles.get(id))
+            .collect();
+        let mut review = json!({"changes":changes,"after":data,
+            "diff":diff::compare(&self.before, &data, &moved, self.track_collection.as_ref(),
+                self.graph.as_ref().and_then(|g| g.animation.as_ref()))?,
+            "resources":{"outputPixels": u64::from(self.extent.width()) * u64::from(self.extent.height())} });
         if let Some(graph) = &self.graph {
             let media = view.node_id_by_uuid(self.media.0).ok_or("Missing staged media")?;
             let settings = view.node_id_by_uuid(self.settings).ok_or("Missing staged settings")?;
             // This uses the editor's pose, numeric draw layout, animation curves
             // and selected review output on the private application subtree.
-            let (_, _, sample) = graph.freeze(view, media, settings, self.renderer.clone(), Some(self.at))?;
+            let (source, _, sample) = graph.freeze(view, media, settings, self.renderer.clone(), Some(self.at))?;
+            let (instances, row_texture_bytes) = source.review_resources();
+            review["resources"]["instances"] = json!(instances);
+            review["resources"]["rowTextureBytes"] = json!(row_texture_bytes);
             let mut objects = Vec::new();
             let handle = |v: &Value| {
                 serde_json::from_value::<NodeUuid>(v.clone())
@@ -294,6 +330,7 @@ impl Sessions {
                         }
                         let mut capture = Capture::begin(engine, bound, selected)?;
                         capture.view = Some(view);
+                        capture.tool = Some(tool.id);
                         Ok::<_, String>(capture)
                     })
                 } else {
@@ -331,6 +368,7 @@ impl Sessions {
                     let edit = p.edit.as_ref().ok_or("Proposal already consumed")?;
                     let mut data = edit.edit.review().clone();
                     data["before"] = capture.before.clone();
+                    data["provenance"] = capture.provenance(edit.generation.as_ref());
                     p.inspected = true;
                     Ok(data)
                 })?

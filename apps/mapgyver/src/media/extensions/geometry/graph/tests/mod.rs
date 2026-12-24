@@ -57,7 +57,14 @@ fn package() -> PackageArtifact {
     camera["geometry"]["instancesPerRow"] = json!(1);
     source["editor"] = json!("scene");
     source["generation"] = generation;
-    source["proposals"]["tools"] = json!([{"id":"calibrate","view":"assembly-tools","label":"Calibrate hinge"}]);
+    source["proposals"]["operations"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("rename"));
+    source["proposals"]["tools"] = json!([
+        {"id":"calibrate","view":"assembly-tools","label":"Calibrate hinge"},
+        {"id":"refit","view":"assembly-tools","label":"Review refit"}
+    ]);
     let mut types = rig_types();
     let fields = types[0]["fields"].as_array_mut().unwrap();
     let parts = fields.iter_mut().find(|f| f["id"] == "parts").unwrap();
@@ -74,7 +81,7 @@ fn package() -> PackageArtifact {
     source["geometry"]["camera"]["targetBounds"] = json!(["target-bounds"]);
     let manifest = json!({
         "format":"golden.package/1","sdkAbi":1,"id":"lab.rig","name":"Inspection","version":"1.0.0",
-        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":3},{"id":"golden.video.triangles","major":1,"minMinor":1}],
+        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":4},{"id":"golden.video.triangles","major":1,"minMinor":1}],
         "permissions":[
             {"kind":"gpu","scope":"triangles","required":true},
             {"kind":"aiGeneration","scope":"plan","required":false},

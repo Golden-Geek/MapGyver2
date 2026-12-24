@@ -1,0 +1,368 @@
+use crate::media::extensions::source_contract::Animation;
+use golden_core::extensions::LocalId;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[cfg(test)]
+#[path = "tests/diff.rs"]
+mod tests;
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+struct Address {
+    handle: LocalId,
+    fields: Vec<LocalId>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Item {
+    handle: LocalId,
+    label: String,
+    branch: String,
+    root: Option<String>,
+    parent: Option<Address>,
+    owner_label: Option<String>,
+    enabled: bool,
+    start_ns: Option<String>,
+    length_ns: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Field {
+    at: Address,
+    label: String,
+    value: Value,
+}
+
+#[derive(Deserialize)]
+struct Snapshot {
+    items: Vec<Item>,
+    fields: Vec<Field>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TimeRange {
+    start_ns: String,
+    length_ns: String,
+}
+
+#[derive(Clone, Serialize)]
+struct Track {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    property: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    target: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time: Option<TimeRange>,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReviewItem {
+    label: String,
+    path: Vec<String>,
+    kind: &'static str,
+    enabled: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    position: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    track: Option<Track>,
+}
+
+struct Entry {
+    item: ReviewItem,
+    parent: Option<Address>,
+    clip: Option<TimeRange>,
+    track_folder: bool,
+    clip_root: bool,
+}
+
+#[derive(Default, Serialize)]
+struct Totals {
+    items: usize,
+    tracks: usize,
+}
+
+struct Indexed {
+    items: BTreeMap<LocalId, Entry>,
+    fields: BTreeMap<LocalId, BTreeMap<Vec<LocalId>, Field>>,
+    siblings: BTreeMap<Address, Vec<LocalId>>,
+    totals: Totals,
+}
+
+impl Indexed {
+    fn new(
+        snapshot: &Value,
+        track_collection: Option<&LocalId>,
+        animation: Option<&Animation>,
+    ) -> Result<Self, String> {
+        let Snapshot { items, fields } = Snapshot::deserialize(snapshot).map_err(|error| error.to_string())?;
+        let mut state = Self {
+            items: BTreeMap::new(),
+            fields: BTreeMap::new(),
+            siblings: BTreeMap::new(),
+            totals: Totals::default(),
+        };
+        for field in fields {
+            state
+                .fields
+                .entry(field.at.handle.clone())
+                .or_default()
+                .insert(field.at.fields.clone(), field);
+        }
+        for item in items {
+            let group = item.parent.as_ref().and_then(|at| state.items.get(&at.handle));
+            let in_tracks = group.is_some_and(|parent| {
+                parent.track_folder
+                    || (parent.clip_root
+                        && track_collection.is_some_and(|id| {
+                            item.parent
+                                .as_ref()
+                                .is_some_and(|at| at.fields == std::slice::from_ref(id))
+                        }))
+            });
+            let clip_root = item.root.as_deref() == Some("clip");
+            let clip = item
+                .start_ns
+                .zip(item.length_ns)
+                .map(|(start_ns, length_ns)| TimeRange { start_ns, length_ns })
+                .or_else(|| group.and_then(|parent| parent.clip.clone()));
+            let label = item.owner_label.unwrap_or(item.label);
+            let mut path = group.map(|parent| parent.item.path.clone()).unwrap_or_default();
+            if let Some(at) = &item.parent {
+                path.extend(at.fields.iter().map(ToString::to_string));
+            }
+            path.push(label.clone());
+            let kind = match (item.branch.as_str(), in_tracks) {
+                ("root", _) => item.root.as_deref().map_or("settings", |kind| match kind {
+                    "clip" => "clip",
+                    "layer" => "layer",
+                    "cue" => "cue",
+                    _ => "settings",
+                }),
+                ("folder", _) => "folder",
+                ("row", true) => "track",
+                _ => "row",
+            };
+            let position = item.parent.as_ref().map(|at| {
+                let siblings = state.siblings.entry(at.clone()).or_default();
+                siblings.push(item.handle.clone());
+                siblings.len()
+            });
+            state.totals.items += 1;
+            state.items.insert(
+                item.handle,
+                Entry {
+                    item: ReviewItem {
+                        label,
+                        path,
+                        kind,
+                        enabled: item.enabled,
+                        position,
+                        track: None,
+                    },
+                    track_folder: in_tracks && item.branch == "folder",
+                    clip_root,
+                    clip,
+                    parent: item.parent,
+                },
+            );
+        }
+        let tracks: Vec<_> = state
+            .items
+            .iter()
+            .filter(|(_, entry)| entry.item.kind == "track")
+            .map(|(id, entry)| (id.clone(), entry.clip.clone()))
+            .collect();
+        state.totals.tracks = tracks.len();
+        for (id, time) in tracks {
+            let mut track = Track {
+                time,
+                property: None,
+                target: None,
+            };
+            if let Some(animation) = animation {
+                let field = |path: &[LocalId]| state.fields.get(&id)?.get(path);
+                track.property = field(&animation.property)
+                    .and_then(|field| field.value["value"].as_str())
+                    .map(str::to_owned);
+                track.target = animation
+                    .target
+                    .as_deref()
+                    .and_then(field)
+                    .and_then(|field| state.presentation(&field.value).reference);
+            }
+            state.items.get_mut(&id).expect("indexed track").item.track = Some(track);
+        }
+        Ok(state)
+    }
+
+    fn presentation(&self, value: &Value) -> ReviewValue {
+        let reference = if value["kind"] == "reference" {
+            let address = Address::deserialize(&value["target"]).ok();
+            if let Some(at) = address {
+                let mut path = self
+                    .items
+                    .get(&at.handle)
+                    .map(|entry| entry.item.path.clone())
+                    .unwrap_or_default();
+                path.extend(at.fields.iter().map(ToString::to_string));
+                Some(path.join(" / "))
+            } else if value["unavailable"] == true {
+                Some("Outside review scope".to_owned())
+            } else {
+                Some("Unassigned".to_owned())
+            }
+        } else {
+            None
+        };
+        ReviewValue {
+            value: value.clone(),
+            reference,
+        }
+    }
+
+    fn shared_positions(&self, other: &Self) -> BTreeMap<LocalId, usize> {
+        self.siblings
+            .iter()
+            .flat_map(|(parent, children)| {
+                children
+                    .iter()
+                    .filter(|id| other.items.get(*id).and_then(|item| item.parent.as_ref()) == Some(parent))
+                    .enumerate()
+                    .map(|(position, id)| (id.clone(), position))
+            })
+            .collect()
+    }
+}
+
+#[derive(Serialize)]
+struct ReviewValue {
+    value: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reference: Option<String>,
+}
+
+#[derive(Serialize)]
+struct FieldChange {
+    path: Vec<LocalId>,
+    label: String,
+    before: ReviewValue,
+    after: ReviewValue,
+}
+
+#[derive(Serialize)]
+struct ItemChange {
+    handle: LocalId,
+    before: Option<ReviewItem>,
+    after: Option<ReviewItem>,
+    changes: Vec<&'static str>,
+    fields: Vec<FieldChange>,
+}
+
+#[derive(Serialize)]
+struct Diagnostic {
+    code: &'static str,
+    severity: &'static str,
+    source: &'static str,
+    subject: LocalId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time: Option<TimeRange>,
+    expected: &'static str,
+    actual: &'static str,
+    remedy: &'static str,
+}
+
+#[derive(Serialize)]
+pub(super) struct Diff {
+    before: Totals,
+    after: Totals,
+    items: Vec<ItemChange>,
+    diagnostics: Vec<Diagnostic>,
+}
+
+pub(super) fn compare(
+    before: &Value,
+    after: &Value,
+    moved: &BTreeSet<&LocalId>,
+    track_collection: Option<&LocalId>,
+    animation: Option<&Animation>,
+) -> Result<Diff, String> {
+    let before = Indexed::new(before, track_collection, animation)?;
+    let after = Indexed::new(after, track_collection, animation)?;
+    let old_positions = before.shared_positions(&after);
+    let new_positions = after.shared_positions(&before);
+    let handles: BTreeSet<_> = before.items.keys().chain(after.items.keys()).collect();
+    let mut items = Vec::new();
+    let mut diagnostics = Vec::new();
+    for handle in handles {
+        let original = before.items.get(handle);
+        let staged = after.items.get(handle);
+        let mut changes = Vec::new();
+        let mut fields = Vec::new();
+        match (original, staged) {
+            (None, Some(_)) => changes.push("added"),
+            (Some(original), None) => {
+                changes.push("removed");
+                if let Some(track) = &original.item.track {
+                    diagnostics.push(Diagnostic {
+                        code: "track_removed",
+                        severity: "warning",
+                        source: "mapgyver.timeline",
+                        subject: handle.clone(),
+                        time: track.time.clone(),
+                        expected: "Track retained",
+                        actual: "Track removed",
+                        remedy: "Discard this proposal to keep the track.",
+                    });
+                }
+            }
+            (Some(original), Some(staged)) => {
+                if original.item.label != staged.item.label {
+                    changes.push("renamed");
+                }
+                if original.parent != staged.parent
+                    || (moved.contains(handle) && old_positions.get(handle) != new_positions.get(handle))
+                {
+                    changes.push("moved");
+                }
+                if original.item.enabled != staged.item.enabled {
+                    changes.push(if staged.item.enabled { "enabled" } else { "disabled" });
+                }
+                if let (Some(a), Some(b)) = (before.fields.get(handle), after.fields.get(handle)) {
+                    for (path, previous) in a {
+                        if let Some(next) = b.get(path).filter(|next| next.value != previous.value) {
+                            fields.push(FieldChange {
+                                path: path.clone(),
+                                label: next.label.clone(),
+                                before: before.presentation(&previous.value),
+                                after: after.presentation(&next.value),
+                            });
+                        }
+                    }
+                    if !fields.is_empty() {
+                        changes.push("edited");
+                    }
+                }
+            }
+            (None, None) => unreachable!("known handle"),
+        }
+        if !changes.is_empty() {
+            items.push(ItemChange {
+                handle: handle.clone(),
+                before: original.map(|entry| entry.item.clone()),
+                after: staged.map(|entry| entry.item.clone()),
+                changes,
+                fields,
+            });
+        }
+    }
+    Ok(Diff {
+        before: before.totals,
+        after: after.totals,
+        items,
+        diagnostics,
+    })
+}

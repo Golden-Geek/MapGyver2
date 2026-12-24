@@ -64,6 +64,10 @@ impl From<Literal> for ParamValue {
 }
 
 impl Policy {
+    pub fn result_schema(&self) -> SchemaDocument {
+        schema::proposal_result(self.operations.iter().any(|op| op == "rename"))
+    }
+
     pub(in crate::media::extensions) fn validate(&self, timeline: bool) -> Result<(), String> {
         if self.roots.iter().collect::<BTreeSet<_>>().len() != self.roots.len()
             || self.operations.iter().collect::<BTreeSet<_>>().len() != self.operations.len()
@@ -123,7 +127,7 @@ impl Policy {
     /// maps them to root kinds. Golden performs final path, type, topology
     /// and permission checks on these decoded edits before any mutation.
     pub fn decode(&self, result: &Value, handles: &BTreeMap<LocalId, String>) -> Result<Vec<Change>, String> {
-        schema::result()
+        self.result_schema()
             .compile()
             .and_then(|s| s.validate(result))
             .map_err(|e| e.to_string())?;
@@ -182,6 +186,11 @@ impl Policy {
                     let handle = handle()?;
                     allowed(&handle)?;
                     Change::Delete(handle)
+                }
+                "rename" => {
+                    let handle = handle()?;
+                    allowed(&handle)?;
+                    Change::Rename(handle, entry["label"].as_str().unwrap().trim().to_owned())
                 }
                 "set" => {
                     let literal: Literal = serde_json::from_value(entry["value"].clone()).map_err(|e| e.to_string())?;

@@ -24,7 +24,7 @@ pub use proposal::Policy;
 
 pub const CONTRACT: &str = "mapgyver.media.source@2";
 const ROOTS: &[&str] = &["settings", "cue", "layer", "clip"];
-const OPERATIONS: &[&str] = &["create", "set", "reference", "move", "enable", "delete"];
+const OPERATIONS: &[&str] = &["create", "set", "reference", "move", "enable", "delete", "rename"];
 pub type Path = Vec<LocalId>;
 
 /// Inputs resolved by the host from one package. The triangle declaration comes
@@ -181,10 +181,11 @@ impl<'a> Package<'a> {
             policy.validate(cue.is_some())?;
         }
         if let Some(binding) = &source.generation {
-            if source.proposals.is_none() {
-                return Err("generation requires a proposal policy".into());
-            }
-            binding.validate(self.owner, self.services, settings, cue, layout.as_ref())?;
+            let policy = source
+                .proposals
+                .as_ref()
+                .ok_or("generation requires a proposal policy")?;
+            binding.validate(self.owner, self.services, settings, cue, layout.as_ref(), policy)?;
         }
         Ok(Prepared {
             geometry: source.geometry,
@@ -203,6 +204,7 @@ impl Generation {
         settings: &[AuthoredField],
         cue: Option<&[AuthoredField]>,
         layout: Option<&Layout>,
+        policy: &Policy,
     ) -> Result<(), String> {
         if cue.is_none() && (self.cue_titles || !self.cue_fields.is_empty()) {
             return Err("generation cue inputs require a timeline".into());
@@ -274,7 +276,8 @@ impl Generation {
                 return Err(format!("{name} has a different scope"));
             }
         }
-        if method("compose-generation")?.output != schema::result() {
+        let output = &method("compose-generation")?.output;
+        if *output != schema::result() && *output != policy.result_schema() {
             return Err("compose-generation.output must use the typed change set".into());
         }
         if self.frame_size && layout.is_none() {

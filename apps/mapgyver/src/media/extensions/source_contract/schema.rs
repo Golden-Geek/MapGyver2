@@ -166,9 +166,9 @@ fn value() -> Schema {
     union(choices)
 }
 
-fn changes() -> Schema {
+fn changes(rename: bool) -> Schema {
     let address = || record(vec![field("handle", id()), field("fields", list(0, 16, id()))]);
-    let operation = union(vec![
+    let mut operations = vec![
         (
             "create",
             vec![
@@ -193,13 +193,20 @@ fn changes() -> Schema {
             vec![field("at", address()), field("enabled", Schema::Boolean)],
         ),
         ("delete", vec![field("handle", id())]),
-    ]);
-    list(0, 4096, operation)
+    ];
+    if rename {
+        operations.push(("rename", vec![field("handle", id()), field("label", string(128))]));
+    }
+    list(0, 4096, union(operations))
 }
 
 /// The package returns data. Approval and session identities are host-owned.
 pub fn result() -> SchemaDocument {
-    document(record(vec![field("changes", changes())]))
+    proposal_result(false)
+}
+
+pub(super) fn proposal_result(rename: bool) -> SchemaDocument {
+    document(record(vec![field("changes", changes(rename))]))
 }
 
 /// Local input for the publisher. It describes only the scoped proposal
@@ -284,7 +291,7 @@ pub fn request() -> SchemaDocument {
     let review = || field("review", string(128));
     document(union(vec![
         ("begin", vec![]),
-        ("preview", vec![session(), field("changes", changes())]),
+        ("preview", vec![session(), field("changes", changes(true))]),
         ("inspect", vec![review()]),
         ("apply", vec![review()]),
         ("discard", vec![session()]),

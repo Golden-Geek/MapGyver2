@@ -8,7 +8,8 @@ contract. A host that advertises only major 1 cannot run these declarations.
 
 The opt-in desktop host exposes geometry from minor 0 and the `proposals`
 policy from minor 1. The optional `proposals.tools` field requires minor 2.
-The desktop `generation` field requires minor 3.
+The desktop `generation` field requires minor 3. Proposals that use
+`rename` require minor 4.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -238,12 +239,16 @@ An empty list addresses the item itself.
 | `move` | Handle, parent address and optional preceding sibling handle `after` |
 | `enable` | Address `at` and Boolean `enabled` |
 | `delete` | Handle of a row or folder |
+| `rename` | Handle of a row or folder and its new `label` |
 
 The result contains a `changes` list of at most 4,096 operations within Golden's
 payload budget. A literal can be `bool`, `int`, `float`, `str`, `enum`, `vec2`,
 `vec3` or `color`. Structure is ordered. Assignments may reference a later
 creation. The host decodes changes into Golden structural operations. Golden
 checks the final addresses, types, ownership and permissions during preflight.
+Renaming keeps the row's identity and its incoming references. The composer
+can keep its earlier output schema when only the package's manual tools use
+`rename`. A composer that proposes renames declares the extended change set.
 
 The trusted desktop workbench owns the session. A package supplies change
 data. Keep project UUIDs, review tokens and the final Apply action in the
@@ -269,6 +274,18 @@ workbench. The proposal policy confers no direct access to desktop commands.
    the session without changing the project. A session expires after 15 minutes.
    A changed project, media subtree, history, registry or output resolution
    requires a fresh capture.
+
+The workbench groups differences by the captured handles and compares the
+live snapshot with the prepared state. A label shared by an added item and
+a removed item still represents two identities. Organization moves display
+both paths and positions. The review lists each removed track with its
+original target, property and clip interval when those are available.
+
+Source details identify the installed package revision and the package tool
+or generation service. A generated review lists the actual provider routes
+used before staging. Resource estimates include authored item and track
+counts, review output pixels and the selected view's sampled triangle
+instances and packed row bytes.
 
 ### Package tools
 

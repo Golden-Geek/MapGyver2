@@ -467,6 +467,10 @@ pub(in crate::media) struct Prepared {
 }
 
 impl Source {
+    pub(in crate::media::extensions) fn review_resources(&self) -> (u32, usize) {
+        (self.data.instances, self.data.values.len() * size_of::<[f32; 4]>())
+    }
+
     pub(in crate::media) fn prepare(&self, runtime: &ProductionRuntime<AppNode>) -> Result<Prepared, String> {
         let program = runtime
             .extension_registry()

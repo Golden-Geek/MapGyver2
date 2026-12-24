@@ -295,7 +295,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
         }
         builder.catalog(ContractDescriptor {
             key: source_contract_key().clone(),
-            minor: if cfg!(browser_preview) { 3 } else { 2 },
+            minor: 4,
             documentation: "Declare named media views, a review view, scoped transform references, numeric output columns, typed animation tracks and scoped tools for reviewed proposals. Check for the generation field to use route-bound desktop generation.".into(),
             contribution: Some(document(Schema::Record { fields })),
             ..descriptor.clone()
@@ -527,12 +527,10 @@ pub(crate) fn prepare_catalog(
     };
     #[cfg(particle_gpu)]
     if let Some(generation) = &source.reviewed_generation {
-        if source.proposals.is_none() {
-            return Err(invalid(
-                DiagnosticPhase::Prepare,
-                "generation requires a proposal policy",
-            ));
-        }
+        let policy = source
+            .proposals
+            .as_ref()
+            .ok_or_else(|| invalid(DiagnosticPhase::Prepare, "generation requires a proposal policy"))?;
         let manifest = context.artifact().manifest();
         let cue = timeline
             .as_ref()
@@ -545,6 +543,7 @@ pub(crate) fn prepare_catalog(
                 fields,
                 cue.as_ref().map(|cue| cue.declaration().fields.as_slice()),
                 review_layout.as_ref(),
+                policy,
             )
             .map_err(|why| invalid(DiagnosticPhase::Prepare, &why))?;
     }

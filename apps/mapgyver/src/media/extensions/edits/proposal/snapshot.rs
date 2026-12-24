@@ -123,7 +123,7 @@ impl Bindings {
         for change in &changes {
             match change {
                 Change::Create { parent, .. } => use_handle(&parent.handle),
-                Change::Delete(handle) => use_handle(handle),
+                Change::Delete(handle) | Change::Rename(handle, _) => use_handle(handle),
                 Change::Move { handle, parent, after } => {
                     use_handle(handle);
                     use_handle(&parent.handle);

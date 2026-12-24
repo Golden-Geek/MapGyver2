@@ -3,7 +3,6 @@ use serde::{Deserialize, Serialize};
 use tauri::{Runtime, WebviewWindow, async_runtime};
 
 pub(super) struct Input {
-    owner: ActiveExtension,
     service: ContractKey,
     project: WireCounter,
     history: u64,
@@ -70,11 +69,6 @@ impl Sessions {
                 if request.expected != [provider, model] {
                     return Err("The AI destination changed. Review it before generating.".into());
                 }
-                let owner = engine
-                    .authored_extension_lease(t.root)
-                    .map_err(|e| e.to_string())?
-                    .identity()
-                    .clone();
                 let input = super::super::reviewed_inputs::describe(engine, request.media, &t)?;
                 let mut capture = Capture::begin(engine, request.media, request.selected)?;
                 let mut input = input["input"].clone();
@@ -87,7 +81,6 @@ impl Sessions {
                 }
                 input["snapshot"] = snapshot;
                 capture.generation = Some(Input {
-                    owner,
                     project,
                     service: generation.service.clone(),
                     history: engine.current_history_state_id(),
@@ -137,8 +130,8 @@ impl Sessions {
             }
             let action = AiGenerationRequest {
                 id: request.session.to_string(),
-                selection: config.owner.selection.clone(),
-                generation: config.owner.generation,
+                selection: capture.publisher.selection.clone(),
+                generation: capture.publisher.generation,
                 project: config.project,
                 service: config.service.clone(),
                 input,
@@ -183,5 +176,33 @@ impl Sessions {
                 usage,
             })
         })?
+    }
+}
+
+impl Capture {
+    pub(super) fn provenance(&self, session: Option<&GenerationSession>) -> Value {
+        let mut result = json!({
+            "package":self.publisher.selection.package, "digest":self.publisher.selection.digest,
+            "version":self.version, "source":self.source, "kind":"manual"
+        });
+        if let Some(view) = &self.view {
+            result["kind"] = json!("tool");
+            result["view"] = json!(view.id);
+            result["tool"] = json!(self.tool);
+        }
+        if let Some(input) = &self.generation {
+            result["kind"] = json!("generation");
+            result["service"] = json!(input.service);
+            result["provider"] = json!(input.expected[0]);
+            result["model"] = json!(input.expected[1]);
+            let trace = session.map(GenerationSession::decision_trace).unwrap_or_default();
+            result["decisions"] = json!(
+                trace
+                    .into_iter()
+                    .map(|record| { json!({"key":record.key,"revision":record.revision,"path":record.path}) })
+                    .collect::<Vec<_>>()
+            );
+        }
+        result
     }
 }

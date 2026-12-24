@@ -79,8 +79,14 @@ try {
 		Reference: { uuid: child(panel, 'rotation').uuid }
 	});
 	stage = 'bind rotation track';
-	const add = async (parent, node_type) => {
-		await intent({ kind: 'createUserItem', parent: parent.node_id, node_type, initial_params: [] });
+	const add = async (parent, node_type, label) => {
+		await intent({
+			kind: 'createUserItem',
+			parent: parent.node_id,
+			node_type,
+			label,
+			initial_params: []
+		});
 		await refresh();
 		return children(node(parent.uuid)).find((n) => !parent.children?.includes(n.node_id));
 	};
@@ -92,11 +98,12 @@ try {
 	);
 	await set(child(track, 'target'), { Reference: { uuid: panel.uuid } });
 	await set(child(track, 'end'), { Vec3: [0, 180, 0] });
-	const copy = await add(node(parts.uuid), 'golden.extension.row');
+	const copy = await add(node(parts.uuid), 'golden.extension.row', 'Spare probe');
 	await set(child(copy, 'position'), { Vec3: [1, 0, 0] });
 	const copyTrack = await add(
 		node(child(child(clip, 'extension_settings'), 'tracks').uuid),
-		'golden.extension.row'
+		'golden.extension.row',
+		'Spare sweep'
 	);
 	await set(child(copyTrack, 'target'), { Reference: { uuid: copy.uuid } });
 	await set(child(copyTrack, 'end'), { Vec3: [0, 180, 0] });
@@ -157,6 +164,8 @@ try {
 	await startGeneration();
 	await generation.getByRole('list', { name: 'Proposed changes' }).waitFor();
 	assert.equal(await generation.getByRole('listitem').count(), 2);
+	await generation.getByText('Source and resource estimates').click();
+	await generation.getByText('lab.motion-kit:calibrated', { exact: false }).waitFor();
 	await generation.screenshot({ path: path.join(root, 'generation-review.png') });
 	await refresh();
 	assert.equal(hingePosition(), 1);
@@ -183,6 +192,63 @@ try {
 	assert.equal(endAngle(), 180);
 	proof.cases.push(stage);
 	assert.equal(model.calls.length, 3);
+
+	stage = 'review rename, replacement and every removed track';
+	await generation.getByRole('button', { name: 'Close', exact: true }).click();
+	const reserve = await add(node(parts.uuid), 'golden.extension.row', 'Reserve probe');
+	const secondTrack = await add(
+		node(child(child(clip, 'extension_settings'), 'tracks').uuid),
+		'golden.extension.row',
+		'Reserve sweep'
+	);
+	await set(child(secondTrack, 'target'), { Reference: { uuid: reserve.uuid } });
+	await (
+		await mediaRow()
+	)
+		.getByRole('button', { name: 'Open Inspection tools', exact: true })
+		.click();
+	await page.getByRole('button', { name: 'Review refit', exact: true }).click();
+	const refit = page.getByRole('dialog', { name: 'Review refit' });
+	await refit.getByText('Panel → Sight panel', { exact: true }).waitFor();
+	assert.equal(await refit.getByText('Track removed', { exact: true }).count(), 2);
+	for (const label of ['Spare sweep', 'Reserve sweep']) {
+		await refit
+			.getByRole('listitem')
+			.filter({ hasText: label })
+			.getByText('Track removed', { exact: true })
+			.waitFor();
+	}
+	const probes = refit
+		.getByRole('listitem')
+		.filter({ has: page.getByText('Spare probe', { exact: true }) });
+	assert.equal(await probes.count(), 2);
+	await probes.getByText('Added', { exact: true }).waitFor();
+	await probes.getByText('Removed', { exact: true }).waitFor();
+	await refit.getByText('Source and resource estimates').click();
+	await refit.getByText('Sampled geometry').waitFor();
+	await refit.screenshot({ path: path.join(root, 'refit-review.png') });
+	await refresh();
+	assert.equal(node(panel.uuid).meta.label, 'Panel');
+	assert(node(copyTrack.uuid) && node(secondTrack.uuid));
+	await refit.getByRole('button', { name: 'Apply changes' }).click();
+	await until(
+		() =>
+			node(panel.uuid).meta.label === 'Sight panel' &&
+			!node(copyTrack.uuid) &&
+			!node(secondTrack.uuid)
+	);
+	assert.equal(child(node(track.uuid), 'target').data.param.value.Reference.uuid, panel.uuid);
+	assert(!node(copy.uuid) && !node(reserve.uuid));
+	assert(
+		children(node(parts.uuid)).some(
+			(item) => item.meta.label === 'Spare probe' && item.uuid !== copy.uuid
+		)
+	);
+	await intent({ kind: 'undo' });
+	await until(
+		() => node(panel.uuid).meta.label === 'Panel' && node(copyTrack.uuid) && node(secondTrack.uuid)
+	);
+	proof.cases.push(stage);
 	await verifyHost();
 	assert.deepEqual(errors, []);
 	await writeFile(path.join(root, 'proof.json'), JSON.stringify(proof, null, 2) + '\n');
