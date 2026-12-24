@@ -702,7 +702,9 @@ jobs:
         run: |
           npm ci
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo build --locked -p golden_extensions --bin golden_extension_archive
+          cargo build --locked -p golden_extensions -p golden_extension_test --bin golden_extension_archive --bin golden_extension_test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run pack:extension-tool -- ./target/debug/golden_extension_archive.exe ./target/debug/golden_extension_test.exe "$env:RUNNER_TEMP/media-source-author-tool"
       - name: Prepare the desktop build
         run: |
           npm ci
@@ -723,22 +725,14 @@ jobs:
           cargo test-fast --locked -p MapGyver --no-default-features --features native-video,media-source-v2 --test media_source
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo build --locked -p MapGyver --no-default-features --features native-video,media-source-v2 --bin MapGyver
+      - name: Export the candidate SDK and qualify two standalone consumers
+        run: |
+          node apps/mapgyver/tests/package/candidate-extension-sdk.mjs target/debug/MapGyver.exe "$env:RUNNER_TEMP/media-source-author-tool" "$env:RUNNER_TEMP/media-source-candidate" "$($PWD.Path)"
       - name: Pack independent source fixtures from the candidate SDK
         run: |
-          $sdk = Join-Path $env:RUNNER_TEMP 'media-source-sdk'
-          $profile = Join-Path $env:RUNNER_TEMP 'media-source-sdk-profile'
-          $null = New-Item -ItemType Directory -Force -Path $profile
-          $env:APPDATA = $profile
-          $env:LOCALAPPDATA = $profile
-          $hostBuild = Start-Process -FilePath 'target/debug/MapGyver.exe' -WindowStyle Hidden -ArgumentList @('--export-extension-sdk', ('"' + $sdk + '"')) -PassThru -Wait
-          if ($hostBuild.ExitCode) { exit $hostBuild.ExitCode }
-          node apps/mapgyver/tests/package/media-source-fixtures.mjs "$sdk" "$env:RUNNER_TEMP/media-source-packages"
+          node apps/mapgyver/tests/package/media-source-fixtures.mjs "$env:RUNNER_TEMP/media-source-candidate/host-sdk" "$env:RUNNER_TEMP/media-source-packages"
       - name: Exercise installed packages on the same host
         run: |
-          node apps/mapgyver/tests/browser/native-extension-generation.mjs "$env:RUNNER_TEMP/media-source-generation"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node apps/mapgyver/tests/browser/native-extension-assembly.mjs "$env:RUNNER_TEMP/media-source-assembly"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node apps/mapgyver/tests/browser/native-extension-geometry.mjs "$env:RUNNER_TEMP/media-source-geometry"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $hostDigest = (Get-FileHash -LiteralPath 'target/debug/MapGyver.exe').Hash.ToLowerInvariant()
@@ -747,8 +741,13 @@ jobs:
           foreach ($package in $corpus.packages.PSObject.Properties) {
             $digestByPackage[$package.Value.id] = $package.Value.digest
           }
-          foreach ($case in @('generation', 'assembly', 'geometry')) {
-            $proof = Get-Content -Raw -LiteralPath "$env:RUNNER_TEMP/media-source-$case/proof.json" | ConvertFrom-Json
+          $reports = @{
+            generation = "$env:RUNNER_TEMP/media-source-candidate/generation/proof.json"
+            assembly = "$env:RUNNER_TEMP/media-source-candidate/assembly/proof.json"
+            geometry = "$env:RUNNER_TEMP/media-source-geometry/proof.json"
+          }
+          foreach ($case in $reports.Keys) {
+            $proof = Get-Content -Raw -LiteralPath $reports[$case] | ConvertFrom-Json
             if ($proof.host -ne $hostDigest) { throw "Host binary differed for $case" }
             foreach ($archive in $proof.archives.PSObject.Properties) {
               if ($digestByPackage[$archive.Name] -ne $archive.Value) {

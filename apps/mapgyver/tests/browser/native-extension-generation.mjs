@@ -20,11 +20,14 @@ const {
 	children,
 	child,
 	verifyHost
-} = await openInstalledMedia([
-	{ name: 'inspection-rig', packageId: 'lab.rig' },
-	{ name: 'rig-motion', packageId: 'lab.motion-kit', dependencies: ['inspection-rig'] },
-	{ name: 'rig-clearance', packageId: 'lab.sensor-clearance', dependencies: ['inspection-rig'] }
-]);
+} = await openInstalledMedia(
+	[
+		{ name: 'inspection-rig', packageId: 'lab.rig' },
+		{ name: 'rig-motion', packageId: 'lab.motion-kit', dependencies: ['inspection-rig'] },
+		{ name: 'rig-clearance', packageId: 'lab.sensor-clearance', dependencies: ['inspection-rig'] }
+	],
+	{ archiveDirectory: process.argv[3] }
+);
 const { page } = native;
 let stage = 'create';
 let model;

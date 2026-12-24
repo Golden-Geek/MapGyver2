@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runColorHost } from '../headless/extension-color-host.mjs';
 import { openInitialScreenHeadless } from '../headless/initial-screen-host.mjs';
+import { sha256 as hash, standaloneAuthorTool } from './standalone-author-tool.mjs';
 
 const [launcher, bundle, output, installed = launcher] = process.argv
 	.slice(2)
@@ -15,65 +14,22 @@ assert(
 	'Pass the installed app, portable author tool, and fresh evidence directory'
 );
 await mkdir(output);
-const windows = process.platform === 'win32';
 const sdk = path.join(output, 'sdk');
 const host = path.join(sdk, 'sdk.json');
-const cli = path.join(bundle, 'node_modules', '@golden', 'extension-tool', 'cli.mjs');
-const toolchain = JSON.parse(await readFile(path.join(bundle, 'toolchain.json'), 'utf8'));
-assert.equal(toolchain.platform, process.platform);
-assert.equal(toolchain.arch, process.arch);
-assert.equal(toolchain.node, process.versions.node);
-const node = toolchain.bundledNode
-	? path.join(bundle, 'bin', windows ? 'node.exe' : 'node')
-	: process.execPath;
-const hash = async (file) =>
-	createHash('sha256')
-		.update(await readFile(file))
-		.digest('hex');
-
-async function run(label, executable, args, environment = process.env) {
-	const result = spawnSync(executable, args, {
-		cwd: output,
-		env: environment,
-		encoding: 'utf8',
-		windowsHide: true,
-		timeout: 180000
-	});
-	const log = (result.stdout ?? '') + (result.stderr ?? '');
-	await writeFile(path.join(output, `${label}.log`), log);
-	assert.ifError(result.error);
-	assert.equal(result.status, 0, `${label}\n${log}`);
-	return result.stdout;
-}
-
-const authorEnv = {
-	...process.env,
-	[windows ? 'Path' : 'PATH']: windows
-		? path.join(process.env.SystemRoot, 'System32')
-		: '/usr/bin:/bin'
-};
-for (const name of Object.keys(authorEnv)) {
-	if (name.toUpperCase() === 'PATH' && windows && name !== 'Path') delete authorEnv[name];
-}
-for (const name of [
-	'NODE_PATH',
-	'NODE_OPTIONS',
-	'GOLDEN_EXTENSION_ARCHIVE',
-	'GOLDEN_EXTENSION_TEST',
-	'GOLDEN_EXTENSION_SDK_ARCHIVE'
-]) {
-	delete authorEnv[name];
-}
-const tool = async (label, args) =>
-	JSON.parse(await run(label, node, [cli, ...args, '--host', host, '--json'], authorEnv));
+const { run, tool, authorTool } = await standaloneAuthorTool(bundle, output, host);
 
 await run('export-sdk', launcher, ['--export-extension-sdk', sdk]);
-await run('export-repeat', launcher, ['--export-extension-sdk', path.join(output, 'sdk-repeat')]);
-const sdkFiles = ['REFERENCE.md', 'contracts.d.ts', 'examples.json', 'sdk.json'];
+const repeat = path.join(output, 'sdk-repeat');
+await run('export-repeat', launcher, ['--export-extension-sdk', repeat]);
+const sdkFiles = (await readdir(sdk)).sort();
+assert.deepEqual(sdkFiles, (await readdir(repeat)).sort());
+for (const file of ['REFERENCE.md', 'contracts.d.ts', 'examples.json', 'sdk.json']) {
+	assert(sdkFiles.includes(file), file);
+}
 for (const file of sdkFiles) {
 	assert.deepEqual(
 		await readFile(path.join(sdk, file)),
-		await readFile(path.join(output, 'sdk-repeat', file)),
+		await readFile(path.join(repeat, file)),
 		file
 	);
 }
@@ -261,7 +217,7 @@ const result = {
 		platform: descriptor.platform,
 		build: descriptor.build
 	},
-	authorTool: { ...toolchain, inventory: await hash(path.join(bundle, 'SHA256SUMS')) },
+	authorTool,
 	sdk: Object.fromEntries(
 		await Promise.all(sdkFiles.map(async (file) => [file, await hash(path.join(sdk, file))]))
 	),

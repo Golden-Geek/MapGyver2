@@ -32,3 +32,30 @@ including releases whose SDK export changes only in the build version.
 
 The original MapGyver2 workflow pins use the local snapshot from the Windows
 x64 build at `1d40472422c55d2c7c6c5ca46d97ed75b37286ee`. [Windows installer qualification](https://github.com/Golden-Geek/MapGyver2/actions/runs/51177460600)
+
+## Qualify a candidate SDK
+
+The `extension-media-source` lane of [MapGyver qualification](../../../.github/workflows/mapgyver-qualification.yml)
+builds the Windows x64 candidate with `native-video,media-source-v2` and the
+portable Golden author toolkit from its pinned Golden revision. The candidate
+check exports the complete SDK twice and compares it with the host's raw
+capability export. It builds the inspection rig and palette tool in independent
+author directories. The motion and clearance providers build against the
+inspection rig's exported publisher declarations. The same candidate
+executable installs the packaged archives and exercises both sources.
+
+To run the check locally, build `golden_extension_archive` and
+`golden_extension_test` in the pinned Golden checkout. Package the toolkit
+with `npm run pack:extension-tool` from that checkout. Then pass the executable
+from the clean MapGyver build checkout, the tool bundle and a fresh output
+directory outside the source checkouts.
+
+```sh
+node apps/mapgyver/tests/package/candidate-extension-sdk.mjs <executable> <author-tool> <output> <build-checkout>
+```
+
+The output includes the host SDK, publisher SDK, standalone source directories,
+archives and a report that records the MapGyver and Golden revisions and
+the executable, SDK, toolkit and package digests. Use this export with the
+matching candidate build. The release procedure updates the public template
+with the export from the installer-qualified host.

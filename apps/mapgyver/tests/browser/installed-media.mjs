@@ -6,7 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { openNativeEditor } from './native-editor.mjs';
 
-export async function openInstalledMedia(cases, { linkedAccount = false } = {}) {
+export async function openInstalledMedia(cases, { linkedAccount = false, archiveDirectory } = {}) {
 	assert(process.argv[2], 'Supply a fresh evidence directory');
 	const root = path.resolve(process.argv[2]);
 	await mkdir(root);
@@ -42,9 +42,9 @@ export async function openInstalledMedia(cases, { linkedAccount = false } = {}) 
 		directory = 'apps/mapgyver/tests/fixtures/extensions/' + name
 	} of cases) {
 		const archive = path.join(root, name + '.golden-extension');
-		if (prebuilt) {
+		if (prebuilt || archiveDirectory) {
 			// Exercise the shipped package bytes with the installed host.
-			await copyFile(prebuilt, archive);
+			await copyFile(prebuilt ?? path.join(archiveDirectory, name + '.golden-extension'), archive);
 		} else {
 			await run(
 				process.execPath,

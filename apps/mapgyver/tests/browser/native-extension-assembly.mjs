@@ -19,10 +19,10 @@ const {
 	children,
 	child,
 	verifyHost
-} = await openInstalledMedia([
-	{ name: 'inspection-rig', packageId: 'lab.rig' },
-	{ name: 'palette-tool' }
-]);
+} = await openInstalledMedia(
+	[{ name: 'inspection-rig', packageId: 'lab.rig' }, { name: 'palette-tool' }],
+	{ archiveDirectory: process.argv[3] }
+);
 const { page } = native;
 let stage = 'create';
 async function until(test) {
