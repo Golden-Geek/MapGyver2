@@ -322,6 +322,75 @@ try {
 		.getByText('Inspect the hinge clearance', { exact: true })
 		.waitFor();
 	proof.cases.push(stage);
+	{
+		stage = 'review scene and timeline changes on the desktop';
+		const propose = (request, selected) =>
+			page.evaluate(
+				(payload) =>
+					window.__TAURI_INTERNALS__.invoke(
+						'plugin:mapgyver-media-preview|media_proposal',
+						payload
+					),
+				{ media: media.uuid, request, selected }
+			);
+		const { session: proposal, snapshot } = await propose({ kind: 'begin' }, [panel.uuid]);
+		assert.equal(snapshot.reviewView, 'color');
+		assert.equal(snapshot.selected.length, 1);
+		const handle = snapshot.selected[0];
+		const parent = snapshot.fields.find(
+			(f) => f.at.handle === handle && f.at.fields[0] === 'parent'
+		).value.target.handle;
+		const motion = snapshot.fields.find(
+			(f) => f.at.fields[0] === 'target' && f.value.target?.handle === handle
+		).at.handle;
+		const changes = [
+			{
+				kind: 'set',
+				at: { handle: parent, fields: ['position'] },
+				value: { kind: 'vec3', value: [5, 0, 0] }
+			},
+			{
+				kind: 'set',
+				at: { handle: motion, fields: ['end'] },
+				value: { kind: 'vec3', value: [0, 80, 0] }
+			}
+		];
+		const { review } = await propose({ kind: 'preview', session: proposal, changes });
+		await assert.rejects(propose({ kind: 'apply', review }), /inspect/i);
+		const reviewed = await propose({ kind: 'inspect', review });
+		assert.deepEqual(reviewed.changes, changes);
+		assert.equal(reviewed.pose.objects.find((o) => o.handle === parent).pin[0], 5);
+		const pos = () => child(node(pivot.uuid), 'position').data.param.value.Vec3[0];
+		const end = () => child(node(track.uuid), 'end').data.param.value.Vec3[1];
+		await refresh();
+		assert.equal(pos(), 1);
+		assert.equal(end(), 180);
+		await assert.rejects(propose({ kind: 'apply', review, changes: [] }));
+		assert((await propose({ kind: 'apply', review })).applied);
+		await until(() => pos() === 5 && end() === 80);
+		await assert.rejects(propose({ kind: 'apply', review }));
+		assert.equal(child(node(copy.uuid), 'position').data.param.value.Vec3[0], 1);
+		assert.equal(child(node(copyTrack.uuid), 'end').data.param.value.Vec3[1], 180);
+		await intent({ kind: 'undo' });
+		await until(() => pos() === 1 && end() === 180);
+		proof.cases.push(stage);
+		stage = 'discard and reject stale desktop reviews';
+		const another = await propose({ kind: 'begin' }, [panel.uuid]);
+		assert.deepEqual(another.snapshot.selected, [handle]);
+		const again = await propose({ kind: 'preview', session: another.session, changes });
+		await propose({ kind: 'inspect', review: again.review });
+		await propose({ kind: 'discard', session: another.session });
+		await assert.rejects(propose({ kind: 'apply', review: again.review }));
+		const fresh = await propose({ kind: 'begin' }, [panel.uuid]);
+		const stale = await propose({ kind: 'preview', session: fresh.session, changes });
+		await propose({ kind: 'inspect', review: stale.review });
+		await set(child(node(pivot.uuid), 'position'), { Vec3: [2, 0, 0] });
+		await assert.rejects(propose({ kind: 'apply', review: stale.review }));
+		await until(() => pos() === 2 && end() === 180);
+		await intent({ kind: 'undo' });
+		await until(() => pos() === 1);
+		proof.cases.push(stage);
+	}
 	await verifyHost();
 	assert.deepEqual(errors, []);
 	await writeFile(path.join(root, 'proof.json'), JSON.stringify(proof, null, 2) + '\n');

@@ -22,6 +22,8 @@ use golden_video::procedure::ProcedureFrameParameters;
 use serde_json::{Value, json};
 use std::sync::atomic::AtomicBool;
 mod assembly;
+#[cfg(browser_preview)]
+mod proposal;
 
 include!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -36,7 +38,6 @@ fn package() -> PackageArtifact {
     .unwrap();
     let data = source.as_object_mut().unwrap();
     data.remove("generation");
-    data.remove("proposals");
     data["geometry"]["views"][1]
         .as_object_mut()
         .unwrap()
@@ -45,6 +46,7 @@ fn package() -> PackageArtifact {
     camera["label"] = json!("Camera");
     camera["renderer"] = json!("background");
     camera.as_object_mut().unwrap().remove("timeline");
+    camera.as_object_mut().unwrap().remove("proposals");
     for key in ["collection", "spatial", "animation"] {
         camera["geometry"].as_object_mut().unwrap().remove(key);
     }
@@ -67,7 +69,7 @@ fn package() -> PackageArtifact {
     source["geometry"]["camera"]["targetBounds"] = json!(["target-bounds"]);
     let manifest = json!({
         "format":"golden.package/1","sdkAbi":1,"id":"lab.rig","name":"Inspection","version":"1.0.0",
-        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":0},{"id":"golden.video.triangles","major":1,"minMinor":1}],
+        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":1},{"id":"golden.video.triangles","major":1,"minMinor":1}],
         "permissions":[{"kind":"gpu","scope":"triangles","required":true}],
         "authoredTypes":types,
         "views":[

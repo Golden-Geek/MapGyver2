@@ -51,7 +51,7 @@ impl From<Literal> for ParamValue {
 }
 
 impl Policy {
-    pub(super) fn validate(&self, timeline: bool) -> Result<(), String> {
+    pub(in crate::media::extensions) fn validate(&self, timeline: bool) -> Result<(), String> {
         if self.roots.iter().collect::<BTreeSet<_>>().len() != self.roots.len()
             || self.operations.iter().collect::<BTreeSet<_>>().len() != self.operations.len()
         {

@@ -99,6 +99,9 @@ struct Source {
     #[cfg(particle_gpu)]
     #[serde(skip)]
     graph: Option<source_contract::Geometry>,
+    #[cfg(particle_gpu)]
+    #[serde(skip)]
+    proposals: Option<source_contract::Policy>,
 }
 
 #[derive(Deserialize)]
@@ -283,10 +286,11 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
             required: false,
             ..field("geometry", source_contract::schema::geometry())
         });
+        fields.push(source_contract::schema::proposals());
         builder.catalog(ContractDescriptor {
             key: source_contract_key().clone(),
-            minor: 0,
-            documentation: "Declare named media views, a review view, scoped transform references, numeric output columns and typed animation tracks.".into(),
+            minor: 1,
+            documentation: "Declare named media views, a review view, scoped transform references, numeric output columns, typed animation tracks and permitted roots and operations for reviewed proposals.".into(),
             contribution: Some(document(Schema::Record { fields })),
             ..descriptor.clone()
         })?;
@@ -380,6 +384,12 @@ pub(crate) fn prepare_catalog(
         .map(|declaration| declaration.prepare(context))
         .transpose()
         .map_err(|error| invalid(DiagnosticPhase::Prepare, &error))?;
+    #[cfg(particle_gpu)]
+    if let Some(policy) = &source.proposals {
+        policy
+            .validate(timeline.is_some())
+            .map_err(|message| invalid(DiagnosticPhase::Prepare, &message))?;
+    }
     if let Some(layout) = &source.clip_layout {
         layout
             .validate(context, fields, timeline.as_ref())
@@ -584,7 +594,14 @@ fn decode(entry: &ResolvedContribution) -> Option<Source> {
             .map(serde_json::from_value)
             .transpose()
             .ok()?;
+        let proposals = data
+            .as_object_mut()?
+            .remove("proposals")
+            .map(serde_json::from_value)
+            .transpose()
+            .ok()?;
         let mut source: Source = serde_json::from_value(data).ok()?;
+        source.proposals = proposals;
         source.graph = graph;
         return Some(source);
     }

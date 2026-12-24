@@ -40,18 +40,22 @@ fn union(choices: Vec<(&str, Vec<Field>)>) -> Schema {
     }
 }
 
+pub(in crate::media::extensions) fn proposals() -> Field {
+    optional(
+        "proposals",
+        record(vec![
+            field("roots", list(1, 4, keys(ROOTS))),
+            field("operations", list(1, OPERATIONS.len() as u32, keys(OPERATIONS))),
+        ]),
+    )
+}
+
 pub fn contribution() -> SchemaDocument {
     let aliases = || list(0, 64, record(vec![field("alias", id()), field("path", path())]));
     let mut fields = super::super::source_fields();
     fields.extend([
         optional("geometry", geometry()),
-        optional(
-            "proposals",
-            record(vec![
-                field("roots", list(1, 4, keys(ROOTS))),
-                field("operations", list(1, OPERATIONS.len() as u32, keys(OPERATIONS))),
-            ]),
-        ),
+        proposals(),
         optional(
             "generation",
             record(vec![

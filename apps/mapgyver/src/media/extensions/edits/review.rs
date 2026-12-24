@@ -23,6 +23,7 @@ type Host = ProductionRuntime<AppNode>;
 mod tests;
 
 struct Stage {
+    proposals: super::proposal::Sessions,
     runtime: Arc<OnceLock<Host>>,
     job: Mutex<Option<(Uuid, Arc<AtomicBool>)>>,
 }
@@ -30,13 +31,37 @@ pub(crate) fn plugin<R: Runtime>(runtime: Arc<OnceLock<Host>>) -> TauriPlugin<R>
     tauri::plugin::Builder::new("mapgyver-media-preview")
         .setup(move |app, _| {
             app.manage(Arc::new(Stage {
+                proposals: Default::default(),
                 runtime,
                 job: Mutex::new(None),
             }));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![stage_frames, freeze_frame, cancel_stage])
+        .invoke_handler(tauri::generate_handler![
+            stage_frames,
+            freeze_frame,
+            cancel_stage,
+            media_proposal
+        ])
         .build()
+}
+
+#[tauri::command]
+async fn media_proposal(
+    state: tauri::State<'_, Arc<Stage>>,
+    media: MediaId,
+    request: Value,
+    selected: Option<Vec<golden_core::node::NodeUuid>>,
+) -> Result<Value, String> {
+    let stage = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let host = stage.runtime.get().ok_or("Proposal runtime unavailable")?;
+        stage
+            .proposals
+            .request(host, media, request, selected.unwrap_or_default())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[derive(Deserialize)]

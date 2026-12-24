@@ -1,0 +1,308 @@
+//! The desktop owns all approved bindings and the exact single-use Golden edit.
+//! No request can nominate a project root, inject a UUID or replace edits at Apply.
+use super::{
+    AppEngine, AppNode, LocalId, MediaId, Node, NodeId, ParamValue, Value, authoring, children, frame_size, json,
+    target,
+};
+use crate::media::{
+    extensions::{
+        active_source,
+        source_contract::{Geometry, Policy, schema},
+    },
+    sequence,
+};
+use golden_core::{
+    application::ProductionRuntime,
+    extensions::{
+        QualifiedId,
+        structural::{PreparedEdit, ReviewContext},
+    },
+    node::NodeUuid,
+};
+use golden_video::Extent2D;
+use std::{
+    collections::BTreeMap,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use uuid::Uuid;
+
+mod snapshot;
+use snapshot::Bindings;
+
+type Host = ProductionRuntime<AppNode>;
+const LIFETIME: Duration = Duration::from_secs(15 * 60);
+
+struct Capture {
+    session: Uuid,
+    expires: Instant,
+    media: MediaId,
+    settings: NodeUuid,
+    guard: Value,
+    context: ReviewContext,
+    policy: Policy,
+    bindings: Bindings,
+    graph: Option<Geometry>,
+    renderer: QualifiedId,
+    extent: Extent2D,
+    at: u64,
+    before: Value,
+}
+
+impl Capture {
+    fn begin(engine: &AppEngine, media: MediaId, selected: Vec<NodeUuid>) -> Result<Self, String> {
+        if engine.has_active_edit_session() {
+            return Err("Finish the current edit before starting a proposal".into());
+        }
+        let (id, _) = authoring::media(engine, media)?;
+        let Some(AppNode::Media(node)) = engine.nodes.get(id) else {
+            return Err("Expected extension media".into());
+        };
+        let t = target(engine, media)?;
+        let policy = t.proposals.ok_or("The source does not declare reviewed proposals")?;
+        let (_, _, renderer) = active_source(engine, node)?;
+        let context = engine.authored_review_context(id)?;
+        let extent = frame_size(engine, media, t.graph.as_ref().map(|g| &g.review_view))?;
+        let bindings = Bindings::capture(engine, &policy, t.root, t.sequence)?;
+        let snapshot = bindings.describe(engine, &BTreeMap::new())?;
+        let mut before = snapshot.data();
+        before["selected"] = json!(
+            selected
+                .iter()
+                .filter_map(|u| snapshot.handles.get(u))
+                .collect::<Vec<_>>()
+        );
+        let mut at = 0;
+        if let Some(seq) = t.sequence {
+            if seq.playback_cursor().is_some_and(|cursor| cursor.is_playing()) {
+                return Err("Pause playback to review a proposal".into());
+            }
+            at = sequence::sample_position(seq, None, Instant::now())?;
+            before["timeline"] = json!({"fps":seq.fps(),"durationNs":seq.compile(Vec::new())?.duration().to_string(),"atNs":at.to_string()});
+        }
+        before["extent"] = json!(extent);
+        before["reviewView"] = json!(t.graph.as_ref().map(|g| &g.review_view));
+        before["operations"] = json!(policy.operations);
+        Ok(Self {
+            session: Uuid::new_v4(),
+            expires: Instant::now() + LIFETIME,
+            media,
+            settings: engine
+                .nodes
+                .get(t.root)
+                .ok_or("Missing settings")?
+                .node_data()
+                .meta
+                .uuid,
+            guard: t.guard,
+            context,
+            policy,
+            bindings,
+            graph: t.graph,
+            renderer,
+            extent,
+            at,
+            before,
+        })
+    }
+
+    fn current(self: &Arc<Self>, host: &Host) -> Result<(), String> {
+        let capture = self.clone();
+        host.capture_app(move |e| {
+            e.check_authored_review_context(&capture.context)?;
+            let t = target(e, capture.media)?;
+            if e.has_active_edit_session() || t.guard != capture.guard {
+                return Err("The captured project changed".into());
+            }
+            capture.check_extent(e)
+        })
+        .map_err(|e| e.to_string())?
+    }
+
+    fn check_extent(&self, engine: &AppEngine) -> Result<(), String> {
+        if Instant::now() >= self.expires {
+            return Err("The proposal expired".into());
+        }
+        if frame_size(engine, self.media, self.graph.as_ref().map(|g| &g.review_view))? != self.extent {
+            return Err("The review resolution changed".into());
+        }
+        Ok(())
+    }
+
+    fn stage(self: &Arc<Self>, host: &Host, changes: Value) -> Result<PreparedEdit<Value>, String> {
+        self.current(host)?;
+        let (scope, edits) = self.bindings.decode(&self.policy, &json!({"changes":changes}))?;
+        let capture = self.clone();
+        let prepared = host
+            .prepare_authored_edits_with_context(Some(self.context.clone()), scope, edits, move |view, summary| {
+                capture.evaluate(view, &summary.created, changes)
+            })
+            .map_err(|e| e.to_string())?;
+        self.current(host)?;
+        Ok(prepared)
+    }
+
+    fn evaluate(
+        &self,
+        view: &AppEngine,
+        created: &BTreeMap<LocalId, NodeUuid>,
+        changes: Value,
+    ) -> Result<Value, String> {
+        let after = self.bindings.describe(view, created)?;
+        let mut review = json!({"changes":changes,"after":after.data()});
+        if let Some(graph) = &self.graph {
+            let media = view.node_id_by_uuid(self.media.0).ok_or("Missing staged media")?;
+            let settings = view.node_id_by_uuid(self.settings).ok_or("Missing staged settings")?;
+            // This uses the editor's pose, numeric draw layout, animation curves
+            // and selected review output on the private application subtree.
+            let (_, _, sample) = graph.freeze(view, media, settings, self.renderer.clone(), Some(self.at))?;
+            let mut objects = Vec::new();
+            let handle = |v: &Value| {
+                serde_json::from_value::<NodeUuid>(v.clone())
+                    .ok()
+                    .and_then(|u| after.handles.get(&u))
+            };
+            for row in sample["graph"].as_array().ok_or("Missing staged graph")? {
+                if let Some(key) = handle(&row["id"]) {
+                    let mut item = json!({"handle":key,"parent":handle(&row["parent"])});
+                    for field in ["origin", "pin", "rotation", "scale", "active", "drawable", "bounds"] {
+                        item[field] = row[field].clone();
+                    }
+                    objects.push(item);
+                }
+            }
+            review["pose"] =
+                json!({"atNs":sample["at"],"reviewView":graph.review_view,"extent":self.extent,"objects":objects});
+        }
+        Ok(review)
+    }
+}
+
+struct Pending {
+    capture: Arc<Capture>,
+    revision: Uuid,
+    edit: Option<PreparedEdit<Value>>,
+    inspected: bool,
+}
+
+#[derive(Default)]
+pub(in crate::media::extensions) struct Sessions(Mutex<Option<Pending>>);
+
+impl Sessions {
+    // At most one immutable review is retained per workbench. Keep the lock
+    // out of actor calls so discard can supersede an in-flight preflight.
+    fn access<R>(
+        &self,
+        media: MediaId,
+        token: &Value,
+        review: bool,
+        f: impl FnOnce(&mut Pending) -> R,
+    ) -> Result<R, String> {
+        let mut slot = self.0.lock().map_err(|_| "Proposal session unavailable")?;
+        if slot.as_ref().is_some_and(|p| Instant::now() >= p.capture.expires) {
+            *slot = None;
+        }
+        let current = slot.as_mut().ok_or("No active proposal")?;
+        let id = if review {
+            current.revision
+        } else {
+            current.capture.session
+        };
+        if current.capture.media != media || token != &json!(id) {
+            return Err("Unknown or stale proposal handle".into());
+        }
+        Ok(f(current))
+    }
+
+    pub(in crate::media::extensions) fn request(
+        &self,
+        host: &Host,
+        media: MediaId,
+        mut request: Value,
+        selected: Vec<NodeUuid>,
+    ) -> Result<Value, String> {
+        schema::request()
+            .compile()
+            .and_then(|s| s.validate(&request))
+            .map_err(|e| e.to_string())?;
+        if selected.len() > 4096 || (!selected.is_empty() && request["kind"] != "begin") {
+            return Err("Selection is only available when starting a proposal".into());
+        }
+        match request["kind"].as_str() {
+            Some("begin") => {
+                let capture = Arc::new(
+                    host.capture_app(move |e| Capture::begin(e, media, selected))
+                        .map_err(|e| e.to_string())??,
+                );
+                let result = json!({"session":capture.session,"snapshot":capture.before});
+                *self.0.lock().map_err(|_| "Proposal session unavailable")? = Some(Pending {
+                    capture,
+                    revision: Uuid::new_v4(),
+                    edit: None,
+                    inspected: false,
+                });
+                Ok(result)
+            }
+            Some("preview") => {
+                let revision = Uuid::new_v4();
+                let capture = self.access(media, &request["session"], false, |p| {
+                    p.revision = revision;
+                    p.edit = None;
+                    p.inspected = false;
+                    p.capture.clone()
+                })?;
+                let prepared = capture.stage(host, request["changes"].take())?;
+                self.access(media, &json!(revision), true, |p| {
+                    p.edit = Some(prepared);
+                    json!({"review":revision})
+                })
+            }
+            Some("inspect") => {
+                let capture = self.access(media, &request["review"], true, |p| p.capture.clone())?;
+                capture.current(host)?;
+                self.access(media, &request["review"], true, |p| {
+                    let edit = p.edit.as_ref().ok_or("Proposal already consumed")?;
+                    let mut data = edit.review().clone();
+                    data["before"] = capture.before.clone();
+                    p.inspected = true;
+                    Ok(data)
+                })?
+            }
+            Some("apply") => {
+                let (capture, edit) = self.take(media, &request["review"], true)?;
+                let prepared = edit.ok_or("Proposal already consumed")?;
+                capture.current(host)?;
+                host.apply_authored_edits(prepared, None, move |engine, _, _| {
+                    capture.check_extent(engine)?;
+                    Ok(vec![])
+                })
+                .map_err(|e| e.to_string())?;
+                Ok(json!({"applied":true}))
+            }
+            Some("discard") => {
+                self.take(media, &request["session"], false)?;
+                Ok(Value::Null)
+            }
+            _ => Err("Unknown proposal request".into()),
+        }
+    }
+
+    fn take(
+        &self,
+        media: MediaId,
+        token: &Value,
+        review: bool,
+    ) -> Result<(Arc<Capture>, Option<PreparedEdit<Value>>), String> {
+        let mut slot = self.0.lock().map_err(|_| "Proposal session unavailable")?;
+        let p = slot.as_ref().ok_or("No active proposal")?;
+        let id = if review { p.revision } else { p.capture.session };
+        if p.capture.media != media || token != &json!(id) {
+            return Err("Unknown or stale proposal handle".into());
+        }
+        if review && !p.inspected {
+            return Err("Inspect the reviewed changes before applying them".into());
+        }
+        let p = slot.take().unwrap();
+        Ok((p.capture, p.edit))
+    }
+}

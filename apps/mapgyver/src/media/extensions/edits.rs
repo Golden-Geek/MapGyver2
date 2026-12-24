@@ -26,6 +26,8 @@ use std::collections::BTreeMap;
 pub(in crate::media) mod assembly;
 pub(super) mod focus;
 #[cfg(browser_preview)]
+pub(in crate::media::extensions) mod proposal;
+#[cfg(browser_preview)]
 pub(crate) mod review;
 
 #[derive(Deserialize)]
@@ -41,6 +43,7 @@ struct Inputs {
 struct Target<'a> {
     root: NodeId,
     graph: Option<super::source_contract::Geometry>,
+    proposals: Option<super::source_contract::Policy>,
     geometry: Option<super::geometry::Binding>,
     sequence: Option<&'a SequenceNode>,
     generation: Option<super::generation::Binding>,
@@ -80,6 +83,7 @@ fn target(engine: &AppEngine, media: MediaId) -> Result<Target<'_>, String> {
     Ok(Target {
         root,
         graph: source.graph,
+        proposals: source.proposals,
         geometry: source.geometry,
         sequence,
         guard,
@@ -344,6 +348,9 @@ pub(in crate::media) fn validate(engine: &AppEngine, payload: &Value) -> Result<
 pub(in crate::media) fn prepare(engine: &AppEngine, payload: &Value) -> Result<Vec<Edit>, String> {
     let patch = Patch::deserialize(payload).map_err(|e| e.to_string())?;
     let target = target(engine, patch.media)?;
+    if target.proposals.is_some() {
+        return Err("Use a reviewed proposal for this source".into());
+    }
     if patch.guard != target.guard {
         return Err("Extension inputs changed. Prepare the patch again.".into());
     }

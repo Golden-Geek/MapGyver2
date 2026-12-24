@@ -80,7 +80,12 @@ fn main() -> std::io::Result<()> {
             .plugin("mapgyver-recorder", recorder)
             .plugin(
                 "mapgyver-media-preview",
-                tauri_build::InlinedPlugin::new().commands(&["stage_frames", "freeze_frame", "cancel_stage"]),
+                tauri_build::InlinedPlugin::new().commands(&[
+                    "stage_frames",
+                    "freeze_frame",
+                    "cancel_stage",
+                    "media_proposal",
+                ]),
             )
             .plugin("mapgyver-file-preview", file_preview),
     )

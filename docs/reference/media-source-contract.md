@@ -6,6 +6,10 @@ and [inspection rig](../../apps/mapgyver/tests/fixtures/media-source/rig.json)
 specify the wire format. Check the target host's exported SDK before using this
 contract. A host that advertises only major 1 cannot run these declarations.
 
+The opt-in desktop host exposes geometry from minor 0 and the `proposals`
+policy from minor 1. Packages declaring this policy must require minor 1 or
+later. Check for the separate `generation` field before declaring a service.
+
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
 is a nonempty array of declaration IDs. Start at the specified root and follow
@@ -229,8 +233,27 @@ payload budget. A literal can be `bool`, `int`, `float`, `str`, `enum`, `vec2`,
 creation. The host decodes changes into Golden structural operations. Golden
 checks the final addresses, types, ownership and permissions during preflight.
 
-A package view calls `begin` in the active media context. Send `session` and
-`changes` to `preview`. Use the resulting `review` handle for `inspect` and
-`apply`. Apply accepts only the reviewed handle and cannot carry replacement
-edits. Use `discard` with the session to abandon the proposal. The host owns
-capture, expiry, consent and single-use commit.
+The trusted desktop workbench owns the session. A package supplies change
+data. Keep project UUIDs, review tokens and the final Apply action in the
+workbench. The proposal policy confers no direct access to desktop commands.
+
+1. Pause playback and finish any active gesture. `begin` captures the media,
+   selected items, review view and extent, authored values and timeline.
+   The snapshot lists `items`, their `fields` and the selected handles.
+   References use the same addresses as edits. A link outside the snapshot
+   is marked `unavailable`. Handles are local to the capture. Never cache them
+   as identities across sessions.
+2. Send `session` and `changes` to `preview`. The host checks the policy,
+   prepares the edits in a detached copy of this media and evaluates the
+   reviewed pose at the captured playhead. The validator can read clip timing
+   and curves even when the change only edits settings. Only declared payload
+   roots are writable. A capture supports 4,096 handles. One change set
+   can address up to 32 existing authored roots.
+3. Use the resulting `review` handle with `inspect` to read the exact changes,
+   before and after values and any staged geometry. A fresh preview supersedes
+   the previous review. Starting another session replaces the previous session.
+4. After inspection and user approval, `apply` consumes the review handle in a
+   single history step. Replacement changes are rejected. `discard` abandons
+   the session without changing the project. A session expires after 15 minutes.
+   A changed project, media subtree, history, registry or output resolution
+   requires a fresh capture.

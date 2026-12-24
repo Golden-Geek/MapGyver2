@@ -12,6 +12,7 @@
 		"mapgyver-media-preview:allow-stage-frames",
 		"mapgyver-media-preview:allow-freeze-frame",
 		"mapgyver-media-preview:allow-cancel-stage",
+		"mapgyver-media-preview:allow-media-proposal",
 		"mapgyver-file-preview:allow-video-frame",
 		"mapgyver-file-preview:allow-shader-frame",
 		"mapgyver-file-preview:allow-stop-shader",
