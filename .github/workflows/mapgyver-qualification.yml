@@ -529,7 +529,7 @@ jobs:
         run: |
           cargo test-fast --locked -p golden_timeline
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo build --locked -p golden_extensions --bin golden_extension_archive
+          cargo build --locked -p golden_extensions -p golden_extension_test --bin golden_extension_archive --bin golden_extension_test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm ci
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -551,6 +551,13 @@ jobs:
       - name: Check geometry animation and reference poses
         shell: pwsh
         run: cargo test-fast --locked -p MapGyver --no-default-features --features native-video --lib geometry::animation::tests
+      - name: Exercise independent recipe providers and section routing
+        shell: pwsh
+        run: |
+          $env:GOLDEN_EXTENSION_ARCHIVE = (Resolve-Path 'golden/target/debug/golden_extension_archive.exe').Path
+          $env:GOLDEN_EXTENSION_TEST = (Resolve-Path 'golden/target/debug/golden_extension_test.exe').Path
+          $env:MAPGYVER_TEST_RECIPE_REPORT = "$env:RUNNER_TEMP/recipe-routes.json"
+          cargo test-fast --locked -p MapGyver --no-default-features --features native-video --test extension_recipes -- --ignored --nocapture
       - name: Exercise both editors, camera gestures and channel previews on the same host
         if: inputs.video_offscreen
         shell: pwsh
@@ -592,6 +599,7 @@ jobs:
             ${{ runner.temp }}/optics/*.jpg
             ${{ runner.temp }}/optics/app.log
             ${{ runner.temp }}/flat-scene.json
+            ${{ runner.temp }}/recipe-routes.json
           if-no-files-found: ignore
 
   extension-graph:
