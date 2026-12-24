@@ -5,6 +5,13 @@ export default function render() {
 export function action({ id, input }) {
 	if (id === 'refit') return refit(input);
 	if (id === 'clearance') return clearance(input);
+	if (id === 'retire') {
+		const probes = input.items.filter(({ label }) =>
+			['Spare probe', 'Reserve probe'].includes(label)
+		);
+		if (probes.length !== 2) throw Error('Add both probes before retiring them.');
+		return { changes: probes.map(({ handle }) => ({ kind: 'delete', handle })) };
+	}
 	if (id !== 'calibrate') throw new Error('Unknown inspection tool');
 	const leaf = (field) => field.at.fields.at(-1);
 	const parent = input.fields.find((field) => leaf(field) === 'parent' && field.value.target)?.value

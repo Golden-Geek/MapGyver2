@@ -282,6 +282,9 @@ live snapshot with the prepared state. A label shared by an added item and
 a removed item still represents two identities. Organization moves display
 both paths and positions. The review lists each removed track with its
 original target, property and clip interval when those are available.
+If a surviving track still references a proposed removal, the review shows
+the track and its clip interval and disables Apply. Preserve the target,
+retarget the track, or include removal of the track in the same change set.
 
 Source details identify the installed package revision and the package tool
 or generation service. A generated review lists the actual provider routes

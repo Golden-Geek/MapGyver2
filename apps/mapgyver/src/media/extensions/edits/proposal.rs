@@ -17,18 +17,19 @@ use golden_core::{
         ActiveExtension, AiGenerationRequest, AiUsage, ContractKey, ExtensionViewRequest, PackageVersion, QualifiedId,
         WireCounter,
         ai::GenerationSession,
-        structural::{PreparedEdit, ReviewContext, Summary},
+        structural::{AuthoredEditReview, RemovalConflict, ReviewContext, Summary},
     },
     node::NodeUuid,
 };
 use golden_video::Extent2D;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 use uuid::Uuid;
 
+mod conflicts;
 mod diff;
 mod generation;
 mod snapshot;
@@ -83,6 +84,7 @@ struct Capture {
     extent: Extent2D,
     at: u64,
     before: Value,
+    before_addresses: BTreeMap<NodeUuid, Value>,
     view: Option<ExtensionViewRequest>,
     generation: Option<generation::Input>,
     publisher: ActiveExtension,
@@ -124,7 +126,7 @@ impl Capture {
         let context = engine.authored_review_context(id)?;
         let extent = frame_size(engine, media, t.graph.as_ref().map(|g| &g.review_view))?;
         let bindings = Bindings::capture(engine, &policy, t.root, t.sequence)?;
-        let snapshot = bindings.describe(engine, &BTreeMap::new())?;
+        let snapshot = bindings.describe(engine, &BTreeMap::new(), None)?;
         let mut before = snapshot.data();
         before["selected"] = json!(
             selected
@@ -163,6 +165,7 @@ impl Capture {
             extent,
             at,
             before,
+            before_addresses: snapshot.addresses,
             view: None,
             generation: None,
             publisher,
@@ -201,15 +204,19 @@ impl Capture {
         Ok(())
     }
 
-    fn stage(self: &Arc<Self>, host: &Host, result: Value) -> Result<PreparedEdit<Value>, String> {
+    fn stage(self: &Arc<Self>, host: &Host, mut result: Value) -> Result<AuthoredEditReview<Value>, String> {
         self.current(host)?;
         let (scope, edits) = self.bindings.decode(&self.policy, &result)?;
         let metadata = diff::Metadata::read(&result["review"])?;
         let capture = self.clone();
+        let changes = result["changes"].take();
         let prepared = host
-            .prepare_authored_edits_with_context(Some(self.context.clone()), scope, edits, move |view, summary| {
-                capture.evaluate(view, summary, result["changes"].clone(), &metadata)
-            })
+            .review_authored_edits(
+                Some(self.context.clone()),
+                scope,
+                edits,
+                move |view, summary, removals| capture.evaluate(view, summary, changes, &metadata, removals),
+            )
             .map_err(|e| e.to_string())?;
         self.current(host)?;
         Ok(prepared)
@@ -221,15 +228,18 @@ impl Capture {
         summary: &Summary,
         changes: Value,
         metadata: &diff::Metadata,
+        removals: &BTreeSet<RemovalConflict>,
     ) -> Result<Value, String> {
-        let after = self.bindings.describe(view, &summary.created)?;
+        let after = self
+            .bindings
+            .describe(view, &summary.created, Some(&self.before_addresses))?;
         let data = after.data();
         let moved = summary
             .moved
             .iter()
             .filter_map(|(id, _, _)| after.handles.get(id))
             .collect();
-        let diff = diff::compare(
+        let mut diff = diff::compare(
             &self.before,
             &data,
             &moved,
@@ -238,10 +248,17 @@ impl Capture {
             metadata,
             &self.publisher.selection.package.to_string(),
         )?;
+        diff.add_diagnostics(
+            removals
+                .iter()
+                .map(|link| conflicts::diagnostic(view, self, &after, link)),
+        );
         let mut review = json!({"changes":changes,"after":data,
             "diff":diff,"canApply":diff.can_apply(),
             "resources":{"outputPixels": u64::from(self.extent.width()) * u64::from(self.extent.height())} });
-        if let Some(graph) = &self.graph {
+        if removals.is_empty()
+            && let Some(graph) = &self.graph
+        {
             let media = view.node_id_by_uuid(self.media.0).ok_or("Missing staged media")?;
             let settings = view.node_id_by_uuid(self.settings).ok_or("Missing staged settings")?;
             // This uses the editor's pose, numeric draw layout, animation curves
@@ -281,8 +298,17 @@ struct Pending {
 }
 
 struct Review {
-    edit: PreparedEdit<Value>,
+    edit: AuthoredEditReview<Value>,
     generation: Option<GenerationSession>,
+}
+
+impl Review {
+    fn data(&self) -> &Value {
+        match &self.edit {
+            AuthoredEditReview::Prepared(edit) => edit.review(),
+            AuthoredEditReview::Blocked(review) => review,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -385,7 +411,7 @@ impl Sessions {
                 capture.current(host)?;
                 self.access(media, &request["review"], true, |p| {
                     let edit = p.edit.as_ref().ok_or("Proposal already consumed")?;
-                    let mut data = edit.edit.review().clone();
+                    let mut data = edit.data().clone();
                     data["before"] = capture.before.clone();
                     data["provenance"] = capture.provenance(edit.generation.as_ref());
                     p.inspected = true;
@@ -396,7 +422,10 @@ impl Sessions {
                 let (capture, edit) = self.take(media, &request["review"], true)?;
                 let prepared = edit.ok_or("Proposal already consumed")?;
                 capture.current(host)?;
-                host.apply_authored_edits(prepared.edit, prepared.generation, move |engine, _, _| {
+                let AuthoredEditReview::Prepared(edit) = prepared.edit else {
+                    return Err("Resolve the proposal errors before applying changes".into());
+                };
+                host.apply_authored_edits(edit, prepared.generation, move |engine, _, _| {
                     capture.check_extent(engine)?;
                     Ok(vec![])
                 })
@@ -432,11 +461,7 @@ impl Sessions {
         if review && !p.inspected {
             return Err("Inspect the reviewed changes before applying them".into());
         }
-        if review
-            && p.edit
-                .as_ref()
-                .is_some_and(|entry| entry.edit.review()["canApply"] != true)
-        {
+        if review && p.edit.as_ref().is_some_and(|entry| entry.data()["canApply"] != true) {
             return Err("Resolve the proposal errors before applying changes".into());
         }
         let p = slot.take().unwrap();

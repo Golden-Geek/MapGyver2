@@ -229,3 +229,49 @@ fn an_inspected_error_review_cannot_mutate_the_project_or_history() {
     assert_eq!(prior, rig.snapshot());
     assert_eq!(history, rig.host.history_state().unwrap());
 }
+
+#[test]
+fn surviving_track_blocks_removal_until_its_reference_is_repaired() {
+    let rig = Rig::new();
+    let sessions = Sessions::default();
+    let before = rig.snapshot();
+    let history = rig.host.history_state().unwrap();
+    let start = begin(&rig, &sessions);
+    let panel = key(&start, "parts", 1);
+    let track = key(&start, "tracks", 0);
+    let delete = json!({"kind":"delete","handle":panel});
+    let review = preview(&rig, &sessions, &start, json!([delete.clone()])).unwrap();
+    let inspect = ask(&rig, &sessions, json!({"kind":"inspect","review":review})).unwrap();
+    assert_eq!(inspect["canApply"], false);
+    assert!(inspect.get("pose").is_none());
+    assert_eq!(inspect["diff"]["items"].as_array().unwrap().len(), 1);
+    let issues = inspect["diff"]["diagnostics"].as_array().unwrap();
+    assert_eq!(issues.len(), 1);
+    assert_eq!(issues[0]["code"], "track_target_removed");
+    assert_eq!(issues[0]["subjects"], json!([track, panel]));
+    assert_eq!(issues[0]["time"]["lengthNs"], "1000000000");
+    assert!(ask(&rig, &sessions, json!({"kind":"apply","review":review})).is_err());
+    assert_eq!(before, rig.snapshot());
+    assert_eq!(history, rig.host.history_state().unwrap());
+
+    let pivot = key(&start, "parts", 0);
+    let repaired = preview(
+        &rig,
+        &sessions,
+        &start,
+        json!([delete,{
+            "kind":"reference","at":{"handle":track,"fields":["target"]},
+            "target":{"handle":pivot,"fields":[]}
+        }]),
+    )
+    .unwrap();
+    assert_ne!(review, repaired);
+    let reviewed = ask(&rig, &sessions, json!({"kind":"inspect","review":repaired})).unwrap();
+    assert_eq!(reviewed["canApply"], true);
+    assert!(reviewed.get("pose").is_some());
+    assert_eq!(reviewed["diff"]["diagnostics"], json!([]));
+    ask(&rig, &sessions, json!({"kind":"apply","review":repaired})).unwrap();
+    assert_eq!(history.undo_len + 1, rig.host.history_state().unwrap().undo_len);
+    rig.edit(UiEditIntent::Undo);
+    assert_eq!(before["graph"], rig.snapshot()["graph"]);
+}

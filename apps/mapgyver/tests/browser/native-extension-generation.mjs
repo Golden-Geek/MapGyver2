@@ -214,7 +214,7 @@ try {
 	assert.equal(node(panel.uuid).meta.label, 'Panel');
 	proof.cases.push(stage);
 
-	stage = 'review rename, replacement, local override and every removed track';
+	stage = 'block removal of two probes while their tracks still reference them';
 	const reserve = await add(node(parts.uuid), 'golden.extension.row', 'Reserve probe');
 	const secondTrack = await add(
 		node(child(child(clip, 'extension_settings'), 'tracks').uuid),
@@ -222,15 +222,33 @@ try {
 		'Reserve sweep'
 	);
 	await set(child(secondTrack, 'target'), { Reference: { uuid: reserve.uuid } });
-	const tools = page.getByRole('button', { name: 'Review refit', exact: true });
-	if (!(await tools.isVisible())) {
-		await (
-			await mediaRow()
-		)
-			.getByRole('button', { name: 'Open Inspection tools', exact: true })
-			.click();
+	const runTool = async (name) => {
+		const tool = page.getByRole('button', { name, exact: true });
+		if (!(await tool.isVisible())) {
+			await (
+				await mediaRow()
+			)
+				.getByRole('button', { name: 'Open Inspection tools', exact: true })
+				.click();
+		}
+		await tool.click();
+	};
+	await runTool('Retire probes');
+	const blocked = page.getByRole('dialog', { name: 'Retire probes' });
+	for (const label of ['Spare sweep', 'Reserve sweep']) {
+		await blocked.getByText(label + ' references a removed target', { exact: true }).waitFor();
 	}
-	await page.getByRole('button', { name: 'Review refit', exact: true }).click();
+	assert.equal(await blocked.getByText(/mapgyver.timeline · track_target_removed/).count(), 2);
+	assert(await blocked.getByRole('button', { name: 'Apply changes' }).isDisabled());
+	await blocked.screenshot({ path: path.join(root, 'track-conflict-review.png') });
+	await blocked.getByRole('button', { name: 'Discard' }).click();
+	await blocked.waitFor({ state: 'hidden' });
+	await refresh();
+	assert(node(copy.uuid) && node(reserve.uuid) && node(copyTrack.uuid) && node(secondTrack.uuid));
+	proof.cases.push(stage);
+
+	stage = 'review rename, replacement, local override and every removed track';
+	await runTool('Review refit');
 	const refit = page.getByRole('dialog', { name: 'Review refit' });
 	await refit.getByText('Panel → Sight panel', { exact: true }).waitFor();
 	assert.equal(await refit.getByText('Track removed', { exact: true }).count(), 2);

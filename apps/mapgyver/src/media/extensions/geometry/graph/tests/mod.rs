@@ -64,7 +64,8 @@ fn package() -> PackageArtifact {
     source["proposals"]["tools"] = json!([
         {"id":"calibrate","view":"assembly-tools","label":"Calibrate hinge"},
         {"id":"refit","view":"assembly-tools","label":"Review refit"},
-        {"id":"clearance","view":"assembly-tools","label":"Check clearance"}
+        {"id":"clearance","view":"assembly-tools","label":"Check clearance"},
+        {"id":"retire","view":"assembly-tools","label":"Retire probes"}
     ]);
     source["proposals"]["reviewMetadata"] = json!(true);
     let policy: crate::media::source_contract::Policy = serde_json::from_value(source["proposals"].clone()).unwrap();

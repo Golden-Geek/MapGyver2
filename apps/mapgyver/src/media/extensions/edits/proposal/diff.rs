@@ -46,9 +46,9 @@ struct Snapshot {
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct TimeRange {
-    start_ns: String,
-    length_ns: String,
+pub(super) struct TimeRange {
+    pub(super) start_ns: String,
+    pub(super) length_ns: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -272,7 +272,7 @@ struct ItemChange {
 
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum Severity {
+pub(super) enum Severity {
     Info,
     Warning,
     Error,
@@ -280,18 +280,18 @@ enum Severity {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Diagnostic {
-    code: String,
-    severity: Severity,
-    source: String,
-    subjects: Vec<LocalId>,
-    subject_paths: Vec<Vec<String>>,
+pub(super) struct Diagnostic {
+    pub(super) code: String,
+    pub(super) severity: Severity,
+    pub(super) source: String,
+    pub(super) subjects: Vec<LocalId>,
+    pub(super) subject_paths: Vec<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    time: Option<TimeRange>,
-    expected: String,
-    actual: String,
+    pub(super) time: Option<TimeRange>,
+    pub(super) expected: String,
+    pub(super) actual: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    remedy: Option<String>,
+    pub(super) remedy: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -305,6 +305,10 @@ pub(super) struct Diff {
 }
 
 impl Diff {
+    pub(super) fn add_diagnostics(&mut self, diagnostics: impl IntoIterator<Item = Diagnostic>) {
+        self.diagnostics.extend(diagnostics);
+    }
+
     pub(super) fn can_apply(&self) -> bool {
         self.diagnostics
             .iter()

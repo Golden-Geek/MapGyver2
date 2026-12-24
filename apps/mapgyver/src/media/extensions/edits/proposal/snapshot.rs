@@ -158,6 +158,7 @@ impl Bindings {
         &self,
         engine: &AppEngine,
         created: &BTreeMap<LocalId, NodeUuid>,
+        prior_addresses: Option<&BTreeMap<NodeUuid, Value>>,
     ) -> Result<Snapshot, String> {
         let mut view = Snapshot {
             handles: self
@@ -194,7 +195,11 @@ impl Bindings {
             view.visit(engine, id, item)?;
         }
         for (index, target) in view.links.drain(..) {
-            let value = match view.addresses.get(&target) {
+            // A rejected removal can leave the same reference on a surviving
+            // row. Preserve its captured address so it reads as a conflict
+            // rather than as an assignment to the reference field.
+            let address = view.addresses.get(&target).or_else(|| prior_addresses?.get(&target));
+            let value = match address {
                 Some(at) => json!({"kind":"reference","target":at}),
                 None => json!({"kind":"reference","unavailable":true}),
             };
@@ -207,7 +212,7 @@ impl Bindings {
 #[derive(Default)]
 pub(super) struct Snapshot {
     pub handles: BTreeMap<NodeUuid, LocalId>,
-    addresses: BTreeMap<NodeUuid, Value>,
+    pub(super) addresses: BTreeMap<NodeUuid, Value>,
     links: Vec<(usize, NodeUuid)>,
     items: Vec<Value>,
     fields: Vec<Value>,
