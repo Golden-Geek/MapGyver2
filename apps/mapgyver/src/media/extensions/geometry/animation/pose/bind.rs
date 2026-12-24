@@ -123,6 +123,7 @@ pub(super) fn compile(
         None => None,
     };
     let mut result = Compiled {
+        columns: geometry.columns.clone(),
         rows,
         indices,
         children,

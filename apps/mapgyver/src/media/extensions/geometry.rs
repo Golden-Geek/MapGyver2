@@ -3,7 +3,9 @@ use super::{
     AppEngine, AppNode, AuthoredDefinition, ChannelDefinition, ContractKey, ContractResult, DeclId, DiagnosticPhase,
     Field, LocalId, MediaKind, Node, NodeId, NodeUserPermissions, OnceLock, QualifiedId, Samples, Schema, field,
     input::{Lanes, declared_field, live_field},
-    invalid, string,
+    invalid,
+    source_contract::View,
+    string,
 };
 use crate::media::{ChannelNode, protocol::ChannelId, source_parameters::children};
 use golden_core::{
@@ -21,6 +23,7 @@ use serde::Deserialize;
 use std::sync::Arc;
 
 mod animation;
+mod graph;
 pub use animation::pose;
 pub(super) mod items;
 pub(in crate::media) use animation::authoring as track_authoring;
@@ -33,21 +36,12 @@ pub(super) fn key() -> &'static ContractKey {
     KEY.get_or_init(|| "golden.video.triangles@1".parse().unwrap())
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct View {
-    id: LocalId,
-    label: String,
-    enabled: bool,
-    resolve_when: Option<Path>,
-}
-
 type Path = Vec<LocalId>;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Binding {
-    views: Vec<View>,
+    pub(super) views: Vec<View>,
     uniforms: Vec<Path>,
     collection: Option<Path>,
     fields: Vec<Path>,
@@ -110,11 +104,29 @@ pub(super) fn schema() -> Schema {
 
 // The leading four slots are reserved for a live editor projection. A fifth selects
 // the channel at raster time. Neither input can change the shared compute program.
-const VIEW_SLOTS: usize = 5;
+const VIEW_SLOTS: usize = super::source_contract::VIEW_SLOTS as usize;
 
 fn vector(value: &super::ParamValue) -> Option<[f32; 4]> {
     let values = Lanes::from_value(value)?.values.map(|f| f as f32);
     values.iter().all(|v| v.is_finite()).then_some(values)
+}
+
+pub(super) fn install_channels(views: &[View], channels: &mut NodeTree) {
+    channels.children = views
+        .iter()
+        .map(|view| {
+            let mut channel = ChannelNode::from_definition(
+                view.label.trim().into(),
+                ChannelDefinition::for_media(MediaKind::Extension),
+            );
+            let meta = &mut channel.node_data_mut().meta;
+            meta.decl_id = DeclId(format!("view/{}", view.id.as_str()));
+            meta.can_be_disabled = true;
+            meta.enabled = view.enabled;
+            meta.user_permissions = NodeUserPermissions::none();
+            NodeTree::new(channel)
+        })
+        .collect();
 }
 
 impl Binding {
@@ -215,25 +227,6 @@ impl Binding {
                 .map_err(|message| reject(message))?;
         }
         Ok(())
-    }
-
-    pub(super) fn install_channels(&self, channels: &mut NodeTree) {
-        channels.children = self
-            .views
-            .iter()
-            .map(|view| {
-                let mut channel = ChannelNode::from_definition(
-                    view.label.trim().into(),
-                    ChannelDefinition::for_media(MediaKind::Extension),
-                );
-                let meta = &mut channel.node_data_mut().meta;
-                meta.decl_id = DeclId(format!("view/{}", view.id.as_str()));
-                meta.can_be_disabled = true;
-                meta.enabled = view.enabled;
-                meta.user_permissions = NodeUserPermissions::none();
-                NodeTree::new(channel)
-            })
-            .collect();
     }
 
     pub(super) fn capture(

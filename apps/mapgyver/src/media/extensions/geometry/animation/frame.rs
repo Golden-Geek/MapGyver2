@@ -24,6 +24,21 @@ pub(super) struct TimedValues {
     segments: HashMap<NodeId, Segment>,
 }
 impl TimedValues {
+    pub(super) fn retained_bytes(&self) -> usize {
+        let mut bytes = size_of::<Self>();
+        for segment in self.segments.values() {
+            let keys = segment
+                .progress
+                .iter()
+                .chain(segment.adjustments.iter().flatten().flatten())
+                .map(|curve| curve.key_count())
+                .sum::<usize>();
+            bytes = bytes.saturating_add(2 * size_of::<Segment>() + size_of::<Track>() * 4 + keys * 512);
+        }
+
+        bytes
+    }
+
     pub(super) fn compile(
         engine: &AppEngine,
         entries: Vec<Track>,
@@ -86,11 +101,18 @@ pub(in crate::media::extensions::geometry) struct Motion {
     uniforms: Vec<Lane>,
     rows: Vec<Lane>,
     retained: usize,
+    graph: Option<GraphFrames>,
 }
 
 impl PartialEq for Motion {
     fn eq(&self, other: &Self) -> bool {
-        self.owner == other.owner && Arc::ptr_eq(&self.clock, &other.clock)
+        self.owner == other.owner
+            && Arc::ptr_eq(&self.clock, &other.clock)
+            && match (&self.graph, &other.graph) {
+                (Some(a), Some(b)) => Arc::ptr_eq(&a.compiled, &b.compiled) && a.inputs == b.inputs,
+                (None, None) => true,
+                _ => false,
+            }
     }
 }
 impl std::fmt::Debug for Motion {
@@ -110,40 +132,10 @@ impl Binding {
         playback: &Playback<'_>,
         samples: &Samples,
     ) -> Result<Option<Arc<Motion>>, String> {
-        let Some(clock) = &playback.clock else { return Ok(None) };
-        if playback.parent.is_some() || playback.export {
+        let Some(mut motion) = Motion::start(engine, playback)? else {
             return Ok(None);
-        }
+        };
         let timeline = sequence::sequence_node(engine, playback.owner)?;
-        if !timeline.node_data().effective_enabled {
-            return Ok(None);
-        }
-        let timing = match clock.as_ref() {
-            FrameClock::Live(_) => {
-                let Some(cursor) = timeline.playback_cursor().filter(PlaybackCursor::is_playing) else {
-                    return Ok(None);
-                };
-                Timing::Live(cursor)
-            }
-            #[cfg(browser_preview)]
-            FrameClock::Recording => {
-                let score = timeline.compile(Vec::new())?;
-                Timing::Recording {
-                    duration: score.duration(),
-                    looping: score.looping,
-                }
-            }
-        };
-        let mut motion = Motion {
-            owner: playback.owner,
-            clock: clock.clone(),
-            timing,
-            fps: timeline.fps(),
-            fade: prepare_block_fade(engine).ok(),
-            uniforms: Vec::new(),
-            rows: Vec::new(),
-            retained: size_of::<Motion>(),
-        };
         let tracks = self.tracks(engine, layout, root, timeline, false)?;
         let mut slots: HashMap<NodeId, (bool, Vec<usize>)> = HashMap::new();
         let mut record = |scope, path: &Path, uniform, index| {
@@ -176,17 +168,7 @@ impl Binding {
                 continue;
             };
             let lane = self.compile_lane(engine, id, slots, entries, playback, samples.get(&id).cloned())?;
-            for segment in lane.motion.segments.values() {
-                let keys = segment
-                    .progress
-                    .iter()
-                    .chain(segment.adjustments.iter().flatten().flatten())
-                    .map(|curve| curve.key_count())
-                    .sum::<usize>();
-                motion.retained = motion
-                    .retained
-                    .saturating_add(2 * size_of::<Segment>() + size_of::<Track>() * 4 + keys * 512);
-            }
+            motion.retained += lane.motion.retained_bytes();
             motion.retained += 2 * size_of::<Lane>() + lane.slots.capacity() * size_of::<usize>();
             if uniform {
                 motion.uniforms.push(lane);
@@ -194,13 +176,7 @@ impl Binding {
                 motion.rows.push(lane);
             }
         }
-        if matches!(motion.timing, Timing::Live(_))
-            && let Some(crate::app::AppNode::Media(media)) = engine.nodes.get(playback.owner)
-            && let Some(param) =
-                children(engine, timeline.id()).find(|n| n.node_data().meta.decl_id.0.as_str() == "position_ms")
-        {
-            let _ = media.sampled_transport.set((timeline.id(), param.id()));
-        }
+        motion.mark_transport(engine)?;
         Ok(Some(Arc::new(motion)))
     }
 
@@ -283,7 +259,114 @@ impl Binding {
     }
 }
 
+struct GraphFrames {
+    compiled: Arc<pose::Compiled>,
+    inputs: Samples,
+    last: std::sync::Mutex<Option<(u64, Arc<pose::Draw>)>>,
+}
+
+impl GraphFrames {
+    fn sample(&self, at_ns: u64, timing: &Timing) -> Option<Arc<pose::Draw>> {
+        let mut last = self.last.lock().ok()?;
+        if let Some((at, frame)) = last.as_ref()
+            && *at == at_ns
+        {
+            return Some(frame.clone());
+        }
+        let clock = match timing {
+            Timing::Live(_) => pose::Clock::Playback,
+            #[cfg(browser_preview)]
+            Timing::Recording { .. } => pose::Clock::Recording,
+        };
+        let draw = Arc::new(
+            self.compiled
+                .draw(
+                    pose::Sample {
+                        at_ns,
+                        clock,
+                        view: None,
+                    },
+                    &self.inputs,
+                    &Samples::new(),
+                )
+                .ok()?,
+        );
+        *last = Some((at_ns, draw.clone()));
+        Some(draw)
+    }
+}
+
 impl Motion {
+    fn start(engine: &AppEngine, playback: &Playback<'_>) -> Result<Option<Self>, String> {
+        let Some(clock) = &playback.clock else { return Ok(None) };
+        if playback.parent.is_some() || playback.export {
+            return Ok(None);
+        }
+        let timeline = sequence::sequence_node(engine, playback.owner)?;
+        if !timeline.node_data().effective_enabled {
+            return Ok(None);
+        }
+        let timing = match clock.as_ref() {
+            FrameClock::Live(_) => {
+                let Some(cursor) = timeline.playback_cursor().filter(PlaybackCursor::is_playing) else {
+                    return Ok(None);
+                };
+                Timing::Live(cursor)
+            }
+            #[cfg(browser_preview)]
+            FrameClock::Recording => {
+                let score = timeline.compile(Vec::new())?;
+                Timing::Recording {
+                    duration: score.duration(),
+                    looping: score.looping,
+                }
+            }
+        };
+        Ok(Some(Motion {
+            graph: None,
+            owner: playback.owner,
+            clock: clock.clone(),
+            timing,
+            fps: timeline.fps(),
+            fade: prepare_block_fade(engine).ok(),
+            uniforms: Vec::new(),
+            rows: Vec::new(),
+            retained: size_of::<Motion>(),
+        }))
+    }
+
+    fn mark_transport(&self, engine: &AppEngine) -> Result<(), String> {
+        let timeline = sequence::sequence_node(engine, self.owner)?;
+        if matches!(self.timing, Timing::Live(_))
+            && let Some(crate::app::AppNode::Media(media)) = engine.nodes.get(self.owner)
+            && let Some(param) =
+                children(engine, timeline.id()).find(|n| n.node_data().meta.decl_id.0.as_str() == "position_ms")
+        {
+            let _ = media.sampled_transport.set((timeline.id(), param.id()));
+        }
+
+        Ok(())
+    }
+
+    pub(in crate::media::extensions::geometry) fn graph(
+        engine: &AppEngine,
+        playback: &Playback<'_>,
+        compiled: Arc<pose::Compiled>,
+        inputs: &Samples,
+    ) -> Result<Option<Arc<Self>>, String> {
+        let Some(mut motion) = Self::start(engine, playback)? else {
+            return Ok(None);
+        };
+        motion.retained += compiled.retained_bytes() + 2 * inputs.capacity() * size_of::<(NodeId, ParamValue)>();
+        motion.graph = Some(GraphFrames {
+            compiled,
+            inputs: inputs.clone(),
+            last: Default::default(),
+        });
+        motion.mark_transport(engine)?;
+        Ok(Some(Arc::new(motion)))
+    }
+
     fn position(&self, time: TimeSnapshot) -> Option<(u64, u64)> {
         let fps = u128::from(self.fps);
         let at = match &self.timing {
@@ -340,7 +423,16 @@ impl Motion {
 impl ProcedureFrameParameters for Motion {
     fn apply(&self, time: TimeSnapshot, parameters: &mut [[f32; 4]]) {
         if let Some((_, at)) = self.position(time) {
-            self.write(at, &self.uniforms, parameters);
+            if let Some(graph) = &self.graph {
+                // Preserve the per-view selector and projection prefix.
+                parameters[VIEW_SLOTS - 1][1] = 0.;
+                if let Some(draw) = graph.sample(at, &self.timing) {
+                    parameters[VIEW_SLOTS - 1][1] = draw.ids.len() as f32;
+                    parameters[VIEW_SLOTS..].copy_from_slice(&draw.uniforms);
+                }
+            } else {
+                self.write(at, &self.uniforms, parameters);
+            }
         }
     }
     fn retained_bytes(&self) -> usize {
@@ -356,9 +448,18 @@ pub(in crate::media::extensions::geometry) struct Rows {
 impl FrameImageSource for Rows {
     fn sample(&self, time: TimeSnapshot) -> Option<(NonZeroU64, Arc<ImageData>)> {
         let (key, at) = self.motion.position(time)?;
-        let mut rows = self.data.values.clone();
-        self.motion.write(at, &self.motion.rows, &mut rows);
-        let bytes = rows.iter().flatten().flat_map(|x| x.to_le_bytes()).collect();
+        let mut bytes: Vec<u8> = if let Some(graph) = &self.motion.graph {
+            let frame = graph.sample(at, &self.motion.timing)?;
+            frame.rows.iter().flatten().flat_map(|x| x.to_le_bytes()).collect()
+        } else {
+            let mut rows = self.data.values.clone();
+            self.motion.write(at, &self.motion.rows, &mut rows);
+            rows.iter().flatten().flat_map(|x| x.to_le_bytes()).collect()
+        };
+        if bytes.len() > self.data.values.len() * 16 {
+            return None;
+        }
+        bytes.resize(self.data.values.len() * 16, 0);
         let image = ImageData::new(self.descriptor, bytes).ok()?;
         Some((NonZeroU64::new(key.checked_add(1)?)?, Arc::new(image)))
     }

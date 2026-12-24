@@ -68,7 +68,7 @@ pub fn contribution() -> SchemaDocument {
     document(record(fields))
 }
 
-fn geometry() -> Schema {
+pub(in crate::media::extensions) fn geometry() -> Schema {
     let view = record(vec![
         field("id", id()),
         field("label", string(96)),

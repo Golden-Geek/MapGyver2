@@ -39,6 +39,7 @@ pub(in crate::media::extensions) fn describe(
     let active = timeline.node_data().effective_enabled;
     let playing = active && playing(engine, timeline);
     let playback = Playback {
+        graphs: &Default::default(),
         clock: None,
         owner,
         parent: None,
@@ -100,6 +101,7 @@ pub(in crate::media::extensions) fn frame_pose(
             layout,
             root,
             Playback {
+                graphs: &Default::default(),
                 clock: None,
                 owner,
                 parent: Some(source),
@@ -201,6 +203,7 @@ pub(in crate::media) fn prepare(engine: &AppEngine, payload: Value) -> Result<Ve
         engine,
         active.clone(),
         Playback {
+            graphs: &Default::default(),
             clock: None,
             owner,
             parent,

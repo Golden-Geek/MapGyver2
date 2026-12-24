@@ -18,11 +18,12 @@ pub(in crate::media) fn stage_plan(
     let mut owners = Owners::default();
     let mut next = 0;
     for (index, view) in frames.iter().enumerate() {
-        if view.empty() {
-            return Err("The draft has no drawable instances".into());
-        }
-        let (targets, draw) = owners.append(media, view, None, &mut plan, &mut next, limits)?;
-        let (_, operation) = resolve(view, targets.owner, draw, None, &mut plan, &mut next, extent)?;
+        let operation = if view.empty() {
+            RenderOperation::Clear(golden_video::LinearColor::TRANSPARENT)
+        } else {
+            let (targets, draw) = owners.append(media, view, None, &mut plan, &mut next, limits)?;
+            resolve(view, targets.owner, draw, None, &mut plan, &mut next, extent)?.1
+        };
         let source = allocate(&mut next)?;
         plan.passes.push(RenderPass {
             id: PassId::new(source.get()).unwrap(),

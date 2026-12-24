@@ -14,6 +14,7 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 
 mod geometry;
+pub(in crate::media::extensions) use geometry::VIEW_SLOTS;
 mod proposal;
 pub mod schema;
 pub use super::geometry::pose;

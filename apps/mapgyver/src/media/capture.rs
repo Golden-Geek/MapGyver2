@@ -514,6 +514,8 @@ fn capture_channels_at_sample(
         #[cfg(browser_preview)]
         CaptureTime::Recording(_) => super::extensions::geometry::FrameClock::Recording,
     });
+    #[cfg(particle_gpu)]
+    let graphs = std::cell::RefCell::default();
     let mut pending = std::collections::VecDeque::new();
     let mut hidden_roots = HashSet::new();
     for &reference in references {
@@ -1132,6 +1134,7 @@ fn capture_channels_at_sample(
                     playback.values(block_time),
                     #[cfg(particle_gpu)]
                     super::extensions::geometry::Playback {
+                        graphs: &graphs,
                         clock: Some(frame_clock.clone()),
                         owner: media.id(),
                         parent: playback.position(block_time),

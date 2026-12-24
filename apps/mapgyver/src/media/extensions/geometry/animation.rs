@@ -40,6 +40,7 @@ pub(in crate::media) enum FrameClock {
 }
 
 pub(in crate::media) struct Playback<'a> {
+    pub graphs: &'a std::cell::RefCell<HashMap<NodeId, std::sync::Arc<pose::Compiled>>>,
     pub owner: NodeId,
     pub parent: Option<u64>,
     pub export: bool,
@@ -673,7 +674,7 @@ fn spatial_angles(q: DQuat) -> [f64; 4] {
 fn quat(v: [f64; 4]) -> DQuat {
     DQuat::from_euler(EulerRot::ZYX, v[2].to_radians(), -v[1].to_radians(), -v[0].to_radians())
 }
-fn angles(q: DQuat) -> [f64; 4] {
+pub(super) fn angles(q: DQuat) -> [f64; 4] {
     let (z, y, x) = q.to_euler(EulerRot::ZYX);
     [-x.to_degrees(), -y.to_degrees(), z.to_degrees(), 0.]
 }

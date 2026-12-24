@@ -10,6 +10,8 @@ use std::{
 };
 
 mod bind;
+mod draw;
+pub use draw::Draw;
 #[cfg(test)]
 mod tests;
 
@@ -193,6 +195,7 @@ struct Cached {
 }
 
 pub struct Compiled {
+    columns: Vec<crate::media::extensions::source_contract::Column>,
     rows: Vec<Row>,
     indices: HashMap<NodeUuid, usize>,
     children: Vec<usize>,

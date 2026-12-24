@@ -97,78 +97,90 @@ struct Freeze {
 #[tauri::command]
 async fn freeze_frame(state: tauri::State<'_, Arc<Stage>>, request: Freeze) -> Result<Value, String> {
     run(state.inner().clone(), request.id, move |runtime, cancelled| {
-        let Freeze {
-            media,
-            guard: expected,
-            source: requested,
-            ..
-        } = request;
-        let original = expected.clone();
-        let (lease, key, source, input, mut result, extent) = runtime
-            .capture_app(move |engine| -> Result<_, String> {
-                guard(engine, media, &original)?;
-                let t = target(engine, media)?;
-                let lease = engine.authored_extension_lease(t.root).map_err(|e| e.to_string())?;
-                let key = t
-                    .generation
-                    .filter(|g| g.frame_guides)
-                    .ok_or("Missing frame service")?
-                    .service;
-                let (id, _) = authoring::media(engine, media)?;
-                let Some(AppNode::Media(node)) = engine.nodes.get(id) else {
-                    return Err("Expected media".into());
-                };
-                let (_, _, renderer) = active_source(engine, node)?;
+        freeze(runtime, request.media, request.guard, request.source, cancelled)
+    })
+    .await
+}
+
+pub(in crate::media::extensions) fn freeze(
+    runtime: &Host,
+    media: MediaId,
+    expected: Value,
+    requested: Option<u64>,
+    cancelled: &AtomicBool,
+) -> Result<Value, String> {
+    let original = expected.clone();
+    let (lease, key, source, input, mut result, extent) = runtime
+        .capture_app(move |engine| -> Result<_, String> {
+            guard(engine, media, &original)?;
+            let t = target(engine, media)?;
+            let lease = engine.authored_extension_lease(t.root).map_err(|e| e.to_string())?;
+            let (id, _) = authoring::media(engine, media)?;
+            let Some(AppNode::Media(node)) = engine.nodes.get(id) else {
+                return Err("Expected media".into());
+            };
+            let (_, active, renderer) = active_source(engine, node)?;
+            let size = super::frame_size(engine, media, active.graph.as_ref().map(|g| &g.review_view))?;
+            let key = t.generation.filter(|g| g.frame_guides).map(|g| g.service);
+            let (source, input, result) = if let Some(graph) = active.graph {
+                graph.freeze(engine, id, t.root, renderer, requested)?
+            } else {
+                if key.is_none() {
+                    return Err("Missing frame service".into());
+                }
                 let layout = t.geometry.ok_or("Missing geometry")?;
                 let (pose, time, at) =
                     crate::media::extensions::geometry::editor::frame_pose(engine, id, t.root, &layout, requested)?;
                 let (source, input, mut result) = layout.freeze(engine, t.root, renderer, &pose)?;
                 result["at"] = json!(at.to_string());
                 result["source"] = json!(time);
-                let size = super::frame_size(engine, media)?;
-                let scale = (1024.0 / f64::from(size.width().max(size.height()))).min(1.0);
-                let edge = |n: u32| (f64::from(n) * scale).round().max(1.0) as u32;
-                let extent = Extent2D::new(edge(size.width()), edge(size.height())).map_err(|e| e.to_string())?;
-                Ok((lease, key, source, input, result, extent))
-            })
-            .map_err(|e| e.to_string())??;
-        let check = || {
-            if cancelled.load(Ordering::Acquire) {
-                return Err("Snapshot cancelled".into());
-            }
-            lease.check().map_err(|e| e.to_string())
-        };
-        check()?;
+                (source, input, result)
+            };
+            let scale = (1024.0 / f64::from(size.width().max(size.height()))).min(1.0);
+            let edge = |n: u32| (f64::from(n) * scale).round().max(1.0) as u32;
+            let extent = Extent2D::new(edge(size.width()), edge(size.height())).map_err(|e| e.to_string())?;
+            Ok((lease, key, source, input, result, extent))
+        })
+        .map_err(|e| e.to_string())??;
+    let check = || {
+        if cancelled.load(Ordering::Acquire) {
+            return Err("Snapshot cancelled".into());
+        }
+        lease.check().map_err(|e| e.to_string())
+    };
+    check()?;
+    let guides = if let Some(key) = key {
         let method = runtime
             .resolve_published_service_method(&lease, &key, &"frame-guides".parse().unwrap())
             .map_err(|e| e.to_string())?
             .ok_or("Missing frame guides")?;
         let bytes = serde_json::to_vec(&input).map_err(|e| e.to_string())?;
-        let guides = runtime
-            .invoke_published_service_method(&method, &bytes)
-            .map_err(|e| e.to_string())?;
-        if guides["items"]
-            .as_array()
-            .is_none_or(|v| v.len() != result["targets"].as_array().unwrap().len())
-        {
-            return Err("Frame guide count differs from visible rows".into());
-        }
-        let prepared = [source.prepare(runtime)?];
-        let images = drafts::render(
-            runtime,
-            |limits| rendering::stage_plan(media, &prepared, extent, limits),
-            extent,
-            check,
-        )?;
-        check()?;
         runtime
-            .capture_app(move |engine| guard(engine, media, &expected))
-            .map_err(|e| e.to_string())??;
-        result["guides"] = guides;
-        result["image"] = json!(images.first().ok_or("Missing rendered frame")?);
-        Ok(result)
-    })
-    .await
+            .invoke_published_service_method(&method, &bytes)
+            .map_err(|e| e.to_string())?
+    } else {
+        result["guides"].take()
+    };
+    if guides["items"]
+        .as_array()
+        .is_none_or(|v| v.len() != result["targets"].as_array().unwrap().len())
+    {
+        return Err("Frame guide count differs from visible rows".into());
+    }
+    let prepared = [source.prepare(runtime)?];
+    let images = drafts::render(
+        runtime,
+        |limits| rendering::stage_plan(media, &prepared, extent, limits),
+        extent,
+        check,
+    )?;
+    check()?;
+    runtime
+        .capture_app(move |engine| guard(engine, media, &expected))
+        .map_err(|e| e.to_string())??;
+    result["guides"] = guides;
+    result["image"] = json!(images.first().ok_or("Missing rendered frame")?);
+    Ok(result)
 }
 
 fn guard(engine: &AppEngine, media: MediaId, expected: &Value) -> Result<(), String> {
@@ -205,7 +217,7 @@ fn stage(runtime: &Host, request: Request, cancelled: &AtomicBool) -> Result<Vec
             if !matches!(source.output, Output::Triangles) {
                 return Err("This source has no geometric preview".into());
             }
-            let size = super::frame_size(engine, media)?;
+            let size = super::frame_size(engine, media, None)?;
             let scale = (512.0 / f64::from(size.width().max(size.height()))).min(1.0);
             let edge = |n: u32| (f64::from(n) * scale).round().max(1.0) as u32;
             let extent = Extent2D::new(edge(size.width()), edge(size.height())).map_err(|e| e.to_string())?;

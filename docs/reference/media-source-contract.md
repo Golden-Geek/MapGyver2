@@ -117,6 +117,12 @@ with one vec4 per numeric uniform in declaration order. The program's
 `parameters` must equal five plus the uniform count. View metadata stays outside
 the shared numeric inputs.
 
+The fifth register is `[view, count, instancesPerRow, intermediate]`. Its
+first and last components are zero during compute. In raster passes, `view`
+is the zero-based declaration index and `intermediate` is one when a resolve
+pass follows. Select the review channel by its ID even if the first view is
+Depth. The host uses that channel's resolved extent for frame review.
+
 With a collection, supply one texture and declare its ordered `columns`.
 A `field` column reads a numeric row path. Spatial rows additionally require
 each computed column exactly once.
@@ -131,6 +137,22 @@ Zero-fill unused components. Keep the draw-index to row identity map in the host
 Only drawable rows enter the texture. A source without a collection has zero
 texture inputs and no columns. Reserve at least
 `max(1, collection.maxRows) × instancesPerRow` instances in the triangle program.
+
+The logical `count` is the number of drawable rows at the current sample.
+Pack them in authored collection order after filtering. Read a row at
+`instanceIndex / instancesPerRow`. A live procedure reserves enough texture
+height for rows whose visibility can change. Zero lanes pad the unused tail.
+Use `count` to skip inactive instances in both compute and raster, since the
+physical dispatch size can exceed the current count. With `drawEmpty`, a
+textured source can use the first group for a background at count zero. An
+untextured procedure always receives one group and a logical count of zero.
+An empty textured source without `drawEmpty` clears to transparent.
+
+Review inputs contain only the logical rows. The host pairs each guide with
+its row UUID from the same sample and retains the attachment graph, world
+pins and aggregate boxes locally. An empty assembly can remain selectable
+even when it contributes no guide or texture row. The host accepts up to
+64 attachment levels, counting the root as level one.
 
 Use the [derived guide schema](../../apps/mapgyver/src/media/extensions/source_contract/geometry.rs)
 for the `frame-guides` input. Each lane contains exactly four Numbers. The

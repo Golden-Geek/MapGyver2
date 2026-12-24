@@ -96,6 +96,9 @@ struct Source {
     generation: Option<generation::Binding>,
     #[cfg(particle_gpu)]
     geometry: Option<geometry::Binding>,
+    #[cfg(particle_gpu)]
+    #[serde(skip)]
+    graph: Option<source_contract::Geometry>,
 }
 
 #[derive(Deserialize)]
@@ -254,7 +257,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
             ..field("geometry", geometry::schema())
         },
     ]);
-    builder.catalog(ContractDescriptor {
+    let descriptor = ContractDescriptor {
         owner: "mapgyver".parse().unwrap(),
         key: source_key().clone(),
         minor: 19,
@@ -272,7 +275,23 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
         fallback: FallbackPolicy::RejectInvocation,
         preparation: PreparationPolicy::Prepare,
         retirement: RetirementPolicy::Cancel,
-    })?;
+    };
+    #[cfg(particle_gpu)]
+    if cfg!(feature = "media-source-v2") {
+        let mut fields = source_fields();
+        fields.push(Field {
+            required: false,
+            ..field("geometry", source_contract::schema::geometry())
+        });
+        builder.catalog(ContractDescriptor {
+            key: source_contract_key().clone(),
+            minor: 0,
+            documentation: "Declare named media views, a review view, scoped transform references, numeric output columns and typed animation tracks.".into(),
+            contribution: Some(document(Schema::Record { fields })),
+            ..descriptor.clone()
+        })?;
+    }
+    builder.catalog(descriptor)?;
     let rgba = super::prepared_color::schema();
     let input = NativeSchema::checked(
         document(Schema::List {
@@ -466,20 +485,21 @@ pub(crate) fn prepare_catalog(
     #[cfg(not(particle_gpu))]
     let _ = view;
     #[cfg(particle_gpu)]
-    match (&source.output, &source.geometry) {
-        (Output::Triangles, Some(layout)) => {
+    match (&source.output, &source.geometry, &source.graph) {
+        (Output::Triangles, layout, graph) => {
             let program =
                 golden_video::extension::TriangleProgram::read(context.artifact(), binding.declaration.data.as_ref())
                     .map_err(|error| invalid(DiagnosticPhase::Prepare, &error.to_string()))?;
-            layout.validate(
-                &program,
-                fields,
-                context,
-                timeline.as_ref(),
-                view.is_some_and(|view| view.category.as_deref() == Some("3D")),
-            )?;
+            let editor = view.is_some_and(|view| view.category.as_deref() == Some("3D"));
+            if let Some(graph) = graph {
+                graph.check_binding(&program, fields, context, timeline.as_ref(), editor)?;
+            } else if let Some(layout) = layout {
+                layout.validate(&program, fields, context, timeline.as_ref(), editor)?;
+            } else {
+                return Err(invalid(DiagnosticPhase::Prepare, "Missing geometry binding"));
+            }
         }
-        (Output::Triangles, None) | (_, Some(_)) => {
+        (_, Some(_), _) | (_, _, Some(_)) => {
             return Err(invalid(
                 DiagnosticPhase::Prepare,
                 "Only triangle sources require a geometry binding",
@@ -513,7 +533,11 @@ pub(crate) fn prepare_catalog(
             .bind_extension_source(&identity);
         #[cfg(particle_gpu)]
         if let Some(layout) = &source.geometry {
-            layout.install_channels(&mut media.children[0]);
+            geometry::install_channels(&layout.views, &mut media.children[0]);
+        }
+        #[cfg(particle_gpu)]
+        if let Some(graph) = &source.graph {
+            geometry::install_channels(&graph.views, &mut media.children[0]);
         }
         if let Some(binding) = &timeline {
             media.children.push(super::authoring::timeline_tree(
@@ -535,9 +559,37 @@ impl Source {
     }
 }
 
+fn is_source(key: &ContractKey) -> bool {
+    #[cfg(particle_gpu)]
+    if cfg!(feature = "media-source-v2") && key == source_contract_key() {
+        return true;
+    }
+    key == source_key()
+}
+
+#[cfg(particle_gpu)]
+fn source_contract_key() -> &'static ContractKey {
+    static KEY: OnceLock<ContractKey> = OnceLock::new();
+    KEY.get_or_init(|| source_contract::CONTRACT.parse().unwrap())
+}
+
 fn decode(entry: &ResolvedContribution) -> Option<Source> {
+    let data = entry.declaration.data.as_ref()?;
+    #[cfg(particle_gpu)]
+    if cfg!(feature = "media-source-v2") && entry.key.contract == *source_contract_key() {
+        let mut data = data.clone();
+        let graph = data
+            .as_object_mut()?
+            .remove("geometry")
+            .map(serde_json::from_value)
+            .transpose()
+            .ok()?;
+        let mut source: Source = serde_json::from_value(data).ok()?;
+        source.graph = graph;
+        return Some(source);
+    }
     (entry.key.contract == *source_key())
-        .then(|| serde_json::from_value(entry.declaration.data.as_ref()?.clone()).ok())
+        .then(|| serde_json::from_value(data.clone()).ok())
         .flatten()
 }
 
@@ -569,7 +621,7 @@ fn active_source(engine: &AppEngine, media: &super::MediaNode) -> Result<(NodeId
         .and_then(|plan| {
             plan.contributions
                 .iter()
-                .find(|entry| entry.key.contract == *source_key() && entry.key.implementation == identity)
+                .find(|entry| is_source(&entry.key.contract) && entry.key.implementation == identity)
         })
         .ok_or_else(|| format!("The active revision does not provide {identity}. Check Manage Extensions."))?;
     let source = decode(entry).ok_or_else(|| format!("The active revision has an invalid source for {identity}."))?;
@@ -634,10 +686,13 @@ pub(super) fn spatial_scene(engine: &AppEngine, payload: &serde_json::Value) -> 
     let Some(AppNode::Media(media)) = engine.nodes.get(id) else {
         return Err("Expected media".into());
     };
-    if let Ok((root, source, _)) = active_source(engine, media)
-        && let Some(binding) = source.geometry
-    {
-        return geometry::editor::describe(engine, id, root, &binding, payload.get("live"));
+    if let Ok((root, source, _)) = active_source(engine, media) {
+        if let Some(graph) = source.graph {
+            return edits::spatial_snapshot(engine, media, &graph);
+        }
+        if let Some(binding) = source.geometry {
+            return geometry::editor::describe(engine, id, root, &binding, payload.get("live"));
+        }
     }
     #[cfg(native_d3d11)]
     return scene::inspect(engine, payload);
@@ -676,13 +731,18 @@ pub(super) fn capture(
         }
         #[cfg(particle_gpu)]
         Output::Triangles => {
-            let layout = source.geometry.ok_or("Missing geometry bindings")?;
-            return Ok(Some(
-                match layout.capture(engine, root, renderer, _channel, samples, playback) {
-                    Ok(source) => CapturedSource::Geometry(source),
-                    Err(error) => CapturedSource::Failed(error.into()),
-                },
-            ));
+            let captured = if let Some(graph) = source.graph {
+                graph.capture(engine, root, renderer, _channel, samples, playback)
+            } else {
+                source
+                    .geometry
+                    .ok_or("Missing geometry bindings")?
+                    .capture(engine, root, renderer, _channel, samples, playback)
+            };
+            return Ok(Some(match captured {
+                Ok(source) => CapturedSource::Geometry(source),
+                Err(error) => CapturedSource::Failed(error.into()),
+            }));
         }
         #[cfg(particle_gpu)]
         Output::GpuField => {

@@ -125,14 +125,29 @@ pub(in crate::media) fn inspect(engine: &AppEngine, payload: &Value) -> Result<V
     snapshot(engine, target, input)
 }
 
-fn frame_size(engine: &AppEngine, media: MediaId) -> Result<golden_video::Extent2D, String> {
+pub(super) fn spatial_snapshot(
+    engine: &AppEngine,
+    node: &crate::media::MediaNode,
+    geometry: &super::source_contract::Geometry,
+) -> Result<Value, String> {
+    let media = MediaId(node.node_data().meta.uuid);
+    let t = target(engine, media)?;
+    let (_, mut result) = geometry.snapshot(engine, node.id(), None)?;
+    result["guard"] = t.guard;
+    result["extent"] = json!(frame_size(engine, media, Some(&geometry.review_view))?);
+    Ok(result)
+}
+
+fn frame_size(engine: &AppEngine, media: MediaId, review: Option<&LocalId>) -> Result<golden_video::Extent2D, String> {
     let (id, _) = authoring::media(engine, media)?;
     let Some(AppNode::Media(node)) = engine.nodes.get(id) else {
         return Err("Expected media".into());
     };
     let channel = children(engine, node.channels_node().ok_or("Missing channels")?)
-        .next()
-        .ok_or("Missing output")?;
+        .find(|child| {
+            review.is_none_or(|id| child.node_data().meta.decl_id.0.strip_prefix("view/") == Some(id.as_str()))
+        })
+        .ok_or("Missing review output")?;
     resolution::channel_extent(
         engine,
         ChannelReference {
@@ -189,7 +204,7 @@ pub(in crate::media) fn generation(engine: &AppEngine, payload: &Value, describe
         }
     }
     if binding.frame_size {
-        request["input"]["frameSize"] = json!(frame_size(engine, media)?);
+        request["input"]["frameSize"] = json!(frame_size(engine, media, None)?);
     }
     // Keep write paths and display labels in the trusted UI, outside the provider input.
     let mut text_fields = Vec::new();

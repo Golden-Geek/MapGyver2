@@ -23,7 +23,7 @@ pub struct Geometry {
 }
 
 #[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct View {
     pub id: LocalId,
     pub label: String,
@@ -31,7 +31,7 @@ pub struct View {
     pub resolve_when: Option<Path>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Column {
     Field { path: Path },
@@ -164,7 +164,7 @@ fn numeric(fields: &[AuthoredField], path: &Path) -> bool {
 }
 
 impl Geometry {
-    pub(super) fn validate(
+    pub(in crate::media::extensions) fn validate(
         &self,
         settings: &[AuthoredField],
         tracks: Option<&[AuthoredField]>,

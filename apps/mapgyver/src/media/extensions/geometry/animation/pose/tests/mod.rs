@@ -419,3 +419,53 @@ fn an_empty_spatial_collection_still_samples_camera_and_global_properties() {
     assert!(pose.world.is_empty() && pose.draw_rows.is_empty());
     assert_eq!(scalar(&pose.fields, graph.uniforms()[3]).unwrap(), 3.);
 }
+
+#[test]
+fn draw_columns_follow_declaration_order_and_guide_identity_stays_local() {
+    let mut rig = rotating(180.);
+    rig.geometry.columns.rotate_right(1);
+    rig.part(3, 0, DVec3::Y, DVec3::ZERO, 3., Surface::Visible);
+    let graph = rig.compile(2).unwrap();
+    let empty = Values::new();
+    let frame = graph.draw(key(NS / 2), &empty, &empty).unwrap();
+    assert_eq!(frame.ids, [uuid(2), uuid(3)]);
+    assert_eq!(frame.rows.len(), 8);
+    assert_eq!(frame.rows[0], [2., 4., 6., 0.]);
+    assert_eq!(frame.rows[1], [10., 0., -2., 0.]);
+    let q = std::f32::consts::FRAC_1_SQRT_2;
+    assert_eq!(frame.rows[2], [0., q, 0., q]);
+    assert_eq!(frame.rows[3], [1., 0., 0., 0.]);
+    assert_eq!(frame.rows[7], [3., 0., 0., 0.]);
+    let guides = frame.guide_input();
+    assert_eq!(guides.as_object().unwrap().len(), 2);
+    assert_eq!(guides["uniforms"].as_array().unwrap().len(), 4);
+    assert_eq!(guides["rows"], serde_json::json!([&frame.rows[..4], &frame.rows[4..]]));
+    let child = graph.rows()[graph.index(uuid(2)).unwrap()].spatial.as_ref().unwrap();
+    let override_draw = Values::from([(child.drawable, ParamValue::Bool(false))]);
+    let filtered = graph.draw(key(NS / 2), &empty, &override_draw).unwrap();
+    assert_eq!(filtered.ids, [uuid(3)]);
+    assert_eq!(filtered.rows, frame.rows[4..]);
+    for value in [f64::MAX, f64::MIN_POSITIVE] {
+        let scale = Values::from([(child.scale, ParamValue::Float(value))]);
+        assert!(graph.draw(key(0), &empty, &scale).is_err());
+    }
+}
+
+#[test]
+fn a_visibility_track_can_add_a_surface_without_uploading_its_empty_parent() {
+    let mut rig = Rig::new();
+    rig.part(1, 0, DVec3::ZERO, DVec3::ZERO, 1., Surface::Hidden);
+    rig.part(2, 1, DVec3::X, DVec3::ZERO, 1., Surface::Hidden);
+    let output = &mut rig.geometry.animation.as_mut().unwrap().outputs[0];
+    output.path = vec!["visible".parse().unwrap()];
+    output.mode = Mode::Step;
+    rig.track(2, "turn", ParamValue::Bool(false), ParamValue::Bool(true));
+    let graph = rig.compile(2).unwrap();
+    let empty = Values::new();
+    for (time, visible) in [(0, false), (NS * 3 / 4, true), (NS / 4, false)] {
+        let frame = graph.draw(key(time), &empty, &empty).unwrap();
+        assert_eq!(graph.capacity(&frame.pose), 1);
+        assert_eq!(frame.rows.len(), if visible { 4 } else { 0 });
+        assert_eq!(frame.ids.first().copied(), visible.then(|| uuid(2)));
+    }
+}
