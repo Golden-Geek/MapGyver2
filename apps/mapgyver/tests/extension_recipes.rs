@@ -81,12 +81,15 @@ fn exercise(runtime: &Runtime, root: &Path, packages: &Value) -> Value {
     let missing = json!({"status":"error","code":"provider_unavailable"});
     let build = json!({"op":"build","widthM":1,"angleDeg":90,"durationS":1});
     let panel = json!({"route":PANEL,"request":build});
+    let profiled = json!({"route":PANEL,"request":build,"childInput":"section"});
+    let no_profile = json!({"status":"error","code":"select_one_provider"});
     let section = json!({"route":SLIM,"widthM":2});
     assert_eq!(invoke(PUBLISHER, "list", json!(true)), json!([]));
     assert_eq!(invoke(PUBLISHER, "run", panel.clone()), missing);
     let kit = install("mechanisms");
     assert_eq!(invoke(PUBLISHER, "list", json!(true)), json!([PANEL]));
     assert_eq!(invoke(KIT, "sample", section.clone()), missing);
+    assert_eq!(invoke(PUBLISHER, "run", profiled.clone()), no_profile);
     let plinths = install("plinths");
     let sections = install("sections");
     let registry = runtime.extension_registry();
@@ -132,7 +135,15 @@ fn exercise(runtime: &Runtime, root: &Path, packages: &Value) -> Value {
         assert_eq!(reply, json!({"status":"ok","result":expected}));
     }
 
-    // This is a separate root service call. The recipe decision has already returned.
+    // The recipe uses the selected section inside the same publisher call.
+    let mut assembled = packages["kit"]["authorTest"]["tests"][0]["actual"].clone();
+    assembled["surfaces"][0]["dimensions"] = json!([1, 1.5, 0.02]);
+    assert_eq!(
+        invoke(PUBLISHER, "run", profiled.clone()),
+        json!({"status":"ok","result":assembled})
+    );
+
+    // The independent profile service remains usable too.
     let slim = json!({"status":"ok","profile":{"heightM":3,"thicknessM":0.04}});
     assert_eq!(
         invoke(KIT, "sample", json!({"widthM":2})),
@@ -152,6 +163,7 @@ fn exercise(runtime: &Runtime, root: &Path, packages: &Value) -> Value {
     assert_eq!(invoke(KIT, "sample", section.clone()), slim);
     assert_eq!(manager.status().active, active);
     manager.remove(&sections.package).unwrap();
+    assert_eq!(invoke(PUBLISHER, "run", profiled), no_profile);
     assert_eq!(invoke(KIT, "sample", section.clone()), missing);
 
     // Retire the publisher before consuming a pending reply. This tests the
