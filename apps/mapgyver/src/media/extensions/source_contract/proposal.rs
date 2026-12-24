@@ -66,9 +66,14 @@ impl From<Literal> for ParamValue {
 }
 
 impl Policy {
+    pub(super) fn bindings(&self) -> bool {
+        self.operations.iter().any(|op| op == "bind")
+    }
+
     pub fn result_schema(&self) -> SchemaDocument {
         schema::proposal_result(
             self.operations.iter().any(|op| op == "rename"),
+            self.bindings(),
             self.review_metadata,
             true,
         )
@@ -76,10 +81,11 @@ impl Policy {
 
     pub(super) fn accepts_result_schema(&self, output: &SchemaDocument) -> bool {
         let rename = self.operations.iter().any(|op| op == "rename");
+        let bind = self.bindings();
         *output == schema::result()
             || *output == self.result_schema()
-            || *output == schema::proposal_result(rename, false, false)
-            || (self.review_metadata && *output == schema::proposal_result(rename, true, false))
+            || *output == schema::proposal_result(rename, bind, false, false)
+            || (self.review_metadata && *output == schema::proposal_result(rename, bind, true, false))
     }
 
     pub(in crate::media::extensions) fn validate(&self, timeline: bool) -> Result<(), String> {
@@ -211,25 +217,36 @@ impl Policy {
                     Change::Set(at()?, literal.into())
                 }
                 "reference" => Change::Reference(at()?, entry.get("target").map(address).transpose()?),
+                "bind" => Change::Bind {
+                    anchor: address(&entry["anchor"])?,
+                    member: address(&entry["member"])?,
+                },
                 "enable" => Change::Enable(at()?, entry["enabled"].as_bool().unwrap()),
                 _ => return Err("Unknown change".into()),
             });
         }
         // References and parameter assignments may precede the target's creation.
+        let allowed = |path: &Address| scope.get(&path.handle).is_some_and(|root| self.roots.contains(root));
         for change in &changes {
             let at = match change {
                 Change::Reference(at, target) => {
                     if let Some(target) = target
-                        && !scope.get(&target.handle).is_some_and(|root| self.roots.contains(root))
+                        && !allowed(target)
                     {
                         return Err("Unknown or out of scope reference target".into());
                     }
                     at
                 }
+                Change::Bind { anchor, member } => {
+                    if !allowed(member) {
+                        return Err("Unknown or out of scope binding member".into());
+                    }
+                    anchor
+                }
                 Change::Set(at, _) | Change::Enable(at, _) => at,
                 _ => continue,
             };
-            if !scope.get(&at.handle).is_some_and(|root| self.roots.contains(root)) {
+            if !allowed(at) {
                 return Err(format!("Out of scope handle {}", at.handle));
             }
         }

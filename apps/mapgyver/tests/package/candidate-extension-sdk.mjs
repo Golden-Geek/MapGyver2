@@ -84,16 +84,21 @@ const media = description.contracts.find(
 	({ descriptor }) => descriptor.key === 'mapgyver.media.source@2'
 );
 assert.equal(media?.availability.kind, 'available');
-assert(media.descriptor.minor >= 6, 'The candidate must support reviewed generation repairs');
+assert(media.descriptor.minor >= 7, 'The candidate must support reviewed parameter bindings');
 const fields = media.descriptor.contribution.root.fields;
 const generation = fields.find(({ name }) => name === 'generation');
 assert(generation.schema.fields.some(({ name }) => name === 'repairs'));
 const contracts = await readFile(path.join(sdk, 'contracts.d.ts'), 'utf8');
-assert(contracts.includes('mapgyver.media.source@2') && contracts.includes('repairs'));
+assert(
+	contracts.includes('mapgyver.media.source@2') &&
+		contracts.includes('repairs') &&
+		contracts.includes('"bind"')
+);
 
 const packs = [
 	['inspection-rig', []],
 	['palette-tool', []],
+	['exposure-tool', []],
 	['rig-motion', ['inspection-rig']],
 	['rig-clearance', ['inspection-rig']]
 ];
@@ -133,7 +138,7 @@ assert(
 );
 
 const installed = {};
-for (const test of ['generation', 'assembly']) {
+for (const test of ['generation', 'assembly', 'bindings']) {
 	const script = fileURLToPath(
 		new URL('../browser/native-extension-' + test + '.mjs', import.meta.url)
 	);

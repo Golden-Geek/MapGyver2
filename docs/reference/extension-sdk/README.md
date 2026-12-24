@@ -42,7 +42,25 @@ check exports the complete SDK twice and compares it with the host's raw
 capability export. It builds the inspection rig and palette tool in independent
 author directories. The motion and clearance providers build against the
 inspection rig's exported publisher declarations. The same candidate
-executable installs the packaged archives and exercises both sources.
+executable installs the packages and verifies reviewed bindings in the palette
+and exposure tools.
+
+Require `mapgyver.media.source` major 2, minor 7 to declare `bind` in a
+proposal policy's operations. A binding addresses two writable parameters
+inside the captured media. The anchor supplies the initial value after
+explicit field edits. Once applied, either parameter can drive the other.
+A proposal may bind a parameter on a row it creates in the same transaction.
+
+```json
+{
+  "kind": "bind",
+  "anchor": { "handle": "settings", "fields": ["exposure"] },
+  "member": { "handle": "new-knob", "fields": ["gain"] }
+}
+```
+
+For reviewed generation that opts into both bindings and repairs, include
+`bind` alongside the existing variants in the repair input's `changes` list.
 
 To run the check locally, build `golden_extension_archive` and
 `golden_extension_test` in the pinned Golden checkout. Package the toolkit

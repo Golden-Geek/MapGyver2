@@ -410,6 +410,65 @@ fn decode_external_media_proposals() {
 }
 
 #[test]
+fn bind_requires_an_opted_in_operation_and_two_scoped_parameter_paths() {
+    let mut policy: mapgyver::media::source_contract::Policy =
+        serde_json::from_value(json!({"roots":["settings"],"operations":["create"]})).unwrap();
+    let handles = BTreeMap::from([
+        ("settings".parse().unwrap(), "settings".into()),
+        ("foreign".parse().unwrap(), "clip".into()),
+    ]);
+    let result = json!({"changes":[
+        {"kind":"bind","anchor":{"handle":"settings","fields":["exposure"]},
+                      "member":{"handle":"knob","fields":["gain"]}},
+        {"kind":"create","handle":"knob","parent":{"handle":"settings","fields":["knobs"]},
+                         "branch":"row","label":"Exposure knob"}
+    ]});
+    assert!(policy.decode(&result, &handles).is_err());
+    policy.operations.push("bind".into());
+    assert!(matches!(
+        policy.decode(&result, &handles).unwrap().as_slice(),
+        [Change::Bind { anchor, member }, Change::Create { .. }]
+            if anchor.handle.as_str() == "settings" && member.handle.as_str() == "knob"
+    ));
+    for (field, invalid) in [
+        ("/changes/0/anchor/handle", json!("foreign")),
+        ("/changes/0/member/handle", json!("foreign")),
+        ("/changes/0/member/handle", json!("unlisted")),
+        (
+            "/changes/0/member",
+            json!({"uuid":uuid::Uuid::new_v4(),"fields":["gain"]}),
+        ),
+    ] {
+        let mut attempt = result.clone();
+        *attempt.pointer_mut(field).unwrap() = invalid;
+        assert!(policy.decode(&attempt, &handles).is_err(), "{field}");
+    }
+
+    let preflight = |field: golden_core::extensions::Field| golden_core::extensions::SchemaDocument {
+        root: Schema::Record { fields: vec![field] },
+        ..schema::result()
+    };
+    let input = json!({"repair":{"changes":result["changes"],"diagnostics":[{
+        "code":"needs-edit","severity":"error","constraint":false,"source":"fixture",
+        "subjects":[],"expected":"A valid knob","actual":"A missing knob"
+    }],"omittedDiagnostics":0}});
+    assert!(
+        preflight(schema::repair_input())
+            .compile()
+            .unwrap()
+            .validate(&input)
+            .is_err()
+    );
+    assert!(
+        preflight(schema::binding_repair_input())
+            .compile()
+            .unwrap()
+            .validate(&input)
+            .is_ok()
+    );
+}
+
+#[test]
 fn approval_carries_only_the_review_handle() {
     let schema = schema::request().compile().unwrap();
     for request in [

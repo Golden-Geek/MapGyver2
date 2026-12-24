@@ -170,7 +170,7 @@ fn value() -> Schema {
     union(choices)
 }
 
-fn changes(rename: bool) -> Schema {
+fn changes(rename: bool, bind: bool) -> Schema {
     let address = || record(vec![field("handle", id()), field("fields", list(0, 16, id()))]);
     let mut operations = vec![
         (
@@ -201,16 +201,24 @@ fn changes(rename: bool) -> Schema {
     if rename {
         operations.push(("rename", vec![field("handle", id()), field("label", string(128))]));
     }
+    if bind {
+        operations.push(("bind", vec![field("anchor", address()), field("member", address())]));
+    }
     list(0, 4096, union(operations))
 }
 
 /// The package returns data. Approval and session identities are host-owned.
 pub fn result() -> SchemaDocument {
-    proposal_result(false, false, false)
+    proposal_result(false, false, false, false)
 }
 
-pub(super) fn proposal_result(rename: bool, metadata: bool, constraint_diagnostics: bool) -> SchemaDocument {
-    let mut fields = vec![field("changes", changes(rename))];
+pub(super) fn proposal_result(
+    rename: bool,
+    bind: bool,
+    metadata: bool,
+    constraint_diagnostics: bool,
+) -> SchemaDocument {
+    let mut fields = vec![field("changes", changes(rename, bind))];
     if metadata {
         fields.push(review_metadata(constraint_diagnostics));
     }
@@ -251,6 +259,15 @@ fn diagnostic_time() -> Schema {
 
 /// Optional `repair` field for an opted-in preflight method.
 pub fn repair_input() -> Field {
+    repair_input_for(false)
+}
+
+/// Repair input for a proposal policy that declares bidirectional bindings.
+pub fn binding_repair_input() -> Field {
+    repair_input_for(true)
+}
+
+pub(super) fn repair_input_for(bind: bool) -> Field {
     let diagnostic = record(vec![
         field("code", id()),
         field("severity", keys(&["info", "warning", "error"])),
@@ -265,7 +282,7 @@ pub fn repair_input() -> Field {
     optional(
         "repair",
         record(vec![
-            field("changes", changes(true)),
+            field("changes", changes(true, bind)),
             field("diagnostics", list(1, MAX_REPAIR_DIAGNOSTICS, diagnostic)),
             field(
                 "omittedDiagnostics",
@@ -362,7 +379,7 @@ pub fn request() -> SchemaDocument {
         ("begin", vec![]),
         (
             "preview",
-            vec![session(), field("changes", changes(true)), review_metadata(true)],
+            vec![session(), field("changes", changes(true, true)), review_metadata(true)],
         ),
         ("inspect", vec![review()]),
         ("apply", vec![review()]),

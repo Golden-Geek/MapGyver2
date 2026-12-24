@@ -44,6 +44,14 @@ struct Field {
 struct Snapshot {
     items: Vec<Item>,
     fields: Vec<Field>,
+    #[serde(default)]
+    bindings: Vec<BindingAddressPair>,
+}
+
+#[derive(Deserialize)]
+struct BindingAddressPair {
+    anchor: Address,
+    member: Address,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -94,6 +102,7 @@ struct Totals {
 struct Indexed {
     items: BTreeMap<LocalId, Entry>,
     fields: BTreeMap<LocalId, BTreeMap<Vec<LocalId>, Field>>,
+    bindings: Vec<BindingAddressPair>,
     siblings: BTreeMap<Address, Vec<LocalId>>,
     totals: Totals,
 }
@@ -104,10 +113,15 @@ impl Indexed {
         track_collection: Option<&LocalId>,
         animation: Option<&Animation>,
     ) -> Result<Self, String> {
-        let Snapshot { items, fields } = Snapshot::deserialize(snapshot).map_err(|error| error.to_string())?;
+        let Snapshot {
+            items,
+            fields,
+            bindings,
+        } = Snapshot::deserialize(snapshot).map_err(|error| error.to_string())?;
         let mut state = Self {
             items: BTreeMap::new(),
             fields: BTreeMap::new(),
+            bindings,
             siblings: BTreeMap::new(),
             totals: Totals::default(),
         };
@@ -234,6 +248,24 @@ impl Indexed {
         }
     }
 
+    fn binding_end(&self, at: &Address) -> Result<(Vec<String>, &Field), String> {
+        let item = self.items.get(&at.handle).ok_or("Missing binding item in review")?;
+        let field = self
+            .fields
+            .get(&at.handle)
+            .and_then(|fields| fields.get(&at.fields))
+            .ok_or("Missing binding field in review")?;
+        let mut path = item.item.path.clone();
+        path.extend(
+            at.fields
+                .iter()
+                .take(at.fields.len().saturating_sub(1))
+                .map(ToString::to_string),
+        );
+        path.push(field.label.clone());
+        Ok((path, field))
+    }
+
     fn shared_positions(&self, other: &Self) -> BTreeMap<LocalId, usize> {
         self.siblings
             .iter()
@@ -272,6 +304,13 @@ struct ItemChange {
     fields: Vec<FieldChange>,
 }
 
+#[derive(Serialize)]
+struct BindingChange {
+    anchor: Vec<String>,
+    member: Vec<String>,
+    value: ReviewValue,
+}
+
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum Severity {
@@ -302,6 +341,8 @@ pub(super) struct Diff {
     before: Totals,
     after: Totals,
     items: Vec<ItemChange>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    bindings: Vec<BindingChange>,
     diagnostics: Vec<Diagnostic>,
     replacements: Vec<metadata::Replacement>,
     overrides: Vec<metadata::Resolution>,
@@ -337,6 +378,24 @@ pub(super) fn compare(
         .and_then(|value| value.parse().ok());
     let before = Indexed::new(before, track_collection, animation)?;
     let after = Indexed::new(after, track_collection, animation)?;
+    let pairs = after
+        .bindings
+        .iter()
+        .map(|pair| {
+            let (anchor, field) = after.binding_end(&pair.anchor)?;
+            let (member, _) = after.binding_end(&pair.member)?;
+            Ok(BindingChange {
+                anchor,
+                member,
+                value: after.presentation(&field.value),
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let bound: BTreeSet<_> = after
+        .bindings
+        .iter()
+        .flat_map(|pair| [&pair.anchor.handle, &pair.member.handle])
+        .collect();
     let old_positions = before.shared_positions(&after);
     let new_positions = after.shared_positions(&before);
     let handles: BTreeSet<_> = before.items.keys().chain(after.items.keys()).collect();
@@ -396,6 +455,9 @@ pub(super) fn compare(
             }
             (None, None) => unreachable!("known handle"),
         }
+        if bound.contains(handle) {
+            changes.push("bound");
+        }
         if !changes.is_empty() {
             items.push(ItemChange {
                 handle: handle.clone(),
@@ -410,6 +472,7 @@ pub(super) fn compare(
         before: Totals::default(),
         after: Totals::default(),
         items,
+        bindings: pairs,
         diagnostics,
         replacements: Vec::new(),
         overrides: Vec::new(),

@@ -10,7 +10,8 @@
 		moved: 'Moved',
 		enabled: 'Enabled',
 		disabled: 'Disabled',
-		edited: 'Edited'
+		edited: 'Edited',
+		bound: 'Bound'
 	};
 	const kinds: Record<string, string> = {
 		settings: 'Media settings',
@@ -145,6 +146,17 @@
 		</ul>
 	{:else if review.canApply}
 		<p>No authored changes.</p>
+	{/if}
+	{#if review.diff.bindings?.length}
+		<ul aria-label="Parameter bindings">
+			{#each review.diff.bindings as binding}
+				<li>
+					<strong>Synchronize</strong>
+					<span>{binding.anchor.join(' / ')} ↔ {binding.member.join(' / ')}</span>
+					<code>{format(binding.value)}</code>
+				</li>
+			{/each}
+		</ul>
 	{/if}
 	{#if review.diff.replacements.length}
 		<ul aria-label="Replacements">

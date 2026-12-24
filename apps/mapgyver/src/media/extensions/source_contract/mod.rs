@@ -23,8 +23,18 @@ pub use geometry::{Animation, Camera, Column, Geometry, Layout, Mode, Output, Ro
 pub use proposal::Policy;
 
 pub const CONTRACT: &str = "mapgyver.media.source@2";
+pub const MINOR: u32 = 7;
 const ROOTS: &[&str] = &["settings", "cue", "layer", "clip"];
-const OPERATIONS: &[&str] = &["create", "set", "reference", "move", "enable", "delete", "rename"];
+const OPERATIONS: &[&str] = &[
+    "create",
+    "set",
+    "reference",
+    "move",
+    "enable",
+    "delete",
+    "rename",
+    "bind",
+];
 pub type Path = Vec<LocalId>;
 
 /// Inputs resolved by the host from one package. The triangle declaration comes
@@ -275,7 +285,7 @@ impl Generation {
         };
         if self.repairs
             && !matches!(&method("preflight")?.input.root,
-            Schema::Record { fields } if fields.contains(&schema::repair_input()))
+            Schema::Record { fields } if fields.contains(&schema::repair_input_for(policy.bindings())))
         {
             return Err("generation.repairs requires the optional repair input on preflight".into());
         }

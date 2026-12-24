@@ -5,9 +5,9 @@ const settings = 'studio.palette-tool:settings';
 export default defineExtension({
 	id: 'studio.palette-tool',
 	name: 'Palette Tool',
-	version: '1.0.0',
+	version: '1.1.0',
 	requires: [
-		{ id: 'mapgyver.media.source', major: 2, minMinor: 2 },
+		{ id: 'mapgyver.media.source', major: 2, minMinor: 7 },
 		{ id: 'mapgyver.media.render-color', major: 1, minMinor: 0 }
 	],
 	permissions: [
@@ -18,13 +18,24 @@ export default defineExtension({
 	authoredTypes: [
 		{
 			id: settings,
-			schema: 1,
+			schema: 2,
 			label: 'Palette Settings',
 			help: '',
 			fields: [
 				{
 					id: 'color',
 					label: 'Color',
+					help: '',
+					required: true,
+					definition: {
+						kind: 'parameter',
+						default: { Color: [1, 0, 0, 1] },
+						constraints: { policy: 'Reject' }
+					}
+				},
+				{
+					id: 'swatch',
+					label: 'Swatch',
 					help: '',
 					required: true,
 					definition: {
@@ -61,8 +72,11 @@ export default defineExtension({
 				editor: 'palette',
 				proposals: {
 					roots: ['settings'],
-					operations: ['set'],
-					tools: [{ view: 'palette', id: 'use-blue', label: 'Use blue' }]
+					operations: ['set', 'bind'],
+					tools: [
+						{ view: 'palette', id: 'use-blue', label: 'Use blue' },
+						{ view: 'palette', id: 'link-swatch', label: 'Link swatch' }
+					]
 				}
 			}
 		},

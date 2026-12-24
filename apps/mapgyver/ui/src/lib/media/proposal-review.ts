@@ -41,6 +41,7 @@ export type ProposalReview = {
 			changes: string[];
 			fields: FieldChange[];
 		}[];
+		bindings?: { anchor: string[]; member: string[]; value: ReviewValue }[];
 		diagnostics: Diagnostic[];
 		replacements: { before: Item; after: Item }[];
 		overrides: {

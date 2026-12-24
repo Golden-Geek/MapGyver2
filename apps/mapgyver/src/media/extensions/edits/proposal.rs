@@ -243,7 +243,25 @@ impl Capture {
         let after = self
             .bindings
             .describe(view, &summary.created, Some(&self.before_addresses))?;
-        let data = after.data();
+        let mut data = after.data();
+        if !summary.bindings.is_empty() {
+            let bindings = summary
+                .bindings
+                .iter()
+                .map(|pair| {
+                    let anchor = after
+                        .addresses
+                        .get(&pair.anchor)
+                        .ok_or("Missing staged binding anchor")?;
+                    let member = after
+                        .addresses
+                        .get(&pair.member)
+                        .ok_or("Missing staged binding member")?;
+                    Ok(json!({"anchor":anchor,"member":member}))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            data["bindings"] = json!(bindings);
+        }
         let moved = summary
             .moved
             .iter()

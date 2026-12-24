@@ -137,6 +137,10 @@ impl Bindings {
                         use_handle(&path.handle);
                     }
                 }
+                Change::Bind { anchor, member } => {
+                    use_handle(&anchor.handle);
+                    use_handle(&member.handle);
+                }
                 Change::Set(at, _) | Change::Enable(at, _) => use_handle(&at.handle),
             }
         }
