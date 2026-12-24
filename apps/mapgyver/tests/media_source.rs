@@ -412,6 +412,36 @@ fn proposals_decode_to_golden_changes_inside_captured_roots() {
 }
 
 #[test]
+#[ignore = "set MAPGYVER_PROPOSAL_CASES to an author-generated JSON file"]
+fn decode_external_media_proposals() {
+    // Exercise the real decoder without linking a source package into the host.
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Case {
+        policy: mapgyver::media::source_contract::Policy,
+        handles: BTreeMap<String, String>,
+        proposal: Value,
+    }
+
+    let path = std::env::var_os("MAPGYVER_PROPOSAL_CASES").expect("Missing proposal cases");
+    let cases: Vec<Case> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert!(!cases.is_empty());
+    for (index, case) in cases.into_iter().enumerate() {
+        let handles = case
+            .handles
+            .into_iter()
+            .map(|(key, root)| (key.parse().unwrap(), root))
+            .collect();
+        let edits = case
+            .policy
+            .decode(&case.proposal, &handles)
+            .unwrap_or_else(|e| panic!("case {index}: {e}"));
+        assert_eq!(edits.len(), case.proposal["changes"].as_array().unwrap().len());
+        println!("case {index} decoded {} edits", edits.len());
+    }
+}
+
+#[test]
 fn approval_carries_only_the_review_handle() {
     let schema = schema::request().compile().unwrap();
     for request in [
