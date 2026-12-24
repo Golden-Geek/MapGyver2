@@ -295,7 +295,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
         }
         builder.catalog(ContractDescriptor {
             key: source_contract_key().clone(),
-            minor: 4,
+            minor: 5,
             documentation: "Declare named media views, a review view, scoped transform references, numeric output columns, typed animation tracks and scoped tools for reviewed proposals. Check for the generation field to use route-bound desktop generation.".into(),
             contribution: Some(document(Schema::Record { fields })),
             ..descriptor.clone()

@@ -763,6 +763,7 @@ export class Generation {
 	}
 	async apply() {
 		if ((!this.patch && !this.proposalToken) || !this.current() || this.phase !== 'review') return;
+		if (this.proposalToken && !this.proposalReview?.canApply) return;
 		this.phase = 'applying';
 		try {
 			if (this.proposalToken) {

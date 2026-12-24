@@ -4,6 +4,7 @@ export default function render() {
 
 export function action({ id, input }) {
 	if (id === 'refit') return refit(input);
+	if (id === 'clearance') return clearance(input);
 	if (id !== 'calibrate') throw new Error('Unknown inspection tool');
 	const leaf = (field) => field.at.fields.at(-1);
 	const parent = input.fields.find((field) => leaf(field) === 'parent' && field.value.target)?.value
@@ -24,6 +25,28 @@ export function action({ id, input }) {
 				value: { kind: 'vec3', value: [0, 60, 0] }
 			}
 		]
+	};
+}
+
+function clearance(input) {
+	const panel = input.items.find(({ label }) => label === 'Panel');
+	const probe = input.items.find(({ label }) => label === 'Spare probe');
+	if (!panel || !probe) throw Error('Add the panel and spare probe.');
+	return {
+		changes: [{ kind: 'rename', handle: panel.handle, label: 'Review panel' }],
+		review: {
+			diagnostics: [
+				{
+					code: 'hinge-clearance',
+					severity: 'error',
+					subjects: [panel.handle, probe.handle],
+					time: { startNs: '0', lengthNs: '500000000' },
+					expected: 'Clearance of 0.1 m',
+					actual: 'Hinge clearance is 0.02 m',
+					remedy: 'Move the spare probe outward.'
+				}
+			]
+		}
 	};
 }
 
@@ -57,6 +80,15 @@ function refit(input) {
 				branch: 'row',
 				label: spare.label
 			}
-		]
+		],
+		review: {
+			replacements: [{ removed: spare.handle, added: 'replacement-probe' }],
+			overrides: [
+				{
+					at: { handle: panel.handle, fields: ['position'] },
+					decision: 'keep-local'
+				}
+			]
+		}
 	};
 }

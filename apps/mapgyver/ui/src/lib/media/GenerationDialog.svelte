@@ -146,7 +146,7 @@
 			});
 		}
 		if (job.phase === 'review' && (job.proposalReview || job.result)) {
-			if (job.proposalReview || job.result?.issues.length === 0)
+			if (job.proposalReview?.canApply ?? job.result?.issues.length === 0)
 				buttons.push({
 					id: 'apply',
 					label: 'Apply changes',

@@ -63,8 +63,11 @@ fn package() -> PackageArtifact {
         .push(json!("rename"));
     source["proposals"]["tools"] = json!([
         {"id":"calibrate","view":"assembly-tools","label":"Calibrate hinge"},
-        {"id":"refit","view":"assembly-tools","label":"Review refit"}
+        {"id":"refit","view":"assembly-tools","label":"Review refit"},
+        {"id":"clearance","view":"assembly-tools","label":"Check clearance"}
     ]);
+    source["proposals"]["reviewMetadata"] = json!(true);
+    let policy: crate::media::source_contract::Policy = serde_json::from_value(source["proposals"].clone()).unwrap();
     let mut types = rig_types();
     let fields = types[0]["fields"].as_array_mut().unwrap();
     let parts = fields.iter_mut().find(|f| f["id"] == "parts").unwrap();
@@ -81,7 +84,7 @@ fn package() -> PackageArtifact {
     source["geometry"]["camera"]["targetBounds"] = json!(["target-bounds"]);
     let manifest = json!({
         "format":"golden.package/1","sdkAbi":1,"id":"lab.rig","name":"Inspection","version":"1.0.0",
-        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":4},{"id":"golden.video.triangles","major":1,"minMinor":1}],
+        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":5},{"id":"golden.video.triangles","major":1,"minMinor":1}],
         "permissions":[
             {"kind":"gpu","scope":"triangles","required":true},
             {"kind":"aiGeneration","scope":"plan","required":false},
@@ -95,7 +98,7 @@ fn package() -> PackageArtifact {
         "publishes":[generation::motion()],
         "usesServices":[{"owner":"lab.rig","key":"lab.rig.plan@1",
             "methods":["preflight","prepare","finish","compose-generation"]}],
-        "publishesServices":[generation::service()],
+        "publishesServices":[generation::service(&policy)],
         "views":[
             {"id":"assembly-tools","label":"Inspection tools","target":"lab.rig:settings","module":"ui/tools.js"},
             {"id":"scene","label":"3D Editor","target":"lab.rig:settings","module":"ui/guide.js","category":"3D"}

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ProposalReview, ReviewValue, TimeRange } from './proposal-review';
+	import type { Diagnostic, ProposalReview, ReviewValue, TimeRange } from './proposal-review';
 
 	const { review }: { review: ProposalReview } = $props();
 	const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
@@ -21,6 +21,11 @@
 		layer: 'Layer',
 		cue: 'Cue'
 	};
+	const resolutions = {
+		'keep-local': 'Keep local',
+		'accept-generated': 'Accept generated',
+		detach: 'Detach'
+	};
 
 	const format = (entry: ReviewValue) =>
 		entry.reference ?? JSON.stringify(entry.value.value ?? entry.value);
@@ -34,17 +39,38 @@
 		return before === after ? after : before + ' → ' + after;
 	};
 	const diagnostics = $derived.by(() => {
-		const groups = new Map<string, typeof review.diff.diagnostics>();
+		const groups = new Map<string | undefined, Diagnostic[]>();
+		const changed = new Set(review.diff.items.map((item) => item.handle));
 		for (const issue of review.diff.diagnostics) {
-			const group = groups.get(issue.subject) ?? [];
+			const subject = issue.subjects.find((handle) => changed.has(handle));
+			const group = groups.get(subject) ?? [];
 			group.push(issue);
-			groups.set(issue.subject, group);
+			groups.set(subject, group);
 		}
 		return groups;
 	});
 </script>
 
+{#snippet diagnostic(issue: Diagnostic, showSubjects: boolean)}
+	<div class="diagnostic" class:blocking={issue.severity === 'error'}>
+		<strong>{issue.actual}</strong>
+		{#if issue.time}<span>{range(issue.time)}</span>{/if}
+		{#if showSubjects || issue.subjectPaths.length > 1}
+			<p>{issue.subjectPaths.map((path) => path.join(' / ')).join(' · ')}</p>
+		{/if}
+		<p>Expected {issue.expected}</p>
+		{#if issue.remedy}<p>{issue.remedy}</p>{/if}
+		<small class="severity">{issue.severity}</small><small>{issue.source} · {issue.code}</small>
+	</div>
+{/snippet}
+
 <section class="proposal">
+	{#if !review.canApply}<p role="alert">
+			Resolve the proposal errors before applying changes.
+		</p>{/if}
+	{#each diagnostics.get(undefined) ?? [] as issue}
+		{@render diagnostic(issue, true)}
+	{/each}
 	<div class="totals">
 		<span
 			><strong>{review.diff.items.length}</strong> affected {review.diff.items.length === 1
@@ -110,14 +136,7 @@
 							</dl>
 						{/if}
 						{#each diagnostics.get(item.handle) ?? [] as issue}
-							<div class="diagnostic">
-								<strong>{issue.actual}</strong>
-								{#if issue.time}<span>{range(issue.time)}</span>{/if}
-								<p>Expected {issue.expected.toLowerCase()}</p>
-								{#if issue.remedy}<p>{issue.remedy}</p>{/if}
-								<small class="severity">{issue.severity}</small><small
-									>{issue.source} · {issue.code}</small>
-							</div>
+							{@render diagnostic(issue, false)}
 						{/each}
 					</li>
 				{/if}
@@ -125,6 +144,31 @@
 		</ul>
 	{:else}
 		<p>No authored changes.</p>
+	{/if}
+	{#if review.diff.replacements.length}
+		<ul aria-label="Replacements">
+			{#each review.diff.replacements as pair}
+				<li>
+					<strong>Replaced</strong>
+					<span>{pair.before.path.join(' / ')} → {pair.after.path.join(' / ')}</span>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+	{#if review.diff.overrides.length}
+		<ul aria-label="Override decisions">
+			{#each review.diff.overrides as resolution}
+				<li>
+					<strong>{resolutions[resolution.decision]}</strong>
+					<span>{resolution.item.path.join(' / ')} · {resolution.field.label}</span>
+					<code
+						>{format(resolution.field.before)}
+						{#if resolution.decision !== 'keep-local'}
+							→ {format(resolution.field.after)}{/if}
+					</code>
+				</li>
+			{/each}
+		</ul>
 	{/if}
 	<details>
 		<summary>Source and resource estimates</summary>
@@ -285,6 +329,9 @@
 	}
 	.diagnostic > span {
 		margin-inline-start: 0.5rem;
+	}
+	.diagnostic.blocking {
+		border-inline-start-color: #db846e;
 	}
 	.severity {
 		text-transform: capitalize;

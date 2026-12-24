@@ -52,7 +52,18 @@ export default {
 						at: { handle: request.motion, fields: ['end'] },
 						value: { kind: 'vec3', value: [0, degrees, 0] }
 					}
-				]
+				],
+				review: {
+					diagnostics: [
+						{
+							code: 'motion-calibrated',
+							severity: 'info',
+							subjects: [request.motion],
+							expected: 'A calibrated angle',
+							actual: 'The motion kit calibrated the angle'
+						}
+					]
+				}
 			};
 		});
 	}

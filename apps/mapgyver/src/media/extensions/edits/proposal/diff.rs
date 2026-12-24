@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod metadata;
+pub(super) use metadata::Metadata;
+
 #[cfg(test)]
 #[path = "tests/diff.rs"]
 mod tests;
@@ -41,7 +44,7 @@ struct Snapshot {
     fields: Vec<Field>,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct TimeRange {
     start_ns: String,
@@ -73,6 +76,7 @@ struct ReviewItem {
 
 struct Entry {
     item: ReviewItem,
+    root: LocalId,
     parent: Option<Address>,
     clip: Option<TimeRange>,
     track_folder: bool,
@@ -114,6 +118,9 @@ impl Indexed {
         }
         for item in items {
             let group = item.parent.as_ref().and_then(|at| state.items.get(&at.handle));
+            let root = group
+                .map(|parent| parent.root.clone())
+                .unwrap_or_else(|| item.handle.clone());
             let in_tracks = group.is_some_and(|parent| {
                 parent.track_folder
                     || (parent.clip_root
@@ -155,6 +162,7 @@ impl Indexed {
             state.items.insert(
                 item.handle,
                 Entry {
+                    root,
                     item: ReviewItem {
                         label,
                         path,
@@ -262,17 +270,28 @@ struct ItemChange {
     fields: Vec<FieldChange>,
 }
 
+#[derive(Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum Severity {
+    Info,
+    Warning,
+    Error,
+}
+
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Diagnostic {
-    code: &'static str,
-    severity: &'static str,
-    source: &'static str,
-    subject: LocalId,
+    code: String,
+    severity: Severity,
+    source: String,
+    subjects: Vec<LocalId>,
+    subject_paths: Vec<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     time: Option<TimeRange>,
-    expected: &'static str,
-    actual: &'static str,
-    remedy: &'static str,
+    expected: String,
+    actual: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remedy: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -281,6 +300,16 @@ pub(super) struct Diff {
     after: Totals,
     items: Vec<ItemChange>,
     diagnostics: Vec<Diagnostic>,
+    replacements: Vec<metadata::Replacement>,
+    overrides: Vec<metadata::Resolution>,
+}
+
+impl Diff {
+    pub(super) fn can_apply(&self) -> bool {
+        self.diagnostics
+            .iter()
+            .all(|issue| !matches!(issue.severity, Severity::Error))
+    }
 }
 
 pub(super) fn compare(
@@ -289,7 +318,12 @@ pub(super) fn compare(
     moved: &BTreeSet<&LocalId>,
     track_collection: Option<&LocalId>,
     animation: Option<&Animation>,
+    metadata: &Metadata,
+    package: &str,
 ) -> Result<Diff, String> {
+    let duration_ns = before["timeline"]["durationNs"]
+        .as_str()
+        .and_then(|value| value.parse().ok());
     let before = Indexed::new(before, track_collection, animation)?;
     let after = Indexed::new(after, track_collection, animation)?;
     let old_positions = before.shared_positions(&after);
@@ -308,14 +342,15 @@ pub(super) fn compare(
                 changes.push("removed");
                 if let Some(track) = &original.item.track {
                     diagnostics.push(Diagnostic {
-                        code: "track_removed",
-                        severity: "warning",
-                        source: "mapgyver.timeline",
-                        subject: handle.clone(),
+                        code: "track_removed".into(),
+                        severity: Severity::Warning,
+                        source: "mapgyver.timeline".into(),
+                        subjects: vec![handle.clone()],
+                        subject_paths: vec![original.item.path.clone()],
                         time: track.time.clone(),
-                        expected: "Track retained",
-                        actual: "Track removed",
-                        remedy: "Discard this proposal to keep the track.",
+                        expected: "Track retained".into(),
+                        actual: "Track removed".into(),
+                        remedy: Some("Discard this proposal to keep the track.".into()),
                     });
                 }
             }
@@ -359,10 +394,16 @@ pub(super) fn compare(
             });
         }
     }
-    Ok(Diff {
-        before: before.totals,
-        after: after.totals,
+    let mut diff = Diff {
+        before: Totals::default(),
+        after: Totals::default(),
         items,
         diagnostics,
-    })
+        replacements: Vec::new(),
+        overrides: Vec::new(),
+    };
+    metadata.compare(&before, &after, duration_ns, package, &mut diff)?;
+    diff.before = before.totals;
+    diff.after = after.totals;
+    Ok(diff)
 }

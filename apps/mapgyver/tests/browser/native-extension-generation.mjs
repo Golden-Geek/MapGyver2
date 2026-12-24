@@ -164,6 +164,7 @@ try {
 	await startGeneration();
 	await generation.getByRole('list', { name: 'Proposed changes' }).waitFor();
 	assert.equal(await generation.getByRole('listitem').count(), 2);
+	await generation.getByText('The motion kit calibrated the angle', { exact: true }).waitFor();
 	await generation.getByText('Source and resource estimates').click();
 	await generation.getByText('lab.motion-kit:calibrated', { exact: false }).waitFor();
 	await generation.screenshot({ path: path.join(root, 'generation-review.png') });
@@ -193,8 +194,27 @@ try {
 	proof.cases.push(stage);
 	assert.equal(model.calls.length, 3);
 
-	stage = 'review rename, replacement and every removed track';
+	stage = 'block a tool proposal with a scoped clearance error';
 	await generation.getByRole('button', { name: 'Close', exact: true }).click();
+	await (
+		await mediaRow()
+	)
+		.getByRole('button', { name: 'Open Inspection tools', exact: true })
+		.click();
+	await page.getByRole('button', { name: 'Check clearance', exact: true }).click();
+	const clearance = page.getByRole('dialog', { name: 'Check clearance' });
+	await clearance.getByText('Hinge clearance is 0.02 m', { exact: true }).waitFor();
+	await clearance.getByText('Move the spare probe outward.', { exact: true }).waitFor();
+	await clearance.getByText(/extension:lab.rig · hinge-clearance/).waitFor();
+	assert(await clearance.getByRole('button', { name: 'Apply changes' }).isDisabled());
+	await clearance.screenshot({ path: path.join(root, 'clearance-review.png') });
+	await clearance.getByRole('button', { name: 'Discard' }).click();
+	await clearance.waitFor({ state: 'hidden' });
+	await refresh();
+	assert.equal(node(panel.uuid).meta.label, 'Panel');
+	proof.cases.push(stage);
+
+	stage = 'review rename, replacement, local override and every removed track';
 	const reserve = await add(node(parts.uuid), 'golden.extension.row', 'Reserve probe');
 	const secondTrack = await add(
 		node(child(child(clip, 'extension_settings'), 'tracks').uuid),
@@ -202,11 +222,14 @@ try {
 		'Reserve sweep'
 	);
 	await set(child(secondTrack, 'target'), { Reference: { uuid: reserve.uuid } });
-	await (
-		await mediaRow()
-	)
-		.getByRole('button', { name: 'Open Inspection tools', exact: true })
-		.click();
+	const tools = page.getByRole('button', { name: 'Review refit', exact: true });
+	if (!(await tools.isVisible())) {
+		await (
+			await mediaRow()
+		)
+			.getByRole('button', { name: 'Open Inspection tools', exact: true })
+			.click();
+	}
 	await page.getByRole('button', { name: 'Review refit', exact: true }).click();
 	const refit = page.getByRole('dialog', { name: 'Review refit' });
 	await refit.getByText('Panel → Sight panel', { exact: true }).waitFor();
@@ -224,6 +247,14 @@ try {
 	assert.equal(await probes.count(), 2);
 	await probes.getByText('Added', { exact: true }).waitFor();
 	await probes.getByText('Removed', { exact: true }).waitFor();
+	await refit
+		.getByRole('list', { name: 'Replacements' })
+		.getByText('Replaced', { exact: true })
+		.waitFor();
+	await refit
+		.getByRole('list', { name: 'Override decisions' })
+		.getByText('Keep local', { exact: true })
+		.waitFor();
 	await refit.getByText('Source and resource estimates').click();
 	await refit.getByText('Sampled geometry').waitFor();
 	await refit.screenshot({ path: path.join(root, 'refit-review.png') });

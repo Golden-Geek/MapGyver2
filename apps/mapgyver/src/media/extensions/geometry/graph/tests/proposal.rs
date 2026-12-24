@@ -198,3 +198,34 @@ fn invalid_topology_discard_replacement_and_stale_reviews_cannot_apply() {
     assert!(commit(stale).is_err());
     assert_eq!(current, rig.snapshot());
 }
+
+#[test]
+fn an_inspected_error_review_cannot_mutate_the_project_or_history() {
+    let rig = Rig::new();
+    let sessions = Sessions::default();
+    let prior = rig.snapshot();
+    let history = rig.host.history_state().unwrap();
+    let start = begin(&rig, &sessions);
+    let panel = key(&start, "parts", 1);
+    let review = ask(
+        &rig,
+        &sessions,
+        json!({
+            "kind":"preview", "session":start["session"],
+            "changes":[{"kind":"rename","handle":panel,"label":"New panel"}],
+            "review":{"diagnostics":[{"code":"clearance","severity":"error","subjects":[panel],
+                "expected":"Clearance of 0.1 m","actual":"Clearance of 0.02 m"}]}
+        }),
+    )
+    .unwrap()["review"]
+        .clone();
+    let inspect = json!({"kind":"inspect","review":review});
+    let result = ask(&rig, &sessions, inspect.clone()).unwrap();
+    assert_eq!(result["canApply"], false);
+    assert_eq!(result["diff"]["diagnostics"][0]["subjects"][0], panel);
+    let error = ask(&rig, &sessions, json!({"kind":"apply","review":review})).unwrap_err();
+    assert!(error.contains("Resolve the proposal errors"), "{error}");
+    assert_eq!(result, ask(&rig, &sessions, inspect).unwrap());
+    assert_eq!(prior, rig.snapshot());
+    assert_eq!(history, rig.host.history_state().unwrap());
+}

@@ -137,7 +137,7 @@ impl Sessions {
                 input,
                 images: request.images,
             };
-            let (mut output, session) = golden_core::host::generate_reviewed(
+            let (output, session) = golden_core::host::generate_reviewed(
                 window,
                 action,
                 config.expected.clone(),
@@ -150,7 +150,7 @@ impl Sessions {
             let host = host.clone();
             let prepared = async_runtime::spawn_blocking(move || {
                 host.check_generation(&session).map_err(|error| error.message)?;
-                let edit = capture.stage(&host, output.output["changes"].take())?;
+                let edit = capture.stage(&host, output.output)?;
                 host.check_generation(&session).map_err(|error| error.message)?;
                 Ok::<_, String>((
                     Review {

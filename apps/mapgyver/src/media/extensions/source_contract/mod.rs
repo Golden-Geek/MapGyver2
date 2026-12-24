@@ -277,7 +277,7 @@ impl Generation {
             }
         }
         let output = &method("compose-generation")?.output;
-        if *output != schema::result() && *output != policy.result_schema() {
+        if !policy.accepts_result_schema(output) {
             return Err("compose-generation.output must use the typed change set".into());
         }
         if self.frame_size && layout.is_none() {

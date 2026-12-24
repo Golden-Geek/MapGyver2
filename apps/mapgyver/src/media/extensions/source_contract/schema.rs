@@ -46,6 +46,7 @@ pub(in crate::media::extensions) fn proposals() -> Field {
         record(vec![
             field("roots", list(1, 4, keys(ROOTS))),
             field("operations", list(1, OPERATIONS.len() as u32, keys(OPERATIONS))),
+            optional("reviewMetadata", Schema::Boolean),
             optional(
                 "tools",
                 list(
@@ -202,11 +203,43 @@ fn changes(rename: bool) -> Schema {
 
 /// The package returns data. Approval and session identities are host-owned.
 pub fn result() -> SchemaDocument {
-    proposal_result(false)
+    proposal_result(false, false)
 }
 
-pub(super) fn proposal_result(rename: bool) -> SchemaDocument {
-    document(record(vec![field("changes", changes(rename))]))
+pub(super) fn proposal_result(rename: bool, metadata: bool) -> SchemaDocument {
+    let mut fields = vec![field("changes", changes(rename))];
+    if metadata {
+        fields.push(review_metadata());
+    }
+    document(record(fields))
+}
+
+fn review_metadata() -> Field {
+    let replacement = record(vec![field("removed", id()), field("added", id())]);
+    let resolution = record(vec![
+        field("at", record(vec![field("handle", id()), field("fields", path())])),
+        field("decision", keys(&["keep-local", "accept-generated", "detach"])),
+    ]);
+    let diagnostic = record(vec![
+        field("code", id()),
+        field("severity", keys(&["info", "warning", "error"])),
+        optional("subjects", list(1, 16, id())),
+        optional(
+            "time",
+            record(vec![field("startNs", string(20)), field("lengthNs", string(20))]),
+        ),
+        field("expected", string(512)),
+        field("actual", string(512)),
+        optional("remedy", string(512)),
+    ]);
+    optional(
+        "review",
+        record(vec![
+            optional("replacements", list(1, 256, replacement)),
+            optional("overrides", list(1, 256, resolution)),
+            optional("diagnostics", list(1, 256, diagnostic)),
+        ]),
+    )
 }
 
 /// Local input for the publisher. It describes only the scoped proposal
@@ -291,7 +324,10 @@ pub fn request() -> SchemaDocument {
     let review = || field("review", string(128));
     document(union(vec![
         ("begin", vec![]),
-        ("preview", vec![session(), field("changes", changes(true))]),
+        (
+            "preview",
+            vec![session(), field("changes", changes(true)), review_metadata()],
+        ),
         ("inspect", vec![review()]),
         ("apply", vec![review()]),
         ("discard", vec![session()]),

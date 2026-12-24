@@ -1,7 +1,7 @@
-use crate::media::source_contract::schema;
+use crate::media::source_contract::{Policy, schema};
 use serde_json::{Value, json};
 
-pub(super) fn service() -> Value {
+pub(super) fn service(policy: &Policy) -> Value {
     let text = json!({"kind":"string","maxBytes":256});
     let number = json!({"kind":"number"});
     let capture = json!({"kind":"record","fields":[
@@ -58,7 +58,7 @@ pub(super) fn service() -> Value {
         ]}),
         Value::Null,
     );
-    compose["output"] = json!(schema::result());
+    compose["output"] = json!(policy.result_schema());
     json!({"owner":"lab.rig","key":"lab.rig.plan@1","minor":0,"effect":"readOnly",
         "cancellation":"cancel","methods":[preflight,prepare,finish,compose]})
 }

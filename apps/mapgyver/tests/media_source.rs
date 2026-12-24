@@ -361,6 +361,15 @@ fn proposals_decode_to_golden_changes_inside_captured_roots() {
         assert!(policy.decode(&attempt, &handles).is_err(), "accepted {path}");
     }
     let mut policy = policy;
+    let mut reviewed = result.clone();
+    reviewed["review"] = json!({"diagnostics":[{"code":"clearance","severity":"warning",
+        "subjects":["joint"],"expected":"Clearance of 0.1 m","actual":"Clearance of 0.02 m"}]});
+    assert!(policy.decode(&reviewed, &handles).is_err());
+    policy.review_metadata = true;
+    assert!(policy.decode(&result, &handles).is_ok());
+    assert!(policy.decode(&reviewed, &handles).is_ok());
+    reviewed["review"]["diagnostics"][0]["source"] = json!("mapgyver.timeline");
+    assert!(policy.decode(&reviewed, &handles).is_err());
     policy.operations.retain(|op| op != "delete");
     assert!(
         policy

@@ -70,12 +70,14 @@
 			if (closed) return discard();
 			const proposal = (await invokeAction(tool.id, started.snapshot)) as {
 				changes?: unknown;
+				review?: unknown;
 			} | null;
 			if (closed) return;
 			const staged = await request<{ review: string }>(media, {
 				kind: 'preview',
 				session: started.session,
-				changes: proposal?.changes
+				changes: proposal?.changes,
+				review: proposal?.review
 			});
 			if (closed) return;
 			const data = await request<ProposalReview>(media, { kind: 'inspect', review: staged.review });
@@ -89,7 +91,7 @@
 	}
 
 	async function apply() {
-		if (closed || !review || !pending || busy) return;
+		if (closed || !review?.data.canApply || !pending || busy) return;
 		busy = true;
 		error = '';
 		try {
@@ -133,7 +135,13 @@
 			title={review.title}
 			{titleId}
 			actions={[
-				{ id: 'apply', label: 'Apply changes', tone: 'primary', disabled: busy, action: apply },
+				{
+					id: 'apply',
+					label: 'Apply changes',
+					tone: 'primary',
+					disabled: busy || !review.data.canApply,
+					action: apply
+				},
 				{ id: 'discard', label: 'Discard', defaultFocus: true, disabled: busy, action: discard }
 			]}>
 			<ProposalChanges review={review.data} />

@@ -201,20 +201,27 @@ impl Capture {
         Ok(())
     }
 
-    fn stage(self: &Arc<Self>, host: &Host, changes: Value) -> Result<PreparedEdit<Value>, String> {
+    fn stage(self: &Arc<Self>, host: &Host, result: Value) -> Result<PreparedEdit<Value>, String> {
         self.current(host)?;
-        let (scope, edits) = self.bindings.decode(&self.policy, &json!({"changes":changes}))?;
+        let (scope, edits) = self.bindings.decode(&self.policy, &result)?;
+        let metadata = diff::Metadata::read(&result["review"])?;
         let capture = self.clone();
         let prepared = host
             .prepare_authored_edits_with_context(Some(self.context.clone()), scope, edits, move |view, summary| {
-                capture.evaluate(view, summary, changes)
+                capture.evaluate(view, summary, result["changes"].clone(), &metadata)
             })
             .map_err(|e| e.to_string())?;
         self.current(host)?;
         Ok(prepared)
     }
 
-    fn evaluate(&self, view: &AppEngine, summary: &Summary, changes: Value) -> Result<Value, String> {
+    fn evaluate(
+        &self,
+        view: &AppEngine,
+        summary: &Summary,
+        changes: Value,
+        metadata: &diff::Metadata,
+    ) -> Result<Value, String> {
         let after = self.bindings.describe(view, &summary.created)?;
         let data = after.data();
         let moved = summary
@@ -222,9 +229,17 @@ impl Capture {
             .iter()
             .filter_map(|(id, _, _)| after.handles.get(id))
             .collect();
+        let diff = diff::compare(
+            &self.before,
+            &data,
+            &moved,
+            self.track_collection.as_ref(),
+            self.graph.as_ref().and_then(|g| g.animation.as_ref()),
+            metadata,
+            &self.publisher.selection.package.to_string(),
+        )?;
         let mut review = json!({"changes":changes,"after":data,
-            "diff":diff::compare(&self.before, &data, &moved, self.track_collection.as_ref(),
-                self.graph.as_ref().and_then(|g| g.animation.as_ref()))?,
+            "diff":diff,"canApply":diff.can_apply(),
             "resources":{"outputPixels": u64::from(self.extent.width()) * u64::from(self.extent.height())} });
         if let Some(graph) = &self.graph {
             let media = view.node_id_by_uuid(self.media.0).ok_or("Missing staged media")?;
@@ -352,7 +367,11 @@ impl Sessions {
                     p.inspected = false;
                     Ok(p.capture.clone())
                 })??;
-                let prepared = capture.stage(host, request["changes"].take())?;
+                let mut result = json!({"changes": request["changes"].take()});
+                if let Some(review) = request.as_object_mut().and_then(|fields| fields.remove("review")) {
+                    result["review"] = review;
+                }
+                let prepared = capture.stage(host, result)?;
                 self.access(media, &json!(revision), true, |p| {
                     p.edit = Some(Review {
                         edit: prepared,
@@ -412,6 +431,13 @@ impl Sessions {
         }
         if review && !p.inspected {
             return Err("Inspect the reviewed changes before applying them".into());
+        }
+        if review
+            && p.edit
+                .as_ref()
+                .is_some_and(|entry| entry.edit.review()["canApply"] != true)
+        {
+            return Err("Resolve the proposal errors before applying changes".into());
         }
         let p = slot.take().unwrap();
         Ok((p.capture, p.edit))

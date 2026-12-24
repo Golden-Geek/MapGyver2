@@ -9,7 +9,7 @@ contract. A host that advertises only major 1 cannot run these declarations.
 The opt-in desktop host exposes geometry from minor 0 and the `proposals`
 policy from minor 1. The optional `proposals.tools` field requires minor 2.
 The desktop `generation` field requires minor 3. Proposals that use
-`rename` require minor 4.
+`rename` require minor 4. Optional `proposals.reviewMetadata` requires minor 5.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -249,6 +249,8 @@ checks the final addresses, types, ownership and permissions during preflight.
 Renaming keeps the row's identity and its incoming references. The composer
 can keep its earlier output schema when only the package's manual tools use
 `rename`. A composer that proposes renames declares the extended change set.
+A composer that supplies review metadata uses the result schema exported by
+the opted-in policy. Existing changes-only results remain valid.
 
 The trusted desktop workbench owns the session. A package supplies change
 data. Keep project UUIDs, review tokens and the final Apply action in the
@@ -260,7 +262,7 @@ workbench. The proposal policy confers no direct access to desktop commands.
    References use the same addresses as edits. A link outside the snapshot
    is marked `unavailable`. Handles are local to the capture. Never cache them
    as identities across sessions.
-2. Send `session` and `changes` to `preview`. The host checks the policy,
+2. Send `session`, `changes` and any proposal `review` data to `preview`. The host checks the policy,
    prepares the edits in a detached copy of this media and evaluates the
    reviewed pose at the captured playhead. The validator can read clip timing
    and curves even when the change only edits settings. Only declared payload
@@ -287,6 +289,26 @@ used before staging. Resource estimates include authored item and track
 counts, review output pixels and the selected view's sampled triangle
 instances and packed row bytes.
 
+### Review metadata
+
+Set `proposals.reviewMetadata` to `true` and require minor 5 to include an optional
+`review` object alongside `changes`. Each list below is optional and accepts up to
+256 entries.
+
+| List | Data |
+| --- | --- |
+| `replacements` | `{ removed, added }` pairs a removed item with a newly added item of the same kind in the same captured root. Each handle is used once. |
+| `overrides` | `{ at, decision }` addresses a retained field. Use `keep-local` for an equal value, `accept-generated` for a changed value, or `detach` for a reference that is explicitly cleared. |
+| `diagnostics` | `{ code, severity, subjects?, time?, expected, actual, remedy? }` describes a rule check. Use a stable local ID for `code` and `info`, `warning` or `error` for severity. |
+
+Replacement and override entries describe the actual staged edits. Model
+regeneration policy and persistent provenance with the package's typed fields.
+Diagnostic subjects are up to 16 distinct captured or staged handles. For a
+timed diagnostic, use `{ startNs, lengthNs }` with decimal nanosecond strings
+describing a positive interval within the captured timeline. The host identifies
+the reporting package. Review errors disable Apply. Warnings and informational
+checks remain visible during approval.
+
 ### Package tools
 
 Declare each tool under `proposals.tools` with a local `id`, a button
@@ -297,7 +319,7 @@ permissions are approved on the active revision.
 
 Export a named `action({ id, input })` from the view module. The workbench
 passes the captured snapshot as `input` after the user selects the tool.
-Return the same `{ changes }` structure used for preview. The action
+Return the same `{ changes, review? }` structure used for preview. The action
 runs in the isolated editor worker. It has up to 1.5 seconds and a JSON
 input and output limit of 262,144 UTF-16 code units each.
 

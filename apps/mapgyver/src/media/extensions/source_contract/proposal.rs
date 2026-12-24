@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 pub struct Policy {
     pub roots: Vec<String>,
     pub operations: Vec<String>,
+    #[serde(default, rename = "reviewMetadata")]
+    pub review_metadata: bool,
     #[serde(default)]
     pub tools: Vec<Tool>,
 }
@@ -65,7 +67,13 @@ impl From<Literal> for ParamValue {
 
 impl Policy {
     pub fn result_schema(&self) -> SchemaDocument {
-        schema::proposal_result(self.operations.iter().any(|op| op == "rename"))
+        schema::proposal_result(self.operations.iter().any(|op| op == "rename"), self.review_metadata)
+    }
+
+    pub(super) fn accepts_result_schema(&self, output: &SchemaDocument) -> bool {
+        *output == schema::result()
+            || *output == self.result_schema()
+            || *output == schema::proposal_result(self.operations.iter().any(|op| op == "rename"), false)
     }
 
     pub(in crate::media::extensions) fn validate(&self, timeline: bool) -> Result<(), String> {

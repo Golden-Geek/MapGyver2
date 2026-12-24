@@ -16,17 +16,20 @@ type Item = {
 	track?: { property?: string; target?: string; time?: TimeRange };
 };
 type Totals = { items: number; tracks: number };
-type Diagnostic = {
+export type Diagnostic = {
 	code: string;
 	severity: 'warning' | 'error' | 'info';
 	source: string;
-	subject: string;
+	subjects: string[];
+	subjectPaths: string[][];
 	time?: TimeRange;
 	expected: string;
 	actual: string;
 	remedy?: string;
 };
+type FieldChange = { label: string; path: string[]; before: ReviewValue; after: ReviewValue };
 export type ProposalReview = {
+	canApply: boolean;
 	diff: {
 		before: Totals;
 		after: Totals;
@@ -35,9 +38,15 @@ export type ProposalReview = {
 			before: Item | null;
 			after: Item | null;
 			changes: string[];
-			fields: { label: string; path: string[]; before: ReviewValue; after: ReviewValue }[];
+			fields: FieldChange[];
 		}[];
 		diagnostics: Diagnostic[];
+		replacements: { before: Item; after: Item }[];
+		overrides: {
+			item: Item;
+			decision: 'keep-local' | 'accept-generated' | 'detach';
+			field: FieldChange;
+		}[];
 	};
 	resources: { outputPixels: number; instances?: number; rowTextureBytes?: number };
 	provenance: {
