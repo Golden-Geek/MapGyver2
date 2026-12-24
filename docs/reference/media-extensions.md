@@ -11,6 +11,9 @@ declare an extension and export the host SDK from the MapGyver build you target.
 
 For streamed geometry and the docked 3D editor, see [Streaming 3D sprite scenes](sprite-scenes.md).
 
+Open **Available** in Extension Manager to review releases from the
+[signed catalog](extension-catalog.md). File, Git and catalog installs resolve
+required dependencies together and present a single approval step.
 Choose **Install from File** in Extension Manager to approve the selected
 archive's scoped permissions and make it active. Installing a new archive for
 an active package updates it in the same step, including newly declared scopes.
@@ -22,7 +25,7 @@ native helpers use the [native trust review](../../golden/docs/architecture/nati
 Choose **Install from Git URL** and paste a public GitHub repository URL to
 download its latest stable release for review. The release tag must match the
 extension version and include one `.golden-extension` asset. Enable the
-downloaded revision after reviewing its permissions.
+downloaded revision with **Install and enable** after reviewing its permissions.
 
 The Extension Manager checks saved repository URLs when it opens. Use
 **Check for Updates** to refresh the results and **Review update** to download

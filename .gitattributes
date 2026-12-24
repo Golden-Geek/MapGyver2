@@ -1,4 +1,5 @@
 docs/product/manifests/** text eol=lf
+catalog/** text eol=lf
 # Qualification artifacts retain exact recorded bytes for checksum/reproduction audits.
 apps/mapgyver/tests/native/fixtures/mapgyver-*.json -text
 tools/mapgyver/tests/fixtures/mapgyver-*.json -text

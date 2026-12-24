@@ -1,6 +1,7 @@
 use golden_core::app::{DesktopHostConfig, FrontendDevServerConfig, ProjectFileSpec, ProjectLifecycle, UiServerConfig};
 
 pub(crate) mod labels;
+pub mod official_catalog;
 pub(crate) mod render_quality;
 mod updates;
 
@@ -329,6 +330,7 @@ pub fn run() -> std::io::Result<()> {
         }),
     };
     let mut services = golden_core::app::HostServices::default()
+        .with_extension_catalog(official_catalog::open()?)
         .with_desktop_plugin(crate::media::shader::library::plugin())
         .with_desktop_plugin(crate::media::explorer::plugin())
         .with_headless(move |runtime| {

@@ -1,0 +1,46 @@
+{
+  "sequence": 1,
+  "publishedAt": "2026-12-24T00:00:00Z",
+  "expiresAt": "2027-06-22T00:00:00Z",
+  "packages": [
+    {
+      "id": "studio.point-cloud",
+      "publisher": "Golden-Geek",
+      "repository": "PointCloud",
+      "releases": [
+        {
+          "version": "0.4.0",
+          "asset": "PointCloud-0.4.0.golden-extension",
+          "sha256": "e937ae8f03e468d574615b4680b6ef1b9a54c37f98c9cfc5e131c6bf7383f4b2",
+          "withdrawn": false
+        }
+      ]
+    },
+    {
+      "id": "studio.previs",
+      "publisher": "Golden-Geek",
+      "repository": "Previs",
+      "releases": [
+        {
+          "version": "0.29.0",
+          "asset": "Previs-0.29.0.golden-extension",
+          "sha256": "04becfe32bfc96d0a61758d4c524aad129107d9522ba68dbe861960e776e8ed0",
+          "withdrawn": false
+        }
+      ]
+    },
+    {
+      "id": "studio.slime",
+      "publisher": "Golden-Geek",
+      "repository": "Slime",
+      "releases": [
+        {
+          "version": "1.1.1",
+          "asset": "Slime-1.1.1.golden-extension",
+          "sha256": "cad6f82d39390ad3bc651007b3b5534c72c7f4dce56cea098024b40e74cd9ff2",
+          "withdrawn": false
+        }
+      ]
+    }
+  ]
+}

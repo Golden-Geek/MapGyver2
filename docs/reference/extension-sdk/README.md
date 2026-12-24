@@ -4,6 +4,21 @@ The standalone [MapGyver Extension SDK](https://github.com/Golden-Geek/MapGyverE
 provides a GitHub template and reusable package and release workflows. Pin its
 workflow to a commit to use the host export checked in at that same commit.
 
+## Distribution and dependencies
+
+MapGyver supports remote dependency downloads during user-initiated installation.
+This supersedes the earlier extension redesign plan's exclusion of remote downloads.
+Choose **Available**, **Install from File** or **Install from Git URL** in the
+desktop manager. Inspect the selected versions, sources, digests and permissions
+in the combined review before choosing **Install and enable**. Optional dependencies
+are opt-in. A project, prompt or extension cannot authorize installation.
+
+Declare required packages in `dependencies` with their IDs and version ranges.
+An omitted source requests the official catalog. For an off-list publisher, set
+`source` to an object such as `{"kind":"git","url":"https://github.com/example/Kit"}`.
+Declare host capabilities separately in `requires`. See the [official catalog
+guide](../extension-catalog.md) for admission, withdrawal and publication.
+
 ## Keep the standalone SDK current
 
 Review the SDK alongside any MapGyver change to public extension contracts,

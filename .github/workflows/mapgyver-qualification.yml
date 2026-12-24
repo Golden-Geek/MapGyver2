@@ -7,7 +7,7 @@ on:
         description: Platforms to qualify
         type: choice
         default: all
-        options: [all, desktop, linux-arm, windows-x64, windows-arm64, extension-previs, extension-installed-sdk, extension-lifecycle, extension-video, extension-audio, extension-timeline, extension-graph, extension-resources, extension-native-control, extension-native-linux, extension-native-macos, extension-native-external, extension-native-gpu]
+        options: [all, desktop, linux-arm, windows-x64, windows-arm64, extension-catalog, extension-previs, extension-installed-sdk, extension-lifecycle, extension-video, extension-audio, extension-timeline, extension-graph, extension-resources, extension-native-control, extension-native-linux, extension-native-macos, extension-native-external, extension-native-gpu]
       package_run:
         description: Installer run for extension-installed-sdk or optional reuse with extension-previs
         type: string
@@ -396,6 +396,41 @@ jobs:
             ${{ runner.temp }}/installed-sdk/sdk/trail-field-host/host.log
             ${{ runner.temp }}/installed-sdk/sdk/trail-field-host/last-preview.jpg
           if-no-files-found: ignore
+
+  extension-catalog:
+    if: inputs.platform == 'all' || inputs.platform == 'extension-catalog'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Install the pinned Rust toolchain
+        shell: pwsh
+        run: ./tools/bootstrap/install-rust-toolchain.ps1
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Build the archive inspector
+        working-directory: golden
+        run: cargo build --locked -p golden_extensions --bin golden_extension_archive
+      - name: Verify the ownership and withdrawal policy
+        run: node --test tools/release/tests/catalog.test.mjs
+      - name: Match the signed seed to inspected public releases
+        run: node tools/release/catalog.mjs verify
+      - run: npm ci
+      - run: npm run check:mapgyver
+      - name: Build the desktop host with the verified catalog
+        run: cargo build --locked -p MapGyver --no-default-features --features native-video --bin MapGyver
+      - name: Resolve every published version against a clean host
+        run: cargo test-fast --locked -p MapGyver --no-default-features --features native-video --test extension_catalog -- --include-ignored --nocapture --test-threads=1
+      - name: Review and install from the desktop catalog
+        run: node apps/mapgyver/tests/browser/native-extension-catalog.mjs
 
   extension-lifecycle:
     if: inputs.platform == 'extension-lifecycle'
