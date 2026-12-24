@@ -49,11 +49,21 @@ fn package() -> PackageArtifact {
     }
     camera["geometry"]["columns"] = json!([]);
     camera["geometry"]["instancesPerRow"] = json!(1);
+    source["editor"] = json!("scene");
+    let mut types = rig_types();
+    let fields = types[0]["fields"].as_array_mut().unwrap();
+    for (key, id) in [("eyeParent", "eye-parent"), ("targetParent", "target-parent")] {
+        fields.push(param(id, ParamValue::Reference(NodeReference::empty())));
+        source["geometry"]["camera"][key] = json!([id]);
+    }
+    fields.push(param("target-bounds", ParamValue::Bool(false)));
+    source["geometry"]["camera"]["targetBounds"] = json!(["target-bounds"]);
     let manifest = json!({
         "format":"golden.package/1","sdkAbi":1,"id":"lab.rig","name":"Inspection","version":"1.0.0",
         "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":0},{"id":"golden.video.triangles","major":1,"minMinor":1}],
         "permissions":[{"kind":"gpu","scope":"triangles","required":true}],
-        "authoredTypes":rig_types(),
+        "authoredTypes":types,
+        "views":[{"id":"scene","label":"3D Editor","target":"lab.rig:settings","module":"ui/guide.js","category":"3D"}],
         "contributes":[
             {"id":"lens","contract":"mapgyver.media.source","major":2,"kind":"contribute","data":camera},
             {"id":"background","contract":"golden.video.triangles","major":1,"kind":"contribute","execution":"video",
@@ -67,6 +77,10 @@ fn package() -> PackageArtifact {
     let camera_program =
         json!({"shader":"camera.wgsl","capacity":1,"stride":16,"vertices":3,"parameters":9,"inputs":0});
     let assets = [
+        (
+            "ui/guide.js".parse().unwrap(),
+            b"export default function mount() {}".to_vec(),
+        ),
         (
             "camera.json".parse().unwrap(),
             serde_json::to_vec(&camera_program).unwrap(),
@@ -109,6 +123,29 @@ struct Rig {
 }
 
 impl Rig {
+    fn request(&self, snapshot: &Value, action: Value) -> UiEditIntent {
+        UiEditIntent::InvokeAppOperation {
+            namespace: MEDIA_NAMESPACE.into(),
+            operation: "editSpatialGraph".into(),
+            payload: json!({"media":self.color.media,"guard":snapshot["guard"],"at":snapshot["at"],"action":action}),
+        }
+    }
+
+    fn apply(&self, action: Value) {
+        self.edit(self.request(&self.snapshot(), action));
+    }
+
+    fn reject(&self, snapshot: &Value, action: Value) {
+        let before = self.snapshot();
+        let ack = self
+            .host
+            .apply_ui_transaction(self.request(snapshot, action), None)
+            .unwrap()
+            .acknowledgement;
+        assert!(!ack.success, "{ack:?}");
+        assert_eq!(before, self.snapshot());
+    }
+
     fn new() -> Self {
         let profile = tempfile::tempdir().unwrap();
         let mut engine = create_new_project_engine::<AppNode>().unwrap();
@@ -291,8 +328,155 @@ fn assert_pin(values: &[[f32; 4]]) {
     assert!(pin.abs_diff_eq(glam::Vec3::X, 1e-5), "{pin:?}");
 }
 
+fn close(actual: &Value, expected: [f64; 3]) {
+    for (i, n) in expected.into_iter().enumerate() {
+        assert!(
+            (actual[i].as_f64().unwrap() - n).abs() < 1e-8,
+            "{actual} != {expected:?}"
+        );
+    }
+}
+
+#[test]
+fn world_handles_invert_parent_and_group_updates_into_one_undo() {
+    let rig = Rig::new();
+    let before = rig.snapshot();
+    let pivot = &before["graph"][0]["id"];
+    let panel = rig.panel_id;
+    rig.apply(json!({"kind":"transform","row":pivot,"rotation":[0,0,90],"scale":2}));
+    let mut start = rig.snapshot();
+    rig.edit(UiEditIntent::BeginEdit {
+        client_edit_id: "handle".into(),
+        label: Some("Move".into()),
+    });
+    for x in [2, 3] {
+        rig.edit(rig.request(&start, json!({"kind":"transform","row":panel,"position":[x,4,0]})));
+        start = rig.snapshot();
+    }
+    rig.edit(UiEditIntent::EndEdit {
+        client_edit_id: "handle".into(),
+    });
+    close(&rig.snapshot()["graph"][1]["pin"], [3., 4., 0.]);
+    rig.edit(UiEditIntent::Undo);
+    close(&rig.snapshot()["graph"][1]["pin"], [1., 0., 0.]);
+    rig.apply(json!({"kind":"transform","row":panel,"scale":3,"rotation":[0,0,30]}));
+    let moved = rig.snapshot();
+    let row = &moved["graph"][1];
+    close(&row["angles"], [0., 0., 30.]);
+    assert_eq!(row["scale"], 3.);
+    rig.apply(json!({"kind":"pivot","row":panel,"point":[-2,3,1]}));
+    let adjusted = rig.snapshot();
+    close(&adjusted["graph"][1]["pin"], [-2., 3., 1.]);
+    close(
+        &adjusted["graph"][1]["origin"],
+        serde_json::from_value(row["origin"].clone()).unwrap(),
+    );
+    let media = rig.media;
+    for (field, value) in [
+        ("eye-parent", ParamValue::Reference(NodeReference::new(panel))),
+        (
+            "target-parent",
+            ParamValue::Reference(NodeReference::new(serde_json::from_value(pivot.clone()).unwrap())),
+        ),
+        ("target-bounds", ParamValue::Bool(true)),
+    ] {
+        let node = rig
+            .host
+            .capture_app(move |engine| {
+                let settings = crate::media::extensions::settings_node(engine, media).unwrap();
+                children(engine, settings)
+                    .find(|n| n.node_data().meta.decl_id.0 == field)
+                    .unwrap()
+                    .id()
+            })
+            .unwrap();
+        rig.edit(UiEditIntent::SetParam {
+            node,
+            value,
+            behaviour: ParameterEventBehaviour::Append,
+        });
+    }
+    close(
+        &rig.snapshot()["guides"]["target"],
+        serde_json::from_value(row["origin"].clone()).unwrap(),
+    );
+    rig.apply(json!({"kind":"camera","eye":[0,1,-6],"target":[0,1,0]}));
+    close(&rig.snapshot()["guides"]["eye"], [0., 1., -6.]);
+    close(&rig.snapshot()["guides"]["target"], [0., 1., 0.]);
+}
+
+#[test]
+fn reparent_preserves_the_sampled_hinge_or_keeps_local_and_rejects_stale_or_invalid_actions() {
+    let rig = Rig::new();
+    let panel = rig.panel_id;
+    let initial = rig.snapshot();
+    let pivot = &initial["graph"][0]["id"];
+    let detach = |mode: &str| json!({"kind":"reparent","row":panel,"parent":null,"mode":mode,"confirmPathChange":true});
+    rig.reject(
+        &initial,
+        json!({"kind":"reparent","row":panel,"parent":null,"mode":"world"}),
+    );
+    rig.reject(
+        &initial,
+        json!({"kind":"reparent","row":pivot,"parent":panel,"mode":"local","confirmPathChange":true}),
+    );
+    rig.reject(&initial, detach("path"));
+    rig.reject(
+        &initial,
+        json!({"kind":"transform","row":panel,"scale":0,"position":[2,1,0]}),
+    );
+    rig.reject(&initial, json!({"kind":"transform","row":rig.camera.media,"scale":2}));
+    let mut stale = initial.clone();
+    stale["at"] = json!("500000000");
+    rig.reject(&stale, detach("world"));
+    rig.apply(detach("local"));
+    close(&rig.snapshot()["graph"][1]["pin"], [0., 0., 0.]);
+    rig.reject(&initial, detach("world"));
+    rig.edit(UiEditIntent::Undo);
+    rig.apply(json!({"kind":"transform","row":pivot,"rotation":[0,0,90],"scale":2}));
+    let media = rig.media;
+    let position = rig
+        .host
+        .capture_app(move |engine| {
+            let timeline = sequence::sequence_node(engine, media).unwrap();
+            children(engine, timeline.id())
+                .find(|n| n.node_data().meta.decl_id.0 == "position_ms")
+                .unwrap()
+                .id()
+        })
+        .unwrap();
+    rig.edit(UiEditIntent::SetParam {
+        node: position,
+        value: ParamValue::Float(500.),
+        behaviour: ParameterEventBehaviour::Append,
+    });
+    let before = rig.export(rig.color, 500_000_000);
+    assert_pin(&before.data.values);
+    rig.apply(detach("world"));
+    assert!(rig.snapshot()["graph"][1]["parent"].is_null());
+    let after = rig.export(rig.color, 500_000_000);
+    for (a, b) in before
+        .data
+        .values
+        .iter()
+        .flatten()
+        .zip(after.data.values.iter().flatten())
+    {
+        assert!((a - b).abs() < 1e-5, "{a} != {b}");
+    }
+    for at in [0, 250_000_000, 500_000_000, 750_000_000] {
+        assert_pin(&rig.export(rig.depth, at).data.values);
+    }
+    rig.edit(UiEditIntent::Undo);
+    assert_eq!(&rig.snapshot()["graph"][1]["parent"], pivot);
+    assert_pin(&rig.export(rig.color, 500_000_000).data.values);
+}
+
 #[test]
 fn installed_graph_shares_views_and_keeps_the_hinge_pinned_during_recording_and_export() {
+    if let Some(path) = std::env::var_os("MAPGYVER_TEST_RIG_ARCHIVE") {
+        std::fs::write(path, package().archive_bytes()).unwrap();
+    }
     let rig = Rig::new();
     let camera = rig.export(rig.camera, 0).prepare(&rig.host).unwrap();
     assert!(!camera.has_input() && !camera.empty());

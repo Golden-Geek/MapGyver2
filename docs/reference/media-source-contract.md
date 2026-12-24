@@ -161,6 +161,30 @@ The `rows` list permits zero through the collection capacity with exactly one
 lane per column. A schema capped at 22 uniforms cannot consume 24 supplied
 uniforms. Preparation checks these dimensions before any invocation.
 
+## Editing an assembly
+
+The 3D Editor uses `reviewView` even when another enabled output appears
+first. In Attachments, the parent reference determines the tree. Folders
+shows the authored collection hierarchy. Moving a row into a folder leaves
+its parent reference intact. Picking uses the nearest active oriented bounds
+box. Framing a selected parent includes its drawable descendants.
+
+Pause playback before editing. The viewport converts world handles through
+the sampled parent transform, including inherited scale. Moving the pivot
+updates both local pivot and parent-space position so the surface stays
+fixed at this frame. Camera handles use the attachment frame of each
+endpoint, including the bounds center when enabled.
+
+Choose **Keep local transform** to change only the reference or **Keep
+world pose here** to preserve the sampled world transform. The latter
+solves for the local rotation, scale and pivot position under the new
+parent. Other frames can change. Whole-path preservation is unsupported.
+Gestures offset the base and active track definitions together, preserving
+additive offsets and unwrapped angular turns. Scale changes multiply the
+base and endpoints by the same ratio. The host checks constraints and
+resamples the result before applying the edit. Undo groups a drag into
+one history entry.
+
 ## Reviewed changes
 
 Declare the allowed `proposals.roots` from `settings`, `cue`, `layer` and

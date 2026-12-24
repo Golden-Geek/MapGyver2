@@ -20,8 +20,8 @@ struct Lane {
 }
 
 pub(super) struct TimedValues {
-    layer: Contributions,
-    segments: HashMap<NodeId, Segment>,
+    pub(super) layer: Contributions,
+    pub(super) segments: HashMap<NodeId, Segment>,
 }
 impl TimedValues {
     pub(super) fn retained_bytes(&self) -> usize {

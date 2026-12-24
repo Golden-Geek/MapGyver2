@@ -1,0 +1,222 @@
+// Run against the installed source-2 rig emitted by the graph integration test.
+import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { openInstalledMedia } from './installed-media.mjs';
+
+const archive = process.env.MAPGYVER_TEST_RIG_ARCHIVE;
+assert(archive, 'Set MAPGYVER_TEST_RIG_ARCHIVE when running the graph tests and this editor test');
+const {
+	native,
+	root,
+	proof,
+	errors,
+	session,
+	intent,
+	set,
+	refresh,
+	node,
+	children,
+	child,
+	verifyHost
+} = await openInstalledMedia([{ name: 'rig', packageId: 'lab.rig', archive }]);
+const { page } = native;
+let stage = 'create';
+async function until(test) {
+	const end = Date.now() + 8000;
+	do {
+		await refresh();
+		if (await test()) return;
+		await delay(80);
+	} while (Date.now() < end);
+	throw Error('Timed out during ' + stage);
+}
+try {
+	await session();
+	const { reference } = await intent({
+		kind: 'invokeAppOperation',
+		namespace: 'mapgyver.media',
+		operation: 'edit',
+		payload: {
+			kind: 'CreateMediaByType',
+			media_type: 'blueprint::extensions::lab.rig:source',
+			label: 'Assembly'
+		}
+	});
+	await refresh();
+	const media = node(reference.media);
+	const settings = child(child(media, 'parameters'), 'extension_settings');
+	const parts = child(settings, 'parts');
+	const lens = child(settings, 'lens');
+	await set(child(lens, 'eye'), { Vec3: [0, 0, -5] });
+	await set(child(lens, 'angle'), { Float: 45 });
+	for (const label of ['Hinge', 'Panel']) {
+		await intent({
+			kind: 'createUserItem',
+			parent: parts.node_id,
+			node_type: 'golden.extension.row',
+			label,
+			initial_params: []
+		});
+	}
+	await refresh();
+	const [pivot, panel] = children(node(parts.uuid));
+	await set(child(pivot, 'position'), { Vec3: [1, 0, 0] });
+	await set(child(pivot, 'scale'), { Float: 2 });
+	await set(child(pivot, 'rotation'), { Vec3: [0, 0, 90] });
+	await set(child(panel, 'parent'), { Reference: { uuid: pivot.uuid } });
+	await set(child(panel, 'pivot'), { Vec3: [-1, 0, 0] });
+	await set(child(panel, 'dimensions'), { Vec3: [2, 2, 0.1] });
+	await set(child(panel, 'visible'), { Bool: true });
+	stage = 'bind rotation track';
+	const add = async (parent, node_type) => {
+		await intent({ kind: 'createUserItem', parent: parent.node_id, node_type, initial_params: [] });
+		await refresh();
+		return children(node(parent.uuid)).find((n) => !parent.children?.includes(n.node_id));
+	};
+	const layer = await add(child(media, 'timeline'), 'golden.timeline.clips');
+	const clip = await add(layer, 'golden.timeline.clip');
+	const track = await add(
+		child(child(clip, 'extension_settings'), 'tracks'),
+		'golden.extension.row'
+	);
+	await set(child(track, 'target'), { Reference: { uuid: panel.uuid } });
+	await set(child(track, 'end'), { Vec3: [0, 180, 0] });
+	const position = () => child(node(panel.uuid), 'position').data.param.value.Vec3;
+	const pin = () => child(node(panel.uuid), 'pivot').data.param.value.Vec3;
+	stage = 'open editor';
+	await page.locator('.gc-dv-tab[data-content-panel-id="media-manager"]').click();
+	const mediaRow = page
+		.locator('section[data-panel-id="media-manager"] [data-tree-node-id="' + media.node_id + '"]')
+		.first();
+	await mediaRow.getByRole('button', { name: 'Open 3D Editor', exact: true }).click();
+	const editor = page.locator('[data-panel-id="scene-editor"]');
+	const canvas = editor.getByRole('application', { name: 'Scene 3D viewport' });
+	await canvas.waitFor();
+	const row = (n) => editor.locator('[role="treeitem"][data-tree-node-id="' + n.node_id + '"]');
+	const select = async (n) => row(n).locator('.outliner-item-label').click();
+	stage = 'attachment and folder projections';
+	await row(panel).waitFor();
+	assert.equal(await row(panel).getAttribute('aria-level'), '2');
+	const hierarchy = editor.getByLabel('Scene hierarchy');
+	await hierarchy.selectOption('folders');
+	await until(async () => (await row(panel).getAttribute('aria-level')) === '1');
+	assert.equal(child(node(panel.uuid), 'parent').data.param.value.Reference.uuid, pivot.uuid);
+	await hierarchy.selectOption('attachments');
+	await select(panel);
+	const guide = canvas.locator('[data-particle-pick="' + panel.uuid + '"] .wire');
+	await guide.waitFor();
+	await delay(700);
+	proof.cases.push(stage);
+	stage = 'pick a surface with guides hidden by selection';
+	const box = await guide.boundingBox();
+	assert(box && box.width > 2 && box.height > 2);
+	await select(pivot);
+	await guide.waitFor({ state: 'detached' });
+	// The panel center overlaps the hinge's Y handle. Pick the face away from its pivot axis.
+	await page.mouse.click(box.x + box.width * 0.26, box.y + box.height * 0.32);
+	await guide.waitFor();
+	assert.equal(await canvas.getAttribute('data-particle-selection'), panel.uuid);
+	proof.cases.push(stage);
+	const button = (name) => editor.getByRole('button', { name, exact: true });
+	await button('Move (W)').click();
+	const drag = async () => {
+		const handle = canvas.locator('[data-particle-handle="translation-X"]');
+		await handle.waitFor();
+		const rect = await handle.boundingBox();
+		assert(rect);
+		const x = rect.x + rect.width / 2,
+			y = rect.y + rect.height / 2;
+		await page.mouse.move(x, y);
+		await page.mouse.down();
+		for (const offset of [16, 32, 48]) {
+			await page.mouse.move(x + offset, y, { steps: 3 });
+			await delay(100);
+		}
+		await page.mouse.up();
+		await editor.locator('[data-edit-active="false"]').first().waitFor();
+	};
+	stage = 'inverse parent and grouped undo';
+	const homeBox = await guide.boundingBox();
+	await drag();
+	await until(() => Math.abs(position()[1]) > 0.01);
+	assert(Math.abs(position()[0]) < 1e-7);
+	await intent({ kind: 'undo' });
+	await until(() => position().every((n) => n === 0));
+	await until(async () => Math.abs((await guide.boundingBox()).x - homeBox.x) < 0.5);
+	proof.cases.push(stage);
+	stage = 'relocate pivot';
+	await button('Pivot').click();
+	const before = await guide.boundingBox();
+	const handle = canvas.locator('[data-particle-handle="translation-X"]');
+	const initial = await handle.boundingBox();
+	await drag();
+	await until(() => Math.abs(pin()[1]) > 0.01);
+	await delay(250);
+	const after = await guide.boundingBox();
+	for (const key of ['x', 'y', 'width', 'height']) assert(Math.abs(before[key] - after[key]) < 0.5);
+	await intent({ kind: 'undo' });
+	await until(() => pin()[1] === 0);
+	await until(async () => Math.abs((await handle.boundingBox()).x - initial.x) < 0.5);
+	proof.cases.push(stage);
+	const parent = editor.getByLabel('Attachment parent');
+	for (const mode of ['Keep world pose here', 'Keep local transform']) {
+		stage = mode;
+		await until(async () => (await parent.inputValue()) === pivot.uuid);
+		await parent.selectOption('');
+		await editor.getByText(/Reparenting can change the animated path/).waitFor();
+		await button(mode).click();
+		await until(async () => (await row(panel).getAttribute('aria-level')) === '1');
+		assert.equal(position()[0], mode.includes('world') ? 1 : 0);
+		await intent({ kind: 'undo' });
+		await until(async () => (await row(panel).getAttribute('aria-level')) === '2');
+		proof.cases.push(stage);
+	}
+	stage = 'focus the hinge using its descendants';
+	await select(pivot);
+	await button('Frame selected object (F)').click();
+	await delay(500);
+	await select(panel);
+	await guide.waitFor();
+	const focused = await guide.boundingBox();
+	const viewport = await canvas.boundingBox();
+	assert(
+		Math.abs(focused.x + focused.width / 2 - viewport.x - viewport.width / 2) <
+			viewport.width * 0.08
+	);
+	assert(
+		Math.abs(focused.y + focused.height / 2 - viewport.y - viewport.height / 2) <
+			viewport.height * 0.08
+	);
+	proof.cases.push(stage);
+	stage = 'scrub and play animated assembly';
+	const first = await guide.getAttribute('d');
+	const frame = editor.getByLabel('Scene frame');
+	await frame.press('ArrowRight');
+	await until(
+		async () => Number(await frame.inputValue()) === 1 && (await guide.getAttribute('d')) !== first
+	);
+	await frame.press('Home');
+	await until(async () => (await guide.getAttribute('d')) === first);
+	await button('Play scene').click();
+	await until(async () => Number(await frame.inputValue()) > 2);
+	await button('Pause scene').click();
+	await button('Play scene').waitFor();
+	assert.notEqual(await guide.getAttribute('d'), first);
+	proof.cases.push(stage);
+	await editor.screenshot({ path: path.join(root, 'assembly.png') });
+	await verifyHost();
+	assert.deepEqual(errors, []);
+	await writeFile(path.join(root, 'proof.json'), JSON.stringify(proof, null, 2) + '\n');
+	console.log(JSON.stringify(proof));
+} catch (e) {
+	await page.screenshot({ path: path.join(root, 'failed.png') }).catch(() => {});
+	await writeFile(
+		path.join(root, 'failure.log'),
+		stage + '\n' + errors.join('\n') + '\n' + native.log()
+	);
+	throw Error(stage, { cause: e });
+} finally {
+	await native.close();
+}

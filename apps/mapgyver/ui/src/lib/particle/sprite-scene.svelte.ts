@@ -3,6 +3,7 @@ import { untrack } from 'svelte';
 import type { ParamValue, UiNodeDto, WorkbenchSession } from 'golden_ui';
 import { children, objectFor, type SpatialObject } from './scene';
 import { type V3 } from './geometry';
+import { graphObjects, type Assembly } from './attachment-graph';
 
 import { bindSpatialObjects, type Motion, type SpatialBindings } from './spatial-bindings';
 
@@ -12,7 +13,7 @@ interface ModifierType {
 	bindings: Record<string, string>;
 	programs: string[];
 }
-interface Info {
+interface Info extends Partial<Assembly> {
 	controls?: Record<string, number>;
 	spatial?: SpatialBindings;
 	collection?: string[] | null;
@@ -253,9 +254,11 @@ export function extensionScene(
 			bindSpatialObjects(session, root, bindings, collection)
 		));
 	});
+	const assembly = $derived(info?.graph ? (info as Assembly) : undefined);
 	const objects = $derived.by(() => {
 		const result: SpatialObject[] = [];
 		if (!info) return result;
+		if (assembly) return graphObjects(session, root, assembly, objectFor);
 		const bound = boundObjects;
 		const values = preview();
 		if (bound) {
@@ -378,6 +381,18 @@ export function extensionScene(
 	}
 	return {
 		refresh: () => readAfterCurrent?.(),
+		get assembly() {
+			return assembly;
+		},
+		get collection() {
+			return (
+				assembly &&
+				info?.collection?.reduce<UiNodeDto | undefined>(
+					(node, id) => node && children(session, node).find((c) => c.decl_id === id),
+					session.getNodeData(root.node_id) ?? undefined
+				)
+			);
+		},
 		get items() {
 			const items = info?.spatial?.items;
 			const parent =
@@ -422,7 +437,7 @@ export function extensionScene(
 			return boundObjects?.objects ?? objects;
 		},
 		get revision() {
-			return info?.spatial ? root.node_id : info?.draftCount ? info.revision : null;
+			return info?.spatial || assembly ? root.node_id : info?.draftCount ? info.revision : null;
 		},
 		get failure() {
 			return problem;

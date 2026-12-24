@@ -11,7 +11,9 @@ use std::{
 
 mod bind;
 mod draw;
+mod edit;
 pub use draw::Draw;
+pub(in crate::media::extensions) use edit::Action;
 #[cfg(test)]
 mod tests;
 
@@ -233,19 +235,7 @@ impl Compiled {
         {
             return Ok(hit.pose.clone());
         }
-        let mut fields = self.base.clone();
-        for (&id, value) in inputs {
-            // Sequence samples can include unrelated media and controls.
-            if fields.contains_key(&id) {
-                assign(&mut fields, id, value)?;
-            }
-        }
-        let mut active = Vec::new();
-        for (id, motion) in &self.tracks {
-            if let Some(value) = motion.sample(key.at_ns, &fields[id], self.fade.as_ref(), &mut active)? {
-                fields.insert(*id, value);
-            }
-        }
+        let mut fields = self.local_fields(key.at_ns, inputs)?;
         for (&id, value) in overrides {
             assign(&mut fields, id, value)?;
         }
@@ -257,6 +247,23 @@ impl Compiled {
             pose: pose.clone(),
         });
         Ok(pose)
+    }
+
+    fn local_fields(&self, at_ns: u64, inputs: &Values) -> Result<Values, String> {
+        let mut fields = self.base.clone();
+        for (&id, value) in inputs {
+            // Sequence samples can include unrelated media and controls.
+            if fields.contains_key(&id) {
+                assign(&mut fields, id, value)?;
+            }
+        }
+        let mut active = Vec::new();
+        for (id, motion) in &self.tracks {
+            if let Some(value) = motion.sample(at_ns, &fields[id], self.fade.as_ref(), &mut active)? {
+                fields.insert(*id, value);
+            }
+        }
+        Ok(fields)
     }
 
     fn evaluate(&self, fields: Values) -> Result<Pose, String> {
@@ -314,7 +321,7 @@ fn assign(fields: &mut Values, id: NodeId, value: &ParamValue) -> Result<(), Str
 }
 
 impl Camera {
-    fn resolve(&self, pose: &mut Pose) -> Result<(), String> {
+    fn frames(&self, pose: &Pose) -> Result<[(NodeId, Transform); 2], String> {
         let bounds = self
             .target_bounds
             .map(|id| flag(&pose.fields, id))
@@ -323,10 +330,11 @@ impl Camera {
         if bounds && self.target_parent.is_none() {
             return Err("Missing camera bounds target".into());
         }
-        for (id, index, frame) in [
-            (self.eye, self.eye_parent, false),
-            (self.target, self.target_parent, bounds),
-        ] {
+        let mut frames = [(self.eye, Transform::IDENTITY), (self.target, Transform::IDENTITY)];
+        for ((_, transform), (index, frame)) in frames
+            .iter_mut()
+            .zip([(self.eye_parent, false), (self.target_parent, bounds)])
+        {
             if let Some(index) = index {
                 if !pose.active[index] {
                     return Err("Inactive camera attachment".into());
@@ -335,12 +343,19 @@ impl Camera {
                 if frame {
                     world.origin = pose.aggregate[index].ok_or("Empty camera bounds target")?.center();
                 }
-                let point = world.point(vector(&pose.fields, id)?);
-                if !point.is_finite() {
-                    return Err("Invalid camera attachment".into());
-                }
-                pose.fields.insert(id, ParamValue::Vec3(point.x, point.y, point.z));
+                *transform = world;
             }
+        }
+        Ok(frames)
+    }
+
+    fn resolve(&self, pose: &mut Pose) -> Result<(), String> {
+        for (id, world) in self.frames(pose)? {
+            let point = world.point(vector(&pose.fields, id)?);
+            if !point.is_finite() {
+                return Err("Invalid camera attachment".into());
+            }
+            pose.fields.insert(id, ParamValue::Vec3(point.x, point.y, point.z));
         }
         if let Some(fov) = self.fov {
             let degrees = scalar(&pose.fields, fov)?;

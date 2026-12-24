@@ -43,6 +43,14 @@ impl Geometry {
                 .map(|n| n.node_data().meta.uuid)
                 .ok_or("Missing pose node")
         };
+        let motion = if self.animation.is_some() {
+            let timeline = sequence::sequence_node(engine, media)?;
+            Some(json!({"at":at_ns.to_string(),"sequence":timeline.node_data().meta.uuid,
+                "fps":timeline.fps(),"playing":animation::editor::playing(engine,timeline),
+                "links":graph.links(),"pose":{}}))
+        } else {
+            None
+        };
         let mut rows = Vec::new();
         for (i, row) in graph.rows().iter().enumerate() {
             let world = pose.world[i];
@@ -53,6 +61,10 @@ impl Geometry {
             let bounds = pose.aggregate[i].map(|b| json!({"min":b.min.to_array(),"max":b.max.to_array()}));
             rows.push(json!({
                 "id":row.uuid, "node":row.node,
+                "fields":row.spatial.as_ref().map(|s|json!({
+                    "position":s.position,"rotation":s.rotation,"scale":s.scale,"parent":s.parent,"pivot":s.pivot
+                })),
+                "angles":&animation::angles(world.rotation)[..3],
                 "parent":row.parent.map(|p|graph.rows()[p].uuid),
                 "active":pose.active[i], "drawable":pose.drawable[i],
                 "origin":world.origin.to_array(), "pin":world.point(pivot).to_array(),
@@ -82,15 +94,19 @@ impl Geometry {
             targets.push(target);
         }
         let mut guides = json!({"items":items});
+        let mut bindings = Value::Null;
         if let Some(camera) = &self.camera {
-            let value = |path: &Path| {
+            let field = |path: &Path| {
                 let slot = self
                     .uniforms
                     .iter()
                     .position(|p| p == path)
                     .ok_or("Missing camera uniform")?;
-                Ok::<_, String>(&pose.fields[&graph.uniforms()[slot]])
+                Ok::<_, String>(graph.uniforms()[slot])
             };
+            bindings = json!({"eye":field(&camera.eye)?,"target":field(&camera.target)?,
+                "roll":camera.roll.as_ref().map(field).transpose()?,"fov":camera.fov.as_ref().map(field).transpose()?});
+            let value = |path: &Path| Ok::<_, String>(&pose.fields[&field(path)?]);
             let number = |path: &Path| match value(path)? {
                 ParamValue::Float(n) => Ok(*n),
                 _ => Err("Invalid camera scalar".to_owned()),
@@ -100,8 +116,11 @@ impl Geometry {
             guides["roll"] = json!(camera.roll.as_ref().map(number).transpose()?.unwrap_or(0.));
             guides["fov"] = json!(camera.fov.as_ref().map(number).transpose()?);
         }
-        let result = json!({"reviewView":self.review_view,"at":at_ns.to_string(),"source":source,
-            "graph":rows,"targets":targets,"guides":guides,"editable":false});
+        let mut result = json!({"reviewView":self.review_view,"at":at_ns.to_string(),"source":source,
+            "graph":rows,"collection":self.collection,"camera":bindings,"targets":targets,"guides":guides,"editable":false});
+        if let Some(motion) = motion {
+            result["motion"] = motion;
+        }
         Ok((draw, result))
     }
 

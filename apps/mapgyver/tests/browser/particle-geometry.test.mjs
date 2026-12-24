@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { assemblyRows, pickAttachment } from '../../ui/src/lib/particle/attachment-graph.ts';
 import { spatialDrag, spatialEdit } from '../../ui/src/lib/particle/drag.ts';
 import {
 	axisCoordinate,
@@ -33,6 +34,61 @@ import {
 } from '../../ui/src/lib/particle/geometry.ts';
 
 const close = (a, b) => assert(Math.abs(a - b) < 1e-8, `${a} != ${b}`);
+
+test('picking resolves the nearest active oriented guide independently of draw and folder order', () => {
+	for (const orthographic of [0, 0.6, 1]) {
+		const view = camera({ ...home(), orthographic }, [1024, 640]);
+		const center = [1, 0, 0];
+		const pointer = project(view, center);
+		const guide = (center) => ({
+			attachment: {
+				active: true,
+				drawable: true,
+				angles: [20, 45, -70],
+				guide: { center, size: [1, 1, 0.05] }
+			}
+		});
+		const near = guide(center);
+		const far = guide(plus(center, scale(view.basis[2], 1)));
+		const inactive = guide(center);
+		inactive.attachment.active = false;
+		const empty = guide(center);
+		empty.attachment.drawable = false;
+		for (const objects of [
+			[inactive, empty, near, far],
+			[far, near, inactive, empty]
+		]) {
+			assert.equal(pickAttachment(view, pointer, objects), near);
+			assert.equal(pickAttachment(view, [0, 0], objects), undefined);
+		}
+		assert.equal(pickAttachment(view, pointer, [empty, inactive]), undefined);
+	}
+});
+
+test('attachment search keeps ancestors and expansion follows the row identity', () => {
+	const member = (label, node_id, parent = null) => ({
+		node: { uuid: label, node_id, meta: { label } },
+		attachment: { parent }
+	});
+	const rows = [
+		member('Hand', 1, 'Arm'),
+		member('Rig', 2),
+		member('Arm', 3, 'Rig'),
+		member('Other', 4)
+	];
+	const labels = (term, open) =>
+		assemblyRows(rows, term, open).map(({ node, level }) => [node.uuid, level]);
+	assert.deepEqual(labels('', { 3: false }), [
+		['Rig', 0],
+		['Arm', 1],
+		['Other', 0]
+	]);
+	assert.deepEqual(labels('hand', { 2: false }), [
+		['Rig', 0],
+		['Arm', 1],
+		['Hand', 2]
+	]);
+});
 
 test('editor guides use the same camera registers and pixel coordinates as the GPU projection', () => {
 	const point = [1.1, 0.3, -1.5];

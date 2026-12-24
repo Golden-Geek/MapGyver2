@@ -145,7 +145,7 @@ pub(super) fn compile(
 
 // Prefix counts provide contiguous child ranges without recursive traversal.
 // Queue roots in authored order and reject disconnected cycles after the walk.
-fn topology(rows: &mut [Row], max_depth: usize) -> Result<(Vec<usize>, Vec<usize>), String> {
+pub(super) fn topology(rows: &mut [Row], max_depth: usize) -> Result<(Vec<usize>, Vec<usize>), String> {
     let mut counts = vec![0; rows.len()];
     let mut order = Vec::with_capacity(rows.len());
     for (i, row) in rows.iter().enumerate() {

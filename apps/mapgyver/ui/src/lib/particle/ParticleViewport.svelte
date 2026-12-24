@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { extensionScene } from './sprite-scene.svelte';
+	import { pickAttachment, type Assembly } from './attachment-graph';
+	import type { V3 } from './geometry';
 	import { mediaChannels } from '../media/hierarchy';
 	import { onDestroy, untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -129,10 +131,11 @@
 	const owner = usePreview();
 	const runtime = useVideoStatus();
 	const editorFps = $derived(native ? runtime?.status?.particle_editor_target_fps : null);
+	const assembly = $derived(extension?.assembly);
 	const channel = $derived.by(() => {
 		if (!extension) return finalChannel(session, media);
 		const first = mediaChannels(media, (id) => session.getNodeData(id)).find(
-			(node) => node.meta.enabled
+			(node) => node.meta.enabled && (!assembly || node.decl_id === 'view/' + assembly.reviewView)
 		);
 		return first ? { media: media.uuid, channel: first.uuid } : null;
 	});
@@ -290,6 +293,8 @@
 		return null;
 	}
 	const selection = $derived(selectedObject(session.selectedNodeId));
+	let pivotRow = $state<string>();
+	const pivotMode = $derived(!!selection?.attachment && pivotRow === selection.node.uuid);
 	const soloRoots = $derived.by(() => {
 		if (!gizmoFilters.onlySelected) return null;
 		const ids = new Set<number>();
@@ -353,7 +358,8 @@
 	});
 	const visibleObjects = $derived(
 		objects.filter(
-			({ node, kind }) =>
+			({ node, kind, attachment }) =>
+				attachment?.active !== false &&
 				!overriddenGizmos.has(node.uuid) &&
 				!hiddenGizmos.has(node.uuid) &&
 				!foldersByObject.get(node.node_id)?.some((folder) => hiddenGizmos.has(folder.uuid)) &&
@@ -519,12 +525,19 @@
 
 	const editState = $state(createLatestEditGestureState());
 	type Reference = {
+		graph?: { media: string; snapshot: Assembly; row?: string; pivot: boolean };
 		motion?: { sequence: string; at: string; key: boolean };
 		object?: number;
 		parameters: { id: number; uuid: string }[];
 	};
 	function reference(parameters: Reference['parameters']): Reference {
 		return {
+			graph: assembly && {
+				media: media.uuid,
+				snapshot: assembly,
+				row: selection?.attachment?.id,
+				pivot: pivotMode && transformTool === 'move'
+			},
 			object: selection?.node.node_id,
 			parameters,
 			motion: motion && { sequence: motion.sequence, at: motion.at, key: keyMode }
@@ -548,11 +561,34 @@
 				},
 				end: async () => {
 					await host.sendIntent({ kind: 'endEdit', client_edit_id: id });
-					if (extension?.motion) await extension.refresh();
+					if (extension?.motion || assembly) await extension?.refresh();
 				}
 			});
 		},
-		move: async (host, { parameters, motion }, _handle, { values }) => {
+		move: async (host, { parameters, motion, graph }, _handle, { values }) => {
+			if (graph) {
+				const { snapshot, row, pivot } = graph;
+				const fields = row ? snapshot.graph.find((r) => r.id === row)?.fields : snapshot.camera;
+				if (!fields) throw Error('Spatial binding changed');
+				const action: Record<string, string | number | number[]> = row
+					? { kind: pivot ? 'pivot' : 'transform', row }
+					: { kind: 'camera' };
+				for (const [i, { id, uuid }] of parameters.entries()) {
+					const name = Object.entries(fields).find(([, field]) => field === id)?.[0];
+					if (!name || host.getNodeData(id)?.uuid !== uuid)
+						throw Error('Spatial parameter changed');
+					action[pivot ? 'point' : name] = values[i].value;
+				}
+				await host.invokeAppOperation({
+					kind: 'invokeAppOperation',
+					namespace: 'mapgyver.media',
+					operation: 'editSpatialGraph',
+					payload: { media: graph.media, guard: snapshot.guard, at: snapshot.at, action }
+				});
+				await extension?.refresh();
+				if (assembly && assembly.at === snapshot.at) graph.snapshot = assembly;
+				return;
+			}
 			if (motion) {
 				await host.invokeAppOperation({
 					kind: 'invokeAppOperation',
@@ -578,14 +614,15 @@
 		active: () => {},
 		finished: () => {},
 		present: (update) => {
-			presented = update
-				? {
-						object: update.reference.object,
-						values: new Map(
-							update.reference.parameters.map(({ id }, i) => [id, update.sample.values[i]])
-						)
-					}
-				: undefined;
+			presented =
+				update && !update.reference.graph
+					? {
+							object: update.reference.object,
+							values: new Map(
+								update.reference.parameters.map(({ id }, i) => [id, update.sample.values[i]])
+							)
+						}
+					: undefined;
 		}
 	});
 	type Pointer =
@@ -659,7 +696,9 @@
 			});
 		} else if (event.button === 0 && !(event.target as Element).closest('.gizmo, .handle-hit')) {
 			aperture.focus({ preventScroll: true });
-			session.selectNode(targetObject(event.target)?.node.node_id ?? scene.node_id);
+			const picked =
+				targetObject(event.target) ?? (assembly && pickAttachment(view, position(event), objects));
+			session.selectNode(picked?.node.node_id ?? scene.node_id);
 		}
 	}
 	function pointerMove(event: PointerEvent) {
@@ -784,10 +823,18 @@
 		animate(faceOrbit(orbit, face));
 	}
 	function fit(from: Orbit, items: SpatialObject[]) {
-		const bounds = items.map((object) => ({
-			center: object.position,
-			radius: objectRadius(object)
-		}));
+		const bounds = items.map((object) => {
+			const box = object.attachment?.bounds;
+			if (box)
+				return {
+					center: box.min.map((n, i) => (n + box.max[i]) / 2) as V3,
+					radius: Math.hypot(...box.max.map((n, i) => n - box.min[i])) / 2
+				};
+			return {
+				center: object.position,
+				radius: objectRadius(object)
+			};
+		});
 		const aspect = viewport[0] / viewport[1];
 		const next = frameAll(from, bounds, aspect);
 		if (!external) return next;
@@ -939,6 +986,14 @@
 					{/each}
 				</div>
 			{/if}
+			{#if selection?.attachment?.fields?.pivot != null && transformTool === 'move'}
+				<button
+					class="view-button pivot-tool"
+					aria-pressed={pivotMode}
+					title="Move the pivot and keep the surface in place at this frame"
+					disabled={editState.active}
+					onclick={() => (pivotRow = pivotMode ? undefined : selection?.node.uuid)}>Pivot</button>
+			{/if}
 			{#if selection?.cameraPose && transformTool === 'move'}
 				<button
 					class="view-button"
@@ -1006,7 +1061,12 @@
 <div class="viewport-controls" role="presentation" onkeydown={key}>
 	<div class="editor-body">
 		<ParticleOutliner
-			linkedObject={sequenceId ? selection?.node.node_id : undefined}
+			linkedObject={sequenceId || assembly ? selection?.node.node_id : undefined}
+			{assembly}
+			collection={extension?.collection}
+			refresh={extension?.refresh}
+			animated={!!motion?.links.length}
+			{playing}
 			{external}
 			menus={extension?.menus}
 			catalog={extension?.items}
@@ -1048,17 +1108,19 @@
 					<output class="frame-counter" style:--frame-digits={String(frames).length}>
 						<span>{frame}</span> / {frames}
 					</output>
-					<button
-						class="view-button motion-mode"
-						aria-label="Keyframe mode"
-						aria-pressed={keyMode}
-						disabled={editState.active}
-						title={keyMode
-							? 'Drag to key the active track at this frame'
-							: 'Drag to offset the entire motion'}
-						onclick={() => (keyMode = !keyMode)}>
-						<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 1l7 7-7 7-7-7z" /></svg>
-						{keyMode ? 'Keyframe' : 'Offset'}</button>
+					{#if !assembly}
+						<button
+							class="view-button motion-mode"
+							aria-label="Keyframe mode"
+							aria-pressed={keyMode}
+							disabled={editState.active}
+							title={keyMode
+								? 'Drag to key the active track at this frame'
+								: 'Drag to offset the entire motion'}
+							onclick={() => (keyMode = !keyMode)}>
+							<svg aria-hidden="true" viewBox="0 0 16 16"><path d="M8 1l7 7-7 7-7-7z" /></svg>
+							{keyMode ? 'Keyframe' : 'Offset'}</button>
+					{/if}
 				</div>
 			{/if}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions (The 3D application owns keyboard framing and pointer capture; the scene list provides button navigation.) -->
@@ -1089,7 +1151,8 @@
 					if (pointer?.id === e.pointerId) finish(true);
 				}}
 				ondblclick={(e) => {
-					const object = targetObject(e.target);
+					const object =
+						targetObject(e.target) ?? (assembly && pickAttachment(view, position(e), objects));
 					if (object) frameObject(object);
 				}}
 				use:wheel
@@ -1294,6 +1357,13 @@
 		flex: 1;
 		accent-color: var(--gc-color-selection);
 	}
+	.motion-controls ~ .editor-rate,
+	.motion-controls ~ .particle-edit-error {
+		bottom: 3.35rem;
+	}
+	.particle-canvas:has(.particle-edit-error) .editor-rate {
+		display: none;
+	}
 	.frame-counter {
 		flex: none;
 		inline-size: calc((var(--frame-digits) * 2 + 3) * 1ch);
@@ -1341,6 +1411,11 @@
 	.view-button:disabled {
 		opacity: 0.4;
 		cursor: default;
+	}
+	.view-button.pivot-tool {
+		width: auto;
+		padding-inline: 0.45rem;
+		font-size: 0.75rem;
 	}
 	.view-button:hover:not(:disabled) {
 		background: #7699c322;

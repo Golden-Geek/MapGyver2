@@ -10,6 +10,7 @@
 	import { createUserItemAndSelect } from 'golden_ui/store/ui-intents';
 	import type { UiCreatableUserItem } from 'golden_ui';
 	import type { SpatialObject } from './scene';
+	import { assemblyRows, type Assembly } from './attachment-graph';
 	import type { SceneItems } from './spatial-bindings';
 	import { MEDIA_NAMESPACE } from '../media/generated/constants';
 	import { forceIcon } from '../icons/particle';
@@ -34,6 +35,11 @@
 		scene,
 		menus = [],
 		catalog,
+		assembly,
+		collection,
+		refresh,
+		animated,
+		playing,
 		behavior = null,
 		objects,
 		external = false,
@@ -48,6 +54,11 @@
 		scene: UiNodeDto;
 		external?: boolean;
 		catalog?: SceneItems;
+		assembly?: Assembly;
+		collection?: UiNodeDto;
+		refresh?: () => Promise<void> | undefined;
+		animated?: boolean;
+		playing?: boolean;
 		linkedObject?: number;
 		menus?: { parent: number; item: UiCreatableUserItem }[];
 		behavior?: UiNodeDto | null;
@@ -61,10 +72,13 @@
 	// bindings participate in the outliner, selection and gizmo filters.
 	let query = $state('');
 	const fixedObjects = $derived(external ? objects : []);
+	let organization = $state('attachments');
+	const attached = $derived(!!assembly && organization === 'attachments');
+	const parentCollection = $derived(catalog?.parent ?? collection);
 	const paths = $derived(
 		new Map(
-			catalog
-				? authoredRows(catalog.parent, (n) => children(session, n)).map(
+			parentCollection
+				? authoredRows(parentCollection, (n) => children(session, n)).map(
 						({ node, folders }) => [node.node_id, folders] as const
 					)
 				: []
@@ -95,6 +109,48 @@
 	});
 	let busy = $state(false);
 	let message = $state('');
+	const selected = $derived(assembly?.graph.find((row) => row.node === linkedObject));
+	const parentOptions = $derived.by(() => {
+		if (!selected || !assembly) return [];
+		const parents = new Map(assembly.graph.map((row) => [row.id, row.parent]));
+		return objects.filter((object) => {
+			if (!object.attachment) return false;
+			for (let id: string | null | undefined = object.node.uuid; id; id = parents.get(id)) {
+				if (id === selected.id) return false;
+			}
+			return true;
+		});
+	});
+	let nextParent = $derived(selected?.parent ?? '');
+	async function reparent(mode: 'local' | 'world') {
+		if (!assembly || !selected || busy || playing || blocked) return;
+		busy = true;
+		message = '';
+		try {
+			await session.invokeAppOperation({
+				kind: 'invokeAppOperation',
+				namespace: MEDIA_NAMESPACE,
+				operation: 'editSpatialGraph',
+				payload: {
+					media: media.uuid,
+					guard: assembly.guard,
+					at: assembly.at,
+					action: {
+						kind: 'reparent',
+						row: selected.id,
+						parent: nextParent || null,
+						mode,
+						confirmPathChange: !!animated
+					}
+				}
+			});
+			await refresh?.();
+		} catch (e) {
+			message = String(e);
+		} finally {
+			busy = false;
+		}
+	}
 	type Data = Parameters<WorkbenchSession['invokeAppOperation']>[0]['payload'];
 	let adding = $state.raw<{ media: string; known: Set<string> } | null>(null);
 	$effect(() => {
@@ -139,6 +195,7 @@
 	}
 	const matching = $derived.by(() => {
 		const term = query.trim().toLowerCase();
+		if (attached) return assemblyRows(fixedObjects, term, openness);
 		const seen = new Set<number>();
 		const visible: { node: UiNodeDto; kind: string; level: number; expanded?: boolean }[] = [];
 		for (const { node, kind } of fixedObjects) {
@@ -297,7 +354,7 @@
 
 <aside
 	class="outliner"
-	class:editable={!!catalog}
+	class:editable={!!catalog || !!assembly}
 	aria-label={external ? 'Scene outliner' : 'Particle outliner'}
 	style:reading-flow="grid-rows"
 	bind:this={outliner}
@@ -313,15 +370,23 @@
 	onpointercancel={(event) => clearPaint(event.pointerId)}
 	onlostpointercapture={(event) => clearPaint(event.pointerId)}>
 	<div class="gizmo-filters" role="group" aria-label="Gizmo visibility">
+		{#if assembly && collection}
+			<select aria-label="Scene hierarchy" bind:value={organization}>
+				<option value="attachments">Attachments</option>
+				<option value="folders">Folders</option>
+			</select>
+		{/if}
 		{#each categories as { id, label, icon } (id)}
-			<button
-				type="button"
-				aria-label={label}
-				aria-pressed={filters[id]}
-				title={`${filters[id] ? 'Hide' : 'Show'} all ${label.toLowerCase()}`}
-				onclick={() => (filters = { ...filters, [id]: !filters[id] })}>
-				<img src={icon} alt="" draggable="false" />
-			</button>
+			{#if !assembly || id !== 'forces'}
+				<button
+					type="button"
+					aria-label={label}
+					aria-pressed={filters[id]}
+					title={`${filters[id] ? 'Hide' : 'Show'} all ${label.toLowerCase()}`}
+					onclick={() => (filters = { ...filters, [id]: !filters[id] })}>
+					<img src={icon} alt="" draggable="false" />
+				</button>
+			{/if}
 		{/each}
 		<button
 			type="button"
@@ -398,6 +463,24 @@
 				</div>
 			{/each}
 		</div>
+		{#if attached && selected?.fields?.parent != null}
+			<fieldset class="attachment" disabled={playing || blocked || busy}>
+				<legend>Parent</legend>
+				<select aria-label="Attachment parent" bind:value={nextParent}>
+					<option value="">Scene root</option>
+					{#each parentOptions as { node } (node.uuid)}
+						<option value={node.uuid}>{display(node)}</option>
+					{/each}
+				</select>
+				{#if nextParent !== (selected.parent ?? '')}
+					{#if animated}<p>
+							Reparenting can change the animated path. A world pose holds only at this frame.
+						</p>{/if}
+					<button onclick={() => reparent('world')}>Keep world pose here</button>
+					<button onclick={() => reparent('local')}>Keep local transform</button>
+				{/if}
+			</fieldset>
+		{/if}
 	{:else}
 		<ManagerListPanel
 			bind:query
@@ -418,6 +501,35 @@
 <style>
 	.outliner.editable {
 		width: clamp(13rem, 29%, 20rem);
+	}
+	.attachment {
+		display: grid;
+		gap: 0.35rem;
+		min-width: 0;
+		padding: 0.45rem;
+		border: 1px solid #8da6c340;
+	}
+	.attachment p {
+		margin: 0;
+		line-height: 1.35;
+	}
+	.attachment button,
+	select {
+		min-width: 0;
+		padding: 0.3rem;
+		color: inherit;
+		font: inherit;
+		font-size: 0.75rem;
+		background: var(--gc-color-panel);
+		border: 1px solid #8da6c34d;
+		border-radius: 0.25rem;
+	}
+	.attachment button:hover {
+		border-color: var(--gc-color-selection);
+	}
+	.gizmo-filters select {
+		margin-right: auto;
+		flex: 1;
 	}
 	.outliner {
 		display: grid;

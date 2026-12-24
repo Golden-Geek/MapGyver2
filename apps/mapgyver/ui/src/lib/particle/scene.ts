@@ -157,6 +157,7 @@ function patternOrientation(layers: PatternLayout[]): PatternLayout | undefined 
 }
 
 export interface SpatialObject {
+	attachment?: import('./attachment-graph').Attachment;
 	node: UiNodeDto;
 	kind: Kind;
 	shape: 'Point' | 'Directional' | 'Box' | 'Omni' | 'Spot' | 'Plane' | 'Torus' | 'Mesh';
@@ -611,6 +612,10 @@ export function shapeWires(object: SpatialObject, aspect: number, memberFrame?: 
 	const { position: at, rotation, extent, kind, shape, radius, spread, field, ortho } = object;
 	const orientation = memberFrame ?? basis(rotation);
 	const [right, up, forward] = orientation;
+	if (object.attachment) {
+		const { guide } = object.attachment;
+		return guide ? boxWires(guide.center, orientation, scale(guide.size, 0.5)) : [];
+	}
 	const result: Wire[] = [];
 	if (object.pattern) {
 		const { shape, size, noise } = object.pattern;

@@ -36,6 +36,7 @@ export async function openInstalledMedia(cases, { linkedAccount = false } = {}) 
 	const launchArguments = [];
 	for (const {
 		name,
+		packageId = 'studio.' + name,
 		archive: prebuilt,
 		directory = 'apps/mapgyver/tests/fixtures/extensions/' + name
 	} of cases) {
@@ -67,7 +68,7 @@ export async function openInstalledMedia(cases, { linkedAccount = false } = {}) 
 				}
 			);
 		}
-		proof.archives['studio.' + name] = await digest(archive);
+		proof.archives[packageId] = await digest(archive);
 		launchArguments.push('--install-extension', archive);
 	}
 

@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{cell::OnceCell, collections::HashSet, time::Instant};
 
-fn playing(engine: &AppEngine, timeline: &SequenceNode) -> bool {
+pub(in crate::media::extensions::geometry) fn playing(engine: &AppEngine, timeline: &SequenceNode) -> bool {
     children(engine, timeline.id())
         .find(|n| n.node_data().meta.decl_id.0.as_str() == "playing")
         .is_some_and(|n| matches!(read(engine, n.id()), Some(ParamValue::Bool(true))))

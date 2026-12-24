@@ -39,6 +39,7 @@ struct Inputs {
 
 struct Target<'a> {
     root: NodeId,
+    graph: Option<super::source_contract::Geometry>,
     geometry: Option<super::geometry::Binding>,
     sequence: Option<&'a SequenceNode>,
     generation: Option<super::generation::Binding>,
@@ -77,6 +78,7 @@ fn target(engine: &AppEngine, media: MediaId) -> Result<Target<'_>, String> {
     });
     Ok(Target {
         root,
+        graph: source.graph,
         geometry: source.geometry,
         sequence,
         guard,
@@ -123,6 +125,25 @@ pub(in crate::media) fn inspect(engine: &AppEngine, payload: &Value) -> Result<V
     let input = Inputs::deserialize(payload).map_err(|e| e.to_string())?;
     let target = target(engine, input.media)?;
     snapshot(engine, target, input)
+}
+
+pub(in crate::media) fn edit_graph(engine: &AppEngine, payload: Value) -> Result<Vec<Edit>, String> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Request {
+        media: MediaId,
+        guard: Value,
+        at: String,
+        action: super::geometry::pose::Action,
+    }
+    let request: Request = serde_json::from_value(payload).map_err(|e| e.to_string())?;
+    let t = target(engine, request.media)?;
+    if request.guard != t.guard {
+        return Err("The scene changed. Refresh the spatial editor.".into());
+    }
+    let graph = t.graph.ok_or("Source has no spatial graph")?;
+    let (id, _) = authoring::media(engine, request.media)?;
+    graph.edit(engine, id, &request.at, request.action)
 }
 
 pub(super) fn spatial_snapshot(
