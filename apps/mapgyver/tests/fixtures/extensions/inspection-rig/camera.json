@@ -1,0 +1,8 @@
+{
+	"shader": "camera.wgsl",
+	"capacity": 1,
+	"stride": 16,
+	"vertices": 3,
+	"parameters": 9,
+	"inputs": 0
+}

@@ -2,7 +2,7 @@
 
 `mapgyver.media.source@2` defines package-owned media with optional geometry,
 timeline, generation and reviewed editing. The [Golden schema](../../apps/mapgyver/src/media/extensions/source_contract/schema.rs)
-and [inspection rig](../../apps/mapgyver/tests/fixtures/media-source/rig.json)
+and [standalone inspection rig](../../apps/mapgyver/tests/fixtures/extensions/inspection-rig/extension.ts)
 specify the wire format. Check the target host's exported SDK before using this
 contract. A host that advertises only major 1 cannot run these declarations.
 
@@ -344,3 +344,26 @@ input and output limit of 262,144 UTF-16 code units each.
 The workbench stages and inspects the result. The user can apply the
 reviewed changes as one history step or discard them. Attachment and
 permission checks are repeated before review and Apply.
+
+### Qualifying installed sources
+
+The inspection rig publishes scoped motion and clearance contracts. The
+[motion kit](../../apps/mapgyver/tests/fixtures/extensions/rig-motion/extension.ts)
+calibrates a proposed angle. The [clearance provider](../../apps/mapgyver/tests/fixtures/extensions/rig-clearance/extension.ts)
+measures the attached sensor's travel against its authored limit. Both
+packages install on the same built host. The rig declares Depth first and
+reviews in Color. Its lens and motor expose separate fields named `speed`.
+
+Run the `extension-media-source` lane of [MapGyver qualification](../../.github/workflows/mapgyver-qualification.yml)
+to build the host, export its SDK and exercise the installed workbench cases.
+For local author checks, export the SDK from the target host and pack the
+[fixture corpus](../../apps/mapgyver/tests/package/media-source-fixtures.mjs)
+with the Golden archive backend and the repository's pinned tools.
+
+```sh
+node apps/mapgyver/tests/package/media-source-fixtures.mjs ./host-sdk ./qualification-packages
+```
+
+The command takes a fresh output directory and records the SDK and package
+digests there. The SDK's Wasm template supplies the guest build for the two
+source fixtures that include Rust guest code.

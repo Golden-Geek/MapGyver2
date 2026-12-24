@@ -1,12 +1,10 @@
-// Run against the installed source-2 rig emitted by the graph integration test.
+// Build and install the source-2 inspection rig with the public author toolkit.
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openInstalledMedia } from './installed-media.mjs';
 
-const archive = process.env.MAPGYVER_TEST_RIG_ARCHIVE;
-assert(archive, 'Set MAPGYVER_TEST_RIG_ARCHIVE when running the graph tests and this editor test');
 const {
 	native,
 	root,
@@ -22,7 +20,7 @@ const {
 	child,
 	verifyHost
 } = await openInstalledMedia([
-	{ name: 'rig', packageId: 'lab.rig', archive },
+	{ name: 'inspection-rig', packageId: 'lab.rig' },
 	{ name: 'palette-tool' }
 ]);
 const { page } = native;
@@ -257,10 +255,26 @@ try {
 	proof.cases.push(stage);
 	stage = 'review and retain children';
 	const dialog = page.getByRole('dialog', { name: /Delete / });
-	const deletion = async () => {
+	const openRemoval = async () => {
 		await select(node(copy.uuid));
 		await button('Delete…').click();
-		await dialog.getByText('Tracks to remove (1)', { exact: true }).waitFor();
+	};
+	const deletion = async () => {
+		const tracksSummary = dialog.getByText('Tracks to remove (1)', { exact: true });
+		const staleReview = dialog.getByText('The assembly changed. Review it again.');
+		await openRemoval();
+		await tracksSummary.or(staleReview).waitFor();
+		if (await staleReview.isVisible()) {
+			// Undo can publish the restored tree before the editor receives its new guard.
+			assert(await dialog.getByRole('button', { name: 'Delete subtree' }).isDisabled());
+			await refresh();
+			assert(node(copy.uuid) && node(copyPanel.uuid) && node(copyTrack.uuid));
+			await dialog.getByRole('button', { name: 'Cancel' }).click();
+			await dialog.waitFor({ state: 'hidden' });
+			await openRemoval();
+			proof.removalReviewRefreshes = (proof.removalReviewRefreshes ?? 0) + 1;
+		}
+		await tracksSummary.waitFor();
 		await dialog.getByText('Objects to remove (2)', { exact: true }).waitFor();
 	};
 	await deletion();

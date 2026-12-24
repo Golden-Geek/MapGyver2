@@ -1,4 +1,4 @@
-// Run against the installed source-2 generation rig emitted by the graph integration test.
+// Build and install the rig and its independent providers with the public author toolkit.
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -6,8 +6,6 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { openInstalledMedia } from './installed-media.mjs';
 import { rigModel } from './rig-model.mjs';
 
-const archive = process.env.MAPGYVER_TEST_RIG_ARCHIVE;
-assert(archive, 'Set MAPGYVER_TEST_RIG_ARCHIVE when running the graph tests and this editor test');
 const {
 	native,
 	root,
@@ -23,8 +21,9 @@ const {
 	child,
 	verifyHost
 } = await openInstalledMedia([
-	{ name: 'rig', packageId: 'lab.rig', archive },
-	{ name: 'rig-motion', packageId: 'lab.motion-kit', dependencies: ['rig'] }
+	{ name: 'inspection-rig', packageId: 'lab.rig' },
+	{ name: 'rig-motion', packageId: 'lab.motion-kit', dependencies: ['inspection-rig'] },
+	{ name: 'rig-clearance', packageId: 'lab.sensor-clearance', dependencies: ['inspection-rig'] }
 ]);
 const { page } = native;
 let stage = 'create';
@@ -55,8 +54,14 @@ try {
 	const settings = child(child(media, 'parameters'), 'extension_settings');
 	const parts = child(settings, 'parts');
 	const lens = child(settings, 'lens');
+	const motor = child(settings, 'motor');
 	await set(child(lens, 'eye'), { Vec3: [0, 0, -5] });
 	await set(child(lens, 'angle'), { Float: 45 });
+	await set(child(lens, 'speed'), { Float: 2 });
+	await set(child(motor, 'speed'), { Float: 3 });
+	const channels = children(child(node(media.uuid), 'channels')).map(({ decl_id }) => decl_id);
+	assert(channels.indexOf('view/depth') >= 0);
+	assert(channels.indexOf('view/color') > channels.indexOf('view/depth'));
 	for (const label of ['Hinge', 'Panel']) {
 		await intent({
 			kind: 'createUserItem',
@@ -90,8 +95,20 @@ try {
 		await refresh();
 		return children(node(parent.uuid)).find((n) => !parent.children?.includes(n.node_id));
 	};
-	const layer = await add(child(media, 'timeline'), 'golden.timeline.clips');
+	const sensor = await add(node(parts.uuid), 'golden.extension.row', 'Clearance sensor');
+	await set(child(sensor, 'parent'), { Reference: { uuid: panel.uuid } });
+	await set(child(sensor, 'position'), { Vec3: [1.5, 0, 0] });
+	const timeline = child(media, 'timeline');
+	const layer = await add(timeline, 'golden.timeline.clips');
 	const clip = await add(layer, 'golden.timeline.clip');
+	const cue = await add(
+		child(node(timeline.uuid), 'cues'),
+		'golden.timeline.cue',
+		'Inspection stop'
+	);
+	const cueFields = child(cue, 'extension_settings');
+	await set(child(child(cueFields, 'focus'), 'speed'), { Float: 4 });
+	await set(child(child(cueFields, 'travel'), 'speed'), { Float: 5 });
 	const track = await add(
 		child(child(clip, 'extension_settings'), 'tracks'),
 		'golden.extension.row'
@@ -177,8 +194,22 @@ try {
 	await generation.getByRole('list', { name: 'Proposed changes' }).waitFor();
 	assert.equal(await generation.getByRole('listitem').count(), 2);
 	await generation.getByText('The motion kit calibrated the angle', { exact: true }).waitFor();
+	await generation.getByText('Sensor travel 2.113 m', { exact: true }).waitFor();
+	const captured = JSON.parse(model.calls[1].messages[1].content);
+	const { lensSpeed, motorSpeed, cueSpeeds, reviewView } = captured;
+	assert.deepEqual(
+		{ lensSpeed, motorSpeed, cueSpeeds, reviewView },
+		{
+			lensSpeed: 2,
+			motorSpeed: 3,
+			cueSpeeds: [[4, 5]],
+			reviewView: 'color'
+		}
+	);
+	proof.capture = { channels, reviewView, lensSpeed, motorSpeed, cueSpeeds };
 	await generation.getByText('Source and resource estimates').click();
 	await generation.getByText('lab.motion-kit:calibrated', { exact: false }).waitFor();
+	await generation.getByText('lab.sensor-clearance:measure-travel', { exact: false }).waitFor();
 	await generation.screenshot({ path: path.join(root, 'generation-review.png') });
 	await refresh();
 	assert.equal(hingePosition(), 1);
@@ -187,6 +218,8 @@ try {
 	await until(() => hingePosition() === 4 && endAngle() === 50);
 	assert.equal(child(node(copy.uuid), 'position').data.param.value.Vec3[0], 1);
 	assert.equal(child(node(copyTrack.uuid), 'end').data.param.value.Vec3[1], 180);
+	assert.equal(child(node(sensor.uuid), 'parent').data.param.value.Reference.uuid, panel.uuid);
+	assert.deepEqual(child(node(sensor.uuid), 'position').data.param.value.Vec3, [1.5, 0, 0]);
 	await intent({ kind: 'undo' });
 	await until(() => hingePosition() === 1 && endAngle() === 180);
 	proof.cases.push(stage);
@@ -319,6 +352,35 @@ try {
 	await until(() => endAngle() === 50);
 	await intent({ kind: 'undo' });
 	await until(() => endAngle() === 180);
+	proof.cases.push(stage);
+
+	stage = 'measure the linked sensor against its authored travel limit';
+	await set(child(node(motor.uuid), 'clearance'), { Float: 1 });
+	await startGeneration();
+	await generation.getByText('Sensor travel 2.113 m', { exact: true }).waitFor();
+	await generation
+		.getByText('Expected 1.000 m of available sensor travel', { exact: true })
+		.waitFor();
+	await generation
+		.getByText('Reduce the angle or move the sensor closer to the hinge.', { exact: true })
+		.waitFor();
+	await generation.getByText('User constraint', { exact: true }).last().waitFor();
+	const measured = 2 * 2.5 * Math.sin((50 * Math.PI) / 360);
+	const actual = await generation.getByText('Sensor travel 2.113 m', { exact: true }).textContent();
+	const reported = Number(actual?.match(/\d+\.\d+/)?.[0]);
+	assert.equal(reported, Number(measured.toFixed(3)));
+	proof.measurement = {
+		reportedTravelMetres: reported,
+		expectedTravelMetres: measured,
+		limitMetres: 1,
+		angleDegrees: 50,
+		leverMetres: 2.5
+	};
+	await generation.screenshot({ path: path.join(root, 'sensor-travel-review.png') });
+	await generation.getByRole('button', { name: 'Cancel', exact: true }).click();
+	await generation.waitFor({ state: 'hidden' });
+	await refresh();
+	assert.equal(endAngle(), 180);
 	proof.cases.push(stage);
 
 	stage = 'block a tool proposal with a scoped clearance error';

@@ -114,9 +114,6 @@ fn package() -> PackageArtifact {
              "permissions":[{"kind":"gpu","scope":"triangles"}],"data":{"program":"draw.json"}}
         ]
     });
-    let program = json!({"shader":"draw.wgsl","capacity":128,"stride":64,"vertices":3,"parameters":9,"inputs":1});
-    let camera_program =
-        json!({"shader":"camera.wgsl","capacity":1,"stride":16,"vertices":3,"parameters":9,"inputs":0});
     let assets = [
         (
             "behavior.js".parse().unwrap(),
@@ -130,32 +127,47 @@ fn package() -> PackageArtifact {
             "ui/tools.js".parse().unwrap(),
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/tests/fixtures/media-source/rig-tools.js"
+                "/tests/fixtures/extensions/inspection-rig/ui/tools.js"
             ))
             .to_vec(),
         ),
         (
             "ui/guide.js".parse().unwrap(),
-            b"export default function mount() {}".to_vec(),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/extensions/inspection-rig/ui/guide.js"
+            ))
+            .to_vec(),
         ),
         (
             "camera.json".parse().unwrap(),
-            serde_json::to_vec(&camera_program).unwrap(),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/extensions/inspection-rig/camera.json"
+            ))
+            .to_vec(),
         ),
         (
             "camera.wgsl".parse().unwrap(),
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/tests/fixtures/media-source/camera.wgsl"
+                "/tests/fixtures/extensions/inspection-rig/camera.wgsl"
             ))
             .to_vec(),
         ),
-        ("draw.json".parse().unwrap(), serde_json::to_vec(&program).unwrap()),
+        (
+            "draw.json".parse().unwrap(),
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/tests/fixtures/extensions/inspection-rig/draw.json"
+            ))
+            .to_vec(),
+        ),
         (
             "draw.wgsl".parse().unwrap(),
             include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/tests/fixtures/media-source/draw.wgsl"
+                "/tests/fixtures/extensions/inspection-rig/draw.wgsl"
             ))
             .to_vec(),
         ),

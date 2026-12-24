@@ -7,7 +7,7 @@ on:
         description: Platforms to qualify
         type: choice
         default: all
-        options: [all, desktop, linux-arm, windows-x64, windows-arm64, extension-catalog, extension-previs, extension-installed-sdk, extension-lifecycle, extension-video, extension-audio, extension-timeline, extension-graph, extension-resources, extension-native-control, extension-native-linux, extension-native-macos, extension-native-external, extension-native-gpu]
+        options: [all, desktop, linux-arm, windows-x64, windows-arm64, extension-catalog, extension-previs, extension-installed-sdk, extension-lifecycle, extension-video, extension-audio, extension-timeline, extension-graph, extension-media-source, extension-resources, extension-native-control, extension-native-linux, extension-native-macos, extension-native-external, extension-native-gpu]
       package_run:
         description: Installer run for extension-installed-sdk or optional reuse with extension-previs
         type: string
@@ -670,6 +670,92 @@ jobs:
           cargo test-fast --locked -p golden_core --features graph-extensions --test extension_graph
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test-fast --locked -p golden_graph
+
+  extension-media-source:
+    if: inputs.platform == 'extension-media-source'
+    name: Independent media sources on Windows
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            golden/package-lock.json
+      - name: Install the pinned Rust toolchain and Wasm target
+        run: |
+          ./tools/bootstrap/install-rust-toolchain.ps1
+          rustup target add wasm32-unknown-unknown
+      - name: Build the public package tool
+        working-directory: golden
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked -p golden_extensions --bin golden_extension_archive
+      - name: Prepare the desktop build
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run check:mapgyver
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $config = Get-Content -Raw -LiteralPath apps/mapgyver/tauri.windows.conf.json | ConvertFrom-Json
+          $resources = @{}
+          foreach ($entry in $config.bundle.resources.PSObject.Properties) {
+            if ($entry.Name.StartsWith('../../target/mapgyver-ffmpeg-runtime/')) {
+              $resources[$entry.Name] = $null
+            }
+          }
+          $overlay = @{ bundle = @{ resources = $resources } } | ConvertTo-Json -Compress -Depth 4
+          "TAURI_CONFIG=$overlay" >> $env:GITHUB_ENV
+      - name: Check media source contracts and build the candidate host
+        run: |
+          cargo test-fast --locked -p MapGyver --no-default-features --features native-video,media-source-v2 --test media_source
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked -p MapGyver --no-default-features --features native-video,media-source-v2 --bin MapGyver
+      - name: Pack independent source fixtures from the candidate SDK
+        run: |
+          $sdk = Join-Path $env:RUNNER_TEMP 'media-source-sdk'
+          $profile = Join-Path $env:RUNNER_TEMP 'media-source-sdk-profile'
+          $null = New-Item -ItemType Directory -Force -Path $profile
+          $env:APPDATA = $profile
+          $env:LOCALAPPDATA = $profile
+          $hostBuild = Start-Process -FilePath 'target/debug/MapGyver.exe' -WindowStyle Hidden -ArgumentList @('--export-extension-sdk', ('"' + $sdk + '"')) -PassThru -Wait
+          if ($hostBuild.ExitCode) { exit $hostBuild.ExitCode }
+          node apps/mapgyver/tests/package/media-source-fixtures.mjs "$sdk" "$env:RUNNER_TEMP/media-source-packages"
+      - name: Exercise installed packages on the same host
+        run: |
+          node apps/mapgyver/tests/browser/native-extension-generation.mjs "$env:RUNNER_TEMP/media-source-generation"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node apps/mapgyver/tests/browser/native-extension-assembly.mjs "$env:RUNNER_TEMP/media-source-assembly"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node apps/mapgyver/tests/browser/native-extension-geometry.mjs "$env:RUNNER_TEMP/media-source-geometry"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $hostDigest = (Get-FileHash -LiteralPath 'target/debug/MapGyver.exe').Hash.ToLowerInvariant()
+          $corpus = Get-Content -Raw -LiteralPath "$env:RUNNER_TEMP/media-source-packages/proof.json" | ConvertFrom-Json
+          $digestByPackage = @{}
+          foreach ($package in $corpus.packages.PSObject.Properties) {
+            $digestByPackage[$package.Value.id] = $package.Value.digest
+          }
+          foreach ($case in @('generation', 'assembly', 'geometry')) {
+            $proof = Get-Content -Raw -LiteralPath "$env:RUNNER_TEMP/media-source-$case/proof.json" | ConvertFrom-Json
+            if ($proof.host -ne $hostDigest) { throw "Host binary differed for $case" }
+            foreach ($archive in $proof.archives.PSObject.Properties) {
+              if ($digestByPackage[$archive.Name] -ne $archive.Value) {
+                throw "Installed archive differed from the exported SDK build for $($archive.Name)"
+              }
+            }
+          }
 
   extension-resources:
     if: inputs.platform == 'extension-resources'
