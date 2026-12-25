@@ -132,7 +132,7 @@ impl Capture {
         let context = engine.authored_review_context(id)?;
         let extent = frame_size(engine, media, t.graph.as_ref().map(|g| &g.review_view))?;
         let bindings = Bindings::capture(engine, &policy, t.root, t.sequence)?;
-        let snapshot = bindings.describe(engine, &BTreeMap::new(), None)?;
+        let snapshot = bindings.describe(engine, &BTreeMap::new(), None, pose_sampling.is_some())?;
         let mut before = snapshot.data();
         before["selected"] = json!(
             selected
@@ -265,6 +265,7 @@ impl Capture {
                 view,
                 &summary.created,
                 Some(&capture.before_addresses),
+                false,
             )?;
             capture.evaluate(view, summary, after, changes, &metadata, removals)
         };
@@ -486,7 +487,7 @@ impl Sessions {
         }
         match request["kind"].as_str() {
             Some("begin") => {
-                let capture = if let Some(tool) = tool {
+                let (capture, input) = if let Some(tool) = tool {
                     let view = tool.view.clone();
                     host.capture_extension_view_command(tool.view, move |engine, settings| {
                         let (bound, policy) = tool_source(engine, settings).ok_or("Missing source for the view")?;
@@ -499,15 +500,27 @@ impl Sessions {
                             .find(|entry| &entry.view == view.id.local() && entry.id == tool.id)
                             .ok_or("The tool is not declared for this media and view")?;
                         let mut capture = Capture::begin(engine, bound, selected, declaration.pose_samples)?;
+                        let input = snapshot::tool_input(
+                            &capture.before,
+                            capture
+                                .track_collection
+                                .as_ref()
+                                .zip(declaration.track_inputs.as_deref()),
+                        );
                         capture.view = Some(view);
                         capture.tool = Some(tool.id);
-                        Ok::<_, String>(capture)
+                        Ok::<_, String>((capture, input))
                     })
                 } else {
-                    host.capture_app(move |e| Capture::begin(e, media, selected, None))
-                };
-                let capture = Arc::new(capture.map_err(|e| e.to_string())??);
-                let result = json!({"session":capture.session,"snapshot":capture.before});
+                    host.capture_app(move |e| {
+                        let capture = Capture::begin(e, media, selected, None)?;
+                        let input = capture.before.clone();
+                        Ok((capture, input))
+                    })
+                }
+                .map_err(|e| e.to_string())??;
+                let result = json!({"session":capture.session,"snapshot":input});
+                let capture = Arc::new(capture);
                 self.replace(capture)?;
                 Ok(result)
             }

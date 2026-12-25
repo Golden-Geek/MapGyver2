@@ -161,6 +161,17 @@ pub(super) fn compile(
         let id = path.as_ref().map(|p| field(engine, settings, p)).transpose()?;
         Ok(members.resolve(&reference(engine, id)?)?.map(|uuid| indices[&uuid]))
     };
+    let focus = |path: &Path| {
+        live_field(engine, settings, path)
+            .map(Focus::Field)
+            .or_else(|| {
+                geometry
+                    .optional_uniforms()
+                    .find(|(uniform, _)| *uniform == path)
+                    .map(|(_, fallback)| Focus::Fallback(fallback[0]))
+            })
+            .ok_or("Missing camera focus uniform")
+    };
     let camera = match &geometry.camera {
         Some(c) => Some(Camera {
             eye: bind(&c.eye)?,
@@ -169,6 +180,7 @@ pub(super) fn compile(
             target_parent: attachment(&c.target_parent)?,
             target_bounds: c.target_bounds.as_ref().map(&mut bind).transpose()?,
             fov: c.fov.as_ref().map(&mut bind).transpose()?,
+            focus: c.focus.as_ref().map(focus).transpose()?,
         }),
         None => None,
     };

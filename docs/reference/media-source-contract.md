@@ -20,6 +20,7 @@ Geometry raster images require minor 13 and Golden Video triangles 1 minor 2.
 Minor 14 adds enum uniforms and compatible optional raster References.
 Minor 15 adds numeric uniforms bound to compatible optional settings.
 Minor 16 adds opt-in spatial samples to reviewed package tools.
+Minor 17 adds animated focus distance on the output camera.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -148,8 +149,12 @@ Bind the clip's track collection using `timeline.tracks`. Each track has an
 Enum `role`, a property key (text or enum), and a Reference `target` when row
 outputs are available. Row tracks require a member of this media's collection.
 Camera and global tracks have an empty target and route to their declared
-uniforms. Camera eye and target are Vec3. Field of view and roll are optional
-Floats. Changing a label or display order cannot redirect a track.
+uniforms. Camera eye and target are Vec3. Field of view, roll and positive
+focus distance are optional Floats. Declare the focus path in `geometry.camera.focus`.
+Starting at minor 17, camera and global track outputs can bind compatible
+optional numeric uniforms. Their authored defaults supply the unanimated
+render fallback when the setting is unavailable. Changing a label or display
+order cannot redirect a track.
 
 Declare one output per role and property pair, with a unique destination.
 Each output declares two distinct endpoint paths on the track with the exact
@@ -552,9 +557,17 @@ in the authored coordinates, including the selected row's visible
 descendants. Empty and inactive assemblies have null bounds. Only selected
 rows in the captured spatial graph are included. A source with a camera
 also supplies its sampled world-space `eye` and `target`, vertical `fov`
-when declared, and `roll` in degrees. A request may include at most 64
+when declared, `roll` in degrees, and the sampled `focus` distance when
+declared. Sampled tool snapshots include `effectiveEnabled` for items so
+tools can account for disabled timeline and row ancestors. A request may include at most 64
 spatial rows and 256 row samples. Unscoped proposal requests and tools
 without this declaration receive the regular snapshot.
+
+For long timelines, a minor 17 tool may declare `trackInputs` to list the
+track field paths its action reads. The action still receives clip timing,
+track handles and enablement. An empty list omits track fields entirely.
+The host retains the complete scoped state for staging, review and Apply.
+Omit `trackInputs` for the full action snapshot.
 
 For a failed fit or similar constraint, a minor 16 tool may return an
 empty `changes` list with a blocking review diagnostic. The review shows

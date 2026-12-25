@@ -41,6 +41,9 @@ function sampleAssembly(input) {
 	const [handle] = input.selected ?? [];
 	const samples = input.poseSamples;
 	if (!handle || samples?.length !== 3) throw Error('Select one assembly at the start of the clip.');
+	const tracks = new Set(input.items.filter(({ parent }) => parent?.fields[0] === 'tracks').map(({ handle }) => handle));
+	if (!tracks.size || input.fields.some(({ at }) => tracks.has(at.handle)))
+		throw Error('Expected the projected snapshot to retain track identities and omit their fields.');
 	const depths = samples.map(({ selection, camera }) => {
 		const [row] = selection;
 		if (selection.length !== 1 || row.handle !== handle || !row.bounds || !camera)
@@ -75,6 +78,7 @@ function cycle(input) {
 	];
 	for (const [index, clip] of clips.entries()) {
 		const handle = 'probe-track-' + index;
+		const focus = 'probe-focus-' + index;
 		changes.push(
 			{
 				kind: 'create',
@@ -97,6 +101,33 @@ function cycle(input) {
 				kind: 'set',
 				at: { handle, fields: ['end'] },
 				value: { kind: 'vec3', value: [0, (1 - index) * 25, 0] }
+			},
+			{
+				kind: 'create',
+				handle: focus,
+				parent: { handle: clip.handle, fields: ['tracks'] },
+				branch: 'row',
+				label: 'Probe focus'
+			},
+			{
+				kind: 'set',
+				at: { handle: focus, fields: ['role'] },
+				value: { kind: 'enum', value: 'camera' }
+			},
+			{
+				kind: 'set',
+				at: { handle: focus, fields: ['property'] },
+				value: { kind: 'str', value: 'focus' }
+			},
+			{
+				kind: 'set',
+				at: { handle: focus, fields: ['low'] },
+				value: { kind: 'float', value: 5 + index * 2 }
+			},
+			{
+				kind: 'set',
+				at: { handle: focus, fields: ['high'] },
+				value: { kind: 'float', value: 7 - index * 2 }
 			}
 		);
 	}

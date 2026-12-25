@@ -144,6 +144,27 @@ fn optional_uniforms_require_distinct_compatible_numeric_fields() {
 }
 
 #[test]
+fn camera_focus_accepts_an_animated_compatible_float_uniform() {
+    let mut fixture = rig();
+    fixture.source.as_object_mut().unwrap().remove("generation");
+    let fields = fixture.types[0]["fields"].as_array_mut().unwrap();
+    let mut focus = param("distance", ParamValue::Float(5.));
+    focus["required"] = json!(false);
+    focus["compatibleAddition"] = json!(true);
+    fields.push(focus);
+    let geometry = &mut fixture.source["geometry"];
+    geometry["optionalUniforms"] = json!([{"path":["distance"],"fallback":[5,0,0,0]}]);
+    geometry["camera"]["focus"] = json!(["distance"]);
+    geometry["animation"]["outputs"].as_array_mut().unwrap().push(
+        json!({"role":"camera","property":"focus","path":["distance"],"mode":"linear","from":["low"],"to":["high"]}),
+    );
+    fixture.program.as_mut().unwrap().parameters += 1;
+    assert!(fixture.prepare().is_ok());
+    fixture.source["geometry"]["camera"]["focus"] = json!(["lens", "angle"]);
+    assert!(fixture.prepare().unwrap_err().contains("geometry.camera.focus"));
+}
+
+#[test]
 fn proposal_pose_sampling_is_bounded_and_requires_scoped_spatial_settings() {
     let mut fixture = rig();
     fixture.source.as_object_mut().unwrap().remove("generation");
@@ -165,6 +186,8 @@ fn proposal_pose_sampling_is_bounded_and_requires_scoped_spatial_settings() {
     assert!(fixture.prepare().unwrap_err().contains("bound timeline"));
     fixture.source["proposals"]["tools"][0]["poseSamples"] = json!({"count":1,"spanSeconds":0});
     assert!(fixture.prepare().is_ok());
+    fixture.source["proposals"]["tools"][0]["trackInputs"] = json!([["role"]]);
+    assert!(fixture.prepare().unwrap_err().contains("trackInputs"));
 }
 
 #[test]

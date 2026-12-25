@@ -6,7 +6,7 @@ struct Part {
     scale: vec4f,
     size: vec4f,
 }
-@group(0) @binding(0) var<uniform> frame: array<vec4f, 11>;
+@group(0) @binding(0) var<uniform> frame: array<vec4f, 12>;
 @group(0) @binding(1) var<storage, read_write> pool: array<Part>;
 @group(0) @binding(2) var<storage, read> geometry: array<Part>;
 @group(0) @binding(3) var parts: texture_2d<f32>;

@@ -25,6 +25,8 @@ pub struct Tool {
     pub label: String,
     #[serde(default, rename = "poseSamples", skip_serializing_if = "Option::is_none")]
     pub pose_samples: Option<PoseSampling>,
+    #[serde(default, rename = "trackInputs", skip_serializing_if = "Option::is_none")]
+    pub track_inputs: Option<Vec<Path>>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -131,6 +133,13 @@ impl Policy {
                 if (sampling.count == 1) != (sampling.span_seconds == 0) || (sampling.count > 1 && !timeline) {
                     return Err("poseSamples needs one current frame or a positive span on a bound timeline".into());
                 }
+            }
+            if let Some(paths) = &tool.track_inputs
+                && (!timeline
+                    || !self.roots.iter().any(|root| root == "clip")
+                    || paths.iter().collect::<BTreeSet<_>>().len() != paths.len())
+            {
+                return Err("trackInputs requires a bound timeline, the clip proposal root and distinct paths".into());
             }
         }
         Ok(())

@@ -69,6 +69,9 @@ impl Geometry {
                         "fov": fov.map(scalar).transpose()?,
                         "roll": roll.map(scalar).transpose()?.unwrap_or(0.),
                     });
+                    if let Some(focus) = graph.focus(&pose)? {
+                        sample["camera"]["focus"] = json!(focus);
+                    }
                 }
                 Ok(sample)
             })
@@ -188,6 +191,9 @@ impl Geometry {
             guides["target"] = json!(point(value(&camera.target)?)?.to_array());
             guides["roll"] = json!(camera.roll.as_ref().map(number).transpose()?.unwrap_or(0.));
             guides["fov"] = json!(camera.fov.as_ref().map(number).transpose()?);
+            if let Some(focus) = graph.focus(pose)? {
+                guides["focus"] = json!(focus);
+            }
         }
         let mut result = json!({"reviewView":self.review_view,"at":at_ns.to_string(),"source":source,
             "graph":rows,"collection":self.collection,"camera":bindings,"targets":targets,"guides":guides,"editable":false});

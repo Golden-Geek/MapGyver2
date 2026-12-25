@@ -70,6 +70,7 @@ pub(in crate::media::extensions) fn proposals() -> Field {
                                 field("spanSeconds", Schema::Integer { min: 0, max: 10 }),
                             ]),
                         ),
+                        optional("trackInputs", list(0, 8, path())),
                     ]),
                 ),
             ),
@@ -141,6 +142,7 @@ pub(in crate::media::extensions) fn geometry() -> Schema {
         optional("targetBounds", path()),
         optional("fov", path()),
         optional("roll", path()),
+        optional("focus", path()),
     ]);
     let column = union(vec![
         ("field", vec![field("path", path())]),

@@ -74,6 +74,11 @@ selected assemblies' evaluated bounds, resolved camera and actual channel
 extent to plan and review a shot. The installed inspection rig checks the
 same bounds across a moving hinge on a portrait output.
 
+Minor 17 allows animation outputs to address compatible optional numeric
+uniforms and exposes a positive camera focus distance in pose samples.
+The installed inspection rig reviews and evaluates focus clips against
+the public candidate SDK.
+
 Require `mapgyver.media.source` major 2, minor 7 to declare `bind` in a
 proposal policy's operations. A binding addresses two writable parameters
 inside the captured media. The anchor supplies the initial value after

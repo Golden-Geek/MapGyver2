@@ -84,7 +84,7 @@ const media = description.contracts.find(
 	({ descriptor }) => descriptor.key === 'mapgyver.media.source@2'
 );
 assert.equal(media?.availability.kind, 'available');
-assert(media.descriptor.minor >= 16, 'The candidate must support sampled spatial data for reviewed tools');
+assert(media.descriptor.minor >= 17, 'The candidate must support animated camera focus');
 const fields = media.descriptor.contribution.root.fields;
 const generation = fields.find(({ name }) => name === 'generation');
 assert(generation.schema.fields.some(({ name }) => name === 'repairs'));
@@ -96,6 +96,7 @@ assert(geometry.schema.fields.some(({ name }) => name === 'surface'));
 assert(geometry.schema.fields.some(({ name }) => name === 'rasterInputs'));
 assert(geometry.schema.fields.some(({ name }) => name === 'uniformChoices'));
 assert(geometry.schema.fields.some(({ name }) => name === 'optionalUniforms'));
+assert(geometry.schema.fields.find(({ name }) => name === 'camera').schema.fields.some(({ name }) => name === 'focus'));
 const triangles = description.contracts.find(({ descriptor }) => descriptor.key === 'golden.video.triangles@1');
 assert.equal(triangles?.availability.kind, 'available');
 assert(triangles.descriptor.minor >= 2);
@@ -103,6 +104,7 @@ const proposals = fields.find(({ name }) => name === 'proposals');
 assert(proposals.schema.fields.some(({ name }) => name === 'timelineAppend'));
 const tools = proposals.schema.fields.find(({ name }) => name === 'tools');
 assert(tools.schema.item.fields.some(({ name }) => name === 'poseSamples'));
+assert(tools.schema.item.fields.some(({ name }) => name === 'trackInputs'));
 const contracts = await readFile(path.join(sdk, 'contracts.d.ts'), 'utf8');
 assert(
 	contracts.includes('mapgyver.media.source@2') &&
@@ -117,7 +119,9 @@ assert(
 		contracts.includes('"surface-choice"') &&
 		contracts.includes('"bounds-size"') &&
 		contracts.includes('timelineAppend') &&
-		contracts.includes('poseSamples')
+		contracts.includes('poseSamples') &&
+		contracts.includes('trackInputs') &&
+		contracts.includes('"focus"?')
 );
 
 const packs = [

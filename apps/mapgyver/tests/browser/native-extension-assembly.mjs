@@ -853,6 +853,7 @@ try {
 	await motionReview.getByText('Raise probe', { exact: true }).waitFor();
 	await motionReview.getByText('Return probe', { exact: true }).waitFor();
 	await motionReview.getByText('Outward rotation', { exact: true }).waitFor();
+	await motionReview.getByText('Probe focus', { exact: true }).first().waitFor();
 	await motionReview.getByText('[0,25,0]', { exact: true }).first().waitFor();
 	await refresh();
 	assert.deepEqual(new Set(timelineItems().map(({ uuid }) => uuid)), oldLayers);
@@ -883,9 +884,13 @@ try {
 		const timing = child(motionClip, 'timing');
 		assert.equal(child(timing, 'start_ms').data.param.value.Float, index * 1000);
 		assert.equal(child(timing, 'length_ms').data.param.value.Float, 1000);
-		const [created] = children(child(child(motionClip, 'extension_settings'), 'tracks'));
+		const tracks = children(child(child(motionClip, 'extension_settings'), 'tracks'));
+		const created = tracks.find((entry) => child(entry, 'role').data.param.value.Enum === 'row');
+		const focus = tracks.find((entry) => child(entry, 'role').data.param.value.Enum === 'camera');
 		assert.equal(target(created, 'target'), sibling.uuid);
 		assert.deepEqual(child(created, 'end').data.param.value.Vec3, [0, (1 - index) * 25, 0]);
+		assert.equal(child(focus, 'property').data.param.value.Str, 'focus');
+		assert.equal(child(focus, 'high').data.param.value.Float, 7 - index * 2);
 	}
 	await page.locator('.gc-dv-tab[data-content-panel-id="media-manager"]').click();
 	await currentRow.getByRole('button', { name: 'Open 3D Editor', exact: true }).click();
@@ -895,11 +900,13 @@ try {
 		motionRest = await spatial();
 		return Number(motionRest.at) === 0;
 	});
+	assert.equal(motionRest.guides.focus, 5);
 	await frame.press('ArrowRight');
 	await until(async () => {
 		const pose = await spatial();
 		return (
 			Number(pose.at) > 0 &&
+			pose.guides.focus > motionRest.guides.focus &&
 			JSON.stringify(poseOf(pose, sibling).rotation) !==
 				JSON.stringify(poseOf(motionRest, sibling).rotation)
 		);
@@ -919,7 +926,9 @@ try {
 	assert.equal((await post('project-load', { path: motionProject })).path, motionProject);
 	await until(() => node(motionLayer.uuid) && motionClips.every((clip) => node(clip.uuid)));
 	for (const motionClip of motionClips) {
-		const [created] = children(child(child(node(motionClip.uuid), 'extension_settings'), 'tracks'));
+		const created = children(child(child(node(motionClip.uuid), 'extension_settings'), 'tracks')).find(
+			(entry) => child(entry, 'role').data.param.value.Enum === 'row'
+		);
 		assert.equal(target(created, 'target'), sibling.uuid);
 	}
 	proof.cases.push(stage);

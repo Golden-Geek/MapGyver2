@@ -160,6 +160,7 @@ pub struct Camera {
     pub target_bounds: Option<Path>,
     pub fov: Option<Path>,
     pub roll: Option<Path>,
+    pub focus: Option<Path>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -586,6 +587,19 @@ impl Geometry {
                     return Err(format!("geometry.camera.{name} needs a distinct typed uniform"));
                 }
             }
+            if let Some(path) = &camera.focus
+                && (!used.insert(path)
+                    || !uniforms.contains(path)
+                    || !matches!(
+                        declared_field_or_addition(settings, path),
+                        Some(AuthoredField {
+                            definition: AuthoredDefinition::Parameter { default: ParamValue::Float(value), .. },
+                            ..
+                        }) if *value > 0. && value.is_finite()
+                    ))
+            {
+                return Err("geometry.camera.focus needs a distinct positive Float uniform".into());
+            }
         }
         if let Some(a) = &self.animation {
             a.validate(
@@ -686,6 +700,7 @@ impl Animation {
             let source = if row { rows } else { settings };
             let spatial = geometry.spatial.as_ref();
             let path = &o.path;
+            let optional = !row && geometry.optional_uniforms().any(|(uniform, _)| path == uniform);
             let bound = if row {
                 self.target.is_some()
                     && (geometry
@@ -706,15 +721,30 @@ impl Animation {
                         }))
             } else {
                 let camera = geometry.camera.as_ref().is_some_and(|c| {
-                    path == &c.eye || path == &c.target || c.fov.as_ref() == Some(path) || c.roll.as_ref() == Some(path)
+                    path == &c.eye
+                        || path == &c.target
+                        || c.fov.as_ref() == Some(path)
+                        || c.roll.as_ref() == Some(path)
+                        || c.focus.as_ref() == Some(path)
                 });
-                camera == (o.role == Role::Camera) && geometry.uniforms.contains(path)
+                camera == (o.role == Role::Camera) && (geometry.uniforms.contains(path) || optional)
             };
             let at = format!("animation.outputs[{i}]");
             if !bound || !selectors.insert((o.role, &o.property)) || !destinations.insert((row, path)) {
                 return Err(format!("{at} invalid target, property or duplicate binding"));
             }
-            let default = parameter(source, path)?;
+            let default = if optional {
+                let Some(AuthoredField {
+                    definition: AuthoredDefinition::Parameter { default, .. },
+                    ..
+                }) = declared_field_or_addition(source, path)
+                else {
+                    return Err(format!("{at} needs a compatible numeric setting"));
+                };
+                default
+            } else {
+                parameter(source, path)?
+            };
             if o.from == o.to
                 || [&o.from, &o.to]
                     .iter()

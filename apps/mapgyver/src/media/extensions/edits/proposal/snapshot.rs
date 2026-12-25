@@ -199,6 +199,7 @@ impl Bindings {
         engine: &AppEngine,
         created: &BTreeMap<LocalId, NodeUuid>,
         prior_addresses: Option<&BTreeMap<NodeUuid, Value>>,
+        include_effective_enabled: bool,
     ) -> Result<Snapshot, String> {
         let mut view = Snapshot {
             handles: self
@@ -207,6 +208,7 @@ impl Bindings {
                 .chain(created)
                 .map(|(h, u)| (*u, h.clone()))
                 .collect(),
+            include_effective_enabled,
             ..Default::default()
         };
         view.used_handles.extend(view.handles.values().cloned());
@@ -267,6 +269,7 @@ pub(super) struct Snapshot {
     fields: Vec<Value>,
     used_handles: BTreeSet<LocalId>,
     next_default: usize,
+    include_effective_enabled: bool,
 }
 
 impl Snapshot {
@@ -290,6 +293,9 @@ impl Snapshot {
         item["handle"] = json!(handle);
         item["label"] = json!(meta.label);
         item["enabled"] = json!(meta.enabled);
+        if self.include_effective_enabled {
+            item["effectiveEnabled"] = json!(node.node_data().effective_enabled);
+        }
         self.addresses.insert(meta.uuid, json!({"handle":handle,"fields":[]}));
         self.items.push(item);
         let mut pending = vec![(id, Vec::<String>::new())];
@@ -382,4 +388,49 @@ pub(super) fn sample_frames(sampling: PoseSampling, at: u64, timing: Option<(u32
             (Some(frame), nanos.min(u128::from(duration)) as u64)
         })
         .collect()
+}
+
+pub(super) fn tool_input(before: &Value, tracks: Option<(&LocalId, &[crate::media::source_contract::Path])>) -> Value {
+    let mut input = before.clone();
+    let Some((collection, paths)) = tracks else {
+        return input;
+    };
+    let Some(items) = before["items"].as_array() else {
+        return input;
+    };
+    let mut clips = BTreeSet::new();
+    let mut track_items = BTreeSet::new();
+    // The captured items are ordered parent-first. Track groups and nested
+    // authored rows inherit the input projection of their owning track.
+    for item in items {
+        let Some(handle) = item["handle"].as_str() else {
+            continue;
+        };
+        if item["root"] == "clip" {
+            clips.insert(handle);
+        } else if let Some(parent) = item["parent"]["handle"].as_str()
+            && (track_items.contains(parent)
+                || (clips.contains(parent) && item["parent"]["fields"][0] == collection.as_str()))
+        {
+            track_items.insert(handle);
+        }
+    }
+    if let Some(fields) = input["fields"].as_array_mut() {
+        fields.retain(|field| {
+            let at = &field["at"];
+            if !at["handle"].as_str().is_some_and(|handle| track_items.contains(handle)) {
+                return true;
+            }
+            at["fields"].as_array().is_some_and(|fields| {
+                paths.iter().any(|path| {
+                    path.len() == fields.len()
+                        && path
+                            .iter()
+                            .zip(fields)
+                            .all(|(id, field)| field.as_str() == Some(id.as_str()))
+                })
+            })
+        });
+    }
+    input
 }

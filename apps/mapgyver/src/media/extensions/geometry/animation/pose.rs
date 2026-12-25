@@ -144,6 +144,26 @@ struct Camera {
     target_parent: Option<usize>,
     target_bounds: Option<NodeId>,
     fov: Option<NodeId>,
+    focus: Option<Focus>,
+}
+
+#[derive(Clone, Copy)]
+enum Focus {
+    Field(NodeId),
+    Fallback(f32),
+}
+
+impl Focus {
+    fn value(self, pose: &Pose) -> Result<f64, String> {
+        let value = match self {
+            Self::Field(id) => scalar(&pose.fields, id)?,
+            Self::Fallback(value) => f64::from(value),
+        };
+        if !value.is_finite() || value <= 0. {
+            return Err("Invalid camera focus distance".into());
+        }
+        Ok(value)
+    }
 }
 
 pub type Values = HashMap<NodeId, ParamValue>;
@@ -227,6 +247,13 @@ impl Compiled {
     }
     pub fn uniforms(&self) -> &[NodeId] {
         &self.uniforms
+    }
+    pub(in crate::media::extensions) fn focus(&self, pose: &Pose) -> Result<Option<f64>, String> {
+        self.camera
+            .as_ref()
+            .and_then(|camera| camera.focus)
+            .map(|focus| focus.value(pose))
+            .transpose()
     }
     pub fn index(&self, id: NodeUuid) -> Option<usize> {
         self.indices.get(&id).copied()
@@ -373,6 +400,9 @@ impl Camera {
             if degrees <= 0. || degrees >= 180. {
                 return Err("Invalid camera field of view".into());
             }
+        }
+        if let Some(focus) = self.focus {
+            focus.value(pose)?;
         }
         Ok(())
     }

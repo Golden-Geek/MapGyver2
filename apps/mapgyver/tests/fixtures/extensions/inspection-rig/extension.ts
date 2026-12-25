@@ -447,6 +447,18 @@ export default defineExtension({
 								id: 'resolve',
 								label: 'resolve',
 								required: true
+							},
+							{
+								id: 'focus-distance',
+								label: 'Focus distance',
+								help: 'Physical distance to the probe focus plane.',
+								required: false,
+								compatibleAddition: true,
+								definition: {
+									kind: 'parameter',
+									default: { Float: 5 },
+									constraints: { policy: 'Reject', range: { kind: 'uniform', min: 0.01, max: 1000 } }
+								}
 							}
 						],
 						kind: 'folder'
@@ -1162,6 +1174,14 @@ export default defineExtension({
 							{
 								from: ['low'],
 								mode: 'linear',
+								path: ['lens', 'focus-distance'],
+								property: 'focus',
+								role: 'camera',
+								to: ['high']
+							},
+							{
+								from: ['low'],
+								mode: 'linear',
 								path: ['motor', 'speed'],
 								property: 'speed',
 								role: 'global',
@@ -1177,6 +1197,7 @@ export default defineExtension({
 						eye: ['lens', 'eye'],
 						eyeParent: ['eye-parent'],
 						fov: ['lens', 'angle'],
+						focus: ['lens', 'focus-distance'],
 						target: ['lens', 'target'],
 						targetBounds: ['target-bounds'],
 						targetParent: ['target-parent']
@@ -1236,6 +1257,7 @@ export default defineExtension({
 						['lens', 'angle'],
 						['motor', 'speed']
 					],
+					optionalUniforms: [{ path: ['lens', 'focus-distance'], fallback: [5, 0, 0, 0] }],
 					views: [
 						{
 							enabled: true,
@@ -1287,7 +1309,8 @@ export default defineExtension({
 							id: 'sample-assembly',
 							label: 'Read sampled assembly',
 							view: 'assembly-tools',
-							poseSamples: { count: 3, spanSeconds: 1 }
+							poseSamples: { count: 3, spanSeconds: 1 },
+							trackInputs: []
 						}
 					]
 				},
@@ -1552,7 +1575,7 @@ export default defineExtension({
 		{
 			id: 'mapgyver.media.source',
 			major: 2,
-			minMinor: 16,
+			minMinor: 17,
 			owner: null
 		},
 		{
@@ -1571,7 +1594,7 @@ export default defineExtension({
 			owner: 'lab.rig'
 		}
 	],
-	version: '1.2.0',
+	version: '1.3.0',
 	views: [
 		{
 			id: 'assembly-tools',
