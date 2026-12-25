@@ -782,6 +782,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON extensions/previs/tests/textured-world.mjs "$env:RUNNER_TEMP/previs-textured-world" $archive "$previous.golden-extension"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON extensions/previs/tests/render-layout.mjs "$env:RUNNER_TEMP/previs-render-layout" $archive "$previous.golden-extension"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
   extension-resources:
     if: inputs.platform == 'extension-resources'
