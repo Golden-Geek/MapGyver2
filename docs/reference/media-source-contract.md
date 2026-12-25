@@ -15,6 +15,7 @@ Reviewed parameter bindings require minor 7. Owner-linked duplication requires m
 Allocating fresh member keys on duplication requires minor 9.
 Copying indexed membership and exclusions requires minor 10.
 Scoped surface bindings and their numeric columns require minor 11.
+Reviewed timeline append in package tools requires minor 12.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -391,7 +392,8 @@ workbench. The proposal policy confers no direct access to desktop commands.
    References use the same addresses as edits. A link outside the snapshot
    is marked `unavailable`. Handles are local to the capture. Never cache them
    as identities across sessions.
-2. Send `session`, `changes` and any proposal `review` data to `preview`. The host checks the policy,
+2. Send `session`, `changes` and any optional `review` or `timelineAppend` data
+   to `preview`. The host checks the policy,
    prepares the edits in a detached copy of this media and evaluates the
    reviewed pose at the captured playhead. The validator can read clip timing
    and curves even when the change only edits settings. Only declared payload
@@ -441,17 +443,59 @@ describing a positive interval within the captured timeline. The host identifies
 the reporting package. Review errors disable Apply. Warnings and informational
 checks remain visible during approval.
 
+### Reviewed timeline append
+
+Set `proposals.timelineAppend` to `true`, require minor 12 and declare both
+`layer` and `clip` in `proposals.roots`. The source must bind both authored
+types to its timeline. A manual package tool can then propose native layers
+and clips together with edits to their typed payloads. The generated review
+and repair routes accept their existing result formats.
+
+```json
+{
+  "timelineAppend": [{
+    "handle": "turn-layer",
+    "label": "Turn",
+    "clips": [{
+      "handle": "turn-clip",
+      "label": "Turn outward",
+      "startFrame": 0,
+      "endFrame": 30
+    }]
+  }],
+  "changes": [{
+    "kind": "create",
+    "handle": "turn-track",
+    "parent": { "handle": "turn-clip", "fields": ["tracks"] },
+    "branch": "row",
+    "label": "Rotation"
+  }]
+}
+```
+
+Use distinct temporary handles for the new layers and clips. Use standard
+changes to author layer fields, clip fields and tracks through those handles.
+Track references can target captured items in the same scope. The host resolves
+frame numbers against the paused sequence's captured frame rate, starting at
+frame zero. Each clip needs an end frame greater than its start frame and within
+the current timeline. A proposal can append up to 16 layers and 192 clips
+in total. Apply commits the layer and clip timing, typed edits and references
+in one history step. Existing layers and clips remain editable through the
+timeline.
+
 ### Package tools
 
 Declare each tool under `proposals.tools` with a local `id`, a button
-`label` and the local `view` ID. The package must own the text view and
+`label` and the local `view` ID. A source may declare up to 64 tools.
+The package must own the text view and
 target the source's settings type. Declare `projectRead`, `command` and
 `projectWrite` at that view ID. The tool is available when all three
 permissions are approved on the active revision.
 
 Export a named `action({ id, input })` from the view module. The workbench
 passes the captured snapshot as `input` after the user selects the tool.
-Return the same `{ changes, review? }` structure used for preview. The action
+Return the same `{ changes, review?, timelineAppend? }` structure used for
+preview. The action
 runs in the isolated editor worker. It has up to 1.5 seconds and a JSON
 input and output limit of 262,144 UTF-16 code units each.
 

@@ -119,6 +119,15 @@
 									.filter(Boolean)
 									.join(' · ')}
 							</p>
+							{#if focus.track.endpoints}
+								<p class="motion">
+									<code>{format(focus.track.endpoints[0])}</code>
+									<span aria-label="becomes">→</span>
+									<code>{format(focus.track.endpoints[1])}</code>
+								</p>
+							{/if}
+						{:else if focus.time}
+							<p class="motion">{range(focus.time)}</p>
 						{/if}
 						{#if item.fields.length}
 							<dl class="field-list">

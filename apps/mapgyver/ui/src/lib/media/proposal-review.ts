@@ -13,7 +13,13 @@ type Item = {
 	kind: string;
 	enabled: boolean;
 	position?: number;
-	track?: { property?: string; target?: string; time?: TimeRange };
+	time?: TimeRange;
+	track?: {
+		property?: string;
+		target?: string;
+		time?: TimeRange;
+		endpoints?: [ReviewValue, ReviewValue];
+	};
 };
 type Totals = { items: number; tracks: number };
 export type Diagnostic = {

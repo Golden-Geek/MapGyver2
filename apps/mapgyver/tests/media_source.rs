@@ -455,6 +455,46 @@ fn proposals_decode_to_golden_changes_inside_captured_roots() {
 }
 
 #[test]
+fn timeline_append_requires_opt_in_and_reviewed_preparation() {
+    let result = json!({
+        "changes": [],
+        "timelineAppend": [{
+            "handle": "motion",
+            "label": "Motion",
+            "clips": [{"handle": "turn", "label": "Turn", "startFrame": 0, "endFrame": 30}]
+        }]
+    });
+    let valid = |policy: &mapgyver::media::source_contract::Policy| {
+        policy.result_schema().compile().unwrap().validate(&result).is_ok()
+    };
+    let mut f = rig();
+    assert!(!valid(&f.prepare().unwrap().proposals.unwrap()));
+    f.source["proposals"]["timelineAppend"] = json!(true);
+    assert!(
+        f.prepare()
+            .unwrap_err()
+            .contains("requires layer and clip proposal roots")
+    );
+    f.source["proposals"]["roots"] = json!(["settings", "cue", "layer", "clip"]);
+    let policy = f.prepare().unwrap().proposals.unwrap();
+    assert!(valid(&policy));
+    assert!(
+        policy
+            .decode(&result, &BTreeMap::new())
+            .unwrap_err()
+            .contains("requires a prepared review")
+    );
+    let compose = f
+        .service
+        .methods
+        .iter_mut()
+        .find(|method| method.id.as_str() == "compose-generation")
+        .unwrap();
+    compose.output = policy.result_schema();
+    assert!(f.prepare().unwrap_err().contains("compose-generation.output"));
+}
+
+#[test]
 #[ignore = "set MAPGYVER_PROPOSAL_CASES to an author-generated JSON file"]
 fn decode_external_media_proposals() {
     // Exercise the real decoder without linking a source package into the host.

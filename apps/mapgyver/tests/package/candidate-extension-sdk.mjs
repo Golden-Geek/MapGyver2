@@ -84,7 +84,7 @@ const media = description.contracts.find(
 	({ descriptor }) => descriptor.key === 'mapgyver.media.source@2'
 );
 assert.equal(media?.availability.kind, 'available');
-assert(media.descriptor.minor >= 11, 'The candidate must support scoped geometry surfaces');
+assert(media.descriptor.minor >= 12, 'The candidate must support reviewed timeline append');
 const fields = media.descriptor.contribution.root.fields;
 const generation = fields.find(({ name }) => name === 'generation');
 assert(generation.schema.fields.some(({ name }) => name === 'repairs'));
@@ -93,6 +93,8 @@ assert(geometry.schema.fields.some(({ name }) => name === 'duplicateRows'));
 assert(geometry.schema.fields.some(({ name }) => name === 'duplicateKeys'));
 assert(geometry.schema.fields.some(({ name }) => name === 'duplicateIndex'));
 assert(geometry.schema.fields.some(({ name }) => name === 'surface'));
+const proposals = fields.find(({ name }) => name === 'proposals');
+assert(proposals.schema.fields.some(({ name }) => name === 'timelineAppend'));
 const contracts = await readFile(path.join(sdk, 'contracts.d.ts'), 'utf8');
 assert(
 	contracts.includes('mapgyver.media.source@2') &&
@@ -102,7 +104,8 @@ assert(
 		contracts.includes('duplicateKeys') &&
 		contracts.includes('duplicateIndex') &&
 		contracts.includes('"surface-choice"') &&
-		contracts.includes('"bounds-size"')
+		contracts.includes('"bounds-size"') &&
+		contracts.includes('timelineAppend')
 );
 
 const packs = [

@@ -71,13 +71,15 @@
 			const proposal = (await invokeAction(tool.id, started.snapshot)) as {
 				changes?: unknown;
 				review?: unknown;
+				timelineAppend?: unknown;
 			} | null;
 			if (closed) return;
 			const staged = await request<{ review: string }>(media, {
 				kind: 'preview',
 				session: started.session,
 				changes: proposal?.changes,
-				review: proposal?.review
+				review: proposal?.review,
+				timelineAppend: proposal?.timelineAppend
 			});
 			if (closed) return;
 			const data = await request<ProposalReview>(media, { kind: 'inspect', review: staged.review });
@@ -154,6 +156,8 @@
 		display: flex;
 		flex-wrap: wrap;
 		gap: 0.4rem;
+		max-block-size: min(18rem, 40dvh);
+		overflow-y: auto;
 		padding: 0.4rem;
 	}
 	.tools p {

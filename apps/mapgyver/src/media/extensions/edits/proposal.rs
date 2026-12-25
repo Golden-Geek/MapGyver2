@@ -33,6 +33,7 @@ mod conflicts;
 mod diff;
 mod generation;
 mod snapshot;
+mod timeline;
 pub(super) use generation::{GenerationBegin, GenerationReview, GenerationRun};
 use snapshot::Bindings;
 
@@ -216,18 +217,41 @@ impl Capture {
 
     fn stage(self: &Arc<Self>, host: &Host, mut result: Value) -> Result<AuthoredEditReview<Evaluation>, String> {
         self.current(host)?;
-        let (scope, edits) = self.bindings.decode(&self.policy, &result)?;
+        self.policy.check_result(&result)?;
+        let (bindings, insertions) = if let Some(append) = result.get("timelineAppend") {
+            if self.generation.is_some() {
+                return Err("Timeline append is available in reviewed desktop proposals".into());
+            }
+            let layers = serde_json::from_value(append.clone()).map_err(|error| error.to_string())?;
+            let capture = self.clone();
+            let (bindings, insertions) = host
+                .capture_app(move |engine| timeline::prepare(engine, &capture, layers))
+                .map_err(|error| error.to_string())??;
+            (Some(bindings), insertions)
+        } else {
+            (None, Vec::new())
+        };
+        let (scope, edits) = bindings
+            .as_ref()
+            .unwrap_or(&self.bindings)
+            .decode(&self.policy, &result)?;
         let metadata = diff::Metadata::read(&result["review"])?;
         let capture = self.clone();
         let changes = result["changes"].take();
-        let prepared = host
-            .review_authored_edits(
-                Some(self.context.clone()),
-                scope,
-                edits,
-                move |view, summary, removals| capture.evaluate(view, summary, changes, &metadata, removals),
-            )
-            .map_err(|e| e.to_string())?;
+        let review = move |view: &AppEngine, summary: &Summary, removals: &BTreeSet<RemovalConflict>| {
+            let after = bindings.as_ref().unwrap_or(&capture.bindings).describe(
+                view,
+                &summary.created,
+                Some(&capture.before_addresses),
+            )?;
+            capture.evaluate(view, summary, after, changes, &metadata, removals)
+        };
+        let prepared = if insertions.is_empty() {
+            host.review_authored_edits(Some(self.context.clone()), scope, edits, review)
+        } else {
+            host.review_authored_edits_with_insertions(self.context.clone(), insertions, scope, edits, review)
+        }
+        .map_err(|e| e.to_string())?;
         self.current(host)?;
         Ok(prepared)
     }
@@ -236,13 +260,11 @@ impl Capture {
         &self,
         view: &AppEngine,
         summary: &Summary,
+        after: snapshot::Snapshot,
         changes: Value,
         metadata: &diff::Metadata,
         removals: &BTreeSet<RemovalConflict>,
     ) -> Result<Evaluation, String> {
-        let after = self
-            .bindings
-            .describe(view, &summary.created, Some(&self.before_addresses))?;
         let mut data = after.data();
         if !summary.bindings.is_empty() {
             let bindings = summary
@@ -471,8 +493,10 @@ impl Sessions {
                     Ok(p.capture.clone())
                 })??;
                 let mut result = json!({"changes": request["changes"].take()});
-                if let Some(review) = request.as_object_mut().and_then(|fields| fields.remove("review")) {
-                    result["review"] = review;
+                for name in ["review", "timelineAppend"] {
+                    if let Some(field) = request.as_object_mut().and_then(|fields| fields.remove(name)) {
+                        result[name] = field;
+                    }
                 }
                 let prepared = capture.stage(host, result)?;
                 self.access(media, &json!(revision), true, |p| {

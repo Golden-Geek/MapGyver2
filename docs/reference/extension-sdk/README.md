@@ -46,7 +46,11 @@ executable installs the packages and verifies reviewed bindings in the palette
 and exposure tools. The inspection rig copies owner-linked rows, logical
 keys and indexed membership through the installed 3D Editor. It also uses
 media source 2 minor 11 to verify a typed profile edit updates the bounds of
-an owned surface.
+an owned surface. With minor 12 it reviews new native timeline clips and
+typed track endpoints, applies the motion in one history step and checks
+that it survives a save and reload. The
+[media source contract](../media-source-contract.md#reviewed-timeline-append)
+describes the opt-in policy and frame-based tool results.
 
 Require `mapgyver.media.source` major 2, minor 7 to declare `bind` in a
 proposal policy's operations. A binding addresses two writable parameters

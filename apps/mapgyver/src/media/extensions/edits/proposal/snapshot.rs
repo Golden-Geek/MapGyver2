@@ -11,6 +11,7 @@ use golden_core::{
 use golden_timeline::nodes::{BlockNode, ClipLayerNode, ClipNode, CueNode, SequenceNode};
 use std::collections::BTreeSet;
 
+#[derive(Clone)]
 struct Payload {
     kind: &'static str,
     uuid: NodeUuid,
@@ -18,11 +19,12 @@ struct Payload {
     item: Option<NodeUuid>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Bindings {
     roots: Vec<Payload>,
     handles: BTreeMap<LocalId, NodeUuid>,
     owners: BTreeMap<LocalId, usize>,
+    appended: BTreeSet<LocalId>,
 }
 
 impl Bindings {
@@ -109,7 +111,7 @@ impl Bindings {
             .iter()
             .map(|(h, &i)| (h.clone(), self.roots[i].kind.to_owned()))
             .collect();
-        let changes = policy.decode(changes, &kinds)?;
+        let changes = policy.decode_checked(changes, &kinds)?;
         // Limit Golden's editable scope to roots actually used by this change.
         // The enclosing review context retains the other clips for evaluation.
         let mut ids = BTreeSet::new();
@@ -144,6 +146,14 @@ impl Bindings {
                 Change::Set(at, _) | Change::Enable(at, _) => use_handle(&at.handle),
             }
         }
+        let existing_roots = self.roots.len() - self.appended.len();
+        if ids.range(..existing_roots).count() > 32 {
+            return Err("Too many existing proposal roots".into());
+        }
+        for handle in &self.appended {
+            ids.insert(self.owners[handle]);
+            handles.insert(handle.clone(), self.handles[handle]);
+        }
         let roots = ids
             .into_iter()
             .map(|i| {
@@ -156,6 +166,32 @@ impl Bindings {
             })
             .collect();
         Ok((Scope { roots, handles }, changes))
+    }
+
+    pub(super) fn append_root(
+        &mut self,
+        kind: &'static str,
+        handle: LocalId,
+        uuid: NodeUuid,
+        identity: AuthoredTypeIdentity,
+        item: NodeUuid,
+    ) -> Result<(), String> {
+        if self.handles.contains_key(&handle) {
+            return Err(format!("Duplicate timeline handle {handle}"));
+        }
+        if self.handles.len() >= 4096 {
+            return Err("Too many proposal handles".into());
+        }
+        self.owners.insert(handle.clone(), self.roots.len());
+        self.handles.insert(handle.clone(), uuid);
+        self.appended.insert(handle);
+        self.roots.push(Payload {
+            kind,
+            uuid,
+            identity,
+            item: Some(item),
+        });
+        Ok(())
     }
 
     pub(super) fn describe(
@@ -173,6 +209,7 @@ impl Bindings {
                 .collect(),
             ..Default::default()
         };
+        view.used_handles.extend(view.handles.values().cloned());
         for root in &self.roots {
             let id = engine.node_id_by_uuid(root.uuid).ok_or("Missing proposal root")?;
             let mut item = json!({"root":root.kind,"branch":"root","schema":root.identity.id});
@@ -186,6 +223,14 @@ impl Bindings {
                     item["timeNs"] = json!(cue.cue().time.to_string());
                 }
                 if let Some(clip) = node.as_any().downcast_ref::<ClipNode>() {
+                    if view
+                        .handles
+                        .get(&root.uuid)
+                        .is_some_and(|handle| self.appended.contains(handle))
+                        && let Some(layer) = node.node_data().parent.and_then(|id| engine.nodes.get(id))
+                    {
+                        item["layerLabel"] = json!(layer.node_data().meta.label);
+                    }
                     let timing = clip
                         .timing_id()
                         .and_then(|id| engine.nodes.get(id))
@@ -220,6 +265,8 @@ pub(super) struct Snapshot {
     links: Vec<(usize, NodeUuid)>,
     items: Vec<Value>,
     fields: Vec<Value>,
+    used_handles: BTreeSet<LocalId>,
+    next_default: usize,
 }
 
 impl Snapshot {
@@ -241,6 +288,22 @@ impl Snapshot {
             for field in children(engine, id) {
                 let meta = &field.node_data().meta;
                 let folder = field.as_any().downcast_ref::<Folder>();
+                if folder.is_some_and(|folder| folder.is_authored_row() || folder.is_authored_row_folder())
+                    && !self.handles.contains_key(&meta.uuid)
+                {
+                    // Minimum and initial rows in a new payload are visible
+                    // in the review. Their handles are presentation-only.
+                    loop {
+                        let alias = format!("default-row-{}", self.next_default)
+                            .parse::<LocalId>()
+                            .map_err(|error| error.to_string())?;
+                        self.next_default += 1;
+                        if self.used_handles.insert(alias.clone()) {
+                            self.handles.insert(meta.uuid, alias);
+                            break;
+                        }
+                    }
+                }
                 if self.handles.contains_key(&meta.uuid) {
                     let branch = if folder.is_some_and(Folder::is_authored_row_folder) {
                         "folder"

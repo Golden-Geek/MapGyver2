@@ -5,6 +5,7 @@ export default function render() {
 export function action({ id, input }) {
 	if (id === 'refit') return refit(input);
 	if (id === 'clearance') return clearance(input);
+	if (id === 'cycle') return cycle(input);
 	if (id === 'retire') {
 		const probes = input.items.filter(({ label }) =>
 			['Spare probe', 'Reserve probe'].includes(label)
@@ -32,6 +33,55 @@ export function action({ id, input }) {
 				value: { kind: 'vec3', value: [0, 60, 0] }
 			}
 		]
+	};
+}
+
+function cycle(input) {
+	const selected = input.selected?.[0];
+	const fps = input.timeline?.fps;
+	if (!selected || !Number.isInteger(fps) || fps < 1)
+		throw Error('Select a probe on a bound timeline.');
+	const clips = [
+		{ handle: 'probe-out', label: 'Raise probe', startFrame: 0, endFrame: fps },
+		{ handle: 'probe-back', label: 'Return probe', startFrame: fps, endFrame: 2 * fps }
+	];
+	const changes = [
+		{
+			kind: 'set',
+			at: { handle: 'probe-actions', fields: ['gain'] },
+			value: { kind: 'float', value: 0.75 }
+		}
+	];
+	for (const [index, clip] of clips.entries()) {
+		const handle = 'probe-track-' + index;
+		changes.push(
+			{
+				kind: 'create',
+				handle,
+				parent: { handle: clip.handle, fields: ['tracks'] },
+				branch: 'row',
+				label: index === 0 ? 'Outward rotation' : 'Return rotation'
+			},
+			{
+				kind: 'reference',
+				at: { handle, fields: ['target'] },
+				target: { handle: selected, fields: [] }
+			},
+			{
+				kind: 'set',
+				at: { handle, fields: ['start'] },
+				value: { kind: 'vec3', value: [0, index * 25, 0] }
+			},
+			{
+				kind: 'set',
+				at: { handle, fields: ['end'] },
+				value: { kind: 'vec3', value: [0, (1 - index) * 25, 0] }
+			}
+		);
+	}
+	return {
+		timelineAppend: [{ handle: 'probe-actions', label: 'Probe cycle', clips }],
+		changes
 	};
 }
 

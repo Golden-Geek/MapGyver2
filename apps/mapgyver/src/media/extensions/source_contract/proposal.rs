@@ -12,6 +12,8 @@ pub struct Policy {
     pub operations: Vec<String>,
     #[serde(default, rename = "reviewMetadata")]
     pub review_metadata: bool,
+    #[serde(default, rename = "timelineAppend")]
+    pub timeline_append: bool,
     #[serde(default)]
     pub tools: Vec<Tool>,
 }
@@ -76,6 +78,7 @@ impl Policy {
             self.bindings(),
             self.review_metadata,
             true,
+            self.timeline_append,
         )
     }
 
@@ -83,9 +86,9 @@ impl Policy {
         let rename = self.operations.iter().any(|op| op == "rename");
         let bind = self.bindings();
         *output == schema::result()
-            || *output == self.result_schema()
-            || *output == schema::proposal_result(rename, bind, false, false)
-            || (self.review_metadata && *output == schema::proposal_result(rename, bind, true, false))
+            || *output == schema::proposal_result(rename, bind, self.review_metadata, true, false)
+            || *output == schema::proposal_result(rename, bind, false, false, false)
+            || (self.review_metadata && *output == schema::proposal_result(rename, bind, true, false, false))
     }
 
     pub(in crate::media::extensions) fn validate(&self, timeline: bool) -> Result<(), String> {
@@ -96,6 +99,16 @@ impl Policy {
         }
         if !timeline && self.roots.iter().any(|name| name != "settings") {
             return Err("Timeline proposal roots require a bound timeline".into());
+        }
+        if self.timeline_append
+            && ["layer", "clip"]
+                .iter()
+                .any(|kind| !self.roots.iter().any(|r| r == kind))
+        {
+            return Err("Timeline append requires layer and clip proposal roots".into());
+        }
+        if self.tools.len() > schema::MAX_PROPOSAL_TOOLS as usize {
+            return Err("Too many proposal tools".into());
         }
         let mut tools = BTreeSet::new();
         for tool in &self.tools {
@@ -143,14 +156,28 @@ impl Policy {
         Ok(())
     }
 
-    /// The host supplies only handles from the captured media instance and
-    /// maps them to root kinds. Golden performs final path, type, topology
-    /// and permission checks on these decoded edits before any mutation.
-    pub fn decode(&self, result: &Value, handles: &BTreeMap<LocalId, String>) -> Result<Vec<Change>, String> {
+    pub(in crate::media::extensions) fn check_result(&self, result: &Value) -> Result<(), String> {
         self.result_schema()
             .compile()
             .and_then(|s| s.validate(result))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| e.to_string())
+    }
+
+    /// Decode edits against captured handles mapped to their root kinds.
+    /// Golden checks paths, types, topology and permissions before mutation.
+    pub fn decode(&self, result: &Value, handles: &BTreeMap<LocalId, String>) -> Result<Vec<Change>, String> {
+        self.check_result(result)?;
+        if result.get("timelineAppend").is_some() {
+            return Err("Timeline append requires a prepared review".into());
+        }
+        self.decode_checked(result, handles)
+    }
+
+    pub(in crate::media::extensions) fn decode_checked(
+        &self,
+        result: &Value,
+        handles: &BTreeMap<LocalId, String>,
+    ) -> Result<Vec<Change>, String> {
         let mut scope = handles.clone();
         let mut changes = Vec::new();
         for entry in result["changes"].as_array().ok_or("Missing changes")? {

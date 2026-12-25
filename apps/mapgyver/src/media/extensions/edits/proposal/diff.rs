@@ -1,4 +1,4 @@
-use crate::media::extensions::source_contract::Animation;
+use crate::media::extensions::source_contract::{Animation, Role};
 use golden_core::extensions::LocalId;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -28,6 +28,7 @@ struct Item {
     root: Option<String>,
     parent: Option<Address>,
     owner_label: Option<String>,
+    layer_label: Option<String>,
     enabled: bool,
     start_ns: Option<String>,
     length_ns: Option<String>,
@@ -69,6 +70,8 @@ struct Track {
     target: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     time: Option<TimeRange>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    endpoints: Option<[ReviewValue; 2]>,
 }
 
 #[derive(Clone, Serialize)]
@@ -80,6 +83,8 @@ struct ReviewItem {
     enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     position: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    time: Option<TimeRange>,
     #[serde(skip_serializing_if = "Option::is_none")]
     track: Option<Track>,
 }
@@ -154,6 +159,9 @@ impl Indexed {
                 .or_else(|| group.and_then(|parent| parent.clip.clone()));
             let label = item.owner_label.unwrap_or(item.label);
             let mut path = group.map(|parent| parent.item.path.clone()).unwrap_or_default();
+            if let Some(layer) = item.layer_label {
+                path.push(layer);
+            }
             if let Some(at) = &item.parent {
                 path.extend(at.fields.iter().map(ToString::to_string));
             }
@@ -185,6 +193,7 @@ impl Indexed {
                         kind,
                         enabled: item.enabled,
                         position,
+                        time: if clip_root { clip.clone() } else { None },
                         track: None,
                     },
                     track_folder: in_tracks && item.branch == "folder",
@@ -206,6 +215,7 @@ impl Indexed {
                 time,
                 property: None,
                 target: None,
+                endpoints: None,
             };
             if let Some(animation) = animation {
                 let field = |path: &[LocalId]| state.fields.get(&id)?.get(path);
@@ -217,6 +227,18 @@ impl Indexed {
                     .as_deref()
                     .and_then(field)
                     .and_then(|field| state.presentation(&field.value).reference);
+                let role = field(&animation.role).and_then(|field| match field.value["value"].as_str()? {
+                    "row" => Some(Role::Row),
+                    "camera" => Some(Role::Camera),
+                    "global" => Some(Role::Global),
+                    _ => None,
+                });
+                if let Some(output) = animation.outputs.iter().find(|output| {
+                    Some(output.role) == role && track.property.as_deref() == Some(output.property.as_str())
+                }) && let (Some(from), Some(to)) = (field(&output.from), field(&output.to))
+                {
+                    track.endpoints = Some([state.presentation(&from.value), state.presentation(&to.value)]);
+                }
             }
             state.items.get_mut(&id).expect("indexed track").item.track = Some(track);
         }
@@ -280,7 +302,7 @@ impl Indexed {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct ReviewValue {
     value: Value,
     #[serde(skip_serializing_if = "Option::is_none")]

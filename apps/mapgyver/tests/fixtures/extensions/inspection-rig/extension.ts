@@ -1255,7 +1255,8 @@ export default defineExtension({
 				proposals: {
 					operations: ['create', 'set', 'reference', 'move', 'enable', 'delete', 'rename'],
 					reviewMetadata: true,
-					roots: ['settings', 'clip'],
+					timelineAppend: true,
+					roots: ['settings', 'layer', 'clip'],
 					tools: [
 						{
 							id: 'calibrate',
@@ -1275,6 +1276,11 @@ export default defineExtension({
 						{
 							id: 'retire',
 							label: 'Retire probes',
+							view: 'assembly-tools'
+						},
+						{
+							id: 'cycle',
+							label: 'Add probe motion',
 							view: 'assembly-tools'
 						}
 					]
@@ -1540,7 +1546,7 @@ export default defineExtension({
 		{
 			id: 'mapgyver.media.source',
 			major: 2,
-			minMinor: 11,
+			minMinor: 12,
 			owner: null
 		},
 		{

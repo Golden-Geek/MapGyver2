@@ -766,6 +766,121 @@ try {
 	assert.equal(target(node(sibling.uuid), 'parent'), rig.uuid);
 	proof.cases.push(stage);
 
+	stage = 'review timed clips and typed tracks from the installed probe tool';
+	const timelineItems = () => children(child(node(media.uuid), 'timeline'));
+	const oldLayers = new Set(timelineItems().map(({ uuid }) => uuid));
+	const proposal = (request) =>
+		page.evaluate(
+			(payload) =>
+				window.__TAURI_INTERNALS__.invoke('plugin:mapgyver-media-preview|media_proposal', payload),
+			{ media: media.uuid, request }
+		);
+	const invalidCapture = await proposal({ kind: 'begin' });
+	await assert.rejects(() =>
+		proposal({
+			kind: 'preview',
+			session: invalidCapture.session,
+			changes: [],
+			timelineAppend: [
+				{
+					handle: 'invalid-layer',
+					label: 'Invalid motion',
+					clips: [{ handle: 'invalid-clip', label: 'Empty clip', startFrame: 0, endFrame: 0 }]
+				}
+			]
+		})
+	);
+	await proposal({ kind: 'discard', session: invalidCapture.session });
+	await refresh();
+	assert.deepEqual(new Set(timelineItems().map(({ uuid }) => uuid)), oldLayers);
+	await page.locator('.gc-dv-tab[data-content-panel-id="media-manager"]').click();
+	const currentRow = page
+		.locator(
+			'section[data-panel-id="media-manager"] [data-tree-node-id="' +
+				node(media.uuid).node_id +
+				'"]'
+		)
+		.first();
+	await currentRow.getByRole('button', { name: 'Open 3D Editor', exact: true }).click();
+	await currentRow.getByRole('button', { name: 'Open Inspection tools', exact: true }).click();
+	await select(node(sibling.uuid));
+	const append = page.getByRole('button', { name: 'Add probe motion', exact: true });
+	const motionReview = page.getByRole('dialog', { name: 'Add probe motion' });
+	await append.click();
+	await motionReview.getByText('Raise probe', { exact: true }).waitFor();
+	await motionReview.getByText('Return probe', { exact: true }).waitFor();
+	await motionReview.getByText('Outward rotation', { exact: true }).waitFor();
+	await motionReview.getByText('[0,25,0]', { exact: true }).first().waitFor();
+	await refresh();
+	assert.deepEqual(new Set(timelineItems().map(({ uuid }) => uuid)), oldLayers);
+	await motionReview.getByRole('button', { name: 'Discard' }).click();
+	await motionReview.waitFor({ state: 'hidden' });
+	await append.click();
+	await motionReview.getByRole('button', { name: 'Apply changes' }).click();
+	await motionReview.waitFor({ state: 'hidden' });
+	let motionLayer;
+	await until(() => {
+		motionLayer = timelineItems().find((item) => item.meta.label === 'Probe cycle');
+		return !!motionLayer;
+	});
+	assert(oldLayers.size < timelineItems().length);
+	assert([...oldLayers].every((uuid) => timelineItems().some((item) => item.uuid === uuid)));
+	assert.equal(
+		child(child(motionLayer, 'extension_settings'), 'gain').data.param.value.Float,
+		0.75
+	);
+	const motionClips = children(node(motionLayer.uuid)).filter(
+		({ node_type }) => node_type === 'golden.timeline.clip'
+	);
+	assert.deepEqual(
+		motionClips.map((clip) => clip.meta.label),
+		['Raise probe', 'Return probe']
+	);
+	for (const [index, motionClip] of motionClips.entries()) {
+		const timing = child(motionClip, 'timing');
+		assert.equal(child(timing, 'start_ms').data.param.value.Float, index * 1000);
+		assert.equal(child(timing, 'length_ms').data.param.value.Float, 1000);
+		const [created] = children(child(child(motionClip, 'extension_settings'), 'tracks'));
+		assert.equal(target(created, 'target'), sibling.uuid);
+		assert.deepEqual(child(created, 'end').data.param.value.Vec3, [0, (1 - index) * 25, 0]);
+	}
+	await page.locator('.gc-dv-tab[data-content-panel-id="media-manager"]').click();
+	await currentRow.getByRole('button', { name: 'Open 3D Editor', exact: true }).click();
+	await frame.press('Home');
+	let motionRest;
+	await until(async () => {
+		motionRest = await spatial();
+		return Number(motionRest.at) === 0;
+	});
+	await frame.press('ArrowRight');
+	await until(async () => {
+		const pose = await spatial();
+		return (
+			Number(pose.at) > 0 &&
+			JSON.stringify(poseOf(pose, sibling).rotation) !==
+				JSON.stringify(poseOf(motionRest, sibling).rotation)
+		);
+	});
+	await frame.press('Home');
+	await until(async () => Number((await spatial()).at) === 0);
+	await intent({ kind: 'undo' });
+	await until(() => !node(motionLayer.uuid));
+	assert(motionClips.every((clip) => !node(clip.uuid)));
+	assert.deepEqual(new Set(timelineItems().map(({ uuid }) => uuid)), oldLayers);
+	await intent({ kind: 'redo' });
+	await until(() => motionClips.every((clip) => node(clip.uuid)));
+	const motionProject = path.join(root, 'Reviewed motion.mapgyver');
+	assert((await post('project-save', { path: motionProject })).ok);
+	await post('project-new', {});
+	await until(() => !node(media.uuid));
+	assert.equal((await post('project-load', { path: motionProject })).path, motionProject);
+	await until(() => node(motionLayer.uuid) && motionClips.every((clip) => node(clip.uuid)));
+	for (const motionClip of motionClips) {
+		const [created] = children(child(child(node(motionClip.uuid), 'extension_settings'), 'tracks'));
+		assert.equal(target(created, 'target'), sibling.uuid);
+	}
+	proof.cases.push(stage);
+
 	stage = 'review a color change from an independent installed package';
 	const palette = await intent({
 		kind: 'invokeAppOperation',

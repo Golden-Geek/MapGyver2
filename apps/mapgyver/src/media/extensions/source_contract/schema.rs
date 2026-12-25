@@ -3,6 +3,8 @@ use super::*;
 use golden_core::extensions::TaggedVariant;
 
 pub const MAX_REPAIR_DIAGNOSTICS: u32 = 64;
+pub(in crate::media::extensions) const MAX_TIMELINE_CLIPS: u32 = 192;
+pub(in crate::media::extensions) const MAX_PROPOSAL_TOOLS: u32 = 64;
 
 fn optional(name: &str, schema: Schema) -> Field {
     Field {
@@ -49,11 +51,12 @@ pub(in crate::media::extensions) fn proposals() -> Field {
             field("roots", list(1, 4, keys(ROOTS))),
             field("operations", list(1, OPERATIONS.len() as u32, keys(OPERATIONS))),
             optional("reviewMetadata", Schema::Boolean),
+            optional("timelineAppend", Schema::Boolean),
             optional(
                 "tools",
                 list(
                     1,
-                    16,
+                    MAX_PROPOSAL_TOOLS,
                     record(vec![field("view", id()), field("id", id()), field("label", string(96))]),
                 ),
             ),
@@ -268,7 +271,7 @@ fn changes(rename: bool, bind: bool) -> Schema {
 
 /// The package returns data. Approval and session identities are host-owned.
 pub fn result() -> SchemaDocument {
-    proposal_result(false, false, false, false)
+    proposal_result(false, false, false, false, false)
 }
 
 pub(super) fn proposal_result(
@@ -276,12 +279,41 @@ pub(super) fn proposal_result(
     bind: bool,
     metadata: bool,
     constraint_diagnostics: bool,
+    append: bool,
 ) -> SchemaDocument {
     let mut fields = vec![field("changes", changes(rename, bind))];
     if metadata {
         fields.push(review_metadata(constraint_diagnostics));
     }
+    if append {
+        fields.push(timeline_append());
+    }
     document(record(fields))
+}
+
+fn timeline_append() -> Field {
+    let frame = || Schema::Integer {
+        min: 0,
+        max: 9_007_199_254_740_991,
+    };
+    let clip = record(vec![
+        field("handle", id()),
+        field("label", string(128)),
+        field("startFrame", frame()),
+        field("endFrame", frame()),
+    ]);
+    optional(
+        "timelineAppend",
+        list(
+            1,
+            16,
+            record(vec![
+                field("handle", id()),
+                field("label", string(128)),
+                field("clips", list(1, MAX_TIMELINE_CLIPS, clip)),
+            ]),
+        ),
+    )
 }
 
 fn review_metadata(constraint_diagnostics: bool) -> Field {
@@ -438,7 +470,12 @@ pub fn request() -> SchemaDocument {
         ("begin", vec![]),
         (
             "preview",
-            vec![session(), field("changes", changes(true, true)), review_metadata(true)],
+            vec![
+                session(),
+                field("changes", changes(true, true)),
+                review_metadata(true),
+                timeline_append(),
+            ],
         ),
         ("inspect", vec![review()]),
         ("apply", vec![review()]),
