@@ -22,6 +22,8 @@ use golden_core::{
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 
+mod keys;
+
 #[derive(Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "camelCase")]
 enum Mode {
@@ -111,6 +113,7 @@ struct Plan {
     at: u64,
     roots: Vec<NodeId>,
     changes: Vec<(NodeId, ParamValue)>,
+    copy_keys: Vec<(NodeUuid, ParamValue)>,
     review: Value,
 }
 
@@ -154,7 +157,7 @@ impl Request {
             include(engine, id, &mut ids);
         }
         let mut motion = Vec::new();
-        for track in tracks {
+        for track in &tracks {
             let target = engine.node_id_by_uuid(track.target).ok_or("Missing track target")?;
             let mut item = describe(engine, track.row);
             item["target"] = describe(engine, target);
@@ -183,12 +186,22 @@ impl Request {
         }
         if self.mode == Mode::Duplicate {
             include_owned_rows(engine, t.root, &geometry, &mut roots, &mut ids)?;
+            let copy_keys = keys::plan(
+                engine,
+                t.root,
+                &geometry,
+                &roots,
+                tracks
+                    .iter()
+                    .map(|track| (track.row, track.target, track.property.as_str())),
+            )?;
             return Ok(Plan {
                 geometry,
                 media,
                 at,
                 roots,
                 changes: vec![],
+                copy_keys,
                 review: Value::Null,
             });
         }
@@ -250,6 +263,7 @@ impl Request {
             at,
             roots,
             changes,
+            copy_keys: vec![],
             review,
         })
     }
@@ -304,7 +318,12 @@ pub(in crate::media) fn inspect(engine: &AppEngine, payload: &Value) -> Result<V
     Ok(request.plan(engine)?.review)
 }
 
-fn copy(engine: &mut AppEngine, roots: &[NodeId], row: NodeUuid) -> Result<NodeUuid, String> {
+fn copy(
+    engine: &mut AppEngine,
+    roots: &[NodeId],
+    row: NodeUuid,
+    keys: Vec<(NodeUuid, ParamValue)>,
+) -> Result<NodeUuid, String> {
     let specs = roots
         .iter()
         .map(|&source| {
@@ -351,7 +370,16 @@ fn copy(engine: &mut AppEngine, roots: &[NodeId], row: NodeUuid) -> Result<NodeU
         }
         pending.extend(before.into_iter().zip(after));
     }
-    let mut changes = Vec::new();
+    let mut changes = keys
+        .into_iter()
+        .map(|(field, value)| {
+            remap
+                .get(&field)
+                .and_then(|uuid| engine.node_id_by_uuid(*uuid))
+                .map(|id| (id, value))
+                .ok_or_else(|| "Missing copied key field".to_owned())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     for id in copied {
         let node = engine.nodes.get(id).unwrap();
         if let Some(param) = node.engine_param_snapshot()
@@ -380,7 +408,7 @@ pub(in crate::media) fn apply(engine: &mut AppEngine, payload: Value) -> Result<
     let request: Request = serde_json::from_value(payload).map_err(|e| e.to_string())?;
     let plan = request.plan(engine)?;
     let result = if request.mode == Mode::Duplicate {
-        json!({"row":copy(engine,&plan.roots,request.row)?})
+        json!({"row":copy(engine,&plan.roots,request.row,plan.copy_keys)?})
     } else {
         if request.review.as_ref() != Some(&plan.review) {
             return Err("The deletion differs from the review. Review it again.".into());

@@ -17,6 +17,7 @@ pub struct Geometry {
     pub animation: Option<Animation>,
     #[serde(default)]
     pub duplicate_rows: Vec<DuplicateRows>,
+    pub duplicate_keys: Option<DuplicateKeys>,
     pub uniforms: Vec<Path>,
     pub columns: Vec<Column>,
     pub instances_per_row: u32,
@@ -29,6 +30,14 @@ pub struct Geometry {
 pub struct DuplicateRows {
     pub collection: Path,
     pub owner: Path,
+    pub key: Option<Path>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DuplicateKeys {
+    pub row: Option<Path>,
+    pub track: Option<Path>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -172,6 +181,14 @@ fn numeric(fields: &[AuthoredField], path: &Path) -> bool {
         .is_some_and(|v| v.values.iter().all(|n| (*n as f32).is_finite()))
 }
 
+fn check_copy_key(fields: &[AuthoredField], path: &Path, at: &str) -> Result<(), String> {
+    if matches!(parameter(fields, path), Ok(ParamValue::Str(_))) {
+        Ok(())
+    } else {
+        Err(format!("{at} needs a String parameter"))
+    }
+}
+
 impl Geometry {
     pub(in crate::media::extensions) fn validate(
         &self,
@@ -250,6 +267,20 @@ impl Geometry {
         if let Some(s) = &self.spatial {
             s.validate(rows)?;
         }
+        if let Some(keys) = &self.duplicate_keys {
+            if self.spatial.is_none() || (keys.row.is_none() && keys.track.is_none()) {
+                return Err("geometry.duplicateKeys needs a spatial binding and at least one key".into());
+            }
+            if let Some(path) = &keys.row {
+                check_copy_key(rows, path, "geometry.duplicateKeys.row")?;
+            }
+            if let Some(path) = &keys.track {
+                if self.animation.as_ref().and_then(|a| a.target.as_ref()).is_none() {
+                    return Err("geometry.duplicateKeys.track needs an animation target".into());
+                }
+                check_copy_key(tracks.unwrap_or_default(), path, "geometry.duplicateKeys.track")?;
+            }
+        }
         let mut duplicate_collections = BTreeSet::new();
         for (i, rule) in self.duplicate_rows.iter().enumerate() {
             let at = format!("geometry.duplicateRows[{i}]");
@@ -266,6 +297,9 @@ impl Geometry {
                     && link.relative_path_from_root.is_empty()
             ) {
                 return Err(format!("{at}.owner needs an empty direct Reference"));
+            }
+            if let Some(path) = &rule.key {
+                check_copy_key(members, path, &format!("{at}.key"))?;
             }
         }
         if let Some(camera) = &self.camera {

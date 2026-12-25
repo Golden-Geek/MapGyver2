@@ -140,8 +140,20 @@ pub(in crate::media::extensions) fn geometry() -> Schema {
         optional("camera", camera),
         optional("animation", animation),
         optional(
+            "duplicateKeys",
+            record(vec![optional("row", path()), optional("track", path())]),
+        ),
+        optional(
             "duplicateRows",
-            list(1, 16, record(vec![field("collection", path()), field("owner", path())])),
+            list(
+                1,
+                16,
+                record(vec![
+                    field("collection", path()),
+                    field("owner", path()),
+                    optional("key", path()),
+                ]),
+            ),
         ),
         field("uniforms", list(0, 128, path())),
         field("columns", list(0, 128, column)),

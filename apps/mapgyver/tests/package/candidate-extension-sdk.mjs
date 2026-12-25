@@ -84,18 +84,20 @@ const media = description.contracts.find(
 	({ descriptor }) => descriptor.key === 'mapgyver.media.source@2'
 );
 assert.equal(media?.availability.kind, 'available');
-assert(media.descriptor.minor >= 8, 'The candidate must support owner-linked assembly copies');
+assert(media.descriptor.minor >= 9, 'The candidate must support logical keys on assembly copies');
 const fields = media.descriptor.contribution.root.fields;
 const generation = fields.find(({ name }) => name === 'generation');
 assert(generation.schema.fields.some(({ name }) => name === 'repairs'));
 const geometry = fields.find(({ name }) => name === 'geometry');
 assert(geometry.schema.fields.some(({ name }) => name === 'duplicateRows'));
+assert(geometry.schema.fields.some(({ name }) => name === 'duplicateKeys'));
 const contracts = await readFile(path.join(sdk, 'contracts.d.ts'), 'utf8');
 assert(
 	contracts.includes('mapgyver.media.source@2') &&
 		contracts.includes('repairs') &&
 		contracts.includes('"bind"') &&
-		contracts.includes('duplicateRows')
+		contracts.includes('duplicateRows') &&
+		contracts.includes('duplicateKeys')
 );
 
 const packs = [

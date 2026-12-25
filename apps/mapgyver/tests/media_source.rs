@@ -103,6 +103,23 @@ fn duplicate_rows_bind_distinct_collections_and_direct_owner_fields() {
 }
 
 #[test]
+fn copy_keys_bind_strings_on_spatial_rows_and_tracks() {
+    let mut f = rig();
+    f.source["geometry"]["duplicateKeys"] = json!({"row":["label"],"track":["property"]});
+    assert!(f.prepare().unwrap().geometry.unwrap().duplicate_keys.is_some());
+    for (field, wrong_path) in [("row", "rotation"), ("track", "target")] {
+        let valid = f.source["geometry"]["duplicateKeys"][field].take();
+        f.source["geometry"]["duplicateKeys"][field] = json!([wrong_path]);
+        assert!(
+            f.prepare()
+                .unwrap_err()
+                .contains(&format!("geometry.duplicateKeys.{field}"))
+        );
+        f.source["geometry"]["duplicateKeys"][field] = valid;
+    }
+}
+
+#[test]
 fn camera_attachment_paths_are_typed_and_scoped() {
     let mut f = rig();
     let lens = f.types[0]["fields"][0]["definition"]["fields"].as_array_mut().unwrap();

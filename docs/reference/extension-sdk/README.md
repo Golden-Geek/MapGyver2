@@ -43,8 +43,8 @@ capability export. It builds the inspection rig and palette tool in independent
 author directories. The motion and clearance providers build against the
 inspection rig's exported publisher declarations. The same candidate
 executable installs the packages and verifies reviewed bindings in the palette
-and exposure tools. The inspection rig uses media source 2 minor 8 to copy
-owner-linked rows through the installed 3D Editor.
+and exposure tools. The inspection rig uses media source 2 minor 9 to copy
+owner-linked rows with fresh logical keys through the installed 3D Editor.
 
 Require `mapgyver.media.source` major 2, minor 7 to declare `bind` in a
 proposal policy's operations. A binding addresses two writable parameters

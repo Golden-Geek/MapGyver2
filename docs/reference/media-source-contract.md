@@ -12,6 +12,7 @@ The desktop `generation` field requires minor 3. Proposals that use
 `rename` require minor 4. Optional `proposals.reviewMetadata` requires minor 5.
 Reviewed repairs and constraint diagnostics require minor 6.
 Reviewed parameter bindings require minor 7. Owner-linked duplication requires minor 8.
+Allocating fresh member keys on duplication requires minor 9.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -246,6 +247,19 @@ and tracks.
   ]
 }
 ```
+
+Declare `geometry.duplicateKeys.row` or `geometry.duplicateKeys.track` to rewrite
+a String key on copied spatial rows or their tracks. Owner-linked rows can
+declare their key with `duplicateRows[].key`. These paths are relative to the
+copied row. An empty String remains empty.
+
+Keys use `group/member` or an unqualified `member`. One copy assigns a fresh
+group to each original group. It retains valid member suffixes when they are
+unique. A key fragment starts with a lowercase ASCII letter and contains up to
+64 lowercase ASCII letters, digits, underscores or hyphens. The copy assigns a
+fresh member suffix for malformed keys or conflicts. Track rows with the same
+key, target and property share the copied key. The host writes all copied keys
+in the same history entry as the copied rows.
 
 **Delete** shows the affected objects, tracks and surviving references.
 Choose whether to delete the subtree or keep the children. Retained

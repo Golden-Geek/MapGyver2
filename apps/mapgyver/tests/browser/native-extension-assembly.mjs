@@ -435,7 +435,7 @@ try {
 	await until(() => hingePosition() === 1 && endAngle() === 180);
 	proof.cases.push(stage);
 
-	stage = 'copy owner-linked rows and preserve shared references';
+	stage = 'rekey owner-linked rows and keep track segments together';
 	const mounts = child(node(settings.uuid), 'mounts');
 	const mount = await add(mounts, 'golden.extension.row');
 	const sensor = await add(node(mounts.uuid), 'golden.extension.row');
@@ -448,15 +448,51 @@ try {
 	await link(sensor, 'attached-to', mount.uuid);
 	await link(sensor, 'signal', external);
 	await link(shared, 'signal', panelRotation);
-	await page.locator('.gc-dv-tab[data-content-panel-id="scene-editor"]').click();
-	await select(node(panel.uuid));
-	await button('Duplicate subtree').click();
+	const segment = await add(
+		child(child(node(clip.uuid), 'extension_settings'), 'tracks'),
+		'golden.extension.row'
+	);
+	await intent({ kind: 'patchMeta', node: segment.node_id, patch: { enabled: false } });
+	await link(segment, 'target', panel.uuid);
+	const originalKeys = [
+		[panel, 'rig/panel'],
+		[mount, 'rig/mount'],
+		[sensor, 'rig/sensor'],
+		[shared, 'rig/shared'],
+		[track, 'rig/turn'],
+		[segment, 'rig/turn']
+	];
+	for (const [row, key] of originalKeys) {
+		await set(child(node(row.uuid), 'copy-key'), { Str: key });
+	}
+	const keyOf = (row) => child(node(row.uuid), 'copy-key').data.param.value.Str;
 	const mountRows = () => children(node(mounts.uuid));
-	await until(() => mountRows().length === 5 && objects().length === 5 && tracks().length === 3);
-	const knownParts = new Set([panel.uuid, pivot.uuid, copy.uuid, copyPanel.uuid]);
-	const newPanel = objects().find(({ uuid }) => !knownParts.has(uuid));
+	const current = await intent({
+		kind: 'invokeAppOperation',
+		namespace: 'mapgyver.media',
+		operation: 'spatialScene',
+		payload: { media: node(media.uuid).node_id }
+	});
+	const result = await intent({
+		kind: 'invokeAppOperation',
+		namespace: 'mapgyver.media',
+		operation: 'editSpatialStructure',
+		payload: {
+			media: media.uuid,
+			guard: current.guard,
+			at: current.at,
+			row: panel.uuid,
+			mode: 'duplicate'
+		}
+	});
+	await until(() => mountRows().length === 5 && objects().length === 5 && tracks().length === 5);
+	const newPanel = node(result.row);
 	const newMount = mountRows().find((row) => target(row, 'attached-to') === newPanel.uuid);
 	const newSensor = mountRows().find((row) => target(row, 'attached-to') === newMount.uuid);
+	const newSegments = tracks().filter((row) => target(row, 'target') === newPanel.uuid);
+	assert.equal(newSegments.length, 2);
+	const [namespace] = keyOf(newPanel).split('/');
+	assert.match(namespace, /^copy_[a-f0-9]{32}$/);
 	const verifyMounts = () => {
 		assert.equal(mountRows().length, 5);
 		assert.equal(target(node(newMount.uuid), 'attached-to'), newPanel.uuid);
@@ -469,12 +505,21 @@ try {
 		assert.equal(target(node(mount.uuid), 'attached-to'), panel.uuid);
 		assert.equal(target(node(sensor.uuid), 'attached-to'), mount.uuid);
 		assert.equal(target(node(shared.uuid), 'signal'), panelRotation);
+		assert.equal(keyOf(newPanel), namespace + '/panel');
+		assert.equal(keyOf(newMount), namespace + '/mount');
+		assert.equal(keyOf(newSensor), namespace + '/sensor');
+		for (const row of newSegments) {
+			assert.equal(target(node(row.uuid), 'target'), newPanel.uuid);
+			assert.equal(keyOf(row), namespace + '/turn');
+		}
+		assert.equal(newSegments.filter(({ uuid }) => node(uuid).meta.enabled).length, 1);
+		for (const [row, key] of originalKeys) assert.equal(keyOf(row), key);
 	};
 	verifyMounts();
 	await intent({ kind: 'undo' });
-	await until(() => mountRows().length === 3 && !node(newPanel.uuid) && tracks().length === 2);
+	await until(() => mountRows().length === 3 && !node(newPanel.uuid) && tracks().length === 3);
 	await intent({ kind: 'redo' });
-	await until(() => node(newPanel.uuid) && node(newSensor.uuid) && tracks().length === 3);
+	await until(() => node(newPanel.uuid) && node(newSensor.uuid) && tracks().length === 5);
 	verifyMounts();
 	const ownedProject = path.join(root, 'Owned mounts.mapgyver');
 	assert((await post('project-save', { path: ownedProject })).ok);

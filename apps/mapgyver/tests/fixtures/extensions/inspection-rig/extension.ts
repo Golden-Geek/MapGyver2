@@ -3,6 +3,18 @@ import { capture, compose } from './generation';
 
 const settingsType = 'lab.rig:inspection-settings';
 
+const copyKey = {
+	id: 'copy-key',
+	label: 'Member key',
+	help: '',
+	required: true,
+	definition: {
+		kind: 'parameter' as const,
+		constraints: { policy: 'ClampAdapt' as const },
+		default: { Str: '' }
+	}
+};
+
 const mountReference = {
 	kind: 'parameter' as const,
 	constraints: { policy: 'ClampAdapt' as const },
@@ -536,7 +548,8 @@ export default defineExtension({
 								id: 'socket',
 								label: 'socket',
 								required: true
-							}
+							},
+							copyKey
 						],
 						folderDepth: 2,
 						kind: 'collection',
@@ -570,7 +583,8 @@ export default defineExtension({
 								help: '',
 								required: true,
 								definition: mountReference
-							}
+							},
+							copyKey
 						],
 						folderDepth: 2,
 						maxRows: 12,
@@ -880,7 +894,8 @@ export default defineExtension({
 								id: 'curve',
 								label: 'curve',
 								required: true
-							}
+							},
+							copyKey
 						],
 						folderDepth: 2,
 						kind: 'collection',
@@ -1045,7 +1060,8 @@ export default defineExtension({
 						targetParent: ['target-parent']
 					},
 					collection: ['parts'],
-					duplicateRows: [{ collection: ['mounts'], owner: ['attached-to'] }],
+					duplicateKeys: { row: ['copy-key'], track: ['copy-key'] },
+					duplicateRows: [{ collection: ['mounts'], owner: ['attached-to'], key: ['copy-key'] }],
 					columns: [
 						{
 							kind: 'world-position'
@@ -1383,7 +1399,7 @@ export default defineExtension({
 		{
 			id: 'mapgyver.media.source',
 			major: 2,
-			minMinor: 8,
+			minMinor: 9,
 			owner: null
 		},
 		{
