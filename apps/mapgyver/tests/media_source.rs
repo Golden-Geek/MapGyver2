@@ -79,6 +79,42 @@ impl Fixture {
 }
 
 #[test]
+fn choice_uniforms_and_compatible_raster_fields_bind_to_declared_types() {
+    let mut fixture = rig();
+    fixture.source.as_object_mut().unwrap().remove("generation");
+    let fields = fixture.types[0]["fields"].as_array_mut().unwrap();
+    let choices =
+        ["clear", "gradient", "texture"].map(|kind| json!({"variant_id":kind,"label":kind,"value":{"Enum":kind}}));
+    let mut image = param("image", ParamValue::Reference(NodeReference::empty()));
+    image["required"] = json!(false);
+    image["compatibleAddition"] = json!(true);
+    fields.push(folder(
+        "backdrop",
+        vec![
+            field(
+                "kind",
+                json!({"kind":"parameter","default":{"Enum":"gradient"},"constraints":{"enum_options":choices}}),
+            ),
+            image,
+        ],
+    ));
+    let geometry = &mut fixture.source["geometry"];
+    geometry["uniformChoices"] = json!([{"path":["backdrop","kind"],"keys":["clear","gradient","texture"]}]);
+    geometry["rasterInputs"] = json!([["backdrop", "image"]]);
+    let program = fixture.program.as_mut().unwrap();
+    program.parameters += 1;
+    program.raster_inputs = Some(1);
+    assert_eq!(fixture.prepare().unwrap().layout.unwrap().uniform_count, 5);
+    for keys in [json!(["clear", "clear"]), json!(["absent"])] {
+        fixture.source["geometry"]["uniformChoices"][0]["keys"] = keys;
+        assert!(fixture.prepare().unwrap_err().contains("geometry.uniformChoices[0]"));
+    }
+    fixture.source["geometry"]["uniformChoices"][0]["keys"] = json!(["gradient", "texture"]);
+    fixture.source["geometry"]["rasterInputs"] = json!([["backdrop", "kind"]]);
+    assert!(fixture.prepare().unwrap_err().contains("geometry.rasterInputs[0]"));
+}
+
+#[test]
 fn duplicate_rows_bind_distinct_collections_and_direct_owner_fields() {
     let mut f = rig();
     f.types[0]["fields"].as_array_mut().unwrap().push(collection(

@@ -26,7 +26,7 @@ pub use geometry::{
 pub use proposal::Policy;
 
 pub const CONTRACT: &str = "mapgyver.media.source@2";
-pub const MINOR: u32 = 13;
+pub const MINOR: u32 = 14;
 const ROOTS: &[&str] = &["settings", "cue", "layer", "clip"];
 const OPERATIONS: &[&str] = &[
     "create",

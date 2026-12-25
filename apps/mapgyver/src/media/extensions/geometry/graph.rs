@@ -129,7 +129,9 @@ impl Geometry {
         self.raster_inputs
             .iter()
             .map(|path| {
-                let id = live_field(engine, root, path).ok_or("Missing raster image parameter")?;
+                let Some(id) = live_field(engine, root, path) else {
+                    return Ok(None);
+                };
                 let Some(ParamValue::Reference(reference)) = samples.get(&id).cloned().or_else(|| {
                     engine
                         .nodes

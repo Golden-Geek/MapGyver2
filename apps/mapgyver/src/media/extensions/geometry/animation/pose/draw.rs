@@ -1,6 +1,6 @@
 //! The package receives just numeric lanes. Row identity stays in the capture.
 use super::*;
-use crate::media::extensions::{geometry::vector as lane, source_contract::Column};
+use crate::media::extensions::{geometry::vector as lane, input::choice_lane, source_contract::Column};
 use std::collections::HashSet;
 
 pub struct Draw {
@@ -22,7 +22,15 @@ impl Compiled {
     pub fn draw(&self, key: Sample, inputs: &Values, overrides: &Values) -> Result<Draw, String> {
         let pose = self.sample(key, inputs, overrides)?;
         let read = |id| lane(&pose.fields[&id]).ok_or("Numeric field exceeds GPU range");
-        let uniforms = self.uniforms.iter().map(|&id| read(id)).collect::<Result<_, _>>()?;
+        let mut uniforms = self
+            .uniforms
+            .iter()
+            .map(|&id| read(id))
+            .collect::<Result<Vec<_>, _>>()?;
+        for (id, keys) in &self.uniform_choices {
+            let value = choice_lane(&pose.fields[id], keys).ok_or("Expected enum uniform parameter")?;
+            uniforms.push([value, 0., 0., 0.]);
+        }
         let width = self.columns.len();
         let mut rows = Vec::with_capacity(width * pose.draw_rows.len());
         let mut ids = Vec::with_capacity(pose.draw_rows.len());
@@ -83,6 +91,14 @@ impl Compiled {
         size_of::<Self>()
             + row * self.rows.capacity()
             + 3 * self.base.capacity() * size_of::<(NodeId, ParamValue)>()
+            + self.uniform_choices.capacity() * size_of::<(NodeId, Vec<LocalId>)>()
+            + self
+                .uniform_choices
+                .iter()
+                .map(|(_, keys)| {
+                    keys.capacity() * size_of::<LocalId>() + keys.iter().map(|key| key.as_str().len()).sum::<usize>()
+                })
+                .sum::<usize>()
             + self
                 .tracks
                 .iter()

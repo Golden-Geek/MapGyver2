@@ -112,6 +112,10 @@ try {
 	} });
 	await freeze('freeze a cold project-relative Picture', window.media, crimson, { width: 1024, height: 576 });
 	await freeze('freeze a resolved view with two media producers', mixer.media, violet);
+	await set(param(window.media, 'mode'), { Enum: 'matte' });
+	await sample('enum shader lane selects the matte', color, [0, 255, 0]);
+	await freeze('freeze uses the selected enum shader lane', window.media, [0, 255, 0]);
+	await set(param(window.media, 'mode'), { Enum: 'image' });
 	await sample('Picture through a Media Reference', color, crimson);
 	await sample('direct view uses the first image', under, crimson);
 	await sample('two independent images in the resolve', mixed, violet);

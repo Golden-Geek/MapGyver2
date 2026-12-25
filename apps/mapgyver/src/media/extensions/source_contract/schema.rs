@@ -202,6 +202,14 @@ pub(in crate::media::extensions) fn geometry() -> Schema {
             ),
         ),
         field("uniforms", list(0, 128, path())),
+        optional(
+            "uniformChoices",
+            list(
+                1,
+                128,
+                record(vec![field("path", path()), field("keys", list(1, 64, id()))]),
+            ),
+        ),
         optional("rasterInputs", list(1, 15, path())),
         field("columns", list(0, 128, column)),
         field("instancesPerRow", Schema::Integer { min: 1, max: 4_194_304 }),

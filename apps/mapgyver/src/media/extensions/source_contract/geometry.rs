@@ -22,11 +22,20 @@ pub struct Geometry {
     pub duplicate_index: Option<DuplicateIndex>,
     pub uniforms: Vec<Path>,
     #[serde(default)]
+    pub uniform_choices: Vec<UniformChoice>,
+    #[serde(default)]
     pub raster_inputs: Vec<Path>,
     pub columns: Vec<Column>,
     pub instances_per_row: u32,
     #[serde(default)]
     pub draw_empty: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UniformChoice {
+    pub path: Path,
+    pub keys: Vec<LocalId>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -370,10 +379,10 @@ impl Geometry {
             .iter()
             .position(|v| v.id == self.review_view)
             .ok_or("Unknown geometry.reviewView")?;
-        let uniform_count = self.uniforms.len() as u32;
+        let uniform_count = (self.uniforms.len() + self.uniform_choices.len()) as u32;
         if program.parameters != VIEW_SLOTS + uniform_count {
             return Err(format!(
-                "geometry.uniforms supplies {uniform_count} plus {VIEW_SLOTS} reserved, renderer declares {}",
+                "geometry supplies {uniform_count} uniforms plus {VIEW_SLOTS} reserved, renderer declares {}",
                 program.parameters
             ));
         }
@@ -383,11 +392,31 @@ impl Geometry {
                 return Err(format!("geometry.uniforms[{i}] expected a distinct numeric path"));
             }
         }
+        for (i, choice) in self.uniform_choices.iter().enumerate() {
+            let Some(AuthoredDefinition::Parameter {
+                default: ParamValue::Enum(_),
+                constraints,
+            }) = declared_field(settings, &choice.path)
+            else {
+                return Err(format!("geometry.uniformChoices[{i}] expected an Enum path"));
+            };
+            if !uniforms.insert(&choice.path) || !valid_choice_keys(&choice.keys, &constraints.enum_options) {
+                return Err(format!(
+                    "geometry.uniformChoices[{i}] expected a distinct path and declared keys"
+                ));
+            }
+        }
         if self.raster_inputs.len() != program.raster_inputs.unwrap_or_default() as usize {
             return Err("geometry.rasterInputs must match the renderer's raster input count".into());
         }
         for (i, path) in self.raster_inputs.iter().enumerate() {
-            if !matches!(parameter(settings, path), Ok(ParamValue::Reference(_))) {
+            if !matches!(
+                super::super::input::declared_field_or_addition(settings, path),
+                Some(AuthoredDefinition::Parameter {
+                    default: ParamValue::Reference(_),
+                    ..
+                })
+            ) {
                 return Err(format!("geometry.rasterInputs[{i}] expected a Reference path"));
             }
         }
@@ -430,12 +459,7 @@ impl Geometry {
                         })
                 }),
                 Column::SurfaceChoice { field, keys } => surface_field(field).is_ok_and(|(value, constraints)| {
-                    matches!(value, ParamValue::Enum(_))
-                        && !keys.is_empty()
-                        && keys.iter().collect::<BTreeSet<_>>().len() == keys.len()
-                        && keys
-                            .iter()
-                            .all(|key| constraints.enum_options.contains_variant(key.as_str()))
+                    matches!(value, ParamValue::Enum(_)) && valid_choice_keys(keys, &constraints.enum_options)
                 }),
                 Column::BoundsCenter => self.spatial.is_some() && bounds.insert("center"),
                 Column::BoundsSize => self.spatial.is_some() && bounds.insert("size"),
@@ -543,6 +567,12 @@ impl Geometry {
             max_instances,
         })
     }
+}
+
+fn valid_choice_keys(keys: &[LocalId], options: &golden_core::parameter::ParameterEnumOptions) -> bool {
+    !keys.is_empty()
+        && keys.iter().collect::<BTreeSet<_>>().len() == keys.len()
+        && keys.iter().all(|key| options.contains_variant(key.as_str()))
 }
 
 impl Spatial {

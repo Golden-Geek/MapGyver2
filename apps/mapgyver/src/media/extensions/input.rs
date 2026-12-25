@@ -24,6 +24,34 @@ pub(super) fn live_field(engine: &AppEngine, parent: NodeId, path: &[LocalId]) -
     })
 }
 
+pub(super) fn declared_field_or_addition<'a>(
+    fields: &'a [AuthoredField],
+    path: &[LocalId],
+) -> Option<&'a AuthoredDefinition> {
+    let (id, folders) = path.split_last()?;
+    let fields = if folders.is_empty() {
+        fields
+    } else {
+        let AuthoredDefinition::Folder { fields, .. } = declared_field(fields, folders)? else {
+            return None;
+        };
+        fields
+    };
+    fields
+        .iter()
+        .find(|field| field.id == *id && (field.required || field.compatible_addition == Some(true)))
+        .map(|field| &field.definition)
+}
+
+pub(super) fn choice_lane(value: &ParamValue, keys: &[LocalId]) -> Option<f32> {
+    let ParamValue::Enum(key) = value else { return None };
+    Some(
+        keys.iter()
+            .position(|choice| choice.as_str() == key)
+            .map_or(0., |index| (index + 1) as f32),
+    )
+}
+
 pub(super) struct Lanes {
     pub(super) values: [f64; 4],
     pub(super) count: usize,

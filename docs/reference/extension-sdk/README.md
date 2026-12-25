@@ -58,6 +58,12 @@ bindings](../media-source-contract.md#raster-images) link typed References to
 one or more existing media outputs. The images participate in triangle views
 and in the optional fullscreen resolve.
 
+Minor 14 qualifies enum uniforms and compatible optional image References.
+The installed Previs test packs the previous Scene revision, saves clear and
+gradient scenes, then opens the projects with the current package on the same
+candidate host. It checks the original settings and the new image binding in
+Color, Depth and Freeze Frame.
+
 Require `mapgyver.media.source` major 2, minor 7 to declare `bind` in a
 proposal policy's operations. A binding addresses two writable parameters
 inside the captured media. The anchor supplies the initial value after

@@ -1,6 +1,7 @@
 use super::super::{Lanes, Mode, Track, live_field, read, selector, sequence, visit_tracks};
 use super::*;
 use crate::media::extensions::{
+    input::choice_lane,
     settings_node,
     source_contract::{Animation, Column, Mode as Interpolation, Path, Role, TransformRows},
 };
@@ -120,13 +121,9 @@ pub(super) fn compile(
                         }
                         Column::SurfaceChoice { field, keys } => {
                             let selected = match surfaces.resolve(engine, surface_node, field)? {
-                                Some(id) => match read(engine, id) {
-                                    Some(ParamValue::Enum(key)) => keys
-                                        .iter()
-                                        .position(|choice| choice.as_str() == key)
-                                        .map_or(0., |index| (index + 1) as f32),
-                                    _ => return Err("Expected enum surface field".into()),
-                                },
+                                Some(id) => read(engine, id)
+                                    .and_then(|value| choice_lane(&value, keys))
+                                    .ok_or("Expected enum surface field")?,
                                 None => 0.,
                             };
                             BoundColumn::Scalar(selected)
@@ -175,6 +172,18 @@ pub(super) fn compile(
         }),
         None => None,
     };
+    let uniform_choices = geometry
+        .uniform_choices
+        .iter()
+        .map(|choice| {
+            let id = field(engine, settings, &choice.path)?;
+            let Some(value @ ParamValue::Enum(_)) = read(engine, id) else {
+                return Err("Expected enum uniform parameter".into());
+            };
+            base.insert(id, value);
+            Ok((id, choice.keys.clone()))
+        })
+        .collect::<Result<_, String>>()?;
     let mut result = Compiled {
         columns: geometry.columns.clone(),
         rows,
@@ -182,6 +191,7 @@ pub(super) fn compile(
         children,
         order,
         uniforms,
+        uniform_choices,
         camera,
         base,
         tracks: Vec::new(),

@@ -6,9 +6,12 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { openNativeEditor } from './native-editor.mjs';
 
-export async function openInstalledMedia(cases, { linkedAccount = false, archiveDirectory } = {}) {
-	assert(process.argv[2], 'Supply a fresh evidence directory');
-	const root = path.resolve(process.argv[2]);
+export async function openInstalledMedia(
+	cases,
+	{ linkedAccount = false, archiveDirectory, outputDirectory = process.argv[2] } = {}
+) {
+	assert(outputDirectory, 'Supply a fresh evidence directory');
+	const root = path.resolve(outputDirectory);
 	await mkdir(root);
 	const profile = path.join(root, 'profile');
 	// Only explicitly opted-in account tests can use the installed account store.

@@ -1,4 +1,4 @@
-@group(0) @binding(0) var<uniform> frame: array<vec4f, 7>;
+@group(0) @binding(0) var<uniform> frame: array<vec4f, 8>;
 @group(0) @binding(1) var<storage, read_write> pool: array<f32>;
 @group(0) @binding(2) var<storage, read> geometry: array<f32>;
 @group(0) @binding(20) var picture: texture_2d<f32>;
@@ -17,6 +17,7 @@ fn vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u3
 
 @fragment
 fn pixel(@builtin(position) p: vec4f) -> @location(0) vec4f {
+    if frame[7].x == 1 { return vec4f(0, 1, 0, 1); }
     let extent = textureDimensions(picture);
     let image = textureLoad(picture, vec2i(p.xy * vec2f(extent) / frame[0].xy), 0);
     // Magenta makes a missing image distinguishable from a missing channel.

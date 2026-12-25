@@ -3,11 +3,11 @@ import { defineExtension } from '@golden/sdk';
 export default defineExtension({
 	id: 'studio.image-window',
 	name: 'Image window',
-	version: '1.0.0',
+	version: '1.1.0',
 	description: 'Show a referenced image on a screen-filling triangle.',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 2, minMinor: 13 },
+		{ id: 'mapgyver.media.source', major: 2, minMinor: 14 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 2 }
 	],
 	permissions: [{ kind: 'gpu', scope: 'triangles', required: true }],
@@ -19,10 +19,28 @@ export default defineExtension({
 			schema: 1,
 			fields: [
 				{
+					id: 'mode',
+					label: 'Mode',
+					help: '',
+					required: true,
+					definition: {
+						kind: 'parameter',
+						default: { Enum: 'image' },
+						constraints: {
+							policy: 'Reject',
+							enum_options: [
+								{ variant_id: 'image', label: 'Image', value: { Enum: 'image' } },
+								{ variant_id: 'matte', label: 'Matte', value: { Enum: 'matte' } }
+							]
+						}
+					}
+				},
+				{
 					id: 'picture',
 					label: 'Picture',
 					help: '',
-					required: true,
+					required: false,
+					compatibleAddition: true,
 					definition: {
 						kind: 'parameter',
 						default: { Reference: { uuid: '00000000-0000-0000-0000-000000000000' } },
@@ -49,6 +67,7 @@ export default defineExtension({
 					views: [{ id: 'color', label: 'Color', enabled: true }],
 					reviewView: 'color',
 					uniforms: [],
+					uniformChoices: [{ path: ['mode'], keys: ['matte', 'image'] }],
 					rasterInputs: [['picture']],
 					columns: [],
 					instancesPerRow: 1

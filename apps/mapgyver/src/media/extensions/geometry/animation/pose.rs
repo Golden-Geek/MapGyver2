@@ -3,6 +3,7 @@
 use super::{AppEngine, Node, NodeId, NodeUuid, ParamValue, frame::TimedValues, spatial_quat};
 use crate::media::extensions::source_contract::Geometry;
 use glam::{DMat3, DQuat, DVec3};
+use golden_core::extensions::LocalId;
 use golden_timeline::extensions::PreparedBlockFade;
 use std::{
     collections::HashMap,
@@ -211,6 +212,7 @@ pub struct Compiled {
     children: Vec<usize>,
     order: Vec<usize>,
     uniforms: Vec<NodeId>,
+    uniform_choices: Vec<(NodeId, Vec<LocalId>)>,
     camera: Option<Camera>,
     base: Values,
     tracks: Vec<(NodeId, TimedValues)>,

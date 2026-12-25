@@ -771,6 +771,17 @@ jobs:
             node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "extensions/previs/tests/$case.mjs" "$env:RUNNER_TEMP/previs-$case" $archive
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
+          $baseline = 'afbd37f9bed7eb298b6f9e743dfaaa62c35c6875'
+          git -C extensions/previs fetch --quiet --depth 1 origin $baseline
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $previous = "$env:RUNNER_TEMP/previs-scene-previous"
+          git -C extensions/previs archive --format=zip --output "$previous.zip" $baseline
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Expand-Archive -LiteralPath "$previous.zip" -DestinationPath $previous
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$previous/tools/pack-scene.mjs" $tool $sdk "$previous.golden-extension"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON extensions/previs/tests/textured-world.mjs "$env:RUNNER_TEMP/previs-textured-world" $archive "$previous.golden-extension"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
   extension-resources:
     if: inputs.platform == 'extension-resources'

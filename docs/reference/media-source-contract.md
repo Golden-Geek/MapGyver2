@@ -17,6 +17,7 @@ Copying indexed membership and exclusions requires minor 10.
 Scoped surface bindings and their numeric columns require minor 11.
 Reviewed timeline append in package tools requires minor 12.
 Geometry raster images require minor 13 and Golden Video triangles 1 minor 2.
+Minor 14 adds enum uniforms and compatible optional raster References.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -183,8 +184,10 @@ each world column exactly once and may include each bounds column once.
 
 ### Raster images
 
-Set `geometry.rasterInputs` to an ordered array of paths to required Reference
-parameters in the media settings. The shader program's `rasterInputs` count
+Set `geometry.rasterInputs` to an ordered array of paths to Reference parameters
+in the media settings. Each Reference can be required or a trailing optional
+setting marked `compatibleAddition`. The latter gets its default when an older
+project opens with the updated package. The shader program's `rasterInputs` count
 must match the array length. A Reference can select a Media node, its first
 output through a Reference Media node, or an explicit Channel. Ordinary channel
 sizing and fit determine the image that the shader receives. Unassigned,
@@ -199,6 +202,12 @@ rows still use the compute texture.
 See the [independent Image Window](../../apps/mapgyver/tests/fixtures/extensions/image-window/extension.ts)
 and [Image Mixer](../../apps/mapgyver/tests/fixtures/extensions/image-mixer/extension.ts)
 packages for one- and two-image bindings.
+
+Use `geometry.uniformChoices` to append Enum settings after the numeric
+`uniforms`. For each entry, give a required Enum `path` and an ordered `keys`
+list of variant IDs. A matching variant supplies its one-based index in the
+register's x lane. The default lane for unlisted values is zero. Include these
+registers in the program's `parameters` count and in any guide input layout.
 
 ### Scoped surfaces
 
