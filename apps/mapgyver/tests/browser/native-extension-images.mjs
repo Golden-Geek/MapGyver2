@@ -102,6 +102,8 @@ try {
 	}
 
 	const crimson = [255, 0, 0], violet = [188, 0, 188], missing = [255, 0, 255];
+	assert.equal(param(window.media, 'shift').data.param.value.Bool, false);
+	assert.equal(param(mixer.media, 'mix').data.param.value.Bool, true);
 	await sample('unset image has zero coverage', color, missing);
 	await freeze('freeze an unset image', window.media, missing);
 	await reference(window.media, 'picture', red.media);
@@ -120,6 +122,11 @@ try {
 	await freeze('freeze captures the edited optional uniform', window.media, [0, 0, 255]);
 	await set(param(window.media, 'mode'), { Enum: 'image' });
 	await sample('Picture through a Media Reference', color, crimson);
+	await set(param(window.media, 'shift'), { Bool: true });
+	await sample('compatible switch enables an independent color resolve', color, [0, 0, 255]);
+	await freeze('freeze the independent color resolve', window.media, [0, 0, 255]);
+	await set(param(window.media, 'shift'), { Bool: false });
+	await freeze('freeze the independent color resolve bypass', window.media, crimson);
 	await sample('direct view uses the first image', under, crimson);
 	await sample('two independent images in the resolve', mixed, violet);
 	await set(param(mixer.media, 'mix'), { Bool: false });

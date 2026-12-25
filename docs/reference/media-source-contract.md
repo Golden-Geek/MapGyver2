@@ -21,6 +21,7 @@ Minor 14 adds enum uniforms and compatible optional raster References.
 Minor 15 adds numeric uniforms bound to compatible optional settings.
 Minor 16 adds opt-in spatial samples to reviewed package tools.
 Minor 17 adds animated focus distance on the output camera.
+Minor 18 allows a view resolve to read a compatible Boolean setting.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -176,6 +177,13 @@ first and last components are zero during compute. In raster passes, `view`
 is the zero-based declaration index and `intermediate` is one when a resolve
 pass follows. Select the review channel by its ID even if the first view is
 Depth. The host uses that channel's resolved extent for frame review.
+
+A view can select a fullscreen resolve with `resolveWhen`, a path to a Boolean
+in its media settings. The triangle program must declare `resolve`. Since minor
+18 the Boolean may be a compatible addition when `resolveFallback` supplies
+the same value as its declared default. The fallback covers projects where the
+setting is absent. The live setting controls the output view and Freeze Frame
+as soon as it is present. Required Booleans have no `resolveFallback`.
 
 With a collection, supply one texture and declare its ordered `columns`.
 A `field` column reads a numeric row path. Spatial rows additionally require

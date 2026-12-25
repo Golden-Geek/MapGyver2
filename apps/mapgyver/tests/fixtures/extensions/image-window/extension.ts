@@ -5,11 +5,11 @@ const matteDefault: [number, number, number, number] = [0, 1, 0, 1];
 export default defineExtension({
 	id: 'studio.image-window',
 	name: 'Image window',
-	version: '1.2.0',
+	version: '1.3.0',
 	description: 'Show a referenced image on a screen-filling triangle.',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 2, minMinor: 15 },
+		{ id: 'mapgyver.media.source', major: 2, minMinor: 18 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 2 }
 	],
 	permissions: [{ kind: 'gpu', scope: 'triangles', required: true }],
@@ -60,6 +60,18 @@ export default defineExtension({
 						default: { Color: matteDefault },
 						constraints: { policy: 'Reject' }
 					}
+				},
+				{
+					id: 'shift',
+					label: 'Shift colors',
+					help: '',
+					required: false,
+					compatibleAddition: true,
+					definition: {
+						kind: 'parameter',
+						default: { Bool: false },
+						constraints: { policy: 'Reject' }
+					}
 				}
 			]
 		}
@@ -78,7 +90,15 @@ export default defineExtension({
 				output: 'triangles',
 				renderer: 'window',
 				geometry: {
-					views: [{ id: 'color', label: 'Color', enabled: true }],
+					views: [
+						{
+							id: 'color',
+							label: 'Color',
+							enabled: true,
+							resolveWhen: ['shift'],
+							resolveFallback: false
+						}
+					],
 					reviewView: 'color',
 					uniforms: [],
 					uniformChoices: [{ path: ['mode'], keys: ['matte', 'image'] }],

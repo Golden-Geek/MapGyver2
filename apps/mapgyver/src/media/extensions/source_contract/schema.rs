@@ -107,6 +107,7 @@ pub(in crate::media::extensions) fn geometry() -> Schema {
         field("label", string(96)),
         field("enabled", Schema::Boolean),
         optional("resolveWhen", path()),
+        optional("resolveFallback", Schema::Boolean),
     ]);
     let spatial = record(vec![
         optional("parent", path()),

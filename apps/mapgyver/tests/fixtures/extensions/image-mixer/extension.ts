@@ -9,11 +9,11 @@ const image = {
 export default defineExtension({
 	id: 'studio.image-mixer',
 	name: 'Image mixer',
-	version: '1.0.0',
+	version: '1.1.0',
 	description: 'Mix two image layers in a fullscreen resolve.',
 	assets: ['mix.json', 'mix.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 2, minMinor: 13 },
+		{ id: 'mapgyver.media.source', major: 2, minMinor: 18 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 2 }
 	],
 	permissions: [{ kind: 'gpu', scope: 'triangles', required: true }],
@@ -30,8 +30,13 @@ export default defineExtension({
 					id: 'mix',
 					label: 'Mix',
 					help: '',
-					required: true,
-					definition: { kind: 'parameter', default: { Bool: true }, constraints: { policy: 'Reject' } }
+					required: false,
+					compatibleAddition: true,
+					definition: {
+						kind: 'parameter',
+						default: { Bool: true },
+						constraints: { policy: 'Reject' }
+					}
 				}
 			]
 		}
@@ -52,7 +57,7 @@ export default defineExtension({
 				geometry: {
 					views: [
 						{ id: 'base', label: 'Base', enabled: true },
-						{ id: 'mix', label: 'Mix', enabled: true, resolveWhen: ['mix'] }
+						{ id: 'mix', label: 'Mix', enabled: true, resolveWhen: ['mix'], resolveFallback: true }
 					],
 					reviewView: 'mix',
 					uniforms: [],

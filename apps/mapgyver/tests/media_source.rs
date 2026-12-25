@@ -79,6 +79,67 @@ impl Fixture {
 }
 
 #[test]
+fn resolve_when_accepts_only_required_or_compatible_booleans() {
+    let mut fixture = rig();
+    fixture.prepare().unwrap();
+    fixture.source["geometry"]["views"][1]["resolveFallback"] = json!(false);
+    assert!(
+        fixture
+            .prepare()
+            .unwrap_err()
+            .contains("geometry.views[1].resolveFallback")
+    );
+    fixture.source["geometry"]["views"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("resolveFallback");
+    let lens = fixture.types[0]["fields"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .position(|f| f["id"] == "lens")
+        .unwrap();
+    let mut compatible = param("post", ParamValue::Bool(true));
+    compatible["required"] = json!(false);
+    compatible["compatibleAddition"] = json!(true);
+    let fields = fixture.types[0]["fields"][lens]["definition"]["fields"]
+        .as_array_mut()
+        .unwrap();
+    let added = fields.len();
+    fields.push(compatible.clone());
+    fixture.source["geometry"]["views"][1]["resolveWhen"] = json!(["lens", "post"]);
+    assert!(
+        fixture
+            .prepare()
+            .unwrap_err()
+            .contains("geometry.views[1].resolveFallback")
+    );
+    fixture.source["geometry"]["views"][1]["resolveFallback"] = json!(false);
+    assert!(
+        fixture
+            .prepare()
+            .unwrap_err()
+            .contains("geometry.views[1].resolveFallback")
+    );
+    fixture.source["geometry"]["views"][1]["resolveFallback"] = json!(true);
+    fixture.prepare().unwrap();
+
+    let replace =
+        |fixture: &mut Fixture, field| fixture.types[0]["fields"][lens]["definition"]["fields"][added] = field;
+    let mut unsupported = compatible.clone();
+    unsupported["compatibleAddition"] = Value::Null;
+    replace(&mut fixture, unsupported);
+    assert!(fixture.prepare().unwrap_err().contains("geometry.views[1].resolveWhen"));
+    let mut wrong_type = compatible.clone();
+    wrong_type["definition"]["default"] = json!({"Float":0.});
+    replace(&mut fixture, wrong_type);
+    assert!(fixture.prepare().unwrap_err().contains("geometry.views[1].resolveWhen"));
+    replace(&mut fixture, compatible);
+    fixture.program.as_mut().unwrap().resolve = Some(false);
+    assert!(fixture.prepare().unwrap_err().contains("geometry.views[1].resolveWhen"));
+}
+
+#[test]
 fn choice_uniforms_and_compatible_raster_fields_bind_to_declared_types() {
     let mut fixture = rig();
     fixture.source.as_object_mut().unwrap().remove("generation");

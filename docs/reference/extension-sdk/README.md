@@ -79,6 +79,10 @@ uniforms and exposes a positive camera focus distance in pose samples.
 The installed inspection rig reviews and evaluates focus clips against
 the public candidate SDK.
 
+Minor 18 accepts a compatible Boolean in a view's `resolveWhen` path with its
+default in `resolveFallback`. The image window and image mixer independently
+switch fullscreen resolves on the same candidate, including during Freeze Frame.
+
 Require `mapgyver.media.source` major 2, minor 7 to declare `bind` in a
 proposal policy's operations. A binding addresses two writable parameters
 inside the captured media. The anchor supplies the initial value after

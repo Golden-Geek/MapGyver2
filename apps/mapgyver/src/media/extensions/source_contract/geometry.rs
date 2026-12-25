@@ -90,6 +90,7 @@ pub struct View {
     pub label: String,
     pub enabled: bool,
     pub resolve_when: Option<Path>,
+    pub resolve_fallback: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -382,13 +383,30 @@ impl Geometry {
             if v.label.trim().is_empty() || !ids.insert(&v.id) || !labels.insert(v.label.trim()) {
                 return Err(format!("geometry.views[{i}] needs a unique ID and label"));
             }
-            if let Some(path) = &v.resolve_when
-                && (!program.resolve.unwrap_or_default()
-                    || !matches!(parameter(settings, path), Ok(ParamValue::Bool(_))))
-            {
-                return Err(format!(
-                    "geometry.views[{i}].resolveWhen needs a resolving program and Boolean"
-                ));
+            if let Some(path) = &v.resolve_when {
+                let expected_fallback = match declared_field_or_addition(settings, path) {
+                    Some(AuthoredField {
+                        required,
+                        definition:
+                            AuthoredDefinition::Parameter {
+                                default: ParamValue::Bool(default),
+                                ..
+                            },
+                        ..
+                    }) if program.resolve.unwrap_or_default() => (!required).then_some(*default),
+                    _ => {
+                        return Err(format!(
+                            "geometry.views[{i}].resolveWhen needs a resolving program and required or compatible Boolean"
+                        ));
+                    }
+                };
+                if v.resolve_fallback != expected_fallback {
+                    return Err(format!(
+                        "geometry.views[{i}].resolveFallback must match the default of a compatible Boolean"
+                    ));
+                }
+            } else if v.resolve_fallback.is_some() {
+                return Err(format!("geometry.views[{i}].resolveFallback requires resolveWhen"));
             }
         }
         let review_index = self

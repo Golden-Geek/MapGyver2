@@ -84,7 +84,7 @@ const media = description.contracts.find(
 	({ descriptor }) => descriptor.key === 'mapgyver.media.source@2'
 );
 assert.equal(media?.availability.kind, 'available');
-assert(media.descriptor.minor >= 17, 'The candidate must support animated camera focus');
+assert(media.descriptor.minor >= 18, 'The candidate must support compatible resolve switches');
 const fields = media.descriptor.contribution.root.fields;
 const generation = fields.find(({ name }) => name === 'generation');
 assert(generation.schema.fields.some(({ name }) => name === 'repairs'));
@@ -96,8 +96,19 @@ assert(geometry.schema.fields.some(({ name }) => name === 'surface'));
 assert(geometry.schema.fields.some(({ name }) => name === 'rasterInputs'));
 assert(geometry.schema.fields.some(({ name }) => name === 'uniformChoices'));
 assert(geometry.schema.fields.some(({ name }) => name === 'optionalUniforms'));
-assert(geometry.schema.fields.find(({ name }) => name === 'camera').schema.fields.some(({ name }) => name === 'focus'));
-const triangles = description.contracts.find(({ descriptor }) => descriptor.key === 'golden.video.triangles@1');
+assert(
+	geometry.schema.fields
+		.find(({ name }) => name === 'views')
+		.schema.item.fields.some(({ name }) => name === 'resolveFallback')
+);
+assert(
+	geometry.schema.fields
+		.find(({ name }) => name === 'camera')
+		.schema.fields.some(({ name }) => name === 'focus')
+);
+const triangles = description.contracts.find(
+	({ descriptor }) => descriptor.key === 'golden.video.triangles@1'
+);
 assert.equal(triangles?.availability.kind, 'available');
 assert(triangles.descriptor.minor >= 2);
 const proposals = fields.find(({ name }) => name === 'proposals');

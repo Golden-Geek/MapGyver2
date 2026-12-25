@@ -151,10 +151,15 @@ impl Geometry {
     }
 
     fn resolve(&self, engine: &AppEngine, root: NodeId, view: usize, samples: &Samples) -> Result<bool, String> {
-        let Some(path) = &self.views[view].resolve_when else {
+        let binding = &self.views[view];
+        let Some(path) = &binding.resolve_when else {
             return Ok(false);
         };
-        let id = live_field(engine, root, path).ok_or("Missing view resolve parameter")?;
+        let Some(id) = live_field(engine, root, path) else {
+            return binding
+                .resolve_fallback
+                .ok_or_else(|| "Missing view resolve parameter".to_owned());
+        };
         match samples
             .get(&id)
             .cloned()
