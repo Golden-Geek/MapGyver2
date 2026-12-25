@@ -1,7 +1,7 @@
 //! Exercise the candidate geometry binding on real package-owned rows and
 //! timeline clips in the shipping host. Only registration uses the current
 //! source version, with the existing Enamel fixture's triangle program.
-use super::{Fixture, rig};
+use super::{Fixture, collection, field, param, rig};
 use golden_core::{
     app::{create_new_project_engine, prepare_engine_for_runtime},
     application::ProductionRuntime,
@@ -56,7 +56,44 @@ fn archive(f: &Fixture) -> PackageArtifact {
 
 #[test]
 fn installed_rows_follow_references_after_a_move_and_paused_edit() {
-    let f = rig();
+    let mut f = rig();
+    let settings_fields = f.types[0]["fields"].as_array_mut().unwrap();
+    let link = |id| param(id, ParamValue::Reference(NodeReference::empty()));
+    let keys = ["rect", "round"];
+    settings_fields.push(collection(
+        "profiles",
+        vec![
+            param("offset", ParamValue::Vec3(0., 0., 0.)),
+            param("dimensions", ParamValue::Vec3(1., 1., 1.)),
+            field(
+                "shape",
+                json!({"kind":"parameter","default":{"Enum":"rect"},"constraints":{"enum_options":
+                    keys.map(|key| json!({"variant_id":key,"label":key,"value":{"Enum":key}}))
+                }}),
+            ),
+        ],
+    ));
+    settings_fields.push(collection(
+        "covers",
+        vec![link("owner"), link("profile"), param("visible", ParamValue::Bool(true))],
+    ));
+    let through = json!({"collection":["profiles"], "link":["profile"]});
+    f.source.as_object_mut().unwrap().remove("generation");
+    f.source["geometry"]["surface"] = json!({
+        "collection":["covers"], "owner":["owner"], "visible":["visible"],
+        "boundsCenter":{"path":["offset"],"through":through},
+        "boundsSize":{"path":["dimensions"],"through":through}
+    });
+    f.source["geometry"]["columns"] = json!([
+        {"kind":"world-position"}, {"kind":"world-rotation"}, {"kind":"world-scale"},
+        {"kind":"bounds-center"}, {"kind":"bounds-size"},
+        {"kind":"surface-field", "field":{"path":["dimensions"],"through":through}, "fallback":["dimensions"]},
+        {"kind":"surface-choice", "field":{"path":["shape"],"through":through}, "keys":keys}
+    ]);
+    let good = f.source["geometry"]["columns"][6]["keys"].take();
+    f.source["geometry"]["columns"][6]["keys"] = json!(["rect", "missing"]);
+    assert!(f.prepare().unwrap_err().contains("geometry.columns[6]"));
+    f.source["geometry"]["columns"][6]["keys"] = good;
     let geometry = f.prepare().unwrap().geometry.unwrap();
     let profile = tempfile::tempdir().unwrap();
     let mut engine = create_new_project_engine::<AppNode>().unwrap();
@@ -124,7 +161,8 @@ fn installed_rows_follow_references_after_a_move_and_paused_edit() {
         .unwrap()
         .node_id;
     let media = add(manager, "blueprint::extensions::lab.rig:source");
-    let parts = child(child(child(media, "parameters"), "extension_settings"), "parts");
+    let settings = child(child(media, "parameters"), "extension_settings");
+    let parts = child(settings, "parts");
     let a = add(parts, "golden.extension.row");
     let b = add(parts, "golden.extension.row");
     let a_id = id(a);
@@ -184,4 +222,53 @@ fn installed_rows_follow_references_after_a_move_and_paused_edit() {
     assert!(sample(&graph).abs_diff_eq(midpoint, 1e-6));
     apply(UiEditIntent::Undo);
     assert!(sample(&compile()).abs_diff_eq(midpoint, 1e-6));
+
+    // An owned surface replaces the inline draw data while keeping its
+    // transform alive, even when the surface is hidden or the link is broken.
+    let covers = child(settings, "covers");
+    let cover = add(covers, "golden.extension.row");
+    set(cover, "owner", ParamValue::Reference(NodeReference::new(a_id)));
+    let profile = add(child(settings, "profiles"), "golden.extension.row");
+    set(profile, "offset", ParamValue::Vec3(1., 0., 0.));
+    set(profile, "dimensions", ParamValue::Vec3(4., 2., 2.));
+    set(profile, "shape", ParamValue::Enum("round".into()));
+    set(cover, "profile", ParamValue::Reference(NodeReference::new(id(profile))));
+    let draw = || {
+        compile()
+            .draw(
+                Sample {
+                    clock: Clock::Paused,
+                    at_ns: 0,
+                    view: None,
+                },
+                &Values::new(),
+                &Values::new(),
+            )
+            .unwrap()
+    };
+    let drawn = draw();
+    assert_eq!(drawn.ids, [b_id, a_id]);
+    assert_eq!(
+        drawn.rows[10..],
+        [[1., 0., 0., 0.], [4., 2., 2., 0.], [4., 2., 2., 0.], [2., 0., 0., 0.]]
+    );
+    assert_eq!(
+        drawn.pose.surface_bounds[1].unwrap().min,
+        glam::DVec3::new(9., -1., -1.)
+    );
+    set(profile, "dimensions", ParamValue::Vec3(6., 2., 2.));
+    assert_eq!(draw().rows[11][0], 6.);
+    assert_eq!(draw().pose.surface_bounds[1].unwrap().min.x, 8.);
+    set(cover, "visible", ParamValue::Bool(false));
+    assert_eq!(draw().ids, [b_id]);
+    assert_eq!(draw().pose.world[0].origin.x, 12.);
+    set(cover, "visible", ParamValue::Bool(true));
+    let other = add(manager, "blueprint::extensions::lab.rig:source");
+    let other_settings = child(child(other, "parameters"), "extension_settings");
+    let foreign = add(child(other_settings, "profiles"), "golden.extension.row");
+    set(cover, "profile", ParamValue::Reference(NodeReference::new(id(foreign))));
+    let scoped = draw();
+    assert_eq!(scoped.ids, [b_id]);
+    assert!(scoped.pose.active[1]);
+    assert!(scoped.pose.surface_bounds[1].is_none());
 }

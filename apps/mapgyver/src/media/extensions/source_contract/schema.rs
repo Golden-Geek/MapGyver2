@@ -101,6 +101,22 @@ pub(in crate::media::extensions) fn geometry() -> Schema {
         field("boundsSize", path()),
         field("drawable", path()),
     ]);
+    let surface_field = || {
+        record(vec![
+            field("path", path()),
+            optional(
+                "through",
+                record(vec![field("link", path()), field("collection", path())]),
+            ),
+        ])
+    };
+    let surface = record(vec![
+        field("collection", path()),
+        field("owner", path()),
+        field("visible", path()),
+        field("boundsCenter", surface_field()),
+        field("boundsSize", surface_field()),
+    ]);
     let camera = record(vec![
         field("eye", path()),
         field("target", path()),
@@ -112,6 +128,16 @@ pub(in crate::media::extensions) fn geometry() -> Schema {
     ]);
     let column = union(vec![
         ("field", vec![field("path", path())]),
+        (
+            "surface-field",
+            vec![field("field", surface_field()), optional("fallback", path())],
+        ),
+        (
+            "surface-choice",
+            vec![field("field", surface_field()), field("keys", list(1, 128, id()))],
+        ),
+        ("bounds-center", vec![]),
+        ("bounds-size", vec![]),
         ("world-position", vec![]),
         ("world-rotation", vec![]),
         ("world-scale", vec![]),
@@ -137,6 +163,7 @@ pub(in crate::media::extensions) fn geometry() -> Schema {
         field("reviewView", id()),
         optional("collection", path()),
         optional("spatial", spatial),
+        optional("surface", surface),
         optional("camera", camera),
         optional("animation", animation),
         optional(

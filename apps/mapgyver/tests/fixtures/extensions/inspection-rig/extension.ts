@@ -29,6 +29,70 @@ const registration = {
 	definition: mountReference
 };
 
+const profiles = {
+	id: 'profiles',
+	label: 'Profiles',
+	help: '',
+	required: true,
+	definition: {
+		kind: 'collection' as const,
+		minRows: 0,
+		maxRows: 64,
+		fields: [
+			{
+				id: 'dimensions',
+				label: 'Dimensions',
+				help: '',
+				required: true,
+				definition: {
+					kind: 'parameter' as const,
+					constraints: { policy: 'ClampAdapt' as const },
+					default: { Vec3: [1, 1, 0.1] as [number, number, number] }
+				}
+			}
+		]
+	}
+};
+
+const covers = {
+	id: 'covers',
+	label: 'Covers',
+	help: '',
+	required: true,
+	definition: {
+		kind: 'collection' as const,
+		minRows: 0,
+		maxRows: 64,
+		rowCanBeDisabled: true,
+		fields: [
+			{ id: 'part', label: 'Part', help: '', required: true, definition: mountReference },
+			{ id: 'profile', label: 'Profile', help: '', required: true, definition: mountReference },
+			{
+				id: 'visible',
+				label: 'Visible',
+				help: '',
+				required: true,
+				definition: {
+					kind: 'parameter' as const,
+					constraints: { policy: 'ClampAdapt' as const },
+					default: { Bool: true }
+				}
+			},
+			{
+				id: 'offset',
+				label: 'Offset',
+				help: '',
+				required: true,
+				definition: {
+					kind: 'parameter' as const,
+					constraints: { policy: 'ClampAdapt' as const },
+					default: { Vec3: [0, 0, 0] as [number, number, number] }
+				}
+			}
+		]
+	}
+};
+
 const registers = {
 	id: 'registers',
 	label: 'Registers',
@@ -648,6 +712,8 @@ export default defineExtension({
 					}
 				},
 				registers,
+				profiles,
+				covers,
 				{
 					definition: {
 						constraints: {
@@ -1139,8 +1205,7 @@ export default defineExtension({
 							kind: 'world-scale'
 						},
 						{
-							kind: 'field',
-							path: ['dimensions']
+							kind: 'bounds-size'
 						}
 					],
 					instancesPerRow: 2,
@@ -1154,6 +1219,16 @@ export default defineExtension({
 						position: ['position'],
 						rotation: ['rotation'],
 						scale: ['scale']
+					},
+					surface: {
+						collection: ['covers'],
+						owner: ['part'],
+						visible: ['visible'],
+						boundsCenter: { path: ['offset'] },
+						boundsSize: {
+							path: ['dimensions'],
+							through: { collection: ['profiles'], link: ['profile'] }
+						}
 					},
 					uniforms: [
 						['lens', 'eye'],
@@ -1465,7 +1540,7 @@ export default defineExtension({
 		{
 			id: 'mapgyver.media.source',
 			major: 2,
-			minMinor: 10,
+			minMinor: 11,
 			owner: null
 		},
 		{

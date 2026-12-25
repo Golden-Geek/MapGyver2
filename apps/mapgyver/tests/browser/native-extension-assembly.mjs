@@ -604,6 +604,35 @@ try {
 	verifyMounts();
 	proof.cases.push(stage);
 
+	stage = 'edit the linked profile of an installed surface';
+	const currentSettings = node(settings.uuid);
+	const profileRow = await add(child(currentSettings, 'profiles'), 'golden.extension.row');
+	const cover = await add(child(currentSettings, 'covers'), 'golden.extension.row');
+	await set(child(cover, 'profile'), { Reference: { uuid: profileRow.uuid } });
+	await set(child(cover, 'part'), { Reference: { uuid: panel.uuid } });
+	const spatial = () =>
+		intent({
+			kind: 'invokeAppOperation',
+			namespace: 'mapgyver.media',
+			operation: 'spatialScene',
+			payload: { media: node(media.uuid).node_id }
+		});
+	const covered = (scene) => scene.guides.items.find((item) => item.id === panel.uuid);
+	const firstCover = covered(await spatial());
+	assert(firstCover);
+	await set(child(profileRow, 'dimensions'), { Vec3: [3, 5, 0.7] });
+	const editedCover = covered(await spatial());
+	assert(editedCover);
+	assert.equal(editedCover.size[0], firstCover.size[0] * 3);
+	assert.equal(editedCover.size[1], firstCover.size[1] * 5);
+	await set(child(cover, 'visible'), { Bool: false });
+	const hidden = await spatial();
+	assert.equal(covered(hidden), undefined);
+	assert(hidden.graph.find((row) => row.id === panel.uuid)?.active);
+	await intent({ kind: 'undo' });
+	assert.deepEqual(covered(await spatial()).size, editedCover.size);
+	proof.cases.push(stage);
+
 	stage = 'review a color change from an independent installed package';
 	const palette = await intent({
 		kind: 'invokeAppOperation',

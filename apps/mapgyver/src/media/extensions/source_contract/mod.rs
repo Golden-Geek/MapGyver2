@@ -19,11 +19,14 @@ mod proposal;
 pub mod schema;
 pub use super::geometry::pose;
 
-pub use geometry::{Animation, Camera, Column, Geometry, Layout, Mode, Output, Role, Spatial, TransformRows, View};
+pub use geometry::{
+    Animation, Camera, Column, Geometry, Layout, Mode, Output, Role, Spatial, Surface, SurfaceField, TransformRows,
+    View,
+};
 pub use proposal::Policy;
 
 pub const CONTRACT: &str = "mapgyver.media.source@2";
-pub const MINOR: u32 = 10;
+pub const MINOR: u32 = 11;
 const ROOTS: &[&str] = &["settings", "cue", "layer", "clip"];
 const OPERATIONS: &[&str] = &[
     "create",

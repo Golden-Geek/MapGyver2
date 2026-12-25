@@ -8,6 +8,9 @@ use golden_core::node::NodeReference;
 use golden_timeline::{Block, extensions::prepare_block_fade};
 use std::cell::OnceCell;
 
+mod surfaces;
+use surfaces::Surfaces;
+
 impl Geometry {
     /// Bind one prepared declaration to the settings and timeline of the
     /// same media. Recompile on a source revision, never per output view.
@@ -40,7 +43,10 @@ pub(super) fn reference(engine: &AppEngine, id: Option<NodeId>) -> Result<NodeRe
 }
 
 fn numeric(engine: &AppEngine, values: &mut Values, root: NodeId, path: &Path) -> Result<NodeId, String> {
-    let id = field(engine, root, path)?;
+    bind_numeric(engine, values, field(engine, root, path)?)
+}
+
+fn bind_numeric(engine: &AppEngine, values: &mut Values, id: NodeId) -> Result<NodeId, String> {
     if let std::collections::hash_map::Entry::Vacant(slot) = values.entry(id) {
         let value = read(engine, id).ok_or("Missing pose parameter")?;
         Lanes::from_value(&value).ok_or("Invalid numeric pose field")?;
@@ -60,9 +66,13 @@ pub(super) fn compile(
     let mut rows = Vec::new();
     if let Some(path) = &geometry.collection {
         let collection = field(engine, settings, path)?;
+        let surfaces = Surfaces::collect(geometry, engine, settings, collection)?;
         for row in engine.authored_collection_rows(collection) {
+            let uuid = row.node_data().meta.uuid;
+            let owned = surfaces.owner(uuid);
+            let surface_node = owned.map(|(node, _)| node);
             let mut bind = |path: &Path| numeric(engine, &mut base, row.id(), path);
-            let spatial = match &geometry.spatial {
+            let mut spatial = match &geometry.spatial {
                 Some(s) => Some(SpatialFields {
                     parent: s.parent.as_ref().map(|p| field(engine, row.id(), p)).transpose()?,
                     pivot: s.pivot.as_ref().map(&mut bind).transpose()?,
@@ -75,20 +85,63 @@ pub(super) fn compile(
                 }),
                 None => None,
             };
+            let mut surface_ready = true;
+            if let (Some(s), Some(surface), Some((node, enabled))) = (&mut spatial, &geometry.surface, owned) {
+                let center = surfaces.resolve(engine, surface_node, &surface.bounds_center)?;
+                let size = surfaces.resolve(engine, surface_node, &surface.bounds_size)?;
+                surface_ready = enabled && center.is_some() && size.is_some();
+                s.drawable = numeric(engine, &mut base, node, &surface.visible)?;
+                if let (Some(center), Some(size)) = (center, size) {
+                    s.center = bind_numeric(engine, &mut base, center)?;
+                    s.size = bind_numeric(engine, &mut base, size)?;
+                }
+            }
             let columns = geometry
                 .columns
                 .iter()
-                .map(|column| match column {
-                    Column::Field { path } => bind(path).map(Some),
-                    _ => Ok(None),
+                .map(|column| {
+                    let mut row_field = |path| numeric(engine, &mut base, row.id(), path).map(BoundColumn::Field);
+                    Ok(match column {
+                        Column::Field { path } => row_field(path)?,
+                        Column::BoundsCenter => {
+                            BoundColumn::Field(spatial.as_ref().ok_or("Missing spatial bounds")?.center)
+                        }
+                        Column::BoundsSize => {
+                            BoundColumn::Field(spatial.as_ref().ok_or("Missing spatial bounds")?.size)
+                        }
+                        Column::SurfaceField { field, fallback } => {
+                            if let Some(id) = surfaces.resolve(engine, surface_node, field)? {
+                                BoundColumn::Field(bind_numeric(engine, &mut base, id)?)
+                            } else if let Some(path) = fallback {
+                                row_field(path)?
+                            } else {
+                                BoundColumn::Scalar(0.)
+                            }
+                        }
+                        Column::SurfaceChoice { field, keys } => {
+                            let selected = match surfaces.resolve(engine, surface_node, field)? {
+                                Some(id) => match read(engine, id) {
+                                    Some(ParamValue::Enum(key)) => keys
+                                        .iter()
+                                        .position(|choice| choice.as_str() == key)
+                                        .map_or(0., |index| (index + 1) as f32),
+                                    _ => return Err("Expected enum surface field".into()),
+                                },
+                                None => 0.,
+                            };
+                            BoundColumn::Scalar(selected)
+                        }
+                        _ => BoundColumn::Computed,
+                    })
                 })
                 .collect::<Result<_, String>>()?;
             rows.push(Row {
-                uuid: row.node_data().meta.uuid,
+                uuid,
                 node: row.id(),
                 enabled: row.node_data().effective_enabled,
                 spatial,
                 columns,
+                surface_ready,
                 parent: None,
                 children: 0..0,
             });

@@ -14,6 +14,7 @@ Reviewed repairs and constraint diagnostics require minor 6.
 Reviewed parameter bindings require minor 7. Owner-linked duplication requires minor 8.
 Allocating fresh member keys on duplication requires minor 9.
 Copying indexed membership and exclusions requires minor 10.
+Scoped surface bindings and their numeric columns require minor 11.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -160,13 +161,54 @@ Depth. The host uses that channel's resolved extent for frame review.
 
 With a collection, supply one texture and declare its ordered `columns`.
 A `field` column reads a numeric row path. Spatial rows additionally require
-each computed column exactly once.
+each world column exactly once and may include each bounds column once.
 
 | Column | Contents |
 | --- | --- |
 | `world-position` | World position of the local origin in xyz, including pivot compensation |
 | `world-rotation` | Unit quaternion in xyzw order |
 | `world-scale` | Accumulated uniform scale in x |
+| `bounds-center` | Effective local bounds center in xyz |
+| `bounds-size` | Effective local bounds dimensions in xyz |
+
+### Scoped surfaces
+
+A spatial source can declare `geometry.surface` to take draw data from a
+separate settings collection. Its `owner` is a Reference on each surface row.
+It binds by UUID to a transform row in this media instance. A transform can
+own one surface. Unattached surface rows stay available for editing.
+
+```json
+{
+  "collection": ["covers"],
+  "owner": ["part"],
+  "visible": ["visible"],
+  "boundsCenter": { "path": ["offset"] },
+  "boundsSize": {
+    "path": ["dimensions"],
+    "through": { "link": ["profile"], "collection": ["profiles"] }
+  }
+}
+```
+
+Each field binding reads a required parameter on the surface, or follows one
+direct Reference into a declared collection on the same media instance.
+Both bounds parameters are Vec3 and dimensions are nonnegative. The host
+uses the same bounds for the editor and the numeric bounds columns. A
+transform without a surface keeps its inline bounds and drawable flag.
+The surface's Boolean visibility and its enabled state control its draw.
+An unresolved bounds link hides the owned surface, while descendants still
+inherit the owner's transform.
+
+A `surface-field` column takes a numeric `field` binding with the same shape
+as a bounds binding. An optional `fallback` names a numeric transform
+parameter of the same type. If the binding cannot resolve, the column uses
+the fallback or a zero vector. A `surface-choice` column takes an Enum
+`field` and an ordered `keys` list of unique enum variants. The x component
+contains the one-based index of the selected key, or zero when absent or
+unmapped. The three remaining lanes are zero.
+
+### Packing rows
 
 Zero-fill unused components. Keep the draw-index to row identity map in the host.
 Only drawable rows enter the texture. A source without a collection has zero

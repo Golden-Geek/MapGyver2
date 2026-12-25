@@ -13,6 +13,7 @@ pub struct Geometry {
     pub review_view: LocalId,
     pub collection: Option<Path>,
     pub spatial: Option<Spatial>,
+    pub surface: Option<Surface>,
     pub camera: Option<Camera>,
     pub animation: Option<Animation>,
     #[serde(default)]
@@ -73,10 +74,46 @@ pub struct View {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Column {
-    Field { path: Path },
+    Field {
+        path: Path,
+    },
+    SurfaceField {
+        field: SurfaceField,
+        fallback: Option<Path>,
+    },
+    SurfaceChoice {
+        field: SurfaceField,
+        keys: Vec<LocalId>,
+    },
+    BoundsCenter,
+    BoundsSize,
     WorldPosition,
     WorldRotation,
     WorldScale,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Surface {
+    pub collection: Path,
+    pub owner: Path,
+    pub visible: Path,
+    pub bounds_center: SurfaceField,
+    pub bounds_size: SurfaceField,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceField {
+    pub path: Path,
+    pub through: Option<SurfaceLink>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SurfaceLink {
+    pub link: Path,
+    pub collection: Path,
 }
 
 #[derive(Debug, Deserialize)]
@@ -222,6 +259,46 @@ fn check_copy_reference(fields: &[AuthoredField], path: &Path, at: &str) -> Resu
     }
 }
 
+impl SurfaceField {
+    fn definition<'a>(
+        &self,
+        settings: &'a [AuthoredField],
+        surface: &'a [AuthoredField],
+    ) -> Result<(&'a ParamValue, &'a golden_core::parameter::ParameterConstraints), String> {
+        let fields = if let Some(link) = &self.through {
+            check_copy_reference(surface, &link.link, "Surface field link")?;
+            collection(settings, &link.collection)?.0
+        } else {
+            surface
+        };
+        match declared_field(fields, &self.path) {
+            Some(AuthoredDefinition::Parameter { default, constraints }) => Ok((default, constraints)),
+            _ => Err("Expected a required surface parameter".into()),
+        }
+    }
+}
+
+impl Surface {
+    fn validate<'a>(&self, geometry: &Geometry, settings: &'a [AuthoredField]) -> Result<&'a [AuthoredField], String> {
+        if geometry.spatial.is_none() || geometry.collection.as_ref() == Some(&self.collection) {
+            return Err("Expected a spatial binding and a distinct surface collection".into());
+        }
+        let (surface, _) = collection(settings, &self.collection)?;
+        check_copy_reference(surface, &self.owner, "Surface owner")?;
+        if !matches!(parameter(surface, &self.visible), Ok(ParamValue::Bool(_))) {
+            return Err("Surface visible needs a Boolean parameter".into());
+        }
+        for (binding, size) in [(&self.bounds_center, false), (&self.bounds_size, true)] {
+            if !matches!(binding.definition(settings, surface)?.0, ParamValue::Vec3(x, y, z)
+                if [*x, *y, *z].into_iter().all(|n| (n as f32).is_finite() && (!size || n >= 0.)))
+            {
+                return Err("Surface bounds need finite Vec3 values and nonnegative dimensions".into());
+            }
+        }
+        Ok(surface)
+    }
+}
+
 impl DuplicateIndex {
     fn validate(&self, geometry: &Geometry, settings: &[AuthoredField], rows: &[AuthoredField]) -> Result<(), String> {
         let at = "geometry.duplicateIndex";
@@ -322,9 +399,36 @@ impl Geometry {
             .ok_or("geometry.instancesPerRow exceeds renderer capacity")?;
         let mut row_paths = BTreeSet::new();
         let mut world = BTreeSet::new();
+        let mut bounds = BTreeSet::new();
+        let surface = self
+            .surface
+            .as_ref()
+            .map(|s| s.validate(self, settings).map_err(|e| format!("geometry.surface: {e}")))
+            .transpose()?;
         for (i, output) in self.columns.iter().enumerate() {
+            let surface_field = |field: &SurfaceField| {
+                let surface = surface.ok_or("Expected geometry.surface")?;
+                field.definition(settings, surface)
+            };
             let valid = match output {
                 Column::Field { path } => numeric(rows, path) && row_paths.insert(path),
+                Column::SurfaceField { field, fallback } => surface_field(field).is_ok_and(|(value, _)| {
+                    Lanes::from_value(value).is_some_and(|v| v.values.iter().all(|n| (*n as f32).is_finite()))
+                        && fallback.as_ref().is_none_or(|path| {
+                            parameter(rows, path).is_ok_and(|base| discriminant(base) == discriminant(value))
+                                && numeric(rows, path)
+                        })
+                }),
+                Column::SurfaceChoice { field, keys } => surface_field(field).is_ok_and(|(value, constraints)| {
+                    matches!(value, ParamValue::Enum(_))
+                        && !keys.is_empty()
+                        && keys.iter().collect::<BTreeSet<_>>().len() == keys.len()
+                        && keys
+                            .iter()
+                            .all(|key| constraints.enum_options.contains_variant(key.as_str()))
+                }),
+                Column::BoundsCenter => self.spatial.is_some() && bounds.insert("center"),
+                Column::BoundsSize => self.spatial.is_some() && bounds.insert("size"),
                 Column::WorldPosition => world.insert("position"),
                 Column::WorldRotation => world.insert("rotation"),
                 Column::WorldScale => world.insert("scale"),

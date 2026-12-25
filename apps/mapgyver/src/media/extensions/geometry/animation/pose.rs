@@ -123,10 +123,17 @@ pub struct Row {
     pub node: NodeId,
     pub parent: Option<usize>,
     pub spatial: Option<SpatialFields>,
-    /// Field column indices in declaration order. Computed columns have no parameter.
-    pub columns: Vec<Option<NodeId>>,
+    columns: Vec<BoundColumn>,
+    surface_ready: bool,
     enabled: bool,
     children: std::ops::Range<usize>,
+}
+
+#[derive(Debug)]
+enum BoundColumn {
+    Computed,
+    Field(NodeId),
+    Scalar(f32),
 }
 
 struct Camera {
@@ -289,7 +296,7 @@ impl Compiled {
                 pose.world[i] = world;
                 let bounds =
                     Bounds::transformed(vector(&pose.fields, s.center)?, vector(&pose.fields, s.size)?, world)?;
-                pose.drawable[i] = flag(&pose.fields, s.drawable)? && active;
+                pose.drawable[i] = flag(&pose.fields, s.drawable)? && row.surface_ready && active;
                 if pose.drawable[i] {
                     pose.surface_bounds[i] = Some(bounds);
                     pose.aggregate[i] = Some(bounds);

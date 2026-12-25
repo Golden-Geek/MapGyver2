@@ -30,12 +30,16 @@ impl Compiled {
             let row = &self.rows[i];
             ids.push(row.uuid);
             let world = pose.world[i];
-            for (column, field) in self.columns.iter().zip(&row.columns) {
-                let value = match column {
-                    Column::Field { .. } => read(field.ok_or("Missing numeric column")?)?,
-                    Column::WorldPosition => world.origin.as_vec3().extend(0.).to_array(),
-                    Column::WorldRotation => world.rotation.as_quat().to_array(),
-                    Column::WorldScale => [world.scale as f32, 0., 0., 0.],
+            for (column, binding) in self.columns.iter().zip(&row.columns) {
+                let value = match binding {
+                    BoundColumn::Field(id) => read(*id)?,
+                    BoundColumn::Scalar(value) => [*value, 0., 0., 0.],
+                    BoundColumn::Computed => match column {
+                        Column::WorldPosition => world.origin.as_vec3().extend(0.).to_array(),
+                        Column::WorldRotation => world.rotation.as_quat().to_array(),
+                        Column::WorldScale => [world.scale as f32, 0., 0., 0.],
+                        _ => return Err("Missing numeric column".into()),
+                    },
                 };
                 if !value.iter().all(|n| n.is_finite()) || (matches!(column, Column::WorldScale) && value[0] <= 0.) {
                     return Err("World transform exceeds GPU range".into());
@@ -61,7 +65,9 @@ impl Compiled {
             .enumerate()
             .filter(|(i, row)| {
                 pose.drawable[*i]
-                    || (pose.active[*i] && row.spatial.as_ref().is_some_and(|s| animated.contains(&s.drawable)))
+                    || (pose.active[*i]
+                        && row.surface_ready
+                        && row.spatial.as_ref().is_some_and(|s| animated.contains(&s.drawable)))
             })
             .count()
     }
@@ -73,7 +79,7 @@ impl Compiled {
             + 2 * size_of::<Option<Bounds>>()
             + 2 * size_of::<NodeUuid>()
             + size_of::<[usize; 8]>()
-            + self.columns.len() * (size_of::<Option<NodeId>>() + 16);
+            + self.columns.len() * (size_of::<BoundColumn>() + 16);
         size_of::<Self>()
             + row * self.rows.capacity()
             + 3 * self.base.capacity() * size_of::<(NodeId, ParamValue)>()
