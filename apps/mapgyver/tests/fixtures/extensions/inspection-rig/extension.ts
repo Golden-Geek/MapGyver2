@@ -3,6 +3,12 @@ import { capture, compose } from './generation';
 
 const settingsType = 'lab.rig:inspection-settings';
 
+const mountReference = {
+	kind: 'parameter' as const,
+	constraints: { policy: 'ClampAdapt' as const },
+	default: { Reference: { uuid: '00000000-0000-0000-0000-000000000000' } }
+};
+
 const localId = schema.string(64);
 
 const nanoseconds = schema.string(32);
@@ -544,6 +550,35 @@ export default defineExtension({
 					required: true
 				},
 				{
+					id: 'mounts',
+					label: 'Mounts',
+					help: '',
+					required: true,
+					definition: {
+						kind: 'collection',
+						fields: [
+							{
+								id: 'attached-to',
+								label: 'Attached to',
+								help: '',
+								required: true,
+								definition: mountReference
+							},
+							{
+								id: 'signal',
+								label: 'Signal',
+								help: '',
+								required: true,
+								definition: mountReference
+							}
+						],
+						folderDepth: 2,
+						maxRows: 12,
+						minRows: 0,
+						rowCanBeDisabled: true
+					}
+				},
+				{
 					definition: {
 						constraints: {
 							policy: 'ClampAdapt'
@@ -1010,6 +1045,7 @@ export default defineExtension({
 						targetParent: ['target-parent']
 					},
 					collection: ['parts'],
+					duplicateRows: [{ collection: ['mounts'], owner: ['attached-to'] }],
 					columns: [
 						{
 							kind: 'world-position'
@@ -1347,7 +1383,7 @@ export default defineExtension({
 		{
 			id: 'mapgyver.media.source',
 			major: 2,
-			minMinor: 6,
+			minMinor: 8,
 			owner: null
 		},
 		{

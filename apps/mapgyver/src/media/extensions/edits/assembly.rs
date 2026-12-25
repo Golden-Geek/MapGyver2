@@ -182,6 +182,7 @@ impl Request {
             }
         }
         if self.mode == Mode::Duplicate {
+            include_owned_rows(engine, t.root, &geometry, &mut roots, &mut ids)?;
             return Ok(Plan {
                 geometry,
                 media,
@@ -252,6 +253,47 @@ impl Request {
             review,
         })
     }
+}
+
+// Owner references name rows in this copy. Index each declared collection once
+// and follow its links from the selected roots, including disabled rows.
+fn include_owned_rows(
+    engine: &AppEngine,
+    settings: NodeId,
+    geometry: &Geometry,
+    roots: &mut Vec<NodeId>,
+    included: &mut HashSet<NodeUuid>,
+) -> Result<(), String> {
+    let mut by_owner = HashMap::<_, Vec<_>>::new();
+    for rule in &geometry.duplicate_rows {
+        let collection = live_field(engine, settings, &rule.collection).ok_or("Missing duplicate row collection")?;
+        for row in engine.authored_collection_rows(collection) {
+            let owner = live_field(engine, row.id(), &rule.owner)
+                .and_then(|id| engine.nodes.get(id))
+                .and_then(Node::engine_param_snapshot)
+                .ok_or("Missing duplicate row owner")?;
+            if let ParamValue::Reference(link) = owner.value
+                && !link.is_empty()
+                && link.projection.is_none()
+            {
+                by_owner.entry(link.uuid()).or_default().push(row.id());
+            }
+        }
+    }
+
+    let mut index = 0;
+    while index < roots.len() {
+        if let Some(rows) = by_owner.remove(&identity(engine, roots[index])) {
+            for row in rows {
+                if !included.contains(&identity(engine, row)) {
+                    roots.push(row);
+                    include(engine, row, included);
+                }
+            }
+        }
+        index += 1;
+    }
+    Ok(())
 }
 
 pub(in crate::media) fn inspect(engine: &AppEngine, payload: &Value) -> Result<Value, String> {

@@ -15,11 +15,20 @@ pub struct Geometry {
     pub spatial: Option<Spatial>,
     pub camera: Option<Camera>,
     pub animation: Option<Animation>,
+    #[serde(default)]
+    pub duplicate_rows: Vec<DuplicateRows>,
     pub uniforms: Vec<Path>,
     pub columns: Vec<Column>,
     pub instances_per_row: u32,
     #[serde(default)]
     pub draw_empty: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DuplicateRows {
+    pub collection: Path,
+    pub owner: Path,
 }
 
 #[derive(Debug, Deserialize)]
@@ -240,6 +249,24 @@ impl Geometry {
         }
         if let Some(s) = &self.spatial {
             s.validate(rows)?;
+        }
+        let mut duplicate_collections = BTreeSet::new();
+        for (i, rule) in self.duplicate_rows.iter().enumerate() {
+            let at = format!("geometry.duplicateRows[{i}]");
+            if self.spatial.is_none()
+                || self.collection.as_ref() == Some(&rule.collection)
+                || !duplicate_collections.insert(&rule.collection)
+            {
+                return Err(format!("{at} needs a distinct collection and a spatial binding"));
+            }
+            let (members, _) = collection(settings, &rule.collection).map_err(|e| format!("{at}: {e}"))?;
+            if !matches!(
+                parameter(members, &rule.owner),
+                Ok(ParamValue::Reference(link)) if link.is_empty() && link.projection.is_none()
+                    && link.relative_path_from_root.is_empty()
+            ) {
+                return Err(format!("{at}.owner needs an empty direct Reference"));
+            }
         }
         if let Some(camera) = &self.camera {
             let mut used = BTreeSet::new();

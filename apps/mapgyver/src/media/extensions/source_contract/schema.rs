@@ -139,6 +139,10 @@ pub(in crate::media::extensions) fn geometry() -> Schema {
         optional("spatial", spatial),
         optional("camera", camera),
         optional("animation", animation),
+        optional(
+            "duplicateRows",
+            list(1, 16, record(vec![field("collection", path()), field("owner", path())])),
+        ),
         field("uniforms", list(0, 128, path())),
         field("columns", list(0, 128, column)),
         field("instancesPerRow", Schema::Integer { min: 1, max: 4_194_304 }),

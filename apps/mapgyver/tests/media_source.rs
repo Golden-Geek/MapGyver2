@@ -79,6 +79,30 @@ impl Fixture {
 }
 
 #[test]
+fn duplicate_rows_bind_distinct_collections_and_direct_owner_fields() {
+    let mut f = rig();
+    f.types[0]["fields"].as_array_mut().unwrap().push(collection(
+        "mounts",
+        vec![folder(
+            "link",
+            vec![param("owner", ParamValue::Reference(NodeReference::empty()))],
+        )],
+    ));
+    let rule = json!({"collection":["mounts"], "owner":["link","owner"]});
+    f.source["geometry"]["duplicateRows"] = json!([rule]);
+    assert_eq!(f.prepare().unwrap().geometry.unwrap().duplicate_rows.len(), 1);
+    for invalid in [
+        json!([rule, rule]),
+        json!([{"collection":["parts"], "owner":["parent"]}]),
+        json!([{"collection":["motor"], "owner":["speed"]}]),
+        json!([{"collection":["mounts"], "owner":["link"]}]),
+    ] {
+        f.source["geometry"]["duplicateRows"] = invalid;
+        assert!(f.prepare().unwrap_err().contains("geometry.duplicateRows"));
+    }
+}
+
+#[test]
 fn camera_attachment_paths_are_typed_and_scoped() {
     let mut f = rig();
     let lens = f.types[0]["fields"][0]["definition"]["fields"].as_array_mut().unwrap();

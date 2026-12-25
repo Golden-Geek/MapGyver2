@@ -435,6 +435,56 @@ try {
 	await until(() => hingePosition() === 1 && endAngle() === 180);
 	proof.cases.push(stage);
 
+	stage = 'copy owner-linked rows and preserve shared references';
+	const mounts = child(node(settings.uuid), 'mounts');
+	const mount = await add(mounts, 'golden.extension.row');
+	const sensor = await add(node(mounts.uuid), 'golden.extension.row');
+	const shared = await add(node(mounts.uuid), 'golden.extension.row');
+	const panelRotation = child(node(panel.uuid), 'rotation').uuid;
+	const external = child(node(lens.uuid), 'speed').uuid;
+	const link = (row, field, uuid) => set(child(node(row.uuid), field), { Reference: { uuid } });
+	await link(mount, 'attached-to', panel.uuid);
+	await link(mount, 'signal', panelRotation);
+	await link(sensor, 'attached-to', mount.uuid);
+	await link(sensor, 'signal', external);
+	await link(shared, 'signal', panelRotation);
+	await page.locator('.gc-dv-tab[data-content-panel-id="scene-editor"]').click();
+	await select(node(panel.uuid));
+	await button('Duplicate subtree').click();
+	const mountRows = () => children(node(mounts.uuid));
+	await until(() => mountRows().length === 5 && objects().length === 5 && tracks().length === 3);
+	const knownParts = new Set([panel.uuid, pivot.uuid, copy.uuid, copyPanel.uuid]);
+	const newPanel = objects().find(({ uuid }) => !knownParts.has(uuid));
+	const newMount = mountRows().find((row) => target(row, 'attached-to') === newPanel.uuid);
+	const newSensor = mountRows().find((row) => target(row, 'attached-to') === newMount.uuid);
+	const verifyMounts = () => {
+		assert.equal(mountRows().length, 5);
+		assert.equal(target(node(newMount.uuid), 'attached-to'), newPanel.uuid);
+		assert.equal(
+			target(node(newMount.uuid), 'signal'),
+			child(node(newPanel.uuid), 'rotation').uuid
+		);
+		assert.equal(target(node(newSensor.uuid), 'attached-to'), newMount.uuid);
+		assert.equal(target(node(newSensor.uuid), 'signal'), external);
+		assert.equal(target(node(mount.uuid), 'attached-to'), panel.uuid);
+		assert.equal(target(node(sensor.uuid), 'attached-to'), mount.uuid);
+		assert.equal(target(node(shared.uuid), 'signal'), panelRotation);
+	};
+	verifyMounts();
+	await intent({ kind: 'undo' });
+	await until(() => mountRows().length === 3 && !node(newPanel.uuid) && tracks().length === 2);
+	await intent({ kind: 'redo' });
+	await until(() => node(newPanel.uuid) && node(newSensor.uuid) && tracks().length === 3);
+	verifyMounts();
+	const ownedProject = path.join(root, 'Owned mounts.mapgyver');
+	assert((await post('project-save', { path: ownedProject })).ok);
+	await post('project-new', {});
+	await until(() => !node(media.uuid));
+	assert.equal((await post('project-load', { path: ownedProject })).path, ownedProject);
+	await until(() => node(newPanel.uuid) && node(newSensor.uuid));
+	verifyMounts();
+	proof.cases.push(stage);
+
 	stage = 'review a color change from an independent installed package';
 	const palette = await intent({
 		kind: 'invokeAppOperation',

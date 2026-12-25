@@ -84,15 +84,18 @@ const media = description.contracts.find(
 	({ descriptor }) => descriptor.key === 'mapgyver.media.source@2'
 );
 assert.equal(media?.availability.kind, 'available');
-assert(media.descriptor.minor >= 7, 'The candidate must support reviewed parameter bindings');
+assert(media.descriptor.minor >= 8, 'The candidate must support owner-linked assembly copies');
 const fields = media.descriptor.contribution.root.fields;
 const generation = fields.find(({ name }) => name === 'generation');
 assert(generation.schema.fields.some(({ name }) => name === 'repairs'));
+const geometry = fields.find(({ name }) => name === 'geometry');
+assert(geometry.schema.fields.some(({ name }) => name === 'duplicateRows'));
 const contracts = await readFile(path.join(sdk, 'contracts.d.ts'), 'utf8');
 assert(
 	contracts.includes('mapgyver.media.source@2') &&
 		contracts.includes('repairs') &&
-		contracts.includes('"bind"')
+		contracts.includes('"bind"') &&
+		contracts.includes('duplicateRows')
 );
 
 const packs = [

@@ -11,6 +11,7 @@ policy from minor 1. The optional `proposals.tools` field requires minor 2.
 The desktop `generation` field requires minor 3. Proposals that use
 `rename` require minor 4. Optional `proposals.reviewMetadata` requires minor 5.
 Reviewed repairs and constraint diagnostics require minor 6.
+Reviewed parameter bindings require minor 7. Owner-linked duplication requires minor 8.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -228,6 +229,23 @@ their motion tracks in the original Golden folders and clips. It assigns new
 identities and redirects internal links, including links to nested fields.
 Links to objects outside the copy keep their original targets. Disabled
 tracks stay disabled. A collection limit rejects the entire copy.
+
+Declare `geometry.duplicateRows` to include additional rows owned by copied
+rows. Each entry names a distinct settings collection and the path to its
+required, empty-by-default Reference field. The owner must point directly to
+a row in the copy, which can include a track or another owner-linked row.
+The host follows these links until it has found every member. The member
+stays in its Golden folder, keeps its enabled state and gets new identities.
+References among copied members are remapped together with the spatial rows
+and tracks.
+
+```json
+{
+  "duplicateRows": [
+    { "collection": ["mounts"], "owner": ["attached-to"] }
+  ]
+}
+```
 
 **Delete** shows the affected objects, tracks and surviving references.
 Choose whether to delete the subtree or keep the children. Retained
