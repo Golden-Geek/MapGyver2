@@ -111,6 +111,16 @@
 	let busy = $state(false);
 	let message = $state('');
 	const selected = $derived(assembly?.graph.find((row) => row.node === linkedObject));
+	const assemblySelection = $derived(
+		assembly?.graph.filter((row) => session.selectedNodesIds.includes(row.node)) ?? []
+	);
+	const canGroup = $derived(
+		assemblySelection.length > 1 &&
+			assemblySelection.length === session.selectedNodesIds.length &&
+			assemblySelection.every(
+				(row) => row.fields?.parent != null && row.parent === assemblySelection[0].parent
+			)
+	);
 	const parentOptions = $derived.by(() => {
 		if (!selected || !assembly) return [];
 		const parents = new Map(assembly.graph.map((row) => [row.id, row.parent]));
@@ -123,6 +133,31 @@
 		});
 	});
 	let nextParent = $derived(selected?.parent ?? '');
+	async function groupSelection() {
+		if (!assembly || !canGroup || busy || playing || blocked) return;
+		busy = true;
+		message = '';
+		try {
+			const rig = (await session.invokeAppOperation({
+				kind: 'invokeAppOperation',
+				namespace: MEDIA_NAMESPACE,
+				operation: 'editSpatialStructure',
+				payload: {
+					media: media.uuid,
+					guard: assembly.guard,
+					mode: 'group',
+					rows: assemblySelection.map((row) => row.id)
+				}
+			})) as { row: string };
+			await refresh?.();
+			const node = session.graph.state.nodesById.getByUuid(rig.row);
+			if (node) session.selectNode(node.node_id, 'REPLACE');
+		} catch (e) {
+			message = String(e);
+		} finally {
+			busy = false;
+		}
+	}
 	async function reparent(mode: 'local' | 'world') {
 		if (!assembly || !selected || busy || playing || blocked) return;
 		busy = true;
@@ -477,7 +512,16 @@
 				</div>
 			{/each}
 		</div>
-		{#if assembly && selected}
+		{#if assembly && session.selectedNodesIds.length > 1}
+			<div class="assembly-tools">
+				<button
+					disabled={!canGroup || playing || blocked || busy}
+					title={canGroup
+						? 'Group these transforms while preserving their motion'
+						: 'Select sibling transforms'}
+					onclick={groupSelection}>Group into rig</button>
+			</div>
+		{:else if assembly && selected}
 			<div class="assembly-tools">
 				{#if attached && selected.fields?.parent != null}
 					<fieldset class="attachment" disabled={playing || blocked || busy}>

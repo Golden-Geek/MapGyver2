@@ -64,21 +64,24 @@ impl Geometry {
         media: NodeId,
         at: &str,
     ) -> Result<u64, String> {
-        let at_ns = if self.animation.is_some() {
-            let timeline = sequence::sequence_node(engine, media)?;
-            if editor::playing(engine, timeline) {
-                return Err("Pause playback to edit the assembly".into());
-            }
-            let now = std::time::Instant::now();
-            let position = sequence::sample_position(timeline, None, now)?;
-            sequence::sample_position(timeline, Some(position), now)?
-        } else {
-            0
-        };
+        let at_ns = self.paused_time(engine, media)?;
         if at != at_ns.to_string() {
             return Err("The playhead moved. Refresh the spatial editor.".into());
         }
         Ok(at_ns)
+    }
+
+    pub(in crate::media::extensions) fn paused_time(&self, engine: &AppEngine, media: NodeId) -> Result<u64, String> {
+        if self.animation.is_none() {
+            return Ok(0);
+        }
+        let timeline = sequence::sequence_node(engine, media)?;
+        if editor::playing(engine, timeline) {
+            return Err("Pause playback to edit the assembly".into());
+        }
+        let now = std::time::Instant::now();
+        let position = sequence::sample_position(timeline, None, now)?;
+        sequence::sample_position(timeline, Some(position), now)
     }
 }
 

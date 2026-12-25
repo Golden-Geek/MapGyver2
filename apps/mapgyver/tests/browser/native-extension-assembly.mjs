@@ -633,6 +633,139 @@ try {
 	assert.deepEqual(covered(await spatial()).size, editedCover.size);
 	proof.cases.push(stage);
 
+	stage = 'group animated siblings under an identity rig with an editable pivot';
+	const sibling = await add(node(parts.uuid), 'golden.extension.row');
+	await set(child(sibling, 'parent'), { Reference: { uuid: pivot.uuid } });
+	await set(child(sibling, 'position'), { Vec3: [3, 1, 0] });
+	await page.locator('.gc-dv-tab[data-content-panel-id="media-manager"]').click();
+	await page
+		.locator(
+			'section[data-panel-id="media-manager"] [data-tree-node-id="' +
+				node(media.uuid).node_id +
+				'"]'
+		)
+		.first()
+		.getByRole('button', { name: 'Open 3D Editor', exact: true })
+		.click();
+	const group = editor.getByRole('button', { name: 'Group into rig', exact: true });
+	await select(node(panel.uuid));
+	await row(node(pivot.uuid))
+		.locator('.outliner-item-label')
+		.click({ modifiers: ['ControlOrMeta'] });
+	assert(await group.isDisabled());
+	const groupRequest = (rows, scene) => ({
+		kind: 'invokeAppOperation',
+		namespace: 'mapgyver.media',
+		operation: 'editSpatialStructure',
+		payload: { media: media.uuid, guard: scene.guard, mode: 'group', rows }
+	});
+	const invalidGroup = await post(
+		'intent',
+		groupRequest([panel.uuid, pivot.uuid], await spatial())
+	);
+	assert.equal(invalidGroup.success, false);
+	assert.match(JSON.stringify(invalidGroup), /same attachment parent/);
+	await select(node(panel.uuid));
+	await row(sibling)
+		.locator('.outliner-item-label')
+		.click({ modifiers: ['ControlOrMeta'] });
+	await until(() => group.isEnabled());
+	const originalRows = new Set(objects().map(({ uuid }) => uuid));
+	const poseOf = (scene, { uuid }) => scene.graph.find((row) => row.id === uuid);
+	const close = (values, expected) =>
+		values.forEach((v, i) =>
+			assert(Math.abs(v - expected[i]) < 1e-8, JSON.stringify({ values, expected }))
+		);
+	const keyIds = () =>
+		children(child(node(track.uuid), 'curve'))
+			.filter(({ node_type }) => node_type === 'animation_curve_key')
+			.map(({ uuid }) => uuid);
+	const groupedOriginalKeys = keyIds();
+	const verifyMembers = (before, after, sameRuntime = true) => {
+		for (const item of [panel, sibling]) {
+			const previous = poseOf(before, item);
+			const next = poseOf(after, item);
+			for (const property of ['origin', 'pin', 'rotation'])
+				close(next[property], previous[property]);
+			assert.equal(next.scale, previous.scale);
+		}
+		if (sameRuntime) assert.deepEqual(after.motion.links, before.motion.links);
+		assert.equal(target(node(track.uuid), 'target'), panel.uuid);
+		assert.deepEqual(keyIds(), groupedOriginalKeys);
+	};
+	await frame.press('Home');
+	let startPose;
+	await until(async () => {
+		startPose = await spatial();
+		return Number(startPose.at) === 0;
+	});
+	await frame.press('PageUp');
+	let animatedPose;
+	await until(async () => {
+		animatedPose = await spatial();
+		return Number(animatedPose.at) > 0;
+	});
+	assert.notDeepEqual(poseOf(animatedPose, panel).rotation, poseOf(startPose, panel).rotation);
+	await group.click();
+	let rig;
+	await until(() => {
+		rig = objects().find(({ uuid }) => !originalRows.has(uuid));
+		return !!rig;
+	});
+	assert.equal(target(node(rig.uuid), 'parent'), pivot.uuid);
+	assert.equal(target(node(panel.uuid), 'parent'), rig.uuid);
+	assert.equal(target(node(sibling.uuid), 'parent'), rig.uuid);
+	const grouped = await spatial();
+	verifyMembers(animatedPose, grouped);
+	const staleGroup = await post('intent', groupRequest([panel.uuid, sibling.uuid], animatedPose));
+	assert.equal(staleGroup.success, false);
+	assert.match(JSON.stringify(staleGroup), /assembly changed/);
+	assert.equal(poseOf(grouped, rig).drawable, false);
+	const pivotA = poseOf(animatedPose, panel).pin;
+	const pivotB = poseOf(animatedPose, sibling).pin;
+	close(
+		poseOf(grouped, rig).pin,
+		pivotA.map((v, i) => (v + pivotB[i]) * 0.5)
+	);
+	assert.equal(target(node(track.uuid), 'target'), panel.uuid);
+	await frame.press('Home');
+	await until(async () => {
+		const pose = await spatial();
+		if (Number(pose.at) !== 0) return false;
+		verifyMembers(startPose, pose);
+		return true;
+	});
+	await intent({ kind: 'undo' });
+	await until(() => !node(rig.uuid));
+	assert.equal(target(node(panel.uuid), 'parent'), pivot.uuid);
+	assert.equal(target(node(sibling.uuid), 'parent'), pivot.uuid);
+	await intent({ kind: 'redo' });
+	await until(() => node(rig.uuid));
+	const beforeMove = await spatial();
+	verifyMembers(startPose, beforeMove);
+	const rigPosition = child(node(rig.uuid), 'position');
+	const [x, y, z] = rigPosition.data.param.value.Vec3;
+	await set(rigPosition, { Vec3: [x + 0.5, y, z] });
+	const moved = await spatial();
+	const shift = (item) =>
+		poseOf(moved, item).origin.map((v, i) => v - poseOf(beforeMove, item).origin[i]);
+	assert(Math.hypot(...shift(rig)) > 0.5);
+	close(shift(panel), shift(rig));
+	close(shift(sibling), shift(rig));
+	assert.deepEqual(moved.motion.links, beforeMove.motion.links);
+	await intent({ kind: 'undo' });
+	verifyMembers(startPose, await spatial());
+	const groupedProject = path.join(root, 'Grouped hinges.mapgyver');
+	assert((await post('project-save', { path: groupedProject })).ok);
+	await post('project-new', {});
+	await until(() => !node(media.uuid));
+	assert.equal((await post('project-load', { path: groupedProject })).path, groupedProject);
+	await until(() => node(rig.uuid) && node(track.uuid));
+	verifyMembers(startPose, await spatial(), false);
+	assert.equal(target(node(panel.uuid), 'parent'), rig.uuid);
+	assert.equal(target(node(sibling.uuid), 'parent'), rig.uuid);
+	proof.cases.push(stage);
+
 	stage = 'review a color change from an independent installed package';
 	const palette = await intent({
 		kind: 'invokeAppOperation',

@@ -89,6 +89,14 @@ rows in validation. Golden may store a recovery path, cached name and runtime
 ID alongside a reference. Bind exclusively by its persistent UUID. Reject
 projections, path-only references and UUIDs outside the bound collection.
 
+In the 3D Editor, **Group into rig** inserts an empty transform above two or
+more selected siblings. When the source binds a pivot, the rig's position
+and pivot both start at the mean pivot position in parent space at the
+current paused frame.
+The new frame acts as identity, so each sibling keeps its existing local
+transform, motion tracks and world trajectory. The group and attachment
+edits share one undo entry.
+
 | Spatial role | Required parameter and meaning |
 | --- | --- |
 | `position` | Vec3 giving the pivot position in parent space |

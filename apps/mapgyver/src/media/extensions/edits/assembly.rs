@@ -22,6 +22,7 @@ use golden_core::{
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 
+mod group;
 mod index;
 mod keys;
 
@@ -458,6 +459,9 @@ fn assign(engine: &mut AppEngine, values: Vec<(NodeId, ParamValue)>) {
 }
 
 pub(in crate::media) fn apply(engine: &mut AppEngine, payload: Value) -> Result<Value, String> {
+    if payload["mode"] == "group" {
+        return group::apply(engine, payload);
+    }
     let request: Request = serde_json::from_value(payload).map_err(|e| e.to_string())?;
     let plan = request.plan(engine)?;
     let result = if request.mode == Mode::Duplicate {
