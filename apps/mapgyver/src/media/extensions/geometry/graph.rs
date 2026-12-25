@@ -51,6 +51,7 @@ impl Geometry {
         channel: ChannelId,
         samples: &Samples,
         playback: Playback<'_>,
+        guards: &mut Vec<golden_io::RevisionGuard>,
     ) -> Result<Source, String> {
         let id = engine
             .node_id_by_uuid(channel.0)
@@ -113,8 +114,38 @@ impl Geometry {
             draw,
             capacity,
         )?;
+        source.raster_inputs = self.capture_images(engine, root, samples, guards)?;
         source.motion = motion;
         Ok(source)
+    }
+
+    fn capture_images(
+        &self,
+        engine: &AppEngine,
+        root: NodeId,
+        samples: &Samples,
+        guards: &mut Vec<golden_io::RevisionGuard>,
+    ) -> Result<Vec<Option<ChannelReference>>, String> {
+        self.raster_inputs
+            .iter()
+            .map(|path| {
+                let id = live_field(engine, root, path).ok_or("Missing raster image parameter")?;
+                let Some(ParamValue::Reference(reference)) = samples.get(&id).cloned().or_else(|| {
+                    engine
+                        .nodes
+                        .get(id)?
+                        .engine_param_snapshot()
+                        .map(|snapshot| snapshot.value)
+                }) else {
+                    return Err("Invalid raster image parameter".into());
+                };
+                crate::media::source_selection(engine, reference.uuid)
+                    .ok()
+                    .map(|selection| selection.capture(engine, guards))
+                    .transpose()
+                    .map(Option::flatten)
+            })
+            .collect()
     }
 
     fn resolve(&self, engine: &AppEngine, root: NodeId, view: usize, samples: &Samples) -> Result<bool, String> {
@@ -164,6 +195,7 @@ impl Geometry {
             Some(Extent2D::new(width as u32, groups as u32).map_err(|e| e.to_string())?)
         };
         Ok(Source {
+            raster_inputs: vec![None; self.raster_inputs.len()],
             motion: None,
             view: view as u32,
             resolve,

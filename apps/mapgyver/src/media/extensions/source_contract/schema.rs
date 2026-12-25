@@ -202,6 +202,7 @@ pub(in crate::media::extensions) fn geometry() -> Schema {
             ),
         ),
         field("uniforms", list(0, 128, path())),
+        optional("rasterInputs", list(1, 15, path())),
         field("columns", list(0, 128, column)),
         field("instancesPerRow", Schema::Integer { min: 1, max: 4_194_304 }),
         optional("drawEmpty", Schema::Boolean),

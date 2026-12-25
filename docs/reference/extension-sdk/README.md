@@ -52,6 +52,12 @@ that it survives a save and reload. The
 [media source contract](../media-source-contract.md#reviewed-timeline-append)
 describes the opt-in policy and frame-based tool results.
 
+For minor 13, the qualification also builds Image Window and Image Mixer from
+the candidate SDK and installs both on the same host. Their [raster image
+bindings](../media-source-contract.md#raster-images) link typed References to
+one or more existing media outputs. The images participate in triangle views
+and in the optional fullscreen resolve.
+
 Require `mapgyver.media.source` major 2, minor 7 to declare `bind` in a
 proposal policy's operations. A binding addresses two writable parameters
 inside the captured media. The anchor supplies the initial value after

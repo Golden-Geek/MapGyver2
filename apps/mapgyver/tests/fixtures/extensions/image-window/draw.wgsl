@@ -1,0 +1,24 @@
+@group(0) @binding(0) var<uniform> frame: array<vec4f, 7>;
+@group(0) @binding(1) var<storage, read_write> pool: array<f32>;
+@group(0) @binding(2) var<storage, read> geometry: array<f32>;
+@group(0) @binding(20) var picture: texture_2d<f32>;
+
+@compute @workgroup_size(64)
+fn advance(@builtin(global_invocation_id) id: vec3u) {
+    if id.x >= u32(frame[1].x) { return; }
+    pool[id.x] = 0.4;
+}
+
+@vertex
+fn vertex(@builtin(vertex_index) corner: u32, @builtin(instance_index) index: u32) -> @builtin(position) vec4f {
+    let points = array<vec2f, 3>(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3));
+    return vec4f(points[corner], geometry[index], 1);
+}
+
+@fragment
+fn pixel(@builtin(position) p: vec4f) -> @location(0) vec4f {
+    let extent = textureDimensions(picture);
+    let image = textureLoad(picture, vec2i(p.xy * vec2f(extent) / frame[0].xy), 0);
+    // Magenta makes a missing image distinguishable from a missing channel.
+    return vec4f(image.rgb + vec3f(1, 0, 1) * (1 - image.a), 1);
+}

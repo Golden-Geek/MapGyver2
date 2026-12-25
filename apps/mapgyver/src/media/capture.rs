@@ -213,8 +213,8 @@ impl CapturedChannel {
             .chain(self.particle_inputs())
             .chain(
                 self.extension_source
-                    .as_ref()
-                    .and_then(super::extensions::CapturedSource::texture),
+                    .iter()
+                    .flat_map(super::extensions::CapturedSource::textures),
             )
     }
     fn particle_inputs(&self) -> impl Iterator<Item = ChannelReference> + '_ {
@@ -245,8 +245,9 @@ impl CapturedChannel {
             || self.particle_inputs().next().is_some()
             || self
                 .extension_source
-                .as_ref()
-                .and_then(super::extensions::CapturedSource::texture)
+                .iter()
+                .flat_map(super::extensions::CapturedSource::textures)
+                .next()
                 .is_some()
             || !self.effects.is_empty()
             || self.definition.as_ref().is_some_and(|definition| {
@@ -1164,17 +1165,29 @@ fn capture_channels_at_sample(
             }
             _ => None,
         };
-        if enabled
-            && let Some(input) = extension_source
-                .as_ref()
-                .and_then(super::extensions::CapturedSource::texture)
-            && !seen.contains(&input)
+        #[cfg(particle_gpu)]
+        if let Some(time) = block_time
+            && frozen.is_none()
+            && let Some(super::extensions::CapturedSource::Geometry(source)) = extension_source.as_mut()
         {
-            if seen.len() < limit {
-                seen.insert(input);
-                pending.push_back(input);
-            } else {
+            for input in source.raster_inputs.iter_mut().flatten() {
+                *input = playback.source(*input, time)?;
+            }
+        }
+        if enabled && let Some(source) = extension_source.as_ref() {
+            let inputs = source
+                .textures()
+                .filter(|input| !seen.contains(input))
+                .collect::<HashSet<_>>();
+            if inputs.len() > limit.saturating_sub(seen.len()) {
                 extension_source = None;
+            } else {
+                // Preserve declaration order when walking the source graph.
+                for input in source.textures() {
+                    if seen.insert(input) {
+                        pending.push_back(input);
+                    }
+                }
             }
         }
         channels.push(CapturedChannel {

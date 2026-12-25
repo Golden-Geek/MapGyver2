@@ -21,6 +21,8 @@ pub struct Geometry {
     pub duplicate_keys: Option<DuplicateKeys>,
     pub duplicate_index: Option<DuplicateIndex>,
     pub uniforms: Vec<Path>,
+    #[serde(default)]
+    pub raster_inputs: Vec<Path>,
     pub columns: Vec<Column>,
     pub instances_per_row: u32,
     #[serde(default)]
@@ -379,6 +381,14 @@ impl Geometry {
         for (i, path) in self.uniforms.iter().enumerate() {
             if !uniforms.insert(path) || !numeric(settings, path) {
                 return Err(format!("geometry.uniforms[{i}] expected a distinct numeric path"));
+            }
+        }
+        if self.raster_inputs.len() != program.raster_inputs.unwrap_or_default() as usize {
+            return Err("geometry.rasterInputs must match the renderer's raster input count".into());
+        }
+        for (i, path) in self.raster_inputs.iter().enumerate() {
+            if !matches!(parameter(settings, path), Ok(ParamValue::Reference(_))) {
+                return Err(format!("geometry.rasterInputs[{i}] expected a Reference path"));
             }
         }
         let (rows, max_rows) = if let Some(path) = &self.collection {

@@ -16,6 +16,7 @@ Allocating fresh member keys on duplication requires minor 9.
 Copying indexed membership and exclusions requires minor 10.
 Scoped surface bindings and their numeric columns require minor 11.
 Reviewed timeline append in package tools requires minor 12.
+Geometry raster images require minor 13 and Golden Video triangles 1 minor 2.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -179,6 +180,23 @@ each world column exactly once and may include each bounds column once.
 | `world-scale` | Accumulated uniform scale in x |
 | `bounds-center` | Effective local bounds center in xyz |
 | `bounds-size` | Effective local bounds dimensions in xyz |
+
+### Raster images
+
+Set `geometry.rasterInputs` to an ordered array of paths to required Reference
+parameters in the media settings. The shader program's `rasterInputs` count
+must match the array length. A Reference can select a Media node, its first
+output through a Reference Media node, or an explicit Channel. Ordinary channel
+sizing and fit determine the image that the shader receives. Unassigned,
+disabled and unavailable sources supply a transparent texel.
+
+The images use linear premultiplied RGBA in consecutive raster bindings from
+20, with their individual dimensions. Main outputs and the 3D Editor use these
+images. A fullscreen resolve keeps the same ordered images and receives its
+view's first pass at binding 19. Numeric rows still use the compute texture.
+See the [independent Image Window](../../apps/mapgyver/tests/fixtures/extensions/image-window/extension.ts)
+and [Image Mixer](../../apps/mapgyver/tests/fixtures/extensions/image-mixer/extension.ts)
+packages for one- and two-image bindings.
 
 ### Scoped surfaces
 

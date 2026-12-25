@@ -1,8 +1,11 @@
 //! Share compute work across views with identical sampled inputs, in any demand order.
 use super::plan::allocate;
-use crate::media::{extensions::geometry::Prepared, protocol::MediaId};
+use crate::media::{
+    extensions::geometry::Prepared,
+    protocol::{ChannelReference, MediaId},
+};
 use golden_video::{
-    Extent2D, PassId, TextureId,
+    Extent2D, LinearColor, PassId, TextureId,
     plan::{PlanLimits, RenderOperation, RenderPass, RenderPlan},
 };
 use std::collections::{HashMap, HashSet};
@@ -19,10 +22,12 @@ pub(in crate::media) fn stage_plan(
     let mut next = 0;
     for (index, view) in frames.iter().enumerate() {
         let operation = if view.empty() {
-            RenderOperation::Clear(golden_video::LinearColor::TRANSPARENT)
+            RenderOperation::Clear(LinearColor::TRANSPARENT)
         } else {
-            let (targets, draw) = owners.append(media, view, None, &mut plan, &mut next, limits)?;
-            resolve(view, targets.owner, draw, None, &mut plan, &mut next, extent)?.1
+            let targets = owners.append(media, view, None, &mut plan, &mut next, limits)?;
+            let images = owners.images(view, |_| None, &mut plan, &mut next)?;
+            let draw = view.view(targets.owner, &images)?;
+            resolve(view, targets.owner, draw, &images, None, &mut plan, &mut next, extent)?.1
         };
         let source = allocate(&mut next)?;
         plan.passes.push(RenderPass {
@@ -43,6 +48,7 @@ pub(super) fn resolve(
     view: &Prepared,
     owner: TextureId,
     draw: RenderOperation,
+    images: &[TextureId],
     previous: Option<TextureId>,
     plan: &mut RenderPlan,
     next: &mut u64,
@@ -55,7 +61,7 @@ pub(super) fn resolve(
         Some(surface) => surface,
         None => allocate(next)?,
     };
-    let operation = view.resolve(owner, surface)?;
+    let operation = view.resolve(owner, surface, images)?;
     plan.passes.push(RenderPass {
         id: PassId::new(surface.get()).unwrap(),
         output: surface,
@@ -75,9 +81,36 @@ pub(super) struct Targets {
 pub(super) struct Owners<'a> {
     groups: HashMap<MediaId, Vec<(&'a Prepared, Targets)>>,
     used: HashSet<TextureId>,
+    blank: Option<TextureId>,
 }
 
 impl<'a> Owners<'a> {
+    pub(super) fn images(
+        &mut self,
+        view: &Prepared,
+        ready: impl Fn(ChannelReference) -> Option<TextureId>,
+        plan: &mut RenderPlan,
+        next: &mut u64,
+    ) -> Result<Vec<TextureId>, String> {
+        view.raster_inputs()
+            .iter()
+            .map(|reference| {
+                if let Some(texture) = reference.and_then(&ready).or(self.blank) {
+                    return Ok(texture);
+                }
+                let output = allocate(next)?;
+                plan.passes.push(RenderPass {
+                    id: PassId::new(output.get()).unwrap(),
+                    output,
+                    descriptor: crate::app::render_quality::Precision::High.target(Extent2D::new(1, 1).unwrap()),
+                    operation: RenderOperation::Clear(LinearColor::TRANSPARENT),
+                });
+                self.blank = Some(output);
+                Ok(output)
+            })
+            .collect()
+    }
+
     pub(super) fn append(
         &mut self,
         media: MediaId,
@@ -86,10 +119,10 @@ impl<'a> Owners<'a> {
         plan: &mut RenderPlan,
         next: &mut u64,
         limits: PlanLimits,
-    ) -> Result<(Targets, RenderOperation), String> {
+    ) -> Result<Targets, String> {
         let group = self.groups.entry(media).or_default();
         if let Some((_, targets)) = group.iter().find(|(other, _)| view.shares_owner(other)) {
-            return Ok((*targets, view.view(targets.owner)?));
+            return Ok(*targets);
         }
         if view.has_input() && plan.external_textures.len() >= limits.max_external_textures {
             return Err("No texture slot for geometry rows".into());
@@ -103,7 +136,6 @@ impl<'a> Owners<'a> {
                 input: view.has_input().then(|| allocate(next)).transpose()?,
             },
         };
-        let draw = view.view(targets.owner)?;
         let (input, operation) = view.bind(targets.input)?;
         if let Some(texture) = input {
             let extent = texture.descriptor.extent;
@@ -121,6 +153,6 @@ impl<'a> Owners<'a> {
         });
         self.used.insert(targets.owner);
         group.push((view, targets));
-        Ok((targets, draw))
+        Ok(targets)
     }
 }

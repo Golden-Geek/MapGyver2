@@ -84,7 +84,7 @@ const media = description.contracts.find(
 	({ descriptor }) => descriptor.key === 'mapgyver.media.source@2'
 );
 assert.equal(media?.availability.kind, 'available');
-assert(media.descriptor.minor >= 12, 'The candidate must support reviewed timeline append');
+assert(media.descriptor.minor >= 13, 'The candidate must support triangle raster References');
 const fields = media.descriptor.contribution.root.fields;
 const generation = fields.find(({ name }) => name === 'generation');
 assert(generation.schema.fields.some(({ name }) => name === 'repairs'));
@@ -93,6 +93,10 @@ assert(geometry.schema.fields.some(({ name }) => name === 'duplicateRows'));
 assert(geometry.schema.fields.some(({ name }) => name === 'duplicateKeys'));
 assert(geometry.schema.fields.some(({ name }) => name === 'duplicateIndex'));
 assert(geometry.schema.fields.some(({ name }) => name === 'surface'));
+assert(geometry.schema.fields.some(({ name }) => name === 'rasterInputs'));
+const triangles = description.contracts.find(({ descriptor }) => descriptor.key === 'golden.video.triangles@1');
+assert.equal(triangles?.availability.kind, 'available');
+assert(triangles.descriptor.minor >= 2);
 const proposals = fields.find(({ name }) => name === 'proposals');
 assert(proposals.schema.fields.some(({ name }) => name === 'timelineAppend'));
 const contracts = await readFile(path.join(sdk, 'contracts.d.ts'), 'utf8');
@@ -103,6 +107,7 @@ assert(
 		contracts.includes('duplicateRows') &&
 		contracts.includes('duplicateKeys') &&
 		contracts.includes('duplicateIndex') &&
+		contracts.includes('rasterInputs') &&
 		contracts.includes('"surface-choice"') &&
 		contracts.includes('"bounds-size"') &&
 		contracts.includes('timelineAppend')

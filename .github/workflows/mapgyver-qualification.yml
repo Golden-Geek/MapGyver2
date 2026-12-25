@@ -735,6 +735,8 @@ jobs:
         run: |
           node apps/mapgyver/tests/browser/native-extension-geometry.mjs "$env:RUNNER_TEMP/media-source-geometry"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node apps/mapgyver/tests/browser/native-extension-images.mjs "$env:RUNNER_TEMP/media-source-images" "$env:RUNNER_TEMP/media-source-packages"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $hostDigest = (Get-FileHash -LiteralPath 'target/debug/MapGyver.exe').Hash.ToLowerInvariant()
           $corpus = Get-Content -Raw -LiteralPath "$env:RUNNER_TEMP/media-source-packages/proof.json" | ConvertFrom-Json
           $digestByPackage = @{}
@@ -745,6 +747,7 @@ jobs:
             generation = "$env:RUNNER_TEMP/media-source-candidate/generation/proof.json"
             assembly = "$env:RUNNER_TEMP/media-source-candidate/assembly/proof.json"
             geometry = "$env:RUNNER_TEMP/media-source-geometry/proof.json"
+            images = "$env:RUNNER_TEMP/media-source-images/proof.json"
           }
           foreach ($case in $reports.Keys) {
             $proof = Get-Content -Raw -LiteralPath $reports[$case] | ConvertFrom-Json

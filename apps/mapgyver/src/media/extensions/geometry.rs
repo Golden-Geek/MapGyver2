@@ -7,7 +7,11 @@ use super::{
     source_contract::View,
     string,
 };
-use crate::media::{ChannelNode, protocol::ChannelId, source_parameters::children};
+use crate::media::{
+    ChannelNode,
+    protocol::{ChannelId, ChannelReference},
+    source_parameters::children,
+};
 use golden_core::{
     application::ProductionRuntime,
     edit::NodeTree,
@@ -153,6 +157,9 @@ impl Binding {
         editor: bool,
     ) -> ContractResult<()> {
         let reject = |msg| invalid(DiagnosticPhase::Prepare, msg);
+        if program.raster_inputs.unwrap_or_default() != 0 {
+            return Err(reject("Triangle raster inputs require media source major 2"));
+        }
         if self.views.iter().enumerate().any(|(i, v)| {
             v.label.trim().is_empty()
                 || self.views[..i]
@@ -423,6 +430,7 @@ impl Binding {
             .checked_mul(self.instances_per_row)
             .ok_or("Excessive geometry instance count")?;
         Ok(Source {
+            raster_inputs: Vec::new(),
             motion: None,
             editor: self.spatial.is_some(),
             view,
@@ -453,6 +461,7 @@ struct Data {
 
 #[derive(Clone, PartialEq)]
 pub(in crate::media) struct Source {
+    pub(in crate::media) raster_inputs: Vec<Option<ChannelReference>>,
     motion: Option<Arc<animation::frame::Motion>>,
     editor: bool,
     view: u32,
@@ -520,6 +529,10 @@ impl Source {
 }
 
 impl Prepared {
+    pub(in crate::media) fn raster_inputs(&self) -> &[Option<ChannelReference>] {
+        &self.source.raster_inputs
+    }
+
     pub(in crate::media) fn editor_program(&self) -> Option<&PreparedTriangleProgram> {
         if !self.source.editor {
             return None;
@@ -581,20 +594,25 @@ impl Prepared {
         RasterParameters::new(&prefix).unwrap()
     }
 
-    pub(in crate::media) fn view(&self, owner: TextureId) -> Result<RenderOperation, String> {
+    pub(in crate::media) fn view(&self, owner: TextureId, images: &[TextureId]) -> Result<RenderOperation, String> {
         self.program
             .value()
             .map_err(|e| e.message.clone())?
-            .view(owner, self.view_prefix(self.has_resolve()))
+            .view_with_inputs(owner, self.view_prefix(self.has_resolve()), images)
             .map(|raster| self.operation(raster))
             .map_err(|e| e.to_string())
     }
 
-    pub(in crate::media) fn resolve(&self, owner: TextureId, surface: TextureId) -> Result<RenderOperation, String> {
+    pub(in crate::media) fn resolve(
+        &self,
+        owner: TextureId,
+        surface: TextureId,
+        images: &[TextureId],
+    ) -> Result<RenderOperation, String> {
         self.program
             .value()
             .map_err(|e| e.message.clone())?
-            .resolve(owner, surface, self.view_prefix(false))
+            .resolve_with_inputs(owner, surface, self.view_prefix(false), images)
             .map(|raster| self.operation(raster))
             .map_err(|e| e.to_string())
     }

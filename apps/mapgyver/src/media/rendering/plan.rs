@@ -135,6 +135,9 @@ pub(super) fn build(
     #[cfg(particle_gpu)]
     let (preview_passes, particle_preview_dependencies) = {
         let view_work = |reference| {
+            if let Some(PreparedSource::Geometry(view)) = paint.get(&reference) {
+                return (0, view.raster_inputs().len());
+            }
             let Some(scene) = particle_scene(reference) else {
                 return (0, 0);
             };
@@ -266,7 +269,15 @@ pub(super) fn build(
             #[cfg(particle_gpu)]
             if let Some(PreparedSource::Geometry(view)) = paint.get(&_channel.reference) {
                 let resolve = usize::from(view.has_resolve());
-                return (1 + resolve, 1 + usize::from(view.has_input()) + 2 * resolve);
+                let images = view.raster_inputs();
+                let blank = usize::from(!images.is_empty());
+                return (
+                    1 + resolve + blank,
+                    1 + usize::from(view.has_input())
+                        + 2 * resolve
+                        + images.iter().filter(|input| input.is_none()).count()
+                        + resolve * images.len(),
+                );
             }
             #[cfg(particle_gpu)]
             if let Some(PreparedSource::Field(field)) = paint.get(&_channel.reference) {
@@ -355,6 +366,8 @@ pub(super) fn build(
                     geometry: None,
                     #[cfg(particle_gpu)]
                     geometry_surface: None,
+                    #[cfg(particle_gpu)]
+                    geometry_images: Vec::new(),
                     #[cfg(all(windows, feature = "native-video", feature = "video-files"))]
                     subtitles: None,
                     sender_external_only: false,
@@ -382,6 +395,8 @@ pub(super) fn build(
             let previous_geometry = entry.geometry.take();
             #[cfg(particle_gpu)]
             let previous_geometry_surface = entry.geometry_surface.take();
+            #[cfg(particle_gpu)]
+            entry.geometry_images.clear();
             #[cfg(particle_gpu)]
             entry.optical_flows.clear();
             #[cfg(particle_gpu)]
@@ -754,32 +769,48 @@ pub(super) fn build(
                                 } else if view.empty() {
                                     resolution.availability = ChannelAvailability::Ready;
                                 } else {
-                                    match geometry.append(
-                                        reference.media,
-                                        view,
-                                        previous_geometry,
-                                        &mut submission.plan,
-                                        next,
-                                        limits,
-                                    ) {
-                                        Ok((targets, draw)) => {
+                                    let raster = (|| {
+                                        let targets = geometry.append(
+                                            reference.media,
+                                            view,
+                                            previous_geometry,
+                                            &mut submission.plan,
+                                            next,
+                                            limits,
+                                        )?;
+                                        let images = geometry.images(
+                                            view,
+                                            |input| {
+                                                prepared_channels
+                                                    .get(&input)
+                                                    .filter(|channel| {
+                                                        channel.resolution.availability == ChannelAvailability::Ready
+                                                    })
+                                                    .map(|channel| channel.target)
+                                            },
+                                            &mut submission.plan,
+                                            next,
+                                        )?;
+                                        let draw = view.view(targets.owner, &images)?;
+                                        let (surface, draw) = super::geometry::resolve(
+                                            view,
+                                            targets.owner,
+                                            draw,
+                                            &images,
+                                            previous_geometry_surface,
+                                            &mut submission.plan,
+                                            next,
+                                            extent,
+                                        )?;
+                                        Ok::<_, String>((targets, images, surface, draw))
+                                    })();
+                                    match raster {
+                                        Ok((targets, images, surface, draw)) => {
                                             entry.geometry = Some(targets);
-                                            match super::geometry::resolve(
-                                                view,
-                                                targets.owner,
-                                                draw,
-                                                previous_geometry_surface,
-                                                &mut submission.plan,
-                                                next,
-                                                extent,
-                                            ) {
-                                                Ok((surface, draw)) => {
-                                                    entry.geometry_surface = surface;
-                                                    operation = draw;
-                                                    resolution.availability = ChannelAvailability::Ready;
-                                                }
-                                                Err(error) => extension_failure = Some(error.into()),
-                                            }
+                                            entry.geometry_images = images;
+                                            entry.geometry_surface = surface;
+                                            operation = draw;
+                                            resolution.availability = ChannelAvailability::Ready;
                                         }
                                         Err(e) => extension_failure = Some(e.into()),
                                     }
@@ -1324,7 +1355,8 @@ pub(super) fn build(
                 .into_iter()
                 .flat_map(super::field::Targets::textures)
                 .chain(entry.geometry.map(|t| t.owner))
-                .chain(entry.geometry_surface);
+                .chain(entry.geometry_surface)
+                .chain(entry.geometry_images.iter().copied());
             #[cfg(not(particle_gpu))]
             let field = std::iter::empty();
             #[cfg(particle_gpu)]
@@ -1560,6 +1592,7 @@ pub(super) fn build(
                     crate::preview::layout::ParticleDraws {
                         sources,
                         triangles,
+                        images: &entry.geometry_images,
                         solid: scene.and_then(|s| s.solid.as_ref()),
                         shadows: &entry.particle_shadows,
                         clock: observations.particle_clock,

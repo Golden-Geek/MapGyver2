@@ -170,12 +170,15 @@ pub(super) enum CapturedSource {
 }
 
 impl CapturedSource {
-    pub(super) fn texture(&self) -> Option<super::protocol::ChannelReference> {
-        match self {
+    pub(super) fn textures(&self) -> impl Iterator<Item = super::protocol::ChannelReference> + '_ {
+        let inputs = match self {
             #[cfg(particle_gpu)]
-            Self::Field(source) => source.input,
-            _ => None,
-        }
+            Self::Field(source) => std::slice::from_ref(&source.input),
+            #[cfg(particle_gpu)]
+            Self::Geometry(source) => source.raster_inputs.as_slice(),
+            _ => &[],
+        };
+        inputs.iter().flatten().copied()
     }
 }
 
@@ -296,7 +299,7 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
         builder.catalog(ContractDescriptor {
             key: source_contract_key().clone(),
             minor: source_contract::MINOR,
-            documentation: "Declare named media views, a review view, scoped transform references, numeric output columns, typed animation tracks and scoped tools for reviewed proposals. The bind operation creates a reviewed bidirectional Golden parameter binding. Check for the generation field to use route-bound desktop generation.".into(),
+            documentation: "Declare named media views, a review view, scoped transform references, numeric output columns, raster image References, typed animation tracks and scoped tools for reviewed proposals. The bind operation creates a reviewed bidirectional Golden parameter binding. Check for the generation field to use route-bound desktop generation.".into(),
             contribution: Some(document(Schema::Record { fields })),
             ..descriptor.clone()
         })?;
@@ -786,7 +789,7 @@ pub(super) fn capture(
         #[cfg(particle_gpu)]
         Output::Triangles => {
             let captured = if let Some(graph) = source.graph {
-                graph.capture(engine, root, renderer, _channel, samples, playback)
+                graph.capture(engine, root, renderer, _channel, samples, playback, _guards)
             } else {
                 source
                     .geometry

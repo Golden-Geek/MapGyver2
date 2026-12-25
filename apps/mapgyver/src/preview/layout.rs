@@ -23,6 +23,8 @@ pub(crate) struct ParticleDraws<'a> {
     #[cfg(particle_gpu)]
     pub triangles: Option<&'a golden_video::extension::PreparedTriangleProgram>,
     #[cfg(particle_gpu)]
+    pub images: &'a [TextureId],
+    #[cfg(particle_gpu)]
     pub solid: Option<&'a crate::media::particle::solid::Mesh>,
     #[cfg(particle_gpu)]
     pub shadows: &'a [TextureId],
@@ -711,7 +713,7 @@ fn append_particle_view(
         // (including the default view index) come from the shared compute owner.
         RenderOperation::ProcedureRaster(
             program
-                .view(pools.sources[0], parameters)
+                .view_with_inputs(pools.sources[0], parameters, pools.images)
                 .expect("validated four-register editor projection"),
         )
     } else {
