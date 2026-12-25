@@ -83,6 +83,12 @@ Minor 18 accepts a compatible Boolean in a view's `resolveWhen` path with its
 default in `resolveFallback`. The image window and image mixer independently
 switch fullscreen resolves on the same candidate, including during Freeze Frame.
 
+Minor 19 supports reviewed package services for authoring tools. The Previs
+qualification packs its independent recipe, motion, framing and profile add-ons
+against the same SDK and publisher archive. It verifies a nested profile call,
+authored geometry and motion, and a rebuild after saving and reopening.
+[Previs add-on sources](https://github.com/Golden-Geek/PrevisAddons)
+
 Require `mapgyver.media.source` major 2, minor 7 to declare `bind` in a
 proposal policy's operations. A binding addresses two writable parameters
 inside the captured media. The anchor supplies the initial value after
