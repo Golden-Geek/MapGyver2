@@ -46,7 +46,35 @@ fn union(choices: Vec<(&str, Vec<Field>)>) -> Schema {
     }
 }
 
-pub(in crate::media::extensions) fn proposals() -> Field {
+fn pose_sampling() -> Schema {
+    record(vec![
+        field("count", Schema::Integer { min: 1, max: 33 }),
+        field("spanSeconds", Schema::Integer { min: 0, max: 10 }),
+    ])
+}
+
+pub(in crate::media::extensions) fn proposals(reviewed_service: bool) -> Field {
+    let mut tool = vec![
+        field("view", id()),
+        field("id", id()),
+        field("label", string(96)),
+        optional("poseSamples", pose_sampling()),
+        optional("trackInputs", list(0, 8, path())),
+    ];
+    if reviewed_service {
+        tool.push(optional(
+            "reviewedService",
+            record(vec![
+                field("key", string(192)),
+                field("action", id()),
+                optional("menu", id()),
+                optional(
+                    "inspection",
+                    record(vec![field("method", id()), optional("poseSamples", pose_sampling())]),
+                ),
+            ]),
+        ));
+    }
     optional(
         "proposals",
         record(vec![
@@ -54,26 +82,7 @@ pub(in crate::media::extensions) fn proposals() -> Field {
             field("operations", list(1, OPERATIONS.len() as u32, keys(OPERATIONS))),
             optional("reviewMetadata", Schema::Boolean),
             optional("timelineAppend", Schema::Boolean),
-            optional(
-                "tools",
-                list(
-                    1,
-                    MAX_PROPOSAL_TOOLS,
-                    record(vec![
-                        field("view", id()),
-                        field("id", id()),
-                        field("label", string(96)),
-                        optional(
-                            "poseSamples",
-                            record(vec![
-                                field("count", Schema::Integer { min: 1, max: 33 }),
-                                field("spanSeconds", Schema::Integer { min: 0, max: 10 }),
-                            ]),
-                        ),
-                        optional("trackInputs", list(0, 8, path())),
-                    ]),
-                ),
-            ),
+            optional("tools", list(1, MAX_PROPOSAL_TOOLS, record(tool))),
         ]),
     )
 }
@@ -97,7 +106,7 @@ pub(in crate::media::extensions) fn generation() -> Field {
 
 pub fn contribution() -> SchemaDocument {
     let mut fields = super::super::source_fields();
-    fields.extend([optional("geometry", geometry()), proposals(), generation()]);
+    fields.extend([optional("geometry", geometry()), proposals(true), generation()]);
     document(record(fields))
 }
 
@@ -358,15 +367,7 @@ fn review_metadata(constraint_diagnostics: bool) -> Field {
         field("at", record(vec![field("handle", id()), field("fields", path())])),
         field("decision", keys(&["keep-local", "accept-generated", "detach"])),
     ]);
-    let mut diagnostic = vec![
-        field("code", id()),
-        field("severity", keys(&["info", "warning", "error"])),
-        optional("subjects", list(1, 16, id())),
-        optional("time", diagnostic_time()),
-        field("expected", string(512)),
-        field("actual", string(512)),
-        optional("remedy", string(512)),
-    ];
+    let mut diagnostic = diagnostic_fields(&["info", "warning", "error"]);
     if constraint_diagnostics {
         diagnostic.push(optional("constraint", Schema::Boolean));
     }
@@ -378,6 +379,113 @@ fn review_metadata(constraint_diagnostics: bool) -> Field {
             optional("diagnostics", list(1, 256, record(diagnostic))),
         ]),
     )
+}
+
+fn diagnostic_fields(severities: &[&str]) -> Vec<Field> {
+    vec![
+        field("code", id()),
+        field("severity", keys(severities)),
+        optional("subjects", list(1, 16, id())),
+        optional("time", diagnostic_time()),
+        field("expected", string(512)),
+        field("actual", string(512)),
+        optional("remedy", string(512)),
+    ]
+}
+
+pub(in crate::media::extensions) fn inspection_result() -> SchemaDocument {
+    document(record(vec![field(
+        "diagnostics",
+        list(0, 256, record(diagnostic_fields(&["info", "warning"]))),
+    )]))
+}
+
+pub(in crate::media::extensions) fn reviewed_menu() -> SchemaDocument {
+    let number = || Schema::Number { min: None, max: None };
+    let integer = || Schema::Integer {
+        min: i64::from(i32::MIN),
+        max: i64::from(i32::MAX),
+    };
+    let base = || {
+        vec![
+            field("key", id()),
+            field("label", string(128)),
+            field("required", Schema::Boolean),
+        ]
+    };
+    let numeric = |value: Schema, units: &[&str]| {
+        [
+            base(),
+            vec![
+                field("unit", keys(units)),
+                field("min", value.clone()),
+                field("max", value.clone()),
+                optional("default", value),
+            ],
+        ]
+        .concat()
+    };
+    let inputs = || {
+        list(
+            0,
+            16,
+            union(vec![
+                ("number", numeric(number(), &["m", "deg", "s", "scalar"])),
+                ("integer", numeric(integer(), &["m", "deg", "s", "scalar"])),
+                ("vector", numeric(list(3, 3, number()), &["m", "deg", "direction"])),
+                (
+                    "color",
+                    [base(), vec![optional("default", list(4, 4, number()))]].concat(),
+                ),
+                ("bool", [base(), vec![optional("default", Schema::Boolean)]].concat()),
+                (
+                    "enum",
+                    [
+                        base(),
+                        vec![field("choices", list(1, 8, id())), optional("default", id())],
+                    ]
+                    .concat(),
+                ),
+                (
+                    "reference",
+                    [
+                        base(),
+                        vec![field(
+                            "choices",
+                            list(0, 64, record(vec![field("key", id()), field("label", string(128))])),
+                        )],
+                    ]
+                    .concat(),
+                ),
+            ]),
+        )
+    };
+    let option = record(vec![
+        field("key", string(256)),
+        field("label", string(128)),
+        optional("source", string(192)),
+        optional("detail", string(512)),
+        field("inputs", inputs()),
+    ]);
+    document(record(vec![field(
+        "groups",
+        list(
+            1,
+            8,
+            record(vec![
+                field("key", id()),
+                field("label", string(128)),
+                field("limit", Schema::Integer { min: 1, max: 16 }),
+                optional("targetGroup", id()),
+                optional(
+                    "targets",
+                    list(0, 64, record(vec![field("key", id()), field("label", string(128))])),
+                ),
+                field("inputs", inputs()),
+                field("options", list(0, 64, option)),
+            ]),
+        ),
+    )]))
 }
 
 fn diagnostic_time() -> Schema {

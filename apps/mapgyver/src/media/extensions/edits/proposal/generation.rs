@@ -77,7 +77,7 @@ impl Pending {
             return Err("This review is unavailable for repair".into());
         }
         let review = self.edit.as_ref().ok_or("Missing proposal to repair")?;
-        let session = review.generation.as_ref().ok_or("Missing generation to repair")?;
+        let session = review.route_session.as_ref().ok_or("Missing generation to repair")?;
         let repair = Repair {
             routes: session.routes().cloned().collect(),
             context: repair_context(review.data()),
@@ -294,7 +294,8 @@ impl Sessions {
                 host.check_generation(&session).map_err(|error| error.message)?;
                 Ok::<_, String>(Review {
                     edit,
-                    generation: Some(session),
+                    route_session: Some(session),
+                    advisories: Vec::new(),
                 })
             })
             .await
@@ -310,7 +311,7 @@ impl Sessions {
 }
 
 impl Capture {
-    pub(super) fn provenance(&self, session: Option<&GenerationSession>) -> Value {
+    pub(super) fn provenance(&self, session: Option<&ReviewedServiceSession>) -> Value {
         let mut result = json!({
             "package":self.publisher.selection.package, "digest":self.publisher.selection.digest,
             "version":self.version, "source":self.source, "kind":"manual"
@@ -325,7 +326,12 @@ impl Capture {
             result["service"] = json!(input.service);
             result["provider"] = json!(input.expected[0]);
             result["model"] = json!(input.expected[1]);
-            let trace = session.map(GenerationSession::decision_trace).unwrap_or_default();
+        }
+        if let Some(binding) = &self.reviewed_service {
+            result["service"] = json!(binding.key);
+        }
+        if let Some(session) = session {
+            let trace = session.decision_trace();
             result["decisions"] = json!(
                 trace
                     .into_iter()

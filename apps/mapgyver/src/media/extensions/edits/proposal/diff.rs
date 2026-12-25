@@ -384,6 +384,10 @@ impl Diff {
             .iter()
             .all(|issue| !matches!(issue.severity, Severity::Error))
     }
+
+    pub(super) fn into_diagnostics(self) -> Vec<Diagnostic> {
+        self.diagnostics
+    }
 }
 
 pub(super) fn compare(

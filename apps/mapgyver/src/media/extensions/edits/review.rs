@@ -46,6 +46,8 @@ pub(crate) fn plugin<R: Runtime>(runtime: Arc<OnceLock<Host>>) -> TauriPlugin<R>
             cancel_stage,
             media_proposal,
             media_proposal_tools,
+            reviewed_tool_menu,
+            preview_reviewed_tool,
             capture_media_generation,
             generate_media_proposal
         ])
@@ -105,6 +107,26 @@ async fn media_proposal_tools(
     tauri::async_runtime::spawn_blocking(move || super::proposal::tools(&host, view))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn reviewed_tool_menu(
+    state: tauri::State<'_, Arc<Stage>>,
+    request: super::proposal::ReviewedToolMenu,
+) -> Result<Value, String> {
+    let stage = state.inner().clone();
+    let host = stage.runtime.get().ok_or("Proposal runtime unavailable")?;
+    stage.proposals.reviewed_tool_menu(host, request).await
+}
+
+#[tauri::command]
+async fn preview_reviewed_tool(
+    state: tauri::State<'_, Arc<Stage>>,
+    request: super::proposal::ReviewedToolPreview,
+) -> Result<Value, String> {
+    let stage = state.inner().clone();
+    let host = stage.runtime.get().ok_or("Proposal runtime unavailable")?;
+    stage.proposals.preview_reviewed_tool(host, request).await
 }
 
 #[derive(Deserialize)]

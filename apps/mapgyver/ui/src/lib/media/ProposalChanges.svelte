@@ -209,9 +209,13 @@
 				</div>{/if}
 			{#if review.provenance.service}
 				<div>
-					<dt>Generation service</dt>
+					<dt>
+						{review.provenance.kind === 'generation' ? 'Generation service' : 'Review service'}
+					</dt>
 					<dd>{review.provenance.service}</dd>
 				</div>
+			{/if}
+			{#if review.provenance.model}
 				<div>
 					<dt>Model</dt>
 					<dd>{review.provenance.model} · {review.provenance.provider}</dd>

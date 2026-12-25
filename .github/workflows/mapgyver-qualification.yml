@@ -772,6 +772,8 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node extensions/previs/tests/provider-install.mjs "$env:RUNNER_TEMP/previs-provider-install" $archive "$providers/proof.json"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node extensions/previs/tests/provider-editor.mjs "$env:RUNNER_TEMP/previs-provider-editor" $archive "$providers/proof.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           foreach ($case in @('primitives', 'typed-scene', 'arrange-scene', 'animate-scene', 'trajectory-scene', 'world-scene', 'camera-scene', 'camera-motion-scene', 'manual-subjects')) {
             node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "extensions/previs/tests/$case.mjs" "$env:RUNNER_TEMP/previs-$case" $archive
             if ($LASTEXITCODE) { exit $LASTEXITCODE }

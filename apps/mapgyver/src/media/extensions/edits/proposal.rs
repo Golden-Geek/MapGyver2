@@ -7,7 +7,7 @@ use super::{
 use crate::media::{
     extensions::{
         active_source,
-        source_contract::{Geometry, Policy, PoseSampling, schema},
+        source_contract::{Geometry, Policy, PoseSampling, ReviewedToolService, schema},
     },
     sequence,
 };
@@ -15,8 +15,7 @@ use golden_core::{
     application::ProductionRuntime,
     extensions::{
         ActiveExtension, AiGenerationRequest, AiUsage, ContractKey, ExtensionViewRequest, PackageVersion, QualifiedId,
-        WireCounter,
-        ai::GenerationSession,
+        ReviewedServiceSession, WireCounter,
         structural::{AuthoredEditReview, RemovalConflict, ReviewContext, Summary},
     },
     node::NodeUuid,
@@ -32,9 +31,11 @@ use uuid::Uuid;
 mod conflicts;
 mod diff;
 mod generation;
+mod service;
 mod snapshot;
 mod timeline;
 pub(super) use generation::{GenerationBegin, GenerationReview, GenerationRun};
+pub(super) use service::{ReviewedToolMenu, ReviewedToolPreview};
 use snapshot::Bindings;
 
 type Host = ProductionRuntime<AppNode>;
@@ -84,10 +85,12 @@ struct Capture {
     renderer: QualifiedId,
     extent: Extent2D,
     at: u64,
+    timing: Option<(u32, u64)>,
     before: Value,
     before_addresses: BTreeMap<NodeUuid, Value>,
     view: Option<ExtensionViewRequest>,
     generation: Option<generation::Input>,
+    reviewed_service: Option<ReviewedToolService>,
     publisher: ActiveExtension,
     version: PackageVersion,
     source: QualifiedId,
@@ -180,10 +183,12 @@ impl Capture {
             renderer,
             extent,
             at,
+            timing,
             before,
             before_addresses: snapshot.addresses,
             view: None,
             generation: None,
+            reviewed_service: None,
             publisher,
             version,
             source,
@@ -289,6 +294,45 @@ impl Capture {
         removals: &BTreeSet<RemovalConflict>,
     ) -> Result<Evaluation, String> {
         let mut data = after.data();
+        let inspection = if let Some(inspection) = self
+            .reviewed_service
+            .as_ref()
+            .and_then(|service| service.inspection.as_ref())
+            && removals.is_empty()
+        {
+            let mut observed = json!({"snapshot":data,"extent":self.extent});
+            if self.timing.is_some() {
+                observed["timeline"] = self.before["timeline"].clone();
+            }
+            if let Some(sampling) = inspection.pose_samples {
+                let graph = self.graph.as_ref().ok_or("Missing staged geometry for inspection")?;
+                let media = view.node_id_by_uuid(self.media.0).ok_or("Missing staged media")?;
+                let selected: BTreeSet<_> = self.before["selected"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .collect();
+                let created: BTreeSet<_> = summary.created.values().collect();
+                let selection = after
+                    .handles
+                    .iter()
+                    .filter(|(id, handle)| created.contains(id) || selected.contains(handle.as_str()))
+                    .map(|(id, handle)| (*id, handle))
+                    .collect::<Vec<_>>();
+                let mut samples = graph.sample_selection(
+                    view,
+                    media,
+                    &selection,
+                    &snapshot::sample_frames(sampling, self.at, self.timing),
+                )?;
+                snapshot::omit_empty_pose_fields(&mut samples);
+                observed["poseSamples"] = samples;
+            }
+            Some(observed)
+        } else {
+            None
+        };
         if !summary.bindings.is_empty() {
             let bindings = summary
                 .bindings
@@ -361,6 +405,7 @@ impl Capture {
         Ok(Evaluation {
             data: review,
             rank: diff.rank(),
+            inspection,
         })
     }
 
@@ -387,6 +432,7 @@ impl Capture {
         AuthoredEditReview::Blocked(Evaluation {
             data,
             rank: diff.rank(),
+            inspection: None,
         })
     }
 
@@ -421,11 +467,13 @@ struct Pending {
 struct Evaluation {
     data: Value,
     rank: diff::Rank,
+    inspection: Option<Value>,
 }
 
 struct Review {
     edit: AuthoredEditReview<Evaluation>,
-    generation: Option<GenerationSession>,
+    route_session: Option<ReviewedServiceSession>,
+    advisories: Vec<diff::Diagnostic>,
 }
 
 impl Review {
@@ -509,6 +557,7 @@ impl Sessions {
                         );
                         capture.view = Some(view);
                         capture.tool = Some(tool.id);
+                        capture.reviewed_service = declaration.reviewed_service.clone();
                         Ok::<_, String>((capture, input))
                     })
                 } else {
@@ -527,8 +576,8 @@ impl Sessions {
             Some("preview") => {
                 let revision = Uuid::new_v4();
                 let capture = self.access(media, &request["session"], false, |p| {
-                    if p.capture.generation.is_some() {
-                        return Err("Generation changes must come from the approved service");
+                    if p.capture.generation.is_some() || p.capture.reviewed_service.is_some() {
+                        return Err("Changes must come from the approved service");
                     }
                     p.revision = revision;
                     p.edit = None;
@@ -545,7 +594,8 @@ impl Sessions {
                 self.access(media, &json!(revision), true, |p| {
                     p.edit = Some(Review {
                         edit: prepared,
-                        generation: None,
+                        route_session: None,
+                        advisories: Vec::new(),
                     });
                     json!({"review":revision})
                 })
@@ -557,7 +607,10 @@ impl Sessions {
                     let edit = p.edit.as_ref().ok_or("Proposal already consumed")?;
                     let mut data = edit.data().clone();
                     data["before"] = capture.before.clone();
-                    data["provenance"] = capture.provenance(edit.generation.as_ref());
+                    data["provenance"] = capture.provenance(edit.route_session.as_ref());
+                    if let Some(diagnostics) = data["diff"]["diagnostics"].as_array_mut() {
+                        diagnostics.extend(edit.advisories.iter().map(|report| json!(report)));
+                    }
                     p.inspected = true;
                     Ok(data)
                 })?
@@ -569,7 +622,7 @@ impl Sessions {
                 let AuthoredEditReview::Prepared(edit) = prepared.edit else {
                     return Err("Resolve the proposal errors before applying changes".into());
                 };
-                host.apply_authored_edits(edit, prepared.generation, move |engine, _, _| {
+                host.apply_authored_edits(edit, prepared.route_session, move |engine, _, _| {
                     capture.check_preview(engine)?;
                     Ok(vec![])
                 })

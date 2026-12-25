@@ -292,13 +292,13 @@ pub(crate) fn register(builder: &mut ExtensionBuilder<'_>) -> ContractResult<()>
             required: false,
             ..field("geometry", source_contract::schema::geometry())
         });
-        fields.push(source_contract::schema::proposals());
+        fields.push(source_contract::schema::proposals(cfg!(browser_preview)));
         if cfg!(browser_preview) {
             fields.push(source_contract::schema::generation());
         }
         builder.catalog(ContractDescriptor {
             key: source_contract_key().clone(),
-            minor: source_contract::MINOR,
+            minor: if cfg!(browser_preview) { source_contract::MINOR } else { 18 },
             documentation: "Declare named media views, a review view, scoped transform references, numeric output columns, raster image References, typed animation tracks and scoped tools for reviewed proposals. The bind operation creates a reviewed bidirectional Golden parameter binding. Check for the generation field to use route-bound desktop generation.".into(),
             contribution: Some(document(Schema::Record { fields })),
             ..descriptor.clone()
@@ -395,12 +395,14 @@ pub(crate) fn prepare_catalog(
         .map_err(|error| invalid(DiagnosticPhase::Prepare, &error))?;
     #[cfg(particle_gpu)]
     if let Some(policy) = &source.proposals {
+        let manifest = context.artifact().manifest();
         policy
             .validate(
                 timeline.is_some(),
                 source.graph.as_ref().is_some_and(|graph| graph.spatial.is_some()),
             )
             .and_then(|_| policy.validate_views(context, &source.settings))
+            .and_then(|_| policy.validate_reviewed_services(&manifest.id, &manifest.publishes_services))
             .map_err(|message| invalid(DiagnosticPhase::Prepare, &message))?;
     }
     if let Some(layout) = &source.clip_layout {

@@ -22,6 +22,7 @@ Minor 15 adds numeric uniforms bound to compatible optional settings.
 Minor 16 adds opt-in spatial samples to reviewed package tools.
 Minor 17 adds animated focus distance on the output camera.
 Minor 18 allows a view resolve to read a compatible Boolean setting.
+Minor 19 allows tools to prepare and inspect proposals through a reviewed service.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -584,6 +585,55 @@ the reported problem and remedy without preparing an edit for Apply.
 The workbench stages and inspects the result. The user can apply the
 reviewed changes as one history step or discard them. Attachment and
 permission checks are repeated before review and Apply.
+
+#### Reviewed service tools
+
+In minor 19, a tool can declare a `reviewedService` with a package-owned
+read-only QuickJS service key and an action method ID.
+
+```json
+{
+  "id": "build",
+  "label": "Build from selection",
+  "view": "editor",
+  "reviewedService": {
+    "key": "example.publisher.build@1",
+    "action": "compose",
+    "menu": "provider-menu",
+    "inspection": {
+      "method": "inspect-draft",
+      "poseSamples": { "count": 2, "spanSeconds": 1 }
+    }
+  }
+}
+```
+
+An optional `menu` method receives the scoped snapshot and returns `groups`
+of selectable options with typed inputs. A group can also declare shared
+inputs, captured targets, and a `targetGroup` to offer earlier selections as
+targets. Each option has an opaque key. For catalog providers, encode the
+exact revision in that key and check it in preflight. The workbench sends
+`{ entries }` with each selection's `group`, `id`, `option`, typed `args`,
+group `context` and optional `target`.
+
+For a tool with no menu, the view's `action` export supplies the tool inputs. MapGyver sends
+`{ snapshot, input }` to the service's `preflight` method. MapGyver supplies the
+snapshot from the selected view and media, using the tool's capture options.
+Preflight returns `{ request, routes }` as for reviewed generation. Declare
+`preflight`, the action method and any inspection method in the same service
+scope in `usesServices`. The action consumes `request`, can invoke the
+approved provider handles, and returns `{ changes, review?, timelineAppend? }`.
+
+An optional inspection receives `{ request, observations }` after MapGyver
+stages the changes. `observations.snapshot` contains the staged items and
+typed fields. `observations.extent` and, on timeline sources, `observations.timeline`
+describe the captured view. If the inspection declares `poseSamples`, MapGyver
+also supplies `observations.poseSamples` for the newly created and selected
+spatial rows using the same sample format and bounds as tool captures.
+The inspection returns `{ diagnostics }` with zero or more `info` or `warning`
+findings in the review diagnostic format. The same approved provider handles
+are available during the inspection. MapGyver checks the project and exact
+routes again on Apply, and a declared inspection must complete first.
 
 ### Qualifying installed sources
 

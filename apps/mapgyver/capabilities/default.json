@@ -14,6 +14,8 @@
 		"mapgyver-media-preview:allow-cancel-stage",
 		"mapgyver-media-preview:allow-media-proposal",
 		"mapgyver-media-preview:allow-media-proposal-tools",
+		"mapgyver-media-preview:allow-reviewed-tool-menu",
+		"mapgyver-media-preview:allow-preview-reviewed-tool",
 		"mapgyver-media-preview:allow-capture-media-generation",
 		"mapgyver-media-preview:allow-generate-media-proposal",
 		"mapgyver-file-preview:allow-video-frame",

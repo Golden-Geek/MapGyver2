@@ -24,10 +24,10 @@ pub use geometry::{
     View,
 };
 pub use proposal::Policy;
-pub(in crate::media::extensions) use proposal::PoseSampling;
+pub(in crate::media::extensions) use proposal::{PoseSampling, ReviewedToolService};
 
 pub const CONTRACT: &str = "mapgyver.media.source@2";
-pub const MINOR: u32 = 18;
+pub const MINOR: u32 = 19;
 const ROOTS: &[&str] = &["settings", "cue", "layer", "clip"];
 const OPERATIONS: &[&str] = &[
     "create",
@@ -201,6 +201,7 @@ impl<'a> Package<'a> {
                     .as_ref()
                     .is_some_and(|geometry| geometry.spatial.is_some()),
             )?;
+            policy.validate_reviewed_services(self.owner, self.services)?;
         }
         if let Some(binding) = &source.generation {
             let policy = source

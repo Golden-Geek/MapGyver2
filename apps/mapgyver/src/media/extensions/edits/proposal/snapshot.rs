@@ -390,6 +390,25 @@ pub(super) fn sample_frames(sampling: PoseSampling, at: u64, timing: Option<(u32
         .collect()
 }
 
+pub(super) fn omit_empty_pose_fields(samples: &mut Value) {
+    fn omit(object: &mut Value, key: &str) {
+        if object[key].is_null()
+            && let Some(object) = object.as_object_mut()
+        {
+            object.remove(key);
+        }
+    }
+    for sample in samples.as_array_mut().into_iter().flatten() {
+        omit(sample, "frame");
+        if let Some(camera) = sample.get_mut("camera") {
+            omit(camera, "fov");
+        }
+        for selected in sample["selection"].as_array_mut().into_iter().flatten() {
+            omit(selected, "bounds");
+        }
+    }
+}
+
 pub(super) fn tool_input(before: &Value, tracks: Option<(&LocalId, &[crate::media::source_contract::Path])>) -> Value {
     let mut input = before.clone();
     let Some((collection, paths)) = tracks else {

@@ -1,10 +1,14 @@
 use super::*;
 use golden_core::extensions::{
-    ExtensionCatalogContext, ExtensionViewSurface, PermissionKind,
+    ExtensionCatalogContext, ExtensionViewSurface, PermissionKind, ReviewedServiceMethods,
     structural::{Branch, Change, Path as Address},
 };
 use serde::Serialize;
 use std::collections::BTreeMap;
+
+#[cfg(test)]
+#[path = "tests/reviewed_service.rs"]
+mod tests;
 
 #[derive(Debug, Deserialize)]
 pub struct Policy {
@@ -27,6 +31,8 @@ pub struct Tool {
     pub pose_samples: Option<PoseSampling>,
     #[serde(default, rename = "trackInputs", skip_serializing_if = "Option::is_none")]
     pub track_inputs: Option<Vec<Path>>,
+    #[serde(default, rename = "reviewedService", skip_serializing_if = "Option::is_none")]
+    pub(in crate::media::extensions) reviewed_service: Option<ReviewedToolService>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
@@ -34,6 +40,32 @@ pub struct Tool {
 pub struct PoseSampling {
     pub count: u32,
     pub span_seconds: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::media::extensions) struct ReviewedToolService {
+    pub key: ContractKey,
+    pub action: LocalId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub menu: Option<LocalId>,
+    pub inspection: Option<ToolInspection>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(in crate::media::extensions) struct ToolInspection {
+    pub method: LocalId,
+    pub pose_samples: Option<PoseSampling>,
+}
+
+impl ReviewedToolService {
+    pub fn methods(&self) -> ReviewedServiceMethods {
+        ReviewedServiceMethods {
+            action: self.action.clone(),
+            inspection: self.inspection.as_ref().map(|inspection| inspection.method.clone()),
+        }
+    }
 }
 
 fn id(value: &Value) -> Result<LocalId, String> {
@@ -126,7 +158,12 @@ impl Policy {
             if tool.label.trim().is_empty() || !tools.insert((&tool.view, &tool.id)) {
                 return Err("Each proposal tool requires a label and a unique ID in its view".into());
             }
-            if let Some(sampling) = tool.pose_samples {
+            for sampling in tool.pose_samples.into_iter().chain(
+                tool.reviewed_service
+                    .as_ref()
+                    .and_then(|service| service.inspection.as_ref())
+                    .and_then(|inspection| inspection.pose_samples),
+            ) {
                 if !spatial || !self.roots.iter().any(|root| root == "settings") {
                     return Err("poseSamples requires spatial geometry and the settings proposal root".into());
                 }
@@ -140,6 +177,66 @@ impl Policy {
                     || paths.iter().collect::<BTreeSet<_>>().len() != paths.len())
             {
                 return Err("trackInputs requires a bound timeline, the clip proposal root and distinct paths".into());
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::media::extensions) fn validate_reviewed_services(
+        &self,
+        owner: &PackageId,
+        services: &[ServiceDescriptor],
+    ) -> Result<(), String> {
+        for tool in &self.tools {
+            if let Some(binding) = &tool.reviewed_service {
+                let service = services
+                    .iter()
+                    .find(|service| {
+                        service.key == binding.key
+                            && &service.owner == owner
+                            && service.execution == ServiceExecution::QuickJs
+                            && service.effect == ServiceEffect::ReadOnly
+                    })
+                    .ok_or("reviewedService needs a package-owned read-only QuickJS service")?;
+                let method = |name: &str| {
+                    service
+                        .methods
+                        .iter()
+                        .find(|method| method.id.as_str() == name)
+                        .ok_or_else(|| format!("reviewedService missing {name}"))
+                };
+                let preflight = method("preflight")?;
+                let action = method(binding.action.as_str())?;
+                if preflight.id == action.id || preflight.scope != action.scope {
+                    return Err(
+                        "reviewedService needs distinct action and preflight methods with the same scope".into(),
+                    );
+                }
+                if action.output != self.result_schema() && !self.accepts_result_schema(&action.output) {
+                    return Err("reviewedService action must return a typed proposal".into());
+                }
+                if let Some(menu) = &binding.menu {
+                    let menu = method(menu.as_str())?;
+                    if menu.id == preflight.id || menu.id == action.id || menu.scope != action.scope {
+                        return Err("reviewedService menu must be distinct and share the action scope".into());
+                    }
+                    if menu.output != schema::reviewed_menu() {
+                        return Err("reviewedService menu must return typed choices".into());
+                    }
+                }
+                if let Some(inspection) = &binding.inspection {
+                    let inspection = method(inspection.method.as_str())?;
+                    if inspection.id == preflight.id
+                        || inspection.id == action.id
+                        || binding.menu.as_ref() == Some(&inspection.id)
+                        || inspection.scope != action.scope
+                    {
+                        return Err("reviewedService inspection must be distinct and share the action scope".into());
+                    }
+                    if inspection.output != schema::inspection_result() {
+                        return Err("reviewedService inspection must return advisory diagnostics".into());
+                    }
+                }
             }
         }
         Ok(())

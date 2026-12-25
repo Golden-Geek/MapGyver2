@@ -86,6 +86,8 @@ fn main() -> std::io::Result<()> {
                     "cancel_stage",
                     "media_proposal",
                     "media_proposal_tools",
+                    "reviewed_tool_menu",
+                    "preview_reviewed_tool",
                     "capture_media_generation",
                     "generate_media_proposal",
                 ]),
