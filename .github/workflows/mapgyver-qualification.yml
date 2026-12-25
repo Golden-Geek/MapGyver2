@@ -756,6 +756,19 @@ jobs:
             }
           }
 
+      - name: Qualify the pinned Previs Scene package on the candidate
+        run: |
+          $tool = "$env:RUNNER_TEMP/media-source-author-tool/node_modules/@golden/extension-tool/cli.mjs"
+          $sdk = "$env:RUNNER_TEMP/media-source-candidate/host-sdk/sdk.json"
+          $archive = "$env:RUNNER_TEMP/previs-scene.golden-extension"
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON extensions/previs/tools/pack-scene.mjs $tool $sdk $archive
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:MAPGYVER_TEST_BINARY = (Resolve-Path 'target/debug/MapGyver.exe').Path
+          foreach ($case in @('primitives', 'typed-scene', 'arrange-scene')) {
+            node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "extensions/previs/tests/$case.mjs" "$env:RUNNER_TEMP/previs-$case" $archive
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
   extension-resources:
     if: inputs.platform == 'extension-resources'
     name: Extension resource brokers (${{ matrix.runner }})
