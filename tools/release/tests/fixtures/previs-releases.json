@@ -1,0 +1,82 @@
+{
+  "packages": [
+    {
+      "id": "studio.previs",
+      "publisher": "Golden-Geek",
+      "repository": "Previs",
+      "releases": [
+        {
+          "version": "0.30.0-alpha.22",
+          "asset": "Previs-0.30.0-alpha.22.golden-extension",
+          "sha256": "d0695cff52218cfac4715227f986b1dfedf88d9dac55b5cd38c253478f4cea63",
+          "withdrawn": false
+        }
+      ]
+    },
+    {
+      "id": "lab.mechanisms",
+      "publisher": "Golden-Geek",
+      "repository": "PrevisMechanisms",
+      "releases": [
+        {
+          "version": "1.0.0-alpha.1",
+          "asset": "PrevisMechanisms-1.0.0-alpha.1.golden-extension",
+          "sha256": "ce36ef9274584c3ad6994b87926b319154d02911e7220e403521e0fc60b973bd",
+          "withdrawn": false
+        }
+      ]
+    },
+    {
+      "id": "lab.sections",
+      "publisher": "Golden-Geek",
+      "repository": "PrevisSections",
+      "releases": [
+        {
+          "version": "1.0.0-alpha.1",
+          "asset": "PrevisSections-1.0.0-alpha.1.golden-extension",
+          "sha256": "9030052dfa4643fb2b43724665511f32fdf2e6951004e061a770e5e0b7e0487c",
+          "withdrawn": false
+        }
+      ]
+    },
+    {
+      "id": "lab.organic-growth",
+      "publisher": "Golden-Geek",
+      "repository": "PrevisAddons",
+      "releases": [
+        {
+          "version": "1.0.0-alpha.1",
+          "asset": "PrevisOrganicGrowth-1.0.0-alpha.1.golden-extension",
+          "sha256": "8dd84796eb21ec21e3d3dade323006041559556ee3bceea0fa26760f422dd263",
+          "withdrawn": false
+        }
+      ]
+    },
+    {
+      "id": "lab.joint-motion",
+      "publisher": "Golden-Geek",
+      "repository": "PrevisAddons",
+      "releases": [
+        {
+          "version": "1.0.0-alpha.1",
+          "asset": "PrevisJointMotion-1.0.0-alpha.1.golden-extension",
+          "sha256": "33f62916dc153744c32ea888898bf882f78093769ba6df3d319953dd671e6709",
+          "withdrawn": false
+        }
+      ]
+    },
+    {
+      "id": "lab.safe-frame",
+      "publisher": "Golden-Geek",
+      "repository": "PrevisAddons",
+      "releases": [
+        {
+          "version": "1.0.0-alpha.1",
+          "asset": "PrevisSafeFrame-1.0.0-alpha.1.golden-extension",
+          "sha256": "4e72a1ca921284caf49dba61172c6e2f1d1f86e342bf73d4e44bb86e1c7fd512",
+          "withdrawn": false
+        }
+      ]
+    }
+  ]
+}
