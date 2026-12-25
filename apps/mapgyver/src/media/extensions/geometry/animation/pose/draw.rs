@@ -31,6 +31,9 @@ impl Compiled {
             let value = choice_lane(&pose.fields[id], keys).ok_or("Expected enum uniform parameter")?;
             uniforms.push([value, 0., 0., 0.]);
         }
+        for &(id, default) in &self.optional_uniforms {
+            uniforms.push(id.map_or(Ok(default), read)?);
+        }
         let width = self.columns.len();
         let mut rows = Vec::with_capacity(width * pose.draw_rows.len());
         let mut ids = Vec::with_capacity(pose.draw_rows.len());
@@ -92,6 +95,7 @@ impl Compiled {
             + row * self.rows.capacity()
             + 3 * self.base.capacity() * size_of::<(NodeId, ParamValue)>()
             + self.uniform_choices.capacity() * size_of::<(NodeId, Vec<LocalId>)>()
+            + self.optional_uniforms.capacity() * size_of::<(Option<NodeId>, [f32; 4])>()
             + self
                 .uniform_choices
                 .iter()

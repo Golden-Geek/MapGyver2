@@ -184,6 +184,15 @@ pub(super) fn compile(
             Ok((id, choice.keys.clone()))
         })
         .collect::<Result<_, String>>()?;
+    let optional_uniforms = geometry
+        .optional_uniforms()
+        .map(|(path, default)| {
+            let id = live_field(engine, settings, path)
+                .map(|id| bind_numeric(engine, &mut base, id))
+                .transpose()?;
+            Ok((id, default))
+        })
+        .collect::<Result<_, String>>()?;
     let mut result = Compiled {
         columns: geometry.columns.clone(),
         rows,
@@ -192,6 +201,7 @@ pub(super) fn compile(
         order,
         uniforms,
         uniform_choices,
+        optional_uniforms,
         camera,
         base,
         tracks: Vec::new(),

@@ -1,3 +1,4 @@
+use super::super::input::declared_field_or_addition;
 use super::*;
 use golden_core::node::{NodeReference, NodeUuid};
 use std::mem::discriminant;
@@ -24,6 +25,8 @@ pub struct Geometry {
     #[serde(default)]
     pub uniform_choices: Vec<UniformChoice>,
     #[serde(default)]
+    optional_uniforms: Vec<OptionalUniform>,
+    #[serde(default)]
     pub raster_inputs: Vec<Path>,
     pub columns: Vec<Column>,
     pub instances_per_row: u32,
@@ -36,6 +39,13 @@ pub struct Geometry {
 pub struct UniformChoice {
     pub path: Path,
     pub keys: Vec<LocalId>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OptionalUniform {
+    path: Path,
+    fallback: [f32; 4],
 }
 
 #[derive(Debug, Deserialize)]
@@ -353,6 +363,12 @@ impl DuplicateIndex {
 }
 
 impl Geometry {
+    pub fn optional_uniforms(&self) -> impl Iterator<Item = (&Path, [f32; 4])> {
+        self.optional_uniforms
+            .iter()
+            .map(|binding| (&binding.path, binding.fallback))
+    }
+
     pub(in crate::media::extensions) fn validate(
         &self,
         settings: &[AuthoredField],
@@ -379,7 +395,7 @@ impl Geometry {
             .iter()
             .position(|v| v.id == self.review_view)
             .ok_or("Unknown geometry.reviewView")?;
-        let uniform_count = (self.uniforms.len() + self.uniform_choices.len()) as u32;
+        let uniform_count = (self.uniforms.len() + self.uniform_choices.len() + self.optional_uniforms.len()) as u32;
         if program.parameters != VIEW_SLOTS + uniform_count {
             return Err(format!(
                 "geometry supplies {uniform_count} uniforms plus {VIEW_SLOTS} reserved, renderer declares {}",
@@ -406,14 +422,34 @@ impl Geometry {
                 ));
             }
         }
+        for (i, (path, fallback)) in self.optional_uniforms().enumerate() {
+            let Some(AuthoredField {
+                required: false,
+                definition: AuthoredDefinition::Parameter { default, .. },
+                ..
+            }) = declared_field_or_addition(settings, path)
+            else {
+                return Err(format!(
+                    "geometry.optionalUniforms[{i}] expected a compatible numeric path"
+                ));
+            };
+            if !uniforms.insert(path) || super::super::geometry::vector(default) != Some(fallback) {
+                return Err(format!(
+                    "geometry.optionalUniforms[{i}] expected a distinct path with its encoded authored default"
+                ));
+            }
+        }
         if self.raster_inputs.len() != program.raster_inputs.unwrap_or_default() as usize {
             return Err("geometry.rasterInputs must match the renderer's raster input count".into());
         }
         for (i, path) in self.raster_inputs.iter().enumerate() {
             if !matches!(
-                super::super::input::declared_field_or_addition(settings, path),
-                Some(AuthoredDefinition::Parameter {
-                    default: ParamValue::Reference(_),
+                declared_field_or_addition(settings, path),
+                Some(AuthoredField {
+                    definition: AuthoredDefinition::Parameter {
+                        default: ParamValue::Reference(_),
+                        ..
+                    },
                     ..
                 })
             ) {

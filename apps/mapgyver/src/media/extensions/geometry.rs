@@ -111,7 +111,7 @@ pub(super) fn schema() -> Schema {
 // the channel at raster time. Neither input can change the shared compute program.
 const VIEW_SLOTS: usize = super::source_contract::VIEW_SLOTS as usize;
 
-fn vector(value: &super::ParamValue) -> Option<[f32; 4]> {
+pub(super) fn vector(value: &super::ParamValue) -> Option<[f32; 4]> {
     let values = Lanes::from_value(value)?.values.map(|f| f as f32);
     values.iter().all(|v| v.is_finite()).then_some(values)
 }

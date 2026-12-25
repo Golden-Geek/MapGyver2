@@ -1,13 +1,15 @@
 import { defineExtension } from '@golden/sdk';
 
+const matteDefault: [number, number, number, number] = [0, 1, 0, 1];
+
 export default defineExtension({
 	id: 'studio.image-window',
 	name: 'Image window',
-	version: '1.1.0',
+	version: '1.2.0',
 	description: 'Show a referenced image on a screen-filling triangle.',
 	assets: ['draw.json', 'draw.wgsl'],
 	requires: [
-		{ id: 'mapgyver.media.source', major: 2, minMinor: 14 },
+		{ id: 'mapgyver.media.source', major: 2, minMinor: 15 },
 		{ id: 'golden.video.triangles', major: 1, minMinor: 2 }
 	],
 	permissions: [{ kind: 'gpu', scope: 'triangles', required: true }],
@@ -46,6 +48,18 @@ export default defineExtension({
 						default: { Reference: { uuid: '00000000-0000-0000-0000-000000000000' } },
 						constraints: { policy: 'Reject' }
 					}
+				},
+				{
+					id: 'matte',
+					label: 'Matte color',
+					help: '',
+					required: false,
+					compatibleAddition: true,
+					definition: {
+						kind: 'parameter',
+						default: { Color: matteDefault },
+						constraints: { policy: 'Reject' }
+					}
 				}
 			]
 		}
@@ -68,6 +82,7 @@ export default defineExtension({
 					reviewView: 'color',
 					uniforms: [],
 					uniformChoices: [{ path: ['mode'], keys: ['matte', 'image'] }],
+					optionalUniforms: [{ path: ['matte'], fallback: matteDefault }],
 					rasterInputs: [['picture']],
 					columns: [],
 					instancesPerRow: 1

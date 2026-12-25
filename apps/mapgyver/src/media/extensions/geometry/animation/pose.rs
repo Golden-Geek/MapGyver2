@@ -213,6 +213,7 @@ pub struct Compiled {
     order: Vec<usize>,
     uniforms: Vec<NodeId>,
     uniform_choices: Vec<(NodeId, Vec<LocalId>)>,
+    optional_uniforms: Vec<(Option<NodeId>, [f32; 4])>,
     camera: Option<Camera>,
     base: Values,
     tracks: Vec<(NodeId, TimedValues)>,

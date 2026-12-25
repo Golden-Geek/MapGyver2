@@ -64,6 +64,11 @@ gradient scenes, then opens the projects with the current package on the same
 candidate host. It checks the original settings and the new image binding in
 Color, Depth and Freeze Frame.
 
+Minor 15 qualifies numeric uniforms backed by compatible optional authored
+settings. The image window fixture edits a color uniform and captures it in
+Freeze Frame. Previs uses the same contract for its world scale and checks fog,
+Depth and camera clipping on the candidate host.
+
 Require `mapgyver.media.source` major 2, minor 7 to declare `bind` in a
 proposal policy's operations. A binding addresses two writable parameters
 inside the captured media. The anchor supplies the initial value after

@@ -27,7 +27,7 @@ pub(super) fn live_field(engine: &AppEngine, parent: NodeId, path: &[LocalId]) -
 pub(super) fn declared_field_or_addition<'a>(
     fields: &'a [AuthoredField],
     path: &[LocalId],
-) -> Option<&'a AuthoredDefinition> {
+) -> Option<&'a AuthoredField> {
     let (id, folders) = path.split_last()?;
     let fields = if folders.is_empty() {
         fields
@@ -40,7 +40,6 @@ pub(super) fn declared_field_or_addition<'a>(
     fields
         .iter()
         .find(|field| field.id == *id && (field.required || field.compatible_addition == Some(true)))
-        .map(|field| &field.definition)
 }
 
 pub(super) fn choice_lane(value: &ParamValue, keys: &[LocalId]) -> Option<f32> {

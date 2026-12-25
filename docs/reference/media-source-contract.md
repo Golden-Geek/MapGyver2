@@ -18,6 +18,7 @@ Scoped surface bindings and their numeric columns require minor 11.
 Reviewed timeline append in package tools requires minor 12.
 Geometry raster images require minor 13 and Golden Video triangles 1 minor 2.
 Minor 14 adds enum uniforms and compatible optional raster References.
+Minor 15 adds numeric uniforms bound to compatible optional settings.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -208,6 +209,14 @@ Use `geometry.uniformChoices` to append Enum settings after the numeric
 list of variant IDs. A matching variant supplies its one-based index in the
 register's x lane. The default lane for unlisted values is zero. Include these
 registers in the program's `parameters` count and in any guide input layout.
+
+Use `geometry.optionalUniforms` for numeric settings marked as compatible
+additions. Each entry declares a `path` through required settings folders and
+a four-number `fallback` that must match the encoded authored default. These
+registers follow the regular numeric and Enum registers. The host samples the
+live setting when it exists and uses the fallback until the field is available.
+Register widths and order stay the same when opening an older project. Include
+these registers in the program and guide counts.
 
 ### Scoped surfaces
 

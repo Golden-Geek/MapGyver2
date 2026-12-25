@@ -115,6 +115,35 @@ fn choice_uniforms_and_compatible_raster_fields_bind_to_declared_types() {
 }
 
 #[test]
+fn optional_uniforms_require_distinct_compatible_numeric_fields() {
+    let mut fixture = rig();
+    fixture.source.as_object_mut().unwrap().remove("generation");
+    let fields = fixture.types[0]["fields"].as_array_mut().unwrap();
+    let mut distance = param("distance", ParamValue::Float(1.));
+    distance["required"] = json!(false);
+    distance["compatibleAddition"] = json!(true);
+    fields.push(distance);
+    let binding = json!({"path":["distance"],"fallback":[1,0,0,0]});
+    fixture.source["geometry"]["optionalUniforms"] = json!([binding]);
+    fixture.program.as_mut().unwrap().parameters += 1;
+    let prepared = fixture.prepare().unwrap();
+    assert_eq!(prepared.layout.unwrap().uniform_count, 5);
+    assert_eq!(
+        prepared.geometry.unwrap().optional_uniforms().next().unwrap().1,
+        [1., 0., 0., 0.]
+    );
+    for path in [json!(["lens", "angle"]), json!(["absent"])] {
+        fixture.source["geometry"]["optionalUniforms"][0]["path"] = path;
+        assert!(fixture.prepare().unwrap_err().contains("geometry.optionalUniforms[0]"));
+    }
+    fixture.source["geometry"]["optionalUniforms"][0] = json!({"path":["distance"],"fallback":[0,0,0,0]});
+    assert!(fixture.prepare().unwrap_err().contains("encoded authored default"));
+    fixture.source["geometry"]["optionalUniforms"] = json!([binding, binding]);
+    fixture.program.as_mut().unwrap().parameters += 1;
+    assert!(fixture.prepare().unwrap_err().contains("geometry.optionalUniforms[1]"));
+}
+
+#[test]
 fn duplicate_rows_bind_distinct_collections_and_direct_owner_fields() {
     let mut f = rig();
     f.types[0]["fields"].as_array_mut().unwrap().push(collection(

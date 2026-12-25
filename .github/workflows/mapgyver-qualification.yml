@@ -771,7 +771,7 @@ jobs:
             node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "extensions/previs/tests/$case.mjs" "$env:RUNNER_TEMP/previs-$case" $archive
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
-          $baseline = 'afbd37f9bed7eb298b6f9e743dfaaa62c35c6875'
+          $baseline = '70bd91f6c519e7561fff877a641f93114801fcfe'
           git -C extensions/previs fetch --quiet --depth 1 origin $baseline
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $previous = "$env:RUNNER_TEMP/previs-scene-previous"

@@ -115,6 +115,9 @@ try {
 	await set(param(window.media, 'mode'), { Enum: 'matte' });
 	await sample('enum shader lane selects the matte', color, [0, 255, 0]);
 	await freeze('freeze uses the selected enum shader lane', window.media, [0, 255, 0]);
+	await set(param(window.media, 'matte'), { Color: [0, 0, 1, 1] });
+	await sample('compatible color setting supplies an optional uniform', color, [0, 0, 255]);
+	await freeze('freeze captures the edited optional uniform', window.media, [0, 0, 255]);
 	await set(param(window.media, 'mode'), { Enum: 'image' });
 	await sample('Picture through a Media Reference', color, crimson);
 	await sample('direct view uses the first image', under, crimson);
