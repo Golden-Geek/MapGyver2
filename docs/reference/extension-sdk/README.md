@@ -69,6 +69,11 @@ settings. The image window fixture edits a color uniform and captures it in
 Freeze Frame. Previs uses the same contract for its world scale and checks fog,
 Depth and camera clipping on the candidate host.
 
+Minor 16 exposes reviewed tool pose sampling. A scoped tool can use the
+selected assemblies' evaluated bounds, resolved camera and actual channel
+extent to plan and review a shot. The installed inspection rig checks the
+same bounds across a moving hinge on a portrait output.
+
 Require `mapgyver.media.source` major 2, minor 7 to declare `bind` in a
 proposal policy's operations. A binding addresses two writable parameters
 inside the captured media. The anchor supplies the initial value after

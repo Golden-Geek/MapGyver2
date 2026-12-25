@@ -396,7 +396,10 @@ pub(crate) fn prepare_catalog(
     #[cfg(particle_gpu)]
     if let Some(policy) = &source.proposals {
         policy
-            .validate(timeline.is_some())
+            .validate(
+                timeline.is_some(),
+                source.graph.as_ref().is_some_and(|graph| graph.spatial.is_some()),
+            )
             .and_then(|_| policy.validate_views(context, &source.settings))
             .map_err(|message| invalid(DiagnosticPhase::Prepare, &message))?;
     }

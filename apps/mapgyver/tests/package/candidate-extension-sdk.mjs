@@ -84,7 +84,7 @@ const media = description.contracts.find(
 	({ descriptor }) => descriptor.key === 'mapgyver.media.source@2'
 );
 assert.equal(media?.availability.kind, 'available');
-assert(media.descriptor.minor >= 15, 'The candidate must support optional numeric triangle uniforms');
+assert(media.descriptor.minor >= 16, 'The candidate must support sampled spatial data for reviewed tools');
 const fields = media.descriptor.contribution.root.fields;
 const generation = fields.find(({ name }) => name === 'generation');
 assert(generation.schema.fields.some(({ name }) => name === 'repairs'));
@@ -101,6 +101,8 @@ assert.equal(triangles?.availability.kind, 'available');
 assert(triangles.descriptor.minor >= 2);
 const proposals = fields.find(({ name }) => name === 'proposals');
 assert(proposals.schema.fields.some(({ name }) => name === 'timelineAppend'));
+const tools = proposals.schema.fields.find(({ name }) => name === 'tools');
+assert(tools.schema.item.fields.some(({ name }) => name === 'poseSamples'));
 const contracts = await readFile(path.join(sdk, 'contracts.d.ts'), 'utf8');
 assert(
 	contracts.includes('mapgyver.media.source@2') &&
@@ -114,7 +116,8 @@ assert(
 		contracts.includes('optionalUniforms') &&
 		contracts.includes('"surface-choice"') &&
 		contracts.includes('"bounds-size"') &&
-		contracts.includes('timelineAppend')
+		contracts.includes('timelineAppend') &&
+		contracts.includes('poseSamples')
 );
 
 const packs = [

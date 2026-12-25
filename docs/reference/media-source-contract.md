@@ -19,6 +19,7 @@ Reviewed timeline append in package tools requires minor 12.
 Geometry raster images require minor 13 and Golden Video triangles 1 minor 2.
 Minor 14 adds enum uniforms and compatible optional raster References.
 Minor 15 adds numeric uniforms bound to compatible optional settings.
+Minor 16 adds opt-in spatial samples to reviewed package tools.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -536,6 +537,28 @@ Return the same `{ changes, review?, timelineAppend? }` structure used for
 preview. The action
 runs in the isolated editor worker. It has up to 1.5 seconds and a JSON
 input and output limit of 262,144 UTF-16 code units each.
+
+A minor 16 tool on a source with spatial geometry and a settings proposal
+root may declare `poseSamples: { count: 1, spanSeconds: 0 }` to receive
+the current pose. For a bound timeline, use a count from 2 to 33 and a span
+from 1 to 10 seconds. Samples start at the paused playhead and are evenly
+spaced on distinct frame boundaries up to the end of the requested span
+or timeline. Review tools receive `input.extent` from the actual review channel.
+
+Each item in `input.poseSamples` has a `frame` number (null without a
+timeline), `atNs` as a decimal string, and a `selection` list of
+`{ handle, bounds }`. Bounds have world-space `min` and `max` triples
+in the authored coordinates, including the selected row's visible
+descendants. Empty and inactive assemblies have null bounds. Only selected
+rows in the captured spatial graph are included. A source with a camera
+also supplies its sampled world-space `eye` and `target`, vertical `fov`
+when declared, and `roll` in degrees. A request may include at most 64
+spatial rows and 256 row samples. Unscoped proposal requests and tools
+without this declaration receive the regular snapshot.
+
+For a failed fit or similar constraint, a minor 16 tool may return an
+empty `changes` list with a blocking review diagnostic. The review shows
+the reported problem and remedy without preparing an edit for Apply.
 
 The workbench stages and inspects the result. The user can apply the
 reviewed changes as one history step or discard them. Attachment and

@@ -6,6 +6,7 @@ export function action({ id, input }) {
 	if (id === 'refit') return refit(input);
 	if (id === 'clearance') return clearance(input);
 	if (id === 'cycle') return cycle(input);
+	if (id === 'sample-assembly') return sampleAssembly(input);
 	if (id === 'retire') {
 		const probes = input.items.filter(({ label }) =>
 			['Spare probe', 'Reserve probe'].includes(label)
@@ -32,6 +33,26 @@ export function action({ id, input }) {
 				at: { handle: motion, fields: ['end'] },
 				value: { kind: 'vec3', value: [0, 60, 0] }
 			}
+		]
+	};
+}
+
+function sampleAssembly(input) {
+	const [handle] = input.selected ?? [];
+	const samples = input.poseSamples;
+	if (!handle || samples?.length !== 3) throw Error('Select one assembly at the start of the clip.');
+	const depths = samples.map(({ selection, camera }) => {
+		const [row] = selection;
+		if (selection.length !== 1 || row.handle !== handle || !row.bounds || !camera)
+			throw Error('Expected only the selected rig and its resolved camera.');
+		return (row.bounds.max[2] - row.bounds.min[2]).toFixed(2);
+	});
+	const frames = samples.map(({ frame }) => frame).join('/');
+	const { width, height } = input.extent;
+	const { fov } = samples[0].camera;
+	return {
+		changes: [
+			{ kind: 'rename', handle, label: `${width} × ${height} · ${frames} · ${depths.join('/')} · ${fov}°` }
 		]
 	};
 }

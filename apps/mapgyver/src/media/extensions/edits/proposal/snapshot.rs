@@ -274,6 +274,15 @@ impl Snapshot {
         json!({"items":self.items,"fields":self.fields})
     }
 
+    pub(super) fn pose_selection<'a>(&'a self, selected: &[NodeUuid]) -> Vec<(NodeUuid, &'a LocalId)> {
+        let mut seen = BTreeSet::new();
+        selected
+            .iter()
+            .filter(|&&id| seen.insert(id))
+            .filter_map(|id| self.handles.get(id).map(|handle| (*id, handle)))
+            .collect()
+    }
+
     fn visit(&mut self, engine: &AppEngine, id: NodeId, mut item: Value) -> Result<(), String> {
         let node = engine.nodes.get(id).ok_or("Missing proposal item")?;
         let meta = &node.node_data().meta;
@@ -352,4 +361,25 @@ impl Snapshot {
         }
         Ok(())
     }
+}
+
+pub(super) fn sample_frames(sampling: PoseSampling, at: u64, timing: Option<(u32, u64)>) -> Vec<(Option<u64>, u64)> {
+    let Some((fps, duration)) = timing else {
+        return vec![(None, at)];
+    };
+    const NANOS: u128 = 1_000_000_000;
+    let fps = u128::from(fps);
+    let frame_at = |time| ((u128::from(time) * fps + NANOS / 2) / NANOS) as u64;
+    let last = frame_at(duration);
+    let start = frame_at(at).min(last);
+    let span = (u64::from(sampling.span_seconds) * fps as u64).min(last - start);
+    let segments = u64::from(sampling.count - 1).min(span);
+    let divisor = segments.max(1);
+    (0..=segments)
+        .map(|index| {
+            let frame = start + (span * index + divisor / 2) / divisor;
+            let nanos = (u128::from(frame) * NANOS + fps / 2) / fps;
+            (Some(frame), nanos.min(u128::from(duration)) as u64)
+        })
+        .collect()
 }

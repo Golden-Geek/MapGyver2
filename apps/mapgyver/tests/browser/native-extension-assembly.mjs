@@ -101,6 +101,22 @@ try {
 	await canvas.waitFor();
 	const row = (n) => editor.locator('[role="treeitem"][data-tree-node-id="' + n.node_id + '"]');
 	const select = async (n) => row(n).locator('.outliner-item-label').click();
+	const selectForTool = async (part, name) => {
+		if (!(await row(node(part.uuid)).isVisible())) {
+			await page.locator('.gc-dv-tab[data-content-panel-id="media-manager"]').click();
+			await page
+				.locator(`section[data-panel-id="media-manager"] [data-tree-node-id="${node(media.uuid).node_id}"]`)
+				.first()
+				.getByRole('button', { name: 'Open 3D Editor', exact: true })
+				.click();
+		}
+		await select(node(part.uuid));
+		const tool = page.getByRole('button', { name, exact: true });
+		if (!(await tool.isVisible())) {
+			await page.locator('.gc-dv-tab').filter({ hasText: 'Inspection tools' }).click();
+		}
+		return tool;
+	};
 	stage = 'attachment and folder projections';
 	await row(panel).waitFor();
 	assert.equal(await row(panel).getAttribute('aria-level'), '2');
@@ -326,21 +342,49 @@ try {
 	proof.cases.push(stage);
 	stage = 'open a package tool alongside the shared 3D editor';
 	await page.locator('.gc-dv-tab[data-content-panel-id="media-manager"]').click();
-	await page
+	const reopenedRow = page
 		.locator(
 			'section[data-panel-id="media-manager"] [data-tree-node-id="' +
 				node(media.uuid).node_id +
 				'"]'
 		)
-		.first()
-		.getByRole('button', { name: 'Open Inspection tools', exact: true })
-		.click();
+		.first();
+	await reopenedRow.getByRole('button', { name: 'Open Inspection tools', exact: true }).click();
 	await page
 		.frameLocator('iframe[title="Inspection tools"]')
 		.getByText('Inspect the hinge clearance', { exact: true })
 		.waitFor();
 	proof.cases.push(stage);
 	{
+		stage = 'review sampled bounds for the selected animated assembly';
+		const sequence = child(node(media.uuid), 'timeline');
+		const fps = child(sequence, 'fps').data.param.value.Int;
+		const oldLabel = node(pivot.uuid).meta.label;
+		await intent({
+			kind: 'invokeAppOperation',
+			namespace: 'mapgyver.media',
+			operation: 'edit',
+			payload: {
+				kind: 'ConfigureMediaResolution',
+				media: media.uuid,
+				size: { kind: 'Fixed', extent: { width: 270, height: 480 } }
+			}
+		});
+		const sampleTool = await selectForTool(pivot, 'Read sampled assembly');
+		await sampleTool.click();
+		const sampleReview = page.getByRole('dialog', { name: 'Read sampled assembly' });
+		const toolAlert = page.locator('[aria-label="Proposal tools"]').getByRole('alert');
+		await sampleReview.or(toolAlert).first().waitFor();
+		if (await toolAlert.isVisible()) assert.fail(await toolAlert.innerText());
+		const captured = `270 × 480 · 0/${Math.round(fps / 2)}/${fps} · 0.20/4.00/0.20 · 45°`;
+		await sampleReview.getByText(oldLabel + ' → ' + captured, { exact: true }).first().waitFor();
+		await refresh();
+		assert.equal(node(pivot.uuid).meta.label, oldLabel);
+		await sampleReview.getByRole('button', { name: 'Discard' }).click();
+		await sampleReview.waitFor({ state: 'hidden' });
+		await intent({ kind: 'undo' });
+		proof.cases.push({ stage, captured });
+
 		stage = 'review scene and timeline changes on the desktop';
 		const propose = (request, selected) =>
 			page.evaluate(
@@ -353,6 +397,7 @@ try {
 			);
 		const { session: proposal, snapshot } = await propose({ kind: 'begin' }, [panel.uuid]);
 		assert.equal(snapshot.reviewView, 'color');
+		assert.equal(snapshot.poseSamples, undefined);
 		assert.equal(snapshot.selected.length, 1);
 		const handle = snapshot.selected[0];
 		const parent = snapshot.fields.find(
@@ -801,10 +846,8 @@ try {
 				'"]'
 		)
 		.first();
-	await currentRow.getByRole('button', { name: 'Open 3D Editor', exact: true }).click();
 	await currentRow.getByRole('button', { name: 'Open Inspection tools', exact: true }).click();
-	await select(node(sibling.uuid));
-	const append = page.getByRole('button', { name: 'Add probe motion', exact: true });
+	const append = await selectForTool(sibling, 'Add probe motion');
 	const motionReview = page.getByRole('dialog', { name: 'Add probe motion' });
 	await append.click();
 	await motionReview.getByText('Raise probe', { exact: true }).waitFor();

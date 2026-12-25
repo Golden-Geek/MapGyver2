@@ -23,6 +23,15 @@ pub struct Tool {
     pub view: LocalId,
     pub id: LocalId,
     pub label: String,
+    #[serde(default, rename = "poseSamples", skip_serializing_if = "Option::is_none")]
+    pub pose_samples: Option<PoseSampling>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PoseSampling {
+    pub count: u32,
+    pub span_seconds: u32,
 }
 
 fn id(value: &Value) -> Result<LocalId, String> {
@@ -91,7 +100,7 @@ impl Policy {
             || (self.review_metadata && *output == schema::proposal_result(rename, bind, true, false, false))
     }
 
-    pub(in crate::media::extensions) fn validate(&self, timeline: bool) -> Result<(), String> {
+    pub(in crate::media::extensions) fn validate(&self, timeline: bool, spatial: bool) -> Result<(), String> {
         if self.roots.iter().collect::<BTreeSet<_>>().len() != self.roots.len()
             || self.operations.iter().collect::<BTreeSet<_>>().len() != self.operations.len()
         {
@@ -114,6 +123,14 @@ impl Policy {
         for tool in &self.tools {
             if tool.label.trim().is_empty() || !tools.insert((&tool.view, &tool.id)) {
                 return Err("Each proposal tool requires a label and a unique ID in its view".into());
+            }
+            if let Some(sampling) = tool.pose_samples {
+                if !spatial || !self.roots.iter().any(|root| root == "settings") {
+                    return Err("poseSamples requires spatial geometry and the settings proposal root".into());
+                }
+                if (sampling.count == 1) != (sampling.span_seconds == 0) || (sampling.count > 1 && !timeline) {
+                    return Err("poseSamples needs one current frame or a positive span on a bound timeline".into());
+                }
             }
         }
         Ok(())

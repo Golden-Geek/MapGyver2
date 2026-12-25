@@ -5,6 +5,86 @@ use serde_json::{Value, json};
 use std::time::Instant;
 
 impl Geometry {
+    pub(in crate::media::extensions) fn sample_selection(
+        &self,
+        engine: &AppEngine,
+        media: NodeId,
+        selection: &[(golden_core::node::NodeUuid, &LocalId)],
+        frames: &[(Option<u64>, u64)],
+    ) -> Result<Value, String> {
+        let graph = self.compile_pose(engine, media, MAX_DEPTH)?;
+        let selected: Vec<_> = selection
+            .iter()
+            .filter_map(|(id, handle)| graph.index(*id).map(|index| (index, handle)))
+            .collect();
+        if selected.len() > crate::media::source_contract::schema::MAX_POSE_SELECTION {
+            return Err("Select at most 64 spatial rows for tool samples".into());
+        }
+        if selected.len() * frames.len() > crate::media::source_contract::schema::MAX_POSE_BOUNDS {
+            return Err("Select fewer spatial rows or their common assembly root for these tool samples".into());
+        }
+        let camera = self
+            .camera
+            .as_ref()
+            .map(|camera| {
+                let field = |path: &Path| self.camera_field(&graph, path);
+                Ok::<_, String>((
+                    field(&camera.eye)?,
+                    field(&camera.target)?,
+                    camera.fov.as_ref().map(field).transpose()?,
+                    camera.roll.as_ref().map(field).transpose()?,
+                ))
+            })
+            .transpose()?;
+        let empty = Samples::new();
+        let samples = frames
+            .iter()
+            .map(|&(frame, at_ns)| {
+                let pose = graph.sample(
+                    Sample {
+                        clock: Clock::Draft,
+                        at_ns,
+                        view: None,
+                    },
+                    &empty,
+                    &empty,
+                )?;
+                let mut bounds = Vec::with_capacity(selected.len());
+                for (index, handle) in &selected {
+                    let volume =
+                        pose.aggregate[*index].map(|b| json!({"min": b.min.to_array(), "max": b.max.to_array()}));
+                    bounds.push(json!({"handle": handle, "bounds": volume}));
+                }
+                let mut sample = json!({"frame": frame, "atNs": at_ns.to_string(), "selection": bounds});
+                if let Some((eye, target, fov, roll)) = camera {
+                    let scalar = |id| {
+                        let ParamValue::Float(value) = pose.fields[&id] else {
+                            return Err("Expected camera Float".to_owned());
+                        };
+                        Ok(value)
+                    };
+                    sample["camera"] = json!({
+                        "eye": point(&pose.fields[&eye])?.to_array(),
+                        "target": point(&pose.fields[&target])?.to_array(),
+                        "fov": fov.map(scalar).transpose()?,
+                        "roll": roll.map(scalar).transpose()?.unwrap_or(0.),
+                    });
+                }
+                Ok(sample)
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(json!(samples))
+    }
+
+    fn camera_field(&self, graph: &pose::Compiled, path: &Path) -> Result<NodeId, String> {
+        let slot = self
+            .uniforms
+            .iter()
+            .position(|p| p == path)
+            .ok_or("Missing camera uniform")?;
+        Ok(graph.uniforms()[slot])
+    }
+
     pub(in crate::media::extensions) fn snapshot(
         &self,
         engine: &AppEngine,
@@ -96,14 +176,7 @@ impl Geometry {
         let mut guides = json!({"items":items});
         let mut bindings = Value::Null;
         if let Some(camera) = &self.camera {
-            let field = |path: &Path| {
-                let slot = self
-                    .uniforms
-                    .iter()
-                    .position(|p| p == path)
-                    .ok_or("Missing camera uniform")?;
-                Ok::<_, String>(graph.uniforms()[slot])
-            };
+            let field = |path: &Path| self.camera_field(&graph, path);
             bindings = json!({"eye":field(&camera.eye)?,"target":field(&camera.target)?,
                 "roll":camera.roll.as_ref().map(field).transpose()?,"fov":camera.fov.as_ref().map(field).transpose()?});
             let value = |path: &Path| Ok::<_, String>(&pose.fields[&field(path)?]);

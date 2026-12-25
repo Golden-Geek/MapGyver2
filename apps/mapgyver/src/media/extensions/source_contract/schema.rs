@@ -5,6 +5,8 @@ use golden_core::extensions::TaggedVariant;
 pub const MAX_REPAIR_DIAGNOSTICS: u32 = 64;
 pub(in crate::media::extensions) const MAX_TIMELINE_CLIPS: u32 = 192;
 pub(in crate::media::extensions) const MAX_PROPOSAL_TOOLS: u32 = 64;
+pub(in crate::media::extensions) const MAX_POSE_SELECTION: usize = 64;
+pub(in crate::media::extensions) const MAX_POSE_BOUNDS: usize = 256;
 
 fn optional(name: &str, schema: Schema) -> Field {
     Field {
@@ -57,7 +59,18 @@ pub(in crate::media::extensions) fn proposals() -> Field {
                 list(
                     1,
                     MAX_PROPOSAL_TOOLS,
-                    record(vec![field("view", id()), field("id", id()), field("label", string(96))]),
+                    record(vec![
+                        field("view", id()),
+                        field("id", id()),
+                        field("label", string(96)),
+                        optional(
+                            "poseSamples",
+                            record(vec![
+                                field("count", Schema::Integer { min: 1, max: 33 }),
+                                field("spanSeconds", Schema::Integer { min: 0, max: 10 }),
+                            ]),
+                        ),
+                    ]),
                 ),
             ),
         ]),

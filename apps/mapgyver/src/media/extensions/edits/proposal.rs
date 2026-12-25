@@ -7,7 +7,7 @@ use super::{
 use crate::media::{
     extensions::{
         active_source,
-        source_contract::{Geometry, Policy, schema},
+        source_contract::{Geometry, Policy, PoseSampling, schema},
     },
     sequence,
 };
@@ -96,7 +96,12 @@ struct Capture {
 }
 
 impl Capture {
-    fn begin(engine: &AppEngine, media: MediaId, selected: Vec<NodeUuid>) -> Result<Self, String> {
+    fn begin(
+        engine: &AppEngine,
+        media: MediaId,
+        selected: Vec<NodeUuid>,
+        pose_sampling: Option<PoseSampling>,
+    ) -> Result<Self, String> {
         if engine.has_active_edit_session() {
             return Err("Finish the current edit before starting a proposal".into());
         }
@@ -136,12 +141,22 @@ impl Capture {
                 .collect::<Vec<_>>()
         );
         let mut at = 0;
-        if let Some(seq) = t.sequence {
+        let timing = if let Some(seq) = t.sequence {
             if seq.playback_cursor().is_some_and(|cursor| cursor.is_playing()) {
                 return Err("Pause playback to review a proposal".into());
             }
             at = sequence::sample_position(seq, None, Instant::now())?;
-            before["timeline"] = json!({"fps":seq.fps(),"durationNs":seq.compile(Vec::new())?.duration().to_string(),"atNs":at.to_string()});
+            let timing = (seq.fps(), seq.compile(Vec::new())?.duration());
+            before["timeline"] = json!({"fps":timing.0,"durationNs":timing.1.to_string(),"atNs":at.to_string()});
+            Some(timing)
+        } else {
+            None
+        };
+        if let Some(sampling) = pose_sampling {
+            let geometry = t.graph.as_ref().ok_or("Missing spatial geometry for tool samples")?;
+            let selection = snapshot.pose_selection(&selected);
+            before["poseSamples"] =
+                geometry.sample_selection(engine, id, &selection, &snapshot::sample_frames(sampling, at, timing))?;
         }
         before["extent"] = json!(extent);
         before["reviewView"] = json!(t.graph.as_ref().map(|g| &g.review_view));
@@ -218,6 +233,14 @@ impl Capture {
     fn stage(self: &Arc<Self>, host: &Host, mut result: Value) -> Result<AuthoredEditReview<Evaluation>, String> {
         self.current(host)?;
         self.policy.check_result(&result)?;
+        let metadata = diff::Metadata::read(&result["review"])?;
+        if result["changes"].as_array().is_some_and(Vec::is_empty) && result.get("timelineAppend").is_none() {
+            let diff = self.unchanged_diff(&metadata)?;
+            if diff.can_apply() {
+                return Err("A proposal without changes requires a blocking diagnostic".into());
+            }
+            return Ok(self.blocked_review(result["changes"].take(), diff));
+        }
         let (bindings, insertions) = if let Some(append) = result.get("timelineAppend") {
             if self.generation.is_some() {
                 return Err("Timeline append is available in reviewed desktop proposals".into());
@@ -235,7 +258,6 @@ impl Capture {
             .as_ref()
             .unwrap_or(&self.bindings)
             .decode(&self.policy, &result)?;
-        let metadata = diff::Metadata::read(&result["review"])?;
         let capture = self.clone();
         let changes = result["changes"].take();
         let review = move |view: &AppEngine, summary: &Summary, removals: &BTreeSet<RemovalConflict>| {
@@ -341,16 +363,34 @@ impl Capture {
         })
     }
 
-    fn rejected_generation(&self, changes: Value, error: String) -> Result<AuthoredEditReview<Evaluation>, String> {
-        let mut diff = diff::compare(
+    fn unchanged_diff(&self, metadata: &diff::Metadata) -> Result<diff::Diff, String> {
+        diff::compare(
             &self.before,
             &self.before,
             &BTreeSet::new(),
             self.track_collection.as_ref(),
             self.graph.as_ref().and_then(|g| g.animation.as_ref()),
-            &diff::Metadata::default(),
+            metadata,
             &self.publisher.selection.package.to_string(),
-        )?;
+        )
+    }
+
+    fn blocked_review(&self, changes: Value, diff: diff::Diff) -> AuthoredEditReview<Evaluation> {
+        let data = json!({
+            "changes":changes,
+            "after":self.before,
+            "diff":diff,
+            "canApply":false,
+            "resources":{"outputPixels": u64::from(self.extent.width()) * u64::from(self.extent.height())}
+        });
+        AuthoredEditReview::Blocked(Evaluation {
+            data,
+            rank: diff.rank(),
+        })
+    }
+
+    fn rejected_generation(&self, changes: Value, error: String) -> Result<AuthoredEditReview<Evaluation>, String> {
+        let mut diff = self.unchanged_diff(&diff::Metadata::default())?;
         diff.add_diagnostics([diff::Diagnostic {
             code: "stage_rejected".into(),
             severity: diff::Severity::Error,
@@ -363,17 +403,7 @@ impl Capture {
             actual: error,
             remedy: None,
         }]);
-        let data = json!({
-            "changes":changes,
-            "after":self.before,
-            "diff":diff,
-            "canApply":false,
-            "resources":{"outputPixels": u64::from(self.extent.width()) * u64::from(self.extent.height())}
-        });
-        Ok(AuthoredEditReview::Blocked(Evaluation {
-            data,
-            rank: diff.rank(),
-        }))
+        Ok(self.blocked_review(changes, diff))
     }
 }
 
@@ -460,21 +490,21 @@ impl Sessions {
                     let view = tool.view.clone();
                     host.capture_extension_view_command(tool.view, move |engine, settings| {
                         let (bound, policy) = tool_source(engine, settings).ok_or("Missing source for the view")?;
-                        if bound != media
-                            || !policy
-                                .tools
-                                .iter()
-                                .any(|entry| &entry.view == view.id.local() && entry.id == tool.id)
-                        {
+                        if bound != media {
                             return Err("The tool is not declared for this media and view".into());
                         }
-                        let mut capture = Capture::begin(engine, bound, selected)?;
+                        let declaration = policy
+                            .tools
+                            .iter()
+                            .find(|entry| &entry.view == view.id.local() && entry.id == tool.id)
+                            .ok_or("The tool is not declared for this media and view")?;
+                        let mut capture = Capture::begin(engine, bound, selected, declaration.pose_samples)?;
                         capture.view = Some(view);
                         capture.tool = Some(tool.id);
                         Ok::<_, String>(capture)
                     })
                 } else {
-                    host.capture_app(move |e| Capture::begin(e, media, selected))
+                    host.capture_app(move |e| Capture::begin(e, media, selected, None))
                 };
                 let capture = Arc::new(capture.map_err(|e| e.to_string())??);
                 let result = json!({"session":capture.session,"snapshot":capture.before});

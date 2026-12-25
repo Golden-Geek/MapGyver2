@@ -144,6 +144,30 @@ fn optional_uniforms_require_distinct_compatible_numeric_fields() {
 }
 
 #[test]
+fn proposal_pose_sampling_is_bounded_and_requires_scoped_spatial_settings() {
+    let mut fixture = rig();
+    fixture.source.as_object_mut().unwrap().remove("generation");
+    fixture.source["proposals"]["tools"] = json!([{
+        "view":"inspect", "id":"measure", "label":"Measure",
+        "poseSamples":{"count":3,"spanSeconds":1}
+    }]);
+    assert!(fixture.prepare().is_ok());
+    for (count, span) in [(0, 0), (34, 1), (2, 0), (1, 1), (2, 11)] {
+        fixture.source["proposals"]["tools"][0]["poseSamples"] = json!({"count":count,"spanSeconds":span});
+        assert!(fixture.prepare().unwrap_err().contains("poseSamples"));
+    }
+    fixture.source["proposals"]["tools"][0]["poseSamples"] = json!({"count":3,"spanSeconds":1});
+    fixture.source["proposals"]["roots"] = json!(["clip"]);
+    assert!(fixture.prepare().unwrap_err().contains("settings proposal root"));
+    fixture.source["proposals"]["roots"] = json!(["settings"]);
+    fixture.source.as_object_mut().unwrap().remove("timeline");
+    fixture.source["geometry"].as_object_mut().unwrap().remove("animation");
+    assert!(fixture.prepare().unwrap_err().contains("bound timeline"));
+    fixture.source["proposals"]["tools"][0]["poseSamples"] = json!({"count":1,"spanSeconds":0});
+    assert!(fixture.prepare().is_ok());
+}
+
+#[test]
 fn duplicate_rows_bind_distinct_collections_and_direct_owner_fields() {
     let mut f = rig();
     f.types[0]["fields"].as_array_mut().unwrap().push(collection(

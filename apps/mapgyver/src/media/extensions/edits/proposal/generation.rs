@@ -187,7 +187,7 @@ impl Sessions {
                     return Err("The AI destination changed. Review it before generating.".into());
                 }
                 let input = super::super::reviewed_inputs::describe(engine, request.media, &t)?;
-                let mut capture = Capture::begin(engine, request.media, request.selected)?;
+                let mut capture = Capture::begin(engine, request.media, request.selected, None)?;
                 let mut input = input["input"].clone();
                 let mut snapshot = capture.before.clone();
                 if snapshot["reviewView"].is_null() {

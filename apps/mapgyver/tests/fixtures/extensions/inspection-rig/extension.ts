@@ -1282,6 +1282,12 @@ export default defineExtension({
 							id: 'cycle',
 							label: 'Add probe motion',
 							view: 'assembly-tools'
+						},
+						{
+							id: 'sample-assembly',
+							label: 'Read sampled assembly',
+							view: 'assembly-tools',
+							poseSamples: { count: 3, spanSeconds: 1 }
 						}
 					]
 				},
@@ -1546,7 +1552,7 @@ export default defineExtension({
 		{
 			id: 'mapgyver.media.source',
 			major: 2,
-			minMinor: 12,
+			minMinor: 16,
 			owner: null
 		},
 		{
@@ -1565,7 +1571,7 @@ export default defineExtension({
 			owner: 'lab.rig'
 		}
 	],
-	version: '1.1.0',
+	version: '1.2.0',
 	views: [
 		{
 			id: 'assembly-tools',
