@@ -149,22 +149,32 @@ impl CapturedChannel {
         content: super::sequence::VisualInstances,
     ) -> Self {
         Self {
-            video: None,
-            picture_reload: 0,
-            sender_external_only: false,
-            public_output: false,
-            reference,
             definition: Some(ChannelDefinition {
                 source: ChannelSource::Composition { canvas },
                 size: super::protocol::SizePolicy::Fixed { extent: canvas },
                 fit_mode: super::protocol::MediaFitMode::Fit,
             }),
-            extension_source: None,
-            extension_warning: None,
             enabled: true,
-            owned: false,
             instances: Some(content.instances),
             sequence_placements: Some(content.placements),
+            ..Self::empty(reference)
+        }
+    }
+
+    fn empty(reference: ChannelReference) -> Self {
+        Self {
+            video: None,
+            picture_reload: 0,
+            sender_external_only: false,
+            public_output: false,
+            reference,
+            definition: None,
+            extension_source: None,
+            extension_warning: None,
+            enabled: false,
+            owned: false,
+            instances: None,
+            sequence_placements: None,
             instance_guards: Vec::new(),
             matrix: None,
             shader_inputs: Default::default(),
@@ -465,6 +475,48 @@ pub(crate) fn capture_export_channels(
     sample: ExportSample,
 ) -> Result<CapturedChannels, String> {
     capture_channels_at_sample(engine, &[reference], limit, None, &[], Some(sample))
+}
+
+/// Capture the producers at the review position and append one private geometry output.
+#[cfg(browser_preview)]
+pub(in crate::media) fn capture_review_channel(
+    engine: &AppEngine,
+    source: super::extensions::geometry::Source,
+    mut guards: Vec<RevisionGuard>,
+    position: u64,
+    extent: golden_video::Extent2D,
+) -> Result<(CapturedChannels, ChannelReference), String> {
+    use super::protocol::{ChannelId, MediaId, MediaKind, SizePolicy};
+    use golden_core::node::NodeUuid;
+    let take = uuid::Uuid::new_v4();
+    let inputs = source.raster_inputs.iter().flatten().copied().collect::<Vec<_>>();
+    let mut capture = capture_channels_at_sample(
+        engine,
+        &inputs,
+        crate::preview::config::MAX_CAPTURE_CHANNELS - 1,
+        None,
+        &[],
+        Some(ExportSample { take, position }),
+    )?;
+    let reference = ChannelReference {
+        media: MediaId(NodeUuid(take)),
+        channel: ChannelId(NodeUuid(take)),
+    };
+    let mut definition = ChannelDefinition::for_media(MediaKind::Extension);
+    definition.size = SizePolicy::Fixed { extent };
+    guards.extend([engine.project_directory_guard(), capture.source_guard.clone()]);
+    capture.sources = Arc::default();
+    capture.source_guard = capture.sources.guard();
+    capture.resolutions = Arc::default();
+    capture.channels.push(CapturedChannel {
+        definition: Some(definition),
+        extension_source: Some(super::extensions::CapturedSource::Geometry(source)),
+        instance_guards: guards,
+        enabled: true,
+        public_output: true,
+        ..CapturedChannel::empty(reference)
+    });
+    Ok((capture, reference))
 }
 
 fn capture_channels_at_sample(
@@ -1228,41 +1280,7 @@ fn capture_channels_at_sample(
         });
     }
     for reference in hidden_roots.difference(&seen) {
-        channels.push(CapturedChannel {
-            video: None,
-            picture_reload: 0,
-            sender_external_only: false,
-            reference: *reference,
-            public_output: false,
-            definition: None,
-            extension_source: None,
-            extension_warning: None,
-            enabled: false,
-            owned: false,
-            instances: None,
-            sequence_placements: None,
-            instance_guards: vec![],
-            matrix: None,
-            shader_inputs: Default::default(),
-            effects: Vec::new(),
-            fx_parent: None,
-            text: Default::default(),
-            #[cfg(particle_gpu)]
-            particle: None,
-            #[cfg(particle_gpu)]
-            particle_view: None,
-            #[cfg(web_runtime)]
-            web_texture: None,
-            #[cfg(all(windows, feature = "native-video"))]
-            shader_uniforms: Default::default(),
-            shader_file_revision: None,
-            #[cfg(all(windows, feature = "native-video"))]
-            shader_position: None,
-            #[cfg(web_runtime)]
-            web_control: None,
-            #[cfg(kinect_runtime)]
-            kinect_control: None,
-        });
+        channels.push(CapturedChannel::empty(*reference));
     }
     if export.is_none() {
         sources.update(&channels)?;

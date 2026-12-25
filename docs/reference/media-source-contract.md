@@ -191,9 +191,11 @@ sizing and fit determine the image that the shader receives. Unassigned,
 disabled and unavailable sources supply a transparent texel.
 
 The images use linear premultiplied RGBA in consecutive raster bindings from
-20, with their individual dimensions. Main outputs and the 3D Editor use these
-images. A fullscreen resolve keeps the same ordered images and receives its
-view's first pass at binding 19. Numeric rows still use the compute texture.
+20, with their individual dimensions. Main outputs, the 3D Editor and Freeze
+Frame use these images. Freeze Frame captures the selected review view and its
+image producers at the requested frame position. A fullscreen resolve keeps the
+same ordered images and receives its view's first pass at binding 19. Numeric
+rows still use the compute texture.
 See the [independent Image Window](../../apps/mapgyver/tests/fixtures/extensions/image-window/extension.ts)
 and [Image Mixer](../../apps/mapgyver/tests/fixtures/extensions/image-mixer/extension.ts)
 packages for one- and two-image bindings.

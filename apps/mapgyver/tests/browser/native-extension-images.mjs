@@ -16,6 +16,8 @@ const zero = '00000000-0000-0000-0000-000000000000';
 let stage = 'create media';
 try {
 	const token = await session();
+	const project = path.join(root, 'Raster Images.mapgyver');
+	assert((await post('project-save', { path: project })).ok);
 	const create = async (name) =>
 		(await edit({ kind: 'CreateMediaByType', media_type: `blueprint::extensions::studio.${name}:source` })).reference;
 	const window = await create('image-window');
@@ -23,7 +25,7 @@ try {
 	const red = (await edit({ kind: 'CreateMedia', media_kind: 'Picture', label: 'Red picture' })).reference;
 	const image = path.join(root, 'red.png');
 	await picture(image, [255, 0, 0]);
-	await edit({ kind: 'ImportPicture', target: red, locator: { kind: 'absolute', path: image } });
+	await edit({ kind: 'ImportPicture', target: red, locator: { kind: 'project_relative', path: 'red.png' } });
 	const blue = (await edit({ kind: 'CreateMedia', media_kind: 'SolidColor', label: 'Blue layer' })).reference;
 	await edit({ kind: 'ConfigureChannel', reference: blue, source: { kind: 'SolidColor', rgba: [0, 0, 1, 1] } });
 
@@ -39,6 +41,41 @@ try {
 	const under = view(mixer.media, 'base');
 	const mixed = view(mixer.media, 'mix');
 	const closeTo = (actual, expected) => actual.every((value, i) => Math.abs(value - expected[i]) < 22);
+	const decode = (data) => page.evaluate(async (data) => {
+		const image = await createImageBitmap(new Blob([
+			Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
+		], { type: 'image/jpeg' }));
+		const canvas = document.createElement('canvas');
+		const context = canvas.getContext('2d');
+		context.drawImage(image, -Math.floor(image.width / 2), -Math.floor(image.height / 2));
+		const extent = { width: image.width, height: image.height };
+		image.close();
+		return { extent, rgb: [...context.getImageData(0, 0, 1, 1).data].slice(0, 3) };
+	}, data);
+	const spatial = (media) => intent({
+		kind: 'invokeAppOperation',
+		namespace: 'mapgyver.media',
+		operation: 'spatialScene',
+		payload: { media: node(media).node_id }
+	});
+	async function freeze(label, media, expected, dimensions) {
+		stage = label;
+		const prior = await spatial(media);
+		const result = await page.evaluate((request) =>
+			window.__TAURI_INTERNALS__.invoke('plugin:mapgyver-media-preview|freeze_frame', { request }),
+			{ id: crypto.randomUUID(), media, guard: prior.guard }
+		);
+		assert.equal(result.reviewView, prior.reviewView);
+		assert.deepEqual(result.guides.items, []);
+		const { extent, rgb } = await decode(result.image);
+		assert(closeTo(rgb, expected), `Expected ${expected}, received ${rgb}`);
+		if (dimensions) assert.deepEqual(extent, dimensions);
+		const next = await spatial(media);
+		assert.deepEqual(next.extent, prior.extent);
+		assert.deepEqual(next.guard, prior.guard);
+		proof.cases.push({ label, rgb, extent });
+	}
+
 	async function sample(label, reference, expected) {
 		stage = label;
 		const deadline = Date.now() + 12000;
@@ -53,16 +90,7 @@ try {
 			assert(response.ok, 'Preview request failed ' + response.status);
 			if (response.status === 200) {
 				const bytes = Buffer.from(await response.arrayBuffer());
-				rgb = await page.evaluate(async (data) => {
-					const image = await createImageBitmap(new Blob([
-						Uint8Array.from(atob(data), (c) => c.charCodeAt(0))
-					], { type: 'image/jpeg' }));
-					const canvas = document.createElement('canvas');
-					const context = canvas.getContext('2d');
-					context.drawImage(image, -Math.floor(image.width / 2), -Math.floor(image.height / 2));
-					image.close();
-					return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
-				}, bytes.toString('base64'));
+				({ rgb } = await decode(bytes.toString('base64')));
 				if (closeTo(rgb, expected)) {
 					proof.cases.push({ label, rgb });
 					return;
@@ -75,20 +103,28 @@ try {
 
 	const crimson = [255, 0, 0], violet = [188, 0, 188], missing = [255, 0, 255];
 	await sample('unset image has zero coverage', color, missing);
+	await freeze('freeze an unset image', window.media, missing);
 	await reference(window.media, 'picture', red.media);
 	await reference(mixer.media, 'under', color.channel);
 	await reference(mixer.media, 'over', blue.channel);
+	await edit({ kind: 'ConfigureMediaResolution', media: window.media, size: {
+		kind: 'Fixed', extent: { width: 1403, height: 789 }
+	} });
+	await freeze('freeze a cold project-relative Picture', window.media, crimson, { width: 1024, height: 576 });
+	await freeze('freeze a resolved view with two media producers', mixer.media, violet);
 	await sample('Picture through a Media Reference', color, crimson);
 	await sample('direct view uses the first image', under, crimson);
 	await sample('two independent images in the resolve', mixed, violet);
 	await set(param(mixer.media, 'mix'), { Bool: false });
 	await sample('optional resolve can be bypassed', mixed, crimson);
+	await freeze('freeze with the resolve bypassed', mixer.media, crimson);
 	await set(param(mixer.media, 'mix'), { Bool: true });
 
 	stage = 'disable and restore the second producer';
 	const toggle = (id, enabled) => intent({ kind: 'patchMeta', node: node(id).node_id, patch: { enabled } });
 	await toggle(blue.channel, false);
 	await sample('disabled image has zero coverage', mixed, crimson);
+	await freeze('freeze with a disabled image input', mixer.media, crimson);
 	await sample('other package keeps its image', color, crimson);
 	await toggle(blue.channel, true);
 	await sample('re-enabled image is sampled again', mixed, violet);
@@ -98,7 +134,6 @@ try {
 	await reference(window.media, 'picture', zero);
 	await sample('clearing the cycle restores the missing image behavior', color, missing);
 	await reference(window.media, 'picture', red.channel);
-	const project = path.join(root, 'Raster Images.mapgyver');
 	stage = 'save and reopen';
 	assert((await post('project-save', { path: project })).ok);
 	await post('project-new', {});
@@ -107,6 +142,7 @@ try {
 	assert.equal(param(window.media, 'picture').data.param.value.Reference.uuid, red.channel);
 	await sample('saved Channel Reference is restored', color, crimson);
 	await sample('restored mixed output', mixed, violet);
+	await freeze('freeze the reopened mixed output', mixer.media, violet);
 	assert.deepEqual(errors, []);
 	await verifyHost();
 	await writeFile(path.join(root, 'proof.json'), JSON.stringify(proof, null, 2) + '\n');

@@ -3,7 +3,9 @@
 use super::{AppEngine, AppNode, Fields, MediaId, Value, authoring, generation, json, target, values};
 use crate::{
     media::{
-        extensions::{Output, active_source},
+        capture::{CapturedChannels, capture_review_channel},
+        extensions::{Output, active_source, geometry},
+        protocol::ChannelReference,
         rendering,
     },
     preview::browser::drafts,
@@ -175,8 +177,13 @@ pub(in crate::media::extensions) fn freeze(
     requested: Option<u64>,
     cancelled: &AtomicBool,
 ) -> Result<Value, String> {
+    enum Frame {
+        Geometry(geometry::Source),
+        Channel(Box<CapturedChannels>, ChannelReference, Option<std::path::PathBuf>),
+    }
+
     let original = expected.clone();
-    let (lease, key, source, input, mut result, extent) = runtime
+    let (lease, key, frame, input, mut result, extent) = runtime
         .capture_app(move |engine| -> Result<_, String> {
             guard(engine, media, &original)?;
             let t = target(engine, media)?;
@@ -192,8 +199,11 @@ pub(in crate::media::extensions) fn freeze(
                 .filter(|g| g.frame_guides)
                 .map(|g| g.service)
                 .or_else(|| t.reviewed_generation.filter(|g| g.frame_guides).map(|g| g.service));
+            let mut guards = Vec::new();
             let (source, input, result) = if let Some(graph) = active.graph {
-                graph.freeze(engine, id, t.root, renderer, requested)?
+                let (mut source, input, result) = graph.freeze(engine, id, t.root, renderer, requested)?;
+                source.raster_inputs = graph.capture_images(engine, t.root, &Default::default(), &mut guards)?;
+                (source, input, result)
             } else {
                 if key.is_none() {
                     return Err("Missing frame service".into());
@@ -209,7 +219,18 @@ pub(in crate::media::extensions) fn freeze(
             let scale = (1024.0 / f64::from(size.width().max(size.height()))).min(1.0);
             let edge = |n: u32| (f64::from(n) * scale).round().max(1.0) as u32;
             let extent = Extent2D::new(edge(size.width()), edge(size.height())).map_err(|e| e.to_string())?;
-            Ok((lease, key, source, input, result, extent))
+            let frame = if source.raster_inputs.is_empty() {
+                Frame::Geometry(source)
+            } else {
+                let position = result["source"].as_u64().ok_or("Missing source frame position")?;
+                let (capture, channel) = capture_review_channel(engine, source, guards, position, extent)?;
+                Frame::Channel(
+                    Box::new(capture),
+                    channel,
+                    engine.project_directory().map(ToOwned::to_owned),
+                )
+            };
+            Ok((lease, key, frame, input, result, extent))
         })
         .map_err(|e| e.to_string())??;
     let check = || {
@@ -237,19 +258,31 @@ pub(in crate::media::extensions) fn freeze(
     {
         return Err("Frame guide count differs from visible rows".into());
     }
-    let prepared = [source.prepare(runtime)?];
-    let images = drafts::render(
-        runtime,
-        |limits| rendering::stage_plan(media, &prepared, extent, limits),
-        extent,
-        check,
-    )?;
+    let image = match frame {
+        Frame::Geometry(source) => {
+            let prepared = [source.prepare(runtime)?];
+            drafts::render(
+                runtime,
+                |limits| rendering::stage_plan(media, &prepared, extent, limits),
+                extent,
+                check,
+            )?
+            .pop()
+            .ok_or("Missing rendered frame")?
+        }
+        Frame::Channel(capture, channel, root) => {
+            let root = root
+                .map_or_else(std::env::current_dir, Ok)
+                .map_err(|err| err.to_string())?;
+            drafts::render_channel(runtime, *capture, channel, root, extent, check)?
+        }
+    };
     check()?;
     runtime
         .capture_app(move |engine| guard(engine, media, &expected))
         .map_err(|e| e.to_string())??;
     result["guides"] = guides;
-    result["image"] = json!(images.first().ok_or("Missing rendered frame")?);
+    result["image"] = json!(image);
     Ok(result)
 }
 

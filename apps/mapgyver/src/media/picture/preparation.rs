@@ -258,6 +258,13 @@ impl Pictures {
             .and_then(|entry| entry.failure)
     }
 
+    #[cfg(browser_preview)]
+    pub fn pending(&self) -> bool {
+        self.entries
+            .values()
+            .any(|entry| entry.value.is_none() && entry.failure.is_none())
+    }
+
     /// Invoke after a filesystem change/explicit retry. Decoding stays on the worker. Prepared
     /// consumers retain their existing leases; later installation rechecks the scope fence.
     pub fn retry(&mut self) -> Result<(), String> {

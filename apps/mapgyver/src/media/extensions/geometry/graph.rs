@@ -119,7 +119,7 @@ impl Geometry {
         Ok(source)
     }
 
-    fn capture_images(
+    pub(in crate::media::extensions) fn capture_images(
         &self,
         engine: &AppEngine,
         root: NodeId,

@@ -283,6 +283,22 @@ impl ChannelRenderer {
         self.reports_activity = false;
     }
 
+    #[cfg(browser_preview)]
+    pub(crate) fn draft_inputs_pending(&self) -> bool {
+        self.pictures.as_ref().is_some_and(super::picture::Pictures::pending)
+            || self.channels.iter().any(|channel| {
+                #[cfg(feature = "video-files")]
+                if channel.block_video_waiting {
+                    return true;
+                }
+                #[cfg(native_d3d11)]
+                if channel.shader_pending.is_some() {
+                    return true;
+                }
+                channel.particle_program_pending
+            })
+    }
+
     pub(crate) fn with_extension_host(
         mut self,
         host: &golden_core::application::ProductionRuntime<crate::app::AppNode>,
