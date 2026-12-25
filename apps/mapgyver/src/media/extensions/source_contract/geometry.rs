@@ -18,6 +18,7 @@ pub struct Geometry {
     #[serde(default)]
     pub duplicate_rows: Vec<DuplicateRows>,
     pub duplicate_keys: Option<DuplicateKeys>,
+    pub duplicate_index: Option<DuplicateIndex>,
     pub uniforms: Vec<Path>,
     pub columns: Vec<Column>,
     pub instances_per_row: u32,
@@ -38,6 +39,26 @@ pub struct DuplicateRows {
 pub struct DuplicateKeys {
     pub row: Option<Path>,
     pub track: Option<Path>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DuplicateIndex {
+    pub collection: Path,
+    pub key: Path,
+    pub parent: Option<Path>,
+    pub row_link: Option<Path>,
+    pub entries: Path,
+    pub entry_target: Path,
+    pub entry_key: Path,
+    pub exclusions: Option<DuplicateExclusions>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DuplicateExclusions {
+    pub collection: Path,
+    pub key: Path,
 }
 
 #[derive(Debug, Deserialize)]
@@ -189,6 +210,60 @@ fn check_copy_key(fields: &[AuthoredField], path: &Path, at: &str) -> Result<(),
     }
 }
 
+fn check_copy_reference(fields: &[AuthoredField], path: &Path, at: &str) -> Result<(), String> {
+    if matches!(
+        parameter(fields, path),
+        Ok(ParamValue::Reference(link)) if link.is_empty() && link.projection.is_none()
+            && link.relative_path_from_root.is_empty()
+    ) {
+        Ok(())
+    } else {
+        Err(format!("{at} needs an empty direct Reference"))
+    }
+}
+
+impl DuplicateIndex {
+    fn validate(&self, geometry: &Geometry, settings: &[AuthoredField], rows: &[AuthoredField]) -> Result<(), String> {
+        let at = "geometry.duplicateIndex";
+        if geometry
+            .duplicate_keys
+            .as_ref()
+            .and_then(|keys| keys.row.as_ref())
+            .is_none()
+            || geometry.collection.as_ref() == Some(&self.collection)
+            || geometry
+                .duplicate_rows
+                .iter()
+                .any(|rule| rule.collection == self.collection)
+        {
+            return Err(format!("{at} needs a distinct index collection and declared row keys"));
+        }
+        let (index, _) = collection(settings, &self.collection).map_err(|error| format!("{at}: {error}"))?;
+        check_copy_key(index, &self.key, "geometry.duplicateIndex.key")?;
+        if let Some(path) = &self.parent {
+            check_copy_reference(index, path, "geometry.duplicateIndex.parent")?;
+        }
+        if let Some(path) = &self.row_link {
+            if geometry.spatial.as_ref().and_then(|s| s.parent.as_ref()) == Some(path) {
+                return Err(format!("{at}.rowLink must be distinct from the spatial parent"));
+            }
+            check_copy_reference(rows, path, "geometry.duplicateIndex.rowLink")?;
+        }
+        let (entries, _) = collection(index, &self.entries).map_err(|error| format!("{at}.entries: {error}"))?;
+        check_copy_reference(entries, &self.entry_target, "geometry.duplicateIndex.entryTarget")?;
+        check_copy_key(entries, &self.entry_key, "geometry.duplicateIndex.entryKey")?;
+        if let Some(exclusions) = &self.exclusions {
+            if exclusions.collection == self.entries {
+                return Err(format!("{at}.exclusions needs a distinct collection"));
+            }
+            let (rows, _) =
+                collection(index, &exclusions.collection).map_err(|error| format!("{at}.exclusions: {error}"))?;
+            check_copy_key(rows, &exclusions.key, "geometry.duplicateIndex.exclusions.key")?;
+        }
+        Ok(())
+    }
+}
+
 impl Geometry {
     pub(in crate::media::extensions) fn validate(
         &self,
@@ -291,16 +366,13 @@ impl Geometry {
                 return Err(format!("{at} needs a distinct collection and a spatial binding"));
             }
             let (members, _) = collection(settings, &rule.collection).map_err(|e| format!("{at}: {e}"))?;
-            if !matches!(
-                parameter(members, &rule.owner),
-                Ok(ParamValue::Reference(link)) if link.is_empty() && link.projection.is_none()
-                    && link.relative_path_from_root.is_empty()
-            ) {
-                return Err(format!("{at}.owner needs an empty direct Reference"));
-            }
+            check_copy_reference(members, &rule.owner, &format!("{at}.owner"))?;
             if let Some(path) = &rule.key {
                 check_copy_key(members, path, &format!("{at}.key"))?;
             }
+        }
+        if let Some(index) = &self.duplicate_index {
+            index.validate(self, settings, rows)?;
         }
         if let Some(camera) = &self.camera {
             let mut used = BTreeSet::new();

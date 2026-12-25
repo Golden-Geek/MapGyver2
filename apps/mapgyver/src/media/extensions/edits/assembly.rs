@@ -22,6 +22,7 @@ use golden_core::{
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 
+mod index;
 mod keys;
 
 #[derive(Deserialize, Clone, Copy, PartialEq)]
@@ -114,6 +115,7 @@ struct Plan {
     roots: Vec<NodeId>,
     changes: Vec<(NodeId, ParamValue)>,
     copy_keys: Vec<(NodeUuid, ParamValue)>,
+    copy_index: index::Plan,
     review: Value,
 }
 
@@ -145,6 +147,7 @@ impl Request {
             .filter(|row| selected.contains(&row.uuid))
             .map(|row| row.node)
             .collect::<Vec<_>>();
+        let spatial_count = roots.len();
         let rows: Vec<_> = roots.iter().map(|&id| describe(engine, id)).collect();
         let tracks = geometry.assembly_tracks(engine, media, &selected)?;
         let mut clips = HashSet::new();
@@ -186,7 +189,7 @@ impl Request {
         }
         if self.mode == Mode::Duplicate {
             include_owned_rows(engine, t.root, &geometry, &mut roots, &mut ids)?;
-            let copy_keys = keys::plan(
+            let mut keys = keys::plan(
                 engine,
                 t.root,
                 &geometry,
@@ -195,13 +198,16 @@ impl Request {
                     .iter()
                     .map(|track| (track.row, track.target, track.property.as_str())),
             )?;
+            let copy_index = index::plan(engine, t.root, &geometry, &roots[..spatial_count], &roots, &mut keys)?;
+            roots.extend(copy_index.roots.iter().copied());
             return Ok(Plan {
                 geometry,
                 media,
                 at,
                 roots,
                 changes: vec![],
-                copy_keys,
+                copy_keys: keys.writes,
+                copy_index,
                 review: Value::Null,
             });
         }
@@ -264,6 +270,7 @@ impl Request {
             roots,
             changes,
             copy_keys: vec![],
+            copy_index: index::Plan::default(),
             review,
         })
     }
@@ -323,6 +330,7 @@ fn copy(
     roots: &[NodeId],
     row: NodeUuid,
     keys: Vec<(NodeUuid, ParamValue)>,
+    index: index::Plan,
 ) -> Result<NodeUuid, String> {
     let specs = roots
         .iter()
@@ -355,8 +363,8 @@ fn copy(
     let mut remap = HashMap::new();
     let mut copied = Vec::new();
     while let Some((old, new)) = pending.pop() {
-        remap.insert(identity(engine, old), identity(engine, new));
-        copied.push(new);
+        remap.insert(identity(engine, old), new);
+        copied.push((old, new));
         let before = children(engine, old).map(Node::id).collect::<Vec<_>>();
         let after = children(engine, new).map(Node::id).collect::<Vec<_>>();
         if before.len() != after.len()
@@ -370,29 +378,74 @@ fn copy(
         }
         pending.extend(before.into_iter().zip(after));
     }
-    let mut changes = keys
-        .into_iter()
-        .map(|(field, value)| {
-            remap
-                .get(&field)
-                .and_then(|uuid| engine.node_id_by_uuid(*uuid))
-                .map(|id| (id, value))
-                .ok_or_else(|| "Missing copied key field".to_owned())
+    let destination = |field: &NodeUuid| remap.get(field).copied().ok_or("Missing copied node");
+    let mut pruned = HashSet::new();
+    let removals = index
+        .prune
+        .iter()
+        .map(|old| {
+            let source = engine.node_id_by_uuid(*old).ok_or("Missing source index row")?;
+            include(engine, source, &mut pruned);
+            destination(old)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    for id in copied {
-        let node = engine.nodes.get(id).unwrap();
-        if let Some(param) = node.engine_param_snapshot()
-            && let ParamValue::Reference(link) = param.value
-            && let Some(&target) = remap.get(&link.uuid())
-        {
-            let mut next = NodeReference::new(target);
+    let backlinks = index.links.into_iter().collect::<HashMap<_, _>>();
+    let mut changes = keys
+        .into_iter()
+        .chain(index.writes)
+        .map(|(field, value)| destination(&field).map(|id| (id, value)))
+        .collect::<Result<Vec<_>, _>>()?;
+    for (old, new) in copied {
+        let source = identity(engine, old);
+        if pruned.contains(&source) {
+            continue;
+        }
+        let Some(param) = engine.nodes.get(new).and_then(Node::engine_param_snapshot) else {
+            continue;
+        };
+        let ParamValue::Reference(link) = param.value else {
+            continue;
+        };
+        if let Some(target) = backlinks.get(&source) {
+            let next = match target {
+                Some(target) => NodeReference::new(identity(engine, destination(target)?)),
+                None => NodeReference::empty(),
+            };
+            changes.push((new, ParamValue::Reference(next)));
+        } else if let Some(&target) = remap.get(&link.uuid()).filter(|_| !pruned.contains(&link.uuid())) {
+            let mut next = NodeReference::new(identity(engine, target));
             next.set_projection(link.projection);
-            changes.push((id, ParamValue::Reference(next)));
+            changes.push((new, ParamValue::Reference(next)));
+        } else if !pruned.is_empty()
+            && let Some(ParamValue::Reference(original)) = engine
+                .nodes
+                .get(old)
+                .and_then(Node::engine_param_snapshot)
+                .map(|param| param.value)
+            && pruned.contains(&original.uuid())
+            && remap
+                .get(&original.uuid())
+                .is_some_and(|&target| identity(engine, target) == link.uuid())
+        {
+            // A reference rewritten within a copied tree can point to an
+            // index entry that the copy omits. Keep its original target.
+            changes.push((new, ParamValue::Reference(original)));
         }
     }
     assign(engine, changes);
-    remap.get(&row).copied().ok_or_else(|| "Missing assembly copy".into())
+    for node in removals {
+        engine.edits.push(Edit::RemoveNode { node });
+    }
+    if !index.append.is_empty() {
+        engine.apply_edits().map_err(|error| error.to_string())?;
+        for (collection, fields) in index.append.into_iter().rev() {
+            let (_, edit) = engine
+                .prepare_authored_collection_append(destination(&collection)?, "Excluded member", fields)
+                .map_err(|error| error.to_string())?;
+            engine.edits.push(edit);
+        }
+    }
+    Ok(identity(engine, destination(&row)?))
 }
 
 fn assign(engine: &mut AppEngine, values: Vec<(NodeId, ParamValue)>) {
@@ -408,7 +461,7 @@ pub(in crate::media) fn apply(engine: &mut AppEngine, payload: Value) -> Result<
     let request: Request = serde_json::from_value(payload).map_err(|e| e.to_string())?;
     let plan = request.plan(engine)?;
     let result = if request.mode == Mode::Duplicate {
-        json!({"row":copy(engine,&plan.roots,request.row,plan.copy_keys)?})
+        json!({"row":copy(engine,&plan.roots,request.row,plan.copy_keys,plan.copy_index)?})
     } else {
         if request.review.as_ref() != Some(&plan.review) {
             return Err("The deletion differs from the review. Review it again.".into());

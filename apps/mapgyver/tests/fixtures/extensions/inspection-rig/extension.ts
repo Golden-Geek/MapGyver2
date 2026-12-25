@@ -21,6 +21,60 @@ const mountReference = {
 	default: { Reference: { uuid: '00000000-0000-0000-0000-000000000000' } }
 };
 
+const registration = {
+	id: 'registration',
+	label: 'Registration',
+	help: '',
+	required: true,
+	definition: mountReference
+};
+
+const registers = {
+	id: 'registers',
+	label: 'Registers',
+	help: '',
+	required: true,
+	definition: {
+		kind: 'collection' as const,
+		maxRows: 16,
+		minRows: 0,
+		rowCanBeDisabled: false,
+		fields: [
+			copyKey,
+			{ id: 'base', label: 'Base', help: '', required: true, definition: mountReference },
+			{
+				id: 'links',
+				label: 'Links',
+				help: '',
+				required: true,
+				definition: {
+					kind: 'collection' as const,
+					maxRows: 16,
+					minRows: 0,
+					rowCanBeDisabled: false,
+					fields: [
+						copyKey,
+						{ id: 'object', label: 'Object', help: '', required: true, definition: mountReference }
+					]
+				}
+			},
+			{
+				id: 'skips',
+				label: 'Skipped keys',
+				help: '',
+				required: true,
+				definition: {
+					kind: 'collection' as const,
+					maxRows: 2,
+					minRows: 0,
+					rowCanBeDisabled: false,
+					fields: [copyKey]
+				}
+			}
+		]
+	}
+};
+
 const localId = schema.string(64);
 
 const nanoseconds = schema.string(32);
@@ -549,7 +603,8 @@ export default defineExtension({
 								label: 'socket',
 								required: true
 							},
-							copyKey
+							copyKey,
+							registration
 						],
 						folderDepth: 2,
 						kind: 'collection',
@@ -592,6 +647,7 @@ export default defineExtension({
 						rowCanBeDisabled: true
 					}
 				},
+				registers,
 				{
 					definition: {
 						constraints: {
@@ -1062,6 +1118,16 @@ export default defineExtension({
 					collection: ['parts'],
 					duplicateKeys: { row: ['copy-key'], track: ['copy-key'] },
 					duplicateRows: [{ collection: ['mounts'], owner: ['attached-to'], key: ['copy-key'] }],
+					duplicateIndex: {
+						collection: ['registers'],
+						key: ['copy-key'],
+						parent: ['base'],
+						rowLink: ['registration'],
+						entries: ['links'],
+						entryTarget: ['object'],
+						entryKey: ['copy-key'],
+						exclusions: { collection: ['skips'], key: ['copy-key'] }
+					},
 					columns: [
 						{
 							kind: 'world-position'
@@ -1399,7 +1465,7 @@ export default defineExtension({
 		{
 			id: 'mapgyver.media.source',
 			major: 2,
-			minMinor: 9,
+			minMinor: 10,
 			owner: null
 		},
 		{

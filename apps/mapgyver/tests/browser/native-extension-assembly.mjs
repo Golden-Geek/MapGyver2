@@ -435,7 +435,7 @@ try {
 	await until(() => hingePosition() === 1 && endAngle() === 180);
 	proof.cases.push(stage);
 
-	stage = 'rekey owner-linked rows and keep track segments together';
+	stage = 'copy a partial index with its parent and exclusions';
 	const mounts = child(node(settings.uuid), 'mounts');
 	const mount = await add(mounts, 'golden.extension.row');
 	const sensor = await add(node(mounts.uuid), 'golden.extension.row');
@@ -455,6 +455,7 @@ try {
 	await intent({ kind: 'patchMeta', node: segment.node_id, patch: { enabled: false } });
 	await link(segment, 'target', panel.uuid);
 	const originalKeys = [
+		[pivot, 'rig/hinge'],
 		[panel, 'rig/panel'],
 		[mount, 'rig/mount'],
 		[sensor, 'rig/sensor'],
@@ -466,25 +467,46 @@ try {
 		await set(child(node(row.uuid), 'copy-key'), { Str: key });
 	}
 	const keyOf = (row) => child(node(row.uuid), 'copy-key').data.param.value.Str;
+	const registers = child(node(settings.uuid), 'registers');
+	const base = await add(registers, 'golden.extension.row');
+	const registered = await add(node(registers.uuid), 'golden.extension.row');
+	const indexRows = () => children(node(registers.uuid));
+	await set(child(node(base.uuid), 'copy-key'), { Str: 'base' });
+	await set(child(node(registered.uuid), 'copy-key'), { Str: 'rig' });
+	await link(registered, 'base', base.uuid);
+	await link(panel, 'registration', registered.uuid);
+	await link(pivot, 'registration', registered.uuid);
+	const indexLinks = () => child(node(registered.uuid), 'links');
+	const registeredRows = originalKeys.filter(([row]) => row.uuid !== shared.uuid);
+	for (const [row, key] of registeredRows) {
+		const entry = await add(indexLinks(), 'golden.extension.row');
+		await set(child(entry, 'copy-key'), { Str: key });
+		await link(entry, 'object', row.uuid);
+	}
+	const excluded = await add(child(node(registered.uuid), 'skips'), 'golden.extension.row');
+	await set(child(excluded, 'copy-key'), { Str: 'rig/prior' });
 	const mountRows = () => children(node(mounts.uuid));
-	const current = await intent({
-		kind: 'invokeAppOperation',
-		namespace: 'mapgyver.media',
-		operation: 'spatialScene',
-		payload: { media: node(media.uuid).node_id }
-	});
-	const result = await intent({
-		kind: 'invokeAppOperation',
-		namespace: 'mapgyver.media',
-		operation: 'editSpatialStructure',
-		payload: {
-			media: media.uuid,
-			guard: current.guard,
-			at: current.at,
-			row: panel.uuid,
-			mode: 'duplicate'
-		}
-	});
+	const duplicatePanel = async () => {
+		const current = await intent({
+			kind: 'invokeAppOperation',
+			namespace: 'mapgyver.media',
+			operation: 'spatialScene',
+			payload: { media: node(media.uuid).node_id }
+		});
+		return {
+			kind: 'invokeAppOperation',
+			namespace: 'mapgyver.media',
+			operation: 'editSpatialStructure',
+			payload: {
+				media: media.uuid,
+				guard: current.guard,
+				at: current.at,
+				row: panel.uuid,
+				mode: 'duplicate'
+			}
+		};
+	};
+	const result = await intent(await duplicatePanel());
 	await until(() => mountRows().length === 5 && objects().length === 5 && tracks().length === 5);
 	const newPanel = node(result.row);
 	const newMount = mountRows().find((row) => target(row, 'attached-to') === newPanel.uuid);
@@ -493,6 +515,10 @@ try {
 	assert.equal(newSegments.length, 2);
 	const [namespace] = keyOf(newPanel).split('/');
 	assert.match(namespace, /^copy_[a-f0-9]{32}$/);
+	const newIndex = node(target(newPanel, 'registration'));
+	const newBase = node(target(newIndex, 'base'));
+	assert.notEqual(newIndex.uuid, registered.uuid);
+	assert.notEqual(newBase.uuid, base.uuid);
 	const verifyMounts = () => {
 		assert.equal(mountRows().length, 5);
 		assert.equal(target(node(newMount.uuid), 'attached-to'), newPanel.uuid);
@@ -514,12 +540,46 @@ try {
 		}
 		assert.equal(newSegments.filter(({ uuid }) => node(uuid).meta.enabled).length, 1);
 		for (const [row, key] of originalKeys) assert.equal(keyOf(row), key);
+		assert.equal(indexRows().length, 4);
+		assert.equal(keyOf(newIndex), namespace);
+		assert.match(keyOf(newBase), /^copy_[a-f0-9]{32}$/);
+		assert.equal(target(node(newPanel.uuid), 'registration'), newIndex.uuid);
+		assert.equal(target(node(newIndex.uuid), 'base'), newBase.uuid);
+		assert.equal(target(node(panel.uuid), 'registration'), registered.uuid);
+		assert.equal(target(node(registered.uuid), 'base'), base.uuid);
+		assert.deepEqual(
+			children(child(node(newIndex.uuid), 'links')).map((entry) => [
+				keyOf(entry),
+				target(entry, 'object')
+			]),
+			[newPanel, newMount, newSensor, ...newSegments].map((row) => [keyOf(row), row.uuid])
+		);
+		assert.deepEqual(
+			children(child(node(newIndex.uuid), 'skips'))
+				.map(keyOf)
+				.sort(),
+			[namespace + '/hinge', namespace + '/prior']
+		);
+		assert.equal(children(indexLinks()).length, registeredRows.length);
+		assert.equal(keyOf(excluded), 'rig/prior');
 	};
 	verifyMounts();
 	await intent({ kind: 'undo' });
-	await until(() => mountRows().length === 3 && !node(newPanel.uuid) && tracks().length === 3);
+	await until(
+		() =>
+			mountRows().length === 3 &&
+			!node(newPanel.uuid) &&
+			tracks().length === 3 &&
+			indexRows().length === 2
+	);
 	await intent({ kind: 'redo' });
-	await until(() => node(newPanel.uuid) && node(newSensor.uuid) && tracks().length === 5);
+	await until(
+		() =>
+			node(newPanel.uuid) &&
+			node(newSensor.uuid) &&
+			tracks().length === 5 &&
+			indexRows().length === 4
+	);
 	verifyMounts();
 	const ownedProject = path.join(root, 'Owned mounts.mapgyver');
 	assert((await post('project-save', { path: ownedProject })).ok);
@@ -527,6 +587,20 @@ try {
 	await until(() => !node(media.uuid));
 	assert.equal((await post('project-load', { path: ownedProject })).path, ownedProject);
 	await until(() => node(newPanel.uuid) && node(newSensor.uuid));
+	verifyMounts();
+	proof.cases.push(stage);
+
+	stage = 'reject an index copy over the exclusion limit atomically';
+	const extra = await add(child(node(registered.uuid), 'skips'), 'golden.extension.row');
+	await set(child(extra, 'copy-key'), { Str: 'rig/extra' });
+	await refresh();
+	const rejected = await post('intent', await duplicatePanel());
+	assert.equal(rejected.success, false);
+	assert.match(JSON.stringify(rejected), /collection has reached its row limit/);
+	await refresh();
+	assert.equal(objects().length, 5);
+	assert.equal(tracks().length, 5);
+	assert.equal(children(child(node(registered.uuid), 'skips')).length, 2);
 	verifyMounts();
 	proof.cases.push(stage);
 

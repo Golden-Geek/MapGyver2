@@ -8,12 +8,32 @@ struct Binding<'a> {
     track: Option<(NodeUuid, &'a str)>,
 }
 
-fn identifier(text: &str) -> bool {
+pub(super) fn identifier(text: &str) -> bool {
     text.len() <= 64
         && text.starts_with(|c: char| c.is_ascii_lowercase())
         && text
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'-'))
+}
+
+#[derive(Default)]
+pub(super) struct Plan {
+    pub writes: Vec<(NodeUuid, ParamValue)>,
+    pub members: HashMap<NodeUuid, String>,
+    namespaces: HashMap<String, String>,
+}
+
+impl Plan {
+    pub(super) fn namespace(&mut self, group: &str) -> &str {
+        self.namespaces
+            .entry(group.to_owned())
+            .or_insert_with(|| format!("copy_{}", Uuid::new_v4().simple()))
+    }
+
+    fn write(&mut self, row: NodeUuid, field: NodeUuid, key: String) {
+        self.members.insert(row, key.clone());
+        self.writes.push((field, ParamValue::Str(key)));
+    }
 }
 
 fn parts(value: &str) -> (&str, Option<&str>) {
@@ -34,7 +54,7 @@ pub(super) fn plan<'a>(
     geometry: &'a Geometry,
     roots: &[NodeId],
     tracks: impl Iterator<Item = (NodeId, NodeUuid, &'a str)>,
-) -> Result<Vec<(NodeUuid, ParamValue)>, String> {
+) -> Result<Plan, String> {
     let mut bindings = HashMap::new();
     let keys = geometry.duplicate_keys.as_ref();
     let spatial = geometry.collection.iter().zip(keys.and_then(|k| k.row.as_ref()));
@@ -59,10 +79,9 @@ pub(super) fn plan<'a>(
             );
         }
     }
-    let mut namespaces = HashMap::<String, String>::new();
     let mut segments = HashMap::<(String, NodeUuid, &str), String>::new();
     let mut assigned = HashSet::new();
-    let mut changes = Vec::new();
+    let mut plan = Plan::default();
     for source in roots {
         let Some(binding) = bindings.get(source) else { continue };
         let field = live_field(engine, *source, binding.path).ok_or("Missing copy key field")?;
@@ -84,13 +103,11 @@ pub(super) fn plan<'a>(
             .track
             .map(|(target, property)| (old_key.clone(), target, property));
         if let Some(existing) = segment.as_ref().and_then(|segment| segments.get(segment)) {
-            changes.push((identity(engine, field), ParamValue::Str(existing.clone())));
+            plan.write(identity(engine, *source), identity(engine, field), existing.clone());
             continue;
         }
         let (group, member) = parts(&old_key);
-        let namespace = namespaces
-            .entry(group.to_owned())
-            .or_insert_with(|| format!("copy_{}", Uuid::new_v4().simple()));
+        let namespace = plan.namespace(group);
         let key = member
             .map(|member| format!("{namespace}/{member}"))
             .filter(|key| !assigned.contains(key))
@@ -99,7 +116,7 @@ pub(super) fn plan<'a>(
         if let Some(segment) = segment {
             segments.insert(segment, key.clone());
         }
-        changes.push((identity(engine, field), ParamValue::Str(key)));
+        plan.write(identity(engine, *source), identity(engine, field), key);
     }
-    Ok(changes)
+    Ok(plan)
 }

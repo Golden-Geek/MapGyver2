@@ -120,6 +120,40 @@ fn copy_keys_bind_strings_on_spatial_rows_and_tracks() {
 }
 
 #[test]
+fn copy_indexes_require_distinct_typed_membership_paths() {
+    let mut f = rig();
+    let key = || param("key", ParamValue::Str(String::new()));
+    let link = |id| param(id, ParamValue::Reference(NodeReference::empty()));
+    f.types[0]["fields"].as_array_mut().unwrap().push(collection(
+        "index",
+        vec![
+            key(),
+            link("parent"),
+            collection("entries", vec![key(), link("target")]),
+            collection("excluded", vec![key()]),
+        ],
+    ));
+    f.source["geometry"]["duplicateKeys"] = json!({"row":["label"]});
+    let declaration = json!({
+        "collection":["index"], "key":["key"], "parent":["parent"], "entries":["entries"],
+        "entryTarget":["target"], "entryKey":["key"], "exclusions":{"collection":["excluded"],"key":["key"]}
+    });
+    f.source["geometry"]["duplicateIndex"] = declaration.clone();
+    assert!(f.prepare().unwrap().geometry.unwrap().duplicate_index.is_some());
+    for (field, invalid) in [
+        ("collection", json!(["parts"])),
+        ("entryTarget", json!(["key"])),
+        ("parent", json!(["key"])),
+        ("rowLink", json!(["parent"])),
+        ("exclusions", json!({"collection":["entries"],"key":["key"]})),
+    ] {
+        f.source["geometry"]["duplicateIndex"] = declaration.clone();
+        f.source["geometry"]["duplicateIndex"][field] = invalid;
+        assert!(f.prepare().unwrap_err().contains("geometry.duplicateIndex"));
+    }
+}
+
+#[test]
 fn camera_attachment_paths_are_typed_and_scoped() {
     let mut f = rig();
     let lens = f.types[0]["fields"][0]["definition"]["fields"].as_array_mut().unwrap();

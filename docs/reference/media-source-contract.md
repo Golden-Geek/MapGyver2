@@ -13,6 +13,7 @@ The desktop `generation` field requires minor 3. Proposals that use
 Reviewed repairs and constraint diagnostics require minor 6.
 Reviewed parameter bindings require minor 7. Owner-linked duplication requires minor 8.
 Allocating fresh member keys on duplication requires minor 9.
+Copying indexed membership and exclusions requires minor 10.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give changed authored types fresh identities. A field path
@@ -260,6 +261,37 @@ unique. A key fragment starts with a lowercase ASCII letter and contains up to
 fresh member suffix for malformed keys or conflicts. Track rows with the same
 key, target and property share the copied key. The host writes all copied keys
 in the same history entry as the copied rows.
+
+Declare `geometry.duplicateIndex` for a settings collection whose records index
+assembly members. Each record has a local String key and an entries collection.
+Each entry carries a scoped String key and a direct Reference to a member. The
+host clones records with copied members and follows the optional `parent`
+references within the index collection. It rewrites keys and targets on retained
+entries and removes the remaining entries from the copied records. An optional
+spatial `rowLink` is set from this membership so a copied row points to its
+copied record.
+
+An optional `exclusions` collection stores scoped String keys. The copy transfers
+existing exclusions and adds omitted member keys. If any physical segment of a
+key survives, that key remains a member. Typed fields outside the declared lists
+copy with their record, and references to other copied rows follow the usual
+remapping. Both copied records and new exclusions use the authored collection
+limits and share the copy's undo entry.
+
+```json
+{
+  "duplicateIndex": {
+    "collection": ["registers"],
+    "key": ["copy-key"],
+    "parent": ["base"],
+    "rowLink": ["registration"],
+    "entries": ["links"],
+    "entryTarget": ["object"],
+    "entryKey": ["copy-key"],
+    "exclusions": { "collection": ["skips"], "key": ["copy-key"] }
+  }
+}
+```
 
 **Delete** shows the affected objects, tracks and surviving references.
 Choose whether to delete the subtree or keep the children. Retained

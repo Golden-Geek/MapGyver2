@@ -23,7 +23,7 @@ pub use geometry::{Animation, Camera, Column, Geometry, Layout, Mode, Output, Ro
 pub use proposal::Policy;
 
 pub const CONTRACT: &str = "mapgyver.media.source@2";
-pub const MINOR: u32 = 9;
+pub const MINOR: u32 = 10;
 const ROOTS: &[&str] = &["settings", "cue", "layer", "clip"];
 const OPERATIONS: &[&str] = &[
     "create",
