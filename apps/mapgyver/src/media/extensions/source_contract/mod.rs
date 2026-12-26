@@ -27,7 +27,7 @@ pub use proposal::Policy;
 pub(in crate::media::extensions) use proposal::{PoseSampling, ReviewedToolService};
 
 pub const CONTRACT: &str = "mapgyver.media.source@2";
-pub const MINOR: u32 = 21;
+pub const MINOR: u32 = 22;
 const ROOTS: &[&str] = &["settings", "cue", "layer", "clip"];
 const OPERATIONS: &[&str] = &[
     "create",
@@ -97,6 +97,8 @@ pub struct Generation {
     pub repairs: bool,
     #[serde(default)]
     pub outlines: bool,
+    #[serde(default)]
+    pub inspection: bool,
 }
 
 #[derive(Deserialize)]
@@ -302,27 +304,86 @@ impl Generation {
                 .find(|m| m.id.as_str() == name)
                 .ok_or_else(|| format!("generation.service missing {name}"))
         };
-        if self.repairs
-            && !matches!(&method("preflight")?.input.root,
-            Schema::Record { fields } if fields.contains(&schema::repair_input_for(policy.bindings())))
-        {
-            return Err("generation.repairs requires the optional repair input on preflight".into());
-        }
         if self.outlines
             && !matches!(&method("preflight")?.input.root,
                 Schema::Record { fields } if fields.contains(&schema::outline_field()))
         {
             return Err("generation.outlines requires the optional outline input on preflight".into());
         }
-        let scope = &method("prepare")?.scope;
+        let prepare = method("prepare")?;
+        let scope = &prepare.scope;
         for name in ["preflight", "finish", "compose-generation"] {
             if &method(name)?.scope != scope {
                 return Err(format!("{name} has a different scope"));
             }
         }
         let output = &method("compose-generation")?.output;
-        let valid_output = if self.outlines {
-            *output == schema::outline_proposal(policy.result_schema())
+        let mut proposal = policy.result_schema();
+        if self.outlines {
+            proposal = schema::outline_proposal(proposal);
+        }
+        let inspection_context = if self.inspection {
+            let inspect = method("inspect-generation")?;
+            let Schema::Record { fields } = &inspect.input.root else {
+                return Err("inspect-generation.input must be a staged inspection record".into());
+            };
+            let context = fields
+                .iter()
+                .find(|field| field.name.as_str() == "context")
+                .ok_or("inspect-generation.input requires a declared context field")?
+                .schema
+                .clone();
+            if &inspect.scope != scope
+                || inspect.input != schema::generation_inspection_input(context.clone())
+                || inspect.output != schema::generation_inspection_result()
+            {
+                return Err("inspect-generation must share the generation scope and use typed staged observations and diagnostics".into());
+            }
+            if let Ok(refine) = method("refine-generation")
+                && (&refine.scope != scope
+                    || refine.input != inspect.input
+                    || refine.output != schema::generation_refinement_result())
+            {
+                return Err("refine-generation must share the inspection scope and return typed sample times".into());
+            }
+            let repair_context = if self.repairs {
+                match &output.root {
+                    Schema::Record { fields } => fields.iter().find_map(|field| {
+                        if field.name != "inspection" {
+                            return None;
+                        }
+                        let Schema::Record { fields } = &field.schema else {
+                            return None;
+                        };
+                        fields
+                            .iter()
+                            .find(|field| field.name == "repairContext")
+                            .map(|field| field.schema.clone())
+                    }),
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            proposal = schema::inspected_generation_proposal(proposal, context.clone(), repair_context.clone());
+            Some(repair_context.unwrap_or(context))
+        } else if method("inspect-generation").is_ok() || method("refine-generation").is_ok() {
+            return Err("Staged inspection methods require the source to opt in with generation.inspection".into());
+        } else {
+            None
+        };
+        if self.repairs {
+            let repair = if let Some(context) = inspection_context {
+                schema::inspected_repair_input(policy.bindings(), context)
+            } else {
+                schema::repair_input_for(policy.bindings())
+            };
+            if !matches!(&method("preflight")?.input.root, Schema::Record { fields } if fields.contains(&repair)) {
+                return Err("generation.repairs requires the optional repair input on preflight".into());
+            }
+        }
+        let valid_output = if self.outlines || self.inspection {
+            *output == proposal
         } else {
             policy.accepts_result_schema(output)
         };

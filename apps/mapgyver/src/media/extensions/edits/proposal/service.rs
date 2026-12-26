@@ -132,7 +132,7 @@ impl Capture {
             .map_err(|error| error.to_string())??;
         let mut advisories = Vec::new();
         let inspection_input = if let AuthoredEditReview::Prepared(prepared) = &edit
-            && let Some(observations) = &prepared.review().inspection
+            && let Some(StagedInspection::Tool(observations)) = &prepared.review().inspection
         {
             let request: Value = serde_json::from_slice(session.request()).map_err(|error| error.to_string())?;
             Some(

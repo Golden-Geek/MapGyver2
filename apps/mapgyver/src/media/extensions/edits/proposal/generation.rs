@@ -14,6 +14,145 @@ pub(super) struct Input {
     reference_images: bool,
     repairs: bool,
     outlines: bool,
+    pub(super) inspection: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Inspection {
+    context: Value,
+    sampling: Option<InspectionSampling>,
+    #[serde(rename = "repairContext")]
+    _repair_context: Option<Value>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InspectionSampling {
+    subjects: Vec<LocalId>,
+    times_ns: Vec<String>,
+}
+
+pub(super) struct Observation {
+    input: Value,
+    sampler: Option<crate::media::extensions::geometry::PoseSampler>,
+}
+
+impl Observation {
+    fn refine(&mut self, mut result: Value) -> Result<(), String> {
+        let times: Vec<String> = serde_json::from_value(result["timesNs"].take()).map_err(|error| error.to_string())?;
+        if times.is_empty() {
+            return Ok(());
+        }
+        let sampler = self.sampler.as_ref().ok_or("Missing staged sampler for refinement")?;
+        let samples = self.input["observations"]["poseSamples"]
+            .as_array_mut()
+            .ok_or("Missing initial observations for refinement")?;
+        let count = samples.len() + times.len();
+        if count > schema::MAX_GENERATION_SAMPLES as usize {
+            return Err("The refinement exceeds the staged sample capacity".into());
+        }
+        sampler.check_sample_budget(count)?;
+        let at_ns = |sample: &Value| {
+            sample["atNs"]
+                .as_str()
+                .and_then(|value| value.parse::<u64>().ok())
+                .ok_or("Invalid staged sample time")
+        };
+        let initial: BTreeSet<_> = samples.iter().map(at_ns).collect::<Result<_, _>>()?;
+        let range = initial
+            .first()
+            .zip(initial.last())
+            .ok_or("No initial sample interval")?;
+        let mut previous = *range.0;
+        let frames: Vec<_> = times
+            .iter()
+            .map(|value| {
+                let time = value.parse::<u64>().map_err(|_| "Invalid refinement time")?;
+                if time <= previous || time >= *range.1 || initial.contains(&time) {
+                    return Err("Refinement must add distinct increasing times inside the sampled interval");
+                }
+                previous = time;
+                Ok((None, time))
+            })
+            .collect::<Result<_, _>>()?;
+        let mut refined = sampler.sample(&frames)?;
+        snapshot::omit_empty_pose_fields(&mut refined);
+        samples.append(refined.as_array_mut().ok_or("Missing refined samples")?);
+        samples.sort_by_key(|sample| at_ns(sample).expect("sampled time"));
+        Ok(())
+    }
+
+    fn encode(&self) -> Result<Vec<u8>, String> {
+        serde_json::to_vec(&self.input).map_err(|error| error.to_string())
+    }
+}
+
+impl Inspection {
+    pub(super) fn observe(
+        &self,
+        capture: &Capture,
+        view: &AppEngine,
+        after: &snapshot::Snapshot,
+        snapshot: &Value,
+    ) -> Result<Observation, String> {
+        let mut observed = json!({"snapshot":snapshot,"extent":capture.extent});
+        if let Some(graph) = &capture.graph {
+            observed["reviewView"] = json!(graph.review_view);
+        }
+        if capture.timing.is_some() {
+            observed["timeline"] = capture.before["timeline"].clone();
+        }
+        let sampler = if let Some(sampling) = &self.sampling {
+            let media = view.node_id_by_uuid(capture.media.0).ok_or("Missing staged media")?;
+            let graph = capture.graph.as_ref().ok_or("The source has no staged geometry")?;
+            let selection = sampling.selection(after)?;
+            let frames = sampling.frames(capture.timing.map(|(_, duration)| duration).unwrap_or(capture.at))?;
+            let sampler = graph.generation_sampler(view, media, &selection)?;
+            let mut poses = sampler.sample(&frames)?;
+            snapshot::omit_empty_pose_fields(&mut poses);
+            observed["poseSamples"] = poses;
+            Some(sampler)
+        } else {
+            None
+        };
+        Ok(Observation {
+            input: json!({"context":self.context,"observations":observed}),
+            sampler,
+        })
+    }
+}
+
+impl InspectionSampling {
+    fn selection<'a>(&'a self, after: &snapshot::Snapshot) -> Result<Vec<(NodeUuid, &'a LocalId)>, String> {
+        let handles: BTreeMap<_, _> = after.handles.iter().map(|(uuid, handle)| (handle, *uuid)).collect();
+        let mut seen = BTreeSet::new();
+        self.subjects
+            .iter()
+            .map(|handle| {
+                if !seen.insert(handle) {
+                    return Err("Sample subjects must be distinct".into());
+                }
+                let id = handles.get(handle).ok_or("Unknown staged sample subject")?;
+                Ok((*id, handle))
+            })
+            .collect()
+    }
+
+    fn frames(&self, duration: u64) -> Result<Vec<(Option<u64>, u64)>, String> {
+        let mut previous = None;
+        self.times_ns
+            .iter()
+            .map(|value| {
+                let time: u64 = value.parse().map_err(|_| "Invalid staged sample time")?;
+                if time > duration || previous.is_some_and(|past| time <= past) {
+                    return Err("Sample times must be increasing and within the timeline".into());
+                }
+                previous = Some(time);
+                Ok((None, time))
+            })
+            .collect()
+    }
 }
 
 #[derive(Deserialize)]
@@ -63,11 +202,12 @@ pub(in crate::media::extensions) struct GenerationReview {
 struct Repair {
     routes: Vec<ApprovedRoute>,
     context: Value,
+    outline: Option<Outline>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Outline {
+pub(super) struct Outline {
     summary: String,
     items: Vec<OutlineItem>,
 }
@@ -112,7 +252,8 @@ impl Pending {
         let session = review.route_session.as_ref().ok_or("Missing generation to repair")?;
         let repair = Repair {
             routes: session.routes().cloned().collect(),
-            context: repair_context(review.data()),
+            context: repair_context(review.evaluation()),
+            outline: self.approved_outline.clone(),
         };
         self.repairs += 1;
         Ok(repair)
@@ -147,14 +288,18 @@ impl Pending {
                 notice = Some("Repair cancelled. Kept the previous draft.".into());
             }
             (Ok(candidate), Some(current))
-                if candidate.data()["changes"] == current.data()["changes"]
+                if matches!(&candidate.edit, AuthoredEditReview::Blocked(_))
+                    || (candidate.data()["changes"] == current.data()["changes"]
+                        && candidate.data()["after"] == current.data()["after"])
                     || candidate.evaluation().rank >= current.evaluation().rank =>
             {
                 self.repair_stopped = true;
                 notice = Some("The repair did not improve the proposal. Kept the previous draft.".into());
             }
             (Ok(candidate), _) => {
-                self.outline = None;
+                if let Some(approved) = self.outline.take() {
+                    self.approved_outline = Some(approved.outline);
+                }
                 self.edit = Some(candidate);
                 self.revision = Uuid::new_v4();
                 self.inspected = false;
@@ -185,7 +330,8 @@ impl Pending {
     }
 }
 
-fn repair_context(review: &Value) -> Value {
+fn repair_context(evaluation: &Evaluation) -> Value {
+    let review = &evaluation.data;
     let limit = schema::MAX_REPAIR_DIAGNOSTICS as usize;
     let mut diagnostics: Vec<_> = review["diff"]["diagnostics"]
         .as_array()
@@ -212,7 +358,11 @@ fn repair_context(review: &Value) -> Value {
             issue
         })
         .collect();
-    json!({"changes":review["changes"], "diagnostics":diagnostics, "omittedDiagnostics":omitted})
+    let mut input = json!({"changes":review["changes"], "diagnostics":diagnostics, "omittedDiagnostics":omitted});
+    if let Some(context) = &evaluation.repair_context {
+        input["inspectionContext"] = context.clone();
+    }
+    input
 }
 
 impl Sessions {
@@ -259,6 +409,7 @@ impl Sessions {
                     reference_images: generation.reference_images,
                     repairs: generation.repairs,
                     outlines: generation.outlines,
+                    inspection: generation.inspection,
                 });
                 Ok::<_, String>(capture)
             })
@@ -323,6 +474,9 @@ impl Sessions {
             } else {
                 repair.map(|repair| {
                     input["repair"] = repair.context;
+                    if let Some(outline) = repair.outline {
+                        input["outline"] = json!(outline);
+                    }
                     repair.routes
                 })
             };
@@ -338,7 +492,7 @@ impl Sessions {
             let cancel = async move {
                 cancelled.recv().await;
             };
-            let (output, session) = if let Some(routes) = routes {
+            let (output, mut session) = if let Some(routes) = routes {
                 golden_core::host::retry_reviewed_generation(
                     window,
                     action,
@@ -352,52 +506,93 @@ impl Sessions {
                 golden_core::host::generate_reviewed(window, action, config.expected.clone(), config.history, cancel)
                     .await?
             };
-            let host = host.clone();
             let usage = output.usage;
             let outlines = first && config.outlines;
-            let prepared = async_runtime::spawn_blocking(move || {
-                host.check_generation(&session).map_err(|error| error.message)?;
-                if let Some(outline) = output.output.get("outline") {
-                    if !outlines
-                        || output.output["changes"]
-                            .as_array()
-                            .is_none_or(|changes| !changes.is_empty())
-                        || output.output.get("timelineAppend").is_some()
-                    {
-                        return Err("An outline cannot contain edits or replace a reviewed draft.".into());
-                    }
-                    let outline: Outline =
-                        serde_json::from_value(outline.clone()).map_err(|error| error.to_string())?;
-                    let keys: std::collections::BTreeSet<_> = outline.items.iter().map(|item| &item.key).collect();
-                    if outline.summary.trim().is_empty()
-                        || keys.len() != outline.items.len()
-                        || outline.items.iter().any(|item| item.label.trim().is_empty())
-                    {
-                        return Err("Outline items need distinct keys and readable labels.".into());
-                    }
-                    return Ok(Generated::Outline(OutlineReview {
+            host.check_generation(&session).map_err(|error| error.message)?;
+            if let Some(outline) = output.output.get("outline") {
+                if !outlines
+                    || output.output["changes"]
+                        .as_array()
+                        .is_none_or(|changes| !changes.is_empty())
+                    || output.output.get("timelineAppend").is_some()
+                    || output.output.get("inspection").is_some()
+                {
+                    return Err("An outline cannot contain edits or replace a reviewed draft.".into());
+                }
+                let outline: Outline = serde_json::from_value(outline.clone()).map_err(|error| error.to_string())?;
+                let keys: BTreeSet<_> = outline.items.iter().map(|item| &item.key).collect();
+                if outline.summary.trim().is_empty()
+                    || keys.len() != outline.items.len()
+                    || outline.items.iter().any(|item| item.label.trim().is_empty())
+                {
+                    return Err("Outline items need distinct keys and readable labels.".into());
+                }
+                return Ok((
+                    Ok(Generated::Outline(OutlineReview {
                         outline,
                         session: Arc::new(session),
-                    }));
-                }
+                    })),
+                    usage,
+                ));
+            }
+            let stage_host = host.clone();
+            let stage_capture = capture.clone();
+            let prepared = async_runtime::spawn_blocking(move || {
                 let changes = output.output["changes"].clone();
-                let edit = match capture.stage(&host, output.output) {
+                let inspection = &output.output["inspection"];
+                let context = inspection
+                    .get("repairContext")
+                    .or_else(|| inspection.get("context"))
+                    .cloned();
+                let mut edit = match stage_capture.stage(&stage_host, output.output) {
                     Ok(edit) => edit,
                     Err(error) => {
-                        capture.current(&host)?;
-                        capture.rejected_generation(changes, error)?
+                        stage_capture.current(&stage_host)?;
+                        stage_capture.rejected_generation(changes, error)?
                     }
                 };
+                edit.review_mut().repair_context = context;
+                Ok::<_, String>(edit)
+            })
+            .await
+            .map_err(|error| error.to_string())?;
+            let reviewed = async {
+                let mut edit = prepared?;
+                let review = edit.review_mut();
+                if let Some(StagedInspection::Generation(mut observation)) = review.inspection.take() {
+                    if observation.sampler.is_some() && session.can_refine_generation() {
+                        let requested = host
+                            .refine_generation(&mut session, &observation.encode()?)
+                            .await
+                            .map_err(|error| error.message)?;
+                        observation = async_runtime::spawn_blocking(move || {
+                            observation.refine(requested)?;
+                            Ok::<_, String>(observation)
+                        })
+                        .await
+                        .map_err(|error| error.to_string())??;
+                    }
+                    let output = host
+                        .inspect_generation(&mut session, &observation.encode()?)
+                        .await
+                        .map_err(|error| error.message)?;
+                    review.add_inspection_diagnostics(diff::staged_diagnostics(
+                        &capture.before,
+                        &review.data["after"],
+                        &output,
+                        &capture.publisher.selection.package.to_string(),
+                    )?);
+                }
+                capture.current(host)?;
                 host.check_generation(&session).map_err(|error| error.message)?;
                 Ok::<_, String>(Generated::Proposal(Review {
                     edit,
                     route_session: Some(session),
                     advisories: Vec::new(),
                 }))
-            })
-            .await
-            .map_err(|error| error.to_string())?;
-            Ok::<_, String>((prepared, usage))
+            }
+            .await;
+            Ok::<_, String>((reviewed, usage))
         }
         .await;
 

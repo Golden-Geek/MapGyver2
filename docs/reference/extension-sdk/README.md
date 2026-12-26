@@ -97,6 +97,12 @@ installed recipe, a moving hierarchy expanded from an approved outline, and
 explicit replacement with a loss preview. The same candidate also reopens a
 project saved with the previous Previs archive.
 
+Minor 22 adds staged generation inspection. The inspection rig samples a
+proposed hinge track through the candidate host's private scene, reports an
+over-limit midpoint, and offers a repair before Apply. See the [media source
+contract](../media-source-contract.md#generation-and-review) for the observation
+and diagnostic schemas.
+
 Require `mapgyver.media.source` major 2, minor 7 to declare `bind` in a
 proposal policy's operations. A binding addresses two writable parameters
 inside the captured media. The anchor supplies the initial value after

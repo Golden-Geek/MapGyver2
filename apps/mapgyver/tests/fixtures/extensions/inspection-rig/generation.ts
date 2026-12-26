@@ -32,7 +32,7 @@ export function capture(
 	input: Plan['preflight']['input'],
 	features: Features
 ): Plan['preflight']['output'] {
-	const { fields } = input.snapshot;
+	const { fields, items } = input.snapshot;
 	const field = (handle: string | undefined, name: string) =>
 		fields.find(({ at }) => at.handle === handle && at.fields.length === 1 && at.fields[0] === name)
 			?.value;
@@ -48,7 +48,18 @@ export function capture(
 	)?.at.handle;
 	const position = field(sensor, 'position');
 	const pivot = field(panel, 'pivot');
-	if (!track || !hinge || !sensor || position?.kind !== 'vec3' || pivot?.kind !== 'vec3') {
+	const trackRow = items.find(({ handle }) => handle === track?.at.handle);
+	const clip = items.find(({ handle }) => handle === trackRow?.parent?.handle);
+	if (
+		!track ||
+		!hinge ||
+		!sensor ||
+		!panel ||
+		!clip?.startNs ||
+		!clip.lengthNs ||
+		position?.kind !== 'vec3' ||
+		pivot?.kind !== 'vec3'
+	) {
 		throw Error('Link the inspection hinge, panel and sensor, then bind a panel track.');
 	}
 	const previousEdit = input.repair?.changes.find(
@@ -71,6 +82,8 @@ export function capture(
 			hinge,
 			motion: track.at.handle,
 			sensor,
+			panel,
+			midpointNs: String(Number(clip.startNs) + Math.round(Number(clip.lengthNs) / 2)),
 			route: motion.handle,
 			measureRoute: clearance.handle,
 			leverMetres: Math.hypot(
@@ -162,6 +175,43 @@ export async function compose(
 				value: { kind: 'vec3', value: [0, degrees, 0] }
 			}
 		],
-		review: { diagnostics }
+		review: { diagnostics },
+		inspection: {
+			context: { limitDegrees: 52.5, panel: request.panel, midpointNs: request.midpointNs },
+			sampling: { subjects: [request.panel], timesNs: [request.midpointNs] }
+		}
+	};
+}
+
+export function inspect({
+	context,
+	observations
+}: Plan['inspect-generation']['input']): Plan['inspect-generation']['output'] {
+	const sample = observations.poseSamples?.[0];
+	const panel = sample?.selection[0];
+	const angle = panel?.localAngles?.[1];
+	if (
+		sample?.atNs !== context.midpointNs ||
+		panel?.handle !== context.panel ||
+		!panel.active ||
+		!panel.bounds ||
+		angle === undefined ||
+		sample.camera?.fov === undefined ||
+		observations.reviewView !== 'color'
+	) {
+		throw Error('The review requires an evaluated panel and its Color camera.');
+	}
+	const exceeds = Math.abs(angle) > context.limitDegrees + 0.0001;
+	return {
+		diagnostics: [
+			{
+				code: 'sampled-hinge-limit',
+				severity: exceeds ? 'error' : 'info',
+				constraint: exceeds,
+				subjects: [context.panel],
+				expected: `At most ${context.limitDegrees}° at the sampled midpoint`,
+				actual: `Staged panel rotation ${angle.toFixed(2)}° at the midpoint`
+			}
+		]
 	};
 }

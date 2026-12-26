@@ -7,6 +7,7 @@ pub(in crate::media::extensions) const MAX_TIMELINE_CLIPS: u32 = 192;
 pub(in crate::media::extensions) const MAX_PROPOSAL_TOOLS: u32 = 64;
 pub(in crate::media::extensions) const MAX_POSE_SELECTION: usize = 64;
 pub(in crate::media::extensions) const MAX_POSE_BOUNDS: usize = 256;
+pub(in crate::media::extensions) const MAX_GENERATION_SAMPLES: u32 = 256;
 
 fn optional(name: &str, schema: Schema) -> Field {
     Field {
@@ -101,6 +102,7 @@ pub(in crate::media::extensions) fn generation() -> Field {
             optional("frameGuides", Schema::Boolean),
             optional("repairs", Schema::Boolean),
             optional("outlines", Schema::Boolean),
+            optional("inspection", Schema::Boolean),
         ]),
     )
 }
@@ -358,6 +360,97 @@ pub fn outline_proposal(mut proposal: SchemaDocument) -> SchemaDocument {
     proposal
 }
 
+/// Add an optional staged review request to a generation proposal. The request
+/// is required on nonempty drafts when the source opts into inspection.
+pub fn inspected_generation_proposal(
+    mut proposal: SchemaDocument,
+    context: Schema,
+    repair_context: Option<Schema>,
+) -> SchemaDocument {
+    if let Schema::Record { fields } = &mut proposal.root {
+        let mut inspection = vec![
+            field("context", context),
+            optional(
+                "sampling",
+                record(vec![
+                    field("subjects", list(0, MAX_POSE_SELECTION as u32, id())),
+                    field("timesNs", list(1, MAX_GENERATION_SAMPLES, string(20))),
+                ]),
+            ),
+        ];
+        if let Some(repair_context) = repair_context {
+            inspection.push(optional("repairContext", repair_context));
+        }
+        fields.push(optional("inspection", record(inspection)));
+    }
+    proposal
+}
+
+/// Local input for the publisher that reviews a privately staged draft.
+pub fn generation_inspection_input(context: Schema) -> SchemaDocument {
+    let number = || Schema::Number { min: None, max: None };
+    let vector = |len| list(len, len, number());
+    let bounds = record(vec![field("min", vector(3)), field("max", vector(3))]);
+    let pose = record(vec![
+        field("atNs", string(20)),
+        field(
+            "selection",
+            list(
+                0,
+                MAX_POSE_SELECTION as u32,
+                record(vec![
+                    field("handle", id()),
+                    field("active", Schema::Boolean),
+                    field("origin", vector(3)),
+                    field("pin", vector(3)),
+                    field("rotation", vector(4)),
+                    field("scale", number()),
+                    optional("localAngles", vector(3)),
+                    optional("bounds", bounds),
+                ]),
+            ),
+        ),
+        optional(
+            "camera",
+            record(vec![
+                field("eye", vector(3)),
+                field("target", vector(3)),
+                field("roll", number()),
+                optional("fov", number()),
+                optional("focus", number()),
+            ]),
+        ),
+    ]);
+    document(record(vec![
+        field("context", context),
+        field(
+            "observations",
+            record(vec![
+                field("snapshot", record(snapshot_fields(true))),
+                extent(),
+                optional("reviewView", id()),
+                optional("timeline", snapshot_timing()),
+                optional("poseSamples", list(1, MAX_GENERATION_SAMPLES, pose)),
+            ]),
+        ),
+    ]))
+}
+
+/// Blocking errors and advisory findings from the staged draft.
+pub fn generation_inspection_result() -> SchemaDocument {
+    let mut fields = diagnostic_fields(&["info", "warning", "error"]);
+    fields.push(optional("constraint", Schema::Boolean));
+    document(record(vec![field("diagnostics", list(0, 256, record(fields)))]))
+}
+
+/// Further sample times bounded by the initial observation interval.
+pub fn generation_refinement_result() -> SchemaDocument {
+    document(record(vec![field(
+        "timesNs",
+        list(0, MAX_GENERATION_SAMPLES, string(20)),
+    )]))
+}
+
 fn timeline_append() -> Field {
     let frame = || Schema::Integer {
         min: 0,
@@ -524,6 +617,15 @@ pub fn binding_repair_input() -> Field {
     repair_input_for(true)
 }
 
+/// Repair input paired with the local context of the retained inspected draft.
+pub fn inspected_repair_input(bind: bool, context: Schema) -> Field {
+    let mut repair = repair_input_for(bind);
+    if let Schema::Record { fields } = &mut repair.schema {
+        fields.push(optional("inspectionContext", context));
+    }
+    repair
+}
+
 pub(super) fn repair_input_for(bind: bool) -> Field {
     let diagnostic = record(vec![
         field("code", id()),
@@ -552,15 +654,29 @@ pub(super) fn repair_input_for(bind: bool) -> Field {
     )
 }
 
-/// Local input for the publisher. It describes only the scoped proposal
-/// roots using local handles and typed values.
-pub fn snapshot() -> Schema {
+fn extent() -> Field {
+    let number = || Schema::Number { min: None, max: None };
+    field(
+        "extent",
+        record(vec![field("width", number()), field("height", number())]),
+    )
+}
+
+fn snapshot_timing() -> Schema {
+    record(vec![
+        field("fps", Schema::Number { min: None, max: None }),
+        field("durationNs", string(32)),
+        field("atNs", string(32)),
+    ])
+}
+
+fn snapshot_fields(staged: bool) -> Vec<Field> {
     let address = || record(vec![field("handle", id()), field("fields", list(0, 16, id()))]);
     let number = || Schema::Number { min: None, max: None };
     let unit = || string(32);
     let label = || string(1024);
     let vector = |len| vec![field("value", list(len, len, number()))];
-    let item = record(vec![
+    let mut item = vec![
         field("handle", id()),
         field("label", label()),
         field("enabled", Schema::Boolean),
@@ -572,7 +688,11 @@ pub fn snapshot() -> Schema {
         optional("timeNs", unit()),
         optional("startNs", unit()),
         optional("lengthNs", unit()),
-    ]);
+    ];
+    if staged {
+        item.push(field("effectiveEnabled", Schema::Boolean));
+        item.push(optional("layerLabel", label()));
+    }
     let value = union(vec![
         ("bool", vec![field("value", Schema::Boolean)]),
         (
@@ -596,8 +716,8 @@ pub fn snapshot() -> Schema {
             vec![optional("target", address()), optional("unavailable", Schema::Boolean)],
         ),
     ]);
-    record(vec![
-        field("items", list(0, 4096, item)),
+    vec![
+        field("items", list(0, 4096, record(item))),
         field(
             "fields",
             list(
@@ -611,22 +731,21 @@ pub fn snapshot() -> Schema {
                 ]),
             ),
         ),
+    ]
+}
+
+/// Local input for the publisher. It describes only the scoped proposal
+/// roots using local handles and typed values.
+pub fn snapshot() -> Schema {
+    let mut fields = snapshot_fields(false);
+    fields.extend([
         field("selected", list(0, 4096, id())),
         field("operations", list(1, OPERATIONS.len() as u32, keys(OPERATIONS))),
-        field(
-            "extent",
-            record(vec![field("width", number()), field("height", number())]),
-        ),
+        extent(),
         optional("reviewView", id()),
-        optional(
-            "timeline",
-            record(vec![
-                field("fps", number()),
-                field("durationNs", unit()),
-                field("atNs", unit()),
-            ]),
-        ),
-    ])
+        optional("timeline", snapshot_timing()),
+    ]);
+    record(fields)
 }
 
 pub fn request() -> SchemaDocument {

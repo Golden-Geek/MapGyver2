@@ -1,5 +1,5 @@
 import { defineExtension, schema } from '@golden/sdk';
-import { capture, compose } from './generation';
+import { capture, compose, inspect } from './generation';
 
 const settingsType = 'lab.rig:inspection-settings';
 
@@ -194,6 +194,24 @@ const changes = schema.list(
 	4096
 );
 
+const report = schema.record([
+	schema.field('code', localId),
+	schema.field('severity', schema.enum(['info', 'warning', 'error'])),
+	schema.field('subjects', schema.list(localId, 16, 1), false),
+	schema.field(
+		'time',
+		schema.record([
+			schema.field('startNs', schema.string(20)),
+			schema.field('lengthNs', schema.string(20))
+		]),
+		false
+	),
+	schema.field('expected', schema.string(512)),
+	schema.field('actual', schema.string(512)),
+	schema.field('remedy', schema.string(512), false),
+	schema.field('constraint', schema.boolean(), false)
+]);
+
 const reviewDetails = schema.record([
 	schema.field(
 		'replacements',
@@ -222,81 +240,68 @@ const reviewDetails = schema.record([
 		),
 		false
 	),
-	schema.field(
-		'diagnostics',
-		schema.list(
-			schema.record([
-				schema.field('code', localId),
-				schema.field('severity', schema.enum(['info', 'warning', 'error'])),
-				schema.field('subjects', schema.list(localId, 16, 1), false),
-				schema.field(
-					'time',
-					schema.record([
-						schema.field('startNs', schema.string(20)),
-						schema.field('lengthNs', schema.string(20))
-					]),
-					false
-				),
-				schema.field('expected', schema.string(512)),
-				schema.field('actual', schema.string(512)),
-				schema.field('remedy', schema.string(512), false),
-				schema.field('constraint', schema.boolean(), false)
-			]),
-			256,
-			1
-		),
-		false
-	)
+	schema.field('diagnostics', schema.list(report, 256, 1), false)
 ]);
 
-const capturedMedia = schema.record([
-	schema.field(
-		'items',
-		schema.list(
-			schema.record([
-				schema.field('handle', localId),
-				schema.field('label', schema.string(1024)),
-				schema.field('enabled', schema.boolean()),
-				schema.field('branch', schema.enum(['root', 'row', 'folder'])),
-				schema.field('parent', address, false),
-				schema.field('root', schema.enum(['settings', 'cue', 'layer', 'clip']), false),
-				schema.field('schema', schema.string(192), false),
-				schema.field('ownerLabel', schema.string(1024), false),
-				schema.field('timeNs', nanoseconds, false),
-				schema.field('startNs', nanoseconds, false),
-				schema.field('lengthNs', nanoseconds, false)
-			]),
-			4096
-		)
-	),
-	schema.field(
-		'fields',
-		schema.list(
-			schema.record([
-				schema.field('at', address),
-				schema.field('label', schema.string(1024)),
-				schema.field(
-					'value',
-					schema.taggedUnion('kind', [
-						schema.variant('bool', [schema.field('value', schema.boolean())]),
-						schema.variant('int', [schema.field('value', schema.integer(-2147483648, 2147483647))]),
-						schema.variant('float', [schema.field('value', schema.number())]),
-						schema.variant('str', [schema.field('value', schema.string(65536))]),
-						schema.variant('enum', [schema.field('value', localId)]),
-						schema.variant('vec2', [schema.field('value', schema.list(schema.number(), 2, 2))]),
-						schema.variant('vec3', [schema.field('value', schema.list(schema.number(), 3, 3))]),
-						schema.variant('color', [schema.field('value', schema.list(schema.number(), 4, 4))]),
-						schema.variant('reference', [
-							schema.field('target', address, false),
-							schema.field('unavailable', schema.boolean(), false)
-						])
+const capturedItem = schema.record([
+	schema.field('handle', localId),
+	schema.field('label', schema.string(1024)),
+	schema.field('enabled', schema.boolean()),
+	schema.field('branch', schema.enum(['root', 'row', 'folder'])),
+	schema.field('parent', address, false),
+	schema.field('root', schema.enum(['settings', 'cue', 'layer', 'clip']), false),
+	schema.field('schema', schema.string(192), false),
+	schema.field('ownerLabel', schema.string(1024), false),
+	schema.field('timeNs', nanoseconds, false),
+	schema.field('startNs', nanoseconds, false),
+	schema.field('lengthNs', nanoseconds, false)
+]);
+
+const capturedFields = schema.field(
+	'fields',
+	schema.list(
+		schema.record([
+			schema.field('at', address),
+			schema.field('label', schema.string(1024)),
+			schema.field(
+				'value',
+				schema.taggedUnion('kind', [
+					schema.variant('bool', [schema.field('value', schema.boolean())]),
+					schema.variant('int', [schema.field('value', schema.integer(-2147483648, 2147483647))]),
+					schema.variant('float', [schema.field('value', schema.number())]),
+					schema.variant('str', [schema.field('value', schema.string(65536))]),
+					schema.variant('enum', [schema.field('value', localId)]),
+					schema.variant('vec2', [schema.field('value', schema.list(schema.number(), 2, 2))]),
+					schema.variant('vec3', [schema.field('value', schema.list(schema.number(), 3, 3))]),
+					schema.variant('color', [schema.field('value', schema.list(schema.number(), 4, 4))]),
+					schema.variant('reference', [
+						schema.field('target', address, false),
+						schema.field('unavailable', schema.boolean(), false)
 					])
-				),
-				schema.field('readOnly', schema.boolean())
-			]),
-			4096
-		)
-	),
+				])
+			),
+			schema.field('readOnly', schema.boolean())
+		]),
+		4096
+	)
+);
+const capturedExtent = schema.field(
+	'extent',
+	schema.record([schema.field('width', schema.number()), schema.field('height', schema.number())])
+);
+const capturedView = schema.field('reviewView', localId, false);
+const capturedTimeline = schema.field(
+	'timeline',
+	schema.record([
+		schema.field('fps', schema.number()),
+		schema.field('durationNs', nanoseconds),
+		schema.field('atNs', nanoseconds)
+	]),
+	false
+);
+const capturedMedia = schema.record([
+	schema.field('items', schema.list(capturedItem, 4096)),
+	capturedFields,
 	schema.field('selected', schema.list(localId, 4096)),
 	schema.field(
 		'operations',
@@ -306,22 +311,16 @@ const capturedMedia = schema.record([
 			1
 		)
 	),
-	schema.field(
-		'extent',
-		schema.record([schema.field('width', schema.number()), schema.field('height', schema.number())])
-	),
-	schema.field('reviewView', localId, false),
-	schema.field(
-		'timeline',
-		schema.record([
-			schema.field('fps', schema.number()),
-			schema.field('durationNs', nanoseconds),
-			schema.field('atNs', nanoseconds)
-		]),
-		false
-	)
+	capturedExtent,
+	capturedView,
+	capturedTimeline
 ]);
 
+const inspectionContext = schema.record([
+	schema.field('limitDegrees', schema.number()),
+	schema.field('panel', localId),
+	schema.field('midpointNs', schema.string(20))
+]);
 const repairInput = schema.record([
 	schema.field('changes', changes),
 	schema.field(
@@ -349,7 +348,8 @@ const repairInput = schema.record([
 			1
 		)
 	),
-	schema.field('omittedDiagnostics', schema.integer(0, 4294967295))
+	schema.field('omittedDiagnostics', schema.integer(0, 4294967295)),
+	schema.field('inspectionContext', inspectionContext, false)
 ]);
 
 const localRequest = schema.record([
@@ -358,12 +358,110 @@ const localRequest = schema.record([
 	schema.field('summary', schema.string(8192)),
 	schema.field('route', schema.string(256)),
 	schema.field('sensor', localId),
+	schema.field('panel', localId),
+	schema.field('midpointNs', schema.string(20)),
 	schema.field('measureRoute', localId),
 	schema.field('leverMetres', schema.number(0, 1000)),
 	schema.field('limitMetres', schema.number(0, 1000))
 ]);
 
 const answer = schema.record([schema.field('degrees', schema.integer(0, 170))]);
+const sampleTime = schema.string(20);
+const vec3 = schema.list(schema.number(), 3, 3);
+const observation = schema.record([
+	schema.field('atNs', sampleTime),
+	schema.field(
+		'selection',
+		schema.list(
+			schema.record([
+				schema.field('handle', localId),
+				schema.field('active', schema.boolean()),
+				schema.field('origin', vec3),
+				schema.field('pin', vec3),
+				schema.field('rotation', schema.list(schema.number(), 4, 4)),
+				schema.field('scale', schema.number()),
+				schema.field('localAngles', vec3, false),
+				schema.field(
+					'bounds',
+					schema.record([schema.field('min', vec3), schema.field('max', vec3)]),
+					false
+				)
+			]),
+			64
+		)
+	),
+	schema.field(
+		'camera',
+		schema.record([
+			schema.field('eye', vec3),
+			schema.field('target', vec3),
+			schema.field('roll', schema.number()),
+			schema.field('fov', schema.number(), false),
+			schema.field('focus', schema.number(), false)
+		]),
+		false
+	)
+]);
+const stagedObservations = schema.record([
+	schema.field(
+		'snapshot',
+		schema.record([
+			schema.field(
+				'items',
+				schema.list(
+					schema.record([
+						schema.field('handle', localId),
+						schema.field('label', schema.string(1024)),
+						schema.field('enabled', schema.boolean()),
+						schema.field('branch', schema.enum(['root', 'row', 'folder'])),
+						schema.field('parent', address, false),
+						schema.field('root', schema.enum(['settings', 'cue', 'layer', 'clip']), false),
+						schema.field('schema', schema.string(192), false),
+						schema.field('ownerLabel', schema.string(1024), false),
+						schema.field('timeNs', nanoseconds, false),
+						schema.field('startNs', nanoseconds, false),
+						schema.field('lengthNs', nanoseconds, false),
+						schema.field('effectiveEnabled', schema.boolean()),
+						schema.field('layerLabel', schema.string(1024), false)
+					]),
+					4096
+				)
+			),
+			capturedFields
+		])
+	),
+	capturedExtent,
+	capturedView,
+	capturedTimeline,
+	schema.field('poseSamples', schema.list(observation, 256, 1), false)
+]);
+const inspectionRequest = schema.record([
+	schema.field('context', inspectionContext),
+	schema.field(
+		'sampling',
+		schema.record([
+			schema.field('subjects', schema.list(localId, 64)),
+			schema.field('timesNs', schema.list(sampleTime, 256, 1))
+		]),
+		false
+	)
+]);
+const frame = schema.integer(0, 9007199254740991);
+const appendedClip = schema.record([
+	schema.field('handle', localId),
+	schema.field('label', schema.string(128)),
+	schema.field('startFrame', frame),
+	schema.field('endFrame', frame)
+]);
+const timelineAppend = schema.list(
+	schema.record([
+		schema.field('handle', localId),
+		schema.field('label', schema.string(128)),
+		schema.field('clips', schema.list(appendedClip, 192, 1))
+	]),
+	16,
+	1
+);
 
 export default defineExtension({
 	authoredTypes: [
@@ -457,7 +555,10 @@ export default defineExtension({
 								definition: {
 									kind: 'parameter',
 									default: { Float: 5 },
-									constraints: { policy: 'Reject', range: { kind: 'uniform', min: 0.01, max: 1000 } }
+									constraints: {
+										policy: 'Reject',
+										range: { kind: 'uniform', min: 0.01, max: 1000 }
+									}
 								}
 							}
 						],
@@ -1136,6 +1237,7 @@ export default defineExtension({
 					frameSize: true,
 					referenceImages: true,
 					repairs: true,
+					inspection: true,
 					service: 'lab.rig.plan@1',
 					settings: [
 						{
@@ -1561,8 +1663,25 @@ export default defineExtension({
 					output: schema.document(
 						schema.record([
 							schema.field('changes', changes),
-							schema.field('review', reviewDetails, false)
+							schema.field('review', reviewDetails, false),
+							schema.field('timelineAppend', timelineAppend, false),
+							schema.field('inspection', inspectionRequest, false)
 						])
+					),
+					scope: 'plan'
+				},
+				{
+					budget: { maxInputBytes: 196608, maxOutputBytes: 196608, timeoutMs: 400 },
+					handler: 'inspect-generation',
+					id: 'inspect-generation',
+					input: schema.document(
+						schema.record([
+							schema.field('context', inspectionContext),
+							schema.field('observations', stagedObservations)
+						])
+					),
+					output: schema.document(
+						schema.record([schema.field('diagnostics', schema.list(report, 256))])
 					),
 					scope: 'plan'
 				}
@@ -1575,7 +1694,7 @@ export default defineExtension({
 		{
 			id: 'mapgyver.media.source',
 			major: 2,
-			minMinor: 17,
+			minMinor: 22,
 			owner: null
 		},
 		{
@@ -1588,13 +1707,13 @@ export default defineExtension({
 	usesServices: [
 		{
 			key: 'lab.rig.plan@1',
-			methods: ['compose-generation', 'finish', 'preflight', 'prepare'],
+			methods: ['compose-generation', 'finish', 'inspect-generation', 'preflight', 'prepare'],
 			minMinor: 0,
 			optional: false,
 			owner: 'lab.rig'
 		}
 	],
-	version: '1.3.0',
+	version: '1.4.0',
 	views: [
 		{
 			id: 'assembly-tools',
@@ -1620,5 +1739,6 @@ export default defineExtension({
 		}));
 		context.services.bind('finish', (result) => result);
 		context.services.bind('compose-generation', (input, { features }) => compose(input, features));
+		context.services.bind('inspect-generation', inspect);
 	}
 });

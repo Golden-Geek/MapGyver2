@@ -7,6 +7,7 @@ use golden_core::extensions::ExtensionCatalogContext;
 use golden_timeline::{extensions::TimelineBinding, nodes::CLIP};
 use pose::{Clock, Draw, Sample};
 mod review;
+pub(in crate::media::extensions) use review::PoseSampler;
 #[cfg(all(test, feature = "media-source-v2"))]
 mod tests;
 

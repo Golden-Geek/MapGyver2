@@ -390,6 +390,20 @@ impl Diff {
     }
 }
 
+pub(super) fn staged_diagnostics(
+    before: &Value,
+    after: &Value,
+    result: &Value,
+    package: &str,
+) -> Result<Vec<Diagnostic>, String> {
+    let duration_ns = before["timeline"]["durationNs"]
+        .as_str()
+        .and_then(|value| value.parse().ok());
+    let before = Indexed::new(before, None, None)?;
+    let after = Indexed::new(after, None, None)?;
+    Metadata::read(result)?.diagnostics(&before, &after, duration_ns, package)
+}
+
 pub(super) fn compare(
     before: &Value,
     after: &Value,

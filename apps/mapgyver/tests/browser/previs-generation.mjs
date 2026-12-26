@@ -77,13 +77,13 @@ const {
 const { page } = native;
 const model = await localGenerationModel('fixture/previs-planning', {
 	check(payload) {
-		assert.deepEqual(payload.response_format.json_schema.schema.required.toSorted(), [
-			'inferredCounts',
-			'interpretation',
-			'limitations',
-			'operations',
-			'outline'
-		]);
+		const required = payload.response_format.json_schema.schema.required.toSorted();
+		assert.deepEqual(
+			required,
+			required.includes('checks')
+				? ['checks', 'inferredCounts', 'interpretation', 'limitations', 'operations', 'outline']
+				: ['interpretation', 'limitations', 'operations']
+		);
 		assert.match(payload.messages[0].content, /fixed finish schema/);
 	}
 });
@@ -96,8 +96,9 @@ const proposal = (operation, interpretation, limitations = []) => ({
 	operations: [operation]
 });
 const one = (value) => (value === undefined ? [] : [value]);
-const modelPlan = ({ outline, inferredCounts, operations, ...notes }) => ({
+const modelPlan = ({ outline, inferredCounts, operations, checks = [], ...notes }) => ({
 	...notes,
+	checks,
 	inferredCounts: one(inferredCounts),
 	outline: one(
 		outline && {
@@ -106,6 +107,10 @@ const modelPlan = ({ outline, inferredCounts, operations, ...notes }) => ({
 		}
 	),
 	operations: operations.map((operation) => {
+		if (operation.kind === 'camera') {
+			const { cuts, ...base } = operation;
+			return { ...base, cuts: one(cuts) };
+		}
 		if (operation.kind !== 'assembly') return operation;
 		const { repeat, parts, ...assembly } = operation;
 		return {
@@ -172,10 +177,10 @@ try {
 		for (const [field, next] of Object.entries(fields)) await set(child(inputs, field), next);
 	};
 	const review = page.getByRole('dialog', { name: /Generate.*Planning review/ });
-	const openMediaAction = async (name) => {
+	const openMediaAction = async (name, source = media()) => {
 		await page.locator('.gc-dv-tab[data-content-panel-id="media-manager"]').click();
 		await page
-			.locator(`section[data-panel-id="media-manager"] [data-tree-node-id="${media().node_id}"]`)
+			.locator(`section[data-panel-id="media-manager"] [data-tree-node-id="${source.node_id}"]`)
 			.first()
 			.getByRole('button', { name, exact: true })
 			.click();
@@ -430,11 +435,37 @@ try {
 			}
 		]
 	});
+	expansion.checks = [
+		{
+			kind: 'hinge',
+			subject: 'tripleleaf/leaf',
+			axis: 'y',
+			minDegrees: 0,
+			maxDegrees: 90,
+			startS: 0,
+			endS: 1
+		},
+		{
+			kind: 'hold',
+			subject: 'plinth',
+			toleranceMetres: 0.001,
+			toleranceDegrees: 0.001,
+			startS: 0,
+			endS: 1
+		},
+		{
+			kind: 'timing',
+			subject: 'tripleleaf/leaf',
+			property: 'rotation',
+			intervals: [{ startS: 0, endS: 1 }]
+		}
+	];
 	model.replyWith(modelPlan(expansion));
 	assert.equal(model.calls.length, outlineRequests);
 	await review.getByRole('button', { name: 'Approve outline and expand' }).click();
 	await review.getByRole('list', { name: 'Proposed changes' }).waitFor();
 	assert.equal(model.calls.length, outlineRequests + 1);
+	await review.getByText(/^Reviewed \d+ sampled poses/).waitFor();
 	assert.equal(prompt().stage, 'expand');
 	assert.deepEqual(prompt().outline, outline);
 	assert.equal(count('surfaces'), 7);
@@ -520,6 +551,176 @@ try {
 	assert(node(timeline.uuid));
 	proof.cases.push('preview scene and track losses before applying an explicit replacement');
 
+	const configure = (width, height) =>
+		intent({
+			kind: 'invokeAppOperation',
+			namespace: 'mapgyver.media',
+			operation: 'edit',
+			payload: {
+				kind: 'ConfigureMediaResolution',
+				media: reference.media,
+				size: { kind: 'Fixed', extent: { width, height } }
+			}
+		});
+	const french = 'Cadrez le transporteur de 150 × 50 × 60 m à 10° avec une marge de 10 %.';
+	await brief(french);
+	const carrier = proposal(
+		{
+			kind: 'assembly',
+			key: 'transporteur',
+			label: 'Transporteur',
+			position: [0, 40, 0],
+			rotation: zero,
+			parts: [
+				{
+					id: 'coque',
+					label: 'Coque',
+					position: zero,
+					rotation: zero,
+					shape: 'box',
+					size: [150, 50, 60],
+					color
+				}
+			]
+		},
+		'Le transporteur est cadré avec son objectif de 10°.'
+	);
+	carrier.operations.push({
+		kind: 'camera',
+		eye: [0, 40, -900],
+		target: [0, 40, 0],
+		fov: 10
+	});
+	carrier.checks = [
+		{ kind: 'framing', subjects: ['transporteur'], startS: 0, endS: 1, margin: 0.1 }
+	];
+	await configure(384, 480);
+	await start(carrier);
+	const framing = review.getByText(/The far clip allows less than 970\.00 m/).first();
+	await framing.waitFor();
+	assert.equal(prompt().intent.brief, french);
+	assert.equal(await review.getByRole('button', { name: 'Apply changes' }).count(), 0);
+	const conflict = await framing.innerText();
+	await review.getByRole('button', { name: 'Cancel', exact: true }).click();
+	await review.waitFor({ state: 'hidden' });
+	await refresh();
+	assert.equal(count('surfaces'), 1);
+	await configure(350, 270);
+	const shortCamera = structuredClone(carrier);
+	shortCamera.operations[1].eye = [0, 40, -200];
+	await start(shortCamera);
+	await review.getByText('extension:studio.previs · bounds-screen-clip', { exact: true }).waitFor();
+	assert.equal(await review.getByRole('button', { name: 'Apply changes' }).count(), 0);
+	const patch = modelPlan(
+		proposal(carrier.operations[1], 'The camera backs up and retains the 10° lens.')
+	);
+	model.replyWith({
+		interpretation: patch.interpretation,
+		limitations: patch.limitations,
+		operations: patch.operations
+	});
+	await review.getByRole('button', { name: 'Request repair', exact: true }).click();
+	await review.getByText('The repair improved the proposal.', { exact: true }).waitFor();
+	const feedback = prompt().repair;
+	assert.deepEqual(
+		feedback.operations.map(({ kind }) => kind),
+		['camera']
+	);
+	assert.deepEqual(feedback.keep, ['transporteur']);
+	assert.equal(feedback.issues[0].code, 'bounds-screen-clip');
+	assert.deepEqual(feedback.requirements, carrier.checks);
+	await review
+		.getByText('Reviewed 9 sampled poses. Changes between samples can be missed.', { exact: true })
+		.waitFor();
+	await apply(1, 2);
+	const auditedCamera = child(settings(), 'camera');
+	assert.equal(child(auditedCamera, 'fov').data.param.value.Float, 10);
+	assert.deepEqual(child(auditedCamera, 'eye').data.param.value.Vec3, [0, 40, -900]);
+	proof.cases.push({ stage: 'review the French carrier brief on both outputs', conflict, fov: 10 });
+
+	await brief('Cut to the new view at 0.5 seconds and keep the carrier.', {
+		scope: { Enum: 'revise-shot' },
+		subjects: { Int: 0 },
+		parts: { Int: 0 },
+		still: { Bool: false }
+	});
+	const cut = { atS: 0.5, eye: [200, 45, -800], target: [0, 40, 0], fov: 30 };
+	const cutDraft = proposal(
+		{
+			kind: 'camera',
+			eye: [0, 40, -900],
+			target: [0, 40, 0],
+			fov: 10,
+			cuts: [cut]
+		},
+		'A hard cut changes the view halfway through the shot.'
+	);
+	cutDraft.checks = [{ kind: 'cut', ...cut }];
+	const retained = authoredIds();
+	await start(cutDraft);
+	await review
+		.getByText('Reviewed 2 sampled poses. Changes between samples can be missed.', { exact: true })
+		.waitFor();
+	await apply(1, 2);
+	const cameraAt = async (positionMs) => {
+		await set(child(timeline, 'position_ms'), { Float: positionMs });
+		const pose = await intent({
+			kind: 'invokeAppOperation',
+			namespace: 'mapgyver.media',
+			operation: 'spatialScene',
+			payload: { media: media().node_id }
+		});
+		return pose.guides;
+	};
+	const fps = child(timeline, 'fps').data.param.value.Int;
+	const previousView = await cameraAt(500 - 1000 / fps);
+	const cutView = await cameraAt(500);
+	assert.deepEqual(previousView.eye, [0, 40, -900]);
+	assert.equal(previousView.fov, 10);
+	assert.deepEqual(cutView.eye, cut.eye);
+	assert.equal(cutView.fov, cut.fov);
+	assert.deepEqual(authoredIds(), retained);
+	proof.cases.push({
+		stage: 'stage and apply a hard camera cut',
+		before: previousView.eye,
+		after: cutView.eye
+	});
+
+	const empty = await createScene(intent, 'Empty environment');
+	await refresh();
+	const environment = () => sceneSettings({ child, node }, empty.media);
+	const environmentInputs = child(environment(), 'generation');
+	await set(child(environmentInputs, 'brief'), { Str: 'A violet gradient sky in an empty scene.' });
+	await set(child(environmentInputs, 'subjects'), { Int: 0 });
+	await set(child(environmentInputs, 'parts'), { Int: 0 });
+	model.replyWith(
+		modelPlan(
+			proposal(
+				{
+					kind: 'background',
+					top: [0.2, 0.1, 0.4, 1],
+					bottom: [0.05, 0.02, 0.1, 1]
+				},
+				'An empty gradient environment.'
+			)
+		)
+	);
+	await openMediaAction('Generate with AI', node(empty.media));
+	const environmentReview = page.getByRole('dialog', { name: /Generate.*Empty environment/ });
+	await environmentReview.getByRole('button', { name: 'Generate', exact: true }).click();
+	await environmentReview.getByText('An empty gradient environment.', { exact: true }).waitFor();
+	assert.equal(prompt().intent.scope, 'create');
+	await environmentReview.getByRole('button', { name: 'Apply changes', exact: true }).click();
+	await environmentReview.waitFor({ state: 'hidden' });
+	await refresh();
+	assert.equal(children(child(environment(), 'entities')).length, 0);
+	assert.equal(children(child(environment(), 'surfaces')).length, 0);
+	assert.equal(
+		child(child(child(environment(), 'world'), 'background'), 'kind').data.param.value.Enum,
+		'gradient'
+	);
+	proof.cases.push('review and apply an environment-only brief without adding geometry');
+
 	await verifyHost();
 	assert.deepEqual(errors, []);
 } catch (error) {
@@ -531,6 +732,7 @@ try {
 		uiErrors: errors
 	};
 	console.error(JSON.stringify(proof.failure));
+	await writeFile(join(root, 'app.log'), native.log());
 	throw error;
 } finally {
 	await writeFile(join(root, 'previs-generation.json'), JSON.stringify(proof, null, 2));

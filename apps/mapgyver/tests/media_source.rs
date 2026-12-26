@@ -436,6 +436,46 @@ fn generation_outlines_require_a_declared_input_and_output() {
 }
 
 #[test]
+fn generation_inspection_requires_local_observations_and_the_generation_scope() {
+    let mut fixture = rig();
+    let policy = fixture.prepare().unwrap().proposals.unwrap();
+    fixture.source["generation"]["inspection"] = json!(true);
+    assert!(fixture.prepare().unwrap_err().contains("missing inspect-generation"));
+    let mut inspection = fixture.service.methods[0].clone();
+    inspection.id = "inspect-generation".parse().unwrap();
+    inspection.handler = Some("inspect-generation".parse().unwrap());
+    let context = Schema::Boolean;
+    inspection.input = schema::generation_inspection_input(context.clone());
+    inspection.output = schema::generation_inspection_result();
+    fixture.service.methods.push(inspection.clone());
+    assert!(fixture.prepare().unwrap_err().contains("compose-generation.output"));
+    fixture.service.methods[2].output = schema::inspected_generation_proposal(policy.result_schema(), context, None);
+    assert!(fixture.prepare().unwrap().generation.unwrap().inspection);
+
+    let mut refinement = inspection.clone();
+    refinement.id = "refine-generation".parse().unwrap();
+    refinement.handler = Some("refine-generation".parse().unwrap());
+    refinement.output = schema::generation_refinement_result();
+    fixture.service.methods.push(refinement);
+    assert!(fixture.prepare().is_ok());
+    fixture.service.methods[6].scope = "other".parse().unwrap();
+    assert!(fixture.prepare().unwrap_err().contains("share the inspection scope"));
+    fixture.service.methods.pop();
+
+    fixture.service.methods[5].scope = "other".parse().unwrap();
+    assert!(fixture.prepare().unwrap_err().contains("share the generation scope"));
+    fixture.service.methods[5] = inspection;
+    fixture.source["generation"]["repairs"] = json!(true);
+    let Schema::Record { fields } = &mut fixture.service.methods[4].input.root else {
+        unreachable!();
+    };
+    fields.push(schema::inspected_repair_input(false, Schema::Boolean));
+    assert!(fixture.prepare().unwrap().generation.unwrap().repairs);
+    fixture.source["generation"]["inspection"] = json!(false);
+    assert!(fixture.prepare().unwrap_err().contains("require the source to opt in"));
+}
+
+#[test]
 fn rejects_aliases_paths_and_views_before_activation() {
     for (pointer, value, why) in [
         ("/generation/settings/1/alias", json!("lensSpeed"), "duplicate"),

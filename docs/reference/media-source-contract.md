@@ -72,6 +72,36 @@ used by manual editing. The workbench keeps the approved generation with
 the staged edit and verifies both at Apply. Discard cancels an outstanding
 request and releases the staged changes.
 
+Set `generation.inspection` to `true` and require media source 2 minor 22
+to check the staged draft. Publish `inspect-generation` in the same service
+and scope. Use the
+[inspection schemas](../../apps/mapgyver/src/media/extensions/source_contract/schema.rs)
+to extend the composed proposal with an `inspection` request and to declare
+the inspector's input and output. Declare the same typed `context` in both
+methods. Include the request on every draft that proposes changes. An outline
+or an already-blocked result with no edits does not need inspection.
+
+The inspector receives the staged package `context` and local
+`observations`. Observations include the staged authored snapshot, review
+extent, view and timeline where available. To measure animation, include
+`sampling` with distinct staged spatial row handles in `subjects` and strictly
+increasing nanosecond strings in `timesNs`. The host evaluates the requested
+times on the staged scene. It accepts up to 256 times, 64 subjects and 256
+subject samples per request. Each sample has the camera and its selected rows'
+posed bounds and transforms when available. Choose times within the sequence
+and account for motion between samples when reporting the findings.
+
+An optional `refine-generation` method takes the same local input and returns
+a `timesNs` list. Use it to request additional samples between the endpoints
+of the initial observation set. All times must be distinct and increasing.
+The host samples the same staged pose graph once more within the original
+budget and runs final inspection with the combined observations.
+
+An `error` from inspection blocks Apply. Warnings and failed constraints
+enter the same ranking and repair path as other review diagnostics. The
+inspector's evidence stays local. Select the brief summaries and diagnostics
+needed for a repair before sending model-facing text.
+
 Set `generation.outlines` to `true` to add an outline stage. Declare the optional
 `outline` field on preflight and append that same field to the policy's complete
 typed proposal schema for `compose-generation`. An outline has a summary and
@@ -93,6 +123,10 @@ to the preflight input. Keep `repair` available for the host. A retry supplies
 the same captured project inputs and an object with the best draft's `changes`,
 up to 64 actionable `diagnostics` and the count in `omittedDiagnostics`. Use
 that feedback to prepare a corrected proposal against the original snapshot.
+When inspection is enabled, declare the optional typed `inspectionContext`
+field in the repair record. The retained context lets a service keep the
+original requirements and ask for scoped model edits. An approved outline
+continues to constrain its repairs.
 Return the same approved routes. The host checks the route identities and
 revisions before model dispatch.
 

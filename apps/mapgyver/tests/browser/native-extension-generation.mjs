@@ -198,6 +198,9 @@ try {
 	assert.equal(await generation.getByRole('listitem').count(), 2);
 	await generation.getByText('The motion kit calibrated the angle', { exact: true }).waitFor();
 	await generation.getByText('Sensor travel 2.113 m', { exact: true }).waitFor();
+	await generation
+		.getByText('Staged panel rotation 25.00° at the midpoint', { exact: true })
+		.waitFor();
 	const captured = JSON.parse(model.calls[1].messages[1].content);
 	const { lensSpeed, motorSpeed, cueSpeeds, reviewView } = captured;
 	assert.deepEqual(
@@ -356,6 +359,35 @@ try {
 	await intent({ kind: 'undo' });
 	await until(() => endAngle() === 180);
 	proof.cases.push(stage);
+
+	stage = 'block a staged hinge limit violation and repair it against the same clip';
+	model.replyWith(105, 75);
+	const modelCall = model.calls.length;
+	await startGeneration();
+	await generation
+		.getByText('Staged panel rotation 55.00° at the midpoint', { exact: true })
+		.waitFor();
+	assert.equal(await generation.getByRole('button', { name: 'Apply changes' }).count(), 0);
+	await refresh();
+	assert.equal(endAngle(), 180);
+	await generation.getByRole('button', { name: 'Request repair' }).click();
+	await generation.getByText('The repair improved the proposal.', { exact: true }).waitFor();
+	await generation
+		.getByText('Staged panel rotation 40.00° at the midpoint', { exact: true })
+		.waitFor();
+	assert.equal(model.calls.length, modelCall + 2);
+	const hingeLimit = JSON.parse(model.calls[modelCall + 1].messages[1].content).repair
+		.diagnostics[0];
+	assert.equal(hingeLimit.code, 'sampled-hinge-limit');
+	assert.equal(hingeLimit.severity, 'error');
+	assert.equal(hingeLimit.constraint, true);
+	assert.equal(hingeLimit.subjects.length, 1);
+	assert.equal(hingeLimit.subjectPaths, undefined);
+	await generation.getByRole('button', { name: 'Apply changes' }).click();
+	await until(() => endAngle() === 80);
+	await intent({ kind: 'undo' });
+	await until(() => endAngle() === 180);
+	proof.cases.push({ stage, issue: hingeLimit.code, sampledBefore: 55, sampledAfter: 40 });
 
 	stage = 'measure the linked sensor against its authored travel limit';
 	await set(child(node(motor.uuid), 'clearance'), { Float: 1 });

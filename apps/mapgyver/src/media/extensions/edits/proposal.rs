@@ -237,6 +237,11 @@ impl Capture {
 
     fn stage(self: &Arc<Self>, host: &Host, mut result: Value) -> Result<AuthoredEditReview<Evaluation>, String> {
         self.current(host)?;
+        let inspection = result.as_object_mut().and_then(|fields| fields.remove("inspection"));
+        let inspect = self.generation.as_ref().is_some_and(|input| input.inspection);
+        if inspection.is_some() && !inspect {
+            return Err("The generation source did not declare staged inspection".into());
+        }
         self.policy.check_result(&result)?;
         let metadata = diff::Metadata::read(&result["review"])?;
         if result["changes"].as_array().is_some_and(Vec::is_empty) && result.get("timelineAppend").is_none() {
@@ -246,6 +251,14 @@ impl Capture {
             }
             return Ok(self.blocked_review(result["changes"].take(), diff));
         }
+        let inspection = if inspect {
+            Some(
+                serde_json::from_value(inspection.ok_or("Missing staged inspection request")?)
+                    .map_err(|error| error.to_string())?,
+            )
+        } else {
+            None
+        };
         let (bindings, insertions) = if let Some(append) = result.get("timelineAppend") {
             let layers = serde_json::from_value(append.clone()).map_err(|error| error.to_string())?;
             let capture = self.clone();
@@ -267,9 +280,9 @@ impl Capture {
                 view,
                 &summary.created,
                 Some(&capture.before_addresses),
-                false,
+                inspect,
             )?;
-            capture.evaluate(view, summary, after, changes, &metadata, removals)
+            capture.evaluate(view, summary, after, changes, &metadata, removals, inspection.as_ref())
         };
         let prepared = if insertions.is_empty() {
             host.review_authored_edits(Some(self.context.clone()), scope, edits, review)
@@ -289,6 +302,7 @@ impl Capture {
         changes: Value,
         metadata: &diff::Metadata,
         removals: &BTreeSet<RemovalConflict>,
+        generation_inspection: Option<&generation::Inspection>,
     ) -> Result<Evaluation, String> {
         let mut data = after.data();
         let inspection = if let Some(inspection) = self
@@ -326,7 +340,13 @@ impl Capture {
                 snapshot::omit_empty_pose_fields(&mut samples);
                 observed["poseSamples"] = samples;
             }
-            Some(observed)
+            Some(StagedInspection::Tool(observed))
+        } else if let Some(inspection) = generation_inspection
+            && removals.is_empty()
+        {
+            Some(StagedInspection::Generation(
+                inspection.observe(self, view, &after, &data)?,
+            ))
         } else {
             None
         };
@@ -399,11 +419,7 @@ impl Capture {
             review["pose"] =
                 json!({"atNs":sample["at"],"reviewView":graph.review_view,"extent":self.extent,"objects":objects});
         }
-        Ok(Evaluation {
-            data: review,
-            rank: diff.rank(),
-            inspection,
-        })
+        Ok(Evaluation::new(review, diff, inspection))
     }
 
     fn unchanged_diff(&self, metadata: &diff::Metadata) -> Result<diff::Diff, String> {
@@ -426,11 +442,7 @@ impl Capture {
             "canApply":false,
             "resources":{"outputPixels": u64::from(self.extent.width()) * u64::from(self.extent.height())}
         });
-        AuthoredEditReview::Blocked(Evaluation {
-            data,
-            rank: diff.rank(),
-            inspection: None,
-        })
+        AuthoredEditReview::Blocked(Evaluation::new(data, diff, None))
     }
 
     fn rejected_generation(&self, changes: Value, error: String) -> Result<AuthoredEditReview<Evaluation>, String> {
@@ -456,6 +468,7 @@ struct Pending {
     revision: Uuid,
     edit: Option<Review>,
     outline: Option<generation::OutlineReview>,
+    approved_outline: Option<generation::Outline>,
     inspected: bool,
     generating: Option<tauri::async_runtime::Sender<()>>,
     repairs: u8,
@@ -465,7 +478,39 @@ struct Pending {
 struct Evaluation {
     data: Value,
     rank: diff::Rank,
-    inspection: Option<Value>,
+    diagnostics: Vec<diff::Diagnostic>,
+    inspection: Option<StagedInspection>,
+    repair_context: Option<Value>,
+}
+
+enum StagedInspection {
+    Tool(Value),
+    Generation(generation::Observation),
+}
+
+impl Evaluation {
+    fn new(data: Value, diff: diff::Diff, inspection: Option<StagedInspection>) -> Self {
+        Self {
+            data,
+            rank: diff.rank(),
+            diagnostics: diff.into_diagnostics(),
+            inspection,
+            repair_context: None,
+        }
+    }
+
+    fn add_inspection_diagnostics(&mut self, reports: Vec<diff::Diagnostic>) {
+        self.diagnostics.extend(reports);
+        self.rank = diff::Rank::from_diagnostics(&self.diagnostics);
+        self.data["diff"]["diagnostics"] = json!(self.diagnostics);
+        self.data["canApply"] = json!(
+            self.data["canApply"] == true
+                && self
+                    .diagnostics
+                    .iter()
+                    .all(|issue| issue.severity != diff::Severity::Error)
+        );
+    }
 }
 
 struct Review {
@@ -650,6 +695,7 @@ impl Sessions {
             revision: Uuid::new_v4(),
             edit: None,
             outline: None,
+            approved_outline: None,
             inspected: false,
             generating: None,
             repairs: 0,

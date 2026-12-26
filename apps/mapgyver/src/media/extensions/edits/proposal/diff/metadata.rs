@@ -136,6 +136,19 @@ impl Metadata {
             });
         }
 
+        diff.diagnostics
+            .extend(self.diagnostics(before, after, duration_ns, package)?);
+        Ok(())
+    }
+
+    pub(super) fn diagnostics(
+        &self,
+        before: &Indexed,
+        after: &Indexed,
+        duration_ns: Option<u64>,
+        package: &str,
+    ) -> Result<Vec<Diagnostic>, String> {
+        let mut diagnostics = Vec::with_capacity(self.diagnostics.len());
         for report in &self.diagnostics {
             let mut subjects = BTreeSet::new();
             for id in &report.subjects {
@@ -154,7 +167,7 @@ impl Metadata {
                     return Err("Diagnostic time must be a positive interval within the captured timeline".into());
                 }
             }
-            diff.diagnostics.push(Diagnostic {
+            diagnostics.push(Diagnostic {
                 code: report.code.to_string(),
                 severity: report.severity,
                 constraint: report.constraint,
@@ -172,6 +185,6 @@ impl Metadata {
                 remedy: report.remedy.clone(),
             });
         }
-        Ok(())
+        Ok(diagnostics)
     }
 }

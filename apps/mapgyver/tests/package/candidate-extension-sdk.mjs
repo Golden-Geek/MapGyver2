@@ -84,10 +84,11 @@ const media = description.contracts.find(
 	({ descriptor }) => descriptor.key === 'mapgyver.media.source@2'
 );
 assert.equal(media?.availability.kind, 'available');
-assert(media.descriptor.minor >= 19, 'The candidate must support reviewed service tools');
+assert(media.descriptor.minor >= 22, 'The candidate must support staged generation inspection');
 const fields = media.descriptor.contribution.root.fields;
 const generation = fields.find(({ name }) => name === 'generation');
 assert(generation.schema.fields.some(({ name }) => name === 'repairs'));
+assert(generation.schema.fields.some(({ name }) => name === 'inspection'));
 const geometry = fields.find(({ name }) => name === 'geometry');
 assert(geometry.schema.fields.some(({ name }) => name === 'duplicateRows'));
 assert(geometry.schema.fields.some(({ name }) => name === 'duplicateKeys'));

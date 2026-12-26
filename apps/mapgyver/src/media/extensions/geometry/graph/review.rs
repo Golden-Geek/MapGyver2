@@ -4,6 +4,21 @@ use super::*;
 use serde_json::{Value, json};
 use std::time::Instant;
 
+pub(in crate::media::extensions) struct PoseSampler {
+    graph: pose::Compiled,
+    selection: Vec<(usize, LocalId)>,
+    camera: Option<CameraFields>,
+    transforms: bool,
+}
+
+#[derive(Clone, Copy)]
+struct CameraFields {
+    eye: NodeId,
+    target: NodeId,
+    fov: Option<NodeId>,
+    roll: Option<NodeId>,
+}
+
 impl Geometry {
     pub(in crate::media::extensions) fn sample_selection(
         &self,
@@ -12,35 +27,73 @@ impl Geometry {
         selection: &[(golden_core::node::NodeUuid, &LocalId)],
         frames: &[(Option<u64>, u64)],
     ) -> Result<Value, String> {
+        self.review_sampler(engine, media, selection, false)?.sample(frames)
+    }
+
+    pub(in crate::media::extensions) fn generation_sampler(
+        &self,
+        engine: &AppEngine,
+        media: NodeId,
+        selection: &[(golden_core::node::NodeUuid, &LocalId)],
+    ) -> Result<PoseSampler, String> {
+        self.review_sampler(engine, media, selection, true)
+    }
+
+    fn review_sampler(
+        &self,
+        engine: &AppEngine,
+        media: NodeId,
+        selection: &[(golden_core::node::NodeUuid, &LocalId)],
+        transforms: bool,
+    ) -> Result<PoseSampler, String> {
         let graph = self.compile_pose(engine, media, MAX_DEPTH)?;
         let selected: Vec<_> = selection
             .iter()
-            .filter_map(|(id, handle)| graph.index(*id).map(|index| (index, handle)))
+            .filter_map(|(id, handle)| graph.index(*id).map(|index| (index, (*handle).clone())))
             .collect();
+        if transforms && selected.len() != selection.len() {
+            return Err("Sample subjects must address staged spatial rows".into());
+        }
         if selected.len() > crate::media::source_contract::schema::MAX_POSE_SELECTION {
             return Err("Select at most 64 spatial rows for tool samples".into());
-        }
-        if selected.len() * frames.len() > crate::media::source_contract::schema::MAX_POSE_BOUNDS {
-            return Err("Select fewer spatial rows or their common assembly root for these tool samples".into());
         }
         let camera = self
             .camera
             .as_ref()
             .map(|camera| {
                 let field = |path: &Path| self.camera_field(&graph, path);
-                Ok::<_, String>((
-                    field(&camera.eye)?,
-                    field(&camera.target)?,
-                    camera.fov.as_ref().map(field).transpose()?,
-                    camera.roll.as_ref().map(field).transpose()?,
-                ))
+                Ok::<_, String>(CameraFields {
+                    eye: field(&camera.eye)?,
+                    target: field(&camera.target)?,
+                    fov: camera.fov.as_ref().map(field).transpose()?,
+                    roll: camera.roll.as_ref().map(field).transpose()?,
+                })
             })
             .transpose()?;
+        Ok(PoseSampler {
+            graph,
+            selection: selected,
+            camera,
+            transforms,
+        })
+    }
+}
+
+impl PoseSampler {
+    pub(in crate::media::extensions) fn check_sample_budget(&self, count: usize) -> Result<(), String> {
+        if self.selection.len() * count > crate::media::source_contract::schema::MAX_POSE_BOUNDS {
+            return Err("Select fewer spatial rows or their common assembly root for these samples".into());
+        }
+        Ok(())
+    }
+
+    pub(in crate::media::extensions) fn sample(&self, frames: &[(Option<u64>, u64)]) -> Result<Value, String> {
+        self.check_sample_budget(frames.len())?;
         let empty = Samples::new();
         let samples = frames
             .iter()
             .map(|&(frame, at_ns)| {
-                let pose = graph.sample(
+                let pose = self.graph.sample(
                     Sample {
                         clock: Clock::Draft,
                         at_ns,
@@ -49,14 +102,32 @@ impl Geometry {
                     &empty,
                     &empty,
                 )?;
-                let mut bounds = Vec::with_capacity(selected.len());
-                for (index, handle) in &selected {
+                let mut bounds = Vec::with_capacity(self.selection.len());
+                for (index, handle) in &self.selection {
                     let volume =
                         pose.aggregate[*index].map(|b| json!({"min": b.min.to_array(), "max": b.max.to_array()}));
-                    bounds.push(json!({"handle": handle, "bounds": volume}));
+                    let mut observation = json!({"handle":handle,"bounds":volume});
+                    if self.transforms {
+                        let world = pose.world[*index];
+                        let spatial = self.graph.rows()[*index].spatial.as_ref();
+                        observation["active"] = json!(pose.active[*index]);
+                        observation["origin"] = json!(world.origin.to_array());
+                        observation["rotation"] = json!(world.rotation.to_array());
+                        observation["scale"] = json!(world.scale);
+                        let pivot = spatial
+                            .and_then(|row| row.pivot)
+                            .map(|field| point(&pose.fields[&field]))
+                            .transpose()?
+                            .unwrap_or_default();
+                        observation["pin"] = json!(world.point(pivot).to_array());
+                        if let Some(spatial) = spatial {
+                            observation["localAngles"] = json!(point(&pose.fields[&spatial.rotation])?.to_array());
+                        }
+                    }
+                    bounds.push(observation);
                 }
                 let mut sample = json!({"frame": frame, "atNs": at_ns.to_string(), "selection": bounds});
-                if let Some((eye, target, fov, roll)) = camera {
+                if let Some(CameraFields { eye, target, fov, roll }) = self.camera {
                     let scalar = |id| {
                         let ParamValue::Float(value) = pose.fields[&id] else {
                             return Err("Expected camera Float".to_owned());
@@ -69,7 +140,7 @@ impl Geometry {
                         "fov": fov.map(scalar).transpose()?,
                         "roll": roll.map(scalar).transpose()?.unwrap_or(0.),
                     });
-                    if let Some(focus) = graph.focus(&pose)? {
+                    if let Some(focus) = self.graph.focus(&pose)? {
                         sample["camera"]["focus"] = json!(focus);
                     }
                 }
@@ -78,7 +149,9 @@ impl Geometry {
             .collect::<Result<Vec<_>, String>>()?;
         Ok(json!(samples))
     }
+}
 
+impl Geometry {
     fn camera_field(&self, graph: &pose::Compiled, path: &Path) -> Result<NodeId, String> {
         let slot = self
             .uniforms
