@@ -2,7 +2,7 @@
 //! actual playback, editor and transaction support in the shipping host.
 use super::{
     AuthoredDefinition, ContractKey, Field, LocalId, ParamValue, QualifiedId, Schema, SchemaDocument, document, field,
-    input::{Lanes, declared_field},
+    input::{Lanes, declared_field, declared_field_or_addition},
     keys, string,
 };
 use golden_core::extensions::{
@@ -27,7 +27,7 @@ pub use proposal::Policy;
 pub(in crate::media::extensions) use proposal::{PoseSampling, ReviewedToolService};
 
 pub const CONTRACT: &str = "mapgyver.media.source@2";
-pub const MINOR: u32 = 19;
+pub const MINOR: u32 = 21;
 const ROOTS: &[&str] = &["settings", "cue", "layer", "clip"];
 const OPERATIONS: &[&str] = &[
     "create",
@@ -95,6 +95,8 @@ pub struct Generation {
     pub frame_size: bool,
     #[serde(default)]
     pub repairs: bool,
+    #[serde(default)]
+    pub outlines: bool,
 }
 
 #[derive(Deserialize)]
@@ -268,10 +270,16 @@ impl Generation {
                     || !aliases.insert(name)
                     || !paths.insert(&binding.path)
                     || (self.repairs && name == "repair")
+                    || (self.outlines && name == "outline")
                 {
                     return Err(format!("{at} invalid, duplicate or reserved alias or path '{name}'"));
                 }
-                let default = parameter(fields, &binding.path).map_err(|e| format!("{at} {e}"))?;
+                let Some(AuthoredDefinition::Parameter { default, .. }) =
+                    declared_field_or_addition(fields, &binding.path).map(|field| &field.definition)
+                else {
+                    let path = binding.path.iter().map(LocalId::as_str).collect::<Vec<_>>().join(".");
+                    return Err(format!("{at} requires a declared parameter at {path}"));
+                };
                 if !matches!(default, ParamValue::Str(_) | ParamValue::Enum(_)) && Lanes::from_value(default).is_none()
                 {
                     return Err(format!("{at} cannot expose a reference or resource"));
@@ -300,6 +308,12 @@ impl Generation {
         {
             return Err("generation.repairs requires the optional repair input on preflight".into());
         }
+        if self.outlines
+            && !matches!(&method("preflight")?.input.root,
+                Schema::Record { fields } if fields.contains(&schema::outline_field()))
+        {
+            return Err("generation.outlines requires the optional outline input on preflight".into());
+        }
         let scope = &method("prepare")?.scope;
         for name in ["preflight", "finish", "compose-generation"] {
             if &method(name)?.scope != scope {
@@ -307,7 +321,12 @@ impl Generation {
             }
         }
         let output = &method("compose-generation")?.output;
-        if !policy.accepts_result_schema(output) {
+        let valid_output = if self.outlines {
+            *output == schema::outline_proposal(policy.result_schema())
+        } else {
+            policy.accepts_result_schema(output)
+        };
+        if !valid_output {
             return Err("compose-generation.output must use the typed change set".into());
         }
         if self.frame_size && layout.is_none() {

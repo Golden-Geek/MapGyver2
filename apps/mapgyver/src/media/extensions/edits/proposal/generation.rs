@@ -13,6 +13,7 @@ pub(super) struct Input {
     request: Value,
     reference_images: bool,
     repairs: bool,
+    outlines: bool,
 }
 
 #[derive(Deserialize)]
@@ -34,6 +35,7 @@ pub(in crate::media::extensions) struct GenerationRun {
     #[serde(default)]
     images: Vec<String>,
     repair: Option<Uuid>,
+    expand: Option<Uuid>,
     #[serde(default)]
     share_images: bool,
 }
@@ -53,12 +55,42 @@ pub(in crate::media::extensions) struct GenerationReview {
     usage: AiUsage,
     can_repair: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
+    outline: Option<Outline>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     notice: Option<String>,
 }
 
 struct Repair {
     routes: Vec<ApprovedRoute>,
     context: Value,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Outline {
+    summary: String,
+    items: Vec<OutlineItem>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct OutlineItem {
+    key: LocalId,
+    kind: LocalId,
+    label: String,
+    description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    option: Option<LocalId>,
+}
+
+pub(super) struct OutlineReview {
+    outline: Outline,
+    session: Arc<ReviewedServiceSession>,
+}
+
+enum Generated {
+    Outline(OutlineReview),
+    Proposal(Review),
 }
 
 impl Pending {
@@ -88,11 +120,27 @@ impl Pending {
 
     fn finish_generation(
         &mut self,
-        output: Result<(Result<Review, String>, AiUsage), String>,
+        output: Result<(Result<Generated, String>, AiUsage), String>,
         repairing: bool,
     ) -> Result<GenerationReview, String> {
         self.generating = None;
-        let (candidate, usage) = output.unwrap_or_else(|error| (Err(error), AiUsage::default()));
+        let (generated, usage) = output.unwrap_or_else(|error| (Err(error), AiUsage::default()));
+        let candidate = match generated {
+            Ok(Generated::Outline(review)) => {
+                self.revision = Uuid::new_v4();
+                let outline = review.outline.clone();
+                self.outline = Some(review);
+                return Ok(GenerationReview {
+                    review: self.revision,
+                    usage,
+                    can_repair: false,
+                    outline: Some(outline),
+                    notice: None,
+                });
+            }
+            Ok(Generated::Proposal(review)) => Ok(review),
+            Err(error) => Err(error),
+        };
         let mut notice = None;
         match (candidate, &self.edit) {
             (Ok(_), Some(_)) if self.repair_stopped => {
@@ -106,6 +154,7 @@ impl Pending {
                 notice = Some("The repair did not improve the proposal. Kept the previous draft.".into());
             }
             (Ok(candidate), _) => {
+                self.outline = None;
                 self.edit = Some(candidate);
                 self.revision = Uuid::new_v4();
                 self.inspected = false;
@@ -121,12 +170,16 @@ impl Pending {
                 });
                 self.repair_stopped = true;
             }
+            (Err(error), None) if self.outline.is_some() => {
+                notice = Some(format!("Kept the approved outline. {error}"));
+            }
             (Err(error), None) => return Err(error),
         }
         Ok(GenerationReview {
             review: self.revision,
             usage,
             can_repair: self.can_repair(),
+            outline: self.outline.as_ref().map(|review| review.outline.clone()),
             notice,
         })
     }
@@ -205,6 +258,7 @@ impl Sessions {
                     request: input,
                     reference_images: generation.reference_images,
                     repairs: generation.repairs,
+                    outlines: generation.outlines,
                 });
                 Ok::<_, String>(capture)
             })
@@ -222,14 +276,26 @@ impl Sessions {
     ) -> Result<GenerationReview, String> {
         let token = json!(request.session);
         let (cancel, mut cancelled) = async_runtime::channel(1);
-        let (capture, repair) = self.access(request.media, &token, false, |p| {
-            if p.capture.generation.is_none() || p.generating.is_some() || request.repair.is_some() != p.edit.is_some()
+        let (capture, repair, outline) = self.access(request.media, &token, false, |p| {
+            if p.capture.generation.is_none()
+                || p.generating.is_some()
+                || request.repair.is_some() != p.edit.is_some()
+                || request.expand.is_some() != p.outline.is_some()
             {
                 return Err("This generation request is unavailable".to_string());
             }
+            let outline = if let Some(revision) = request.expand {
+                if revision != p.revision || !request.images.is_empty() || !request.references.is_empty() {
+                    return Err("This outline cannot be expanded. Review the current outline again.".into());
+                }
+                let previous = p.outline.as_ref().ok_or("Missing outline")?;
+                Some((previous.outline.clone(), Arc::clone(&previous.session)))
+            } else {
+                None
+            };
             let repair = request.repair.map(|revision| p.begin_repair(revision)).transpose()?;
             p.generating = Some(cancel);
-            Ok((p.capture.clone(), repair))
+            Ok((p.capture.clone(), repair, outline))
         })??;
         let dispatch = async {
             capture.current(host)?;
@@ -249,10 +315,17 @@ impl Sessions {
                 }
                 input["references"] = json!(request.references);
             }
-            let routes = repair.map(|repair| {
-                input["repair"] = repair.context;
-                repair.routes
-            });
+            let first = repair.is_none() && outline.is_none();
+            let routes = if let Some((outline, session)) = outline {
+                host.check_generation(&session).map_err(|error| error.message)?;
+                input["outline"] = json!(outline);
+                Some(session.routes().cloned().collect())
+            } else {
+                repair.map(|repair| {
+                    input["repair"] = repair.context;
+                    repair.routes
+                })
+            };
             let action = AiGenerationRequest {
                 id: Uuid::new_v4().to_string(),
                 selection: capture.publisher.selection.clone(),
@@ -281,8 +354,32 @@ impl Sessions {
             };
             let host = host.clone();
             let usage = output.usage;
+            let outlines = first && config.outlines;
             let prepared = async_runtime::spawn_blocking(move || {
                 host.check_generation(&session).map_err(|error| error.message)?;
+                if let Some(outline) = output.output.get("outline") {
+                    if !outlines
+                        || output.output["changes"]
+                            .as_array()
+                            .is_none_or(|changes| !changes.is_empty())
+                        || output.output.get("timelineAppend").is_some()
+                    {
+                        return Err("An outline cannot contain edits or replace a reviewed draft.".into());
+                    }
+                    let outline: Outline =
+                        serde_json::from_value(outline.clone()).map_err(|error| error.to_string())?;
+                    let keys: std::collections::BTreeSet<_> = outline.items.iter().map(|item| &item.key).collect();
+                    if outline.summary.trim().is_empty()
+                        || keys.len() != outline.items.len()
+                        || outline.items.iter().any(|item| item.label.trim().is_empty())
+                    {
+                        return Err("Outline items need distinct keys and readable labels.".into());
+                    }
+                    return Ok(Generated::Outline(OutlineReview {
+                        outline,
+                        session: Arc::new(session),
+                    }));
+                }
                 let changes = output.output["changes"].clone();
                 let edit = match capture.stage(&host, output.output) {
                     Ok(edit) => edit,
@@ -292,11 +389,11 @@ impl Sessions {
                     }
                 };
                 host.check_generation(&session).map_err(|error| error.message)?;
-                Ok::<_, String>(Review {
+                Ok::<_, String>(Generated::Proposal(Review {
                     edit,
                     route_session: Some(session),
                     advisories: Vec::new(),
-                })
+                }))
             })
             .await
             .map_err(|error| error.to_string())?;

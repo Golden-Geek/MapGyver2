@@ -247,9 +247,6 @@ impl Capture {
             return Ok(self.blocked_review(result["changes"].take(), diff));
         }
         let (bindings, insertions) = if let Some(append) = result.get("timelineAppend") {
-            if self.generation.is_some() {
-                return Err("Timeline append is available in reviewed desktop proposals".into());
-            }
             let layers = serde_json::from_value(append.clone()).map_err(|error| error.to_string())?;
             let capture = self.clone();
             let (bindings, insertions) = host
@@ -458,6 +455,7 @@ struct Pending {
     capture: Arc<Capture>,
     revision: Uuid,
     edit: Option<Review>,
+    outline: Option<generation::OutlineReview>,
     inspected: bool,
     generating: Option<tauri::async_runtime::Sender<()>>,
     repairs: u8,
@@ -651,6 +649,7 @@ impl Sessions {
             capture,
             revision: Uuid::new_v4(),
             edit: None,
+            outline: None,
             inspected: false,
             generating: None,
             repairs: 0,

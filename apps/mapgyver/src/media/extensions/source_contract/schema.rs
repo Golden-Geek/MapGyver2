@@ -100,6 +100,7 @@ pub(in crate::media::extensions) fn generation() -> Field {
             optional("referenceImages", Schema::Boolean),
             optional("frameGuides", Schema::Boolean),
             optional("repairs", Schema::Boolean),
+            optional("outlines", Schema::Boolean),
         ]),
     )
 }
@@ -334,6 +335,27 @@ pub(super) fn proposal_result(
         fields.push(timeline_append());
     }
     document(record(fields))
+}
+
+pub fn outline_field() -> Field {
+    let item = record(vec![
+        field("key", id()),
+        field("kind", id()),
+        field("label", string(128)),
+        field("description", string(512)),
+        optional("option", id()),
+    ]);
+    optional(
+        "outline",
+        record(vec![field("summary", string(512)), field("items", list(1, 32, item))]),
+    )
+}
+
+pub fn outline_proposal(mut proposal: SchemaDocument) -> SchemaDocument {
+    if let Schema::Record { fields } = &mut proposal.root {
+        fields.push(outline_field());
+    }
+    proposal
 }
 
 fn timeline_append() -> Field {

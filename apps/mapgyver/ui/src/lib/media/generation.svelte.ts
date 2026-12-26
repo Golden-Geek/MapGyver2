@@ -373,6 +373,7 @@ export class Generation {
 		| 'generating'
 		| 'validating'
 		| 'rendering'
+		| 'outline'
 		| 'review'
 		| 'applying'
 		| 'failed'
@@ -417,6 +418,10 @@ export class Generation {
 	private proposalCanRepair = $state(false);
 	repairing = $state(false);
 	proposalReview = $state.raw<ProposalReview>();
+	outline = $state.raw<{
+		summary: string;
+		items: { key: string; label: string; description: string }[];
+	}>();
 	constructor(session: WorkbenchSession, node: UiNodeDto) {
 		this.session = session;
 		this.media = node.uuid;
@@ -588,38 +593,74 @@ export class Generation {
 		}
 	}
 
-	private async runReviewed(session: string, images: Reference[], repair?: string) {
+	private async runReviewed(
+		session: string,
+		images: Reference[],
+		repair?: string,
+		expand?: string
+	) {
 		const { metadata, reviewImages } = attachments(images);
 		if (reviewImages.length) this.references = [];
 		const reply = await invoke<{
 			review: string;
 			usage: { inputTokens: number; outputTokens: number };
 			canRepair: boolean;
+			outline?: Generation['outline'];
 			notice?: string;
 		}>(proposalPlugin + 'generate_media_proposal', {
 			request: {
 				media: this.media,
 				session,
 				repair,
+				expand,
 				shareImages: reviewImages.length > 0,
 				images: reviewImages,
 				...metadata
 			}
 		});
 		if (!this.current()) return this.discardReviewed();
+		this.tokens.input += reply.usage.inputTokens;
+		this.tokens.output += reply.usage.outputTokens;
+		this.proposalToken = reply.review;
+		this.correction = reply.notice ?? '';
+		this.outline = reply.outline;
+		if (reply.outline) {
+			this.proposalCanRepair = false;
+			this.phase = 'outline';
+			return;
+		}
 		this.phase = 'validating';
 		const review = await requestProposal<ProposalReview>(this.media, {
 			kind: 'inspect',
 			review: reply.review
 		});
 		if (!this.current()) return this.discardReviewed();
-		this.tokens.input += reply.usage.inputTokens;
-		this.tokens.output += reply.usage.outputTokens;
-		this.proposalToken = reply.review;
 		this.proposalReview = review;
 		this.proposalCanRepair = reply.canRepair;
-		this.correction = reply.notice ?? '';
 		this.phase = 'review';
+	}
+
+	async expandOutline() {
+		if (!this.current() || this.phase !== 'outline' || !this.proposalSession || !this.proposalToken)
+			return;
+		this.task = 'Expanding outline';
+		this.phase = 'generating';
+		this.started = performance.now();
+		this.error = '';
+		try {
+			await this.runReviewed(this.proposalSession, [], undefined, this.proposalToken);
+		} catch (error) {
+			if (this.current()) this.fail(error);
+			else this.discardReviewed();
+		}
+	}
+
+	reviseOutline() {
+		if (!this.current() || this.phase !== 'outline') return;
+		this.discardReviewed();
+		this.correction = '';
+		this.error = '';
+		this.phase = 'ready';
 	}
 
 	async repairReviewed(images: Reference[]) {
@@ -660,6 +701,7 @@ export class Generation {
 		this.proposalSession = undefined;
 		this.proposalToken = undefined;
 		this.proposalReview = undefined;
+		this.outline = undefined;
 		this.proposalCanRepair = false;
 		if (session) void requestProposal(this.media, { kind: 'discard', session }).catch(() => {});
 	}

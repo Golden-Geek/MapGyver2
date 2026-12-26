@@ -23,11 +23,13 @@ Minor 16 adds opt-in spatial samples to reviewed package tools.
 Minor 17 adds animated focus distance on the output camera.
 Minor 18 allows a view resolve to read a compatible Boolean setting.
 Minor 19 allows tools to prepare and inspect proposals through a reviewed service.
+Minor 20 allows reviewed generation to read compatible additions in authored settings.
+Minor 21 lets an opted-in generation service present an outline for approval before proposing edits.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
-generation service. Give changed authored types fresh identities. A field path
+generation service. Give incompatible authored types fresh identities. A field path
 is a nonempty array of declaration IDs. Start at the specified root and follow
-required Golden folders. Select a collection explicitly before addressing a row.
+Golden folders. Select a collection explicitly before addressing a row.
 Labels, array indices and project UUIDs are invalid as field selectors.
 
 ## Generation and review
@@ -37,6 +39,10 @@ Each entry of `generation.settings` and `generation.cueFields` has an explicit
 per root. Aliases start with an ASCII letter and contain up to 64 ASCII letters,
 digits, underscores or hyphens. For example, two controls can have the same leaf
 declaration.
+
+With minor 20, a generation path can traverse a compatible organizational
+folder or address a compatible typed parameter. Golden materializes these
+settings at project load using the declared defaults.
 
 ```json
 [
@@ -65,6 +71,22 @@ approved routes and returns the same
 used by manual editing. The workbench keeps the approved generation with
 the staged edit and verifies both at Apply. Discard cancels an outstanding
 request and releases the staged changes.
+
+Set `generation.outlines` to `true` to add an outline stage. Declare the optional
+`outline` field on preflight and append that same field to the policy's complete
+typed proposal schema for `compose-generation`. An outline has a summary and
+up to 32 ordered items with `key`, `kind`, `label` and `description`. An item can
+also carry a short `option` alias. Return an empty `changes` list with the outline.
+
+The host displays the outline before requesting any expansion. Approval sends
+the exact outline back through preflight with the original project capture,
+history and approved provider routes. Keep all expansions within that capture's
+shared budget. A proposal from the expanded request goes through normal review
+before it can be applied.
+
+Every field in the model-facing `finish.input` schema must be required and
+data-only. A list of zero or one values can represent optional data. Normalize
+that shape in `finish` before sending it to the typed composer.
 
 Set `generation.repairs` to `true` and add the [optional repair field](../../apps/mapgyver/src/media/extensions/source_contract/schema.rs)
 to the preflight input. Keep `repair` available for the host. A retry supplies

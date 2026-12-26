@@ -167,6 +167,19 @@
 				});
 			}
 		}
+		if (job.phase === 'outline') {
+			buttons.push({
+				id: 'expand-outline',
+				label: 'Approve outline and expand',
+				tone: 'primary' as const,
+				action: () => active.expandOutline()
+			});
+			buttons.push({
+				id: 'revise-brief',
+				label: 'Revise brief',
+				action: () => active.reviseOutline()
+			});
+		}
 		if (job.repairing)
 			buttons.push({
 				id: 'cancel-repair',
@@ -447,6 +460,17 @@
 								proposal.</small>
 						{/if}
 					{/if}
+				</div>
+			{:else if job.phase === 'outline' && job.outline}
+				<div class="brief">
+					<strong>Review the outline</strong>
+					<p>{job.outline.summary}</p>
+					<ul>
+						{#each job.outline.items as item (item.key)}
+							<li><strong>{item.label}</strong> {item.description}</li>
+						{/each}
+					</ul>
+					{#if job.correction}<p role="status">{job.correction}</p>{/if}
 				</div>
 			{:else if job.phase === 'review' && job.proposalReview}
 				<ProposalChanges review={job.proposalReview} />

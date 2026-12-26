@@ -840,6 +840,23 @@ jobs:
             }
           }
 
+      - name: Review and apply structured Previs generation
+        run: |
+          $archive = "$env:RUNNER_TEMP/previs-scene.golden-extension"
+          $recipe = "$env:RUNNER_TEMP/previs-addon-packs/mechanisms.golden-extension"
+          $previous = "$env:RUNNER_TEMP/previs-scene-previous.golden-extension"
+          $output = "$env:RUNNER_TEMP/previs-generation"
+          $env:MAPGYVER_TEST_BINARY = (Resolve-Path 'target/debug/MapGyver.exe').Path
+          node apps/mapgyver/tests/browser/previs-generation.mjs $output $archive $recipe $previous
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $proof = Get-Content -Raw -LiteralPath "$output/previs-generation.json" | ConvertFrom-Json
+          $digest = (Get-FileHash -LiteralPath $env:MAPGYVER_TEST_BINARY).Hash.ToLowerInvariant()
+          if ($proof.host -ne $digest -or $proof.cases.Count -ne 6 -or !$proof.upgrade.cameraIdentityPreserved -or
+              $proof.archives.'studio.previs' -ne (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() -or
+              $proof.archives.'lab.mechanisms' -ne (Get-FileHash -LiteralPath $recipe).Hash.ToLowerInvariant()) {
+            throw 'The generation check did not use the expected candidate and archives'
+          }
+
   extension-resources:
     if: inputs.platform == 'extension-resources'
     name: Extension resource brokers (${{ matrix.runner }})

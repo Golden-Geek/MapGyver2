@@ -128,7 +128,8 @@ impl Policy {
     pub(super) fn accepts_result_schema(&self, output: &SchemaDocument) -> bool {
         let rename = self.operations.iter().any(|op| op == "rename");
         let bind = self.bindings();
-        *output == schema::result()
+        *output == self.result_schema()
+            || *output == schema::result()
             || *output == schema::proposal_result(rename, bind, self.review_metadata, true, false)
             || *output == schema::proposal_result(rename, bind, false, false, false)
             || (self.review_metadata && *output == schema::proposal_result(rename, bind, true, false, false))

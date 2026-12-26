@@ -89,6 +89,14 @@ against the same SDK and publisher archive. It verifies a nested profile call,
 authored geometry and motion, and a rebuild after saving and reopening.
 [Previs add-on sources](https://github.com/Golden-Geek/PrevisAddons)
 
+Minor 20 allows generation to read compatible additions in authored settings.
+Minor 21 supports outline approval before a generation proposes edits. The
+Previs generation check uses an isolated local model fixture to exercise a
+still assembly with a live control, a world-only edit, a shot revision, an
+installed recipe, a moving hierarchy expanded from an approved outline, and
+explicit replacement with a loss preview. The same candidate also reopens a
+project saved with the previous Previs archive.
+
 Require `mapgyver.media.source` major 2, minor 7 to declare `bind` in a
 proposal policy's operations. A binding addresses two writable parameters
 inside the captured media. The anchor supplies the initial value after

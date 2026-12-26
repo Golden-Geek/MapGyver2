@@ -28,18 +28,15 @@ pub(super) fn declared_field_or_addition<'a>(
     fields: &'a [AuthoredField],
     path: &[LocalId],
 ) -> Option<&'a AuthoredField> {
-    let (id, folders) = path.split_last()?;
-    let fields = if folders.is_empty() {
-        fields
-    } else {
-        let AuthoredDefinition::Folder { fields, .. } = declared_field(fields, folders)? else {
-            return None;
-        };
-        fields
-    };
-    fields
+    let (id, rest) = path.split_first()?;
+    let field = fields
         .iter()
-        .find(|field| field.id == *id && (field.required || field.compatible_addition == Some(true)))
+        .find(|field| field.id == *id && (field.required || field.compatible_addition == Some(true)))?;
+    match (&field.definition, rest) {
+        (_, []) => Some(field),
+        (AuthoredDefinition::Folder { fields, .. }, rest) => declared_field_or_addition(fields, rest),
+        _ => None,
+    }
 }
 
 pub(super) fn choice_lane(value: &ParamValue, keys: &[LocalId]) -> Option<f32> {

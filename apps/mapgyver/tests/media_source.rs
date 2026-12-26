@@ -390,6 +390,52 @@ fn repeated_leaves_and_review_by_id() {
 }
 
 #[test]
+fn reviewed_generation_accepts_a_compatible_settings_folder() {
+    let mut fixture = rig();
+    fixture.types[0]["fields"].as_array_mut().unwrap().push(json!({
+        "id": "planning", "label": "Planning", "required": false, "compatibleAddition": true,
+        "definition": {"kind": "folder", "fields": [{
+            "id": "speed", "label": "Speed", "definition": {"kind": "parameter", "default": {"Float": 2.0}}
+        }]}
+    }));
+    fixture.source["generation"]["settings"][0]["path"] = json!(["planning", "speed"]);
+    fixture.prepare().unwrap();
+
+    let addition = fixture.types[0]["fields"].as_array_mut().unwrap().last_mut().unwrap();
+    addition["compatibleAddition"] = json!(false);
+    assert!(fixture.prepare().unwrap_err().contains("planning.speed"));
+}
+
+#[test]
+fn generation_outlines_require_a_declared_input_and_output() {
+    let mut fixture = rig();
+    let policy = fixture.prepare().unwrap().proposals.unwrap();
+    fixture.source["generation"]["outlines"] = json!(true);
+    assert!(fixture.prepare().unwrap_err().contains("optional outline input"));
+
+    let preflight = fixture
+        .service
+        .methods
+        .iter_mut()
+        .find(|method| method.id.as_str() == "preflight")
+        .unwrap();
+    let golden_core::extensions::Schema::Record { fields } = &mut preflight.input.root else {
+        panic!("expected a record input");
+    };
+    fields.push(mapgyver::media::source_contract::schema::outline_field());
+    assert!(fixture.prepare().unwrap_err().contains("compose-generation.output"));
+
+    let compose = fixture
+        .service
+        .methods
+        .iter_mut()
+        .find(|method| method.id.as_str() == "compose-generation")
+        .unwrap();
+    compose.output = mapgyver::media::source_contract::schema::outline_proposal(policy.result_schema());
+    fixture.prepare().unwrap();
+}
+
+#[test]
 fn rejects_aliases_paths_and_views_before_activation() {
     for (pointer, value, why) in [
         ("/generation/settings/1/alias", json!("lensSpeed"), "duplicate"),
@@ -664,6 +710,8 @@ fn timeline_append_requires_opt_in_and_reviewed_preparation() {
         .find(|method| method.id.as_str() == "compose-generation")
         .unwrap();
     compose.output = policy.result_schema();
+    f.prepare().unwrap();
+    f.source["proposals"]["timelineAppend"] = json!(false);
     assert!(f.prepare().unwrap_err().contains("compose-generation.output"));
 }
 
