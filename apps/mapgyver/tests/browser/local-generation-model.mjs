@@ -37,7 +37,8 @@ export async function localGenerationModel(model, { fallback, check }) {
 				response.once('close', () => closed++);
 				return;
 			}
-			const result = results.shift() ?? fallback;
+			const queued = results.shift() ?? fallback;
+			const result = typeof queued === 'function' ? queued(payload) : queued;
 			if (typeof result === 'string') {
 				response.statusCode = 400;
 				send({ error: result });

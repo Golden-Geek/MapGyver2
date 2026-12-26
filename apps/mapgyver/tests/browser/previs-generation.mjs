@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openInstalledMedia } from './installed-media.mjs';
 import { localGenerationModel } from './local-generation-model.mjs';
+import { qualifyPrevisRevisions } from './previs-revision.mjs';
 
 const [output, publisher, provider, previous] = process.argv.slice(2);
 assert(
@@ -53,6 +54,13 @@ if (previous) {
 	}
 }
 
+const client = await openInstalledMedia(
+	[
+		{ name: 'previs', archive: resolve(publisher) },
+		{ name: 'mechanisms', packageId: 'lab.mechanisms', archive: resolve(provider) }
+	],
+	{ outputDirectory: output }
+);
 const {
 	native,
 	root,
@@ -67,13 +75,7 @@ const {
 	child,
 	children,
 	verifyHost
-} = await openInstalledMedia(
-	[
-		{ name: 'previs', archive: resolve(publisher) },
-		{ name: 'mechanisms', packageId: 'lab.mechanisms', archive: resolve(provider) }
-	],
-	{ outputDirectory: output }
-);
+} = client;
 const { page } = native;
 const model = await localGenerationModel('fixture/previs-planning', {
 	check(payload) {
@@ -720,6 +722,17 @@ try {
 		'gradient'
 	);
 	proof.cases.push('review and apply an environment-only brief without adding geometry');
+	proof.cases.push(
+		...(await qualifyPrevisRevisions({
+			client,
+			model,
+			modelPlan,
+			prompt,
+			createScene,
+			sceneSettings,
+			openMediaAction
+		}))
+	);
 
 	await verifyHost();
 	assert.deepEqual(errors, []);
