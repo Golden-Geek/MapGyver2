@@ -805,9 +805,9 @@ jobs:
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON extensions/previs/tests/render-layout.mjs "$env:RUNNER_TEMP/previs-render-layout" $archive "$previous.golden-extension"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      - name: Qualify the independent Previs add-ons
+      - name: Qualify Previs add-on installation, removal and replay
         run: |
-          $revision = '12f74e19872240e97098b4ed60c09934759370f7'
+          $revision = 'aaf464d44ff64fc98fee5f8515f9de67f110b6b5'
           $sources = "$env:RUNNER_TEMP/previs-addon-sources"
           git init --quiet $sources
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
