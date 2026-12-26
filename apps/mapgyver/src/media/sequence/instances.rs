@@ -9,6 +9,11 @@ use sha2::{Digest, Sha256};
 use std::{collections::HashMap, time::Instant};
 use uuid::Uuid;
 
+#[cfg(particle_gpu)]
+mod clock;
+#[cfg(particle_gpu)]
+pub(in crate::media) use clock::{LiveBlock, LiveSequence};
+
 /// An upcoming file claims the same block path as the visible instance, but does not
 /// join the render graph until the playhead actually enters the clip.
 #[cfg(feature = "video-files")]
@@ -51,6 +56,10 @@ pub(in crate::media) struct PlaybackChannels<'a> {
     resolver: Resolver<'a>,
     pub observed: Instant,
     pub export: Option<super::super::capture::ExportSample>,
+    #[cfg(particle_gpu)]
+    pub live: bool,
+    #[cfg(particle_gpu)]
+    clocks: HashMap<Uuid, std::sync::Arc<LiveBlock>>,
     aliases: HashMap<ChannelReference, (ChannelReference, BlockTime)>,
     values: HashMap<Uuid, super::animation::Samples>,
     empty: super::animation::Samples,
@@ -64,6 +73,10 @@ impl<'a> PlaybackChannels<'a> {
             resolver: Resolver::new(engine),
             observed: Instant::now(),
             export: None,
+            #[cfg(particle_gpu)]
+            live: false,
+            #[cfg(particle_gpu)]
+            clocks: HashMap::new(),
             aliases: HashMap::new(),
             values: HashMap::new(),
             empty: Default::default(),
@@ -78,6 +91,16 @@ impl<'a> PlaybackChannels<'a> {
     pub fn position(&self, time: Option<BlockTime>) -> Option<u64> {
         time.map(|time| time.position)
             .or_else(|| self.export.map(|sample| sample.position))
+    }
+
+    #[cfg(particle_gpu)]
+    pub fn live_block(&self, time: BlockTime) -> Option<std::sync::Arc<LiveBlock>> {
+        self.clocks.get(&time.path).cloned()
+    }
+
+    #[cfg(particle_gpu)]
+    pub(super) fn set_live_block(&mut self, time: BlockTime, clock: std::sync::Arc<LiveBlock>) {
+        self.clocks.insert(time.path, clock);
     }
 
     pub fn video_key(&self, mut reference: ChannelReference) -> ChannelReference {

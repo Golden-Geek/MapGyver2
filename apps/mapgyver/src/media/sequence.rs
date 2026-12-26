@@ -663,6 +663,19 @@ pub(super) fn capture(
     } else {
         sample_position(timeline, parent.map(|time| time.position), instances.observed)?
     };
+    #[cfg(particle_gpu)]
+    let live_clock = if instances.live {
+        match parent {
+            Some(time) => instances
+                .live_block(time)
+                .map(|clock| instances::LiveSequence::nested(timeline, clock))
+                .transpose()?,
+            None => instances::LiveSequence::playing(timeline),
+        }
+        .map(std::sync::Arc::new)
+    } else {
+        None
+    };
     let mut sequence_values = instances.values(parent).clone();
     if !preset_track::sample(engine, timeline.id(), position, budget, &mut sequence_values)? {
         return Ok(None);
@@ -722,6 +735,15 @@ pub(super) fn capture(
                     values.retain(|id, _| {
                         engine.nodes.get(*id).and_then(|param| param.node_data().parent) != Some(positioning)
                     });
+                }
+                // A captured override and the pose must use the same local time.
+                // Keep sampling such blocks in the authored capture until their
+                // override tracks can also be evaluated on the render thread.
+                #[cfg(particle_gpu)]
+                if values.is_empty()
+                    && let Some(clock) = &live_clock
+                {
+                    instances.set_live_block(time, clock.block(timing));
                 }
                 instances.set_values(time, values);
                 instance.source = Some(instances.source(source, time)?);

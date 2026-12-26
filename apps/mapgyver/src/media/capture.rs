@@ -606,6 +606,10 @@ fn capture_channels_at_sample(
     let mut instance_budget = 4096usize;
     let mut playback = super::sequence::instances::PlaybackChannels::new(engine);
     playback.export = export;
+    #[cfg(particle_gpu)]
+    {
+        playback.live = matches!(clock, CaptureTime::Live(_)) && export.is_none();
+    }
     let mut export_timed = false;
     let curve_tree = std::cell::OnceCell::new();
     while let Some(output) = pending.pop_front() {
@@ -1191,6 +1195,7 @@ fn capture_channels_at_sample(
                         clock: Some(frame_clock.clone()),
                         owner: media.id(),
                         parent: playback.position(block_time),
+                        live_block: block_time.and_then(|time| playback.live_block(time)),
                         export: export.is_some(),
                         observed: playback.observed,
                         curves: &curve_tree,

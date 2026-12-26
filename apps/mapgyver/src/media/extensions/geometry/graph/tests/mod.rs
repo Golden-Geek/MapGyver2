@@ -23,6 +23,7 @@ use serde_json::{Value, json};
 use std::sync::atomic::AtomicBool;
 mod assembly;
 mod generation;
+mod nested;
 #[cfg(browser_preview)]
 mod proposal;
 
@@ -58,6 +59,9 @@ fn package() -> PackageArtifact {
     camera["geometry"]["instancesPerRow"] = json!(1);
     source["editor"] = json!("scene");
     source["generation"] = generation;
+    source["geometry"]["optionalUniforms"] = json!([
+        {"path":["lens","focus-distance"],"fallback":[5,0,0,0]}
+    ]);
     source["proposals"]["operations"]
         .as_array_mut()
         .unwrap()
@@ -72,6 +76,14 @@ fn package() -> PackageArtifact {
     let policy: crate::media::source_contract::Policy = serde_json::from_value(source["proposals"].clone()).unwrap();
     let mut types = rig_types();
     let fields = types[0]["fields"].as_array_mut().unwrap();
+    let lens = fields.iter_mut().find(|f| f["id"] == "lens").unwrap();
+    let mut focus_distance = param("focus-distance", ParamValue::Float(5.));
+    focus_distance["required"] = json!(false);
+    focus_distance["compatibleAddition"] = json!(true);
+    lens["definition"]["fields"]
+        .as_array_mut()
+        .unwrap()
+        .push(focus_distance);
     let parts = fields.iter_mut().find(|f| f["id"] == "parts").unwrap();
     parts["definition"]["fields"].as_array_mut().unwrap().push(folder(
         "socket",

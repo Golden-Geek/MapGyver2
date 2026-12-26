@@ -85,6 +85,7 @@ impl Lane {
 
 enum Timing {
     Live(PlaybackCursor),
+    Nested(sequence::instances::LiveSequence),
     #[cfg(browser_preview)]
     Recording {
         duration: u64,
@@ -108,6 +109,11 @@ impl PartialEq for Motion {
     fn eq(&self, other: &Self) -> bool {
         self.owner == other.owner
             && Arc::ptr_eq(&self.clock, &other.clock)
+            && match (&self.timing, &other.timing) {
+                (Timing::Nested(a), Timing::Nested(b)) => a.shares_path(b),
+                (Timing::Nested(_), _) | (_, Timing::Nested(_)) => false,
+                _ => true,
+            }
             && match (&self.graph, &other.graph) {
                 (Some(a), Some(b)) => Arc::ptr_eq(&a.compiled, &b.compiled) && a.inputs == b.inputs,
                 (None, None) => true,
@@ -132,7 +138,7 @@ impl Binding {
         playback: &Playback<'_>,
         samples: &Samples,
     ) -> Result<Option<Arc<Motion>>, String> {
-        let Some(mut motion) = Motion::start(engine, playback)? else {
+        let Some(mut motion) = Motion::start(engine, playback, None)? else {
             return Ok(None);
         };
         let timeline = sequence::sequence_node(engine, playback.owner)?;
@@ -275,6 +281,7 @@ impl GraphFrames {
         }
         let clock = match timing {
             Timing::Live(_) => pose::Clock::Playback,
+            Timing::Nested(_) => pose::Clock::Nested,
             #[cfg(browser_preview)]
             Timing::Recording { .. } => pose::Clock::Recording,
         };
@@ -297,24 +304,31 @@ impl GraphFrames {
 }
 
 impl Motion {
-    fn start(engine: &AppEngine, playback: &Playback<'_>) -> Result<Option<Self>, String> {
+    fn start(
+        engine: &AppEngine,
+        playback: &Playback<'_>,
+        live_block: Option<Arc<sequence::instances::LiveBlock>>,
+    ) -> Result<Option<Self>, String> {
         let Some(clock) = &playback.clock else { return Ok(None) };
-        if playback.parent.is_some() || playback.export {
+        if playback.export || (playback.parent.is_some() && live_block.is_none()) {
             return Ok(None);
         }
         let timeline = sequence::sequence_node(engine, playback.owner)?;
         if !timeline.node_data().effective_enabled {
             return Ok(None);
         }
-        let timing = match clock.as_ref() {
-            FrameClock::Live(_) => {
+        let timing = match (clock.as_ref(), live_block) {
+            (FrameClock::Live(_), Some(parent)) => {
+                Timing::Nested(sequence::instances::LiveSequence::nested(timeline, parent)?)
+            }
+            (FrameClock::Live(_), None) => {
                 let Some(cursor) = timeline.playback_cursor().filter(PlaybackCursor::is_playing) else {
                     return Ok(None);
                 };
                 Timing::Live(cursor)
             }
             #[cfg(browser_preview)]
-            FrameClock::Recording => {
+            (FrameClock::Recording, _) => {
                 let score = timeline.compile(Vec::new())?;
                 Timing::Recording {
                     duration: score.duration(),
@@ -322,6 +336,11 @@ impl Motion {
                 }
             }
         };
+        let retained = size_of::<Motion>()
+            + match &timing {
+                Timing::Nested(clock) => clock.retained_bytes(),
+                _ => 0,
+            };
         Ok(Some(Motion {
             graph: None,
             owner: playback.owner,
@@ -331,7 +350,7 @@ impl Motion {
             fade: prepare_block_fade(engine).ok(),
             uniforms: Vec::new(),
             rows: Vec::new(),
-            retained: size_of::<Motion>(),
+            retained,
         }))
     }
 
@@ -354,7 +373,7 @@ impl Motion {
         compiled: Arc<pose::Compiled>,
         inputs: &Samples,
     ) -> Result<Option<Arc<Self>>, String> {
-        let Some(mut motion) = Self::start(engine, playback)? else {
+        let Some(mut motion) = Self::start(engine, playback, playback.live_block.clone())? else {
             return Ok(None);
         };
         motion.retained += compiled.retained_bytes() + 2 * inputs.capacity() * size_of::<(NodeId, ParamValue)>();
@@ -370,21 +389,8 @@ impl Motion {
     fn position(&self, time: TimeSnapshot) -> Option<(u64, u64)> {
         let fps = u128::from(self.fps);
         let at = match &self.timing {
-            Timing::Live(cursor) => {
-                // All views in this capture share one anchor. Remove scheduler
-                // jitter before advancing the transport across cues and loops.
-                let FrameClock::Live(origin) = self.clock.as_ref() else {
-                    return None;
-                };
-                let now = time.monotonic().as_nanos();
-                let &(anchor, start) = origin.get_or_init(|| (Instant::now(), now));
-                let elapsed = (u128::from(now.saturating_sub(start)) * fps + 500_000_000) / 1_000_000_000;
-                let ns = u64::try_from((elapsed * 1_000_000_000 + fps / 2) / fps).ok()?;
-                cursor
-                    .clone()
-                    .sample_at(anchor.checked_add(Duration::from_nanos(ns))?)
-                    .ok()?
-            }
+            Timing::Live(cursor) => cursor.clone().sample_at(self.live_instant(time, self.fps)?).ok()?,
+            Timing::Nested(sequence) => sequence.sample_at(self.live_instant(time, sequence.root_fps())?)?,
             #[cfg(browser_preview)]
             Timing::Recording { duration, looping } => {
                 // A manual frame-perfect take starts at zero. Read the actual
@@ -402,6 +408,20 @@ impl Motion {
         };
         let frame = (u128::from(at) * fps + fps / 2) / 1_000_000_000;
         Some((frame as u64, ((frame * 1_000_000_000 + fps / 2) / fps) as u64))
+    }
+
+    fn live_instant(&self, time: TimeSnapshot, fps: u32) -> Option<Instant> {
+        // All views in the capture share one anchor. Use the root cadence
+        // before following cues, nested clips and per-Sequence frame rates.
+        let FrameClock::Live(origin) = self.clock.as_ref() else {
+            return None;
+        };
+        let fps = u128::from(fps);
+        let now = time.monotonic().as_nanos();
+        let &(anchor, start) = origin.get_or_init(|| (Instant::now(), now));
+        let elapsed = (u128::from(now.saturating_sub(start)) * fps + 500_000_000) / 1_000_000_000;
+        let ns = u64::try_from((elapsed * 1_000_000_000 + fps / 2) / fps).ok()?;
+        anchor.checked_add(Duration::from_nanos(ns))
     }
 
     fn write(&self, at: u64, lanes: &[Lane], out: &mut [[f32; 4]]) {

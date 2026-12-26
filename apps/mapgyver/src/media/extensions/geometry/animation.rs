@@ -43,6 +43,7 @@ pub(in crate::media) struct Playback<'a> {
     pub graphs: &'a std::cell::RefCell<HashMap<NodeId, std::sync::Arc<pose::Compiled>>>,
     pub owner: NodeId,
     pub parent: Option<u64>,
+    pub live_block: Option<std::sync::Arc<sequence::instances::LiveBlock>>,
     pub export: bool,
     pub observed: Instant,
     pub clock: Option<std::sync::Arc<FrameClock>>,
