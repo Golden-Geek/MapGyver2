@@ -186,7 +186,7 @@ fn measure(events: &[DiagnosticEvent], warm_end: u64, hz: f64, images: &[u64]) -
 }
 
 #[test]
-#[ignore = "requires an installed D3D11 adapter, a Previs archive and the optics carriage example"]
+#[ignore = "requires an installed D3D11 adapter, a Previs Scene archive and an authored scene"]
 fn flat_scene_baseline() {
     let path = |name| PathBuf::from(env::var_os(name).unwrap_or_else(|| panic!("Set {name}")));
     let archive = path("MAPGYVER_TEST_PREVIS_ARCHIVE");
@@ -230,10 +230,9 @@ fn flat_scene_baseline() {
     }))
     .unwrap();
     let settings = child(child(media, "parameters"), "extension_settings");
-    // The timeline overrides camera and lighting values at the playhead. Wire opacity is untracked.
-    let opacity = serde_json::from_value(child(child(settings, "render"), "opacity")["uuid"].clone()).unwrap();
-    let opacity = host
-        .capture_app(move |engine| engine.node_id_by_uuid(opacity).unwrap())
+    let fov = serde_json::from_value(child(child(settings, "camera"), "fov")["uuid"].clone()).unwrap();
+    let fov = host
+        .capture_app(move |engine| engine.node_id_by_uuid(fov).unwrap())
         .unwrap();
     let apply = |intent| {
         let ack = host.apply_ui_transaction(intent, None).unwrap().acknowledgement;
@@ -327,8 +326,8 @@ fn flat_scene_baseline() {
         for i in 0..24 {
             let start = Instant::now();
             apply(UiEditIntent::SetParam {
-                node: opacity,
-                value: ParamValue::Float(if i % 2 == 0 { 0.75 } else { 0.0 }),
+                node: fov,
+                value: ParamValue::Float(if i % 2 == 0 { 40.0 } else { 48.0 }),
                 behaviour: ParameterEventBehaviour::Append,
             });
             let plan = publish(&mut renderer, capture(&host, reference, CaptureTime::Live(None)));
@@ -357,7 +356,7 @@ fn flat_scene_baseline() {
         assert_eq!(stats.clock_failures, 0);
         let render = measure(&events, warm_end, stats.qpc_frequency.unwrap() as f64, &images);
         trials.push(
-            json!({"cpu":cpu,"render":render,"edit":"render/opacity", "editToReadbackMs":distribution(latency),
+            json!({"cpu":cpu,"render":render,"edit":"camera/fov", "editToReadbackMs":distribution(latency),
             "allocations":allocation,"before":memory,"live":live_memory}),
         );
     }

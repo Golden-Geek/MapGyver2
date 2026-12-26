@@ -10,7 +10,7 @@ name = "mapgyver"
 
 [features]
 application-process-fixture = ["dep:windows"]
-default = ["native-video", "video-files"]
+default = ["native-video", "video-files", "media-source-v2"]
 video-files = ["golden_video/ffmpeg"]
 protocol-codegen = []
 media-source-v2 = []

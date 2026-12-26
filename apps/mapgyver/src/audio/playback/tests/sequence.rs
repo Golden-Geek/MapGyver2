@@ -123,9 +123,9 @@ fn write_stereo(path: &std::path::Path, frames: u32, sample: impl Fn(u32) -> i16
 }
 
 #[test]
-fn previs_audio_uses_the_restored_timeline_transport() {
-    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../extensions/previs/examples/Carriage-100kmh.mapgyver");
+fn extension_audio_uses_the_restored_timeline_transport() {
+    let example =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions/previs/examples/Hinged panel.mapgyver");
     let json = std::fs::read_to_string(example).unwrap();
     let mut engine = golden_core::app::from_sparse_project_json::<AppNode>(&json).unwrap();
     golden_core::app::prepare_engine_for_runtime(&mut engine).unwrap();

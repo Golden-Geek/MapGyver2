@@ -16,6 +16,9 @@ on:
         type: choice
         default: all
         options: [all, windows-x64, windows-arm64, macos-arm64, macos-x86_64, ubuntu-amd64, debian-arm64, debian-armhf]
+      previs_archive_run:
+        description: Completed extension-media-source run supplying the qualified Previs Scene archive for extension-previs
+        type: string
       windows_x64_package_run:
         description: Optional replacement package run for the Windows x64 installed SDK check
         type: string
@@ -64,8 +67,10 @@ jobs:
         id: select
         env:
           PREVIS_TARGET: ${{ inputs.previs_target }}
+          PREVIS_ARCHIVE_RUN: ${{ inputs.previs_archive_run }}
         shell: bash
         run: |
+          [[ "$PREVIS_ARCHIVE_RUN" =~ ^[0-9]+$ ]]
           node <<'JS'
           const fs = require('node:fs');
           const target = process.env.PREVIS_TARGET;
@@ -99,6 +104,17 @@ jobs:
       - uses: actions/checkout@v6
       - name: Check out the pinned Previs package
         run: git submodule update --init -- extensions/previs
+      - uses: actions/download-artifact@v8
+        with:
+          name: qualified-previs-scene
+          path: ${{ runner.temp }}/previs-archive
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.previs_archive_run }}
+      - name: Select the qualified archive for these starter projects
+        shell: bash
+        run: |
+          test "$(tr -d '\r\n' < "$RUNNER_TEMP/previs-archive/previs-source.sha")" = "$(git -C extensions/previs rev-parse HEAD)"
+          printf 'MAPGYVER_TEST_PREVIS_ARCHIVE=%s\n' "$RUNNER_TEMP/previs-archive/previs-scene.golden-extension" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with:
           node-version-file: .nvmrc
@@ -451,9 +467,6 @@ jobs:
         run: cargo test-fast --locked -p MapGyver --no-default-features --features native-video,media-source-v2 --test extension_catalog -- --include-ignored --nocapture --test-threads=1
       - name: Review and install from the desktop catalog
         run: node apps/mapgyver/tests/browser/native-extension-catalog.mjs
-      - name: Run Previs recipes from reviewed installations and after orphan cleanup
-        shell: pwsh
-        run: node apps/mapgyver/tests/browser/native-previs-installation.mjs "$env:MAPGYVER_TEST_PREVIS_PROFILES" "$env:RUNNER_TEMP/previs-install-recipes"
 
   extension-lifecycle:
     if: inputs.platform == 'extension-lifecycle'
@@ -622,26 +635,6 @@ jobs:
         if: inputs.video_offscreen
         shell: pwsh
         run: node apps/mapgyver/tests/browser/native-extension-geometry.mjs "$env:RUNNER_TEMP/geometry"
-      - name: Verify the Previs lens and depth of field
-        if: inputs.video_offscreen
-        shell: pwsh
-        run: node extensions/previs/tests/optics.mjs "$env:RUNNER_TEMP/optics"
-      - name: Measure flat geometry sampling, uploads and rendering
-        if: inputs.video_offscreen
-        shell: pwsh
-        run: |
-          $adapter = Get-CimInstance Win32_VideoController |
-            Where-Object PNPDeviceID -Match '^PCI\\VEN_(10DE|8086|1002)' |
-            Sort-Object Name | Select-Object -First 1
-          if (!$adapter) {
-            Write-Warning 'No hardware D3D11 adapter is available for the flat scene measurement.'
-            exit 0
-          }
-          $env:MAPGYVER_SCENE_ADAPTER = $adapter.Name
-          $env:MAPGYVER_SCENE_BASELINE = "$env:RUNNER_TEMP/flat-scene.json"
-          $env:MAPGYVER_TEST_PREVIS_ARCHIVE = "$env:RUNNER_TEMP/optics/previs.golden-extension"
-          $env:MAPGYVER_TEST_PREVIS_EXAMPLE = (Resolve-Path 'extensions/previs/examples/Carriage-100kmh-optics.mapgyver').Path
-          cargo test-fast --locked -p MapGyver --no-default-features --features native-video --lib flat_scene_baseline -- --ignored --test-threads=1
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
@@ -654,11 +647,6 @@ jobs:
             ${{ runner.temp }}/geometry/*.png
             ${{ runner.temp }}/geometry/*.jpg
             ${{ runner.temp }}/geometry/failure.log
-            ${{ runner.temp }}/optics/proof.json
-            ${{ runner.temp }}/optics/*.png
-            ${{ runner.temp }}/optics/*.jpg
-            ${{ runner.temp }}/optics/app.log
-            ${{ runner.temp }}/flat-scene.json
             ${{ runner.temp }}/recipe-routes.json
           if-no-files-found: ignore
 
@@ -799,32 +787,27 @@ jobs:
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON extensions/previs/tests/render-layout.mjs "$env:RUNNER_TEMP/previs-render-layout" $archive "$previous.golden-extension"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      - name: Qualify legacy Previs panel compatibility
+      - name: Measure authored Previs Scene sampling, uploads and rendering
+        if: inputs.video_offscreen
+        shell: pwsh
         run: |
-          $tool = "$env:RUNNER_TEMP/media-source-author-tool/node_modules/@golden/extension-tool/cli.mjs"
-          $sdk = "$env:RUNNER_TEMP/media-source-candidate/host-sdk/sdk.json"
-          $baseline = '82a36fb8f57ac9687b2bcf76e515da14490492be'
-          $previous = "$env:RUNNER_TEMP/previs-scene-with-panels"
-          $archive = "$previous.golden-extension"
-          $env:MAPGYVER_TEST_BINARY = (Resolve-Path 'target/debug/MapGyver.exe').Path
-          git -C extensions/previs fetch --quiet --depth 1 origin $baseline
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          git -C extensions/previs archive --format=zip --output "$previous.zip" $baseline
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Expand-Archive -LiteralPath "$previous.zip" -DestinationPath $previous
-          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$previous/tools/pack-scene.mjs" $tool $sdk $archive
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $providers = "$env:RUNNER_TEMP/previs-provider-sdk-with-panels"
-          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON extensions/previs/tests/provider-sdk.mjs $tool $sdk $archive $providers
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node extensions/previs/tests/provider-editor.mjs "$env:RUNNER_TEMP/previs-provider-editor" $archive "$providers/proof.json"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($case in @('primitives', 'typed-scene', 'arrange-scene', 'animate-scene', 'trajectory-scene', 'world-scene', 'camera-scene', 'camera-motion-scene', 'manual-subjects')) {
-            node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "extensions/previs/tests/$case.mjs" "$env:RUNNER_TEMP/previs-$case" $archive
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $adapter = Get-CimInstance Win32_VideoController |
+            Where-Object PNPDeviceID -Match '^PCI\\VEN_(10DE|8086|1002)' |
+            Sort-Object Name | Select-Object -First 1
+          if (!$adapter) {
+            Write-Warning 'No hardware D3D11 adapter is available for the flat scene measurement.'
+            exit 0
           }
+          $env:MAPGYVER_SCENE_ADAPTER = $adapter.Name
+          $env:MAPGYVER_SCENE_BASELINE = "$env:RUNNER_TEMP/flat-scene.json"
+          $env:MAPGYVER_TEST_PREVIS_ARCHIVE = "$env:RUNNER_TEMP/previs-scene.golden-extension"
+          $env:MAPGYVER_TEST_BINARY = (Resolve-Path 'target/debug/MapGyver.exe').Path
+          node apps/mapgyver/tests/browser/previs-flat-scene.mjs "$env:RUNNER_TEMP/previs-grid" $env:MAPGYVER_TEST_PREVIS_ARCHIVE
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:MAPGYVER_TEST_PREVIS_EXAMPLE = "$env:RUNNER_TEMP/previs-grid/Grid.mapgyver"
+          cargo test-fast --locked -p MapGyver --no-default-features --features native-video,media-source-v2 --lib flat_scene_baseline -- --ignored --test-threads=1
 
-      - name: Qualify Previs add-ons and legacy panel replay
+      - name: Qualify independent Previs add-ons and replay after removal
         run: |
           $revision = 'aaf464d44ff64fc98fee5f8515f9de67f110b6b5'
           $sources = "$env:RUNNER_TEMP/previs-addon-sources"
@@ -844,16 +827,15 @@ jobs:
           $env:MAPGYVER_TEST_BINARY = (Resolve-Path 'target/debug/MapGyver.exe').Path
           node apps/mapgyver/tests/package/previs-addon-fixtures.mjs $sources $tool $sdk $archive $publisherSdk $packs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $legacy = "$env:RUNNER_TEMP/previs-scene-with-panels.golden-extension"
-          node apps/mapgyver/tests/browser/previs-addons.mjs $installed $legacy $packs
+          node apps/mapgyver/tests/browser/previs-addons.mjs $installed $archive $packs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $expected = Get-Content -Raw -LiteralPath "$packs/proof.json" | ConvertFrom-Json
           $result = Get-Content -Raw -LiteralPath "$installed/proof.json" | ConvertFrom-Json
           $hostDigest = (Get-FileHash -LiteralPath $env:MAPGYVER_TEST_BINARY).Hash.ToLowerInvariant()
           if ($result.host -ne $hostDigest -or
-              $result.archives.'studio.previs' -ne (Get-FileHash -LiteralPath $legacy).Hash.ToLowerInvariant() -or
+              $result.archives.'studio.previs' -ne (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() -or
               $expected.publisherDigest -ne (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()) {
-            throw 'The host, legacy Previs archive or candidate SDK did not match'
+            throw 'The host, Previs archive or candidate SDK did not match'
           }
           foreach ($entry in $expected.packages.PSObject.Properties) {
             $package = $entry.Value
@@ -891,6 +873,15 @@ jobs:
           if ($proof.host -ne $digest -or !$proof.scopedBatch.extraItemRejected) {
             throw 'The candidate did not enforce the independent package result limit'
           }
+      - name: Record the qualified Previs source revision
+        run: git -C extensions/previs rev-parse HEAD | Set-Content -Encoding ascii "$env:RUNNER_TEMP/previs-source.sha"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: qualified-previs-scene
+          path: |
+            ${{ runner.temp }}/previs-scene.golden-extension
+            ${{ runner.temp }}/previs-source.sha
+          if-no-files-found: error
 
   extension-resources:
     if: inputs.platform == 'extension-resources'

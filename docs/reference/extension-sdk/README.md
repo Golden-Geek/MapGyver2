@@ -35,6 +35,11 @@ x64 build at `1d40472422c55d2c7c6c5ca46d97ed75b37286ee`. [Windows installer qual
 
 ## Qualify a candidate SDK
 
+Current MapGyver packages enable `media-source-v2` by default. To qualify Previs
+Scene against the installers, set `previs_archive_run` in `extension-previs` to a
+completed `extension-media-source` run. The installer check uses that run's
+archive and verifies its Previs source revision against the checkout.
+
 The `extension-media-source` lane of [MapGyver qualification](../../../.github/workflows/mapgyver-qualification.yml)
 builds the Windows x64 candidate with `native-video,media-source-v2` and the
 portable Golden author toolkit from its pinned Golden revision. The candidate

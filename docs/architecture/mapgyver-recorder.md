@@ -25,7 +25,8 @@ unfinished take. Export writes video. Virtual audio, Matrix, and live inputs use
 
 The [Windows export check](../../apps/mapgyver/tests/headless/media-export.mjs) verifies encoded
 frame counts and colors for both duration modes and a video file, plus cancellation. Run it
-with `--ui` for the two workbench entry points and `--previs` for the original Carriage example.
+with `--ui` for the two workbench entry points. Set `MAPGYVER_TEST_PREVIS_ARCHIVE` and pass
+`--previs` to export the Hinged panel starter with the installed Previs Scene extension.
 
 ## Recording a show
 

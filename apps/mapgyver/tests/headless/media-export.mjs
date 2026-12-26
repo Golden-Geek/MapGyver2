@@ -1,5 +1,5 @@
 // MAPGYVER_TEST_BINARY must point to a built app. FFmpeg and ffprobe must be on PATH.
-// Pass --ui for Edge context-menu coverage or --previs for the installed Carriage example.
+// Pass --ui for Edge context-menu coverage or --previs for the installed Hinged panel starter.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { copyFile, mkdtemp, readFile, readdir } from 'node:fs/promises';
@@ -10,14 +10,14 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { openInitialScreenHeadless } from './initial-screen-host.mjs';
 
-const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-media-export-'));
 const withUi = process.argv.includes('--ui');
 const withPrevis = process.argv.includes('--previs');
+const previsArchive = process.env.MAPGYVER_TEST_PREVIS_ARCHIVE;
+assert(!withPrevis || previsArchive, 'Set MAPGYVER_TEST_PREVIS_ARCHIVE when using --previs');
+const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-media-export-'));
 const host = await openInitialScreenHeadless(directory, {
 	frontend: withUi,
-	launchArgs: withPrevis
-		? ['--install-extension', path.resolve('extensions/previs/dist/Previs-0.11.1.golden-extension')]
-		: []
+	launchArgs: withPrevis ? ['--install-extension', path.resolve(previsArchive)] : []
 });
 const execute = promisify(execFile);
 const exec = (command, args, encoding = 'utf8') =>
@@ -73,7 +73,7 @@ async function waitForStatus(phase) {
 	assert.fail(JSON.stringify(await inspect()));
 }
 
-async function verifyFile(status, expectedFrames, fps) {
+async function verifyFile(status, expectedFrames, fps, [sampleWidth, sampleHeight] = [1, 1]) {
 	assert.equal(status.frames, expectedFrames);
 	assert.equal(status.targetFrames, expectedFrames);
 	const manifest = JSON.parse(await readFile(path.join(status.folder, 'take.json'), 'utf8'));
@@ -105,7 +105,7 @@ async function verifyFile(status, expectedFrames, fps) {
 				'-filter_threads',
 				'1',
 				'-vf',
-				'scale=1:1:flags=area,format=rgb24',
+				`scale=${sampleWidth}:${sampleHeight}:flags=area,format=rgb24`,
 				'-an',
 				'-c:v',
 				'rawvideo',
@@ -118,12 +118,15 @@ async function verifyFile(status, expectedFrames, fps) {
 			'buffer'
 		)
 	).stdout;
-	assert.equal(pixels.length, 3 * expectedFrames);
+	const sampleBytes = 3 * sampleWidth * sampleHeight;
+	assert.equal(pixels.length, sampleBytes * expectedFrames);
 	return {
 		file,
 		extent: [stream.width, stream.height],
 		manifest,
-		frames: Array.from({ length: expectedFrames }, (_, n) => [...pixels.subarray(3 * n, 3 * n + 3)])
+		frames: Array.from({ length: expectedFrames }, (_, n) => [
+			...pixels.subarray(sampleBytes * n, sampleBytes * (n + 1))
+		])
 	};
 }
 
@@ -355,22 +358,24 @@ try {
 		contextMenu: withUi
 	};
 	if (withPrevis) {
-		const project = path.join(directory, 'Carriage.mapgyver');
-		await copyFile('extensions/previs/examples/Carriage.mapgyver', project);
-		await post('project-load', { path: project });
+		const project = path.join(directory, 'Hinged panel.mapgyver');
+		await copyFile('extensions/previs/examples/Hinged panel.mapgyver', project);
+		assert.equal((await post('project-load', { path: project })).path, project);
 		const nodes = await graph();
 		const timeline = nodes.find((node) => node.node_type === 'golden.timeline.sequence');
-		assert(timeline, 'The Carriage project did not open');
-		const carriage = nodes.find(
+		assert(timeline, 'The Hinged panel starter did not open');
+		const panel = nodes.find(
 			(node) => node.node_type === 'mapgyver.media' && node.children.includes(timeline.node_id)
 		);
-		assert.equal((await op('recorder', 'inspect-export', carriage.uuid)).durationSeconds, 18);
+		const color = child(nodes, child(nodes, panel, 'channels'), 'view/color');
+		const source = { media: panel.uuid, channel: color.uuid };
+		assert.equal((await op('recorder', 'inspect-export', color.uuid)).durationSeconds, 18);
 		const started = performance.now();
 		await op('recorder', 'edit', {
 			kind: 'export',
 			recorder: (await inspect()).recorder,
 			request: {
-				source: carriage.uuid,
+				source: color.uuid,
 				range: automatic,
 				extent: [512, 192],
 				fps: 12,
@@ -378,17 +383,16 @@ try {
 			}
 		});
 		const saved = await waitForStatus('saved');
-		const carriageWallMs = performance.now() - started;
-		const { frames } = await verifyFile(saved, 216, 12);
+		const wallMs = performance.now() - started;
+		const { frames, manifest } = await verifyFile(saved, 216, 12, [64, 24]);
+		assert.deepEqual(manifest.tracks[0].source, { kind: 'Channel', reference: source });
 		assert(
 			frames[0].some((value) => value > 20),
-			'Carriage opening frame is black'
+			'The opening frame is black'
 		);
-		assert(
-			frames[180].some((value, i) => Math.abs(value - frames[0][i]) > 10),
-			'Carriage frame after the turn matches the opening'
-		);
-		results.carriage = { frames: 216, wallMs: carriageWallMs, folder: saved.folder };
+		const changedComponents = frames[180].filter((value, i) => Math.abs(value - frames[0][i]) > 10).length;
+		assert(changedComponents > 30, `Expected visible rotation, found ${changedComponents} changed color components`);
+		results.hingedPanel = { frames: 216, changedComponents, wallMs, folder: saved.folder };
 	}
 	console.log(JSON.stringify(results));
 } finally {

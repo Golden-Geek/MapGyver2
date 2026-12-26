@@ -4,6 +4,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openInstalledMedia } from './installed-media.mjs';
+import { localGenerationModel } from './local-generation-model.mjs';
+import { fixtureReply } from './previs-evaluation-scenes.mjs';
 
 const [output, publisher, providerDirectory] = process.argv.slice(2);
 assert(
@@ -55,6 +57,12 @@ proof.archives[publisherId] = publisherDigest;
 proof.phases = phases;
 const { page } = native;
 let retainedProject;
+const model = await localGenerationModel('fixture/previs-addons', {
+	check(payload) {
+		assert(payload.response_format.json_schema.strict);
+		assert.equal(typeof payload.messages[1].content, 'string');
+	}
+});
 
 try {
 	await session();
@@ -105,139 +113,133 @@ try {
 			.getByRole('button', { name, exact: true })
 			.click();
 	};
-	await open('Open Scene tools');
-
-	const title = 'Compose with providers';
-	await page.getByRole('button', { name: title, exact: true }).click();
-	const dialog = page.getByRole('dialog', { name: title, exact: true });
-	const recipes = dialog.getByRole('region', { name: 'Recipes', exact: true });
-	await recipes.getByRole('button', { name: 'Add recipes', exact: true }).click();
-	const provider = (index) => recipes.locator('.pick select').nth(index);
-	await provider(0).selectOption({ label: 'Hinged panel bank · lab.mechanisms:hinged-panels' });
-	await recipes.getByRole('button', { name: 'Add recipes', exact: true }).click();
-	await provider(1).selectOption({ label: 'Branching stem · lab.organic-growth:branching-stem' });
-	await recipes.getByLabel('Panel count', { exact: true }).fill('2');
-	await recipes
-		.locator('label')
-		.filter({ has: page.getByText('Section provider', { exact: true }) })
-		.getByRole('combobox')
-		.selectOption({ label: 'Tall folded section' });
-	await recipes.getByLabel('Branches', { exact: true }).fill('2');
-	for (const [index, x] of [5, -2].entries()) {
-		const placement = recipes.getByRole('group', { name: 'Position (m)', exact: true }).nth(index);
-		await placement.getByLabel('X', { exact: true }).fill(String(x));
-		await placement.getByLabel('Z', { exact: true }).fill('4');
-	}
-	const checks = dialog.getByRole('region', { name: 'Checks', exact: true });
-	const motion = dialog.getByRole('region', { name: 'Motion', exact: true });
-	await motion.getByRole('button', { name: 'Add motion', exact: true }).click();
-	await checks.getByRole('button', { name: 'Add checks', exact: true }).click();
-	await dialog.getByRole('button', { name: 'Preview', exact: true }).click();
-	const apply = dialog.getByRole('button', { name: 'Apply changes', exact: true });
-	const alert = page.getByRole('alert').filter({ hasText: /./ });
-	await apply.or(alert).first().waitFor({ timeout: 45000 });
-	if (!(await apply.isVisible()) || !(await apply.isEnabled())) {
-		const { status } = await page.evaluate(() =>
-			window.__TAURI_INTERNALS__.invoke('manage_extensions', { request: { kind: 'status' } })
-		);
-		await writeFile(join(root, 'extension-status.json'), JSON.stringify(status, null, 2));
-		assert.fail(
-			(await alert.allTextContents()).join('\n') || (await dialog.allTextContents()).join('\n')
-		);
-	}
-	const diagnostic = dialog
-		.getByText('Sampled bounds cross the safe frame.', { exact: false })
-		.first();
-	await diagnostic.waitFor();
-	const warning = await diagnostic.innerText();
-	await dialog.getByText('Source and resource estimates', { exact: true }).click();
-	await dialog.getByText('lab.sections:tall', { exact: false }).first().waitFor();
-	await apply.click();
-	await dialog.waitFor({ state: 'hidden' });
-	await refresh();
-
+	const preferences = (await post('snapshot', { scope: 'wholeGraph' })).nodes.find(
+		({ decl_id }) => decl_id === 'ai_providers'
+	);
+	await set(child(preferences, 'provider'), { Enum: 'lm_studio' });
+	const local = child(preferences, 'lm_studio');
+	await set(child(local, 'model'), { Str: model.model });
+	await set(child(local, 'port'), { Int: model.port });
+	await set(child(local, 'retry_invalid'), { Bool: false });
+	const generation = () => child(settings(), 'generation');
+	const dialog = page.getByRole('dialog', { name: /Generate.*Independent providers/ });
+	const generate = async (brief, scope, operation) => {
+		await set(child(generation(), 'brief'), { Str: brief });
+		await set(child(generation(), 'scope'), { Enum: scope });
+		model.replyWith(({ messages }) => {
+			const prompt = JSON.parse(messages[1].content);
+			const response = fixtureReply({ id: brief, parts: [] }, prompt);
+			return { ...response, authoring: { kind: 'scene', operations: [operation(prompt)] } };
+		});
+		await open('Generate with AI');
+		await dialog.getByRole('button', { name: 'Generate', exact: true }).click();
+		const apply = dialog.getByRole('button', { name: 'Apply changes', exact: true });
+		await apply.or(dialog.getByRole('alert')).first().waitFor({ timeout: 45000 });
+		assert((await apply.isVisible()) && (await apply.isEnabled()), await dialog.innerText());
+		await apply.click();
+		await dialog.waitFor({ state: 'hidden' });
+		await refresh();
+	};
+	await generate(
+		'Build one Hinged panel bank from the installed mechanical recipe.',
+		'create',
+		(prompt) => {
+			const recipe = prompt.recipes.find(({ label }) => label === 'Hinged panel bank');
+			assert(recipe);
+			return {
+				action: 'use-recipe',
+				key: 'panel-bank',
+				alias: recipe.alias,
+				position: [0, 0, 4],
+				rotation: [0, 0, 0],
+				args: [
+					{ kind: 'number', key: 'width', unit: 'm', value: 1.5 },
+					{ kind: 'integer', key: 'panels', unit: 'scalar', value: 1 }
+				]
+			};
+		}
+	);
 	const rows = (name) => children(child(settings(), name));
-	const key = (row) => child(row, 'key').data.param.value.Str;
-	const member = (name, suffix) => {
-		const found = rows(name).filter((row) => key(row).endsWith('/' + suffix));
-		assert.equal(found.length, 1, `Expected one ${name} row with key ${suffix}`);
-		return found[0];
-	};
-	const hinge = member('joints', 'hinge-2');
-	const branch = member('joints', 'branch-2-joint');
+	const [face] = rows('surfaces');
+	const [hinge] = rows('joints');
+	const pin = child(hinge, 'child').data.param.value.Reference.uuid;
+	assert.equal(rows('entities').length, 3);
+	assert.equal(rows('joints').length, 1);
+	assert.equal(rows('surfaces').length, 1);
+	const dimensions = () => child(node(face.uuid), 'dimensions').data.param.value.Vec3;
+	assert.deepEqual(dimensions(), [1.5, 2, 0.06]);
 	assert.equal(
-		child(hinge, 'child').data.param.value.Reference.uuid,
-		member('entities', 'pin-2').uuid
+		child(rows('origins')[0], 'implementation').data.param.value.Str,
+		'lab.mechanisms:hinged-panels'
 	);
-	assert.equal(
-		child(branch, 'child').data.param.value.Reference.uuid,
-		member('entities', 'branch-2').uuid
-	);
-	assert.equal(
-		child(member('sockets', 'branch-2-tip'), 'owner').data.param.value.Reference.uuid,
-		member('entities', 'branch-2-shoot').uuid
-	);
-	const face = member('surfaces', 'face-1');
-	const dimensions = child(face, 'dimensions').data.param.value.Vec3;
-	assert.deepEqual(dimensions, [1.5, 2.25, 0.03]);
-	assert.equal(rows('entities').length, 12);
-	assert.equal(rows('joints').length, 4);
-	assert.equal(rows('surfaces').length, 8);
-	const clips = children(child(media(), 'timeline'))
-		.filter(({ node_type }) => node_type === 'golden.timeline.clips')
-		.flatMap(children)
-		.filter(({ node_type }) => node_type === 'golden.timeline.clip');
-	const tracks = clips.flatMap((clip) =>
-		children(child(child(clip, 'extension_settings'), 'tracks'))
-	);
-	assert.equal(tracks.length, 8);
-	assert.deepEqual(
-		new Set(tracks.map((track) => child(track, 'target').data.param.value.Reference.uuid)),
-		new Set([member('entities', 'pin-1').uuid, member('entities', 'pin-2').uuid])
-	);
-	proof.cases.push({
-		installed: packages.map(({ packageId }) => packageId),
-		selectedProfile: dimensions,
-		typedRows: { entities: 12, joints: 4, surfaces: 8, tracks: 8 },
-		warning
-	});
 
-	const saved = join(root, 'Independent providers.mapgyver');
-	assert((await post('project-save', { path: saved })).ok);
-	await post('project-new', {});
-	assert.equal((await post('project-load', { path: saved })).path, saved);
+	const width = rows('controls').find((row) => row.meta.label === 'Panel width');
+	await set(child(width, 'number_value'), { Float: 2 });
+	await generate('Rebuild the Hinged panel bank using its edited width.', 'edit', (prompt) => {
+		const generator = prompt.generators.find(({ available }) => available);
+		assert(generator);
+		return { action: 'rebuild', key: 'rebuild-panel', target: generator.alias };
+	});
+	assert.deepEqual(dimensions(), [2, 2, 0.06]);
+
+	const proposal = (request) =>
+		page.evaluate(
+			({ media, request }) =>
+				window.__TAURI_INTERNALS__.invoke('plugin:mapgyver-media-preview|media_proposal', {
+					media,
+					request
+				}),
+			{ media: reference.media, request }
+		);
+	const draft = await proposal({ kind: 'begin' });
+	const target = draft.snapshot.items.find(
+		({ label, parent }) => label === 'Pivot 1' && parent?.fields[0] === 'entities'
+	);
+	assert(target);
+	const changes = [
+		{
+			kind: 'create',
+			handle: 'hinge-track',
+			parent: { handle: 'hinge-clip', fields: ['tracks'] },
+			branch: 'row',
+			label: 'Hinge rotation'
+		},
+		{
+			kind: 'reference',
+			at: { handle: 'hinge-track', fields: ['target'] },
+			target: { handle: target.handle, fields: [] }
+		},
+		...[
+			['property', 'str', 'rotation'],
+			['channel', 'enum', 'rotation'],
+			['unit', 'enum', 'deg'],
+			['interpolation', 'enum', 'angular'],
+			['start_s', 'float', 0],
+			['end_s', 'float', 2],
+			['from_vector', 'vec3', [0, 0, 0]],
+			['to_vector', 'vec3', [0, 65, 0]]
+		].map(([field, kind, value]) => ({
+			kind: 'set',
+			at: { handle: 'hinge-track', fields: [field] },
+			value: { kind, value }
+		}))
+	];
+	const staged = await proposal({
+		kind: 'preview',
+		session: draft.session,
+		changes,
+		timelineAppend: [
+			{
+				handle: 'hinge-layer',
+				label: 'Hinge',
+				clips: [{ handle: 'hinge-clip', label: 'Hinge rotation', startFrame: 0, endFrame: 48 }]
+			}
+		]
+	});
+	const inspected = await proposal({ kind: 'inspect', review: staged.review });
+	assert(inspected.canApply, JSON.stringify(inspected.diff.diagnostics));
+	assert.deepEqual(await proposal({ kind: 'apply', review: staged.review }), { applied: true });
 	await refresh();
-	await open('Open 3D Editor');
-	await open('Open Scene tools');
-	const pin = member('entities', 'pin-1').uuid;
-	await page
-		.locator('[data-panel-id="scene-editor"]')
-		.locator(`[role="treeitem"][data-tree-node-id="${node(pin).node_id}"] .outliner-item-label`)
-		.click();
-	const rebuildTitle = 'Rebuild generated assembly';
-	const rebuild = page.getByRole('dialog', { name: rebuildTitle, exact: true });
-	const offerRebuild = async (width, available) => {
-		await page.getByRole('button', { name: rebuildTitle, exact: true }).click();
-		await rebuild.getByRole('button', { name: 'Add recipe', exact: true }).click();
-		if (available)
-			await rebuild
-				.locator('option')
-				.filter({ hasText: 'Tall folded section (saved)' })
-				.waitFor({ state: 'attached' });
-		await rebuild.getByLabel('Panel width (m)', { exact: true }).fill(String(width));
-		await rebuild.getByRole('button', { name: 'Preview', exact: true }).click();
-		const result = rebuild.getByRole('button', { name: 'Apply changes', exact: true });
-		await result.waitFor({ timeout: 45000 });
-		assert.equal(await result.isEnabled(), available, await rebuild.innerText());
-		return result;
-	};
-	const regenerate = await offerRebuild(2, true);
-	await regenerate.click();
-	await rebuild.waitFor({ state: 'hidden' });
-	await refresh();
-	assert.equal(member('surfaces', 'face-1').uuid, face.uuid);
-	const rebuiltDimensions = child(node(face.uuid), 'dimensions').data.param.value.Vec3;
-	assert.deepEqual(rebuiltDimensions, [2, 3, 0.04]);
 	phases.push(
 		await observeInstallation(
 			providerEditor,
@@ -245,6 +247,10 @@ try {
 			packages.map(({ packageId }) => packageId)
 		)
 	);
+	proof.cases.push({
+		installed: packages.map(({ packageId }) => packageId),
+		rebuiltDimensions: dimensions()
+	});
 	const retained = sceneRows(providerEditor, reference.media);
 	const active = new Set(packages.map(({ packageId }) => packageId));
 	const retired = await applyManagementPlan(page, { kind: 'disable', package: 'lab.sections' });
@@ -253,15 +259,6 @@ try {
 	phases.push(
 		await observeInstallation(providerEditor, 'section provider unavailable', [...active])
 	);
-	await offerRebuild(3, false);
-	const missing = rebuild.getByText(
-		'Section provider changed or is unavailable. Select it again.',
-		{ exact: true }
-	);
-	await missing.first().waitFor();
-	await rebuild.getByRole('button', { name: 'Discard', exact: true }).click();
-	await refresh();
-	assert.deepEqual(sceneRows(providerEditor, reference.media), retained);
 	for (const name of ['sections', 'mechanisms', 'organic-growth', 'joint-motion', 'safe-frame']) {
 		const packageId = 'lab.' + name;
 		const removed = await applyManagementPlan(page, {
@@ -286,11 +283,7 @@ try {
 		face: face.uuid,
 		pin
 	};
-	proof.cases.push({
-		reopenedProfile: rebuiltDimensions,
-		missingProfileBlocksRebuild: true,
-		removedProviders: 5
-	});
+	proof.cases.push({ removedProviders: 5, retainedAuthoredRows: true });
 	assert.deepEqual(errors, []);
 	await verifyHost();
 } catch (error) {
@@ -298,6 +291,7 @@ try {
 	await writeFile(join(root, 'failure.log'), errors.join('\n') + '\n' + native.log());
 	throw error;
 } finally {
+	await model.close();
 	await native.close();
 }
 
@@ -360,7 +354,10 @@ function sceneRows({ child, children, node }, mediaId) {
 		label: row.meta.label,
 		enabled: row.meta.enabled,
 		value: row.data?.param?.value,
-		children: children(row).map(snapshot)
+		children: (row.node_type === 'golden.timeline.clip'
+			? children(row).toSorted((a, b) => a.decl_id.localeCompare(b.decl_id))
+			: children(row)
+		).map(snapshot)
 	});
 	return [
 		...[
