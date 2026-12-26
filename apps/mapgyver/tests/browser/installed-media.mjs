@@ -1,19 +1,27 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdir, readFile } from 'node:fs/promises';
+import { copyFile, cp, mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { openNativeEditor } from './native-editor.mjs';
 
 export async function openInstalledMedia(
 	cases,
-	{ linkedAccount = false, archiveDirectory, outputDirectory = process.argv[2] } = {}
+	{
+		linkedAccount = false,
+		archiveDirectory,
+		installedProfile,
+		outputDirectory = process.argv[2]
+	} = {}
 ) {
 	assert(outputDirectory, 'Supply a fresh evidence directory');
 	const root = path.resolve(outputDirectory);
 	await mkdir(root);
 	const profile = path.join(root, 'profile');
+	if (installedProfile) {
+		await cp(installedProfile, path.join(profile, 'MapGyver', 'extensions'), { recursive: true });
+	}
 	// Only explicitly opted-in account tests can use the installed account store.
 	const environment = linkedAccount
 		? { WEBVIEW2_USER_DATA_FOLDER: path.join(root, 'webview') }

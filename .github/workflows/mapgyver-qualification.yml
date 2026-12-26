@@ -430,6 +430,7 @@ jobs:
           node tools/release/tests/previs-staging-catalog.mjs "$staging"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           "MAPGYVER_TEST_PREVIS_CATALOG=$staging" >> $env:GITHUB_ENV
+          "MAPGYVER_TEST_PREVIS_PROFILES=$env:RUNNER_TEMP/previs-install-profiles" >> $env:GITHUB_ENV
       - run: npm ci
       - run: npm run check:mapgyver
       - name: Omit FFmpeg bundle entries for the host built without video-files
@@ -450,6 +451,9 @@ jobs:
         run: cargo test-fast --locked -p MapGyver --no-default-features --features native-video,media-source-v2 --test extension_catalog -- --include-ignored --nocapture --test-threads=1
       - name: Review and install from the desktop catalog
         run: node apps/mapgyver/tests/browser/native-extension-catalog.mjs
+      - name: Run Previs recipes from reviewed installations and after orphan cleanup
+        shell: pwsh
+        run: node apps/mapgyver/tests/browser/native-previs-installation.mjs "$env:MAPGYVER_TEST_PREVIS_PROFILES" "$env:RUNNER_TEMP/previs-install-recipes"
 
   extension-lifecycle:
     if: inputs.platform == 'extension-lifecycle'
@@ -473,8 +477,10 @@ jobs:
         run: cargo test-fast --locked -p golden_core --test extension_catalog --test extension_publisher --test extension_command --test extension_observation --test extension_authored --test extension_behavior -- --test-threads=1
       - name: Verify publication races and lifecycle churn
         run: cargo test-fast --locked -p golden_engine --lib -- extension_publication --test-threads=1 --nocapture
-      - name: Verify repository archive staging and update selection
+      - name: Verify dependency solving, repository staging and update selection
         run: |
+          cargo test-fast --locked -p golden_extensions --test installation_solver
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test-fast --locked -p golden_extensions --test packages repository_updates
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo test-fast --locked -p golden_host_desktop --lib repository_tests
