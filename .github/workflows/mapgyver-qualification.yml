@@ -785,12 +785,6 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node extensions/previs/tests/provider-install.mjs "$env:RUNNER_TEMP/previs-provider-install" $archive "$providers/proof.json"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node extensions/previs/tests/provider-editor.mjs "$env:RUNNER_TEMP/previs-provider-editor" $archive "$providers/proof.json"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          foreach ($case in @('primitives', 'typed-scene', 'arrange-scene', 'animate-scene', 'trajectory-scene', 'world-scene', 'camera-scene', 'camera-motion-scene', 'manual-subjects')) {
-            node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "extensions/previs/tests/$case.mjs" "$env:RUNNER_TEMP/previs-$case" $archive
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
           $baseline = '70bd91f6c519e7561fff877a641f93114801fcfe'
           git -C extensions/previs fetch --quiet --depth 1 origin $baseline
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -805,7 +799,32 @@ jobs:
           node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON extensions/previs/tests/render-layout.mjs "$env:RUNNER_TEMP/previs-render-layout" $archive "$previous.golden-extension"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-      - name: Qualify Previs add-on installation, removal and replay
+      - name: Qualify legacy Previs panel compatibility
+        run: |
+          $tool = "$env:RUNNER_TEMP/media-source-author-tool/node_modules/@golden/extension-tool/cli.mjs"
+          $sdk = "$env:RUNNER_TEMP/media-source-candidate/host-sdk/sdk.json"
+          $baseline = '82a36fb8f57ac9687b2bcf76e515da14490492be'
+          $previous = "$env:RUNNER_TEMP/previs-scene-with-panels"
+          $archive = "$previous.golden-extension"
+          $env:MAPGYVER_TEST_BINARY = (Resolve-Path 'target/debug/MapGyver.exe').Path
+          git -C extensions/previs fetch --quiet --depth 1 origin $baseline
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          git -C extensions/previs archive --format=zip --output "$previous.zip" $baseline
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Expand-Archive -LiteralPath "$previous.zip" -DestinationPath $previous
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$previous/tools/pack-scene.mjs" $tool $sdk $archive
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $providers = "$env:RUNNER_TEMP/previs-provider-sdk-with-panels"
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON extensions/previs/tests/provider-sdk.mjs $tool $sdk $archive $providers
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node extensions/previs/tests/provider-editor.mjs "$env:RUNNER_TEMP/previs-provider-editor" $archive "$providers/proof.json"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($case in @('primitives', 'typed-scene', 'arrange-scene', 'animate-scene', 'trajectory-scene', 'world-scene', 'camera-scene', 'camera-motion-scene', 'manual-subjects')) {
+            node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "extensions/previs/tests/$case.mjs" "$env:RUNNER_TEMP/previs-$case" $archive
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+
+      - name: Qualify Previs add-ons and legacy panel replay
         run: |
           $revision = 'aaf464d44ff64fc98fee5f8515f9de67f110b6b5'
           $sources = "$env:RUNNER_TEMP/previs-addon-sources"
@@ -825,13 +844,16 @@ jobs:
           $env:MAPGYVER_TEST_BINARY = (Resolve-Path 'target/debug/MapGyver.exe').Path
           node apps/mapgyver/tests/package/previs-addon-fixtures.mjs $sources $tool $sdk $archive $publisherSdk $packs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node apps/mapgyver/tests/browser/previs-addons.mjs $installed $archive $packs
+          $legacy = "$env:RUNNER_TEMP/previs-scene-with-panels.golden-extension"
+          node apps/mapgyver/tests/browser/previs-addons.mjs $installed $legacy $packs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $expected = Get-Content -Raw -LiteralPath "$packs/proof.json" | ConvertFrom-Json
           $result = Get-Content -Raw -LiteralPath "$installed/proof.json" | ConvertFrom-Json
           $hostDigest = (Get-FileHash -LiteralPath $env:MAPGYVER_TEST_BINARY).Hash.ToLowerInvariant()
-          if ($result.host -ne $hostDigest -or $result.archives.'studio.previs' -ne $expected.publisherDigest) {
-            throw 'The installed host or Previs archive differed from the candidate'
+          if ($result.host -ne $hostDigest -or
+              $result.archives.'studio.previs' -ne (Get-FileHash -LiteralPath $legacy).Hash.ToLowerInvariant() -or
+              $expected.publisherDigest -ne (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()) {
+            throw 'The host, legacy Previs archive or candidate SDK did not match'
           }
           foreach ($entry in $expected.packages.PSObject.Properties) {
             $package = $entry.Value

@@ -310,23 +310,6 @@ try {
 		subjects: { Int: 1 },
 		parts: { Int: 1 }
 	});
-	await openMediaAction('Open Scene tools');
-	const pickerTitle = 'Choose recipe for generation';
-	await page.getByRole('button', { name: pickerTitle, exact: true }).click();
-	const picker = page.getByRole('dialog', { name: pickerTitle, exact: true });
-	const recipes = picker.getByRole('region', { name: 'Recipes', exact: true });
-	await recipes.getByRole('button', { name: 'Add recipes', exact: true }).click();
-	await recipes.getByRole('combobox').selectOption({
-		label: 'Hinged panel bank · lab.mechanisms:hinged-panels'
-	});
-	await picker.getByRole('button', { name: 'Preview', exact: true }).click();
-	await picker.getByRole('button', { name: 'Apply changes', exact: true }).click();
-	await picker.waitFor({ state: 'hidden' });
-	await refresh();
-	assert.match(
-		child(child(settings(), 'generation'), 'recipe').data.param.value.Str,
-		/^lab\.mechanisms:hinged-panels\|[a-f\d]{64}$/
-	);
 	await start(
 		proposal(
 			{
@@ -344,7 +327,6 @@ try {
 		)
 	);
 	await review.getByRole('list', { name: 'Proposed changes' }).waitFor();
-	assert.equal(prompt().requiredRecipe, 'r1');
 	assert.deepEqual(
 		prompt().recipes.map(({ alias, label }) => ({ alias, label })),
 		[{ alias: 'r1', label: 'Hinged panel bank' }]
@@ -361,7 +343,6 @@ try {
 		subjects: { Int: 2 },
 		parts: { Int: 3 }
 	});
-	await set(child(child(settings(), 'generation'), 'recipe'), { Str: '' });
 	const summary = 'A plate supports a turning leaf beside a still plinth.';
 	const outline = {
 		summary,
