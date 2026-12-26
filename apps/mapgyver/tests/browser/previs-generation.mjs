@@ -79,14 +79,117 @@ const {
 const { page } = native;
 const model = await localGenerationModel('fixture/previs-planning', {
 	check(payload) {
-		const required = payload.response_format.json_schema.schema.required.toSorted();
+		const { required: fields, properties } = payload.response_format.json_schema.schema;
+		const required = fields.toSorted();
+		assert.match(payload.messages[0].content, /fixed finish schema/);
+		const input = JSON.parse(payload.messages[1].content);
+		if (input.stage === 'outline') {
+			assert.deepEqual(required, ['decision']);
+			const decisions = properties.decision.anyOf.map(({ properties }) => properties);
+			const outline = decisions.find(({ kind }) => kind.enum[0] === 'outline');
+			assert.equal(outline.items.minItems, 1);
+			for (const { properties } of outline.items.items.anyOf) {
+				const kind = properties.action.enum[0];
+				assert.equal(!!properties.key, kind !== 'camera' && kind !== 'background');
+				assert.equal(!!properties.option, kind === 'use-recipe' || kind === 'rebuild');
+				if (kind === 'use-recipe')
+					assert.deepEqual(
+						properties.option.enum,
+						input.recipes.map(({ alias }) => alias)
+					);
+			}
+			return;
+		}
 		assert.deepEqual(
 			required,
-			required.includes('checks')
-				? ['checks', 'inferredCounts', 'interpretation', 'limitations', 'operations', 'outline']
-				: ['interpretation', 'limitations', 'operations']
+			required.includes('reviewChecks')
+				? [
+						'authoring',
+						'backgroundGradient',
+						'blockingConflict',
+						'cameraView',
+						'counts',
+						'interpretation',
+						'limitations',
+						'outline',
+						'reviewChecks'
+					]
+				: ['authoring', 'backgroundGradient', 'cameraView', 'interpretation', 'limitations']
 		);
-		assert.match(payload.messages[0].content, /fixed finish schema/);
+		const authoring = properties.authoring.anyOf.map(({ properties }) => properties);
+		const scene = authoring.find(({ kind }) => kind.enum[0] === 'scene');
+		const settingsOnly = authoring.find(({ kind }) => kind.enum[0] === 'settings-only');
+		assert.ok(settingsOnly);
+		assert.equal(settingsOnly.operations, undefined);
+		if (properties.outline) assert.equal(properties.outline.maxItems, 0);
+		const operations = (scene?.operations.items.anyOf ?? []).map(({ properties }) => properties);
+		const kinds = operations.flatMap(({ action }) => action.enum);
+		assert.ok(!kinds.includes('camera'));
+		assert.ok(!kinds.includes('background'));
+		const assembly = operations.find(({ action }) => action.enum[0] === 'assembly');
+		if (assembly) {
+			assert.equal(assembly.parts.items.properties.scale, undefined);
+			assert.equal(assembly.copies.maxItems, 1);
+			const placements = assembly.assemblyPlacement.anyOf.map(({ properties }) => properties);
+			assert.deepEqual(placements[0], { frame: { type: 'string', enum: ['world'] } });
+			assert.deepEqual(assembly.parts.items.properties.size.properties.unit.enum, [
+				'm',
+				'cm',
+				'mm'
+			]);
+		}
+		const recipe = operations.find(({ action }) => action.enum[0] === 'use-recipe');
+		if (recipe) {
+			assert.deepEqual(
+				recipe.alias.enum.toSorted(),
+				input.recipes.map(({ alias }) => alias).toSorted()
+			);
+		}
+		const editable = (input.revisionTargets ?? []).filter(({ editable }) => editable);
+		const endpoint = operations.find(({ action }) => action.enum[0] === 'track-endpoint');
+		if (endpoint)
+			assert.deepEqual(
+				endpoint.target.enum.toSorted(),
+				editable
+					.filter(({ type, channel }) => type === 'track' && channel)
+					.map(({ alias }) => alias)
+					.toSorted()
+			);
+		const revision = operations.find(({ action }) => action.enum[0] === 'revision');
+		if (revision) {
+			const aliases = editable.map(({ alias }) => alias);
+			if (input.intent.scope !== 'revise-shot') aliases.push('scene');
+			assert.deepEqual(revision.target.enum.toSorted(), aliases.toSorted());
+		}
+		if (!input.repair && input.stage === 'expand') {
+			const approved = input.outline.items.map(({ kind }) => kind);
+			assert.deepEqual(
+				[
+					...new Set(kinds.map((kind) => (kind === 'track-endpoint' ? 'revision' : kind)))
+				].toSorted(),
+				[
+					...new Set(approved.filter((kind) => kind !== 'camera' && kind !== 'background'))
+				].toSorted()
+			);
+			assert.equal(
+				scene?.operations.maxItems ?? 0,
+				approved.filter((kind) => kind !== 'camera' && kind !== 'background').length
+			);
+			assert.equal(properties.cameraView.maxItems, Number(approved.includes('camera')));
+			assert.equal(properties.backgroundGradient.maxItems, Number(approved.includes('background')));
+		}
+		if (input.intent.scope === 'revise-shot') {
+			assert.ok(kinds.every((kind) => kind === 'revision'));
+			if (revision) {
+				const edits = revision.edit.anyOf.map(({ properties }) => properties);
+				assert.deepEqual(edits.flatMap(({ action }) => action.enum).toSorted(), [
+					'set-framing',
+					'set-number'
+				]);
+			}
+			assert.equal(properties.cameraView.items.properties.fov.items.type, 'number');
+			assert.equal(properties.cameraView.items.properties.fov.maxItems, 1);
+		}
 	}
 });
 
@@ -98,37 +201,117 @@ const proposal = (operation, interpretation, limitations = []) => ({
 	operations: [operation]
 });
 const one = (value) => (value === undefined ? [] : [value]);
-const modelPlan = ({ outline, inferredCounts, operations, checks = [], ...notes }) => ({
-	...notes,
-	checks,
-	inferredCounts: one(inferredCounts),
-	outline: one(
-		outline && {
-			...outline,
-			items: outline.items.map(({ option, ...item }) => ({ ...item, option: one(option) }))
-		}
-	),
-	operations: operations.map((operation) => {
-		if (operation.kind === 'camera') {
-			const { cuts, ...base } = operation;
-			return { ...base, cuts: one(cuts) };
-		}
-		if (operation.kind !== 'assembly') return operation;
-		const { repeat, parts, ...assembly } = operation;
-		return {
-			...assembly,
-			repeat: one(repeat),
-			parts: parts.map(({ parent, pivot, scale, controls, motion, ...part }) => ({
-				...part,
-				parent: one(parent),
-				pivot: one(pivot),
-				scale: one(scale),
-				controls: one(controls),
-				motion: one(motion)
-			}))
-		};
-	})
-});
+const distance = (coordinates) => ({ coordinates, unit: 'm' });
+const modelPlan = ({
+	outline,
+	counts = [],
+	operations,
+	checks = [],
+	blockingConflict,
+	...notes
+}) =>
+	outline
+		? {
+				decision: {
+					kind: 'outline',
+					summary: outline.summary,
+					items: outline.items.map(({ kind: action, key, ...item }) => ({
+						action,
+						...item,
+						...(action !== 'camera' && action !== 'background' && { key })
+					}))
+				}
+			}
+		: {
+				...notes,
+				blockingConflict: one(blockingConflict),
+				reviewChecks: checks,
+				counts: counts.map(({ excerpt, ...claim }) => ({ ...claim, excerpt: one(excerpt) })),
+				backgroundGradient: operations.flatMap(({ kind, top, bottom }) =>
+					kind === 'background' ? [{ top: one(top), bottom: one(bottom) }] : []
+				),
+				cameraView: operations.flatMap((operation) => {
+					if (operation.kind !== 'camera') return [];
+					const { cuts, follow, eye, target: aim, fov } = operation;
+					return [
+						{
+							eye: one(eye).map(distance),
+							aim: one(aim).map(distance),
+							fov: one(fov),
+							timelineCuts: (cuts ?? []).map(({ eye, target, ...cut }) => ({
+								...cut,
+								eye: distance(eye),
+								aim: distance(target)
+							})),
+							follow: one(follow)
+						}
+					];
+				}),
+				outline: [],
+				authoring: modelAuthoring(operations)
+			};
+
+function modelAuthoring(operations) {
+	const changes = operations
+		.filter(({ kind }) => kind !== 'camera' && kind !== 'background')
+		.map(({ kind, ...operation }) => {
+			if (kind === 'revision' && operation.edit.action === 'track-endpoint') {
+				const { action, end, value } = operation.edit;
+				return { action, key: operation.key, target: operation.target, end, value };
+			}
+			if (kind === 'revision' && operation.edit.action === 'set') {
+				const { field, value } = operation.edit;
+				return {
+					...operation,
+					action: kind,
+					edit: { action: `set-${value.type}`, field, value: value.value }
+				};
+			}
+			if (kind !== 'assembly') return { ...operation, action: kind };
+			const { repeat, parts, label: assemblyLabel, position, rotation, ...assembly } = operation;
+			return {
+				...assembly,
+				assemblyLabel,
+				assemblyPlacement: [...position, ...rotation].some((value) => value !== 0)
+					? { position: distance(position), rotation, frame: 'assembly-local' }
+					: { frame: 'world' },
+				action: kind,
+				copies: one(repeat && { ...repeat, step: distance(repeat.step) }),
+				parts: parts.map(
+					({
+						label: partLabel,
+						parent,
+						pivot,
+						scale,
+						wallThickness,
+						controls,
+						motion,
+						...part
+					}) => ({
+						...part,
+						position: distance(part.position),
+						size: distance(part.size),
+						partLabel,
+						parent: one(parent),
+						pivot: one(pivot).map(distance),
+						wallThickness: one(wallThickness).map((value) => ({ value, unit: 'm' })),
+						controls: one(
+							controls?.map((control) =>
+								control.property === 'scale' ? { ...control, initial: one(scale) } : control
+							)
+						),
+						motion: one(motion).map(({ property: channel, from, to, ...timing }) => ({
+							...timing,
+							channel,
+							from: channel === 'position' ? distance(from) : from,
+							to: channel === 'position' ? distance(to) : to
+						}))
+					})
+				)
+			};
+		});
+	return changes.length ? { kind: 'scene', operations: changes } : { kind: 'settings-only' };
+}
 const prompt = () => {
 	const text = model.calls.at(-1).messages[1].content;
 	assert.doesNotMatch(
@@ -167,6 +350,7 @@ try {
 	const local = child(providers, 'lm_studio');
 	await set(child(local, 'port'), { Int: model.port });
 	await set(child(local, 'model'), { Str: model.model });
+	await set(child(local, 'retry_invalid'), { Bool: false });
 
 	const reference = await createScene(intent, 'Planning review');
 	await refresh();
@@ -304,6 +488,24 @@ try {
 	assert.equal(child(revisedCamera, 'fov').data.param.value.Float, 40);
 	assert.deepEqual(authoredIds(), beforeShot);
 	proof.cases.push('apply a shot revision and keep the authored assembly identities');
+	const cameraFields = () =>
+		Object.fromEntries(
+			children(child(settings(), 'camera')).map((parameter) => [
+				parameter.uuid,
+				parameter.data.param?.value
+			])
+		);
+	const beforeLens = cameraFields();
+	const lens = child(revisedCamera, 'fov');
+	await brief(
+		'Change only the vertical field of view to 36 degrees. Retain the framing and focus.'
+	);
+	await start(proposal({ kind: 'camera', fov: 36 }, 'Change the output lens.'));
+	await review.getByRole('list', { name: 'Proposed changes' }).waitFor();
+	await apply(6, 9);
+	assert.deepEqual(cameraFields(), { ...beforeLens, [lens.uuid]: { Float: 36 } });
+	assert.deepEqual(authoredIds(), beforeShot);
+	proof.cases.push('apply a lens-only edit and retain all other authored camera parameters');
 
 	await brief('Add a 2 metre hinged panel from the mechanical recipe.', {
 		scope: { Enum: 'add' },
@@ -600,7 +802,9 @@ try {
 	model.replyWith({
 		interpretation: patch.interpretation,
 		limitations: patch.limitations,
-		operations: patch.operations
+		authoring: patch.authoring,
+		backgroundGradient: patch.backgroundGradient,
+		cameraView: patch.cameraView
 	});
 	await review.getByRole('button', { name: 'Request repair', exact: true }).click();
 	await review.getByText('The repair improved the proposal.', { exact: true }).waitFor();
@@ -638,7 +842,6 @@ try {
 		},
 		'A hard cut changes the view halfway through the shot.'
 	);
-	cutDraft.checks = [{ kind: 'cut', ...cut }];
 	const retained = authoredIds();
 	await start(cutDraft);
 	await review
@@ -703,6 +906,77 @@ try {
 		'gradient'
 	);
 	proof.cases.push('review and apply an environment-only brief without adding geometry');
+	await set(child(environmentInputs, 'brief'), {
+		Str: 'Follow the moving marker with the output camera.'
+	});
+	await set(child(environmentInputs, 'subjects'), { Int: 1 });
+	await set(child(environmentInputs, 'parts'), { Int: 1 });
+	model.replyWith(
+		modelPlan({
+			interpretation: 'The output camera follows the marker in its local frame.',
+			limitations: [],
+			operations: [
+				{
+					kind: 'assembly',
+					key: 'marker',
+					label: 'Marker assembly',
+					position: zero,
+					rotation: zero,
+					parts: [
+						{
+							id: 'body',
+							label: 'Moving marker',
+							shape: 'box',
+							size: [1, 1, 1],
+							position: zero,
+							rotation: zero,
+							color,
+							motion: { property: 'position', startS: 0, endS: 1, from: zero, to: [2, 0, 0] }
+						}
+					]
+				},
+				{
+					kind: 'camera',
+					eye: [0, 2, -6],
+					target: zero,
+					fov: 40,
+					follow: { source: 'part', target: 'Moving marker' }
+				}
+			]
+		})
+	);
+	await openMediaAction('Generate with AI', node(empty.media));
+	await environmentReview.getByRole('button', { name: 'Generate', exact: true }).click();
+	await environmentReview
+		.getByText('The output camera follows the marker in its local frame.', { exact: true })
+		.waitFor();
+	await environmentReview.getByRole('button', { name: 'Apply changes', exact: true }).click();
+	await environmentReview.waitFor({ state: 'hidden' });
+	await refresh();
+	const moving = children(child(environment(), 'entities')).find(
+		({ meta }) => meta.label === 'Moving marker'
+	);
+	assert.ok(moving);
+	const outputCamera = child(environment(), 'camera');
+	for (const field of ['eye_parent', 'target_parent'])
+		assert.equal(child(outputCamera, field).data.param.value.Reference.uuid, moving.uuid);
+	const followAt = async (ms) => {
+		await set(child(child(node(empty.media), 'timeline'), 'position_ms'), { Float: ms });
+		return (
+			await intent({
+				kind: 'invokeAppOperation',
+				namespace: 'mapgyver.media',
+				operation: 'spatialScene',
+				payload: { media: node(empty.media).node_id }
+			})
+		).guides;
+	};
+	const followStart = await followAt(0);
+	const followMiddle = await followAt(500);
+	assert.deepEqual(followStart.eye, [0, 2, -6]);
+	assert.deepEqual(followMiddle.eye, [1, 2, -6]);
+	assert.deepEqual(followMiddle.target, [1, 0, 0]);
+	proof.cases.push('stage a live camera follow through typed references to a generated entity');
 	proof.cases.push(
 		...(await qualifyPrevisRevisions({
 			client,

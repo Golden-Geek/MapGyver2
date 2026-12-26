@@ -873,10 +873,23 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $proof = Get-Content -Raw -LiteralPath "$output/previs-generation.json" | ConvertFrom-Json
           $digest = (Get-FileHash -LiteralPath $env:MAPGYVER_TEST_BINARY).Hash.ToLowerInvariant()
-          if ($proof.host -ne $digest -or $proof.cases.Count -ne 14 -or !$proof.upgrade.cameraIdentityPreserved -or
+          if ($proof.host -ne $digest -or $proof.cases.Count -ne 16 -or !$proof.upgrade.cameraIdentityPreserved -or
               $proof.archives.'studio.previs' -ne (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() -or
               $proof.archives.'lab.mechanisms' -ne (Get-FileHash -LiteralPath $recipe).Hash.ToLowerInvariant()) {
             throw 'The generation check did not use the expected candidate and archives'
+          }
+
+      - name: Verify scoped model results in independent packages
+        run: |
+          $output = "$env:RUNNER_TEMP/media-source-ai"
+          $env:MAPGYVER_TEST_BINARY = (Resolve-Path 'target/debug/MapGyver.exe').Path
+          $env:GOLDEN_EXTENSION_ARCHIVE = (Resolve-Path 'golden/target/debug/golden_extension_archive.exe').Path
+          node apps/mapgyver/tests/browser/native-ai.mjs $output
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $proof = Get-Content -Raw -LiteralPath "$output/proof.json" | ConvertFrom-Json
+          $digest = (Get-FileHash -LiteralPath $env:MAPGYVER_TEST_BINARY).Hash.ToLowerInvariant()
+          if ($proof.host -ne $digest -or !$proof.scopedBatch.extraItemRejected) {
+            throw 'The candidate did not enforce the independent package result limit'
           }
 
   extension-resources:

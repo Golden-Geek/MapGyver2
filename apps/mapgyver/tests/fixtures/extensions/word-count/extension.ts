@@ -35,7 +35,23 @@ export default defineExtension({
 					budget,
 					input: schema.document(text),
 					output: schema.document(
-						schema.record([schema.field('instructions', text), schema.field('input', text)])
+						schema.record([
+							schema.field('instructions', text),
+							schema.field('input', text),
+							schema.field(
+								'finishConstraints',
+								schema.list(
+									schema.record([
+										schema.field('kind', schema.enum(['max-items'])),
+										schema.field('path', schema.list(text, 1, 1)),
+										schema.field('max', schema.integer(1, 8192))
+									]),
+									1,
+									1
+								),
+								false
+							)
+						])
 					)
 				},
 				{
@@ -79,7 +95,12 @@ export default defineExtension({
 	activate(ctx) {
 		ctx.services.bind('prepare-batch', (input) => ({
 			instructions: 'Return the word count for each row in the batch.',
-			input
+			input,
+			...(input.includes('\n') && {
+				finishConstraints: [
+					{ kind: 'max-items' as const, path: ['counts'], max: input.split('\n').length }
+				]
+			})
 		}));
 		ctx.services.bind('finish-batch', ({ counts }) => counts);
 		ctx.services.bind('prepare', (input) => ({

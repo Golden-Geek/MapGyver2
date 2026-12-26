@@ -65,6 +65,8 @@ for (const { name } of cases) {
 const model = liveKey || 'fixture/small';
 const calls = [];
 const counts = Array.from({ length: 8192 }, (_, i) => i % 65);
+const twoRows = 'apple\npear and plum';
+const surplusRows = 'blue\nred and orange';
 let installed = true;
 const server = createServer(async (req, res) => {
 	res.setHeader('content-type', 'application/json');
@@ -107,6 +109,10 @@ const server = createServer(async (req, res) => {
 	let output = input === '#FF0000' ? { red: 255 } : { words: 1 };
 	if (input === 'batch') output = { counts };
 	if (input === 'over-limit') output = { counts: [...counts, 1] };
+	if (input === twoRows || input === surplusRows) {
+		assert.equal(payload.response_format.json_schema.schema.properties.counts.maxItems, 2);
+		output = { counts: input === twoRows ? [1, 3] : [1, 3, 0] };
+	}
 	if (input === 'invalid' || (input === 'recover' && !retry)) output = { words: 99 };
 	if (Array.isArray(input)) {
 		assert.equal(input.length, 2);
@@ -412,6 +418,9 @@ async function check(reopen) {
 				verifiedEveryCount: true,
 				extraItemRejected: true
 			};
+			assert.deepEqual((await batch(twoRows)).output, [1, 3]);
+			await assert.rejects(batch(surplusRows), /list length|outside|bounds/i);
+			evidence.scopedBatch = { counts: [1, 3], extraItemRejected: true };
 			evidence.recovery = {};
 			for (const input of ['truncate', 'recover']) {
 				const before = calls.length;

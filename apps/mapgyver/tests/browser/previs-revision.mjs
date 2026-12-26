@@ -188,10 +188,8 @@ export async function qualifyPrevisRevisions({
 	const sky = child(child(child(settings(), 'world'), 'background'), 'top');
 	const beforeSky = await capture();
 	await start('Update only the top sky color.', {
-		kind: 'revision',
-		key: 'blue-sky',
-		target: 'scene',
-		edit: { action: 'set', field: 'background-top', value: { type: 'color', value: color } }
+		kind: 'background',
+		top: color
 	});
 	assert.equal(prompt().intent.scope, 'edit');
 	assert.equal(prompt().revisionTargets, undefined);
@@ -376,18 +374,20 @@ export async function qualifyPrevisRevisions({
 			request: { media, guard: input.guard, expected: [input.provider, input.model], selected: [] }
 		});
 		model.replyWith(modelPlan({ interpretation, operations: [operation], limitations: [] }));
-		const result = await command('generate_media_proposal', { request: { media, session } });
-		const inspected = await review({ kind: 'inspect', review: result.review });
-		return { token: result.review, session, inspected };
+		try {
+			const result = await command('generate_media_proposal', { request: { media, session } });
+			const inspected = await review({ kind: 'inspect', review: result.review });
+			return { token: result.review, session, inspected };
+		} catch (error) {
+			await review({ kind: 'discard', session });
+			throw error;
+		}
 	};
 	await set(child(inputs, 'brief'), { Str: 'Change the top sky color again.' });
-	const foreign = await draftReview(skyOperation('r999'), 'Try an unknown alias.');
-	assert.equal(foreign.inspected.canApply, false);
-	assert.match(
-		JSON.stringify(foreign.inspected.diff.diagnostics),
-		/editable alias from this scene/
+	await assert.rejects(
+		draftReview(skyOperation('r999'), 'Try an unknown alias.'),
+		/enum|outside|bounds/i
 	);
-	await review({ kind: 'discard', session: foreign.session });
 	const stale = await draftReview(skyOperation('scene'), 'Review a new sky.');
 	assert.equal(stale.inspected.canApply, true);
 	await set(node(roughness.uuid), { Float: 0.52 });
