@@ -521,6 +521,142 @@ try {
 		() => node(panel.uuid).meta.label === 'Panel' && node(copyTrack.uuid) && node(secondTrack.uuid)
 	);
 	proof.cases.push(stage);
+
+	const proposal = (command, payload) =>
+		page.evaluate(
+			({ command, payload }) =>
+				window.__TAURI_INTERNALS__.invoke('plugin:mapgyver-media-preview|' + command, payload),
+			{ command, payload }
+		);
+	const request = (body) => proposal('media_proposal', { media: media.uuid, request: body });
+	const run = (body) =>
+		proposal('generate_media_proposal', { request: { media: media.uuid, ...body } });
+	const inspect = (review) => request({ kind: 'inspect', review });
+	const apply = (review) => request({ kind: 'apply', review });
+	const capture = async () => {
+		const { guard, provider, model } = await intent({
+			kind: 'invokeAppOperation',
+			namespace: 'mapgyver.media',
+			operation: 'mediaGenerationInputs',
+			payload: { media: media.uuid }
+		});
+		return proposal('capture_media_generation', {
+			request: { media: media.uuid, guard, expected: [provider, model], selected: [] }
+		});
+	};
+	const previousImage = model.calls[3].messages[1].content[0].image_url.url;
+	assert.match(previousImage, /^data:image\//);
+	const rejectUnapprovedImage = async (reviewSession, review) => {
+		const sent = model.calls.length;
+		await assert.rejects(
+			run({
+				...reviewSession,
+				repair: review,
+				images: [previousImage],
+				references: [{ caption: 'An earlier approved sketch' }]
+			}),
+			/Invalid reference images/
+		);
+		assert.equal(model.calls.length, sent);
+	};
+
+	stage = 'reject unconsented images without spending the repair or changing the review';
+	let reviewSession = await capture();
+	model.replyWith(45);
+	let reviewed = await run(reviewSession);
+	const beforeRejectedRepair = await inspect(reviewed.review);
+	assert.equal(beforeRejectedRepair.canApply, true);
+	assert.equal(reviewed.canRepair, true);
+	let callCount = model.calls.length;
+	await rejectUnapprovedImage(reviewSession, reviewed.review);
+	assert.deepEqual(await inspect(reviewed.review), beforeRejectedRepair);
+	model.replyWith(110);
+	let repaired = await run({ ...reviewSession, repair: reviewed.review });
+	assert.equal(repaired.review, reviewed.review);
+	assert.match(repaired.notice, /did not improve/);
+	assert.equal(typeof model.calls[callCount].messages[1].content, 'string');
+	assert.equal(model.calls.length, callCount + 1);
+	assert.deepEqual(await inspect(repaired.review), beforeRejectedRepair);
+	await apply(repaired.review);
+	await until(() => endAngle() === 50);
+	await intent({ kind: 'undo' });
+	await until(() => endAngle() === 180);
+	proof.cases.push({ stage, originalAngle: 50, deniedImageCalls: 0 });
+
+	stage = 'enforce the repair limit after two improvements';
+	reviewSession = await capture();
+	model.replyWith(45, 60, 65);
+	reviewed = await run(reviewSession);
+	await inspect(reviewed.review);
+	repaired = await run({ ...reviewSession, repair: reviewed.review });
+	assert.match(repaired.notice, /improved/);
+	const firstMargin = (await inspect(repaired.review)).diff.diagnostics.find(
+		({ code }) => code === 'settling-margin'
+	);
+	assert.equal(repaired.canRepair, true);
+	await rejectUnapprovedImage(reviewSession, repaired.review);
+	repaired = await run({ ...reviewSession, repair: repaired.review });
+	assert.match(repaired.notice, /improved/);
+	const secondMargin = (await inspect(repaired.review)).diff.diagnostics.find(
+		({ code }) => code === 'settling-margin'
+	);
+	assert.equal(firstMargin.time.lengthNs, '240000000');
+	assert.equal(secondMargin.time.lengthNs, '40000000');
+	assert.equal(repaired.canRepair, false);
+	callCount = model.calls.length;
+	await assert.rejects(
+		run({ ...reviewSession, repair: repaired.review }),
+		/unavailable for repair/
+	);
+	assert.equal(model.calls.length, callCount);
+	await apply(repaired.review);
+	await until(() => endAngle() === 70);
+	await intent({ kind: 'undo' });
+	await until(() => endAngle() === 180);
+	proof.cases.push({
+		stage,
+		firstWarningNs: firstMargin.time.lengthNs,
+		secondWarningNs: secondMargin.time.lengthNs
+	});
+
+	stage = 'reject a staged proposal after the model or an installed provider changes';
+	reviewSession = await capture();
+	reviewed = await run(reviewSession);
+	await inspect(reviewed.review);
+	await set(child(node(local.uuid), 'model'), { Str: model.model + '-different' });
+	await assert.rejects(apply(reviewed.review), /changed|stale|current/i);
+	await refresh();
+	assert.equal(endAngle(), 180);
+	await set(child(node(local.uuid), 'model'), { Str: model.model });
+	reviewSession = await capture();
+	reviewed = await run(reviewSession);
+	const beforeDisable = await inspect(reviewed.review);
+	assert(
+		beforeDisable.provenance.decisions.some(
+			({ key }) => key.implementation === 'lab.motion-kit:calibrated'
+		)
+	);
+	const manage = (request) =>
+		page.evaluate(
+			(request) => window.__TAURI_INTERNALS__.invoke('manage_extensions', { request }),
+			request
+		);
+	const disabled = await manage({ kind: 'disable', package: 'lab.motion-kit' });
+	assert.equal(disabled.kind, 'plan');
+	const committed = await manage({
+		kind: 'commitPlan',
+		plan: disabled.review.plan,
+		approvals: [],
+		native: []
+	});
+	assert.equal(committed.kind, 'status');
+	assert(committed.status.active['lab.rig']);
+	assert(!committed.status.active['lab.motion-kit']);
+	await assert.rejects(apply(reviewed.review), /changed|stale|current|unavailable/i);
+	await refresh();
+	assert.equal(endAngle(), 180);
+	proof.cases.push({ stage, destinationChanged: true, disabledPackage: 'lab.motion-kit' });
+
 	await verifyHost();
 	assert.deepEqual(errors, []);
 	await writeFile(path.join(root, 'proof.json'), JSON.stringify(proof, null, 2) + '\n');

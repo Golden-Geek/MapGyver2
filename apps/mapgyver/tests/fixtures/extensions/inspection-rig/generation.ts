@@ -132,7 +132,7 @@ function motionDiagnostics(request: Plan['prepare']['input'], degrees: number): 
 			code: 'settling-margin',
 			severity: 'warning',
 			subjects: [request.motion],
-			time: { startNs: '0', lengthNs: '250000000' },
+			time: { startNs: '0', lengthNs: String(Math.round((71 - degrees) * 40e6)) },
 			expected: 'A settling margin above 70 degrees',
 			actual: 'The angle falls within the settling margin'
 		});

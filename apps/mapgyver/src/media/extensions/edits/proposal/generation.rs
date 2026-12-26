@@ -179,6 +179,26 @@ pub(in crate::media::extensions) struct GenerationRun {
     share_images: bool,
 }
 
+impl GenerationRun {
+    fn check_references(&self, config: &Input) -> Result<(), String> {
+        if self.images.is_empty() && self.references.is_empty() {
+            return Ok(());
+        }
+        let duration = config.request["duration"].as_f64().unwrap_or(0.0);
+        if !self.share_images
+            || !config.reference_images
+            || self.images.len() > 8
+            || self.images.len() != self.references.len()
+            || self.references.iter().any(|reference| {
+                reference.caption.len() > 8192 || reference.at.is_some_and(|at| !(0.0..=duration).contains(&at))
+            })
+        {
+            return Err("Invalid reference images for this generation".into());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Reference {
@@ -428,13 +448,19 @@ impl Sessions {
         let token = json!(request.session);
         let (cancel, mut cancelled) = async_runtime::channel(1);
         let (capture, repair, outline) = self.access(request.media, &token, false, |p| {
-            if p.capture.generation.is_none()
-                || p.generating.is_some()
+            let config = p
+                .capture
+                .generation
+                .as_ref()
+                .ok_or("This generation request is unavailable")?;
+            if p.generating.is_some()
                 || request.repair.is_some() != p.edit.is_some()
                 || request.expand.is_some() != p.outline.is_some()
             {
                 return Err("This generation request is unavailable".to_string());
             }
+            // Validate disclosure before consuming a repair or marking the review busy.
+            request.check_references(config)?;
             let outline = if let Some(revision) = request.expand {
                 if revision != p.revision || !request.images.is_empty() || !request.references.is_empty() {
                     return Err("This outline cannot be expanded. Review the current outline again.".into());
@@ -452,18 +478,7 @@ impl Sessions {
             capture.current(host)?;
             let config = capture.generation.as_ref().expect("checked capture");
             let mut input = config.request.clone();
-            if !request.images.is_empty() || !request.references.is_empty() {
-                let duration = input["duration"].as_f64().unwrap_or(0.0);
-                if !request.share_images
-                    || !config.reference_images
-                    || request.images.len() > 8
-                    || request.images.len() != request.references.len()
-                    || request.references.iter().any(|reference| {
-                        reference.caption.len() > 8192 || reference.at.is_some_and(|at| !(0.0..=duration).contains(&at))
-                    })
-                {
-                    return Err("Invalid reference images for this generation".into());
-                }
+            if !request.references.is_empty() {
                 input["references"] = json!(request.references);
             }
             let first = repair.is_none() && outline.is_none();
