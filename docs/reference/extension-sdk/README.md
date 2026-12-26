@@ -35,6 +35,11 @@ x64 build at `1d40472422c55d2c7c6c5ca46d97ed75b37286ee`. [Windows installer qual
 
 ## Qualify a candidate SDK
 
+Run the release workflow manually on the release commit to build candidate
+installers. Once they pass qualification, add `Package-Run: <run ID>` on its
+own line in the annotated release tag. The tag workflow verifies the package
+run against the tagged commit before reusing its installers.
+
 Current MapGyver packages enable `media-source-v2` by default. To qualify Previs
 Scene against the installers, set `previs_archive_run` in `extension-previs` to a
 completed `extension-media-source` run. The installer check uses that run's

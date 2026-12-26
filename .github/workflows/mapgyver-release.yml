@@ -14,21 +14,65 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  package-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.select.outputs.run }}
+    steps:
+      - uses: actions/checkout@v6
+        if: github.event_name == 'push'
+      - name: Verify the package run named by the release tag
+        if: github.event_name == 'push'
+        id: select
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ref="refs/tags/$GITHUB_REF_NAME"
+          git fetch --no-tags --depth=1 origin "$ref:$ref"
+          commit=$(git rev-parse HEAD)
+          test "$(git rev-parse "$ref^{}")" = "$commit"
+          candidate=$(git for-each-ref --format='%(contents)' "$ref" | sed -n 's/^Package-Run:[[:space:]]*//p')
+          if [[ -z "$candidate" ]]; then exit 0; fi
+          [[ "$candidate" =~ ^[1-9][0-9]*$ ]]
+          workflow=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mapgyver-release.yml" --jq .id)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$candidate" |
+            jq -e --arg commit "$commit" --argjson workflow "$workflow" '
+              .event == "workflow_dispatch" and .head_sha == $commit and
+              .workflow_id == $workflow and .status == "completed" and .conclusion == "success"
+            '
+          printf 'run=%s\n' "$candidate" >> "$GITHUB_OUTPUT"
+
   desktop:
+    needs: package-source
+    if: needs.package-source.outputs.run == ''
     uses: ./.github/workflows/mapgyver-platform.yml
 
   linux-arm:
+    needs: package-source
+    if: needs.package-source.outputs.run == ''
     uses: ./.github/workflows/mapgyver-linux-arm.yml
 
   windows-arm64:
+    needs: package-source
+    if: needs.package-source.outputs.run == ''
     uses: ./.github/workflows/mapgyver-windows-arm64.yml
 
   publish:
     name: Collect and publish the verified packages
-    needs: [desktop, linux-arm, windows-arm64]
+    needs: [package-source, desktop, linux-arm, windows-arm64]
+    if: >-
+      ${{ !cancelled() && needs.package-source.result == 'success' &&
+          (needs.package-source.outputs.run != '' ||
+           (needs.desktop.result == 'success' && needs.linux-arm.result == 'success' && needs.windows-arm64.result == 'success')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: write
     steps:
       - uses: actions/checkout@v6
@@ -37,6 +81,8 @@ jobs:
         with:
           pattern: mapgyver2-*
           path: packages-to-publish
+          github-token: ${{ needs.package-source.outputs.run && github.token || '' }}
+          run-id: ${{ needs.package-source.outputs.run || github.run_id }}
 
       - uses: actions/setup-node@v6
         if: github.event_name == 'push'
