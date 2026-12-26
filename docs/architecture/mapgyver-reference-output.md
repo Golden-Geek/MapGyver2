@@ -37,7 +37,7 @@ before writing the same real Parameter. Its ordinary backend companion proposal 
 default Channel and one history item. Explicit Cell operations retain their separate nested
 source/cycle policy. Golden owns the reusable paged menu, loading/error presentation and read
 lifetime fencing; no app types or defaults enter Golden. Metadata-only reads avoid loading
-choices for closed controls. The [M13/14 acceptance audit](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-targeting-acceptance-2026-11-08.json)
+choices for closed controls. The M13/14 acceptance audit
 owns the complete caller/browser/history/project, large-catalog and both-GPU routing/sharing
 proof. Other desktop, timing and production qualification remains separate.
 

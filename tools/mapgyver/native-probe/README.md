@@ -3,7 +3,7 @@
 This package owns M01 experiments only. It depends on public Windows/Spout bindings and has no
 Golden engine, app node or production bootstrap dependency. Root launch still selects Chataigne.
 The future production renderer and desktop presentation extension have separate owners in the
-[MapGyver plan](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md).
+MapGyver plan.
 
 Inventory and source-smoke commands are noninteractive and open no windows. The desktop probe
 below opens only its own windows, initially without requesting focus. All commands preserve
@@ -316,10 +316,10 @@ Sparse resource observations preserve `gpu_pipeline` counters and the fixed capa
 resource periods are skipped instead of causing a catch-up sampling burst. A successful final
 context fence must leave no pending/reserved batches and equal submitted/completed counts.
 The analyzer checks these invariants, send/timing counts and cadence accounting. The short
-[release controls](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m01-gpu-admission-controls-2026-10-28.json)
+release controls
 exercise both workloads; historical evidence retains its original schema and fingerprints.
-The later [three-sample Q02 series](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m01-gpu-admission-q02-release-2026-10-28.json)
-and [independent analysis](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m01-gpu-admission-analysis-2026-10-28.json)
+The later three-sample Q02 series
+and independent analysis
 retain 7,200 accepted calls per path and complete timing coverage in each sample, with no native
 GPU-busy coalescing observed. Earlier Q02 stalls remain retained; this cohort does not prove an
 internal cause or a fix. The [native evidence](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m01-native-feasibility.md)
@@ -429,7 +429,7 @@ The shutdown path fences renderer reads before releasing readers and joining sou
 Workers then destroy their own SDK endpoints, drain allocations and release their devices.
 Stop notification is published only after the renderer releases its current reader and clears
 the mailbox. A worker can observe stop and enter final ownership checks immediately, without
-another pacing sleep. The [shutdown-order regression](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m01-source-worker-stop-order-regression-2026-10-28.json)
+another pacing sleep. The shutdown-order regression
 holds publication ownership and verifies notification cannot race ahead of its release; it
 fails with the previous order. Native stress and device reconstruction verify GPU teardown
 separately. The earlier NVIDIA Q01 sample-3 failure remains retained with its original inputs.
@@ -470,9 +470,9 @@ contexts. Its finite pixel checks are test instrumentation, outside renderer wor
 cargo test --locked -p mapgyver_native_probe --features desktop --bin mapgyver_native_probe native_bridge_holds_three_readers -- --ignored --nocapture
 ```
 
-The [saved source-isolation analysis](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m01-source-worker-analysis-2026-10-28.json)
+The saved source-isolation analysis
 retains short controls, three sustained Q02 runs and warmup admission pressure. The
-[ten-rebuild capture](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m01-source-worker-recreation-2026-10-28.json)
+ten-rebuild capture
 also exercises retirement of the source workers across device generations. Full GPU critical
 path, NVIDIA/new-path Q01 series and the other M01 gates remain open.
 
@@ -605,7 +605,7 @@ existing session. It never elevates, edits permissions or changes a security set
 is a preflight, not a display capture; successful creation does not prove provider access
 or usable display events. The 2026-10-28 recheck passes outside the agent sandbox with the
 administrator token (`start_status: 0`, `stop_status: 0`); the sandbox account still returns
-Win32 **5 / access denied**. See [paired access evidence](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m01-etw-access-2026-10-28.json).
+Win32 **5 / access denied**. See paired access evidence.
 
 ```powershell
 target/debug/mapgyver_native_probe.exe trace-capability
@@ -942,7 +942,7 @@ failed Present calls may not emit CSV rows, and backpressure can reduce attempte
 Report nominal frame slots, actual attempts, each reason, display timing and latency separately.
 Do not sum overlapping late/display categories or pool A controls into a favorable average.
 
-The [predeclared A/B/A control](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m01-output-policy-plan-2026-10-28.json)
+The predeclared A/B/A control
 uses latest/output-vblank/latest at 30+120 seconds on one frozen release epoch. One B sample
 does not become three qualifying samples. Microsoft's
 [Present contract](https://learn.microsoft.com/en-us/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-present)
@@ -1061,11 +1061,11 @@ reference after both wrappers have dropped. Counts are diagnostic, not a residen
 Runtime admission and retirement now use timeline fences. `query_only` retains its explicit
 event-query implementation for isolation; older captures retain their original completion paths.
 
-The [captured isolation matrix](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m01-ownership-isolation-2026-10-27.json)
+The captured isolation matrix
 preserves all cycle/drain observations and exact input fingerprints. In the current environment,
 NVIDIA handle growth reproduces in repeated device scopes with texture creation, including
 after a zero final device Release result; Intel handles stay flat. The later approved
-[overlay on/off/on control](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m01-nvidia-overlay-control-2026-10-27.json)
+overlay on/off/on control
 reproduces growth only in enabled conditions, with the capture module loaded throughout.
 The original overlay setting is restored to On. The user approved an
 [overlay-off NVIDIA qualification prerequisite](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-qualification-contract.md#nvidia-overlay-prerequisite).
@@ -1073,7 +1073,7 @@ Verify and record Off before future qualifying processes; restore the original s
 temporary tests. The loaded DLL cannot verify active state. Workloads/budgets remain unchanged;
 an internal teardown fix and full-scene retirement pass are not claimed.
 
-The later [NVIDIA release scene capture](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m01-scene-retirement-2026-10-28.json)
+The later NVIDIA release scene capture
 completes 100 controlled rebuilds and ten seconds of live settling with verified overlay Off.
 Relative to generation 10, handles remain within ten and maximum positive private growth is
 8.133 MiB; all scopes drain tracked logical allocations. Original overlay On is restored.

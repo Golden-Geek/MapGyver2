@@ -56,6 +56,6 @@ Parameters still own the authored geometry and binding propagation.
 Held-pointer peer contours and independent red/blue output pixels pass. The guarded
 foreground capture also matches all eight image edges to DOM geometry (32 color-boundary
 probes within the contour-stroke/pixel-rounding allowance) and all four corner/unlink native
-hits. M15/8 is Accepted; see the [receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m15-surface-links-2026-11-18.json).
+hits. M15/8 is Accepted; see the receipt.
 The native fixture waits for each exact EndEdit receipt; the five-cycle backend history
 test passes. This does not requalify retained high-refresh, Intel or presentation-motion gates.

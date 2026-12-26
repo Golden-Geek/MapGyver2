@@ -4,8 +4,8 @@ Golden Core Parameter nodes own every authored setting. MapGyver owns schemas, v
 specialized operations; Golden owns typed controls, references, Inspector, events, history and
 persistence. DTOs are operation inputs or projections, never a second authored document.
 This is the **revised target schema**, not a claim that its conversion is complete.
-See the [plan](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md) and
-[current acceptance](../progress/mapgyver-status.md).
+See the plan and
+current acceptance.
 
 Use Params DSL labels, constraints, typed references/enums/files and conditional folders.
 Editable collections use real child nodes. Identity, labels, hierarchy and order use ordinary

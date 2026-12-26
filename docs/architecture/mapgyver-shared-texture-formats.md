@@ -8,16 +8,16 @@ see [sender creation and recovery](mapgyver-sender-selection.md).
 MapGyver's media size resolver accepts the valid descriptor supplied by Golden, checking
 the app's dimension bound without duplicating encoding/alpha defaults. The old sRGB/straight
 restriction incorrectly classified linear float/integer and opaque video input as incompatible,
-so planning replaced valid input with a transparent clear. The [actual-app receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-app-formats-2026-11-07.json)
+so planning replaced valid input with a transparent clear. The actual-app receipt
 retains that reproduced RGBA32F failure and the corrected both-GPU comparison. Four actual
 native captures show RGBA32F in Media Preview and Screen Warping; fourteen representative
 app/output cases pass with existing2/255 SDR output tolerance. Source precision evidence above
 remains separate from the app's downstream pass/output policy. The
-[continuous-source receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-live-formats-2026-11-07.json)
+continuous-source receipt
 verifies24 actual-app stages across both GPUs: distinct unchanged-layout frames, float/integer/
 sRGB/planar transitions, exact intrinsic dimensions and stop/restart of the selected sender.
 The independent producer retains its SDK/device until explicit stop; new native storage waits
-for prior GPU completion. The [device-reset slice](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-format-device-reset-2026-11-07.json)
+for prior GPU completion. The device-reset slice
 then observes actual Intel float-source device loss, same-adapter rebuilding and fresh float,
 half-float, SINT and P010 output after external producer recreation. That default DXCap trigger
 does not prove NVIDIA device loss; its strict assertion remains failed. A targeted NVIDIA
@@ -26,11 +26,11 @@ deadline. This does not authorize rebinding by label or PCI similarity. During c
 device loss the app now reports the runtime/backend failure before a dependent stale-source
 planning error. The regression covers that presentation correction; it does not qualify
 missing-LUID recovery. NVIDIA recovery returns on a supported same-LUID reset or an explicitly
-revised identity contract. The [actual D3D9 receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-d3d9-input-2026-11-07.json)
+revised identity contract. The actual D3D9 receipt
 fixes another black-image defect: legacy XRGB metadata22 rejected actual native BGRX88 storage.
 Golden now admits that opaque alias alongside SDK BGRA87. Actual Intel D3D9 ARGB/XRGB/half-float/
 RGB10A2 source pixels and app output pass; NVIDIA D3D9Ex exposes no matching current LUID and
-stays unaccepted. The [complete available app catalog](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-app-catalog-2026-11-07.json)
+stays unaccepted. The complete available app catalog
 then verifies all original70-Intel/68-NVIDIA native layouts through ordinary app output, with
 independent source bits, distinct sequential colors and fixed SDR tolerance. These static
 producer replacements complement the earlier continuous source proof. Named interpretation/
@@ -87,7 +87,7 @@ Storage/view layouts follow Microsoft's [DXGI format reference](https://learn.mi
 [BT.709 matrix](https://learn.microsoft.com/en-us/windows/win32/medfound/recommended-8-bit-yuv-formats-for-video-rendering)
 and [inverse transfer](https://learn.microsoft.com/en-us/windows/win32/api/dxva2api/ne-dxva2api-dxva2_videotransferfunction).
 
-The [packed-video receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-packed-video-input-2026-11-06.json)
+The packed-video receipt
 passes72 both-GPU cases with independent literal source codes and f64-derived references,
 covering fractional alpha, bright headroom, below-black and three sampled contracts. One
 failed NVIDIA power-precision baseline is retained. A ninth-root Newton refinement before
@@ -124,7 +124,7 @@ RGBA32F reservations conservatively hold512bytes. Probe captures charge only the
 The independent producer accepts literal rows with an explicit pitch, so native tests can vary
 both lumas, neighboring pairs and rows without going through Golden's decoder.
 
-The [paired-video receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-paired-video-input-2026-11-07.json)
+The paired-video receipt
 passes30 both-GPU cases: known/unspecified metadata and three declared sampled contracts,
 including physical opaque coverage under Straight/Premultiplied/Opaque interpretations.
 Every4×2 image varies both lumas, neighboring chroma and rows; below-black/headroom,
@@ -157,7 +157,7 @@ nonuniform4×4 references with four different chroma blocks and sixteen distinct
 P016's known NVIDIA SDK shared-allocation limitation remains unaccepted; its fixture checks
 only that concrete allocator prerequisite, without repeating the format inventory.
 
-The [planar receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-planar-video-input-2026-11-07.json)
+The planar receipt
 passes25 available-path cases with all sixteen pixels compared against independent f64
 references, below-black/headroom, P010 padding, P016 low bits and all sampled alpha modes.
 Raw readiness, extra-byte denial and complete charge reclamation pass. The102 packed-video
@@ -205,7 +205,7 @@ and compatible declared contracts are implemented and verified within that scope
 automatic view inference remains named unaccepted. Return when a producer supplies a fully
 typed format/contract or the backend exposes authoritative view metadata, rather than adding
 a guessing heuristic or a manual UI format control. See the
-[typeless receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-typeless-input-2026-11-06.json).
+typeless receipt.
 The first cohort passes all eight fixtures:72 default cases and24 declared integer override
 cases on both GPUs, plus the unchanged269-case regression matrices. All96 new records retain
 exact storage bits, ready-state and charge reclamation. Nonbyte references match exactly;
@@ -254,7 +254,7 @@ reference with the production shader.32-bit cases include odd values above2^24, 
 bit patterns interpreted as integers, extrema, fractional alpha and negative signed alpha.
 Declared one/two-channel cases deliberately choose Straight alpha to verify implicit opaque
 coverage. Wider matrices are separate finite fixtures with the original90-second guard.
-The [integer receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-integer-input-2026-11-06.json) owns
+The integer receipt owns
 results and scope; this does not close full backend/app/recovery acceptance.
 Its first native cohort passes269 pixel cases:126 integer cases across42 independent
 adapter/pattern combinations, each with all three metadata contracts, plus143 regressions.
@@ -289,7 +289,7 @@ and uses the documented [same-family GPU copy](https://learn.microsoft.com/en-us
 to populate an actual XR resource before the SDK publishes it. Raw staging bits authenticate
 that producer separately from Golden's receiver. The failed cohort is retained; production
 decoding and the1e-6 target are unchanged. See the
-[packed-format receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-packed-input-2026-11-06.json)
+packed-format receipt
 for native results and the remaining NVIDIA/API and full app/recovery requirements.
 
 ## GPU bridge for non-NT layouts
@@ -322,7 +322,7 @@ The final renderer sampling reconstructs the original normalized five/six-bit va
 transfer decoding, premultiplication or interpolation. The precision target is unchanged;
 the first cohort's sampler error remains failed evidence rather than a tolerance revision.
 
-The [conversion receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-conversion-input-2026-11-06.json)
+The conversion receipt
 passes 128 cases on Intel/NVIDIA: 24 new cases cover all three layouts with explicit,
 unspecified and Declared metadata, plus the existing 104 regressions. Both BGRA5551 alpha
 states preserve their raw bits and composite over white. Every new native round trip is
@@ -383,7 +383,7 @@ that byte-format hint. Full native byte accounting then applies, including float
 A cap sized for an8-bit image rejects a larger float image, releases the failed reservation
 and cannot report Ready. Known-format probes retain admission before graphics initialization.
 
-The [unspecified-format receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-unspecified-input-2026-11-06.json)
+The unspecified-format receipt
 passes52 cases on both GPUs: the earlier28 known/legacy cases and24 unspecified registrations
 covering all12 currently admitted native layouts. Bit identity, color/alpha, first-frame
 readiness and source/probe retirement pass. Two retained source workers/probes also pass six
@@ -395,7 +395,7 @@ adds no fallback.
 
 ## Direct channel formats
 
-The [channel-format receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-channel-formats-2026-11-06.json)
+The channel-format receipt
 adds13 native layouts on both GPUs, with explicit and unspecified registration. These keep
 one/two/four-byte storage and native normalized/float precision. The shared resource model
 exposes physical alpha presence independently of transfer and premultiplication. Source
@@ -467,10 +467,10 @@ Its producer uses independent D3D11 Clear and the actual SDK, bypassing Golden's
 conversion. It checks all captured float bits, fractional/HDR/negative RGB and straight-alpha
 sampling into a float target on every hardware adapter, followed by completion-safe source
 budget reclamation. It also verifies automatic-adapter first-frame readiness and exact probe
-storage admission/reclamation. The [four-case both-GPU result](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-float-input-2026-11-06.json)
+storage admission/reclamation. The four-case both-GPU result
 passes. It uses no desktop input and makes no physical latency/cadence claim.
 
-The [normalized-format receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-normalized-input-2026-11-06.json)
+The normalized-format receipt
 retains the two failed cohorts and the corrected fourteen-case acceptance on both GPUs. The
 new formats preserve independent source bits and match CPU-decoded color/alpha references.
 BGRX's native sRGB decoder returned0.2163119 for128/255, versus the mathematical0.21586053,
@@ -482,7 +482,7 @@ readiness and full source/probe budget reclamation. The two failed cohorts remai
 the corrected acceptance does not erase them or close M13/2. The remaining inventory,
 actual-app integration and live format/size/sender/device recovery are still required.
 
-The [sRGB import receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-srgb-input-2026-11-06.json)
+The sRGB import receipt
 passes24 native cases on Intel/NVIDIA: all ten formats listed by the SDK plus DXGI91/93.
 Native bits, color/alpha, first-frame readiness and source/probe retirement pass. Byte-source
 RGBA/BGRA comparisons retain the existing2/255 native kernel target; BGRX1/4096 and
@@ -491,13 +491,13 @@ of sender destruction/reappearance through UNORM→SRGB→UNORM with one capture
 logical descriptor. Each observes the new exact bytes after real GPU completion. These
 receiver-level results do not close the remaining worker/app/device recovery requirements.
 
-The [legacy and backend receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-legacy-input-2026-11-06.json)
+The legacy and backend receipt
 adds four legacy adapter/metadata cases to the regression cohort:28 format cases pass in total,
 with real SourcePool/shader/readiness/storage retirement. Two retained legacy receivers pass
 six ARGB→XRGB→ARGB replacement phases, while both reject a float alias advertised as ARGB;
 registration alone never reports first-frame readiness. Earlier sRGB replacement cases pass.
 
-The [actual D3D9 receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-d3d9-input-2026-11-07.json) replaces
+The actual D3D9 receipt replaces
 metadata-only assumptions with real D3D9Ex allocation/upload/readback on Intel. Legacy21
 opens as BGRA87; legacy22 opens as BGRX88. Only22 accepts that extra native layout, retaining
 opaque alpha; ARGB over BGRX and unrelated native aliases remain rejected. Source half-float

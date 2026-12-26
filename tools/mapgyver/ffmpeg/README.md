@@ -156,7 +156,7 @@ promotion.
 HAP uses the same demux libraries and the [reference codec](https://github.com/Golden-Geek/GoldenCore/blob/main/crates/golden_video/vendor/hap/README.md)
 with Rust Snappy. BC blocks, YCoCg conversion and alpha stay on the GPU. The ignored fixture
 generator uses reference HAP encoding and libavformat MOV muxing; ordinary tests read fixtures.
-[M10/2](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m10-hap-acceptance-2026-11-09.json) owns its
+M10/2 owns its
 functional acceptance. [Video ownership](../../../docs/architecture/mapgyver-video.md) describes
 clock/step/source/retirement boundaries. M10/4 retains exact/coalesced seeks, relink/device
 recovery and sustained 1080p/4K/resource qualification before M14.

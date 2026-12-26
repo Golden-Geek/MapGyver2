@@ -88,7 +88,7 @@ Deterministic tests cover supported aspects, palette rows, circle/square proport
 extents, admission, retained storage and shared-clock sampling. Native kernel qualification
 checks geometry, palette and clock landmarks at landscape, portrait, square and 4K extents.
 Current acceptance results and any remaining M12/10 requirements belong to the
-[active ledger](../progress/mapgyver-status.md).
+active ledger.
 
 The actual-app cohort captures 1920x1080, 1080x1920, 1024x1024, 3840x2160 and a 1919x1079 resize,
 then live frames, a perspective warp and calibration with an assigned source. Pixel analysis
@@ -103,7 +103,7 @@ budgets. The original M11/10 captures use NVIDIA; reusable kernels and resource 
 both NVIDIA and Intel. Those older pixel-font images do not accept M12/10's changed typography
 or retained physical/device/timing gates.
 
-[M12/10 typography acceptance](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m12-typography-2026-11-06.json)
+M12/10 typography acceptance
 covers forty complete actual-app images across both GPUs and Raw/Smooth modes. Clock,
 resolution and measured FPS decode through all named aspects, resize and perspective warp;
 274,634 sampled readout pixels, including fractional edges, match independent linear-coverage
@@ -111,5 +111,5 @@ expectations within two RGB codes. Subordinate cell labels retain their own smal
 Their oracle propagates D3D11.3's documented 0.6 integer-ULP UNORM storage choices through
 the actual intermediate/resolve targets, retaining the initial ideal-rounding failure and
 both result sets. The remaining residual tolerance stays two codes. This qualification
-accepts typography; the [M12/8 cost gate](../progress/mapgyver-status.md) remains separate and
+accepts typography; the M12/8 cost gate remains separate and
 returns immediately on this implementation. No sustained performance is inferred here.

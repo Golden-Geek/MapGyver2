@@ -43,7 +43,7 @@ time includes the transparent draw and resolve. The `spots` run uses opaque
 spheres, two moving 90° beams and an unshadowed directional fill. The shadow
 time covers both 1024 px tiles in a shared 2048 × 1024 atlas. Each measured
 pair uses the same light transforms for both geometries. Use the
-[application workloads](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/mapgyver-particle-renderer.md)
+application workloads
 to measure delivery with simulation and recording.
 
 ## Moving Omni shadows
@@ -231,7 +231,7 @@ MapGyver's eight-source, both-GPU Video fixture. The default action performs no 
 The Video test executable requires default features plus `native-qualification`. Build through
 the [pinned SDK helper](../../../../tools/mapgyver/ffmpeg/README.md), then stage the compiled
 test executable and exact pinned DLLs in an isolated directory. The current prepared executable
-and its hash/checks are recorded in the [owning receipt](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m10-device-preflight-2026-11-09.json).
+and its hash/checks are recorded in the owning receipt.
 
 From the repository root, the prepared no-reset preflight is:
 

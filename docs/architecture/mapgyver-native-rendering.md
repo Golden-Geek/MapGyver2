@@ -4,7 +4,7 @@ Research date: 2026-10-27; functional route decision updated 2026-10-28. The use
 ordinary Tauri/Wry + D3D11 + pinned `spout2-sys =0.1.1` for the thin M02 shell, based on
 [scoped native evidence](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m01-native-feasibility.md#functional-route-decision--2026-10-28).
 This is not a full performance/display qualification. See [ownership and product contracts](mapgyver.md)
-and the [implementation plan](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md).
+and the implementation plan.
 
 ## Physical GPU identity and recovery
 
@@ -196,7 +196,7 @@ The user-approved 2026-10-28 scope correction separates the M01 functional route
 the continuing native qualification matrix. M01 requires scoped native underlay/input evidence,
 two-source D3D11/Spout composition without recurring CPU-frame transport, interruption/resize/
 cleanup smoke, and a recorded host/backend/binding decision with later owners. These are the
-[four fixed M01 acceptance items](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#m01--decide-the-functional-native-rendering-route).
+four fixed M01 acceptance items.
 Their completion permits M02's shell and public host seam; it does not assert the original full
 gate passed. Ordinary Tauri/Wry, D3D11 and `spout2-sys =0.1.1` are the selected route.
 

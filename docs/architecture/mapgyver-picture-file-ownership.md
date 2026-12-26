@@ -36,5 +36,5 @@ runtime consumer retires its preparation group. Runtime retry targets a channel
 reference, not a catalog Asset. Explicit standalone catalog Asset operations
 remain separate and cannot retarget Pictures.
 
-The [status ledger](../progress/mapgyver-status.md) owns current M13/9 acceptance
+The status ledger owns current M13/9 acceptance
 and links its software, bundled authoring and native pixel/retirement evidence.

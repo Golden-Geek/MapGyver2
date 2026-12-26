@@ -87,7 +87,7 @@ An already running clip retains its admitted owned producer graph through this
 removal, following the existing Matrix lifetime contract. The authored Reference
 can report missing while that clip finishes; a fresh launch resolves the current
 missing target, and stopping the final consumer retires the retained graph.
-Relocation/swapping requires one Matrix. The [M13/7 acceptance audit](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m13-cell-drop-acceptance-2026-11-07.json)
+Relocation/swapping requires one Matrix. The M13/7 acceptance audit
 covers all public callers, bundled UI operations, sparse structural updates and
 both-GPU playback/source/process lifetime and retirement. Structural timings
 do not establish manipulation cadence or waive retained production budgets.

@@ -47,3 +47,13 @@ target
 **/coverage/
 **/playwright-report/
 **/test-results/
+
+# Local implementation plans, progress notes and verification output
+/docs/plan/
+/docs/progress/evidence/
+/docs/progress/mapgyver-status.md
+/docs/progress/extension-redesign.md
+/Previs-implementation-plan.md
+/Previs-backlog.csv
+/Preset Plan.md
+/Extension Redesign PLAN.md

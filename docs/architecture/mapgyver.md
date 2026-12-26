@@ -2,10 +2,7 @@
 
 MapGyver owns media authoring, projection mapping, Composition, Matrix and optional app control.
 Golden supplies reusable execution, host and workbench mechanisms. Windows x64 is the first
-target. This document describes the **revised target architecture**, merged on 2026-11-02;
-implementation and verification state belong only to the
-[status page](../progress/mapgyver-status.md). Execute the
-[implementation plan](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md).
+target. Implementation status and verification are recorded in the local progress ledger.
 
 The [Reference implementation boundary](mapgyver-reference-media.md) explains typed targets,
 virtual channel identities, shared target rendering and channel-specific cycle validation.
@@ -222,7 +219,7 @@ The GPU worker presents each Screen texture through an sRGB window surface. X11 
 show the window on the first admitted submission. The host destroys each window after its
 surface retires.
 The workbench advertises underlay availability independently from the output windows.
-[M19](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#m19--cross-platform-delivery) tracks native pixels,
+M19 tracks native pixels,
 display recovery and output cadence. The [FFmpeg packaging guide](../../tools/mapgyver/ffmpeg/README.md)
 describes the independently runnable macOS bundle and the Linux development SDK.
 

@@ -27,7 +27,7 @@ The chooser preserves it through menu projection and its custom row snippet, usi
 dimensions and decorative empty image labels. App panels keep their app-owned registrations.
 Menu labels, creation actions and backend intent/lifetime fences remain unchanged.
 
-[M12/11 menu acceptance](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/evidence/mapgyver-m12-menu-icons-2026-11-06.json) compares
+M12/11 menu acceptance compares
 all twelve registered panel menu/tab identities, seven available catalog/outliner identities,
 the Folder submenu and six Composition creation kinds in the actual app and a browser.
 CSS token theme variants and relative 100/125/200% font scales cover the same image sources
@@ -51,4 +51,4 @@ Expired observation delivery clears stale metrics and shows `Video recovering` u
 host observations resume. The native fixture verifies expiry/recovery by suppressing delivery
 through Tauri's debugging callback map; it does not invent host metrics.
 
-Current acceptance and remaining checks belong to [the active ledger](../progress/mapgyver-status.md).
+Current acceptance and remaining checks belong to the active ledger.

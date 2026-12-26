@@ -91,7 +91,7 @@ command warning. The revised M04/1 contract is
 Native variant Resolution/sharing is
 [accepted on both hardware adapters](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/progress/mapgyver-m04-variants.md). Full native
 lifecycle/resource parity, Reference and Media Preview retain separate open gates in the
-[status ledger](../progress/mapgyver-status.md).
+status ledger.
 
 ## App-control commands and scripts
 

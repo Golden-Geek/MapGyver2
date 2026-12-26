@@ -83,4 +83,4 @@ aliasing. That is why this path supersamples shader evaluation as well as warp b
 This records the implementation decision, not M12/8 acceptance. Required remaining proof includes
 Raw parity, edge/alpha/text/palette quality, live/history/projects, physical/Shared Texture parity,
 both GPUs, measured 1080p/4K costs and overload/recovery under unchanged M03/M11 limits. The
-[current ledger](../progress/mapgyver-status.md) owns gate state.
+current ledger owns gate state.

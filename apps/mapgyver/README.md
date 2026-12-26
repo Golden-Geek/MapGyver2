@@ -44,8 +44,7 @@ On Windows x64, `npm run run:mapgyver` launches MapGyver with the pinned FFmpeg 
 
 On Apple Silicon, use Xcode Command Line Tools, the pinned workspace Rust and Node toolchain,
 and `brew install ffmpeg pkgconf`. From the repository root, run `cargo run --locked -p MapGyver`.
-The macOS bring-up covers the workbench and project authoring. Follow the remaining native
-video and packaging gates in the [implementation plan](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#m19--cross-platform-delivery).
+The macOS bring-up covers the workbench and project authoring. Run the native video and packaging checks through the [manual qualification workflow](../../.github/workflows/mapgyver-qualification.yml).
 
 The workbench uses Golden's filtered manager trees for Media, Screens and Applications.
 Media folders are persisted document nodes: select a folder before using the plus menu to create
@@ -380,7 +379,7 @@ to named virtual outputs and adjust **Volume**. For inputs 3–256, use **+** on
 header to add an **Audio Route**, then choose its **NDI channel** and **Virtual output**.
 Disable an individual Audio Route to mute it or disable the Audio folder to mute all routes.
 Virtual routing works with physical playback disabled. When both streams are active, the receiver
-uses a 90 ms playout target for incoming audio and video. [NDI qualification and Screen publishing](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#m17--deliver-ndi-media-and-screen-output)
+uses a 90 ms playout target for incoming audio and video.
 
 The Windows packaging command `npm run package:mapgyver` stages the DLL and third-party notices
 from the current standard [NDI SDK](https://ndi.video/). For distribution builds, set
@@ -397,7 +396,6 @@ sender list marks this app's exact advertised names **(internal)**. In the Scree
 **NDI Audio** section, assign **Left source** and **Right source** to named virtual outputs.
 Use **Add NDI audio route** for stream channels 3–256 and select a **Virtual output** for each
 route. Unassigned stream channels are silent. Publishing audio works with physical playback disabled.
-[Screen output qualification](https://github.com/Golden-Geek/MapGyver2/blob/f06e4f924fd7b0d2c8809232fac5d9ca897cc8fc/docs/plan/MapGyver_Implementation_Plan.md#m17--deliver-ndi-media-and-screen-output)
 
 On Windows, drop a picture or video on the **Medias** background or a media folder to create a
 Media linked to that file. Drop a compatible file on a Picture or Video row to update its
