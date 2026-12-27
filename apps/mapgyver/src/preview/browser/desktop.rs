@@ -88,11 +88,18 @@ struct Binding {
 
 impl Desktop {
     fn new(app: tauri::AppHandle, #[cfg(target_os = "linux")] backend: LinuxDisplayBackend) -> Self {
+        #[cfg(target_os = "linux")]
+        let windows = match backend {
+            LinuxDisplayBackend::X11 => WindowOutputs::with_display(app.clone()),
+            LinuxDisplayBackend::Wayland => WindowOutputs::default(),
+        };
+        #[cfg(not(target_os = "linux"))]
+        let windows = WindowOutputs::default();
         Self {
             app,
             #[cfg(target_os = "linux")]
             backend,
-            windows: WindowOutputs::default(),
+            windows,
             desired: Vec::new(),
             #[cfg(any(target_os = "macos", target_os = "linux"))]
             displays: displays::Displays::new(),
