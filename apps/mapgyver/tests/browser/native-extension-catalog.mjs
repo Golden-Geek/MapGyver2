@@ -5,7 +5,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { extensionCard, openNativeEditor } from './native-editor.mjs';
 
-const seed = JSON.parse(await readFile('catalog/v1.json', 'utf8'));
+const seed = JSON.parse(await readFile('catalog/library-seed.json', 'utf8'));
 const payload = Buffer.from(seed.payload, 'base64');
 const digest = createHash('sha256').update(payload).digest('hex');
 const { packages } = JSON.parse(payload);
@@ -24,7 +24,7 @@ for (const [id, permissions] of expected) {
 			// A corrupt cache must never prevent access to the verified seed.
 			const root = path.join(data, 'MapGyver');
 			await mkdir(root, { recursive: true });
-			await writeFile(path.join(root, 'extension-catalog-v1.json'),
+			await writeFile(path.join(root, 'extension-catalog-library-v1.json'),
 				JSON.stringify({ ...seed, signature: Buffer.alloc(64).toString('base64') }));
 		}
 	});
@@ -38,7 +38,7 @@ for (const [id, permissions] of expected) {
 		const selector = dialog.getByRole('combobox', { name: 'Release of ' + id, exact: true });
 		await selector.selectOption(release.manifest.version, { timeout: 15000 });
 		if (process.env.MAPGYVER_TEST_LIVE_CATALOG === '1') {
-			const cache = path.join(native.directory, 'data', 'MapGyver', 'extension-catalog-v1.json');
+			const cache = path.join(native.directory, 'data', 'MapGyver', 'extension-catalog-library-v1.json');
 			assert.deepEqual(JSON.parse(await readFile(cache, 'utf8')), seed, 'Expected the published catalog in the cache');
 		}
 		const card = dialog.getByRole('article').filter({ hasText: id });

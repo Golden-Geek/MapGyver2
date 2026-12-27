@@ -476,6 +476,8 @@ jobs:
         run: cargo test-fast --locked -p MapGyver --no-default-features --features native-video,media-source-v2 --test extension_catalog -- --include-ignored --nocapture --test-threads=1
       - name: Review and install from the desktop catalog
         run: node apps/mapgyver/tests/browser/native-extension-catalog.mjs
+      - name: Review a library link in the running desktop
+        run: node apps/mapgyver/tests/browser/native-extension-library.mjs
 
   extension-lifecycle:
     if: inputs.platform == 'extension-lifecycle'

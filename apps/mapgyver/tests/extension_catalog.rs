@@ -37,7 +37,7 @@ fn shipped_catalog_survives_a_corrupt_local_cache() {
     let mut invalid = seed.envelope().to_vec();
     let offset = invalid.len() - 12;
     invalid[offset] ^= 1;
-    std::fs::write(dir.path().join("extension-catalog-v1.json"), invalid).unwrap();
+    std::fs::write(dir.path().join("extension-catalog-library-v1.json"), invalid).unwrap();
     let loaded = official_catalog::open().unwrap().with_cache_dir(dir.path()).snapshot();
     assert_eq!(loaded.envelope(), seed.envelope());
     assert!(!registrations().is_empty());
