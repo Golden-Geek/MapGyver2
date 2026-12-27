@@ -1,7 +1,7 @@
 {
-  "sequence": 3,
-  "publishedAt": "2026-12-27T16:31:28.000Z",
-  "expiresAt": "2027-06-25T16:31:28.000Z",
+  "sequence": 4,
+  "publishedAt": "2026-12-27T16:51:24.000Z",
+  "expiresAt": "2027-06-25T16:51:24.000Z",
   "packages": [
     {
       "id": "studio.point-cloud",
@@ -70,6 +70,12 @@
           "asset": "PrevisMechanisms-1.0.0-alpha.2.golden-extension",
           "sha256": "f4a4899315a41a5686711c1b4bf2c25507118e1a627de6ca9fdf9b61a7717be6",
           "withdrawn": false
+        },
+        {
+          "version": "1.0.0-alpha.3",
+          "asset": "PrevisMechanisms-1.0.0-alpha.3.golden-extension",
+          "sha256": "8b4c32790cdbc0b28385d7fb73dfba6e34b526b3cf03f3a6debbf969ed9cbe87",
+          "withdrawn": false
         }
       ]
     },
@@ -88,6 +94,12 @@
           "version": "1.0.0-alpha.2",
           "asset": "PrevisOrganicGrowth-1.0.0-alpha.2.golden-extension",
           "sha256": "ab9acd15c7a76334515d661f33b966b6986cbac6bb8bf5bff8ae4fe166e62db1",
+          "withdrawn": false
+        },
+        {
+          "version": "1.0.0-alpha.3",
+          "asset": "PrevisOrganicGrowth-1.0.0-alpha.3.golden-extension",
+          "sha256": "c0763a1928f71a6042c4b9eb0d8dd14704fa6da39a559b2184cbba489076c10f",
           "withdrawn": false
         }
       ]
@@ -108,6 +120,12 @@
           "asset": "PrevisSafeFrame-1.0.0-alpha.2.golden-extension",
           "sha256": "6f07d0208bf95398a0006c4c59992130acb65f74bd3d0b7b594be95a34b219d0",
           "withdrawn": false
+        },
+        {
+          "version": "1.0.0-alpha.3",
+          "asset": "PrevisSafeFrame-1.0.0-alpha.3.golden-extension",
+          "sha256": "f70e346be9a19a24d76ef292bd63c8ff9163d63496f391ef0f4dcf04af7d9a83",
+          "withdrawn": false
         }
       ]
     },
@@ -126,6 +144,12 @@
           "version": "1.0.0-alpha.2",
           "asset": "PrevisJointMotion-1.0.0-alpha.2.golden-extension",
           "sha256": "eccaed98d2216c3989e9affd691670c67a7c4911c4c2865ef5e117ab0026a844",
+          "withdrawn": false
+        },
+        {
+          "version": "1.0.0-alpha.3",
+          "asset": "PrevisJointMotion-1.0.0-alpha.3.golden-extension",
+          "sha256": "e75cbadc4fbd29c0c010cd65ad09495de6b11e3cd5f06fe1fa6e106316bc089f",
           "withdrawn": false
         }
       ]
