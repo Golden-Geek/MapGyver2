@@ -1,20 +1,24 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openInstalledMedia } from './installed-media.mjs';
 import { localGenerationModel } from './local-generation-model.mjs';
-import { fixtureReply } from './previs-evaluation-scenes.mjs';
+import { fixtureReply, manualScene } from './previs-evaluation-scenes.mjs';
 
-const [output, publisher, providerDirectory] = process.argv.slice(2);
+const [output, publisher, providerDirectory, mode, ...extra] = process.argv.slice(2);
 assert(
-	output && publisher && providerDirectory,
-	'Supply an evidence directory, Previs archive and provider directory'
+	output && publisher && providerDirectory && (!mode || mode === '--official') && !extra.length,
+	'Supply an evidence directory, Previs archive, provider directory and optionally --official'
 );
+const catalogInstall = mode === '--official';
+const providerNames = catalogInstall
+	? ['mechanisms', 'sections']
+	: ['mechanisms', 'sections', 'organic-growth', 'safe-frame', 'joint-motion'];
 const packages = [
 	{ name: 'previs', packageId: 'studio.previs', archive: resolve(publisher) },
-	...['mechanisms', 'sections', 'organic-growth', 'safe-frame', 'joint-motion'].map((name) => ({
+	...providerNames.map((name) => ({
 		name,
 		packageId: 'lab.' + name,
 		archive: resolve(providerDirectory, name + '.golden-extension')
@@ -23,20 +27,32 @@ const packages = [
 const root = resolve(output);
 await mkdir(root);
 const publisherId = packages[0].packageId;
-const standalone = await openInstalledMedia(packages.slice(0, 1), {
-	outputDirectory: join(root, 'publisher')
-});
-const publisherDigest = standalone.proof.archives[publisherId];
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const archives = Object.fromEntries(
+	await Promise.all(
+		packages.map(async ({ packageId, archive }) => [packageId, digest(await readFile(archive))])
+	)
+);
+const publisherDigest = archives[publisherId];
 const phases = [];
-try {
-	await standalone.native.page.getByRole('button', { name: 'Open File menu' }).waitFor();
-	phases.push(await observeInstallation(standalone, 'publisher only', [publisherId]));
-} finally {
-	await standalone.native.close();
+let installedProfile;
+let hostDigest;
+if (!catalogInstall) {
+	const standalone = await openInstalledMedia(packages.slice(0, 1), {
+		outputDirectory: join(root, 'publisher')
+	});
+	try {
+		hostDigest = standalone.proof.host;
+		await standalone.native.page.getByRole('button', { name: 'Open File menu' }).waitFor();
+		phases.push(await observeInstallation(standalone, 'publisher only', [publisherId]));
+		installedProfile = extensionStore(standalone);
+	} finally {
+		await standalone.native.close();
+	}
 }
 
-const providerEditor = await openInstalledMedia(packages.slice(1), {
-	installedProfile: extensionStore(standalone),
+const providerEditor = await openInstalledMedia(catalogInstall ? [] : packages.slice(1), {
+	installedProfile,
 	outputDirectory: join(root, 'providers')
 });
 const {
@@ -53,7 +69,8 @@ const {
 	children,
 	verifyHost
 } = providerEditor;
-proof.archives[publisherId] = publisherDigest;
+hostDigest ??= proof.host;
+proof.archives = archives;
 proof.phases = phases;
 const { page } = native;
 let retainedProject;
@@ -69,6 +86,7 @@ try {
 	await page.getByRole('button', { name: 'Open File menu' }).click();
 	await page.getByRole('menuitem', { name: /Manage Extensions/ }).click();
 	const manager = page.getByRole('dialog', { name: 'Extensions', exact: true });
+	if (catalogInstall) proof.publishedInstallation = await installPublishedLeaf(manager);
 	await manager.getByRole('button', { name: 'Installed', exact: true }).click();
 	for (const { packageId } of packages) {
 		await manager
@@ -196,7 +214,52 @@ try {
 		({ label, parent }) => label === 'Pivot 1' && parent?.fields[0] === 'entities'
 	);
 	assert(target);
+	const mount = draft.snapshot.items.find(
+		({ label, parent }) => label === 'Panel mount' && parent?.fields[0] === 'entities'
+	);
+	assert(mount);
+	const carrierLabel = 'Moving capsule';
+	const carrier = manualScene(
+		{
+			id: 'Carrier root',
+			parts: [
+				{
+					label: carrierLabel,
+					shape: 'capsule',
+					position: [0, -1.65, 4],
+					size: [0.55, 1.3, 0.55],
+					color: [0.2, 0.65, 0.52, 1]
+				}
+			],
+			tracks: [
+				{
+					label: carrierLabel,
+					property: 'position',
+					startS: 0,
+					endS: 2,
+					from: [0, -1.65, 4],
+					to: [1, -1.65, 4]
+				}
+			]
+		},
+		draft.snapshot,
+		24
+	);
+	const carrierHandle = carrier.changes.find(
+		({ kind, label }) => kind === 'create' && label === carrierLabel
+	).handle;
 	const changes = [
+		...carrier.changes,
+		{
+			kind: 'reference',
+			at: { handle: mount.handle, fields: ['parent'] },
+			target: { handle: carrierHandle, fields: [] }
+		},
+		{
+			kind: 'set',
+			at: { handle: mount.handle, fields: ['position'] },
+			value: { kind: 'vec3', value: [0, 1.65, 0] }
+		},
 		{
 			kind: 'create',
 			handle: 'hinge-track',
@@ -229,6 +292,7 @@ try {
 		session: draft.session,
 		changes,
 		timelineAppend: [
+			...carrier.timelineAppend,
 			{
 				handle: 'hinge-layer',
 				label: 'Hinge',
@@ -259,7 +323,7 @@ try {
 	phases.push(
 		await observeInstallation(providerEditor, 'section provider unavailable', [...active])
 	);
-	for (const name of ['sections', 'mechanisms', 'organic-growth', 'joint-motion', 'safe-frame']) {
+	for (const name of ['sections', ...providerNames.filter((name) => name !== 'sections')]) {
 		const packageId = 'lab.' + name;
 		const removed = await applyManagementPlan(page, {
 			kind: 'planRemove',
@@ -281,9 +345,11 @@ try {
 		media: reference.media,
 		scene: retained,
 		face: face.uuid,
-		pin
+		pin,
+		mount: rows('entities').find((row) => row.meta.label === 'Panel mount').uuid,
+		carrier: rows('entities').find((row) => row.meta.label === carrierLabel).uuid
 	};
-	proof.cases.push({ removedProviders: 5, retainedAuthoredRows: true });
+	proof.cases.push({ removedProviders: providerNames.length, retainedAuthoredRows: true });
 	assert.deepEqual(errors, []);
 	await verifyHost();
 } catch (error) {
@@ -310,6 +376,86 @@ function manage(page, request) {
 	);
 }
 
+async function installPublishedLeaf(manager) {
+	const leaf = 'lab.sections';
+	const envelope = JSON.parse(await readFile('catalog/v1.json', 'utf8'));
+	const payload = Buffer.from(envelope.payload, 'base64');
+	const index = digest(payload);
+	const catalog = JSON.parse(payload);
+	const release = catalog.packages
+		.find(({ id }) => id === leaf)
+		?.releases.find(({ sha256, withdrawn }) => !withdrawn && sha256 === archives[leaf]);
+	assert(release, 'The signed catalog must list the qualified leaf archive');
+	const before = await manage(page, { kind: 'status' });
+	assert.deepEqual(before.status.installed, {});
+	await manager.getByRole('button', { name: 'Available', exact: true }).click();
+	await manager
+		.getByRole('combobox', { name: 'Release of ' + leaf, exact: true })
+		.selectOption(release.manifest.version, { timeout: 30000 });
+	await manager
+		.getByRole('article')
+		.filter({ hasText: leaf })
+		.getByRole('button', { name: /Review install/ })
+		.click();
+	const review = manager.getByRole('region', { name: 'Review installation' });
+	await review.waitFor({ timeout: 45000 });
+	const text = await review.innerText();
+	for (const [id, hash] of Object.entries(archives)) {
+		assert(text.includes(id) && text.includes(hash), `Review is missing ${id} at ${hash}`);
+	}
+	assert.equal((text.match(/· Requested/g) ?? []).length, 1);
+	assert.match(text, /lab\.sections\s*· Requested/);
+	const apply = review.getByRole('button', { name: 'Install and enable', exact: true });
+	assert(await apply.isDisabled());
+	for (const approval of await review.getByRole('checkbox', { name: /Required$/ }).all()) {
+		await approval.check();
+	}
+	for (const label of [
+		'service · scene-plan · Optional',
+		'Send prompts to your AI provider · scene-plan · Optional'
+	]) {
+		await review.getByRole('checkbox', { name: label, exact: true }).check();
+	}
+	assert.deepEqual((await manage(page, { kind: 'status' })).status.installed, {});
+	await apply.click();
+	await review.waitFor({ state: 'hidden', timeout: 45000 });
+	await manager.getByRole('button', { name: 'Installed', exact: true }).click();
+	await manager
+		.locator(`[data-extension-id="${leaf}"]`)
+		.getByText('Active', { exact: true })
+		.waitFor();
+	const { status } = await manage(page, { kind: 'status' });
+	assert.deepEqual(Object.keys(status.active).sort(), Object.keys(archives).sort());
+	const graph = status.locked;
+	for (const [id, hash] of Object.entries(archives)) assert.equal(graph[id].digest, hash);
+	assert.deepEqual(
+		Object.keys(graph).filter((id) => graph[id].root),
+		[leaf]
+	);
+	assert.deepEqual(
+		graph[leaf].dependencies.map(({ id }) => id),
+		['lab.mechanisms']
+	);
+	assert.deepEqual(
+		graph['lab.mechanisms'].dependencies.map(({ id }) => id),
+		[publisherId]
+	);
+	for (const id of [leaf, publisherId]) {
+		assert.equal(graph[id].provenance.kind, 'official');
+		assert.equal(graph[id].provenance.index, index);
+	}
+	const saved = JSON.parse(
+		await readFile(join(extensionStore(providerEditor), 'profile.json'), 'utf8')
+	);
+	const grants = saved.grants.filter(({ package: id }) => id === publisherId);
+	assert(grants.every(({ digest: hash }) => hash === publisherDigest));
+	assert.deepEqual(
+		grants.map(({ permission }) => `${permission.kind}:${permission.scope}`).sort(),
+		['aiGeneration:scene-plan', 'gpu:triangles', 'service:scene-plan']
+	);
+	return { requested: leaf, index, sequence: catalog.sequence, graph, grants: saved.grants };
+}
+
 async function applyManagementPlan(page, request) {
 	const draft = await manage(page, request);
 	assert.equal(draft.kind, 'plan');
@@ -326,12 +472,11 @@ async function applyManagementPlan(page, request) {
 
 async function observeInstallation(editor, phase, expected) {
 	await editor.verifyHost();
-	assert.equal(editor.proof.host, standalone.proof.host);
+	assert.equal(editor.proof.host, hostDigest);
 	const { status } = await manage(editor.native.page, { kind: 'status' });
 	assert.deepEqual(Object.keys(status.active).sort(), [...expected].sort());
 	for (const id of expected) {
-		const digest = id === publisherId ? publisherDigest : editor.proof.archives[id];
-		assert.equal(status.active[id].selection.digest, digest);
+		assert.equal(status.active[id].selection.digest, archives[id]);
 	}
 	return {
 		phase,
@@ -462,14 +607,25 @@ async function verifyPlayback(editor, retained) {
 	await editor.set(editor.child(timeline, 'position_ms'), { Float: 0 });
 	const start = await awaitPose(sample, (pose) => Number(pose.at) === 0);
 	const initialRotation = rotation(start);
+	const part = ({ graph }, id) => graph.find((row) => row.id === id);
+	assert.equal(part(start, retained.mount).parent, retained.carrier);
+	const movement = (end, id) =>
+		part(end, id).origin.map((value, i) => value - part(start, id).origin[i]);
 	await scene.getByRole('button', { name: 'Play scene', exact: true }).click();
 	const moved = await awaitPose(sample, (pose) => {
 		const current = rotation(pose);
 		const similarity = Math.abs(
 			initialRotation.reduce((dot, item, i) => dot + item * current[i], 0)
 		);
-		return Number(pose.at) >= 300e6 && similarity < 0.999;
+		return (
+			Number(pose.at) >= 300e6 && similarity < 0.999 && movement(pose, retained.carrier)[0] > 0.1
+		);
 	});
+	assert.equal(part(moved, retained.mount).parent, retained.carrier);
+	const carrierMovement = movement(moved, retained.carrier);
+	assert(
+		movement(moved, retained.mount).every((value, i) => Math.abs(value - carrierMovement[i]) < 1e-5)
+	);
 	await scene.getByRole('button', { name: 'Pause scene', exact: true }).click();
 	const paused = await sample();
 	const frozen = await page.evaluate(
@@ -506,6 +662,7 @@ async function verifyPlayback(editor, retained) {
 		atNs: Number(moved.at),
 		initialRotation,
 		playedRotation: rotation(moved),
+		carrierMovement,
 		frameDigest: createHash('sha256').update(image).digest('hex'),
 		paintedPixels: coverage.painted
 	};

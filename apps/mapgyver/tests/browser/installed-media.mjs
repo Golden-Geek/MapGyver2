@@ -98,6 +98,15 @@ export async function openInstalledMedia(
 	page.setDefaultTimeout(10000);
 	const errors = [];
 	page.on('pageerror', (error) => errors.push(error.message));
+	try {
+		// WebView2 can expose its initial document before navigation to the workbench.
+		await page
+			.locator('.gc-dv-tab[data-content-panel-id="media-manager"]')
+			.waitFor({ state: 'attached' });
+	} catch (error) {
+		await native.close();
+		throw error;
+	}
 	let token;
 	async function post(route, body) {
 		const response = await fetch(base + '/api/ui/' + route, {
