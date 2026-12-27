@@ -6,6 +6,7 @@ param(
     [double] $MaximumGiB = 25,
     [switch] $KeepDependencies,
     [switch] $KeepSdks,
+    [string[]] $PreservePath,
     [switch] $IncludeAgentWorktrees
 )
 
@@ -26,6 +27,18 @@ $rootPrefix = $repositoryRoot.TrimEnd(
     [System.IO.Path]::DirectorySeparatorChar,
     [System.IO.Path]::AltDirectorySeparatorChar
 ) + [System.IO.Path]::DirectorySeparatorChar
+# Windows PowerShell -File passes a single value after -PreservePath.
+$preservedRoots = @($PreservePath -split [System.IO.Path]::PathSeparator | Where-Object { $_ } | ForEach-Object {
+    $path = if ([System.IO.Path]::IsPathRooted($_)) { $_ } else { Join-Path $repositoryRoot $_ }
+    $fullPath = [System.IO.Path]::GetFullPath($path)
+    if (-not $fullPath.StartsWith($rootPrefix, $pathComparison)) {
+        throw "The preserved path must be inside the repository: $fullPath"
+    }
+    $fullPath.TrimEnd(
+        [System.IO.Path]::DirectorySeparatorChar,
+        [System.IO.Path]::AltDirectorySeparatorChar
+    )
+})
 $candidates = @{}
 $inspectionFailures = [System.Collections.Generic.List[string]]::new()
 $otherWorktreeRoots = @(git -C $repositoryRoot worktree list --porcelain)
@@ -95,11 +108,15 @@ function Add-Candidate {
             $_.Equals($fullPath, $pathComparison) -or $_.StartsWith($candidatePrefix, $pathComparison) -or
                 (-not $IncludeAgentWorktrees -and $fullPath.StartsWith($_ + [System.IO.Path]::DirectorySeparatorChar, $pathComparison))
         }).Count -gt 0
+        $overlapsPreserved = @($preservedRoots | Where-Object {
+            $_.Equals($fullPath, $pathComparison) -or $_.StartsWith($candidatePrefix, $pathComparison) -or
+                $fullPath.StartsWith($_ + [System.IO.Path]::DirectorySeparatorChar, $pathComparison)
+        }).Count -gt 0
         $candidates[$key] = [pscustomobject]@{
             Path = $fullPath
             RelativePath = Get-RelativePath -BasePath $repositoryRoot -Path $fullPath
             Category = $Category
-            Cleanable = $Cleanable -and -not $overlapsWorktree
+            Cleanable = $Cleanable -and -not $overlapsWorktree -and -not $overlapsPreserved
             CanonicalCargoTarget = $CanonicalCargoTarget
         }
     }
