@@ -19,9 +19,9 @@
       "repository": "PrevisMechanisms",
       "releases": [
         {
-          "version": "1.0.0-alpha.1",
-          "asset": "PrevisMechanisms-1.0.0-alpha.1.golden-extension",
-          "sha256": "ce36ef9274584c3ad6994b87926b319154d02911e7220e403521e0fc60b973bd",
+          "version": "1.0.0-alpha.2",
+          "asset": "PrevisMechanisms-1.0.0-alpha.2.golden-extension",
+          "sha256": "f4a4899315a41a5686711c1b4bf2c25507118e1a627de6ca9fdf9b61a7717be6",
           "withdrawn": false
         }
       ]
