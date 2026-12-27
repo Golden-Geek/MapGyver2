@@ -166,7 +166,7 @@ if (compute?.availability.kind === 'available' && compute.descriptor.minor >= 2)
 		output,
 		'trail-field-host',
 		['--install-extension', archive],
-		async ({ report, post, edit, frame }) => {
+		async ({ report, post, media: configureMedia, edit, frame }) => {
 			assert.equal(report.status.active['studio.trail-field'].selection.digest, digest);
 			const snapshot = () => post('snapshot', { scope: 'wholeGraph' });
 			const { nodes: initial } = await snapshot();
@@ -185,6 +185,11 @@ if (compute?.availability.kind === 'available' && compute.descriptor.minor >= 2)
 				child(media, 'channels').children.includes(node_id)
 			);
 			const reference = { media: media.uuid, channel: channel.uuid };
+			await configureMedia({
+				kind: 'ConfigureMediaResolution',
+				media: media.uuid,
+				size: { kind: 'Fixed', extent: { width: 128, height: 72 } }
+			});
 			const set = (key, value) =>
 				edit({
 					kind: 'setParam',
