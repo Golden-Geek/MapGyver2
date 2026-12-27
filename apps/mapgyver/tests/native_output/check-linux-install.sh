@@ -62,6 +62,8 @@ if [[ -d /author-tool ]]; then
     sdk_graphics=("mesa-vulkan-drivers:$architecture")
 fi
 if [[ ${#emulator[@]} -ne 0 ]]; then
+    # Keep software rendering from monopolizing the emulated process on a shared runner.
+    export LP_NUM_THREADS=2
     # Ask the armhf linker to trace dependencies and resolve relocations under QEMU.
     linkage=$(qemu-arm -E LD_TRACE_LOADED_OBJECTS=1 -E LD_WARN=1 -E LD_BIND_NOW=1 "$binary" 2>&1)
     test_binary=/tmp/mapgyver2-armhf

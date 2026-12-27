@@ -47,6 +47,8 @@ useradd --create-home mapgyver-qa
 desktop_timeout_ms=12000
 if [[ $architecture != "$(dpkg --print-architecture)" ]]; then
     desktop_timeout_ms=60000
+    # Match the software renderer's worker count in the emulated SDK and Previs checks.
+    export LP_NUM_THREADS=2
 fi
 runuser -u mapgyver-qa -- env MAPGYVER_TEST_BINARY=/usr/bin/mapgyver2 \
     MAPGYVER_NATIVE_DESKTOP_TIMEOUT_MS="$desktop_timeout_ms" bash -se <<'DESKTOP'
