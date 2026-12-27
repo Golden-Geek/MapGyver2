@@ -20,6 +20,7 @@ fi
 
 docker run --rm -i "${mirror_args[@]}" "${sdk_args[@]}" \
     -e MAPGYVER_PACKAGE_QUALIFICATION="${MAPGYVER_PACKAGE_QUALIFICATION:-true}" \
+    -e MAPGYVER_NATIVE_ARMHF="${MAPGYVER_NATIVE_ARMHF:-false}" \
     -v "$archive:/tmp/mapgyver.deb:ro" \
     -v "$node:/usr/local/bin/node:ro" \
     -v "$tests:/tests:ro" \
@@ -29,11 +30,14 @@ export DEBIAN_FRONTEND=noninteractive
 
 archive=/tmp/mapgyver.deb
 architecture=$(dpkg-deb -f "$archive" Architecture)
-emulator=()
+cross_arch_packages=()
 if [[ $architecture != "$(dpkg --print-architecture)" ]]; then
     test "$architecture" = armhf
     dpkg --add-architecture armhf
-    emulator=(qemu-user libatomic1)
+    cross_arch_packages=(libatomic1)
+    if [[ $MAPGYVER_NATIVE_ARMHF != true ]]; then
+        cross_arch_packages+=(qemu-user)
+    fi
 fi
 apt_retries=2
 if [[ -s /etc/apt/mapgyver-mirrors.txt ]]; then
@@ -45,7 +49,7 @@ apt_network=(-o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15 -o "Acqu
 printf 'Refreshing package indexes for %s\n' "$(dpkg --print-architecture)"
 apt-get "${apt_network[@]}" -o APT::Update::Error-Mode=any update
 printf 'Installing MapGyver and its runtime dependencies\n'
-apt-get "${apt_network[@]}" -o Dpkg::Use-Pty=0 install -y --no-install-recommends "$archive" "${emulator[@]}"
+apt-get "${apt_network[@]}" -o Dpkg::Use-Pty=0 install -y --no-install-recommends "$archive" "${cross_arch_packages[@]}"
 
 package=$(dpkg-deb -f "$archive" Package)
 test "$(dpkg-query -W -f '${db:Status-Status}' "$package")" = installed
@@ -61,7 +65,10 @@ sdk_graphics=()
 if [[ -d /author-tool ]]; then
     sdk_graphics=("mesa-vulkan-drivers:$architecture")
 fi
-if [[ ${#emulator[@]} -ne 0 ]]; then
+if [[ ${#cross_arch_packages[@]} -ne 0 && $MAPGYVER_NATIVE_ARMHF == true ]]; then
+    printf 'Checking the ARMv7 package with native execution\n'
+    linkage=$(LD_TRACE_LOADED_OBJECTS=1 LD_WARN=1 LD_BIND_NOW=1 "$binary" 2>&1)
+elif [[ ${#cross_arch_packages[@]} -ne 0 ]]; then
     # Keep software rendering from monopolizing the emulated process on a shared runner.
     export LP_NUM_THREADS=2
     export MAPGYVER_TEST_PREVIEW_TIMEOUT_MS=90000
