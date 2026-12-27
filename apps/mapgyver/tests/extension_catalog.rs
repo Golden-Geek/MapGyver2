@@ -20,12 +20,21 @@ use golden_core::{
 use mapgyver::app::{AppNode, official_catalog};
 use serde_json::Value;
 
-fn registrations() -> Vec<PackageId> {
-    let policy: Value = serde_json::from_str(include_str!("../../../catalog/releases.json")).unwrap();
-    policy["packages"]
+fn registrations(index: &OfficialIndex) -> Vec<PackageId> {
+    let envelope: Value = serde_json::from_slice(index.envelope()).unwrap();
+    let payload = STANDARD.decode(envelope["payload"].as_str().unwrap()).unwrap();
+    let catalog: Value = serde_json::from_slice(&payload).unwrap();
+    catalog["packages"]
         .as_array()
         .unwrap()
         .iter()
+        .filter(|registration| {
+            registration["apps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|app| app.as_str() == Some("mapgyver"))
+        })
         .map(|registration| registration["id"].as_str().unwrap().parse().unwrap())
         .collect()
 }
@@ -37,11 +46,12 @@ fn shipped_catalog_survives_a_corrupt_local_cache() {
     let mut invalid = seed.envelope().to_vec();
     let offset = invalid.len() - 12;
     invalid[offset] ^= 1;
-    std::fs::write(dir.path().join("extension-catalog-v1.json"), invalid).unwrap();
+    std::fs::write(dir.path().join("extension-catalog-library-v1.json"), invalid).unwrap();
     let loaded = official_catalog::open().unwrap().with_cache_dir(dir.path()).snapshot();
     assert_eq!(loaded.envelope(), seed.envelope());
-    assert!(!registrations().is_empty());
-    for id in registrations() {
+    let registered = registrations(&loaded);
+    assert!(!registered.is_empty());
+    for id in registered {
         let (source, _) = loaded.lookup(&id).unwrap();
         assert!(matches!(source, PackageProvenance::Official { .. }));
     }
@@ -51,7 +61,7 @@ fn shipped_catalog_survives_a_corrupt_local_cache() {
 #[ignore = "fetch each public release and resolve it against the current Windows host"]
 fn published_releases_resolve_from_clean_profiles() {
     let index = official_catalog::open().unwrap().snapshot();
-    for package in registrations() {
+    for package in registrations(&index) {
         let (_, releases) = index.lookup(&package).unwrap();
         for release in releases {
             let target = InstallTarget::Official {
@@ -100,20 +110,40 @@ fn previs_preview_releases_resolve_from_clean_profiles() {
             version: Some("1.0.0-alpha.1".parse().unwrap()),
         },
     );
+    let mut discovery = ReleaseSession::new(Default::default()).unwrap();
+    let releases = tauri::async_runtime::block_on(discovery.enumerate(&mechanisms_url)).unwrap();
     for (index, review) in [(&git_index, git), (&official_index, official)] {
         assert_eq!(review.target, profiles);
         assert_eq!(review.items.len(), 3);
+        let mechanism = review
+            .items
+            .iter()
+            .find(|item| item.selection.package == mechanisms)
+            .unwrap();
+        let advertised = releases
+            .iter()
+            .find(|release| release.version() == &mechanism.version)
+            .unwrap();
+        let archive = tauri::async_runtime::block_on(discovery.fetch(advertised, Some(&mechanisms))).unwrap();
+        assert_eq!(mechanism.selection.digest, archive.digest());
+        let [previs_dependency] = archive.manifest().dependencies.as_slice() else {
+            panic!("the selected Mechanism Kit must have one dependency");
+        };
+        assert_eq!(previs_dependency.id, previs);
+        assert!(!previs_dependency.optional);
         for item in &review.items {
             let id = &item.selection.package;
-            let registration = policy["packages"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .find(|row| row["id"].as_str() == Some(id.as_str()))
-                .unwrap();
-            let release = &registration["releases"][0];
-            assert_eq!(item.version.to_string(), release["version"].as_str().unwrap());
-            assert_eq!(item.selection.digest.to_string(), release["sha256"].as_str().unwrap());
+            if id != &mechanisms {
+                let registration = policy["packages"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|row| row["id"].as_str() == Some(id.as_str()))
+                    .unwrap();
+                let release = &registration["releases"][0];
+                assert_eq!(item.version.to_string(), release["version"].as_str().unwrap());
+                assert_eq!(item.selection.digest.to_string(), release["sha256"].as_str().unwrap());
+            }
             assert!(item.optional.is_empty());
             match index.lookup(id) {
                 Some((origin, _)) => assert_eq!(&item.provenance, origin),
@@ -128,8 +158,8 @@ fn previs_preview_releases_resolve_from_clean_profiles() {
                 }
             }
             let (consumer, range) = match id.as_str() {
-                "studio.previs" => (&mechanisms, "^0.30.0-alpha.21"),
-                "lab.mechanisms" => (&profiles, "^1.0.0-alpha.1"),
+                "studio.previs" => (&mechanisms, previs_dependency.range.clone()),
+                "lab.mechanisms" => (&profiles, "^1.0.0-alpha.1".parse().unwrap()),
                 "lab.sections" => {
                     assert!(item.direct);
                     assert!(item.required_by.is_empty());
@@ -139,7 +169,8 @@ fn previs_preview_releases_resolve_from_clean_profiles() {
             };
             assert!(!item.direct);
             assert_eq!(item.required_by.len(), 1);
-            assert_eq!(item.required_by[consumer].to_string(), range);
+            assert_eq!(item.required_by[consumer], range);
+            assert!(range.matches(&item.version));
         }
     }
 

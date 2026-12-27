@@ -17,6 +17,7 @@ commands.allow = [
   "write_file_in_directory",
   "create_extension",
   "manage_extensions",
+  "take_extension_install_link",
   "ai_credentials",
   "chatgpt_account",
   "lm_studio_models",

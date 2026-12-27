@@ -34,6 +34,12 @@ $userKey = "HKCU:\$uninstallKey"
 if ((Test-Path -LiteralPath $userKey) -or (Test-Path -LiteralPath "HKLM:\$uninstallKey")) {
     throw "$($config.productName) is already installed for this account or machine."
 }
+$protocolKeys = @($config.plugins.'deep-link'.desktop | ForEach-Object {
+    foreach ($scheme in $_.schemes) { "HKCU:\Software\Classes\$scheme" }
+})
+foreach ($key in $protocolKeys) {
+    if (Test-Path -LiteralPath $key) { throw "A protocol handler is already registered at $key." }
+}
 $publisher = $config.bundle.publisher
 if (!$publisher) { $publisher = $config.identifier.Split('.')[1] }
 $rememberedSubkey = "Software\$publisher\$($config.productName)"
@@ -72,6 +78,14 @@ try {
     }
     if ((Get-Item -LiteralPath $binary).VersionInfo.ProductName -cne $config.productName) {
         throw 'Unexpected installed executable product name.'
+    }
+    foreach ($key in $protocolKeys) {
+        $registration = Get-Item -LiteralPath $key
+        $command = Get-Item -LiteralPath (Join-Path $key 'shell/open/command')
+        $expected = '"{0}" "%1"' -f $binary
+        if ('URL Protocol' -notin $registration.GetValueNames() -or $command.GetValue('') -ne $expected) {
+            throw "Unexpected installed URL protocol registration at $key."
+        }
     }
     $running = Get-Process -Name $windowsConfig.mainBinaryName -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq $binary }
@@ -184,5 +198,8 @@ try {
 
 if ((Test-Path -LiteralPath $installRoot) -or (Test-Path -LiteralPath $userKey)) {
     throw 'Silent uninstall left installed files or Windows registration.'
+}
+foreach ($key in $protocolKeys) {
+    if (Test-Path -LiteralPath $key) { throw "Silent uninstall left a URL protocol registration at $key." }
 }
 Write-Host "Verified $($config.productName) $($config.version): silent install, packaged startup, silent uninstall."

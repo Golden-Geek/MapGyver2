@@ -13,6 +13,10 @@ desktop manager. Inspect the selected versions, sources, digests and permissions
 in the combined review before choosing **Install and enable**. Optional dependencies
 are opt-in. A project, prompt or extension cannot authorize installation.
 
+Publish a prebuilt `.golden-extension` as an asset on a SemVer-tagged GitHub
+Release. Authors can [propose their repository for the Golden Extension Library](https://github.com/Golden-Geek/GoldenExtensionLibrary/issues/new?template=extension.yml)
+and declare the apps on which they validated the release.
+
 Declare required packages in `dependencies` with their IDs and version ranges.
 An omitted source requests the official catalog. For an off-list publisher, set
 `source` to an object such as `{"kind":"git","url":"https://github.com/example/Kit"}`.
