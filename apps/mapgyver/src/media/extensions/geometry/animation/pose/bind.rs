@@ -65,8 +65,12 @@ pub(super) fn compile(
 ) -> Result<Compiled, String> {
     let mut base = Values::new();
     let mut rows = Vec::new();
+    let mut node_hierarchy = None;
     if let Some(path) = &geometry.collection {
         let collection = field(engine, settings, path)?;
+        if geometry.spatial.as_ref().is_some_and(|spatial| spatial.node_hierarchy) {
+            node_hierarchy = Some(collection);
+        }
         let surfaces = Surfaces::collect(geometry, engine, settings, collection)?;
         for row in engine.authored_collection_rows(collection) {
             let uuid = row.node_data().meta.uuid;
@@ -147,7 +151,21 @@ pub(super) fn compile(
     let members = TransformRows::new(rows.iter().map(|row| row.uuid))?;
     let indices: HashMap<_, _> = rows.iter().enumerate().map(|(i, row)| (row.uuid, i)).collect();
     for row in &mut rows {
-        if let Some(s) = &row.spatial {
+        if let Some(collection) = node_hierarchy {
+            let parent = engine
+                .nodes
+                .get(row.node)
+                .and_then(|node| node.node_data().parent)
+                .ok_or("Missing spatial row parent")?;
+            if parent != collection {
+                let parent = engine.nodes.get(parent).ok_or("Missing spatial parent node")?;
+                row.parent = Some(
+                    *indices
+                        .get(&parent.node_data().meta.uuid)
+                        .ok_or("Spatial parent is outside the collection")?,
+                );
+            }
+        } else if let Some(s) = &row.spatial {
             let parent = reference(engine, s.parent)?;
             row.parent = members.parent(row.uuid, &parent)?.map(|uuid| indices[&uuid]);
         }
@@ -207,6 +225,7 @@ pub(super) fn compile(
         .collect::<Result<_, String>>()?;
     let mut result = Compiled {
         columns: geometry.columns.clone(),
+        node_hierarchy,
         rows,
         indices,
         children,

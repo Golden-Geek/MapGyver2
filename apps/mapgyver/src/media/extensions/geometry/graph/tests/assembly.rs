@@ -93,6 +93,63 @@ impl Rig {
 const APPLY: &str = "editSpatialStructure";
 
 #[test]
+fn nested_authored_rows_share_parentage_with_the_spatial_graph() {
+    let rig = Rig::with_node_hierarchy(true);
+    let initial = rig.snapshot();
+    assert_eq!(initial["nodeHierarchy"], true);
+    let root = &initial["graph"][0]["id"];
+    let root_node: NodeId = serde_json::from_value(initial["graph"][0]["node"].clone()).unwrap();
+    let actual_parent = |node| {
+        rig.host
+            .capture_app(move |engine| engine.nodes.get(node).unwrap().node_data().parent.unwrap())
+            .unwrap()
+    };
+    let collection = actual_parent(root_node);
+    assert_eq!(actual_parent(rig.panel), root_node);
+    assert_eq!(&initial["graph"][1]["parent"], root);
+    assert!(initial["graph"][1]["fields"]["parent"].is_null());
+
+    rig.edit(UiEditIntent::MoveNode {
+        node: rig.panel,
+        new_parent: collection,
+        new_prev_sibling: Some(root_node),
+    });
+    let detached = rig.snapshot();
+    assert!(detached["graph"][1]["parent"].is_null());
+    close(&detached["graph"][1]["pin"], [0., 0., 0.]);
+    rig.edit(UiEditIntent::Undo);
+    assert_eq!(rig.snapshot()["graph"], initial["graph"]);
+
+    rig.apply(json!({
+        "kind":"reparent","row":rig.panel_id,"parent":null,"mode":"world","confirmPathChange":true
+    }));
+    assert_eq!(actual_parent(rig.panel), collection);
+    close(&rig.snapshot()["graph"][1]["pin"], [1., 0., 0.]);
+    rig.edit(UiEditIntent::Undo);
+
+    let copied = rig.operation(APPLY, rig.structure("duplicate", root)).unwrap();
+    let duplicate = rig.snapshot();
+    let rows = duplicate["graph"].as_array().unwrap();
+    let copied_root = rows.iter().find(|row| row["id"] == copied["row"]).unwrap();
+    let copied_child = rows.iter().find(|row| row["parent"] == copied["row"]).unwrap();
+    let copied_node = serde_json::from_value(copied_child["node"].clone()).unwrap();
+    assert_eq!(json!(actual_parent(copied_node)), copied_root["node"]);
+    assert_eq!(rows.len(), 4);
+    rig.edit(UiEditIntent::Undo);
+
+    let retain = rig.reviewed("retain", root);
+    assert_eq!(retain["review"]["links"][0]["action"], "reparent");
+    rig.operation(APPLY, retain).unwrap();
+    assert_eq!(actual_parent(rig.panel), collection);
+    assert_eq!(rig.snapshot()["graph"].as_array().unwrap().len(), 1);
+    close(&rig.snapshot()["graph"][0]["pin"], [1., 0., 0.]);
+    rig.edit(UiEditIntent::Undo);
+    assert_eq!(actual_parent(rig.panel), root_node);
+    rig.operation(APPLY, rig.reviewed("subtree", root)).unwrap();
+    assert_eq!(rig.snapshot()["graph"], json!([]));
+}
+
+#[test]
 fn surviving_authored_link_is_reported_cleared_and_restored() {
     let rig = Rig::new();
     rig.setting(

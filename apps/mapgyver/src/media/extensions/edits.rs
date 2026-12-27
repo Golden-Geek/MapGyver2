@@ -167,6 +167,9 @@ pub(super) fn spatial_snapshot(
     let media = MediaId(node.node_data().meta.uuid);
     let t = target(engine, media)?;
     let (_, mut result) = geometry.snapshot(engine, node.id(), None)?;
+    if geometry.spatial.as_ref().is_some_and(|spatial| spatial.node_hierarchy) {
+        result["nodeHierarchy"] = json!(true);
+    }
     result["guard"] = t.guard;
     result["extent"] = json!(frame_size(engine, media, Some(&geometry.review_view))?);
     Ok(result)

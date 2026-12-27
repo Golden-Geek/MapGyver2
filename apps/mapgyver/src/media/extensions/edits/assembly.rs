@@ -102,10 +102,14 @@ fn describe(engine: &AppEngine, id: NodeId) -> Value {
 }
 
 fn include(engine: &AppEngine, root: NodeId, ids: &mut HashSet<NodeUuid>) {
+    include_until(engine, root, ids, |_| false);
+}
+
+fn include_until(engine: &AppEngine, root: NodeId, ids: &mut HashSet<NodeUuid>, skip: impl Fn(NodeId) -> bool) {
     let mut pending = vec![root];
     while let Some(node) = pending.pop() {
         ids.insert(identity(engine, node));
-        pending.extend(children(engine, node).map(Node::id));
+        pending.extend(children(engine, node).map(Node::id).filter(|child| !skip(*child)));
     }
 }
 
@@ -115,6 +119,7 @@ struct Plan {
     at: u64,
     roots: Vec<NodeId>,
     changes: Vec<(NodeId, ParamValue)>,
+    moves: Vec<Edit>,
     copy_keys: Vec<(NodeUuid, ParamValue)>,
     copy_index: index::Plan,
     review: Value,
@@ -157,8 +162,13 @@ impl Request {
             roots.push(track.row);
         }
         let mut ids = HashSet::new();
+        let retained_children = if self.mode == Mode::Retain && graph.node_hierarchy().is_some() {
+            graph.children(root).iter().map(|&i| graph.rows()[i].node).collect()
+        } else {
+            HashSet::new()
+        };
         for &id in &roots {
-            include(engine, id, &mut ids);
+            include_until(engine, id, &mut ids, |child| retained_children.contains(&child));
         }
         let mut motion = Vec::new();
         for track in &tracks {
@@ -201,12 +211,17 @@ impl Request {
             )?;
             let copy_index = index::plan(engine, t.root, &geometry, &roots[..spatial_count], &roots, &mut keys)?;
             roots.extend(copy_index.roots.iter().copied());
+            if graph.node_hierarchy().is_some() {
+                let row = graph.rows()[root].node;
+                roots.retain(|&id| !ancestors(engine, id).skip(1).any(|parent| parent == row));
+            }
             return Ok(Plan {
                 geometry,
                 media,
                 at,
                 roots,
                 changes: vec![],
+                moves: vec![],
                 copy_keys: keys.writes,
                 copy_index,
                 review: Value::Null,
@@ -217,8 +232,21 @@ impl Request {
             .iter()
             .filter_map(|r| r.spatial.as_ref()?.parent)
             .collect::<HashSet<_>>();
-        let mut changes = graph.removal_values(engine, &geometry, t.root, at, &selected)?;
+        let native_collection = graph.node_hierarchy();
+        let removed_root = graph.rows()[root].node;
+        let edits = graph.removal_values(engine, &geometry, t.root, at, &selected)?;
+        let mut changes = edits.values;
         let mut links = Vec::new();
+        for movement in &edits.moves {
+            if let Edit::MoveNode { node, new_parent, .. } = movement {
+                links.push(json!({
+                    "field": describe(engine, *node),
+                    "target": describe(engine, removed_root),
+                    "action": "reparent",
+                    "next": Some(*new_parent).filter(|p| Some(*p) != native_collection).map(|p| describe(engine, p)),
+                }));
+            }
+        }
         let mut blocked = false;
         let repairs: HashMap<_, _> = changes
             .iter()
@@ -264,12 +292,16 @@ impl Request {
         }
         links.sort_by_key(|entry| entry["field"]["id"].as_str().unwrap().to_owned());
         let review = json!({"rows":rows,"tracks":motion,"links":links,"blocked":blocked});
+        if self.mode == Mode::Subtree && native_collection.is_some() {
+            roots.retain(|&id| !ancestors(engine, id).skip(1).any(|parent| parent == removed_root));
+        }
         Ok(Plan {
             geometry,
             media,
             at,
             roots,
             changes,
+            moves: edits.moves,
             copy_keys: vec![],
             copy_index: index::Plan::default(),
             review,
@@ -474,6 +506,9 @@ pub(in crate::media) fn apply(engine: &mut AppEngine, payload: Value) -> Result<
             return Err("Resolve outside references and review this deletion again".into());
         }
         assign(engine, plan.changes);
+        for movement in plan.moves {
+            engine.edits.push(movement);
+        }
         for node in plan.roots.into_iter().rev() {
             engine.edits.push(Edit::RemoveNode { node });
         }

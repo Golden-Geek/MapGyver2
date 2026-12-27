@@ -5,7 +5,7 @@ use super::{
     *,
 };
 use crate::media::extensions::geometry::MAX_DEPTH;
-use golden_core::node::NodeReference;
+use golden_core::{edit::Edit, node::NodeReference};
 use std::collections::HashSet;
 
 pub(in crate::media::extensions) struct BoundTrack {
@@ -13,6 +13,11 @@ pub(in crate::media::extensions) struct BoundTrack {
     pub row: NodeId,
     pub target: NodeUuid,
     pub property: String,
+}
+
+pub(in crate::media::extensions) struct RemovalEdits {
+    pub values: Vec<(NodeId, ParamValue)>,
+    pub moves: Vec<Edit>,
 }
 
 impl Geometry {
@@ -52,11 +57,13 @@ impl Compiled {
         settings: NodeId,
         at: u64,
         removed: &HashSet<NodeUuid>,
-    ) -> Result<Vec<(NodeId, ParamValue)>, String> {
+    ) -> Result<RemovalEdits, String> {
         let local = self.local_fields(at, &Values::new())?;
         let pose = self.evaluate(local.clone())?;
         let mut desired = Vec::new();
         let mut updates = Vec::new();
+        let mut moves = Vec::new();
+        let mut previous = HashMap::new();
         for index in 0..self.rows.len() {
             let row = &self.rows[index];
             let Some(parent) = row.parent else { continue };
@@ -64,20 +71,31 @@ impl Compiled {
                 continue;
             }
             let mut next = Some(parent);
+            let mut insertion = parent;
             while let Some(p) = next {
                 if !removed.contains(&self.rows[p].uuid) {
                     break;
                 }
+                insertion = p;
                 next = self.rows[p].parent;
             }
             let fields = row.spatial.as_ref().ok_or("Missing row transform")?;
             let frame = next.map_or(Transform::IDENTITY, |p| pose.world[p]);
             desired.extend(edit::world_values(fields, &local, pose.world[index], frame)?);
-            let link = next.map_or_else(NodeReference::empty, |p| NodeReference::new(self.rows[p].uuid));
-            updates.push((
-                fields.parent.ok_or("Missing parent binding")?,
-                ParamValue::Reference(link),
-            ));
+            if let Some(collection) = self.node_hierarchy {
+                let anchor = self.rows[insertion].node;
+                moves.push(Edit::MoveNode {
+                    node: row.node,
+                    new_parent: next.map_or(collection, |p| self.rows[p].node),
+                    new_prev_sibling: Some(previous.insert(anchor, row.node).unwrap_or(anchor)),
+                });
+            } else {
+                let link = next.map_or_else(NodeReference::empty, |p| NodeReference::new(self.rows[p].uuid));
+                updates.push((
+                    fields.parent.ok_or("Missing parent binding")?,
+                    ParamValue::Reference(link),
+                ));
+            }
             self.rows[index].parent = next;
         }
         (self.children, self.order) = bind::topology(&mut self.rows, MAX_DEPTH)?;
@@ -106,6 +124,9 @@ impl Compiled {
                 }
             }
         }
-        self.solve(engine, at, &local, desired, updates)
+        Ok(RemovalEdits {
+            values: self.solve(engine, at, &local, desired, updates)?,
+            moves,
+        })
     }
 }

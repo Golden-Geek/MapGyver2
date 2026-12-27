@@ -74,12 +74,13 @@
 	let query = $state('');
 	const fixedObjects = $derived(external ? objects : []);
 	let organization = $state('attachments');
-	const attached = $derived(!!assembly && organization === 'attachments');
+	const nativeHierarchy = $derived(assembly?.nodeHierarchy === true);
+	const attached = $derived(!!assembly && (nativeHierarchy || organization === 'attachments'));
 	const parentCollection = $derived(catalog?.parent ?? collection);
 	const paths = $derived(
 		new Map(
 			parentCollection
-				? authoredRows(parentCollection, (n) => children(session, n)).map(
+				? authoredRows(parentCollection, (n) => children(session, n), nativeHierarchy).map(
 						({ node, folders }) => [node.node_id, folders] as const
 					)
 				: []
@@ -92,7 +93,9 @@
 	}
 	function field(node: UiNodeDto, id?: string | null) {
 		if (!id) return;
-		const child = children(session, node).find((c) => c.decl_id === id);
+		const child = children(session, node).find(
+			(c) => c.decl_id === id && c.data.kind === 'parameter'
+		);
 		return child?.data.kind === 'parameter' ? child.data.param.value : undefined;
 	}
 	function key(node: UiNodeDto) {
@@ -118,7 +121,10 @@
 		assemblySelection.length > 1 &&
 			assemblySelection.length === session.selectedNodesIds.length &&
 			assemblySelection.every(
-				(row) => row.fields?.parent != null && row.parent === assemblySelection[0].parent
+				(row) =>
+					!!row.fields &&
+					(nativeHierarchy || row.fields.parent != null) &&
+					row.parent === assemblySelection[0].parent
 			)
 	);
 	const parentOptions = $derived.by(() => {
@@ -231,6 +237,39 @@
 	}
 	const matching = $derived.by(() => {
 		const term = query.trim().toLowerCase();
+		if (nativeHierarchy) {
+			const byId = new Map(fixedObjects.map((object) => [object.node.node_id, object]));
+			const branches = new Set<number>();
+			const matches = new Set<number>();
+			const visible: { node: UiNodeDto; kind: string; level: number; expanded?: boolean }[] = [];
+			const matchesTerm = (node: UiNodeDto) =>
+				[display(node), key(node)].some((value) => value.toLowerCase().includes(term));
+			for (const [id, parents] of paths) {
+				const parent = parents.at(-1);
+				if (parent) branches.add(parent.node_id);
+				const node = byId.get(id)?.node;
+				if (term && node && matchesTerm(node)) {
+					matches.add(id);
+					for (const ancestor of parents) matches.add(ancestor.node_id);
+				}
+			}
+			for (const [id, parents] of paths) {
+				const object = byId.get(id);
+				if (!object || (term && !matches.has(id))) continue;
+				if (!term && parents.some((parent) => openness[parent.node_id] === false)) continue;
+				visible.push({
+					node: object.node,
+					kind: object.kind,
+					level: parents.length,
+					expanded: branches.has(id) ? !!term || (openness[id] ?? true) : undefined
+				});
+			}
+			for (const { node, kind, attachment } of fixedObjects) {
+				if (!attachment && !paths.has(node.node_id) && matchesTerm(node))
+					visible.push({ node, kind, level: 0 });
+			}
+			return visible;
+		}
 		if (attached) return assemblyRows(fixedObjects, term, openness);
 		const seen = new Set<number>();
 		const visible: { node: UiNodeDto; kind: string; level: number; expanded?: boolean }[] = [];
@@ -295,7 +334,10 @@
 			collection &&
 			(assembly.graph.length !== paths.size ||
 				assembly.graph.some(
-					(row) => !paths.has(row.node) || session.getNodeData(row.node)?.uuid !== row.id
+					(row) =>
+						!paths.has(row.node) ||
+						session.getNodeData(row.node)?.uuid !== row.id ||
+						(nativeHierarchy && (paths.get(row.node)?.at(-1)?.uuid ?? null) !== row.parent)
 				))
 	);
 	const blocked = $derived(
@@ -419,7 +461,7 @@
 	onpointercancel={(event) => clearPaint(event.pointerId)}
 	onlostpointercapture={(event) => clearPaint(event.pointerId)}>
 	<div class="gizmo-filters" role="group" aria-label="Gizmo visibility">
-		{#if assembly && collection}
+		{#if assembly && collection && !nativeHierarchy}
 			<select aria-label="Scene hierarchy" bind:value={organization}>
 				<option value="attachments">Attachments</option>
 				<option value="folders">Folders</option>
@@ -523,7 +565,7 @@
 			</div>
 		{:else if assembly && selected}
 			<div class="assembly-tools">
-				{#if attached && selected.fields?.parent != null}
+				{#if attached && selected.fields && (nativeHierarchy || selected.fields.parent != null)}
 					<fieldset class="attachment" disabled={playing || blocked || busy}>
 						<legend>Parent</legend>
 						<select aria-label="Attachment parent" bind:value={nextParent}>

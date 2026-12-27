@@ -123,6 +123,7 @@ pub(in crate::media::extensions) fn geometry() -> Schema {
     ]);
     let spatial = record(vec![
         optional("parent", path()),
+        optional("nodeHierarchy", Schema::Boolean),
         optional("pivot", path()),
         field("position", path()),
         field("rotation", path()),

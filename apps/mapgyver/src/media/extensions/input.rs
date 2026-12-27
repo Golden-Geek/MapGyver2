@@ -2,6 +2,7 @@
 use super::{AppEngine, AuthoredDefinition, LocalId, Node, NodeId, ParamValue};
 use crate::media::source_parameters::children;
 use golden_core::extensions::AuthoredField;
+use golden_core::node::Folder;
 
 pub(super) fn declared_field<'a>(fields: &'a [AuthoredField], path: &[LocalId]) -> Option<&'a AuthoredDefinition> {
     let (id, rest) = path.split_first()?;
@@ -19,7 +20,13 @@ pub(super) fn declared_field<'a>(fields: &'a [AuthoredField], path: &[LocalId]) 
 pub(super) fn live_field(engine: &AppEngine, parent: NodeId, path: &[LocalId]) -> Option<NodeId> {
     path.iter().try_fold(parent, |parent, id| {
         children(engine, parent)
-            .find(|node| node.node_data().meta.decl_id.0.as_str() == id.as_str())
+            .find(|node| {
+                node.node_data().meta.decl_id.0.as_str() == id.as_str()
+                    && !node
+                        .as_any()
+                        .downcast_ref::<Folder>()
+                        .is_some_and(Folder::is_authored_row)
+            })
             .map(Node::id)
     })
 }

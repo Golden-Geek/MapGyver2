@@ -25,6 +25,7 @@ Minor 18 allows a view resolve to read a compatible Boolean setting.
 Minor 19 allows tools to prepare and inspect proposals through a reviewed service.
 Minor 20 allows reviewed generation to read compatible additions in authored settings.
 Minor 21 lets an opted-in generation service present an outline for approval before proposing edits.
+Minor 23 allows spatial parentage to use the authored Golden node hierarchy.
 
 The source owns the settings, cue, layer and clip types, the renderer and any
 generation service. Give incompatible authored types fresh identities. A field path
@@ -365,10 +366,17 @@ through Golden's extension view API. Declaration order does not affect access
 to the shared editor.
 
 The 3D Editor uses `reviewView` even when another enabled output appears
-first. In Attachments, the parent reference determines the tree. Folders
-shows the authored collection hierarchy. Moving a row into a folder leaves
-its parent reference intact. Picking uses the nearest active oriented bounds
-box. Framing a selected parent includes its drawable descendants.
+first. Set `geometry.spatial.nodeHierarchy` to `true`, require minor 23, and
+declare `rowDepth` on the spatial collection. A child row inherits its
+actual Golden parent's transform. The outliner uses the same rows and sibling
+order. Use the collection address for scene roots and a parent row's root
+address to create or move a child in a reviewed proposal. The collection
+uses `minRows: 0` and omits `folderDepth` and the spatial `parent` binding.
+
+Packages using the spatial `parent` Reference show the transform tree in
+Attachments and the authored collection in Folders. Picking uses the nearest
+active oriented bounds box. Framing a selected parent includes its drawable
+descendants.
 
 Pause playback before editing. The viewport converts world handles through
 the sampled parent transform, including inherited scale. Moving the pivot
@@ -376,7 +384,7 @@ updates both local pivot and parent-space position so the surface stays
 fixed at this frame. Camera handles use the attachment frame of each
 endpoint, including the bounds center when enabled.
 
-Choose **Keep local transform** to change only the reference or **Keep
+Choose **Keep local transform** to change the parent without editing local fields or **Keep
 world pose here** to preserve the sampled world transform. The latter
 solves for the local rotation, scale and pivot position under the new
 parent. Other frames can change. Whole-path preservation is unsupported.

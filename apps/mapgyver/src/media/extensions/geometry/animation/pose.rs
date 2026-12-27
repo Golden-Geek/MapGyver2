@@ -227,6 +227,7 @@ struct Cached {
 
 pub struct Compiled {
     columns: Vec<crate::media::extensions::source_contract::Column>,
+    node_hierarchy: Option<NodeId>,
     rows: Vec<Row>,
     indices: HashMap<NodeUuid, usize>,
     children: Vec<usize>,
@@ -242,6 +243,9 @@ pub struct Compiled {
 }
 
 impl Compiled {
+    pub fn node_hierarchy(&self) -> Option<NodeId> {
+        self.node_hierarchy
+    }
     pub fn rows(&self) -> &[Row] {
         &self.rows
     }

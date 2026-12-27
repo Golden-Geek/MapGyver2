@@ -142,6 +142,8 @@ pub struct SurfaceLink {
 #[serde(rename_all = "camelCase")]
 pub struct Spatial {
     pub parent: Option<Path>,
+    #[serde(default)]
+    pub node_hierarchy: bool,
     pub pivot: Option<Path>,
     pub position: Path,
     pub rotation: Path,
@@ -533,6 +535,17 @@ impl Geometry {
             );
         }
         if let Some(s) = &self.spatial {
+            let nested_rows = self.collection.as_ref().is_some_and(|path| {
+                matches!(
+                    declared_field(settings, path),
+                    Some(AuthoredDefinition::Collection { row_depth: Some(_), .. })
+                )
+            });
+            if s.node_hierarchy != nested_rows || (s.node_hierarchy && s.parent.is_some()) {
+                return Err(
+                    "geometry.spatial.nodeHierarchy requires nested rows and excludes a parent Reference".into(),
+                );
+            }
             s.validate(rows)?;
         }
         if let Some(keys) = &self.duplicate_keys {

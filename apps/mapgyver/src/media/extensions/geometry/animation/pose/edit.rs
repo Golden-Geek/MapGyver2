@@ -48,14 +48,15 @@ impl Geometry {
     ) -> Result<Vec<Edit>, String> {
         let at_ns = self.edit_time(engine, media, at)?;
         let graph = self.compile_pose(engine, media, MAX_DEPTH)?;
-        let values = graph.prepare(engine, at_ns, action)?;
-        if values.is_empty() {
-            return Ok(vec![]);
+        let (values, movement) = graph.prepare(engine, at_ns, action)?;
+        let mut edits: Vec<_> = movement.into_iter().collect();
+        if !values.is_empty() {
+            edits.push(Edit::SetParamsAtomic {
+                values,
+                behaviour: ParameterEventBehaviour::Append,
+            });
         }
-        Ok(vec![Edit::SetParamsAtomic {
-            values,
-            behaviour: ParameterEventBehaviour::Append,
-        }])
+        Ok(edits)
     }
 
     pub(in crate::media::extensions) fn edit_time(
@@ -130,6 +131,7 @@ impl Change {
 }
 
 pub(super) type Desired = (NodeId, ParamValue, bool);
+type TransformEdit = (Vec<(NodeId, ParamValue)>, Option<Edit>);
 
 pub(super) fn world_values(
     fields: &SpatialFields,
@@ -159,11 +161,12 @@ impl Compiled {
         links.sort_unstable_by_key(|[clip, row, field]| (clip.0, row.0, field.0));
         links
     }
-    fn prepare(mut self, engine: &AppEngine, at: u64, action: Action) -> Result<Vec<(NodeId, ParamValue)>, String> {
+    fn prepare(mut self, engine: &AppEngine, at: u64, action: Action) -> Result<TransformEdit, String> {
         let local = self.local_fields(at, &Values::new())?;
         let pose = self.evaluate(local.clone())?;
         let mut desired = Vec::new();
         let mut updates = Vec::new();
+        let mut movement = None;
         if let Action::Camera { eye, target } = action {
             let camera = self.camera.as_ref().ok_or("Missing camera")?;
             for ((id, frame), point) in camera.frames(&pose)?.into_iter().zip([eye, target]) {
@@ -208,7 +211,6 @@ impl Compiled {
                 Action::Reparent {
                     parent, mode, confirm, ..
                 } => {
-                    let binding = fields.parent.ok_or("This object has no parent binding")?;
                     let next = parent
                         .map(|p| self.index(p).ok_or("Unknown attachment parent"))
                         .transpose()?;
@@ -221,18 +223,31 @@ impl Compiled {
                     if matches!(mode, Preserve::World) {
                         desired.extend(world_values(fields, &local, world, frame(next))?);
                     }
-                    let reference = parent.map_or_else(NodeReference::empty, NodeReference::new);
-                    updates.push((binding, ParamValue::Reference(reference)));
+                    if let Some(collection) = self.node_hierarchy {
+                        let new_parent = next.map_or(collection, |p| self.rows[p].node);
+                        movement = Some(Edit::MoveNode {
+                            node: row.node,
+                            new_parent,
+                            new_prev_sibling: engine
+                                .nodes
+                                .get(new_parent)
+                                .and_then(|node| node.node_data().last_child),
+                        });
+                    } else {
+                        let binding = fields.parent.ok_or("This object has no parent binding")?;
+                        let reference = parent.map_or_else(NodeReference::empty, NodeReference::new);
+                        updates.push((binding, ParamValue::Reference(reference)));
+                    }
                     self.rows[index].parent = next;
                     (self.children, self.order) = bind::topology(&mut self.rows, MAX_DEPTH)?;
                 }
                 Action::Camera { .. } => unreachable!(),
             }
         }
-        if desired.is_empty() && updates.is_empty() {
+        if desired.is_empty() && updates.is_empty() && movement.is_none() {
             return Err("Missing handle value".into());
         }
-        self.solve(engine, at, &local, desired, updates)
+        Ok((self.solve(engine, at, &local, desired, updates)?, movement))
     }
 
     pub(super) fn solve(

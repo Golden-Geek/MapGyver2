@@ -43,10 +43,9 @@ pub(super) fn apply(engine: &mut AppEngine, payload: Value) -> Result<Value, Str
     }
     let geometry = context.graph.ok_or("Missing spatial graph")?;
     let spatial = geometry.spatial.as_ref().ok_or("Missing transform bindings")?;
-    let parent_path = spatial
-        .parent
-        .as_ref()
-        .ok_or("This collection does not allow attachments")?;
+    if spatial.parent.is_none() && !spatial.node_hierarchy {
+        return Err("This collection does not allow attachments".into());
+    }
     let collection = geometry
         .collection
         .as_ref()
@@ -85,7 +84,9 @@ pub(super) fn apply(engine: &mut AppEngine, payload: Value) -> Result<Value, Str
             return Err("Missing sampled pivot position".into());
         };
         center += DVec3::new(*x, *y, *z) / selected.len() as f64;
-        parents.push(fields.parent.ok_or("Missing attachment field")?);
+        if let Some(field) = fields.parent {
+            parents.push(field);
+        }
     }
     let mut values = AuthoredRowValues::new();
     // Equal position and pivot leave the new local frame at identity.
@@ -102,21 +103,38 @@ pub(super) fn apply(engine: &mut AppEngine, payload: Value) -> Result<Value, Str
     initialize(&mut values, &spatial.rotation, ParamValue::Vec3(0., 0., 0.))?;
     initialize(&mut values, &spatial.scale, ParamValue::Float(1.))?;
     initialize(&mut values, &spatial.drawable, ParamValue::Bool(false))?;
+    let container = graph
+        .node_hierarchy()
+        .and_then(|_| parent)
+        .map_or(collection, |i| graph.rows()[i].node);
     let (rig, create) = engine
-        .prepare_authored_collection_append(collection, "Rig", values)
+        .prepare_authored_collection_append(container, "Rig", values)
         .map_err(|error| error.to_string())?;
     engine.edits.push(create);
     engine.apply_edits().map_err(|error| error.to_string())?;
     let rig_node = engine.node_id_by_uuid(rig).ok_or("Missing new rig")?;
-    let rig_field = live_field(engine, rig_node, parent_path).ok_or("Missing rig attachment field")?;
-    let mut changes: Vec<_> = parents
-        .into_iter()
-        .map(|id| (id, ParamValue::Reference(NodeReference::new(rig))))
-        .collect();
-    if let Some(parent) = parent_uuid {
-        changes.push((rig_field, ParamValue::Reference(NodeReference::new(parent))));
+    if spatial.node_hierarchy {
+        let mut previous = engine.nodes.get(rig_node).and_then(|node| node.node_data().last_child);
+        for (_, row) in graph.rows().iter().enumerate().filter(|(i, _)| selected.contains(i)) {
+            engine.edits.push(Edit::MoveNode {
+                node: row.node,
+                new_parent: rig_node,
+                new_prev_sibling: previous,
+            });
+            previous = Some(row.node);
+        }
+    } else {
+        let parent_path = spatial.parent.as_ref().ok_or("Missing parent binding")?;
+        let rig_field = live_field(engine, rig_node, parent_path).ok_or("Missing rig attachment field")?;
+        let mut changes: Vec<_> = parents
+            .into_iter()
+            .map(|id| (id, ParamValue::Reference(NodeReference::new(rig))))
+            .collect();
+        if let Some(parent) = parent_uuid {
+            changes.push((rig_field, ParamValue::Reference(NodeReference::new(parent))));
+        }
+        assign(engine, changes);
     }
-    assign(engine, changes);
     engine.apply_edits().map_err(|error| error.to_string())?;
 
     let after = geometry.compile_pose(engine, media, MAX_DEPTH)?;

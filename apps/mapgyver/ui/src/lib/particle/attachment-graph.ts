@@ -28,6 +28,7 @@ export interface Assembly {
 	guard: Parameters<WorkbenchSession['invokeAppOperation']>[0]['payload'];
 	at: string;
 	reviewView: string;
+	nodeHierarchy?: boolean;
 	graph: Attachment[];
 	camera: { eye: number; target: number; roll: number | null; fov: number | null } | null;
 	guides: { items: Guide[]; eye: V3; target: V3; roll: number; fov: number | null };

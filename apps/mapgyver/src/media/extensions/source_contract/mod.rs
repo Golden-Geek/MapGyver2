@@ -27,7 +27,7 @@ pub use proposal::Policy;
 pub(in crate::media::extensions) use proposal::{PoseSampling, ReviewedToolService};
 
 pub const CONTRACT: &str = "mapgyver.media.source@2";
-pub const MINOR: u32 = 22;
+pub const MINOR: u32 = 23;
 const ROOTS: &[&str] = &["settings", "cue", "layer", "clip"];
 const OPERATIONS: &[&str] = &[
     "create",

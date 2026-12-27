@@ -32,7 +32,7 @@ include!(concat!(
     "/tests/fixtures/media-source/types.rs"
 ));
 
-fn package() -> PackageArtifact {
+fn package(node_hierarchy: bool) -> PackageArtifact {
     let mut source: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/fixtures/media-source/rig.json"
@@ -85,6 +85,20 @@ fn package() -> PackageArtifact {
         .unwrap()
         .push(focus_distance);
     let parts = fields.iter_mut().find(|f| f["id"] == "parts").unwrap();
+    if node_hierarchy {
+        let spatial = source["geometry"]["spatial"].as_object_mut().unwrap();
+        spatial.remove("parent");
+        spatial.insert("nodeHierarchy".into(), json!(true));
+        let definition = parts["definition"].as_object_mut().unwrap();
+        definition.remove("folderDepth");
+        definition.insert("rowDepth".into(), json!(8));
+        definition
+            .get_mut("fields")
+            .unwrap()
+            .as_array_mut()
+            .unwrap()
+            .retain(|field| field["id"] != "parent");
+    }
     parts["definition"]["fields"].as_array_mut().unwrap().push(folder(
         "socket",
         vec![param("link", ParamValue::Reference(NodeReference::empty()))],
@@ -98,7 +112,7 @@ fn package() -> PackageArtifact {
     source["geometry"]["camera"]["targetBounds"] = json!(["target-bounds"]);
     let manifest = json!({
         "format":"golden.package/1","sdkAbi":1,"id":"lab.rig","name":"Inspection","version":"1.0.0",
-        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":6},{"id":"golden.video.triangles","major":1,"minMinor":1}],
+        "requires":[{"id":"mapgyver.media.source","major":2,"minMinor":if node_hierarchy { 23 } else { 6 }},{"id":"golden.video.triangles","major":1,"minMinor":1}],
         "permissions":[
             {"kind":"gpu","scope":"triangles","required":true},
             {"kind":"aiGeneration","scope":"plan","required":false},
@@ -228,6 +242,10 @@ impl Rig {
     }
 
     fn new() -> Self {
+        Self::with_node_hierarchy(false)
+    }
+
+    fn with_node_hierarchy(node_hierarchy: bool) -> Self {
         let profile = tempfile::tempdir().unwrap();
         let mut engine = create_new_project_engine::<AppNode>().unwrap();
         ensure_preferences_defaults(
@@ -242,7 +260,9 @@ impl Rig {
         )
         .unwrap();
         let extensions = host.extensions();
-        let selection = extensions.stage(package().archive_bytes().to_vec()).unwrap();
+        let selection = extensions
+            .stage(package(node_hierarchy).archive_bytes().to_vec())
+            .unwrap();
         extensions
             .activate_local(&selection, host.extension_registry().epoch())
             .unwrap();
@@ -318,10 +338,12 @@ impl Rig {
         set(child(settings, "lens"), "angle", ParamValue::Float(45.));
         let parts = child(settings, "parts");
         let pivot = add(parts, "golden.extension.row");
-        let panel = add(parts, "golden.extension.row");
+        let panel = add(if node_hierarchy { pivot } else { parts }, "golden.extension.row");
         let panel_id = id(panel);
         set(pivot, "position", ParamValue::Vec3(1., 0., 0.));
-        set(panel, "parent", ParamValue::Reference(NodeReference::new(id(pivot))));
+        if !node_hierarchy {
+            set(panel, "parent", ParamValue::Reference(NodeReference::new(id(pivot))));
+        }
         set(panel, "pivot", ParamValue::Vec3(-1., 0., 0.));
         set(panel, "dimensions", ParamValue::Vec3(2., 2., 0.1));
         set(panel, "visible", ParamValue::Bool(true));
@@ -556,7 +578,7 @@ fn reparent_preserves_the_sampled_hinge_or_keeps_local_and_rejects_stale_or_inva
 #[test]
 fn installed_graph_shares_views_and_keeps_the_hinge_pinned_during_recording_and_export() {
     if let Some(path) = std::env::var_os("MAPGYVER_TEST_RIG_ARCHIVE") {
-        std::fs::write(path, package().archive_bytes()).unwrap();
+        std::fs::write(path, package(false).archive_bytes()).unwrap();
     }
     let rig = Rig::new();
     let camera = rig.export(rig.camera, 0).prepare(&rig.host).unwrap();
