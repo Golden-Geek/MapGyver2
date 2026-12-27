@@ -34,6 +34,8 @@ assert(!(testWeb && testWebFallback), 'Select live Web output or the GPU fallbac
 const onWayland = onLinux && process.argv.includes('--wayland');
 const onWaylandRecovery = onLinux && process.argv.includes('--wayland-recovery');
 const onX11Recovery = onLinux && process.argv.includes('--x11-recovery');
+const waylandPixelTimeout = Number(process.env.MAPGYVER_NATIVE_DESKTOP_TIMEOUT_MS ?? 12000);
+if (onWayland) assert(Number.isFinite(waylandPixelTimeout) && waylandPixelTimeout > 0);
 assert(
 	onMac || onLinux || process.platform === 'win32',
 	'Select a desktop with an owned-window observer'
@@ -69,7 +71,10 @@ if (onMac) {
 }
 process.env.MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS = testSpout ? '1' : '0';
 const compositorOutputs = onWayland ? await westonOutputs() : null;
-const native = await openInitialScreenDesktop(directory, { windowState: windowsWorkbench });
+const native = await openInitialScreenDesktop(directory, {
+	windowState: windowsWorkbench,
+	...(onWayland && { watchdogMs: Math.max(120000, waylandPixelTimeout * 4) })
+});
 let token;
 const existing = new Set();
 
@@ -247,7 +252,7 @@ async function selectDisplay(screen, prefix) {
 }
 
 async function waitForWaylandPixels(expected) {
-	const deadline = performance.now() + 12000;
+	const deadline = performance.now() + waylandPixelTimeout;
 	for (;;) {
 		const outputs = await Promise.all(compositorOutputs.map(linuxOutputCenter));
 		const colors = outputs.map((pixels) => pixels[0]);
