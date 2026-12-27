@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openInstalledMedia } from './installed-media.mjs';
 import { localGenerationModel } from './local-generation-model.mjs';
-import { fixtureReply, manualScene } from './previs-evaluation-scenes.mjs';
+import { authoredEntities, fixtureReply, manualScene } from './previs-evaluation-scenes.mjs';
 
 const [output, publisher, providerDirectory, mode, ...extra] = process.argv.slice(2);
 assert(
@@ -177,7 +177,10 @@ try {
 			};
 		}
 	);
-	const rows = (name) => children(child(settings(), name));
+	const rows = (name) => {
+		const collection = child(settings(), name);
+		return name === 'entities' ? authoredEntities(children, collection) : children(collection);
+	};
 	const [face] = rows('surfaces');
 	const [hinge] = rows('joints');
 	const pin = child(hinge, 'child').data.param.value.Reference.uuid;
@@ -211,7 +214,7 @@ try {
 		);
 	const draft = await proposal({ kind: 'begin' });
 	const target = draft.snapshot.items.find(
-		({ label, parent }) => label === 'Pivot 1' && parent?.fields[0] === 'entities'
+		({ label, branch }) => label === 'Pivot 1' && branch === 'row'
 	);
 	assert(target);
 	const mount = draft.snapshot.items.find(
@@ -251,9 +254,9 @@ try {
 	const changes = [
 		...carrier.changes,
 		{
-			kind: 'reference',
-			at: { handle: mount.handle, fields: ['parent'] },
-			target: { handle: carrierHandle, fields: [] }
+			kind: 'move',
+			handle: mount.handle,
+			parent: { handle: carrierHandle, fields: [] }
 		},
 		{
 			kind: 'set',
@@ -491,14 +494,16 @@ function sceneRows({ child, children, node }, mediaId) {
 	const media = node(mediaId);
 	const settings = child(child(media, 'parameters'), 'extension_settings');
 	const timeline = child(media, 'timeline');
-	// Declared fields are reconstructed from the schema. Authored rows and keys retain their UUIDs.
+	// References retain their target UUID. Saving also refreshes the cached path after a move.
 	const snapshot = (row) => ({
-		uuid: row.decl_id ? undefined : row.uuid,
+		uuid: row.user_role === 'itemRoot' || !row.decl_id ? row.uuid : undefined,
 		declaration: row.decl_id,
 		type: row.node_type,
 		label: row.meta.label,
 		enabled: row.meta.enabled,
-		value: row.data?.param?.value,
+		value: row.data?.param?.value?.Reference
+			? { Reference: { uuid: row.data.param.value.Reference.uuid } }
+			: row.data?.param?.value,
 		children: (row.node_type === 'golden.timeline.clip'
 			? children(row).toSorted((a, b) => a.decl_id.localeCompare(b.decl_id))
 			: children(row)

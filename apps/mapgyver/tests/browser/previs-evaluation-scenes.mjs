@@ -29,6 +29,12 @@ const addedParts = (test) =>
 
 const authoredItems = ({ items }) => items.map(({ effectiveEnabled, ...item }) => item);
 
+export function authoredEntities(children, parent) {
+	return children(parent).flatMap((node) =>
+		node.user_role === 'itemRoot' ? [node, ...authoredEntities(children, node)] : []
+	);
+}
+
 function scene(snapshot) {
 	const items = new Map(snapshot.items.map((row) => [row.handle, row]));
 	const fields = new Map(snapshot.fields.map((field) => [addressKey(field.at), field.value]));
@@ -37,7 +43,7 @@ function scene(snapshot) {
 		snapshot.items.filter((item) => {
 			if (item.branch !== 'row') return false;
 			let next = item.parent;
-			while (next && items.get(next.handle)?.branch === 'folder')
+			while (next && !next.fields.length && items.get(next.handle)?.branch !== 'root')
 				next = items.get(next.handle).parent;
 			return next?.handle === parent && next.fields.join('/') === name;
 		});
@@ -188,7 +194,7 @@ export function scoreRevision(test, review) {
 					? data.items.get(entity).label.slice(part.label.length)
 					: '';
 				expect(
-					data.items.get(data.link(entity, 'parent'))?.label,
+					data.items.get(data.items.get(entity)?.parent?.handle)?.label,
 					part.parent + instanceSuffix,
 					part.label + ' parent'
 				);
@@ -301,8 +307,14 @@ export function manualScene(test, snapshot, fps) {
 				: { kind: 'set', at, value: literal(kind, value) }
 		);
 	};
-	const create = (handle, parent, fields, label, branch = 'row') => {
-		changes.push({ kind: 'create', handle, parent: { handle: parent, fields }, branch, label });
+	const create = (handle, parent, fields, label) => {
+		changes.push({
+			kind: 'create',
+			handle,
+			parent: { handle: parent, fields },
+			branch: 'row',
+			label
+		});
 		return handle;
 	};
 	if (test.sparse) {
@@ -317,12 +329,9 @@ export function manualScene(test, snapshot, fps) {
 		return { changes };
 	}
 	const labels = new Map();
-	const group = test.organize
-		? create('authored-group', settings, ['entities'], 'Vane assemblies', 'folder')
-		: undefined;
 	const sourceParts = addedParts(test);
 	const root = sourceParts.length
-		? create('authored-root', group ?? settings, group ? [] : ['entities'], test.id)
+		? create('authored-root', settings, ['entities'], test.id)
 		: undefined;
 	const parts = test.repeat
 		? Array.from({ length: test.repeat.count }, (_, index) =>
@@ -337,14 +346,10 @@ export function manualScene(test, snapshot, fps) {
 			).flat()
 		: sourceParts;
 	for (const [index, part] of parts.entries()) {
-		const entity = create(
-			'entity' + index,
-			group ?? settings,
-			group ? [] : ['entities'],
-			part.label
-		);
+		const parent = part.parent ? labels.get(part.parent) : root;
+		assert(parent, 'Missing authored parent for ' + part.label);
+		const entity = create('entity' + index, parent, [], part.label);
 		labels.set(part.label, entity);
-		put(entity, ['parent'], 'reference', part.parent ? labels.get(part.parent) : root);
 		put(entity, ['position'], 'vec3', part.position);
 		if (part.rotation) put(entity, ['rotation'], 'vec3', part.rotation);
 		if (part.pivot) put(entity, ['pivot'], 'vec3', part.pivot);
@@ -435,7 +440,6 @@ export function vaneBank() {
 	];
 	return {
 		id: 'Vane rack',
-		organize: true,
 		parts: labels.map((label, index) => ({
 			label,
 			shape: 'box',

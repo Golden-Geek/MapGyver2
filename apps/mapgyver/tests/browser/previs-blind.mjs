@@ -210,9 +210,7 @@ async function exercise(test) {
 		}
 	}
 	const selected = test.selection
-		? children(
-				children(child(settings(), 'entities')).find(({ meta }) => meta.label === 'Vane assemblies')
-			)
+		? children(children(child(settings(), 'entities')).find(({ meta }) => meta.label === test.id))
 				.filter(({ meta }) => meta.label === test.selection)
 				.map(({ uuid }) => uuid)
 		: [];

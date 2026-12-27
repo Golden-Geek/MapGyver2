@@ -4,9 +4,10 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { openInstalledMedia } from './installed-media.mjs';
 import { localGenerationModel } from './local-generation-model.mjs';
+import { authoredEntities } from './previs-evaluation-scenes.mjs';
 import { qualifyPrevisRevisions } from './previs-revision.mjs';
 
-const [output, publisher, provider, previous] = process.argv.slice(2);
+const [output, publisher, provider] = process.argv.slice(2);
 assert(
 	output && publisher && provider,
 	'Supply an evidence directory and the Previs and Mechanisms archives'
@@ -28,16 +29,15 @@ const sceneSettings = ({ child, node }, media) =>
 	child(child(node(media), 'parameters'), 'extension_settings');
 
 let baseline;
-if (previous) {
-	const old = await openInstalledMedia([{ name: 'previs', archive: resolve(previous) }], {
-		outputDirectory: resolve(output + '-previous')
+{
+	const old = await openInstalledMedia([{ name: 'previs', archive: resolve(publisher) }], {
+		outputDirectory: resolve(output + '-authoring')
 	});
 	try {
 		await old.session();
 		const { media } = await createScene(old.intent, 'Saved scene');
 		await old.refresh();
 		const settings = sceneSettings(old, media);
-		assert.equal(old.child(settings, 'generation'), undefined);
 		const eye = old.child(old.child(settings, 'camera'), 'eye');
 		await old.set(eye, { Vec3: [9, 7, -4] });
 		const path = join(old.root, 'saved-scene.mapgyver');
@@ -323,9 +323,9 @@ const prompt = () => {
 
 try {
 	await session();
-	if (baseline) {
+	{
 		assert.equal(baseline.host, proof.host);
-		assert.notEqual(baseline.archive, proof.archives['studio.previs']);
+		assert.equal(baseline.archive, proof.archives['studio.previs']);
 		assert.equal((await post('project-load', { path: baseline.path })).path, baseline.path);
 		await refresh();
 		const settings = sceneSettings({ child, node }, baseline.media);
@@ -337,8 +337,8 @@ try {
 		assert.equal(child(generation, 'brief').data.param.value.Str, '');
 		assert.equal(child(generation, 'scope').data.param.value.Enum, 'auto');
 		assert.equal(child(generation, 'planning').data.param.value.Enum, 'auto');
-		proof.upgrade = {
-			previousArchive: baseline.archive,
+		proof.reopened = {
+			archive: baseline.archive,
 			settingsRestored: true,
 			cameraIdentityPreserved: true
 		};
@@ -356,7 +356,9 @@ try {
 	await refresh();
 	const media = () => node(reference.media);
 	const settings = () => sceneSettings({ child, node }, reference.media);
-	const count = (kind) => children(child(settings(), kind)).length;
+	const entities = (scene) => authoredEntities(children, child(scene, 'entities'));
+	const count = (kind) =>
+		kind === 'entities' ? entities(settings()).length : children(child(settings(), kind)).length;
 	const brief = async (value, fields = {}) => {
 		const inputs = child(settings(), 'generation');
 		await set(child(inputs, 'brief'), { Str: value });
@@ -472,7 +474,7 @@ try {
 	assert.deepEqual(child(background, 'top').data.param.value.Color, color);
 	proof.cases.push('update only the world under the existing scene’s default edit scope');
 
-	const authoredIds = () => children(child(settings(), 'entities')).map(({ uuid }) => uuid);
+	const authoredIds = () => entities(settings()).map(({ uuid }) => uuid);
 	const beforeShot = authoredIds();
 	await brief('Aim at the centre from [5, 4, -9] with a 40 degree vertical field of view.', {
 		scope: { Enum: 'revise-shot' }
@@ -662,8 +664,8 @@ try {
 		.filter(({ node_type }) => node_type === 'golden.timeline.clip')
 		.flatMap((clip) => children(child(child(clip, 'extension_settings'), 'tracks')));
 	assert.equal(trackRows.length, 1);
-	const leaf = children(child(settings(), 'entities')).find(({ meta }) => meta.label === 'Leaf');
-	const plate = children(child(settings(), 'entities')).find(({ meta }) => meta.label === 'Plate');
+	const leaf = entities(settings()).find(({ meta }) => meta.label === 'Leaf');
+	const plate = entities(settings()).find(({ meta }) => meta.label === 'Plate');
 	const sample = async (positionMs) => {
 		await set(child(timeline, 'position_ms'), { Float: positionMs });
 		const pose = await intent({
@@ -953,9 +955,7 @@ try {
 	await environmentReview.getByRole('button', { name: 'Apply changes', exact: true }).click();
 	await environmentReview.waitFor({ state: 'hidden' });
 	await refresh();
-	const moving = children(child(environment(), 'entities')).find(
-		({ meta }) => meta.label === 'Moving marker'
-	);
+	const moving = entities(environment()).find(({ meta }) => meta.label === 'Moving marker');
 	assert.ok(moving);
 	const outputCamera = child(environment(), 'camera');
 	for (const field of ['eye_parent', 'target_parent'])

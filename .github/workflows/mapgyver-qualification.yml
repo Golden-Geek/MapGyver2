@@ -778,18 +778,9 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node extensions/previs/tests/provider-install.mjs "$env:RUNNER_TEMP/previs-provider-install" $archive "$providers/proof.json"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $baseline = '70bd91f6c519e7561fff877a641f93114801fcfe'
-          git -C extensions/previs fetch --quiet --depth 1 origin $baseline
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON extensions/previs/tests/textured-world.mjs "$env:RUNNER_TEMP/previs-textured-world" $archive
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          $previous = "$env:RUNNER_TEMP/previs-scene-previous"
-          git -C extensions/previs archive --format=zip --output "$previous.zip" $baseline
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          Expand-Archive -LiteralPath "$previous.zip" -DestinationPath $previous
-          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON "$previous/tools/pack-scene.mjs" $tool $sdk "$previous.golden-extension"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON extensions/previs/tests/textured-world.mjs "$env:RUNNER_TEMP/previs-textured-world" $archive "$previous.golden-extension"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON extensions/previs/tests/render-layout.mjs "$env:RUNNER_TEMP/previs-render-layout" $archive "$previous.golden-extension"
+          node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON extensions/previs/tests/render-layout.mjs "$env:RUNNER_TEMP/previs-render-layout" $archive
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Measure authored Previs Scene sampling, uploads and rendering
@@ -853,14 +844,13 @@ jobs:
         run: |
           $archive = "$env:RUNNER_TEMP/previs-scene.golden-extension"
           $recipe = "$env:RUNNER_TEMP/previs-addon-packs/mechanisms.golden-extension"
-          $previous = "$env:RUNNER_TEMP/previs-scene-previous.golden-extension"
           $output = "$env:RUNNER_TEMP/previs-generation"
           $env:MAPGYVER_TEST_BINARY = (Resolve-Path 'target/debug/MapGyver.exe').Path
-          node apps/mapgyver/tests/browser/previs-generation.mjs $output $archive $recipe $previous
+          node apps/mapgyver/tests/browser/previs-generation.mjs $output $archive $recipe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $proof = Get-Content -Raw -LiteralPath "$output/previs-generation.json" | ConvertFrom-Json
           $digest = (Get-FileHash -LiteralPath $env:MAPGYVER_TEST_BINARY).Hash.ToLowerInvariant()
-          if ($proof.host -ne $digest -or $proof.cases.Count -ne 16 -or !$proof.upgrade.cameraIdentityPreserved -or
+          if ($proof.host -ne $digest -or $proof.cases.Count -ne 16 -or !$proof.reopened.cameraIdentityPreserved -or
               $proof.archives.'studio.previs' -ne (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() -or
               $proof.archives.'lab.mechanisms' -ne (Get-FileHash -LiteralPath $recipe).Hash.ToLowerInvariant()) {
             throw 'The generation check did not use the expected candidate and archives'

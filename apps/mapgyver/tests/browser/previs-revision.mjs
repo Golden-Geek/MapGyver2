@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { authoredEntities } from './previs-evaluation-scenes.mjs';
 
 export async function qualifyPrevisRevisions({
 	client,
@@ -23,7 +24,10 @@ export async function qualifyPrevisRevisions({
 	await refresh();
 	const settings = () => sceneSettings(client, media);
 	const timeline = () => child(node(media), 'timeline');
-	const records = (kind) => children(child(settings(), kind));
+	const records = (kind) =>
+		kind === 'entities'
+			? authoredEntities(children, child(settings(), kind))
+			: children(child(settings(), kind));
 	const label = (name) => records('entities').find(({ meta }) => meta.label === name);
 	const inputs = child(settings(), 'generation');
 	const zero = [0, 0, 0];
@@ -267,9 +271,8 @@ export async function qualifyPrevisRevisions({
 	});
 	await refresh();
 	const spare = label('Spare bracket');
-	const leftParent = child(label('Left hinge'), 'parent');
-	const rightParent = child(label('Right hinge'), 'parent');
 	const left = label('Left hinge');
+	const right = label('Right hinge');
 	const moving = label('Panel 0');
 	const assembly = () => records('entities').find(({ meta }) => meta.label === 'New marker');
 	await set(child(inputs, 'brief'), {
@@ -331,11 +334,8 @@ export async function qualifyPrevisRevisions({
 	await apply();
 	assert(!node(spare.uuid));
 	assert(assembly());
-	assert.equal(
-		node(leftParent.uuid).data.param.value.Reference.uuid,
-		'00000000-0000-0000-0000-000000000000'
-	);
-	assert.equal(node(rightParent.uuid).data.param.value.Reference.uuid, left.uuid);
+	assert(children(child(settings(), 'entities')).some(({ uuid }) => uuid === left.uuid));
+	assert(children(node(left.uuid)).some(({ uuid }) => uuid === right.uuid));
 	const lift = await trackOf('Panel 0');
 	assert.equal(child(lift, 'target').data.param.value.Reference.uuid, moving.uuid);
 	assert.deepEqual(child(lift, 'to_vector').data.param.value.Vec3, [0, 1, 0]);
