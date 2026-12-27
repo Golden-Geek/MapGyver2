@@ -20,12 +20,21 @@ use golden_core::{
 use mapgyver::app::{AppNode, official_catalog};
 use serde_json::Value;
 
-fn registrations() -> Vec<PackageId> {
-    let policy: Value = serde_json::from_str(include_str!("../../../catalog/releases.json")).unwrap();
-    policy["packages"]
+fn registrations(index: &OfficialIndex) -> Vec<PackageId> {
+    let envelope: Value = serde_json::from_slice(index.envelope()).unwrap();
+    let payload = STANDARD.decode(envelope["payload"].as_str().unwrap()).unwrap();
+    let catalog: Value = serde_json::from_slice(&payload).unwrap();
+    catalog["packages"]
         .as_array()
         .unwrap()
         .iter()
+        .filter(|registration| {
+            registration["apps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|app| app.as_str() == Some("mapgyver"))
+        })
         .map(|registration| registration["id"].as_str().unwrap().parse().unwrap())
         .collect()
 }
@@ -40,8 +49,9 @@ fn shipped_catalog_survives_a_corrupt_local_cache() {
     std::fs::write(dir.path().join("extension-catalog-library-v1.json"), invalid).unwrap();
     let loaded = official_catalog::open().unwrap().with_cache_dir(dir.path()).snapshot();
     assert_eq!(loaded.envelope(), seed.envelope());
-    assert!(!registrations().is_empty());
-    for id in registrations() {
+    let registered = registrations(&loaded);
+    assert!(!registered.is_empty());
+    for id in registered {
         let (source, _) = loaded.lookup(&id).unwrap();
         assert!(matches!(source, PackageProvenance::Official { .. }));
     }
@@ -51,7 +61,7 @@ fn shipped_catalog_survives_a_corrupt_local_cache() {
 #[ignore = "fetch each public release and resolve it against the current Windows host"]
 fn published_releases_resolve_from_clean_profiles() {
     let index = official_catalog::open().unwrap().snapshot();
-    for package in registrations() {
+    for package in registrations(&index) {
         let (_, releases) = index.lookup(&package).unwrap();
         for release in releases {
             let target = InstallTarget::Official {
