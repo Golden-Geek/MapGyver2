@@ -166,7 +166,7 @@ if (compute?.availability.kind === 'available' && compute.descriptor.minor >= 2)
 		output,
 		'trail-field-host',
 		['--install-extension', archive],
-		async ({ report, post, media: configureMedia, edit, frame }) => {
+		async ({ report, post, media: configureMedia, edit, frame, withPreview }) => {
 			assert.equal(report.status.active['studio.trail-field'].selection.digest, digest);
 			const snapshot = () => post('snapshot', { scope: 'wholeGraph' });
 			const { nodes: initial } = await snapshot();
@@ -199,15 +199,17 @@ if (compute?.availability.kind === 'available' && compute.descriptor.minor >= 2)
 				});
 			await set('decay', { Float: 0.99999 });
 			await set('tint', { Color: [1, 0, 0, 1] });
-			await frame('Trail Field emitter before edit', reference, [255, 0, 0], [0.5, 21 / 72]);
-			await set('gain', { Float: 0 });
-			await set('tint', { Color: [0, 0, 1, 1] });
-			await frame(
-				'Retained Trail Field emitter after edit',
-				reference,
-				[0, 0, 255],
-				[0.5, 21 / 72]
-			);
+			await withPreview(reference, async () => {
+				await frame('Trail Field emitter before edit', reference, [255, 0, 0], [0.5, 21 / 72]);
+				await set('gain', { Float: 0 });
+				await set('tint', { Color: [0, 0, 1, 1] });
+				await frame(
+					'Retained Trail Field emitter after edit',
+					reference,
+					[0, 0, 255],
+					[0.5, 21 / 72]
+				);
+			});
 		},
 		{ executable: launcher }
 	);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -29,7 +29,7 @@ export async function runColorHost(
 		launchArgs: ['--show-output', ...args, '--export-extension-registry', registry]
 	});
 	let token;
-	async function request(route, body) {
+	async function request(route, body, signal = AbortSignal.timeout(6000)) {
 		const response = await fetch(`${host.base}/api/ui/${route}`, {
 			method: 'POST',
 			headers: {
@@ -37,7 +37,7 @@ export async function runColorHost(
 				...(token && { Authorization: `Bearer ${token}` })
 			},
 			body: JSON.stringify(body),
-			signal: AbortSignal.timeout(6000)
+			signal
 		});
 		assert(response.ok, `${route} ${response.status} ${response.ok ? '' : await response.text()}`);
 		return response;
@@ -56,6 +56,56 @@ export async function runColorHost(
 			operation: 'edit',
 			payload
 		});
+	const preview = (reference) => ({
+		source: JSON.stringify('kind' in reference ? reference : { kind: 'Channel', reference }),
+		quality: 'high'
+	});
+
+	async function withPreview(reference, checkPreview) {
+		// Slow decoding must not expire the stream between stateful preview samples.
+		const controller = new AbortController();
+		const { signal } = controller;
+		let leaseError;
+		const renew = async () => {
+			while (!signal.aborted) {
+				const response = await request(
+					'browser-preview',
+					preview(reference),
+					AbortSignal.any([signal, AbortSignal.timeout(6000)])
+				);
+				await response.body?.cancel();
+				await delay(250, undefined, { signal });
+			}
+		};
+		const lease = renew().catch((error) => {
+			if (!signal.aborted) leaseError = error;
+		});
+		try {
+			await checkPreview();
+			if (leaseError) throw leaseError;
+		} finally {
+			controller.abort();
+			await lease;
+		}
+	}
+
+	function decodePixel(program, args, image) {
+		return new Promise((resolve, reject) => {
+			const child = execFile(
+				program,
+				args,
+				{ encoding: 'buffer', timeout: frameTimeout, windowsHide: true },
+				(error, pixels) => {
+					if (error) reject(error);
+					else resolve(pixels);
+				}
+			);
+			// A decoder that exits early reports its failure through the completion callback.
+			child.stdin.on('error', () => {});
+			child.stdin.end(image);
+		});
+	}
+
 	function readPixel(image, x, y) {
 		if (python) {
 			const sample = `
@@ -67,12 +117,9 @@ y = 2 * int((image.height - 2) * float(sys.argv[2]) / 2)
 sample = image.crop((x, y, x + 2, y + 2)).resize((1, 1), Image.Resampling.BOX)
 sys.stdout.buffer.write(sample.tobytes())
 `;
-			return execFileSync(python, ['-c', sample, String(x), String(y)], {
-				input: image,
-				timeout: 5000
-			});
+			return decodePixel(python, ['-c', sample, String(x), String(y)], image);
 		}
-		return execFileSync(
+		return decodePixel(
 			ffmpeg,
 			[
 				'-v',
@@ -93,12 +140,11 @@ sys.stdout.buffer.write(sample.tobytes())
 				'rawvideo',
 				'pipe:1'
 			],
-			{ input: image, timeout: 5000 }
+			image
 		);
 	}
 	async function frame(label, reference, expected, [x, y] = [0.5, 0.5]) {
 		const deadline = Date.now() + frameTimeout;
-		const source = 'kind' in reference ? reference : { kind: 'Channel', reference };
 		const matches =
 			typeof expected === 'function'
 				? expected
@@ -107,13 +153,12 @@ sys.stdout.buffer.write(sample.tobytes())
 		let rgb;
 		while (Date.now() < deadline) {
 			const response = await request('browser-preview', {
-				source: JSON.stringify(source),
-				quality: 'high',
+				...preview(reference),
 				refresh: true
 			});
 			if (response.status === 200) {
 				image = Buffer.from(await response.arrayBuffer());
-				rgb = Array.from(readPixel(image, x, y));
+				rgb = Array.from(await readPixel(image, x, y));
 				if (rgb.length === 3 && matches(rgb)) {
 					console.log(JSON.stringify({ label, rgb }));
 					return image;
@@ -141,7 +186,8 @@ sys.stdout.buffer.write(sample.tobytes())
 			edit,
 			intent,
 			media,
-			frame
+			frame,
+			withPreview
 		});
 	} finally {
 		try {
