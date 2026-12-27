@@ -471,13 +471,13 @@ jobs:
           $overlay = @{ bundle = @{ resources = $remove } } | ConvertTo-Json -Compress -Depth 4
           "TAURI_CONFIG=$overlay" >> $env:GITHUB_ENV
       - name: Build the desktop host with the verified catalog
-        run: cargo build --locked -p MapGyver --no-default-features --features native-video,media-source-v2 --bin MapGyver
-      - name: Resolve every published version against a clean host
-        run: cargo test-fast --locked -p MapGyver --no-default-features --features native-video,media-source-v2 --test extension_catalog -- --include-ignored --nocapture --test-threads=1
+        run: cargo build --locked --config 'profile.dev.package.MapGyver.opt-level=0' -p MapGyver --no-default-features --features native-video,media-source-v2 --bin MapGyver
       - name: Review and install from the desktop catalog
         run: node apps/mapgyver/tests/browser/native-extension-catalog.mjs
       - name: Review a library link in the running desktop
         run: node apps/mapgyver/tests/browser/native-extension-library.mjs
+      - name: Resolve every published version against a clean host
+        run: cargo test-fast --locked --config 'profile.dev.package.MapGyver.opt-level=0' -p MapGyver --no-default-features --features native-video,media-source-v2 --test extension_catalog -- --include-ignored --nocapture --test-threads=1
 
   extension-lifecycle:
     if: inputs.platform == 'extension-lifecycle'
