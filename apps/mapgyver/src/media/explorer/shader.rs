@@ -4,13 +4,13 @@ use golden_video::{
     native::{D3d11Config, OutputBinding, preferred_adapters},
     readback::{ReadbackFrame, readback_channel},
     runtime::{LatePolicy, PlanActivation, VideoRuntime},
-    shader::{FragmentEffect, MAX_SOURCE_BYTES},
+    shader::{FragmentEffect, FragmentFormat, MAX_SOURCE_BYTES},
 };
 use std::{
     fs::File,
     io::Read,
     path::Path,
-    sync::{Arc, Mutex, mpsc::Receiver},
+    sync::{Arc, Mutex, OnceLock, mpsc::Receiver},
     time::Duration,
 };
 use uuid::Uuid;
@@ -44,9 +44,41 @@ struct Preview {
     extent: Extent2D,
 }
 
+pub(in crate::media) fn isf_thumbnail(source: &str, has_texture_input: bool) -> Result<Vec<u8>, String> {
+    static SAMPLE: OnceLock<Result<FragmentEffect, String>> = OnceLock::new();
+    let sample = if has_texture_input {
+        Some(
+            SAMPLE
+                .get_or_init(|| {
+                    FragmentEffect::compile(
+                        FragmentFormat::Glsl,
+                        r#"
+void main() {
+    vec2 uv = gl_FragCoord.xy / iResolution.xy;
+    vec2 p = (uv - vec2(0.5)) * vec2(iResolution.x / iResolution.y, 1.0);
+    vec3 tiles = mix(vec3(0.025, 0.06, 0.14), vec3(0.12, 0.36, 0.52),
+                     mod(floor(uv.x * 12.0) + floor(uv.y * 7.0), 2.0));
+    float colorMix = clamp(0.5 + 2.0 * p.x, 0.0, 1.0);
+    vec3 disc = mix(vec3(0.95, 0.44, 0.14), vec3(0.18, 0.89, 0.75), colorMix);
+    float shape = 1.0 - smoothstep(0.30, 0.32, length(p));
+    gl_FragColor = vec4(mix(tiles, disc, shape), 1.0);
+}
+"#,
+                    )
+                    .map_err(|error| error.to_string())
+                })
+                .as_ref()
+                .map_err(Clone::clone)?,
+        )
+    } else {
+        None
+    };
+    Preview::from_source(FragmentFormat::Isf, source, sample)?.frame()
+}
+
 impl Preview {
     fn open(path: &Path) -> Result<Self, String> {
-        use crate::media::{rendering::shaders::standalone_plan, shader};
+        use crate::media::shader;
         let (_, format) = path
             .file_name()
             .and_then(|name| shader::file_format(name.to_str()?))
@@ -57,12 +89,16 @@ impl Preview {
             .take(MAX_SOURCE_BYTES as u64 + 1)
             .read_to_string(&mut source)
             .map_err(|error| error.to_string())?;
-        shader::validate_code(&source)?;
-        let effect = FragmentEffect::compile(shader::detect(&source, Some(format), format), &source)
-            .map_err(|error| error.to_string())?;
+        Self::from_source(shader::detect(&source, Some(format), format), &source, None)
+    }
+
+    fn from_source(format: FragmentFormat, source: &str, sample: Option<&FragmentEffect>) -> Result<Self, String> {
+        use crate::media::{rendering::shaders::standalone_plan, shader};
+        shader::validate_code(source)?;
+        let effect = FragmentEffect::compile(format, source).map_err(|error| error.to_string())?;
         let extent = Extent2D::new(320, 180).unwrap();
         let output = OutputId::new(1).unwrap();
-        let plan = standalone_plan(&effect, extent, output)?;
+        let plan = standalone_plan(&effect, extent, output, sample)?;
         let adapter = preferred_adapters()
             .map_err(|error| error.to_string())?
             .into_iter()

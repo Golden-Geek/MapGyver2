@@ -20,6 +20,7 @@ pub(in crate::media) fn standalone_plan(
     effect: &FragmentEffect,
     extent: golden_video::Extent2D,
     output: golden_video::OutputId,
+    sample: Option<&FragmentEffect>,
 ) -> Result<RenderPlan, String> {
     let descriptor = crate::app::render_quality::Precision::default().target(extent);
     let draws = Passes::with_uniforms(effect, descriptor, 640, |_| None)
@@ -27,11 +28,33 @@ pub(in crate::media) fn standalone_plan(
     let mut plan = RenderPlan::default();
     let target = TextureId::new(1).unwrap();
     let mut next = 2;
+    let input = if let Some(sample) = sample {
+        let id = plan::allocate(&mut next)?;
+        let sample = Passes::with_uniforms(sample, descriptor, 640, |_| None)
+            .map_err(|_| "Could not prepare the shader thumbnail's sample image")?;
+        let operation = sample.append(
+            &mut plan.passes,
+            id,
+            &mut Vec::new(),
+            [None; TEXTURE_INPUTS],
+            None,
+            &mut next,
+        )?;
+        plan.passes.push(RenderPass {
+            id: PassId::new(id.get()).unwrap(),
+            output: id,
+            descriptor,
+            operation,
+        });
+        Some(id)
+    } else {
+        None
+    };
     let operation = draws.append(
         &mut plan.passes,
         target,
         &mut Vec::new(),
-        [None; TEXTURE_INPUTS],
+        [input; TEXTURE_INPUTS],
         None,
         &mut next,
     )?;

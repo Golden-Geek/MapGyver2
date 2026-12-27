@@ -195,9 +195,12 @@ pub(in crate::media) fn sync(
     source_parameters::sync(
         ctx,
         channel,
-        CONTROL_FOLDER,
-        "Page Parameters",
-        super::is_control,
+        source_parameters::Schema {
+            root_key: CONTROL_FOLDER,
+            root_label: "Page Parameters",
+            owned: super::is_control,
+            group_colors: &[],
+        },
         declaration
             .into_iter()
             .flat_map(Declaration::controls)

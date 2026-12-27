@@ -40,7 +40,7 @@
 	import MatrixPanel from '../lib/matrix/MatrixPanel.svelte';
 	import SequenceEditorPanel from '../lib/timeline/SequenceEditorPanel.svelte';
 	import GeometryTrackInspector from '../lib/timeline/GeometryTrackInspector.svelte';
-	import { sceneEditor } from '../lib/media/editors';
+	import { resolveExtensionPanel, sceneEditor } from '../lib/media/editors';
 	import ParticleEditorPanel from '../lib/particle/ParticleEditorPanel.svelte';
 	import DomainInspector from '../lib/DomainInspector.svelte';
 	import VideoRuntimeFooter from '../lib/runtime/VideoRuntimeFooter.svelte';
@@ -229,6 +229,7 @@
 		fileExplorer: { category: 'Edition / Inspection' },
 		textEditor: { category: 'Edition / Inspection' },
 		shaderLibrary: { category: 'Edition / Inspection' },
+		[sceneEditor.panelType]: { hidden: true },
 		screenManager: { category: 'Output' },
 		screenWarp: { category: 'Output' },
 		surfaceSource: { category: 'Output', title: 'Surface Editor' },
@@ -338,6 +339,7 @@
 		{initialPanels}
 		{userPanels}
 		{panelMenu}
+		{resolveExtensionPanel}
 		nodeIcons={treeIcons}
 		httpBaseUrl={host.endpoints.httpBaseUrl}
 		wsUrl={host.endpoints.wsUrl}>

@@ -597,9 +597,9 @@ async function verifyPlayback(editor, retained) {
 	await page
 		.locator(`section[data-panel-id="media-manager"] [data-tree-node-id="${media.node_id}"]`)
 		.first()
-		.getByRole('button', { name: 'Open 3D Editor', exact: true })
+		.getByRole('button', { name: 'Open Previs Editor', exact: true })
 		.click();
-	const scene = page.locator('[data-panel-id="scene-editor"]');
+	const scene = page.locator('[data-panel-id="scene-editor:studio.previs:scene"]');
 	const sample = () =>
 		editor.intent({
 			kind: 'invokeAppOperation',

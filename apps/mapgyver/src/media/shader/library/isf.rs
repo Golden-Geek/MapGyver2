@@ -1,14 +1,15 @@
 //! VIDVOX's repository-backed ISF catalog and immutable shader downloads.
-use crate::media::protocol::{LibraryShader, ShaderLibraryEntry};
+use crate::media::protocol::{LibraryShader, ShaderLibraryEntry, ShaderLibraryThumbnail};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use golden_video::shader::{FragmentFormat, MAX_SOURCE_BYTES};
-use reqwest::Client;
+use reqwest::{Client, Url};
 use serde::Deserialize;
 use std::sync::Arc;
 use tauri::{State, async_runtime::Mutex};
 
 const UPSTREAM: &str = "https://github.com/Vidvox/ISF-Files";
 const API: &str = "https://api.github.com/repos/Vidvox/ISF-Files/git/";
+const RAW: &str = "https://raw.githubusercontent.com/Vidvox/ISF-Files/";
 const MAX_CATALOG_BYTES: usize = 1024 * 1024;
 const MAX_LICENSE_BYTES: usize = 8 * 1024;
 
@@ -16,6 +17,17 @@ pub(super) struct Catalog {
     client: Client,
     entries: Vec<Entry>,
     license: Arc<str>,
+    revision: String,
+}
+
+#[derive(Deserialize)]
+struct GitRef {
+    object: GitObject,
+}
+
+#[derive(Deserialize)]
+struct GitObject {
+    sha: String,
 }
 
 #[derive(Clone)]
@@ -98,8 +110,68 @@ pub(super) async fn load_isf(catalog: State<'_, Mutex<Option<Catalog>>>, id: Str
     })
 }
 
+#[tauri::command]
+pub(super) async fn load_isf_thumbnail(
+    catalog: State<'_, Mutex<Option<Catalog>>>,
+    id: String,
+) -> Result<ShaderLibraryThumbnail, String> {
+    let (client, url) = {
+        let catalog = catalog.lock().await;
+        let catalog = catalog.as_ref().ok_or("Open the ISF library first")?;
+        let entry = catalog
+            .entries
+            .iter()
+            .find(|entry| entry.public.id == id)
+            .ok_or("This shader is no longer in the ISF catalog")?;
+        let mut url = Url::parse(RAW).expect("fixed GitHub raw origin");
+        url.path_segments_mut()
+            .expect("GitHub URL supports path segments")
+            .pop_if_empty()
+            .push(&catalog.revision)
+            .extend(entry.path.split('/'));
+        (catalog.client.clone(), url)
+    };
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .and_then(reqwest::Response::error_for_status)
+        .map_err(|error| error.without_url().to_string())?;
+    let bytes = super::bounded_body(response, MAX_SOURCE_BYTES).await?;
+    let source = String::from_utf8(bytes).map_err(|_| "The downloaded ISF file is not UTF-8")?;
+    let has_texture_input = super::super::textures::has_isf_image_input(&source);
+    #[cfg(native_d3d11)]
+    let image = {
+        static RENDERER: std::sync::OnceLock<Arc<Mutex<()>>> = std::sync::OnceLock::new();
+        let slot = RENDERER
+            .get_or_init(|| Arc::new(Mutex::new(())))
+            .clone()
+            .lock_owned()
+            .await;
+        tauri::async_runtime::spawn_blocking(move || {
+            let _slot = slot;
+            crate::media::explorer::shader::isf_thumbnail(&source, has_texture_input)
+                .ok()
+                .map(|bytes| super::thumbnail_data("jpeg", &bytes))
+        })
+        .await
+        .map_err(|error| error.to_string())?
+    };
+    #[cfg(not(native_d3d11))]
+    let image = None;
+    Ok(ShaderLibraryThumbnail {
+        image,
+        has_texture_input: Some(has_texture_input),
+    })
+}
+
 async fn fetch_catalog(client: Client) -> Result<Catalog, String> {
-    let tree: GitTree = request(&client, "trees/master?recursive=1", MAX_CATALOG_BYTES).await?;
+    let revision: GitRef = request(&client, "refs/heads/master", 4096).await?;
+    let revision = revision.object.sha;
+    if !valid_sha(&revision) {
+        return Err("Invalid ISF catalog revision".into());
+    }
+    let tree: GitTree = request(&client, &format!("trees/{revision}?recursive=1"), MAX_CATALOG_BYTES).await?;
     if tree.truncated {
         return Err("The ISF catalog is incomplete".into());
     }
@@ -132,6 +204,9 @@ async fn fetch_catalog(client: Client) -> Result<Catalog, String> {
                 public: ShaderLibraryEntry {
                     id: format!("{}:{}", item.sha, item.path),
                     label: label.to_owned(),
+                    has_texture_input: false,
+                    description: None,
+                    thumbnail: Some(item.sha.clone()),
                 },
                 path: item.path,
                 sha: item.sha,
@@ -146,16 +221,18 @@ async fn fetch_catalog(client: Client) -> Result<Catalog, String> {
         client,
         entries,
         license: Arc::from(license),
+        revision,
     })
 }
 
 impl GitEntry {
     fn is_blob_within(&self, maximum: usize) -> bool {
-        self.kind == "blob"
-            && self.size.is_some_and(|size| size > 0 && size <= maximum)
-            && self.sha.len() == 40
-            && self.sha.bytes().all(|byte| byte.is_ascii_hexdigit())
+        self.kind == "blob" && self.size.is_some_and(|size| size > 0 && size <= maximum) && valid_sha(&self.sha)
     }
+}
+
+fn valid_sha(sha: &str) -> bool {
+    sha.len() == 40 && sha.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 async fn fetch_blob(client: &Client, sha: &str, maximum: usize) -> Result<String, String> {

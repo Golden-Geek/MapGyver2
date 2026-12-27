@@ -43,9 +43,12 @@ install and update check](../../apps/mapgyver/tests/browser/native-extension-rep
   before using it as an extension acceptance proof.
 - Use the SDK's [presentation metadata](../../golden/packages/golden-sdk/README.md)
   to give the extension a concise summary, author, discovery tags, and project
-  link. Use `description` for operating details and package any icon or captioned
-  screenshots under `assets/`. The extension manager uses this metadata in
-  search, cards, and per-version details.
+  link. Use `description` for operating details and package a filled icon and
+  any captioned screenshots under `assets/`. Set `presentation.icon` to the
+  packaged PNG, JPEG, or WebP (up to 48 KiB and 512 pixels on either side).
+  MapGyver uses that icon in Extension Manager, in the Add Media menu, and on
+  media nodes from the active package. Packages without a usable icon retain
+  their standard media glyph.
 - Render and simulate at the resolution MapGyver supplies. A compute program
   declares `resolution` with its extent uniform, per-pixel storage buffers, and
   entries that dispatch over the image. Declare 1 × 1 placeholder input and
@@ -280,9 +283,12 @@ and the [installed playback check](https://github.com/Golden-Geek/Previs/blob/v0
 
 ### Editing a triangle scene in 3D
 
-Require `mapgyver.media.source@1` minor 4. Set `editor` to a package view
-targeting the settings with `category: '3D'`. Add a `spatial` record inside
-`geometry`. The [Enamel tiles declaration](../../apps/mapgyver/tests/fixtures/extensions/enamel/extension.ts)
+Set `editor` to a package view targeting the source settings. Give it a
+distinct `label`, set `category: 'Media Editors'` and set
+`hostPanel: 'mapgyver:spatial-editor'` to use MapGyver's shared spatial
+viewport. Its icon comes from the package's `presentation.icon`. Add a
+`spatial` record inside `geometry`. MapGyver also accepts older declarations
+that select the viewport with `category: '3D'`. The [Enamel tiles declaration](../../apps/mapgyver/tests/fixtures/extensions/enamel/extension.ts)
 uses the following paths.
 
 ```json

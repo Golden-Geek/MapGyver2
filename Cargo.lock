@@ -2567,8 +2567,10 @@ dependencies = [
 name = "golden_extensions"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "crc32fast",
  "golden_parameters",
+ "image",
  "semver",
  "serde",
  "serde_json",

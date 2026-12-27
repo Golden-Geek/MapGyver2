@@ -3,8 +3,9 @@ import { appState } from 'golden_ui';
 import type { LibraryShader } from '../media/generated/LibraryShader';
 import type { ShaderLibraryEntry } from '../media/generated/ShaderLibraryEntry';
 import type { ShaderLibraryPage } from '../media/generated/ShaderLibraryPage';
+import type { ShaderLibraryThumbnail } from '../media/generated/ShaderLibraryThumbnail';
 
-export type OnlineShaderSource = 'isf' | 'fragcoord' | 'shadertoy';
+export type OnlineShaderSource = 'mapgyver' | 'isf' | 'isf_video' | 'fragcoord' | 'shadertoy';
 interface ShaderSelection {
 	source: OnlineShaderSource;
 	id: string;
@@ -13,20 +14,26 @@ interface ShaderSelection {
 const SHADER_ENTRY = 'application/x-mapgyver-shader-library-entry';
 let drag: { selection: ShaderSelection; token: string; current: () => boolean } | null = null;
 
+export const browseMapGyver = (refresh: boolean) =>
+	invoke<ShaderLibraryEntry[]>('plugin:mapgyver-shader-library|browse_mapgyver', { refresh });
+
+export const loadLibraryThumbnail = ({ source, id }: ShaderSelection, thumbnail: string) =>
+	invoke<ShaderLibraryThumbnail>(
+		`plugin:mapgyver-shader-library|load_${source}_thumbnail`,
+		source === 'isf_video' ? { thumbnail } : { id }
+	);
+
 export const browseIsf = (refresh: boolean) =>
 	invoke<ShaderLibraryEntry[]>('plugin:mapgyver-shader-library|browse_isf', { refresh });
+
+export const browseIsfVideo = (query: string, offset: number) =>
+	invoke<ShaderLibraryPage>('plugin:mapgyver-shader-library|browse_isf_video', { query, offset });
 
 export const browseFragCoord = (query: string, offset: number) =>
 	invoke<ShaderLibraryPage>('plugin:mapgyver-shader-library|browse_fragcoord', { query, offset });
 
 export const browseShaderToy = (query: string, offset: number) =>
 	invoke<ShaderLibraryPage>('plugin:mapgyver-shader-library|browse_shadertoy', { query, offset });
-
-export const shaderToyKeyConfigured = () =>
-	invoke<boolean>('plugin:mapgyver-shader-library|shadertoy_key_configured');
-
-export const setShaderToyKey = (key: string) =>
-	invoke<void>('plugin:mapgyver-shader-library|set_shadertoy_key', { key });
 
 export const loadLibraryShader = ({ source, id }: ShaderSelection) =>
 	invoke<LibraryShader>(`plugin:mapgyver-shader-library|load_${source}`, { id });

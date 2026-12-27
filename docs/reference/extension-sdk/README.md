@@ -44,6 +44,11 @@ installers. Once they pass qualification, add `Package-Run: <run ID>` on its
 own line in the annotated release tag. The tag workflow verifies the package
 run against the tagged commit before reusing its installers.
 
+The Golden author SDK declares the optional `hostPanel` for extension views.
+MapGyver's `mapgyver:spatial-editor` capability opens the viewport declared by
+the media source. Use the candidate's generated author types and verify that
+the package view opens from both the panel picker and its media row.
+
 Current MapGyver packages enable `media-source-v2` by default. To qualify Previs
 Scene against the installers, set `previs_archive_run` in `extension-previs` to a
 completed `extension-media-source` run. The installer check uses that run's

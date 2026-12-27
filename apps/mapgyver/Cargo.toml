@@ -27,7 +27,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 fontdue = "=0.9.4"
 glam = "0.33"
 golden_assets.workspace = true
-image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg"] }
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
 image-webp = "=0.2.4"
 png = "=0.18.1"
 polysmelt = { version = "=0.24.1", default-features = false, features = ["fs", "fbx", "obj", "stl", "gltf", "draco"] }

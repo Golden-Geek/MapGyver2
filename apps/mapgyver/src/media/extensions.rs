@@ -5,8 +5,8 @@ use golden_core::{
     extensions::{
         AuthoredDefinition, Cardinality, ContractDescriptor, ContractKey, ContractResult, Diagnostic, DiagnosticCode,
         DiagnosticPhase, ExecutionClass, ExtensionBuilder, ExtensionCatalogContext, ExtensionViewportAction,
-        FallbackPolicy, FeatureBudget, Field, LocalId, NativeSchema, Participation, PreparationPolicy, QualifiedId,
-        ResolvedContribution, RetirementPolicy, Schema, SchemaDocument, SelectionScope, TaggedVariant,
+        FallbackPolicy, FeatureBudget, Field, LocalId, NativeSchema, PackageArtifact, Participation, PreparationPolicy,
+        QualifiedId, ResolvedContribution, RetirementPolicy, Schema, SchemaDocument, SelectionScope, TaggedVariant,
         extension_blueprint_id,
     },
     node::{DeclId, Node, NodeId, NodeUserPermissions},
@@ -128,6 +128,18 @@ impl Category {
 enum Icon {
     Color,
     Media,
+}
+
+impl Icon {
+    fn catalog_url(self, artifact: &PackageArtifact) -> String {
+        artifact.presentation_icon_url().unwrap_or_else(|| {
+            let fallback = match self {
+                Self::Color => include_bytes!("../../ui/src/lib/icons/nodes/solid_color.svg").as_slice(),
+                Self::Media => include_bytes!("../../ui/src/lib/icons/nodes/media.svg").as_slice(),
+            };
+            super::creation::icon_uri(fallback)
+        })
+    }
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -501,6 +513,13 @@ pub(crate) fn prepare_catalog(
         None
     };
     #[cfg(particle_gpu)]
+    let spatial_editor = view.is_some_and(|view| {
+        view.host_panel.as_ref().map_or_else(
+            || view.category.as_deref() == Some("3D"),
+            |panel| panel.owner().as_str() == "mapgyver" && panel.local().as_str() == "spatial-editor",
+        )
+    });
+    #[cfg(particle_gpu)]
     if matches!(source.output, Output::GpuField) {
         let program =
             golden_video::extension::VideoProgram::read(context.artifact(), binding.declaration.data.as_ref())
@@ -515,11 +534,10 @@ pub(crate) fn prepare_catalog(
             let program =
                 golden_video::extension::TriangleProgram::read(context.artifact(), binding.declaration.data.as_ref())
                     .map_err(|error| invalid(DiagnosticPhase::Prepare, &error.to_string()))?;
-            let editor = view.is_some_and(|view| view.category.as_deref() == Some("3D"));
             if let Some(graph) = graph {
-                Some(graph.check_binding(&program, fields, context, timeline.as_ref(), editor)?)
+                Some(graph.check_binding(&program, fields, context, timeline.as_ref(), spatial_editor)?)
             } else if let Some(layout) = layout {
-                layout.validate(&program, fields, context, timeline.as_ref(), editor)?;
+                layout.validate(&program, fields, context, timeline.as_ref(), spatial_editor)?;
                 None
             } else {
                 return Err(invalid(DiagnosticPhase::Prepare, "Missing geometry binding"));
@@ -555,10 +573,7 @@ pub(crate) fn prepare_catalog(
             )
             .map_err(|why| invalid(DiagnosticPhase::Prepare, &why))?;
     }
-    let icon = match source.icon {
-        Icon::Color => include_bytes!("../../ui/src/lib/icons/nodes/solid_color.svg").as_slice(),
-        Icon::Media => include_bytes!("../../ui/src/lib/icons/nodes/media.svg").as_slice(),
-    };
+    let icon = source.icon.catalog_url(context.artifact());
     let identity = entry.key.implementation.clone();
     let root_label = label.clone();
     Ok(BlueprintDecl::new(
@@ -569,7 +584,7 @@ pub(crate) fn prepare_catalog(
     )
     .with_catalog_parent_types(MEDIA_CATALOG_PARENTS)
     .with_menu_path([source.category.label()])
-    .with_icon(super::creation::icon_uri(icon))
+    .with_icon(icon)
     .with_catalog_tree(move || {
         let (mut media, _) =
             super::authoring::media_tree(label.clone(), ChannelDefinition::for_media(MediaKind::Extension));

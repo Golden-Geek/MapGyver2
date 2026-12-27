@@ -150,21 +150,28 @@ type ShaderStatus = ();
         shader_file: File = File::default() (label = "Shader File", file_allowed_extensions = vec!["glsl".into(), "frag".into(), "fs".into(), "isf".into(), "json".into()],
             description = "Project-relative or absolute fragment source. Changes reload automatically.",
             dependency = |node: &Self| node.kind() == MediaKind::Shader);
-        folder(shader_textures, label = "Textures", color = crate::parameters::folder_colors::MEDIA, collapsed = true) {
+        shader_pointer_smoothing: f64 = 0.0 [0.0..1000.0] (label = "Pointer Smoothing", unit = "ms", step = 10.0,
+            description = "Time for the shader editor pointer position to ease to its target. Zero moves instantly.",
+            dependency = |node: &Self| node.kind() == MediaKind::Shader);
+        folder(shader_textures, label = "Textures", color = crate::parameters::folder_colors::SHADER_TEXTURES, collapsed = true, show_in_inspector_content = false) {
             shader_texture_0: NodeReference = NodeReference::empty() (label = "Texture 0",
                 description = "iChannel0 in GLSL and ShaderToy, or the first ISF image input.",
+                show_in_inspector_content = false,
                 reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
                 dependency = |node: &Self| node.kind() == MediaKind::Shader);
             shader_texture_1: NodeReference = NodeReference::empty() (label = "Texture 1",
                 description = "iChannel1 in GLSL and ShaderToy, or the second ISF image input.",
+                show_in_inspector_content = false,
                 reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
                 dependency = |node: &Self| node.kind() == MediaKind::Shader);
             shader_texture_2: NodeReference = NodeReference::empty() (label = "Texture 2",
                 description = "iChannel2 in GLSL and ShaderToy, or the third ISF image input.",
+                show_in_inspector_content = false,
                 reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
                 dependency = |node: &Self| node.kind() == MediaKind::Shader);
             shader_texture_3: NodeReference = NodeReference::empty() (label = "Texture 3",
                 description = "iChannel3 in GLSL and ShaderToy, or the fourth ISF image input.",
+                show_in_inspector_content = false,
                 reference_target_kind = ReferenceTargetKind::AnyNode, reference_allowed_node_types = texture_targets(),
                 dependency = |node: &Self| node.kind() == MediaKind::Shader);
         }
@@ -954,11 +961,22 @@ impl ChannelNode {
             self.shader_schema.source = Some((format, input, revision));
         }
         let id = self.id();
-        if let Some(Ok(declarations)) = &self.shader_schema.declarations
-            && (changed || self.shader_schema.pending || ctx.has_structure_changed())
-        {
-            self.shader_schema.pending =
-                super::shader::uniforms::sync(ctx, id, declarations, changed || self.shader_schema.pending);
+        if changed || self.shader_schema.pending || ctx.has_structure_changed() {
+            let declarations = self
+                .shader_schema
+                .declarations
+                .as_ref()
+                .and_then(|result| result.as_ref().ok());
+            let uniforms_pending = declarations.is_some_and(|declarations| {
+                super::shader::uniforms::sync(ctx, id, declarations, changed || self.shader_schema.pending)
+            });
+            let textures_pending = super::shader::textures::sync(
+                ctx,
+                id,
+                self.shader_textures().map(|slot| slot.id()),
+                declarations.map(AsRef::as_ref),
+            );
+            self.shader_schema.pending = uniforms_pending || textures_pending;
         }
         let declaration_error = self
             .shader_schema

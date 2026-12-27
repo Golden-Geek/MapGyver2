@@ -15,12 +15,14 @@
 		type UiNodeDto
 	} from 'golden_ui';
 	import { workbenchSettingsNode } from 'golden_ui/store/session/runtime-settings';
-	import gridIcon from '../icons/media-grid-filled.svg';
+	import { projectFileState } from 'golden_ui/store/project-files.svelte';
+	import gridIcon from 'golden_ui/style/icons/grid.svg';
 	import { isMediaSource, isMediaTreeNode, canRenderMediaTreeChildren } from './tree';
 	import MediaTreeActions from './MediaTreeActions.svelte';
 	import MediaGrid from './MediaGrid.svelte';
 	import MediaHoverPreview from './MediaHoverPreview.svelte';
 	import { MediaThumbnails } from './thumbnails.svelte';
+	import { mediaThumbnailRevisions } from './thumbnail-revisions';
 	import { invokeMediaEdit } from './operations';
 	import { mediaManagerNode } from './add-menu';
 	import { mediaFileDrop } from './file-drop';
@@ -57,6 +59,35 @@
 		grid = gridMode(next.params);
 	};
 	const manager = $derived(mediaManagerNode(session) ?? null);
+	const autoThumbnailKey = 'mapgyver.auto-media-thumbnails';
+	let automatic = $state(true);
+	try {
+		automatic = globalThis.localStorage?.getItem(autoThumbnailKey) !== 'false';
+	} catch {
+		// The mode can still be changed for the current workbench.
+	}
+	function toggleAutomatic() {
+		automatic = !automatic;
+		try {
+			globalThis.localStorage?.setItem(autoThumbnailKey, String(automatic));
+		} catch {
+			// Keep the selected mode in memory.
+		}
+	}
+	const ready = $derived(canPreview && !session?.hasActiveEditSession && !projectFileState.busy);
+	const thumbnailRevisions = $derived.by(() => {
+		// Observe committed edits and snapshot replacements. Playback and drag drafts don't
+		// change the thumbnail inputs until the user commits an edit.
+		void session?.currentHistoryStateId;
+		void session?.snapshotGeneration;
+		const managerId = manager?.node_id;
+		return untrack(() => {
+			if (managerId == null || !session) return new Map<string, string>();
+			const currentGraph = session.graph.state;
+			const root = currentGraph.nodesById.get(managerId);
+			return root ? mediaThumbnailRevisions(currentGraph, root) : new Map<string, string>();
+		});
+	});
 	let openFolderId = $state<number | null>(null);
 	const gridFolder = $derived(
 		openFolderId == null ? null : (graph?.nodesById.get(openFolderId) ?? null)
@@ -100,6 +131,10 @@
 
 	function pointerOver(event: PointerEvent) {
 		if (!canPreview || event.pointerType === 'touch' || event.buttons) return;
+		if (event.target instanceof Element && event.target.closest('.media-card-refresh')) {
+			dismissHover();
+			return;
+		}
 		const row = mediaRow(event.target);
 		if (!row || row === hover?.row) return;
 		dismissHover();
@@ -140,13 +175,18 @@
 			dismissHover();
 	});
 	$effect(() => {
-		const connected = session?.status === 'connected' ? session : null;
-		const generation = connected?.snapshotGeneration ?? 0;
-		const history = connected?.currentHistoryStateId ?? 0;
-		const media = canPreview
-			? [...(prefetch ? [prefetch] : []), ...(grid ? visibleTiles : [])]
-			: [];
-		untrack(() => thumbnails.update(connected, generation, history, media));
+		const current = session;
+		const generation = current?.projectGeneration ?? null;
+		const path = projectFileState.currentPath;
+		const project = path && manager ? JSON.stringify([path, manager.uuid]) : null;
+		const media =
+			canPreview && !projectFileState.busy
+				? [...(prefetch ? [prefetch] : []), ...(grid ? visibleTiles : [])]
+				: [];
+		const revisions = thumbnailRevisions;
+		const enabled = ready;
+		const auto = automatic;
+		untrack(() => thumbnails.update(current, generation, project, revisions, media, enabled, auto));
 	});
 	onDestroy(() => thumbnails.destroy());
 
@@ -268,6 +308,12 @@
 			bind:query
 			{createDisabled}
 			images={thumbnails.images}
+			queued={thumbnails.queued}
+			{automatic}
+			thumbnailControls={ready}
+			hasMedia={thumbnailRevisions.size > 0}
+			ontoggleautomatic={toggleAutomatic}
+			onrefresh={(id) => thumbnails.refresh(id ? [id] : thumbnailRevisions.keys())}
 			onfolder={setFolder}
 			onvisibility={(id, shown) => (shown ? visibleTiles.add(id) : visibleTiles.delete(id))} />
 	{:else}
@@ -286,7 +332,7 @@
 			rowSupplementComponent={MediaTreeActions} />
 	{/if}
 	<FileDropFeedback {area} resolve={fileDestination} custom={shaderDrop} />
-	{#if hover && showHover && canPreview}
+	{#if hover && showHover && canPreview && (automatic || thumbnails.images.get(hover.node.uuid))}
 		<MediaHoverPreview
 			label={graph?.nodesById.get(hover.node.node_id)?.meta.label ?? hover.node.meta.label}
 			image={thumbnails.images.get(hover.node.uuid)}

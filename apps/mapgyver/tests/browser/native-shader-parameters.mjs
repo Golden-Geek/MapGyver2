@@ -76,7 +76,15 @@ try {
 	const first = declaration('speed', 'Noise/Speed', 0.25);
 	const last = declaration('quality', 'Noise/Quality', 2, 'long');
 	const shaderFile = path.join(native.directory, 'Inputs.glsl');
-	await writeFile(shaderFile, shader([first, last]));
+	await writeFile(
+		shaderFile,
+		shader([
+			first,
+			{ NAME: 'sourceImage', TYPE: 'image' },
+			last,
+			{ NAME: 'normal_map', TYPE: 'image', LABEL: 'flowMap' }
+		])
+	);
 	const configure = (reference, input) =>
 		media({
 			kind: 'ConfigureChannel',
@@ -100,8 +108,33 @@ try {
 			node.children.map((id) => byId.get(id)).find((node) => node.decl_id === id);
 		return { channel, byId, child, parameters: child(channel, 'parameters') };
 	};
+	const waitTextures = (target, labels, visible) =>
+		wait(
+			async () => {
+				const { parameters, byId, child } = await tree(target);
+				const folder = child(parameters, 'parameters/shader_textures');
+				return {
+					shown: folder.meta.presentation?.show_in_inspector_content !== false,
+					slots: folder.children.map((id) => byId.get(id))
+				};
+			},
+			({ shown, slots }) =>
+				shown === visible.length > 0 &&
+				slots.map(({ meta }) => meta.label).join('|') === labels.join('|') &&
+				slots
+					.flatMap(({ meta }, slot) =>
+						meta.presentation?.show_in_inspector_content === false ? [] : [slot]
+					)
+					.join(',') === visible.join(','),
+			`Expected texture labels ${labels.join(', ')} and visible slots ${visible.join(', ')}`
+		).then(({ slots }) => slots);
 	const fileState = await waitRows(reference, ['speed', 'quality']);
 	assert(fileState.revision);
+	const fileSlots = await waitTextures(
+		reference,
+		['Source Image', 'Flow Map', 'Texture 2', 'Texture 3'],
+		[0, 1]
+	);
 	const { byId, parameters, child } = await tree();
 	const uniforms = child(parameters, 'parameters/shader_uniforms');
 	const noise = child(uniforms, 'parameters/shader_uniforms/@Noise');
@@ -124,6 +157,15 @@ try {
 		])
 	);
 	const revised = await waitRows(reference, ['speed', 'amount', 'quality']);
+	const genericSlots = await waitTextures(
+		reference,
+		['Texture 0', 'Texture 1', 'Texture 2', 'Texture 3'],
+		[]
+	);
+	assert.deepEqual(
+		genericSlots.map(({ uuid }) => uuid),
+		fileSlots.map(({ uuid }) => uuid)
+	);
 	assert.notEqual(revised.revision, fileState.revision);
 	assert.equal(revised.rows[0].parameter, speed.node_id);
 	assert.equal(revised.rows[2].parameter, quality.node_id);
@@ -159,10 +201,23 @@ try {
 	// Raw GLSL and ShaderToy both support the same label annotation while
 	// retaining Golden's inline default/range syntax.
 	const glsl =
-		'// @label gain Beam/Gain\nuniform float gain; //0.375 [0, 1]\nvoid main(){fragColor = vec4(gain);}';
+		'// @label gain Beam/Gain\n// @label iChannel0 sourceImage\n#define vector_map iChannel1\n#define unused iChannel2\n#if 0\n#define inactive iChannel3\nvec4 off() { return texture(inactive, vec2(0.5)); }\n#endif\nuniform float gain; //0.375 [0, 1]\nvoid main(){\n#ifdef iChannel0\nfragColor = gain * (texture(iChannel0, vec2(0.5)) + texture(vector_map, vec2(0.5)));\n#endif\n}';
 	await configure(inputs.reference, { kind: 'Embedded', code: glsl });
 	const [{ parameter: gain }] = (await waitRows(inputs.reference, ['gain'])).rows;
 	const embedded = await tree(inputs.reference);
+	const glslLabels = ['Source Image', 'Vector Map', 'Unused', 'Inactive'];
+	const glslSlots = await waitTextures(inputs.reference, glslLabels, [0, 1]);
+	const { reference: inputMedia } = await media({
+		kind: 'CreateMedia',
+		media_kind: 'SolidColor',
+		label: 'Texture source'
+	});
+	await intent({
+		kind: 'setParam',
+		node: glslSlots[0].node_id,
+		value: { Reference: { uuid: inputMedia.media } },
+		behaviour: 'Append'
+	});
 	assert.deepEqual(embedded.byId.get(gain).data.param.value, { Float: 0.375 });
 	assert(
 		embedded.child(
@@ -172,18 +227,45 @@ try {
 	);
 	const toy = JSON.stringify({
 		renderpass: [
+			{ type: 'common', code: '// @label iChannel0 liveFeed\n#define feed iChannel0' },
+			{
+				type: 'buffer',
+				name: 'Buffer A',
+				code: 'void mainImage(out vec4 c, in vec2 p){c = vec4(0.0);}',
+				outputs: [{ id: 1 }]
+			},
 			{
 				type: 'image',
-				code: '// @label gain Light/Gain\nuniform float gain; //0.625 [0, 1]\nvoid mainImage(out vec4 c, in vec2 p){c = vec4(gain);}'
+				code: '// @label gain Light/Gain\n// @label iChannel2 overlay_image\n// iChannel1 is unused\nuniform float gain; //0.625 [0, 1]\nvoid mainImage(out vec4 c, in vec2 p){vec2 uv = p / iResolution.xy; c = gain * (texture(feed, uv) + texture(iChannel2, uv) + texture(iChannel3, uv));}',
+				inputs: [{ ctype: 'buffer', channel: 3, id: 1 }]
 			}
 		]
 	});
-	await configure(inputs.reference, { kind: 'Embedded', code: toy });
+	const code = embedded.child(embedded.parameters, 'parameters/shader_code');
+	await intent({
+		kind: 'setParam',
+		node: code.node_id,
+		value: { Str: toy },
+		behaviour: 'Append'
+	});
+	const toyLabels = ['Live Feed', 'Texture 1', 'Overlay Image', 'Texture 3'];
+	const toySlots = await waitTextures(inputs.reference, toyLabels, [0, 2]);
+	assert.deepEqual(
+		toySlots.map(({ uuid }) => uuid),
+		glslSlots.map(({ uuid }) => uuid)
+	);
+	assert.equal(toySlots[0].data.param.value.Reference.uuid, inputMedia.media);
 	await wait(
 		async () => (await tree(inputs.reference)).byId.get(gain)?.data.param.value.Float,
 		(v) => v === 0.625,
 		'New declaration default'
 	);
+	await intent({ kind: 'undo' });
+	const undoneSlots = await waitTextures(inputs.reference, glslLabels, [0, 1]);
+	assert.equal(undoneSlots[0].data.param.value.Reference.uuid, inputMedia.media);
+	await intent({ kind: 'redo' });
+	const redoneSlots = await waitTextures(inputs.reference, toyLabels, [0, 2]);
+	assert.equal(redoneSlots[0].data.param.value.Reference.uuid, inputMedia.media);
 
 	// The Inspector only presents a detected format hint and the regular Golden parameters.
 	const { page } = native;
@@ -214,9 +296,39 @@ try {
 		(node) => !JSON.stringify(node).includes('shader-compile'),
 		'Shader warning should clear'
 	);
-	console.log(
-		'Shader authoring automatically synchronized typed defaults, grouping, order, identity and compile warnings.'
+	await page
+		.locator('[data-panel-id="media-manager"]')
+		.getByRole('button', { name: 'Embedded shader', exact: true })
+		.click();
+	const textureGroup = channel.getByRole('switch', { name: 'Textures', exact: true });
+	if ((await textureGroup.getAttribute('aria-checked')) === 'false')
+		await textureGroup.press('Enter');
+	await channel.getByText('Live Feed', { exact: true }).waitFor();
+	await channel.getByText('Overlay Image', { exact: true }).waitFor();
+	assert.equal(await channel.getByText('Texture 1', { exact: true }).count(), 0);
+	assert.equal(await channel.getByText('Texture 3', { exact: true }).count(), 0);
+	await intent({
+		kind: 'setParam',
+		node: code.node_id,
+		value: {
+			Str: '// @format FragCoord\nuniform sampler2D cameraImage;\nvoid main() { fragColor = textureLod(cameraImage, gl_FragCoord.xy / u_resolution, 0.0); }'
+		},
+		behaviour: 'Append'
+	});
+	const fragCoordSlots = await waitTextures(
+		inputs.reference,
+		['Camera Image', 'Texture 1', 'Texture 2', 'Texture 3'],
+		[0]
 	);
+	assert.equal(fragCoordSlots[0].uuid, glslSlots[0].uuid);
+	assert.equal(fragCoordSlots[0].data.param.value.Reference.uuid, inputMedia.media);
+	await channel.getByText('Camera Image', { exact: true }).waitFor();
+	console.log(
+		'Shader authoring synchronized typed defaults, texture labels and bindings, grouping, identity and compile warnings.'
+	);
+} catch (error) {
+	console.error(native.log());
+	throw error;
 } finally {
 	await native.close();
 }

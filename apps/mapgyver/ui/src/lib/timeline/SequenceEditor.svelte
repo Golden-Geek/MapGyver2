@@ -250,7 +250,10 @@
 		const target = event.target;
 		if (event.button !== 0 || !editor || !(target instanceof Element)) return;
 		// A clip selection also identifies a scene object in the 3D Editor.
-		if (cueTiming && target.closest('[data-content-panel-id="scene-editor"]')) return;
+		if (
+			cueTiming &&
+			target.closest('[data-spatial-editor], [data-panel-type="sceneEditor"]')
+		) return;
 		const inside = editor.contains(target);
 		const belongsHere = selectedId != null && isInSequence(selectedId);
 		if (!belongsHere || (!inside && !target.closest('[data-panel-id], [role="tab"]'))) return;

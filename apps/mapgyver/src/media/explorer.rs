@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use tauri::{Runtime, ipc::Response, plugin::TauriPlugin};
 
 #[cfg(native_d3d11)]
-mod shader;
+pub(super) mod shader;
 
 pub(crate) fn plugin<R: Runtime>() -> TauriPlugin<R> {
     let plugin = tauri::plugin::Builder::new("mapgyver-file-preview");

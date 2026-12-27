@@ -1,16 +1,25 @@
-//! Public FragCoord gallery. The provider returns license and source only for a selected shader.
+//! Public FragCoord gallery. Validate each candidate's source before presenting it.
 use crate::media::protocol::{LibraryShader, ShaderLibraryEntry, ShaderLibraryPage};
-use golden_video::shader::FragmentFormat;
+use golden_video::shader::{FragmentFormat, inspect_texture_inputs, inspect_uniforms};
 use serde::Deserialize;
 use serde_json::json;
-use std::{fmt::Write as _, sync::Arc};
-use tauri::{State, async_runtime::Mutex};
+use std::{collections::VecDeque, fmt::Write as _, sync::Arc};
+use tauri::{
+    State,
+    async_runtime::{Mutex, spawn, spawn_blocking},
+};
 
 mod transport;
-pub(super) use transport::Client;
-
 const PAGE_SIZE: u32 = 25;
 const MAX_OFFSET: u32 = 1000;
+const CHECK_CONCURRENCY: usize = 6;
+
+#[derive(Default)]
+pub(super) struct Service {
+    connection: Mutex<Option<transport::Client>>,
+    browse: Mutex<()>,
+    verified: Mutex<VecDeque<(String, LibraryShader)>>,
+}
 
 #[derive(Deserialize)]
 struct SearchResult {
@@ -51,9 +60,55 @@ struct Pass {
     code: String,
 }
 
+impl Service {
+    async fn fetch(&self, id: &str) -> Result<Shader, String> {
+        transport::call(
+            &self.connection,
+            "get_shader",
+            json!({ "slug": id, "include_source": true }),
+        )
+        .await
+    }
+
+    async fn check(&self, row: Summary) -> Result<Option<ShaderLibraryEntry>, String> {
+        let shader = self.fetch(&row.slug).await?;
+        let id = row.slug;
+        let checked = spawn_blocking({
+            let id = id.clone();
+            move || {
+                let imported = shader.into_library_shader(&id).ok()?;
+                let has_texture_input = inspect_texture_inputs(imported.format, &imported.code)
+                    .ok()?
+                    .iter()
+                    .any(Option::is_some);
+                Some((imported, has_texture_input))
+            }
+        })
+        .await
+        .map_err(|error| error.to_string())?;
+        let Some((shader, has_texture_input)) = checked else {
+            return Ok(None);
+        };
+        let label = shader.label.clone();
+        let mut verified = self.verified.lock().await;
+        verified.retain(|(cached, _)| cached != &id);
+        if verified.len() >= 64 {
+            verified.pop_front();
+        }
+        verified.push_back((id.clone(), shader));
+        Ok(Some(ShaderLibraryEntry {
+            id,
+            label,
+            has_texture_input,
+            description: None,
+            thumbnail: None,
+        }))
+    }
+}
+
 #[tauri::command]
 pub(super) async fn browse_fragcoord(
-    connection: State<'_, Mutex<Option<Client>>>,
+    service: State<'_, Arc<Service>>,
     query: String,
     offset: u32,
 ) -> Result<ShaderLibraryPage, String> {
@@ -61,24 +116,50 @@ pub(super) async fn browse_fragcoord(
     if query.len() > 400 || offset > MAX_OFFSET {
         return Err("Invalid FragCoord search".into());
     }
+    let _browse = service.browse.lock().await;
     let found: SearchResult = transport::call(
-        &connection,
+        &service.connection,
         "search_shaders",
         json!({ "query": query, "offset": offset, "limit": PAGE_SIZE }),
     )
     .await?;
     let next = offset + PAGE_SIZE;
     let has_next = !found.shaders.is_empty() && next < found.total && next <= MAX_OFFSET;
-    let entries = found
+    let mut candidates = found
         .shaders
         .into_iter()
         .take(PAGE_SIZE as usize)
-        .filter(|row| valid_slug(&row.slug) && valid_label(&row.title))
-        .map(|row| ShaderLibraryEntry {
-            id: row.slug,
-            label: row.title,
-        })
-        .collect();
+        .filter(|row| valid_slug(&row.slug) && valid_label(&row.title));
+    let mut entries = Vec::new();
+    let mut first_error = None;
+    let mut received = false;
+    loop {
+        let batch = candidates
+            .by_ref()
+            .take(CHECK_CONCURRENCY)
+            .map(|row| {
+                let service = Arc::clone(&service);
+                spawn(async move { service.check(row).await })
+            })
+            .collect::<Vec<_>>();
+        if batch.is_empty() {
+            break;
+        }
+        for check in batch {
+            match check.await.map_err(|error| error.to_string()).and_then(|result| result) {
+                Ok(entry) => {
+                    received = true;
+                    entries.extend(entry);
+                }
+                Err(error) => {
+                    first_error.get_or_insert(error);
+                }
+            }
+        }
+    }
+    if !received && let Some(error) = first_error {
+        return Err(error);
+    }
     Ok(ShaderLibraryPage {
         entries,
         next_offset: has_next.then_some(next),
@@ -86,16 +167,17 @@ pub(super) async fn browse_fragcoord(
 }
 
 #[tauri::command]
-pub(super) async fn load_fragcoord(
-    connection: State<'_, Mutex<Option<Client>>>,
-    id: String,
-) -> Result<LibraryShader, String> {
+pub(super) async fn load_fragcoord(service: State<'_, Arc<Service>>, id: String) -> Result<LibraryShader, String> {
     if !valid_slug(&id) {
         return Err("Invalid FragCoord shader".into());
     }
-    let shader: Shader =
-        transport::call(&connection, "get_shader", json!({ "slug": id, "include_source": true })).await?;
-    shader.into_library_shader(&id)
+    if let Some((_, shader)) = service.verified.lock().await.iter().find(|(cached, _)| cached == &id) {
+        return Ok(shader.clone());
+    }
+    let shader = service.fetch(&id).await?;
+    spawn_blocking(move || shader.into_library_shader(&id))
+        .await
+        .map_err(|error| error.to_string())?
 }
 
 impl Shader {
@@ -145,6 +227,10 @@ impl Shader {
             }
         }
         super::super::validate_code(&code)?;
+        inspect_uniforms(FragmentFormat::FragCoord, &code).map_err(|error| error.to_string())?;
+        #[cfg(all(windows, feature = "native-video"))]
+        golden_video::shader::FragmentEffect::compile(FragmentFormat::FragCoord, &code)
+            .map_err(|error| format!("This FragCoord shader cannot compile: {error}"))?;
         Ok(LibraryShader {
             label: self.title,
             format: FragmentFormat::FragCoord,

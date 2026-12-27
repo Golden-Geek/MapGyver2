@@ -11,6 +11,8 @@ const output = path.resolve(
 	process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? 'target/mapgyver-file-explorer'
 );
 const thumbnailsOnly = process.argv.includes('--thumbnails-only');
+// Run catalog import, schema, and persistence checks without the independent Spout process.
+const catalogAuthoringOnly = process.argv.includes('--catalog-authoring-only');
 const onlineIsf = process.argv.includes('--online-isf');
 const onlineFragCoord = process.argv.includes('--online-fragcoord');
 const fixtureShaderToy = process.argv.includes('--fixture-shadertoy');
@@ -171,6 +173,7 @@ async function wait(read, accepts, maximum = 6000) {
 }
 
 const explorer = page.locator('section[aria-label="File Explorer"]');
+const explorerGrid = explorer.getByRole('button', { name: 'Grid view', exact: true });
 const medias = page.locator('section[data-panel-id="media-manager"]');
 const folderLabel = explorer.locator('[aria-label="Current folder"]');
 const file = (name) => explorer.locator('[data-explorer-file]').filter({ hasText: name });
@@ -215,10 +218,12 @@ async function exercise() {
 	);
 	assert((await post('/api/ui/project-save', { path: project })).ok);
 	await loadProject();
+	if (catalogAuthoringOnly) return exerciseCatalogs();
 	await expectFolder(projectFolder);
 
 	stage = 'navigate a nested folder with Outliner keys in Tree View';
-	await explorer.getByRole('button', { name: 'Tree View', exact: true }).click();
+	assert.equal(await explorerGrid.getAttribute('aria-pressed'), 'false');
+	assert.equal(await explorerGrid.getAttribute('title'), 'Switch to grid view');
 	const branch = explorer.getByRole('button', { name: 'Still images', exact: true });
 	await branch.focus();
 	await branch.press('ArrowRight');
@@ -250,7 +255,9 @@ async function exercise() {
 	);
 
 	stage = 'browse the same subfolder in Thumbnail View and decode its PNG';
-	await explorer.getByRole('button', { name: 'Thumbnail View', exact: true }).click();
+	await explorerGrid.click();
+	assert.equal(await explorerGrid.getAttribute('aria-pressed'), 'true');
+	assert.equal(await explorerGrid.getAttribute('title'), 'Switch to list view');
 	await explorer.getByRole('button', { name: 'Still images', exact: true }).click();
 	await expectFolder(treeFolder);
 	const preview = file('Project still.png').locator('[data-image-thumbnail] img');
@@ -413,7 +420,8 @@ async function exercise() {
 	);
 
 	stage = 'drag a real local file from File Explorer into Medias';
-	await explorer.getByRole('button', { name: 'Tree View', exact: true }).click();
+	await explorerGrid.click();
+	assert.equal(await explorerGrid.getAttribute('aria-pressed'), 'false');
 	await page
 		.getByRole('tab')
 		.filter({ hasText: /^Medias$/ })
@@ -439,22 +447,9 @@ async function exercise() {
 	);
 
 	if (thumbnailsOnly) return;
-	stage = 'browse only shader formats in the local Shader Library';
-	await page
-		.getByRole('tab')
-		.filter({ hasText: /^Shader Library$/ })
-		.click();
-	const library = page.locator('section[aria-label="Shader Library"]');
-	await library.getByRole('button', { name: 'Tree View', exact: true }).click();
-	await library.getByRole('button', { name: 'Local shaders', exact: true }).click();
-	const shaderRows = library.locator('[data-explorer-file]');
-	await wait(
-		() => shaderRows.count(),
-		(count) => count === shaders.length
-	);
-	assert.equal(await library.getByText('Configuration.json', { exact: true }).count(), 0);
-	assert.equal(await library.getByText('Project notes.txt', { exact: true }).count(), 0);
-	assert.equal(await library.getByText('Projector café.png', { exact: true }).count(), 0);
+	stage = 'browse local shader files in File Explorer';
+	await explorer.getByRole('button', { name: 'Local shaders', exact: true }).click();
+	await file('Configuration.json').waitFor();
 	shaderObserver = await createPreviewOutputObserver(
 		post,
 		path.join(directory, 'shader-pixels'),
@@ -462,9 +457,9 @@ async function exercise() {
 	);
 	let outputBinding;
 	for (const [index, shader] of shaders.entries()) {
-		stage = `drag and render ${shader.format} from the Shader Library`;
+		stage = `drag and render ${shader.format} from File Explorer`;
 		const nativePath = path.join(shaderFolder, shader.name + shader.suffix);
-		const row = shaderRows.filter({ hasText: shader.name + shader.suffix });
+		const row = file(shader.name + shader.suffix);
 		assert.equal(await row.getAttribute('data-explorer-file'), nativePath);
 		await row.dragTo(medias, { targetPosition: { x: bounds.width / 2, y: bounds.height * 0.9 } });
 		const readMedia = async () =>
@@ -486,9 +481,7 @@ async function exercise() {
 		await delay(750);
 		await shaderObserver.observePixels(shader.format.toLowerCase(), shader.rgba);
 	}
-	observations.push(
-		'The local library filtered non-shaders and rendered imported GLSL, ISF and ShaderToy files'
-	);
+	observations.push('File Explorer rendered imported GLSL, ISF and ShaderToy files');
 	stage = 'reopen the exact local shader binding';
 	assert((await post('/api/ui/project-save', { path: project })).ok);
 	await loadProject();
@@ -498,7 +491,22 @@ async function exercise() {
 	observations.push(
 		'The imported file remained linked on project reopen. Shader import is one Undo step'
 	);
+	await exerciseCatalogs(outputBinding);
+}
+
+async function exerciseCatalogs(outputBinding) {
+	if (!onlineIsf && !onlineFragCoord && !toyServer) return;
+	await page
+		.getByRole('tab')
+		.filter({ hasText: /^Medias$/ })
+		.click();
+	const bounds = await medias.boundingBox();
+	const library = page.locator('section[aria-label="Shader Library"]');
 	const librarySource = library.getByRole('combobox', { name: 'Shader library source' });
+	await page
+		.getByRole('tab')
+		.filter({ hasText: /^Shader Library$/ })
+		.click();
 	if (onlineIsf) {
 		stage = 'browse and search the live VIDVOX ISF catalog';
 		const { folder } = await edit({ kind: 'CreateFolder', parent: null, label: 'Online shaders' });
@@ -514,6 +522,15 @@ async function exercise() {
 		await search.fill('solid color');
 		await solid.waitFor();
 		assert((await catalog.getByRole('listitem').count()) < listed);
+		const thumbnail = catalog
+			.locator('li[draggable]')
+			.filter({ has: solid })
+			.locator('img.catalog-thumbnail');
+		await wait(
+			() => thumbnail.evaluate((image) => image.naturalWidth),
+			(width) => width === 320,
+			20000
+		);
 
 		stage = 'drop a catalog ISF into a Media folder and verify embedded source';
 		const target = medias.getByRole('button', { name: 'Online shaders', exact: true });
@@ -544,18 +561,20 @@ async function exercise() {
 		await intent({ kind: 'redo' });
 		assert.deepEqual((await importedIsf()).channels[0], channel);
 
-		stage = 'render the ISF generator and its reopened embedded source';
-		outputBinding = await shaderObserver.demand(channel.reference, outputBinding);
-		await delay(750);
-		await shaderObserver.observePixels('online-isf', [255, 0, 0, 255]);
+		stage = 'reopen the embedded ISF generator';
+		if (shaderObserver) {
+			outputBinding = await shaderObserver.demand(channel.reference, outputBinding);
+			await delay(750);
+			await shaderObserver.observePixels('online-isf', [255, 0, 0, 255]);
+		}
 		assert((await post('/api/ui/project-save', { path: project })).ok);
 		await loadProject();
 		assert.deepEqual((await importedIsf()).channels[0], channel);
-		await delay(750);
-		await shaderObserver.observePixels('reopened-online-isf', [255, 0, 0, 255]);
+		if (shaderObserver) {
+			await delay(750);
+			await shaderObserver.observePixels('reopened-online-isf', [255, 0, 0, 255]);
+		}
 		assert(!appLog.includes('[mapgyver-output] window id='));
-		await librarySource.selectOption('local');
-		await library.getByRole('button', { name: 'Local shaders', exact: true }).waitFor();
 		isfCatalog = { listed, imported: media.label, mode: source.input.kind, folder, undoRedo: true };
 	}
 	if (onlineFragCoord) {
@@ -574,7 +593,7 @@ async function exercise() {
 			15000
 		);
 		const search = library.getByRole('searchbox', { name: 'Search FragCoord shaders' });
-		await search.fill('q9fx31-no-fragcoord-match');
+		await search.fill('q9fx31zzxx711');
 		await library.getByText('No shaders found', { exact: true }).waitFor({ timeout: 15000 });
 		assert.equal(await rows.count(), 0);
 		await search.fill('Neon Ghosts');
@@ -611,8 +630,7 @@ async function exercise() {
 		await intent({ kind: 'redo' });
 		assert.deepEqual((await importedFragCoord()).channels[0], channel);
 
-		stage = 'render FragCoord output before and after reopening';
-		await shaderObserver.demand(channel.reference, outputBinding);
+		stage = 'reopen the embedded FragCoord shader';
 		const verify = (colors) => {
 			assert(colors.length > 16, `Expected a rendered pattern, got ${colors.length} colors`);
 			assert(
@@ -620,13 +638,18 @@ async function exercise() {
 				'The shader specifies opaque output'
 			);
 		};
-		await delay(1000);
-		await shaderObserver.observePattern('online-fragcoord', verify);
+		if (shaderObserver) {
+			await shaderObserver.demand(channel.reference, outputBinding);
+			await delay(1000);
+			await shaderObserver.observePattern('online-fragcoord', verify);
+		}
 		assert((await post('/api/ui/project-save', { path: project })).ok);
 		await loadProject();
 		assert.deepEqual((await importedFragCoord()).channels[0], channel);
-		await delay(1000);
-		await shaderObserver.observePattern('reopened-online-fragcoord', verify);
+		if (shaderObserver) {
+			await delay(1000);
+			await shaderObserver.observePattern('reopened-online-fragcoord', verify);
+		}
 		assert(!appLog.includes('[mapgyver-output] window id='));
 		fragCoordCatalog = {
 			firstPage,
@@ -638,35 +661,43 @@ async function exercise() {
 		};
 	}
 	if (toyServer) {
-		stage = 'enter and replace a masked ShaderToy app key';
+		stage = 'browse ShaderToy without credentials';
 		await librarySource.selectOption('shadertoy');
-		const keyField = library.getByLabel('ShaderToy app key', { exact: true });
-		const connect = library.getByRole('button', { name: 'Connect', exact: true });
-		assert.equal(await keyField.getAttribute('type'), 'password');
-		assert.equal(toyServer.requests.length, 0);
-		await keyField.fill(SHADERTOY_FIXTURE.invalidKey);
-		await connect.click();
-		await library.getByText('ShaderToy rejected the app key', { exact: true }).waitFor();
-		assert(!(await library.innerText()).includes(SHADERTOY_FIXTURE.invalidKey));
-		await library.getByRole('button', { name: 'Change key', exact: true }).click();
-		await keyField.fill(SHADERTOY_FIXTURE.key);
-		await connect.click();
+		assert.equal(await library.getByLabel('ShaderToy app key', { exact: true }).count(), 0);
 
-		stage = 'browse, page and search the ShaderToy API fixture';
+		stage = 'browse, page and search the ShaderToy archive fixture';
 		const catalog = library.getByRole('list', { name: 'ShaderToy catalog' });
 		const rows = catalog.locator('li[draggable]');
 		const more = catalog.getByRole('button', { name: 'Load more' });
 		await more.waitFor();
-		assert.equal(await rows.count(), 8);
+		assert.equal(await rows.count(), 32);
+		assert.equal(
+			await rows
+				.filter({ hasText: SHADERTOY_FIXTURE.title })
+				.getByText('fx', { exact: true })
+				.count(),
+			0
+		);
+		assert.equal(
+			await rows.filter({ hasText: 'Shader ST0002' }).getByText('fx', { exact: true }).count(),
+			1
+		);
 		await more.click();
 		await wait(
 			() => rows.count(),
-			(count) => count === 9
+			(count) => count === 33
 		);
 		const search = library.getByRole('searchbox', { name: 'Search ShaderToy shaders' });
 		await search.fill('no-matching-fixture');
 		await library.getByText('No shaders found', { exact: true }).waitFor();
 		await search.fill(SHADERTOY_FIXTURE.query);
+		const preview = rows
+			.filter({ hasText: SHADERTOY_FIXTURE.title })
+			.locator('img.catalog-thumbnail');
+		await wait(
+			() => preview.evaluate((image) => image.naturalWidth),
+			(width) => width === 16
+		);
 
 		stage = 'drop the buffered ShaderToy project into Medias';
 		await edit({ kind: 'CreateFolder', parent: null, label: 'ShaderToy imports' });
@@ -681,55 +712,62 @@ async function exercise() {
 		const source = channel.definition.source;
 		assert.equal(source.format, 'ShaderToy');
 		assert.equal(source.input.kind, 'Embedded');
-		assert(!source.input.code.includes(SHADERTOY_FIXTURE.key));
-		const document = JSON.parse(source.input.code);
-		assert.deepEqual(document.mapgyver_source, {
-			provider: 'Shadertoy.com API',
-			url: `https://www.shadertoy.com/view/${SHADERTOY_FIXTURE.id}`,
-			author: 'MapGyver Fixture',
-			terms: 'https://www.shadertoy.com/terms'
-		});
-		assert.match(document.renderpass[0].code, /SPDX-License-Identifier: CC0-1.0/);
+		const code = source.input.code;
+		assert.ok(code.startsWith('// @format ShaderToy\n'));
+		assert.ok(
+			code.includes(
+				`// Source: https://www.shadertoy.com/view/${SHADERTOY_FIXTURE.id} by MapGyver Fixture`
+			)
+		);
+		assert.ok(
+			code.includes(
+				`// Archive: https://github.com/GabeRundlett/shadertoy-api-shaders/blob/${SHADERTOY_FIXTURE.revision}/shaders/${SHADERTOY_FIXTURE.id}.json`
+			)
+		);
+		assert.ok(code.includes('// Terms: https://www.shadertoy.com/terms'));
+		assert.match(code, /SPDX-License-Identifier: CC0-1.0\nvec4 green\(/);
 		assert.deepEqual(
-			document.renderpass.map(({ type }) => type),
+			code
+				.split('\n')
+				.filter((line) => line.startsWith('// @shadertoy-pass '))
+				.map((line) => JSON.parse(line.slice('// @shadertoy-pass '.length)).type),
 			['common', 'buffer', 'image']
+		);
+		assert.match(code, /\nvoid mainImage[^\n]+textureLod\(iChannel0/);
+		await wait(
+			() => edit({ kind: 'InspectShaderUniforms', reference: channel.reference }),
+			({ rows }) =>
+				['pointerPosition', 'pointerOrigin', 'pointerState'].every((name) =>
+					rows.some((row) => row.name === name)
+				)
 		);
 		await intent({ kind: 'undo' });
 		assert.equal(await importedToy(), undefined);
 		await intent({ kind: 'redo' });
 		assert.deepEqual((await importedToy()).channels[0], channel);
 
-		stage = 'render and reopen the embedded ShaderToy buffer chain';
-		await shaderObserver.demand(channel.reference, outputBinding);
-		await delay(750);
-		await shaderObserver.observePixels('shadertoy-catalog-import', [0, 255, 0, 255]);
+		stage = 'reopen the embedded ShaderToy buffer chain';
+		if (shaderObserver) {
+			await shaderObserver.demand(channel.reference, outputBinding);
+			await delay(750);
+			await shaderObserver.observePixels('shadertoy-catalog-import', [0, 255, 0, 255]);
+		}
 		assert((await post('/api/ui/project-save', { path: project })).ok);
 		await loadProject();
 		assert.deepEqual((await importedToy()).channels[0], channel);
-		await delay(750);
-		await shaderObserver.observePixels('reopened-shadertoy-catalog-import', [0, 255, 0, 255]);
+		if (shaderObserver) {
+			await delay(750);
+			await shaderObserver.observePixels('reopened-shadertoy-catalog-import', [0, 255, 0, 255]);
+		}
 		assert(!appLog.includes('[mapgyver-output] window id='));
+		assert.equal(toyServer.requests.filter(({ route }) => route === '/index.tsv').length, 1);
 		assert(
-			!appLog.includes(SHADERTOY_FIXTURE.key) && !appLog.includes(SHADERTOY_FIXTURE.invalidKey)
+			toyServer.requests.some(({ route }) => route === `/shaders/${SHADERTOY_FIXTURE.id}.json`)
 		);
-		assert(
-			toyServer.requests.some(
-				({ route, from, authenticated }) => authenticated && route.endsWith('/query') && from === 8
-			)
-		);
-		assert(
-			toyServer.requests.some(
-				({ route, authenticated }) =>
-					authenticated && route.endsWith(`/query/${SHADERTOY_FIXTURE.query}`)
-			)
-		);
-		assert(
-			toyServer.requests.filter(({ route }) => route.endsWith(`/${SHADERTOY_FIXTURE.id}`)).length >=
-				2
-		);
+		assert(toyServer.requests.every(({ credentials }) => !credentials));
 		shaderToyCatalog = {
-			entries: 9,
-			wrongKeyRejected: true,
+			entries: 33,
+			keyless: true,
 			undoRedo: true,
 			requests: toyServer.requests.length
 		};

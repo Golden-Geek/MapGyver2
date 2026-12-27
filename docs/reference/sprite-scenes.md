@@ -2,7 +2,7 @@
 
 Windows hosts with native video can expose `mapgyver.scene.sprites@1`. Check the exported SDK before packing. This is a MapGyver product capability built on Golden's extension manager, typed controls and native video procedures.
 
-A media source declares `output: "sprites"` and points its renderer at a same-package video contribution to this contract. The contribution's `data.program` names a package JSON asset. Request GPU scope `sprites` on both the package and video contribution. For a renderer with a File binding also request file scope `scene-files`. To offer the docked workspace, target the source settings with an extension view in category `3D` and use its ID as the source editor. The view module can supply usage notes.
+A media source declares `output: "sprites"` and points its renderer at a same-package video contribution to this contract. The contribution's `data.program` names a package JSON asset. Request GPU scope `sprites` on both the package and video contribution. For a renderer with a File binding also request file scope `scene-files`. To offer the docked workspace, target the source settings with a named extension view under `Media Editors`, set `hostPanel: 'mapgyver:spatial-editor'` and use its ID as the source editor. The package's `presentation.icon` supplies the editor icon. The view module can supply usage notes.
 
 See the [file-free procedural helix](../../apps/mapgyver/tests/fixtures/extensions/helix) for a complete minimal example. Its descriptor is
 

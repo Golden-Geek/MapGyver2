@@ -2,6 +2,7 @@
 use reqwest::{Response, StatusCode, header};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
+use std::sync::Arc;
 use tauri::async_runtime::Mutex;
 
 const ENDPOINT: &str = "https://fragcoord.xyz/mcp";
@@ -9,10 +10,12 @@ const PROTOCOL: &str = "2025-03-26";
 const MAX_REPLY: usize = 1024 * 1024;
 const SESSION_HEADER: &str = "mcp-session-id";
 
-pub(in super::super) struct Client {
+#[derive(Clone)]
+pub(super) struct Client {
     http: reqwest::Client,
     session: Option<header::HeaderValue>,
     next_id: u64,
+    generation: Arc<()>,
 }
 
 enum RequestError {
@@ -46,16 +49,26 @@ pub(super) async fn call<T: DeserializeOwned>(
     tool: &str,
     arguments: Value,
 ) -> Result<T, String> {
-    let mut connection = connection.lock().await;
     for _ in 0..2 {
-        if connection.is_none() {
-            *connection = Some(Client::connect().await?);
-        }
-        let client = connection.as_mut().unwrap();
+        let client = {
+            let mut connection = connection.lock().await;
+            if connection.is_none() {
+                *connection = Some(Client::connect().await?);
+            }
+            let client = connection.as_mut().unwrap();
+            client.next_id += 1;
+            client.clone()
+        };
         let payload = match client.tool(tool, &arguments).await {
             Ok(result) => result,
             Err(RequestError::Expired) => {
-                *connection = None;
+                let mut connection = connection.lock().await;
+                if connection
+                    .as_ref()
+                    .is_some_and(|active| Arc::ptr_eq(&active.generation, &client.generation))
+                {
+                    *connection = None;
+                }
                 continue;
             }
             Err(RequestError::Failure(error)) => return Err(error),
@@ -70,7 +83,8 @@ impl Client {
         let mut client = Self {
             http: super::super::http_client()?,
             session: None,
-            next_id: 2,
+            next_id: 1,
+            generation: Arc::new(()),
         };
         let response = client
             .post(json!({
@@ -98,9 +112,8 @@ impl Client {
         Ok(client)
     }
 
-    async fn tool(&mut self, tool: &str, arguments: &Value) -> Result<Value, RequestError> {
+    async fn tool(&self, tool: &str, arguments: &Value) -> Result<Value, RequestError> {
         let id = self.next_id;
-        self.next_id += 1;
         let response = self
             .post(json!({
                 "jsonrpc":"2.0", "id": id, "method":"tools/call",

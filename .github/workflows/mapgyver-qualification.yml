@@ -632,6 +632,9 @@ jobs:
           cargo build --locked -p MapGyver --no-default-features --features native-video --bin MapGyver
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node apps/mapgyver/tests/browser/native-extension-timeline.mjs "$env:RUNNER_TEMP/timeline"
+      - name: Verify installed extension icons in Add Media and on media nodes
+        shell: pwsh
+        run: node apps/mapgyver/tests/browser/native-extension-media-icons.mjs "$env:RUNNER_TEMP/media-icons"
       - name: Check geometry animation and reference poses
         shell: pwsh
         run: cargo test-fast --locked -p MapGyver --no-default-features --features native-video --lib geometry::animation::tests

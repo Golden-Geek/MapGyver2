@@ -10,7 +10,7 @@ use std::{
 
 use golden_core::{application::ProductionRuntime, engine::NodeWaker, node::Node};
 use golden_io::{BoundedWorker, RetirementPool, WorkerLimits};
-use golden_video::shader::{FragmentFormat, FragmentUniform};
+use golden_video::shader::FragmentFormat;
 use uuid::Uuid;
 
 use crate::{
@@ -27,7 +27,7 @@ pub(in crate::media) struct Status {
     pub code: Option<Arc<str>>,
     pub format: FragmentFormat,
     pub file_revision: Option<Uuid>,
-    pub declarations: Option<Result<Arc<[FragmentUniform]>, String>>,
+    pub declarations: Option<Result<Arc<super::Declarations>, String>>,
     pub error: Option<String>,
 }
 

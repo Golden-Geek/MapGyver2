@@ -77,8 +77,10 @@ try {
 		media_kind: 'Shader',
 		label: 'Chip test'
 	});
-	const source =
-		'/*{"INPUTS":[{"NAME":"gain","TYPE":"float","DEFAULT":0.5}]}*/\nvoid main() { gl_FragColor = vec4(gain); }';
+	const source = [
+		'/*{"INPUTS":[{"NAME":"inputImage","TYPE":"image"},{"NAME":"gain","LABEL":"Color/Levels/Gain","TYPE":"float","DEFAULT":0.5},{"NAME":"speed","LABEL":"Motion/Speed","TYPE":"float","DEFAULT":0.5}]}*/',
+		'void main() { gl_FragColor = IMG_THIS_NORM_PIXEL(inputImage) * gain * speed; }'
+	].join('\n');
 	await media({
 		kind: 'ConfigureChannel',
 		reference,
@@ -121,14 +123,33 @@ try {
 		'the detected format is a pill at the right edge of the channel header'
 	);
 	const textureToggle = channelUi.getByRole('switch', { name: 'Textures', exact: true });
+	await textureToggle.waitFor();
 	assert.equal(await textureToggle.getAttribute('aria-checked'), 'false');
+	const folderUi = (node) => channelUi.locator(`.node-inspector[data-node-id="${node.node_id}"]`);
+	const accent = (node) =>
+		folderUi(node).evaluate((element) =>
+			getComputedStyle(element).getPropertyValue('--container-color').trim()
+		);
+	assert.match(await accent(textures), /119,\s*175,\s*233/);
 	const slotUi = channelUi.locator(`.parameter-inspector[data-node-id="${slot.node_id}"]`);
 	assert.equal(await slotUi.count(), 0);
 	await textureToggle.press('Enter');
 	await slotUi.waitFor();
+	assert.equal(await folderUi(textures).locator('.parameter-inspector').count(), 1);
 	const uniforms = channelUi.getByRole('switch', { name: 'Shader Parameters', exact: true });
 	assert.equal(await uniforms.getAttribute('aria-checked'), 'true');
-	await channelUi.getByText('gain', { exact: true }).waitFor();
+	for (const name of ['Color', 'Levels', 'Motion']) {
+		const group = channelUi.getByRole('switch', { name, exact: true });
+		assert.equal(await group.getAttribute('aria-checked'), 'true');
+	}
+	await channelUi.getByText('Gain', { exact: true }).waitFor();
+	await channelUi.getByText('Speed', { exact: true }).waitFor();
+	const color = field('parameters/shader_uniforms/@Color');
+	const levels = field('parameters/shader_uniforms/@Color/@Levels');
+	const motion = field('parameters/shader_uniforms/@Motion');
+	assert.match(await accent(color), /88,\s*199,\s*196/);
+	assert.match(await accent(levels), /234,\s*174,\s*105/);
+	assert.match(await accent(motion), /185,\s*165,\s*240/);
 
 	const codeRow = channelUi.locator(`.parameter-inspector[data-node-id="${code.node_id}"]`);
 	const preview = codeRow.locator('.first-line');
@@ -163,18 +184,22 @@ try {
 		(value) => value === next.split('\n')[0],
 		'preview updated'
 	);
+	await textureToggle.waitFor({ state: 'hidden' });
 	await intent({ kind: 'undo' });
 	await until(
 		() => editor.innerText(),
 		(value) => value === source,
 		'undo updates CodeMirror'
 	);
+	await textureToggle.waitFor();
+	await slotUi.waitFor();
 	await intent({ kind: 'redo' });
 	await until(
 		() => editor.innerText(),
 		(value) => value === next,
 		'redo updates CodeMirror'
 	);
+	await textureToggle.waitFor({ state: 'hidden' });
 
 	// Rewrite a real sparse save to the previous schema. Reopening must keep the authored
 	// reference and the Parameter identity at its new location.

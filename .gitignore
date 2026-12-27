@@ -49,6 +49,7 @@ target
 **/test-results/
 
 # Local implementation plans, progress notes and verification output
+/.work/
 /docs/plan/
 /docs/progress/evidence/
 /docs/progress/mapgyver-status.md

@@ -342,11 +342,30 @@ jobs:
       - name: Verify the Windows x64 installer
         timeout-minutes: 8
         shell: pwsh
+        env:
+          MAPGYVER_PACKAGE_QUALIFICATION: ${{ inputs.qualification }}
         run: |
           $installers = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe)
           if ($installers.Count -ne 1) { throw 'Expected one MapGyver Windows x64 installer.' }
-          ./apps/mapgyver/tests/package/silent-install.ps1 -Installer $installers[0].FullName -ExpectOmt
+          $options = @{ Installer = $installers[0].FullName; ExpectOmt = $true }
+          if ($env:MAPGYVER_PACKAGE_QUALIFICATION -eq 'true') {
+            $options.AfterStartup = {
+              param($binary, $evidence, $runtimePin)
+              $env:MAPGYVER_TEST_BINARY = $binary
+              $env:MAPGYVER_VIDEO_RUNTIME_PIN = $runtimePin
+              node apps/mapgyver/tests/browser/native-mapgyver-shader-library.mjs .work/shader-library-qualification --catalog-only
+              if ($LASTEXITCODE) { throw 'MapGyver Shader Library qualification failed.' }
+            }
+          }
+          ./apps/mapgyver/tests/package/silent-install.ps1 @options
           Copy-Item -LiteralPath $installers[0].FullName -Destination "target/MapGyver2-$env:MAPGYVER_PACKAGE_ID-windows-x64-setup.exe"
+
+      - uses: actions/upload-artifact@v7
+        if: inputs.qualification && !cancelled()
+        with:
+          name: mapgyver-windows-x64-shader-library
+          path: .work/shader-library-qualification/proof.json
+          if-no-files-found: ignore
 
       - name: Archive the corresponding FFmpeg source
         timeout-minutes: 8

@@ -69,6 +69,7 @@ async function wait(read, accepts, timeout = 5000) {
 
 const manager = page.locator('section[data-panel-id="media-manager"]');
 const explorer = page.locator('section[data-panel-id="file-explorer"]');
+const explorerGrid = explorer.getByRole('button', { name: 'Grid view', exact: true });
 const tab = (name) => page.getByRole('tab').filter({ hasText: new RegExp(`^${name}(?::|$)`) });
 const showMedia = () => tab('Medias').click();
 const channelSource = async (reference) =>
@@ -441,7 +442,7 @@ try {
 		assert((await post('/api/ui/project-save', { path: project })).ok);
 		await post('/api/ui/project-load', { path: project });
 		await tab('File Explorer').click();
-		await explorer.getByRole('button', { name: 'Tree View', exact: true }).click();
+		assert.equal(await explorerGrid.getAttribute('aria-pressed'), 'false');
 		await wait(
 			() => explorer.locator('[aria-label="Current folder"]').getAttribute('title'),
 			(folder) => folder === directory
@@ -582,7 +583,7 @@ try {
 		assert.equal(currentFile(await authored()), replacement);
 
 		stage = 'import HTML into Medias';
-		if (explorerDrops) await explorer.getByRole('button', { name: 'Thumbnail View' }).click();
+		if (explorerDrops) await explorerGrid.click();
 		await drop(manager, manager, html, 'Import Media', [0.5, 0.85]);
 		const web = await wait(
 			async () => (await inspect()).media.find((entry) => entry.label === 'Local scene'),
@@ -590,7 +591,7 @@ try {
 		);
 		assert.equal(web.media_kind, 'Web');
 		await expectWebFile(web.channels[0].reference);
-		if (explorerDrops) await explorer.getByRole('button', { name: 'Tree View' }).click();
+		if (explorerDrops) await explorerGrid.click();
 		if (editorDrops) await verifyEditors(drop);
 
 		stage = 'save and reload the same path and Media identity';

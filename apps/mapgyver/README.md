@@ -86,9 +86,9 @@ the list between launches and moves a project to the top when you open it again.
 Open **File → Project Settings** or use the document icon in the top bar. Project Folder is
 saved with each project. The separate gear button opens app-wide **Preferences**.
 The desktop **File Explorer** opens the saved project's folder. Set **Project Folder** in
-Project Settings or use the Explorer's folder button to override it. Browse nested folders in
-**Tree View** or **Thumbnail View**, then drag files onto the same targets as desktop drops.
-Thumbnail View previews PNG, JPEG and WebP files and shows icons for other files. Use the tab
+Project Settings or use the Explorer's folder button to override it. Use **Grid view** to switch
+between the folder tree and thumbnail grid, then drag files onto the same targets as desktop drops.
+The grid previews PNG, JPEG and WebP files and shows icons for other files. Use the tab
 group's **+** menu to add File Explorer to an existing layout.
 Run `node apps/mapgyver/tests/headless/media.mjs --workbench-ui` for the ordinary bundled-browser
 tree/Inspector/canvas/Matrix/Application/New flow and source HTTP/history/Save/New/Load checks.
@@ -261,12 +261,17 @@ compiler's diagnostic, also recorded under `mapgyver.shader` in the Logger.
 - **GLSL** uses `void main()` and writes straight linear RGBA to `fragColor`. It provides
   `iResolution`, `iTime` in seconds and `gl_FragCoord` in pixels from the top left.
 - **ShaderToy** accepts an Image shader with `mainImage(out vec4 color, in vec2 pixel)`.
-  It provides bottom-left pixel coordinates, resolution, show time, frame delta, frame rate and index.
-  A ShaderToy JSON document can also supply Common, Buffer A through D, and Image. Buffers draw
-  in letter order. An input reading a buffer uses the most recent draw, including the previous
+  It provides bottom-left pixel coordinates, resolution, show time, frame delta, frame rate,
+  frame index, date, and channel size and time. Using `iMouse` exposes the **Interaction** group
+  and enables pointer input in the Shader Editor. Library imports expose GLSL with comments
+  for pass wiring. ShaderToy JSON files also support Common, up to four buffers, and Image.
+  Custom buffer names are allowed. Archive output IDs preserve ShaderToy's original buffer order.
+  An input reading a buffer uses the most recent draw, including the previous
   frame when its writer has yet to run. Use the corresponding Texture input to supply external
   2D texture, video or webcam channels. Buffers store 32-bit float RGBA. This path supports
-  linear, clamped 2D sampling and level-zero texel reads.
+  linear, clamped 2D sampling, `textureLod` at the native base mip, and level-zero texel reads.
+- **FragCoord** runs GLSL with its frame uniforms and bottom-left coordinates. Named
+  `uniform sampler2D` declarations become Media texture inputs in the Channel Inspector.
 - **ISF** uses a JSON metadata comment and `void main()`. It provides bottom-left coordinates and
   uses the metadata defaults for numeric, Boolean, point and color inputs. Ordered `PASSES` can
   read earlier named temporary targets with `IMG_*`, with up to eight passes and four named
@@ -291,7 +296,7 @@ GLSL, ShaderToy and FragCoord expose direct declarations of `float`, `int`, `boo
 `vec3` and `vec4`. For a label or group, add `// @label amount Noise/Amount` on its own line.
 Keep its literal initializer or default and range on the uniform line, for example
 `uniform float amount; //0.5 [0, 1]`. A declaration without either starts at zero.
-ShaderToy JSON shares matching uniforms across Common, Buffer and Image code. Put the label
+ShaderToy shares matching uniforms across Common, Buffer and Image code. Put the label
 annotation in the pass code.
 [FragCoord tuner controls](https://fragcoord.xyz/llms-full.txt)
 
@@ -307,11 +312,9 @@ Empty or unavailable inputs sample transparent black. Use `texture(iChannel0, uv
 and supports its `IMG_*` sampling functions.
 Shader Media can feed Screens, Compositions, Matrix Cells and previews.
 
-Open the **Shader Library** tab beside **File Explorer** to browse shaders in the project
-folder. The library lists GLSL (`.glsl`, `.frag`), ISF (`.isf`, `.fs`), and ShaderToy
-exports named `name.shadertoy.json`. Drag a file into **Medias** or a Media folder to
-create Shader Media in File mode. You can also choose a ShaderToy `.json` file in the Channel
-Inspector.
+Open [Shader Library](../../docs/reference/shader-library.md) beside **File Explorer** to browse
+online catalogs and drag shaders into **Medias**. Use **File Explorer** for local GLSL, ISF, and
+`name.shadertoy.json` files, or choose the file in the Channel Inspector.
 
 ### Media FX
 

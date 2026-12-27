@@ -3,6 +3,7 @@ import { channelOwner } from './media/hierarchy';
 import { appState, registerNodeInspectorMatcher, type UiNodeDto } from 'golden_ui';
 import { COMMAND_PARAMETER_FIELDS } from './media/generated/command-fields';
 import { ASSET_NODE_TYPE } from './media/generated/constants';
+import { shaderPointerParameters } from './shader/pointer-parameters';
 import {
 	children,
 	fieldForceType,
@@ -155,13 +156,22 @@ function visible(child: UiNodeDto) {
 		);
 		return child.meta.enabled || camera?.tags?.includes(field) === true;
 	}
-	if (source === 'Shader')
+	if (source === 'Shader') {
+		if (field === 'shader_pointer_smoothing')
+			return !!shaderPointerParameters(folder, (id) => session.getNodeData(id)).position;
+		if (field === 'shader_textures') {
+			return children(session, child).some(
+				(slot) =>
+					slot.meta.presentation?.show_in_inspector_content !== false &&
+					shaderTextureIsEditable(slot, media)
+			);
+		}
 		return (
 			field === 'shader_uniforms' ||
 			field === 'shader_input' ||
-			field === 'shader_textures' ||
 			field === (choice('shader_input') === 'File' ? 'shader_file' : 'shader_code')
 		);
+	}
 	if (source === 'KinectV2') {
 		if (field === 'kinect_mode') return true;
 		switch (choice('kinect_mode')) {
@@ -220,6 +230,14 @@ function visible(child: UiNodeDto) {
 		return choice('output_kind') !== 'Final' && field === 'output_item';
 	}
 	return false;
+}
+
+function shaderTextureIsEditable(slot: UiNodeDto, media: UiNodeDto | null | undefined) {
+	return (
+		slot.decl_id !== 'parameters/shader_textures/shader_texture_0' ||
+		!media ||
+		parent(media)?.node_type !== 'mapgyver.media.fx'
+	);
 }
 
 export function registerParameterVisibility() {
@@ -462,18 +480,20 @@ export function registerParameterVisibility() {
 			// means it has been expanded, even at a depth where other folders fold.
 			collapsedByDefault: false,
 			childFilter: (child) => {
-				if (child.decl_id !== 'parameters/shader_textures/shader_texture_0') return true;
 				const textures = parent(child);
 				const parameters = textures && parent(textures);
 				const channel = parameters && parent(parameters);
 				const media = channel && channelOwner(appState.session, channel);
-				return !media || parent(media)?.node_type !== 'mapgyver.media.fx';
+				return shaderTextureIsEditable(child, media);
 			}
 		}
 	);
 	registerNodeInspectorMatcher(
 		'mapgyver.shader-uniforms',
-		(node) => node.node_type === 'folder' && node.decl_id === 'parameters/shader_uniforms',
+		(node) =>
+			node.node_type === 'folder' &&
+			(node.decl_id === 'parameters/shader_uniforms' ||
+				node.decl_id.startsWith('parameters/shader_uniforms/@')),
 		{ collapsedByDefault: false }
 	);
 	registerNodeInspectorMatcher(

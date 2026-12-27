@@ -41,7 +41,7 @@ export function registerMediaContextMenus(
 			return mediaEditorsFor(session, node).map((editor) => ({
 				id: `open-${editor.panelId}`,
 				label: editor.label,
-				icon: openEditorIcon,
+				icon: editor.rowIcon ?? openEditorIcon,
 				action: () => {
 					closeMenu();
 					openMediaEditor(session, node, editor.panelId);

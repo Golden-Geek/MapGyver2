@@ -3,17 +3,18 @@ pub(crate) mod library;
 pub(crate) mod service;
 #[cfg(all(windows, feature = "native-video"))]
 pub(super) mod source;
+pub(super) mod textures;
 pub(super) mod uniforms;
 
 use golden_core::{
     engine::{ProjectNodeMeta, ProjectNodeRecord},
     node::{DeclId, Folder, Node, PresentationHint},
 };
-use golden_video::shader::FragmentFormat;
+use golden_video::shader::{FragmentFormat, FragmentUniform, TEXTURE_INPUTS};
 use std::borrow::Cow;
 
 pub(super) fn migrate_texture_folder(children: &[ProjectNodeRecord]) -> Result<Cow<'_, [ProjectNodeRecord]>, String> {
-    const FOLDER: &str = "parameters/shader_textures";
+    use textures::FOLDER;
     fn declaration(record: &ProjectNodeRecord) -> &str {
         record.meta.decl_id.as_ref().map_or("", |id| id.0.as_str())
     }
@@ -61,8 +62,9 @@ pub(super) fn migrate_texture_folder(children: &[ProjectNodeRecord]) -> Result<C
                 label: Some(folder.node_data().meta.label.clone()),
                 can_be_disabled: Some(false),
                 presentation: Some(PresentationHint {
-                    default_color: Some(crate::parameters::folder_colors::MEDIA),
+                    default_color: Some(crate::parameters::folder_colors::SHADER_TEXTURES),
                     collapsed: true,
+                    show_in_inspector_content: false,
                     ..Default::default()
                 }),
                 ..Default::default()
@@ -100,9 +102,15 @@ pub(super) fn detect(code: &str, file_hint: Option<FragmentFormat>, legacy: Frag
         return FragmentFormat::ShaderToy;
     }
     if code
-        .strip_prefix("/*")
-        .and_then(|body| body.split_once("*/"))
-        .and_then(|(header, _)| serde_json::from_str::<Value>(header).ok())
+        .lines()
+        .next()
+        .is_some_and(|line| line.trim_end() == "// @format ShaderToy")
+    {
+        return FragmentFormat::ShaderToy;
+    }
+    if golden_video::shader::isf_metadata(code)
+        .ok()
+        .and_then(|header| serde_json::from_str::<Value>(header).ok())
         .is_some_and(|metadata| {
             metadata.as_object().is_some_and(|object| {
                 object.is_empty()
@@ -169,9 +177,15 @@ pub(super) fn validate_code(code: &str) -> Result<(), String> {
 }
 
 #[derive(Default)]
+pub(super) struct Declarations {
+    uniforms: Vec<FragmentUniform>,
+    textures: [textures::Input; TEXTURE_INPUTS],
+}
+
+#[derive(Default)]
 pub(super) struct SchemaState {
     pub source: Option<(FragmentFormat, super::protocol::ShaderInput, Option<uuid::Uuid>)>,
-    pub declarations: Option<Result<std::sync::Arc<[golden_video::shader::FragmentUniform]>, String>>,
+    pub declarations: Option<Result<std::sync::Arc<Declarations>, String>>,
     pub error: Option<String>,
     pub pending: bool,
 }

@@ -2,11 +2,10 @@
 	import { appState, IconButton, type UiNodeDto } from 'golden_ui';
 	import { untrack } from 'svelte';
 	import { hasDesktopHost } from 'golden_ui/host/desktop';
-	import { extensionEditor } from './editors';
+	import { extensionEditor, mediaEditorsFor, openEditorIcon, openMediaEditor } from './editors';
 	import { hasGeneration, openGeneration } from './generation.svelte';
 	import generateIcon from '../icons/generate.svg';
 	import NodeAddButton from 'golden_ui/components/common/NodeAddButton.svelte';
-	import { mediaEditorsFor, openEditorIcon, openMediaEditor } from './editors';
 	import { useMediaActivity } from './activity.svelte';
 	import { mediaFxManager } from './tree';
 	import fxIcon from '../icons/fx/fx.svg';
@@ -90,7 +89,7 @@
 			{#each editors as editor (editor.panelId)}
 				<IconButton
 					class="media-tree-open-editor"
-					icon={editors.length > 1 ? editor.icon : openEditorIcon}
+					icon={editor.rowIcon ?? (editors.length > 1 ? editor.icon : openEditorIcon)}
 					label={editor.label}
 					onclick={(event) => {
 						event.stopPropagation();

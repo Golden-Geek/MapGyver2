@@ -93,20 +93,30 @@ committed results as app intents; typed command-node authoring remains in M04/1'
 
 ## Media, channels and Reference ownership
 
-The Shader Library uses Golden's File Explorer for local shader files. An app-owned desktop
-plugin browses VIDVOX's public ISF collection and the FragCoord public gallery. The plugin
+The Shader Library defaults to the [Official catalog](https://github.com/Golden-Geek/MapGyver2-Shader-Library)
+on desktop. Its app-owned plugin fetches a size-bounded catalog snapshot with ISF source, with
+Refresh fetching a new snapshot. Import embeds the selected revision and its license in the
+project. Providers share the same grid and list views. Both load previews near the viewport
+with bounded concurrency and caching. ISF.video supplies published gallery previews, and
+the desktop plugin renders an isolated still for compatible VIDVOX ISFs on D3D11. ISF image declarations
+and GLSL or ShaderToy source annotations name the existing texture parameters in the Inspector.
+See [shader library authoring and inputs](../reference/shader-library.md).
+Local shader files use Golden's File Explorer. The desktop plugin also
+browses VIDVOX's public ISF collection, ISF.video and the FragCoord public gallery. The plugin
 downloads selected source outside the engine. Dropping a result on Medias or a folder creates
 an embedded Shader Channel with its provenance and license in one Media edit. FragCoord imports
 require published source and a reuse license. Golden Video runs the imported GLSL Main and
 Common code with FragCoord's frame uniforms and lower-left coordinates. The gallery endpoint
 supplies pass source without the execution settings needed to import auxiliary passes faithfully.
 
-ShaderToy uses the authenticated Shadertoy.com API. The panel submits the app key to the desktop
-plugin for the current process. The plugin can also read `MAPGYVER_SHADERTOY_API_KEY` at startup.
-Only the provider receives the key. Projects contain the original render passes, shader author,
-source link and applicable terms link. Golden Video validates source declarations and pass metadata
+ShaderToy searches a local metadata index generated from a pinned GitHub archive. The desktop
+plugin fetches the selected source from that archive and requests published thumbnails by shader ID.
+Projects contain editable GLSL with the original render passes, shader author, archive reference,
+source link and applicable terms link. Pass comments preserve the wiring. Golden Video accepts
+older JSON sources and validates source declarations and pass metadata
 on the import path. The native renderer compiles the validated shader for its GPU. Users can bind
-any required Media textures in the Channel Inspector. The Shader Editor shows only the live canvas.
+any required Media textures in the Channel Inspector. The Shader Editor shows the live canvas
+and offers a per-channel Pointer Smoothing duration for shaders with position input.
 
 Channels are stable **concurrent output variants** within each media's Channels section.
 They are hidden from the Medias outliner and its creation actions, while remaining real

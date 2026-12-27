@@ -2,6 +2,7 @@ import {
 	appState,
 	extensionViews,
 	openExtensionView,
+	type ExtensionPanelResolver,
 	type UiNodeDto,
 	type WorkbenchSession
 } from 'golden_ui';
@@ -28,7 +29,26 @@ export const mediaEditors = {
 	Web: editor('Web', 'web-interaction', 'webInteraction', 'Web Interaction')
 };
 
-export const sceneEditor = editor('ParticleSystem', 'scene-editor', 'sceneEditor', '3D Editor');
+export const sceneEditor = editor('ParticleSystem', 'scene-editor', 'sceneEditor', 'Spatial Editor');
+
+type ExtensionView = ReturnType<typeof extensionViews>[number];
+
+export function isSpatialView(view: ExtensionView) {
+	return view.hostPanel
+		? view.hostPanel === 'mapgyver:spatial-editor'
+		: view.category === '3D';
+}
+
+export const resolveExtensionPanel: ExtensionPanelResolver = (view, target) => {
+	if (!isSpatialView(view)) return;
+	return {
+		panelType: sceneEditor.panelType,
+		panelId: view.hostPanel ? `${sceneEditor.panelId}:${view.id}` : sceneEditor.panelId,
+		title: view.label,
+		params: { editor: view.id, targetUuid: target?.uuid ?? null },
+		position: { referencePanelId: 'screen-warp', direction: 'within' }
+	};
+};
 
 const editorsByKind: Partial<Record<MediaKind, ReturnType<typeof editor>>> = mediaEditors;
 
@@ -45,12 +65,13 @@ export function extensionEditor(session: WorkbenchSession, node: UiNodeDto) {
 		children.find(isSettings);
 	if (!target) return;
 	const views = extensionViews(session).filter((view) => view.target === target.authored_type);
-	const view = views.find((item) => item.category === '3D') ?? views[0];
-	if (view) return { target, view, views };
+	const spatialView = views.find(isSpatialView);
+	const view = spatialView ?? views[0];
+	if (view) return { target, view, views, spatialView };
 }
 
 export function mediaEditorsFor(session: WorkbenchSession, node: UiNodeDto) {
-	const actions: { label: string; panelId: string; icon: string }[] = [];
+	const actions: { label: string; panelId: string; icon: string; rowIcon?: string }[] = [];
 	if (
 		node.node_type === 'mapgyver.media' &&
 		node.children.some((id) => session.getNodeData(id)?.node_type === 'golden.timeline.sequence')
@@ -59,10 +80,13 @@ export function mediaEditorsFor(session: WorkbenchSession, node: UiNodeDto) {
 	}
 	const extension = extensionEditor(session, node);
 	if (extension) {
-		if (extension.view.category === '3D') actions.push(sceneEditor);
 		for (const view of extension.views) {
-			if (view.category === '3D') continue;
-			actions.push({ label: `Open ${view.label}`, panelId: view.id, icon: openEditorIcon });
+			actions.push({
+				label: `Open ${view.label}`,
+				panelId: view.id,
+				icon: view.icon ?? openEditorIcon,
+				rowIcon: view.icon
+			});
 		}
 	} else if (!actions.length) {
 		const kind = mediaIconKind(node, (id) => session.getNodeData(id));
@@ -84,11 +108,11 @@ export function openMediaEditor(session: WorkbenchSession, node: UiNodeDto, pane
 	const extension = extensionEditor(session, current);
 	if (extension) {
 		session.selectNode(current.node_id);
-		if (panelId === sceneEditor.panelId) openPanel(sceneEditor);
-		else {
-			const view = extension.views.find((item) => item.id === panelId);
-			if (view) openExtensionView(session, view, extension.target);
-		}
+		const view = extension.views.find((item) => item.id === panelId);
+		if (!view) return;
+		const panel = resolveExtensionPanel(view, extension.target);
+		if (panel) showPanel(panel);
+		else openExtensionView(session, view, extension.target);
 		return;
 	}
 	const kind = mediaIconKind(current, (id) => session.getNodeData(id));

@@ -4,6 +4,9 @@
 	import { canDragOutlinerNode } from 'golden_ui/components/panels/outliner/drag-drop.ts';
 	import { createOutlinerHierarchyDrag } from 'golden_ui/components/panels/outliner/hierarchy-drag.svelte.ts';
 	import upIcon from '../icons/arrow-up-filled.svg';
+	import refreshIcon from '../icons/refresh-filled.svg';
+	import refreshAllIcon from '../icons/refresh-all-filled.svg';
+	import automaticIcon from '../icons/bolt-filled.svg';
 	import MediaTreeActions from './MediaTreeActions.svelte';
 	import ThumbnailSizeSlider from './ThumbnailSizeSlider.svelte';
 	import { useThumbnailSize } from './thumbnail-size.svelte';
@@ -15,6 +18,12 @@
 		query = $bindable(''),
 		createDisabled,
 		images,
+		queued,
+		automatic,
+		thumbnailControls,
+		hasMedia,
+		ontoggleautomatic,
+		onrefresh,
 		onfolder,
 		onvisibility
 	}: {
@@ -23,6 +32,12 @@
 		query?: string;
 		createDisabled: boolean;
 		images: ReadonlyMap<string, string | null>;
+		queued: ReadonlySet<string>;
+		automatic: boolean;
+		thumbnailControls: boolean;
+		hasMedia: boolean;
+		ontoggleautomatic: () => void;
+		onrefresh: (media?: string) => void;
 		onfolder: (folder: UiNodeDto | null) => void;
 		onvisibility: (media: string, visible: boolean) => void;
 	} = $props();
@@ -103,11 +118,28 @@
 
 <svelte:window ondragend={drag.end} />
 
-<div class="media-grid-header">
+<div class="gc-panel-toolbar media-grid-header">
 	<input type="search" aria-label="Search media" placeholder="Search media…" bind:value={query} />
 	{#if parent}<NodeAddButton node={parent} disabled={createDisabled} />{/if}
 </div>
-<ThumbnailSizeSlider />
+<div class="thumbnail-toolbar">
+	<ThumbnailSizeSlider />
+	<div class="thumbnail-actions" role="group" aria-label="Thumbnail generation">
+		<IconButton
+			icon={automaticIcon}
+			label="Automatically generate thumbnails"
+			title={automatic
+				? 'Automatic thumbnails · switch to manual'
+				: 'Manual thumbnails · switch to automatic'}
+			aria-pressed={automatic}
+			onclick={ontoggleautomatic} />
+		<IconButton
+			icon={refreshAllIcon}
+			label="Generate all thumbnails"
+			disabled={!thumbnailControls || !hasMedia}
+			onclick={() => onrefresh()} />
+	</div>
+</div>
 {#if folder}
 	<div class="folder-bar">
 		<IconButton icon={upIcon} label="Parent folder" onclick={goUp} />
@@ -138,6 +170,7 @@
 					class="media-grid-card"
 					class:select-cover={!isFolder(node)}
 					class:selected={session?.isNodeSelected(node.node_id)}
+					title={node.meta.label}
 					data-node-id={node.node_id}
 					data-node-context-child-creation={isFolder(node) ? undefined : 'false'}
 					ondragover={(event) => drag.over(node, event, cardDropZone(node, event))}
@@ -158,6 +191,17 @@
 								<img src={getIconURLForNode(node)} alt="" />
 							{/if}
 						</div>
+						<IconButton
+							class="media-card-refresh"
+							icon={refreshIcon}
+							label={queued.has(node.uuid)
+								? `Generating thumbnail for ${node.meta.label}`
+								: `Regenerate thumbnail for ${node.meta.label}`}
+							disabled={!thumbnailControls || queued.has(node.uuid)}
+							onclick={(event) => {
+								event.stopPropagation();
+								onrefresh(node.uuid);
+							}} />
 					{:else}
 						<div class="cover" aria-hidden="true">
 							<img src={getIconURLForNode(node)} alt="" />
@@ -170,7 +214,7 @@
 						renderNodeChildren={false}
 						canRenderNodeChildren={() => false}
 						nodeFilter={(sibling) => items.includes(sibling)}
-						rowSupplementComponent={MediaTreeActions}
+						rowSupplementComponent={isFolder(node) ? null : MediaTreeActions}
 						nodeDraggable={canDrag}
 						nodeSourceDraggable={isMediaSource}
 						activeDragNodeIds={drag.sourceIds}
@@ -186,7 +230,7 @@
 </div>
 
 <style>
-	.media-grid-header,
+	.thumbnail-toolbar,
 	.folder-bar {
 		display: flex;
 		align-items: center;
@@ -195,10 +239,20 @@
 	.media-grid-header {
 		padding-inline-end: 2rem;
 	}
-	.media-grid-header input {
-		flex: 1;
-		min-width: 0;
-		padding: 0.25rem;
+	.thumbnail-toolbar {
+		flex-wrap: wrap;
+		justify-content: space-between;
+		gap: 0 0.25rem;
+		padding-inline-end: 0.35rem;
+	}
+	.thumbnail-actions {
+		display: flex;
+		gap: 0.15rem;
+		margin-inline-start: auto;
+	}
+	.thumbnail-actions :global([aria-pressed='true']) {
+		background: var(--gc-control-hover-background, #ffffff18);
+		box-shadow: inset 0 -2px var(--gc-color-selection);
 	}
 	.folder-bar {
 		padding: 0.2rem 0.4rem 0;
@@ -224,6 +278,7 @@
 	}
 	.media-grid-card {
 		position: relative;
+		container: media-card / inline-size;
 		min-width: 0;
 		border: 1px solid var(--gc-border-color, #555);
 		border-radius: 0.35rem;
@@ -237,6 +292,7 @@
 		place-items: center;
 		width: 100%;
 		aspect-ratio: 16 / 9;
+		grid-template: minmax(0, 1fr) / minmax(0, 1fr);
 		overflow: hidden;
 		border-radius: 0.3rem 0.3rem 0 0;
 		background: var(--gc-color-background, #161616);
@@ -260,7 +316,74 @@
 	}
 	.media-grid-card :global(.outliner-item-content) {
 		position: static;
-		padding-inline-start: 0.25rem;
+		flex-wrap: nowrap;
+		gap: 0 0.15rem;
+		padding: 0.15rem 0.2rem;
+	}
+	.media-grid-card :global(.outliner-item-icon) {
+		display: none;
+	}
+	.media-grid-card :global(.outliner-item-label),
+	.media-grid-card :global(.outliner-item-rename-input) {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+	.media-grid-card :global(.outliner-item-label) {
+		display: block;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.media-grid-card :global(.outliner-item-trailing) {
+		flex: 0 0 auto;
+		justify-content: flex-end;
+	}
+	.media-grid-card :global(.outliner-item-trailing:not(:has(button, img, [role='img']))) {
+		display: none;
+	}
+	.media-grid-card :global(.outliner-item-supplement) {
+		min-width: 0;
+	}
+	.media-grid-card :global(.media-tree-actions),
+	.media-grid-card :global(.media-tree-actions .action-slot) {
+		display: flex;
+		gap: 0.1rem;
+	}
+	.media-grid-card :global(.media-tree-actions > :empty) {
+		display: none;
+	}
+	@container media-card (max-width: 9rem) {
+		.media-grid-card :global(.outliner-item-content) {
+			padding: 0.05rem 0.12rem;
+		}
+		.media-grid-card :global(.media-tree-actions .action-slot) {
+			display: none;
+		}
+		.media-grid-card :global(.outliner-item-supplement:not(:has(.live-slot > *, .fx-slot > *))) {
+			display: none;
+		}
+	}
+	.media-grid-card :global(.media-card-refresh) {
+		position: absolute;
+		inset: 0.22rem 0.22rem auto auto;
+		z-index: 1;
+		opacity: 0;
+		pointer-events: none;
+		background: color-mix(in srgb, var(--gc-color-background, #161616) 85%, transparent);
+	}
+	.media-grid-card:is(:hover, :focus-within) :global(.media-card-refresh),
+	.media-grid-card :global(.media-card-refresh:focus-visible) {
+		opacity: 1;
+		pointer-events: auto;
+	}
+	.media-grid-card:hover :global(.media-card-refresh:disabled) {
+		opacity: 0.5;
+	}
+	@media (hover: none) {
+		.media-grid-card :global(.media-card-refresh) {
+			opacity: 1;
+			pointer-events: auto;
+		}
 	}
 	/* Keep the standard row button as the hit target for the image, including source drags. */
 	.select-cover :global(.outliner-item-label)::before {

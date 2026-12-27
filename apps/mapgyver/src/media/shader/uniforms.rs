@@ -1,4 +1,6 @@
-use std::{collections::BTreeMap, sync::Arc};
+#[cfg(all(windows, feature = "native-video"))]
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use golden_core::{
     node::{DeclId, Node, NodeId},
@@ -114,60 +116,43 @@ pub(in crate::media) fn capture_with_samples(
     )
 }
 
-pub(in crate::media) fn declarations(format: FragmentFormat, code: &str) -> Result<Arc<[FragmentUniform]>, String> {
+pub(in crate::media) fn declarations(format: FragmentFormat, code: &str) -> Result<Arc<super::Declarations>, String> {
     if code.trim().is_empty() {
         return Ok(Arc::default());
     }
     let mut uniforms = golden_video::shader::inspect_uniforms(format, code).map_err(|error| error.to_string())?;
-    if format != FragmentFormat::Isf {
-        let mut labels = BTreeMap::new();
-        let mut collect = |code: &str| {
-            for line in code.lines() {
-                let Some(annotation) = line.trim_start().strip_prefix("// @label ") else {
-                    continue;
-                };
-                let Some((name, label)) = annotation.trim().split_once(char::is_whitespace) else {
-                    continue;
-                };
-                labels.entry(name.to_owned()).or_insert_with(|| label.trim().to_owned());
-            }
-        };
-        if format == FragmentFormat::ShaderToy
-            && code.trim_start_matches('\u{feff}').trim_start().starts_with(['{', '['])
-        {
-            if let Ok(document) = serde_json::from_str::<serde_json::Value>(code.trim_start_matches('\u{feff}')) {
-                let shader = document.get("Shader").or_else(|| document.get(0)).unwrap_or(&document);
-                if let Some(passes) = shader.get("renderpass").and_then(serde_json::Value::as_array) {
-                    for pass in passes {
-                        if let Some(code) = pass.get("code").and_then(serde_json::Value::as_str) {
-                            collect(code);
-                        }
-                    }
-                }
-            }
-        } else {
-            collect(code);
-        }
+    let textures = if format == FragmentFormat::Isf {
+        super::textures::isf_inputs(code)
+    } else {
+        let annotations = super::textures::Annotations::read(format, code);
+        let names = golden_video::shader::inspect_texture_inputs(format, code).map_err(|error| error.to_string())?;
+        let textures = annotations.texture_inputs(names);
         for uniform in &mut uniforms {
-            uniform.label = labels.remove(&uniform.name);
+            if let Some(label) = annotations.labels.get(&uniform.name) {
+                uniform.label = Some(label.clone());
+            }
         }
-    }
-    Ok(uniforms.into())
+        textures
+    };
+    Ok(Arc::new(super::Declarations { uniforms, textures }))
 }
 
 pub(in crate::media) fn sync(
     ctx: &mut ProcessCtx,
     channel: NodeId,
-    uniforms: &[FragmentUniform],
+    declarations: &super::Declarations,
     refresh_defaults: bool,
 ) -> bool {
     source_parameters::sync(
         ctx,
         channel,
-        FOLDER,
-        "Shader Parameters",
-        is_uniform,
-        uniforms.iter().map(|uniform| {
+        source_parameters::Schema {
+            root_key: FOLDER,
+            root_label: "Shader Parameters",
+            owned: is_uniform,
+            group_colors: crate::parameters::folder_colors::SHADER_PARAMETER_GROUPS,
+        },
+        declarations.uniforms.iter().map(|uniform| {
             let label = uniform
                 .label
                 .as_deref()

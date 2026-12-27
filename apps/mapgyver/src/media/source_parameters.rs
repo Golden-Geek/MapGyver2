@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use golden_core::{
+    color::Color,
     edit::{Edit, NodeTree},
     node::{DeclId, Folder, Node, NodeId, NodeMetaPatch},
     parameter::Parameter,
@@ -29,11 +30,19 @@ pub(super) struct Declared {
     pub parameter: Parameter,
 }
 
+pub(super) struct Schema<'a> {
+    pub root_key: &'a str,
+    pub root_label: &'a str,
+    pub owned: fn(&str) -> bool,
+    pub group_colors: &'a [Color],
+}
+
 enum Entry {
     Group {
         key: String,
         label: String,
         children: Vec<Entry>,
+        color: Option<Color>,
     },
     Value(Parameter),
 }
@@ -55,8 +64,13 @@ impl Entry {
 
     fn into_tree(self) -> NodeTree {
         match self {
-            Self::Group { key, label, children } => {
-                let mut tree = folder(&key, &label);
+            Self::Group {
+                key,
+                label,
+                children,
+                color,
+            } => {
+                let mut tree = folder(&key, &label, color);
                 tree.children = children.into_iter().map(Self::into_tree).collect();
                 tree
             }
@@ -65,11 +79,11 @@ impl Entry {
     }
 }
 
-fn folder(key: &str, label: &str) -> NodeTree {
+fn folder(key: &str, label: &str, color: Option<Color>) -> NodeTree {
     let mut folder = Folder::new_schema_owned(label);
     let meta = &mut folder.node_data_mut().meta;
     meta.decl_id = DeclId(key.into());
-    meta.presentation.default_color = Some(crate::parameters::folder_colors::MEDIA);
+    meta.presentation.default_color = Some(color.unwrap_or(crate::parameters::folder_colors::MEDIA));
     NodeTree::new(folder)
 }
 
@@ -85,6 +99,7 @@ fn insert(entries: &mut Vec<Entry>, folder_key: &str, path: &[&str], mut paramet
                     key: key.clone(),
                     label: (*group).into(),
                     children: Vec::new(),
+                    color: None,
                 });
                 entries.len() - 1
             });
@@ -97,7 +112,7 @@ fn insert(entries: &mut Vec<Entry>, folder_key: &str, path: &[&str], mut paramet
     }
 }
 
-fn unique_labels(entries: &mut [Entry]) {
+fn prepare_entries(entries: &mut [Entry], group_colors: &[Color], group_index: &mut usize) {
     let mut used = HashSet::new();
     for entry in entries {
         let base = entry.label().to_owned();
@@ -111,10 +126,15 @@ fn unique_labels(entries: &mut [Entry]) {
             Entry::Group {
                 label: group_label,
                 children,
+                color,
                 ..
             } => {
                 *group_label = label;
-                unique_labels(children);
+                if !group_colors.is_empty() {
+                    *color = Some(group_colors[*group_index % group_colors.len()]);
+                    *group_index += 1;
+                }
+                prepare_entries(children, group_colors, group_index);
             }
             Entry::Value(parameter) => parameter.node_data_mut().meta.label = label,
         }
@@ -146,12 +166,16 @@ pub(super) fn descendants<'a>(
 pub(super) fn sync(
     ctx: &mut ProcessCtx,
     channel: NodeId,
-    root_key: &str,
-    root_label: &str,
-    owned: fn(&str) -> bool,
+    schema: Schema<'_>,
     declared: impl IntoIterator<Item = Declared>,
     refresh_defaults: bool,
 ) -> bool {
+    let Schema {
+        root_key,
+        root_label,
+        owned,
+        group_colors,
+    } = schema;
     let Some(tree) = ctx.tree_snapshot() else { return true };
     let Some(parent) = tree.find_child_by_decl_id(channel, "parameters") else {
         return true;
@@ -167,7 +191,8 @@ pub(super) fn sync(
         };
         insert(&mut entries, root_key, path, parameter);
     }
-    unique_labels(&mut entries);
+    let mut group_index = 0;
+    prepare_entries(&mut entries, group_colors, &mut group_index);
     let mut current = descendants(tree, parent, owned)
         .map(|node| (node.decl_id.as_str(), node))
         .collect::<HashMap<_, _>>();
@@ -197,7 +222,7 @@ pub(super) fn sync(
             }
         }
     } else if !entries.is_empty() {
-        let mut root = folder(root_key, root_label);
+        let mut root = folder(root_key, root_label, None);
         // Existing Web Parameters in older projects are direct children.
         if current.is_empty() {
             root.children = entries.into_iter().map(Entry::into_tree).collect();
@@ -294,11 +319,18 @@ fn reconcile(
             });
             continue;
         }
-        if existing.label != entry.label() {
+        let mut presentation = existing.presentation.clone();
+        if let Entry::Group { color: Some(color), .. } = &entry {
+            presentation.default_color = Some(*color);
+        }
+        let label_changed = existing.label != entry.label();
+        let presentation_changed = existing.presentation != presentation;
+        if label_changed || presentation_changed {
             edits.push(Edit::PatchMeta {
                 node: existing.id,
                 patch: NodeMetaPatch {
-                    label: Some(entry.label().into()),
+                    label: label_changed.then(|| entry.label().into()),
+                    presentation: presentation_changed.then_some(presentation),
                     ..Default::default()
                 },
             });
@@ -333,7 +365,13 @@ fn add_missing_groups(
     edits: &mut Vec<Edit>,
 ) {
     for entry in entries {
-        let Entry::Group { key, label, children } = entry else {
+        let Entry::Group {
+            key,
+            label,
+            children,
+            color,
+        } = entry
+        else {
             continue;
         };
         if let Some(node) = current.get(key.as_str()) {
@@ -342,7 +380,7 @@ fn add_missing_groups(
             edits.push(Edit::AddNodeTree {
                 parent,
                 prev_sibling: None,
-                tree: folder(key, label),
+                tree: folder(key, label, *color),
             });
         }
     }

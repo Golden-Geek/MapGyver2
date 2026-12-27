@@ -21,7 +21,8 @@ import matrix from './nodes/matrix.svg';
 import video from './nodes/video.svg';
 import webcam from './nodes/webcam.svg';
 import recorder from './nodes/recorder.svg';
-import { mediaIconKind } from './media-kind';
+import { extensionMediaIcon, mediaIconKind } from './media-kind';
+import { mediaManagerNode } from '../media/add-menu';
 import channel from './channel.svg';
 import reference from 'golden_ui/style/icons/parameter/reference.svg';
 import shader from './nodes/shader.svg';
@@ -58,6 +59,9 @@ export const treeIcons: NodeIconSet = {
 		const particle = resolveParticleIcon(node, lookup);
 		if (particle) return particle;
 		const kind = mediaIconKind(node, lookup);
+		if (kind === 'Extension') {
+			return extensionMediaIcon(node, lookup, mediaManagerNode(session)) ?? mediaIcons.Extension;
+		}
 		return kind ? mediaIcons[kind] : null;
 	},
 	categories: {

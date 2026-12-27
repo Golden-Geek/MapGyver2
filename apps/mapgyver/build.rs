@@ -63,14 +63,20 @@ fn main() -> std::io::Result<()> {
         })?;
     }
     let shader_library = tauri_build::InlinedPlugin::new().commands(&[
+        "browse_mapgyver",
+        "load_mapgyver",
+        "load_mapgyver_thumbnail",
         "browse_isf",
         "load_isf",
+        "load_isf_thumbnail",
+        "browse_isf_video",
+        "load_isf_video",
+        "load_isf_video_thumbnail",
         "browse_fragcoord",
         "load_fragcoord",
-        "shadertoy_key_configured",
-        "set_shadertoy_key",
         "browse_shadertoy",
         "load_shadertoy",
+        "load_shadertoy_thumbnail",
     ]);
     let recorder = tauri_build::InlinedPlugin::new().commands(&["open_recording"]);
     let file_preview = tauri_build::InlinedPlugin::new().commands(&["video_frame", "shader_frame", "stop_shader"]);

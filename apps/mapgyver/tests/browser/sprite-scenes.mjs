@@ -227,9 +227,11 @@ try {
 	await page
 		.getByRole('region', { name: 'Medias', exact: true })
 		.locator(`[data-tree-node-id="${root.node_id}"]`)
-		.getByRole('button', { name: 'Open 3D Editor', exact: true })
+		.getByRole('button', { name: helix ? 'Open 3D Editor' : 'Open Point Cloud Editor', exact: true })
 		.click();
-	const panel = page.locator('[data-panel-id="scene-editor"]');
+	const panel = page.locator(
+		`[data-panel-id="${helix ? 'scene-editor' : 'scene-editor:studio.point-cloud:scene'}"]`
+	);
 	const canvas = panel.getByRole('application', { name: 'Scene 3D viewport' });
 	const buttonInScene = (name) => panel.getByRole('button', { name, exact: true });
 	const row = (node) =>
