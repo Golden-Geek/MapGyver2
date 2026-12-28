@@ -793,6 +793,24 @@ async function checkOtherEffects() {
 	await remove(threshold);
 
 	const highlights = await create('Bloom quality test');
+	const squareHighlight = `void main() {
+		vec2 delta = abs(gl_FragCoord.xy - vec2(32.0, 16.0));
+		float bright = float(delta.x < 2.0 && delta.y < 2.0);
+		fragColor = vec4(vec3(bright), 1.0);
+	}`;
+	await shader(highlights, squareHighlight);
+	nodes = await graph();
+	const bloom = await addEffect('bloom', highlights);
+	const bloomQuality = child(nodes, bloom, 'quality');
+	assert.equal(bloomQuality.data.param.value.Enum, 'Medium');
+	observations.push(
+		await preview(
+			highlights,
+			'Bloom Medium draws a halo at the default quality',
+			([a, b]) => white(a) && b.every((component) => component > 25),
+			[sample(32), sample(37)]
+		)
+	);
 	await shader(
 		highlights,
 		`void main() {
@@ -800,10 +818,6 @@ async function checkOtherEffects() {
 		fragColor = vec4(vec3(bright), 1.0);
 	}`
 	);
-	nodes = await graph();
-	const bloom = await addEffect('bloom', highlights);
-	const bloomQuality = child(nodes, bloom, 'quality');
-	assert.equal(bloomQuality.data.param.value.Enum, 'Medium');
 	await set(bloomQuality, { Enum: 'Low' });
 	observations.push(
 		await preview(
@@ -823,6 +837,40 @@ async function checkOtherEffects() {
 		)
 	);
 	await remove(bloom);
+
+	await shader(highlights, squareHighlight);
+	const blur = await addEffect('blur', highlights);
+	const blurSamples = [sample(36), [0.5, 20 / 32]];
+	const softened = (rgb) => rgb.every((component) => component > 30 && component < 200);
+	observations.push(
+		await preview(
+			highlights,
+			'Standard Blur softens both axes',
+			([horizontal, vertical]) => softened(horizontal) && softened(vertical),
+			blurSamples
+		)
+	);
+	await set(child(nodes, blur, 'blur_type'), { Enum: 'Directional' });
+	observations.push(
+		await preview(
+			highlights,
+			'Directional Blur at zero degrees softens the horizontal axis',
+			([horizontal, vertical]) => softened(horizontal) && black(vertical),
+			blurSamples
+		)
+	);
+	await set(child(nodes, blur, 'blur_type'), { Enum: 'Radial' });
+	await set(child(nodes, blur, 'radius'), { Float: 100 });
+	observations.push(
+		await preview(
+			highlights,
+			'Radial Blur stretches the highlight outward from its center',
+			softened,
+			[sample(39)]
+		)
+	);
+	await remove(blur);
+
 	const bars = await create('FX test bars');
 	await shader(
 		bars,
@@ -1033,6 +1081,53 @@ async function checkOtherEffects() {
 		await preview(bars, 'A stopped Strobe passes the source through', red, [sample(4)])
 	);
 	await remove(strobe);
+
+	const mirror = await addEffect('mirror', bars);
+	observations.push(
+		await preview(bars, 'Mirror reverses the order of the horizontal bars', white, [sample(4)])
+	);
+	await remove(mirror);
+	const kaleidoscope = await addEffect('kaleidoscope', bars);
+	await set(child(nodes, kaleidoscope, 'segments'), { Int: 2 });
+	observations.push(
+		await preview(
+			bars,
+			'Kaleidoscope repeats the right-hand wedge on the left',
+			([left, right]) => white(left) && white(right),
+			[sample(4), sample(60)]
+		)
+	);
+	await remove(kaleidoscope);
+
+	await color([1, 0, 0, 1]);
+	const hsl = await addEffect('hsl');
+	await set(child(nodes, hsl, 'hue'), { Float: 120 });
+	observations.push(await preview(reference, 'HSL shifts red to green', green));
+	await remove(hsl);
+	await color([0.25, 0.25, 0.25, 1]);
+	const levels = await addEffect('levels');
+	await set(child(nodes, levels, 'gamma'), { Float: 2 });
+	observations.push(
+		await preview(reference, 'Levels gamma lifts quarter intensity to half', (rgb) =>
+			near(rgb, [188, 188, 188])
+		)
+	);
+	await remove(levels);
+	await color([1, 1, 1, 1]);
+	const curves = await addEffect('curves');
+	const master = child(nodes, curves, 'master');
+	const endKey = nodes.find(
+		(node) =>
+			master.children.includes(node.node_id) &&
+			child(nodes, node, 'position')?.data.param.value.Float === 1
+	);
+	await set(child(nodes, endKey, 'value'), { Float: 0.25 });
+	observations.push(
+		await preview(reference, 'The master curve maps white to quarter intensity', (rgb) =>
+			near(rgb, [137, 137, 137])
+		)
+	);
+	await remove(curves);
 	return observations;
 }
 

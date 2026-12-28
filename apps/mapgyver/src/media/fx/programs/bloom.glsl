@@ -10,14 +10,20 @@
         {"TARGET":"glow","FLOAT":true,"WIDTH":"$WIDTH/$downsample","HEIGHT":"$HEIGHT/$downsample"}, {}
     ]
 }*/
-vec4 gaussian(texture2D source, vec2 uv, vec2 axis) {
+vec4 gaussian(vec2 uv, vec2 axis) {
     vec4 sum = vec4(0.0);
     float weights = 0.0;
     int half_taps = 24 / downsample;
     for (int i = -half_taps; i <= half_taps; ++i) {
         float t = float(i) / float(half_taps);
         float w = exp(-2.0 * t * t);
-        vec4 c = IMG_NORM_PIXEL(source, uv + t * axis);
+        vec2 tap = uv + t * axis;
+        vec4 c;
+        if (PASSINDEX == 1) {
+            c = IMG_NORM_PIXEL(highlights, tap);
+        } else {
+            c = IMG_NORM_PIXEL(horizontal_glow, tap);
+        }
         sum += vec4(c.rgb * c.a, c.a) * w;
         weights += w;
     }
@@ -38,9 +44,9 @@ void main() {
         }
         gl_FragColor = vec4(highlight.rgb / max(highlight.a, 0.000001), highlight.a);
     } else if (PASSINDEX == 1) {
-        gl_FragColor = gaussian(highlights, uv, vec2(radius / IMG_SIZE(image).x, 0.0));
+        gl_FragColor = gaussian(uv, vec2(radius / IMG_SIZE(image).x, 0.0));
     } else if (PASSINDEX == 2) {
-        gl_FragColor = gaussian(horizontal_glow, uv, vec2(0.0, radius / IMG_SIZE(image).y));
+        gl_FragColor = gaussian(uv, vec2(0.0, radius / IMG_SIZE(image).y));
     } else {
         vec4 c = IMG_NORM_PIXEL(image, uv);
         vec4 bloom = IMG_NORM_PIXEL(glow, uv);
