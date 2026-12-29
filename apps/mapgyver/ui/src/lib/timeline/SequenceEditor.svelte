@@ -59,6 +59,8 @@
 		ContextMenu,
 		type ContextMenuAnchor,
 		type ContextMenuItem,
+		readNodeDragPayload,
+		resolveDragNode,
 		registerCommandHandler,
 		requestRemoveNodesById,
 		type UiNodeDto
@@ -639,6 +641,55 @@
 				start
 			);
 	}
+	function dropPreset(layer: UiNodeDto, event: DragEvent) {
+		if (!isPresetLayer(layer.node_type) || isTimelineLocked(layer.node_id) || session.hasActiveEditSession)
+			return;
+		const graph = session.graph.state;
+		const preset = resolveDragNode(graph, readNodeDragPayload(event), session);
+		if (preset?.node_type !== 'preset') return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (event.type === 'dragover') {
+			if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+			return;
+		}
+		const value = { kind: 'reference' as const, uuid: preset.uuid, relative_path_from_root: [] };
+		const target = (event.target as Element).closest<HTMLElement>('[data-preset-block]');
+		const block = graph.nodesById.getByUuid(target?.dataset.presetBlock ?? '');
+		if (block) {
+			if (isPresetBlock(block.node_type) && layer.children.includes(block.node_id)) {
+				void send(set(block, 'preset', value));
+			}
+			return;
+		}
+		const position = positionAt(event);
+		if (position == null) return;
+		const start = Math.min(position, duration - 1000 / fps);
+		void send({
+			kind: 'createUserItem',
+			parent: layer.node_id,
+			node_type: presetBlock,
+			initial_params: [
+				{ decl_id: 'preset', value },
+				{ decl_id: 'timing/start_ms', value: { kind: 'float', value: frameTime(start, fps) } },
+				{
+					decl_id: 'timing/length_ms',
+					value: { kind: 'float', value: frameTime(Math.min(1000, duration - start), fps) }
+				}
+			]
+		});
+	}
+	function blockLabel(block: DisplayBlock) {
+		const label = block.title ?? block.node.meta.label;
+		if (isPresetBlock(block.node.node_type)) {
+			const reference = read(block.node, 'preset');
+			if (reference?.kind === 'reference') {
+				const name = session.graph.state.nodesById.getByUuid(reference.uuid)?.meta.label;
+				if (name) return label === 'Preset Block' || label === name ? name : `${label} · ${name}`;
+			}
+		}
+		return label;
+	}
 	function set(node: UiNodeDto, key: string, value: ParamValue): ParameterEdit {
 		const parameter = param(node, key);
 		if (!parameter) throw Error('Missing timeline parameter ' + key);
@@ -659,7 +710,7 @@
 	}
 	function create(parent: UiNodeDto, type: string, key?: string, time = position, flagY?: number) {
 		if (isTimelineLocked(parent.node_id)) return;
-		const clip = type === clipBlock;
+		const clip = type === clipBlock || isPresetBlock(type);
 		if (clip) time = Math.min(time, duration - 1000 / fps);
 		void send({
 			kind: 'createUserItem',
@@ -1656,6 +1707,7 @@
 						style:--slot-top={row.slots ? (100 * (block.slot ?? 0)) / row.slots + '%' : undefined}
 						style:--slot-height={row.slots ? 100 / row.slots + '%' : undefined}
 						data-timeline-clip={block.node.node_type === clipBlock ? block.node.uuid : undefined}
+						data-preset-block={isPresetBlock(block.node.node_type) ? block.node.uuid : undefined}
 						class:disabled-clip={block.node.node_type === clipBlock && !block.node.meta.enabled}
 						data-sequence-block={isFileBlock(block.node.node_type) ? block.node.uuid : undefined}
 						data-audio-block={audio ? block.node.uuid : undefined}>
@@ -1664,7 +1716,7 @@
 							sourceDuration={mediaDurations.get(block.node.uuid)}
 							timelineDuration={duration}
 							{view}
-							label={block.title ?? block.node.meta.label}
+							label={blockLabel(block)}
 							labelIcon={audio
 								? audioIcon
 								: isPresetBlock(block.node.node_type)
@@ -1826,6 +1878,8 @@
 						class="block-track"
 						data-clip-layer={row.node.node_type === clipLayer ? row.node.uuid : undefined}
 						role="presentation"
+						ondragover={(event) => dropPreset(row.node, event)}
+						ondrop={(event) => dropPreset(row.node, event)}
 						ondblclick={(event) => {
 							if (row.sources && !(event.target as Element).closest('.block')) detail = true;
 							else addBlockAt(row.node, event);

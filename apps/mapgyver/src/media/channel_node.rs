@@ -561,9 +561,10 @@ impl ChannelNode {
         &self,
         media: &super::MediaNode,
         engine: &crate::app::AppEngine,
-        values: &super::sequence::animation::Samples,
+        sampled: &super::sequence::preset_track::SampledSettings,
     ) -> ChannelDefinition {
-        let size = media.size_policy(engine);
+        let values = &sampled.values;
+        let size = media.size_policy_with_samples(engine, sampled);
         let canvas = match size {
             SizePolicy::Automatic => super::resolution::default_canvas(),
             SizePolicy::Fixed { extent } => extent,

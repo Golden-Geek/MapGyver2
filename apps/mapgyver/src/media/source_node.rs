@@ -151,14 +151,29 @@ pub(crate) fn routing_enabled(engine: &AppEngine, node: &dyn Node) -> bool {
     if node.node_data().effective_enabled {
         return true;
     }
-    if !node.node_data().meta.enabled {
+    routing_enabled_using(engine, node, |node| node.node_data().meta.enabled)
+}
+
+pub(super) fn sampled_routing_enabled(
+    engine: &AppEngine,
+    node: &dyn Node,
+    settings: &super::sequence::preset_track::SampledSettings,
+) -> bool {
+    if settings.enabled.is_empty() {
+        return routing_enabled(engine, node);
+    }
+    routing_enabled_using(engine, node, |node| settings.node_enabled(node))
+}
+
+fn routing_enabled_using(engine: &AppEngine, node: &dyn Node, enabled: impl Fn(&dyn Node) -> bool) -> bool {
+    if !enabled(node) {
         return false;
     }
     let mut parent = node.node_data().parent;
     while let Some(id) = parent {
         let Some(node) = engine.nodes.get(id) else { return false };
         // Matrix visibility does not implicitly Stop a launched clip or its app demand.
-        if !node.node_data().meta.enabled && !matches!(node, AppNode::MatrixElement(_) | AppNode::MatrixCell(_)) {
+        if !enabled(node) && !matches!(node, AppNode::MatrixElement(_) | AppNode::MatrixCell(_)) {
             return false;
         }
         parent = node.node_data().parent;

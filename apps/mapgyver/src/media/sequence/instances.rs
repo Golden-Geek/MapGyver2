@@ -61,8 +61,8 @@ pub(in crate::media) struct PlaybackChannels<'a> {
     #[cfg(particle_gpu)]
     clocks: HashMap<Uuid, std::sync::Arc<LiveBlock>>,
     aliases: HashMap<ChannelReference, (ChannelReference, BlockTime)>,
-    values: HashMap<Uuid, super::animation::Samples>,
-    empty: super::animation::Samples,
+    settings: HashMap<Uuid, super::preset_track::SampledSettings>,
+    empty: super::preset_track::SampledSettings,
     layers: HashMap<ChannelReference, (golden_video::Extent2D, super::VisualInstances)>,
 }
 
@@ -78,14 +78,19 @@ impl<'a> PlaybackChannels<'a> {
             #[cfg(particle_gpu)]
             clocks: HashMap::new(),
             aliases: HashMap::new(),
-            values: HashMap::new(),
+            settings: HashMap::new(),
             empty: Default::default(),
             layers: HashMap::new(),
         }
     }
 
     pub fn values(&self, time: Option<BlockTime>) -> &super::animation::Samples {
-        time.and_then(|time| self.values.get(&time.path)).unwrap_or(&self.empty)
+        &self.settings(time).values
+    }
+
+    pub fn settings(&self, time: Option<BlockTime>) -> &super::preset_track::SampledSettings {
+        time.and_then(|time| self.settings.get(&time.path))
+            .unwrap_or(&self.empty)
     }
 
     pub fn position(&self, time: Option<BlockTime>) -> Option<u64> {
@@ -114,9 +119,9 @@ impl<'a> PlaybackChannels<'a> {
         reference
     }
 
-    pub(super) fn set_values(&mut self, time: BlockTime, values: super::animation::Samples) {
-        if !values.is_empty() {
-            self.values.insert(time.path, values);
+    pub(super) fn set_settings(&mut self, time: BlockTime, settings: super::preset_track::SampledSettings) {
+        if !settings.is_empty() {
+            self.settings.insert(time.path, settings);
         }
     }
 
@@ -154,7 +159,7 @@ impl<'a> PlaybackChannels<'a> {
         let Some(AppNode::Media(media)) = media else {
             return Ok(source);
         };
-        if self.values(Some(time)).is_empty()
+        if self.settings(Some(time)).is_empty()
             && !(media.kind() == MediaKind::Extension && super::sequence_node(self.engine, media.id()).is_ok())
             && !matches!(
                 media.kind(),

@@ -897,10 +897,9 @@ impl Owner {
         if routes_changed
             || root_changed
             || record_changed
-            || !self
-                .captured
-                .as_ref()
-                .is_some_and(|capture| capture.is_current_at(runtime.extension_registry().epoch()))
+            || !self.captured.as_ref().is_some_and(|capture| {
+                capture.is_current_at(runtime.extension_registry().epoch()) && !capture.channels.needs_live_sample()
+            })
         {
             let mut sources = routes.iter().map(|route| route.source).collect::<Vec<_>>();
             #[cfg(portable_preview)]

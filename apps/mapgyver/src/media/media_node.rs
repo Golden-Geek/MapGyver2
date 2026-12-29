@@ -103,7 +103,9 @@ pub struct MediaNode {
     #[state(default = RevisionSource::default())]
     membership: RevisionSource,
     #[state(default = OnceLock::new())]
-    pub(super) sampled_transport: OnceLock<(golden_core::node::NodeId, golden_core::node::NodeId)>,
+    sampled_transport: OnceLock<(golden_core::node::NodeId, golden_core::node::NodeId)>,
+    #[state(default = RevisionSource::default())]
+    playhead_feedback: RevisionSource,
     #[state(default = RevisionSource::default())]
     source_lifecycle: RevisionSource,
     #[state(default = OnceLock::new())]
@@ -428,12 +430,19 @@ impl MediaNode {
         .collect()
     }
     pub(crate) fn size_policy(&self, engine: &crate::app::AppEngine) -> super::protocol::SizePolicy {
+        self.size_policy_with_samples(engine, &Default::default())
+    }
+    pub(super) fn size_policy_with_samples(
+        &self,
+        engine: &crate::app::AppEngine,
+        sampled: &super::sequence::preset_track::SampledSettings,
+    ) -> super::protocol::SizePolicy {
         if engine
             .nodes
             .get(self.resolution.id())
-            .is_some_and(|node| node.node_data().meta.enabled)
+            .is_some_and(|node| sampled.node_enabled(node))
         {
-            let value = self.resolution.get();
+            let value = super::sequence::animation::read(&sampled.values, &self.resolution);
             super::protocol::SizePolicy::Fixed {
                 extent: golden_video::Extent2D::new(value.x as u32, value.y as u32)
                     .unwrap_or_else(|_| super::resolution::default_canvas()),
@@ -442,6 +451,21 @@ impl MediaNode {
             super::protocol::SizePolicy::Automatic
         }
     }
+
+    pub(super) fn mark_sampled_timeline(&self, engine: &crate::app::AppEngine, timeline: golden_core::node::NodeId) {
+        if self.sampled_transport.get().is_none()
+            && let Some(parameter) = super::source_parameters::children(engine, timeline)
+                .find(|node| node.node_data().meta.decl_id.0 == "position_ms")
+        {
+            let _ = self.sampled_transport.set((timeline, parameter.id()));
+        }
+    }
+
+    pub(super) fn playhead_guard(&self) -> RevisionGuard {
+        let reader = self.playhead_feedback.reader();
+        reader.guard_at(reader.current())
+    }
+
     pub(crate) fn invalidate(&self) {
         self.membership.advance();
     }
@@ -728,6 +752,9 @@ impl Node for MediaNode {
             && matches!(ctx.current_event().map(|event| &event.kind),
                 Some(golden_core::events::EventKind::ParamChanged {source: Some(source), ..}) if *source == owner)
         {
+            if self.kind() == MediaKind::Sequence {
+                self.playhead_feedback.advance();
+            }
             return;
         }
         if parameter == self.video_current_position_ms.id()

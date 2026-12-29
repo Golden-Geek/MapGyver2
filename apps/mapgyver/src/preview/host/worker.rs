@@ -666,10 +666,9 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 };
                 let current =
                     |capture: &CapturedPreview| capture.is_current_at(input.runtime.extension_registry().epoch());
-                if capture
-                    .as_ref()
-                    .is_some_and(|capture| capture.allocation_pending && current(capture))
-                {
+                if capture.as_ref().is_some_and(|capture| {
+                    capture.allocation_pending && current(capture) && !capture.channels.needs_live_sample()
+                }) {
                     return Ok(());
                 }
                 let mut presentation_changed =
@@ -679,7 +678,9 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 browser_routes.extend(web_textures.routes(&input.runtime, generation, &input.notifier));
                 let record_request = input.recording.request(generation);
                 let mut changed = presentation_changed
-                    || capture.as_ref().is_none_or(|capture| !current(capture))
+                    || capture
+                        .as_ref()
+                        .is_none_or(|capture| !current(capture) || capture.channels.needs_live_sample())
                     || owner.as_ref().is_some_and(|owner| {
                         owner.browser.changed(&browser_routes)
                             || owner.recording.planned != record_request.as_ref().map(|request| request.key)

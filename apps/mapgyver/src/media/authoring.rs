@@ -817,7 +817,7 @@ pub(crate) fn effective_definition(engine: &AppEngine, channel: &dyn Node) -> Re
 pub(super) fn effective_definition_with_samples(
     engine: &AppEngine,
     channel: &dyn Node,
-    values: &super::sequence::animation::Samples,
+    settings: &super::sequence::preset_track::SampledSettings,
 ) -> Result<ChannelDefinition, String> {
     match super::channels::owner(engine, channel).and_then(|id| engine.nodes.get(id)) {
         Some(AppNode::Media(media)) => {
@@ -825,7 +825,7 @@ pub(super) fn effective_definition_with_samples(
                 .as_any()
                 .downcast_ref::<ChannelNode>()
                 .ok_or("invalid source channel")?;
-            let mut definition = channel.definition_with_samples(media, engine, values);
+            let mut definition = channel.definition_with_samples(media, engine, settings);
             if let Some(camera) = super::particle::projection::camera(engine, media) {
                 use super::particle::projection::{Face, Projection};
                 let projection = Projection::read(camera);

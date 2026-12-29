@@ -358,10 +358,8 @@ impl Motion {
         let timeline = sequence::sequence_node(engine, self.owner)?;
         if matches!(self.timing, Timing::Live(_))
             && let Some(crate::app::AppNode::Media(media)) = engine.nodes.get(self.owner)
-            && let Some(param) =
-                children(engine, timeline.id()).find(|n| n.node_data().meta.decl_id.0.as_str() == "position_ms")
         {
-            let _ = media.sampled_transport.set((timeline.id(), param.id()));
+            media.mark_sampled_timeline(engine, timeline.id());
         }
 
         Ok(())

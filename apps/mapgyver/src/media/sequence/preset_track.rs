@@ -5,7 +5,7 @@ use golden_core::{
     node,
     node::{Node, NodeId, NodeReference, NodeUuid, UserContainerRules, UserCreatableItem},
     parameter::{CssValue, ParamValue, ReferenceTargetKind},
-    presets::PRESET_TYPE,
+    presets::{PRESET_TYPE, PresetValue},
 };
 use golden_timeline::{
     BlockLayer,
@@ -70,18 +70,54 @@ pub(in crate::media) fn validate_project_node(engine: &AppEngine, node: &AppNode
     }
 }
 
+#[derive(Clone, Default)]
+pub(in crate::media) struct SampledSettings {
+    pub values: Samples,
+    pub enabled: HashMap<NodeId, bool>,
+}
+
+impl SampledSettings {
+    pub fn is_empty(&self) -> bool {
+        self.values.is_empty() && self.enabled.is_empty()
+    }
+
+    pub fn node_enabled(&self, node: &dyn Node) -> bool {
+        self.enabled
+            .get(&node.id())
+            .copied()
+            .unwrap_or(node.node_data().meta.enabled)
+    }
+
+    pub fn effective_enabled(&self, engine: &AppEngine, node: &dyn Node) -> bool {
+        if self.enabled.is_empty() {
+            return node.node_data().effective_enabled;
+        }
+        let mut current = Some(node);
+        while let Some(node) = current {
+            if !self.node_enabled(node) {
+                return false;
+            }
+            current = node
+                .node_data()
+                .parent
+                .and_then(|id| engine.nodes.get(id).map(|node| node as &dyn Node));
+        }
+        true
+    }
+}
+
 // The cache is shared across layers for this capture and follows Golden's resolved winners.
 fn resolve(
     engine: &AppEngine,
     uuid: NodeUuid,
-    cache: &mut HashMap<NodeUuid, Samples>,
+    cache: &mut HashMap<NodeUuid, SampledSettings>,
     budget: &mut usize,
 ) -> Option<()> {
     use std::collections::hash_map::Entry;
     match cache.entry(uuid) {
         Entry::Occupied(_) => Some(()),
         Entry::Vacant(entry) => {
-            let mut values = Samples::new();
+            let mut settings = SampledSettings::default();
             if let Some((id, resolution)) = engine
                 .node_id_by_uuid(uuid)
                 .and_then(|id| engine.resolve_preset(id).ok().map(|resolution| (id, resolution)))
@@ -89,13 +125,13 @@ fn resolve(
                 let mut enabled = HashMap::new();
                 for row in resolution.page(None, usize::MAX) {
                     *budget = budget.checked_sub(1)?;
-                    if row.missing_target || row.target.aspect.is_some() {
+                    if row.missing_target {
                         continue;
                     }
-                    let Some(value) = row.entry.value().map(|value| value.value()) else {
+                    let Some(value) = row.entry.value() else {
                         continue;
                     };
-                    let Some(AppNode::Parameter(parameter)) = engine
+                    let Some(target) = engine
                         .node_id_by_uuid(row.target.node)
                         .and_then(|id| engine.nodes.get(id))
                     else {
@@ -111,14 +147,25 @@ fn resolve(
                     }) {
                         continue;
                     }
-                    if let Ok(value) = parameter.engine_prepare_param_value(value.clone())
-                        && !matches!(value, ParamValue::Trigger())
+                    if row.target.is_node_enablement() {
+                        if let ParamValue::Bool(on) = value.value() {
+                            settings.enabled.insert(target.id(), *on);
+                        }
+                    } else if row.target.aspect.is_none()
+                        && let AppNode::Parameter(parameter) = target
+                        && let Ok(normalized) = parameter.engine_prepare_param_value(value.value().clone())
+                        && !matches!(normalized, ParamValue::Trigger())
                     {
-                        values.insert(parameter.id(), value);
+                        settings.values.insert(target.id(), normalized);
+                        if let PresetValue::Parameter(state) = value
+                            && let Some(enabled) = state.enabled
+                        {
+                            settings.enabled.insert(target.id(), enabled);
+                        }
                     }
                 }
             }
-            entry.insert(values);
+            entry.insert(settings);
             Some(())
         }
     }
@@ -129,7 +176,7 @@ pub(super) fn sample(
     timeline: NodeId,
     position: u64,
     budget: &mut usize,
-    out: &mut Samples,
+    out: &mut SampledSettings,
 ) -> Result<bool, String> {
     let mut resolved = HashMap::new();
     let mut samples = Vec::new();
@@ -200,11 +247,19 @@ pub(super) fn sample(
             .map(|(preset, weight)| (&resolved[preset], *weight))
             .collect::<Vec<_>>();
         let targets = base
+            .values
             .keys()
-            .chain(active.iter().flat_map(|(values, _)| values.keys()))
+            .chain(active.iter().flat_map(|(settings, _)| settings.values.keys()))
             .copied()
             .collect::<HashSet<_>>();
-        let Some(remaining) = budget.checked_sub(targets.len().saturating_mul(active.len().max(1))) else {
+        let enablement = base
+            .enabled
+            .keys()
+            .chain(active.iter().flat_map(|(settings, _)| settings.enabled.keys()))
+            .copied()
+            .collect::<HashSet<_>>();
+        let count = targets.len().saturating_add(enablement.len());
+        let Some(remaining) = budget.checked_sub(count.saturating_mul(active.len().max(1))) else {
             return Ok(false);
         };
         *budget = remaining;
@@ -213,16 +268,28 @@ pub(super) fn sample(
                 continue;
             };
             let base = base
+                .values
                 .get(&id)
-                .or_else(|| out.get(&id))
+                .or_else(|| out.values.get(&id))
                 .unwrap_or_else(|| parameter.get());
             // Sparse blocks inherit the layer's base value, including during overlaps.
             let value = active.iter().fold(base.clone(), |value, (preset, weight)| {
-                blend(&value, preset.get(&id).unwrap_or(base), *weight)
+                blend(&value, preset.values.get(&id).unwrap_or(base), *weight)
             });
             if let Ok(value) = parameter.engine_prepare_param_value(value) {
-                out.insert(id, value);
+                out.values.insert(id, value);
             }
+        }
+        for id in enablement {
+            let Some(node) = engine.nodes.get(id) else { continue };
+            let default = base.enabled.get(&id).copied().unwrap_or_else(|| out.node_enabled(node));
+            let enabled = active
+                .iter()
+                .rfind(|(_, weight)| *weight >= 0.5)
+                .map_or(default, |(preset, _)| {
+                    preset.enabled.get(&id).copied().unwrap_or(default)
+                });
+            out.enabled.insert(id, enabled);
         }
     }
     Ok(true)

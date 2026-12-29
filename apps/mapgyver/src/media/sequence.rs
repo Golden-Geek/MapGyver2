@@ -439,19 +439,26 @@ pub(crate) fn visit_blocks<'a>(
     budget: &mut usize,
     mut visit: impl FnMut(NodeId, &'a MediaBlockNode) -> Result<(), String>,
 ) -> Result<bool, String> {
-    visit_block_nodes(owner, lookup, enabled_only, false, budget, |layer, node| {
-        let block = node
-            .as_any()
-            .downcast_ref::<MediaBlockNode>()
-            .ok_or("invalid Media Block")?;
-        visit(layer, block)
-    })
+    visit_block_nodes(
+        owner,
+        lookup,
+        |node| !enabled_only || node.node_data().effective_enabled,
+        false,
+        budget,
+        |layer, node| {
+            let block = node
+                .as_any()
+                .downcast_ref::<MediaBlockNode>()
+                .ok_or("invalid Media Block")?;
+            visit(layer, block)
+        },
+    )
 }
 
 fn visit_block_nodes<'a>(
     owner: NodeId,
     lookup: impl Fn(NodeId) -> Option<&'a dyn Node>,
-    enabled_only: bool,
+    enabled: impl Fn(&dyn Node) -> bool,
     include_audio: bool,
     budget: &mut usize,
     mut visit: impl FnMut(NodeId, &'a dyn Node) -> Result<(), String>,
@@ -465,7 +472,7 @@ fn visit_block_nodes<'a>(
         if let Some(next) = node.node_data().next_sibling {
             pending.push(next);
         }
-        if enabled_only && !node.node_data().effective_enabled {
+        if !enabled(node) {
             continue;
         }
         let kind = node.get_type();
@@ -633,14 +640,30 @@ pub(super) fn capture(
 ) -> Result<Option<VisualInstances>, String> {
     use super::composition::protocol::InstanceDefinition;
     let timeline = sequence_node(engine, owner)?;
+    if let Some(AppNode::Media(media)) = engine.nodes.get(owner) {
+        media.mark_sampled_timeline(engine, timeline.id());
+    }
+    let position = if let Some(export) = instances.export {
+        bound_position(timeline, parent.map_or(export.position, |time| time.position))?
+    } else {
+        sample_position(timeline, parent.map(|time| time.position), instances.observed)?
+    };
+    let mut settings = instances.settings(parent).clone();
+    if !preset_track::sample(engine, timeline.id(), position, budget, &mut settings)? {
+        return Ok(None);
+    }
     let mut layers = Vec::<(NodeId, Vec<golden_timeline::Block>)>::new();
     let mut selections = std::collections::HashMap::new();
-    let admitted = visit_blocks(
+    let admitted = visit_block_nodes(
         row.unwrap_or(owner),
         |id| engine.nodes.get(id).map(|node| node as &dyn Node),
-        true,
+        |node| settings.effective_enabled(engine, node),
+        false,
         budget,
-        |layer, block| {
+        |layer, node| {
+            let Some(block) = node.as_any().downcast_ref::<MediaBlockNode>() else {
+                return Err("invalid Media Block".into());
+            };
             if layers.last().is_none_or(|(id, _)| *id != layer) {
                 layers.push((layer, Vec::new()));
             }
@@ -658,11 +681,6 @@ pub(super) fn capture(
     if !admitted {
         return Ok(None);
     }
-    let position = if let Some(export) = instances.export {
-        bound_position(timeline, parent.map_or(export.position, |time| time.position))?
-    } else {
-        sample_position(timeline, parent.map(|time| time.position), instances.observed)?
-    };
     #[cfg(particle_gpu)]
     let live_clock = if instances.live {
         match parent {
@@ -676,10 +694,6 @@ pub(super) fn capture(
     } else {
         None
     };
-    let mut sequence_values = instances.values(parent).clone();
-    if !preset_track::sample(engine, timeline.id(), position, budget, &mut sequence_values)? {
-        return Ok(None);
-    }
     let mut active = VisualInstances {
         #[cfg(feature = "video-files")]
         video_warmup: {
@@ -707,7 +721,7 @@ pub(super) fn capture(
         let Some(AppNode::SequenceMediaLayer(node)) = engine.nodes.get(layer) else {
             continue;
         };
-        let layer_placement = placement(engine, node.positioning.current_id(), canvas, &sequence_values)?;
+        let layer_placement = placement(engine, node.positioning.current_id(), canvas, &settings.values)?;
         let mut content = VisualInstances::default();
         golden_timeline::BlockLayer::new(blocks)?.sample(position, &mut samples);
         // Front-first within each layer, preserving front-first authored layer order.
@@ -718,19 +732,18 @@ pub(super) fn capture(
                 let elapsed = position - timing.start;
                 let time = instances::BlockTime::new(parent, sample.id, sample.source_time, elapsed);
                 let phase = elapsed as f64 / timing.length.max(1) as f64;
-                let mut values = sequence_values.clone();
-                animation::samples(engine, block, phase, &mut values, guards);
+                let mut sampled = settings.clone();
+                let values = &mut sampled.values;
+                animation::samples(engine, block, phase, values, guards);
                 let Some(AppNode::SequenceMediaBlock(node)) = engine.nodes.get(block) else {
                     continue;
                 };
-                let opacity = animation::read(&values, &node.opacity);
+                let opacity = animation::read(values, &node.opacity);
                 values.remove(&node.opacity.id());
                 if opacity <= 0.0 {
                     continue;
                 }
-                content
-                    .placements
-                    .push(placement(engine, positioning, canvas, &values)?);
+                content.placements.push(placement(engine, positioning, canvas, values)?);
                 if let Some(positioning) = positioning {
                     values.retain(|id, _| {
                         engine.nodes.get(*id).and_then(|param| param.node_data().parent) != Some(positioning)
@@ -740,12 +753,12 @@ pub(super) fn capture(
                 // Keep sampling such blocks in the authored capture until their
                 // override tracks can also be evaluated on the render thread.
                 #[cfg(particle_gpu)]
-                if values.is_empty()
+                if sampled.is_empty()
                     && let Some(clock) = &live_clock
                 {
                     instances.set_live_block(time, clock.block(timing));
                 }
-                instances.set_values(time, values);
+                instances.set_settings(time, sampled);
                 instance.source = Some(instances.source(source, time)?);
                 instance.opacity = (sample.opacity * opacity) as f32;
                 content.instances.push(instance);

@@ -15,6 +15,10 @@ use super::{
 use super::{MAX_ACTIVE_FORCES, MAX_EMITTERS, TARGETS, force_slots};
 use crate::app::{AppEngine, AppNode};
 use crate::media::protocol::ChannelReference;
+use crate::media::sequence::{
+    animation::{Samples, read},
+    preset_track::SampledSettings,
+};
 use golden_core::node::{
     Gradient, GradientInterpolation, Node, NodeId, NodeUuid, curve::curve_from_snapshot, gradient_from_snapshot,
 };
@@ -633,6 +637,7 @@ pub(super) fn basis(rotation: Vec3) -> [[f32; 3]; 3] {
 fn emitter_data(
     emitter: &EmitterNode,
     enabled: bool,
+    values: &Samples,
     directory: Option<&std::path::Path>,
     slots: &mut AuthoredInputs,
     input: &mut [f32; 4],
@@ -641,20 +646,20 @@ fn emitter_data(
     let [_, up, forward] = if matches!(shape, "Point" | "Omni") {
         basis(Vec3::new(90.0, 0.0, 0.0))
     } else {
-        basis(emitter.rotation.get())
+        basis(read(values, &emitter.rotation))
     };
-    let mut rate = if enabled && emitter.active.get() {
-        emitter.rate.get() as f32
+    let mut rate = if enabled && read(values, &emitter.active) {
+        read(values, &emitter.rate) as f32
     } else {
         0.0
     };
     let (extent, surface) = match shape {
         "Box" => {
-            let Vec3 { x, y, z } = emitter.extent.get();
+            let Vec3 { x, y, z } = read(values, &emitter.extent);
             (Vec3::new(x * 0.5, y * 0.5, z * 0.5), 0)
         }
         "Plane" => {
-            let size = emitter.plane_size.get();
+            let size = read(values, &emitter.plane_size);
             let mask = emitter.media_mask.get_ref().uuid;
             let masked = !mask.0.is_nil();
             if masked && rate > 0.0 {
@@ -671,7 +676,11 @@ fn emitter_data(
             (Vec3::new(size.x * 0.5, size.y * 0.5, 0.0), if masked { 3 } else { 0 })
         }
         "Torus" => (
-            Vec3::new(emitter.torus_inner_radius.get(), emitter.torus_tube_radius.get(), 0.0),
+            Vec3::new(
+                read(values, &emitter.torus_inner_radius),
+                read(values, &emitter.torus_tube_radius),
+                0.0,
+            ),
             1,
         ),
         "Mesh" => {
@@ -684,7 +693,7 @@ fn emitter_data(
                 }
             }
             (
-                Vec3::new(emitter.mesh_scale.get().min(f64::from(f32::MAX)), 0.0, 0.0),
+                Vec3::new(read(values, &emitter.mesh_scale).min(f64::from(f32::MAX)), 0.0, 0.0),
                 4,
             )
         }
@@ -693,11 +702,11 @@ fn emitter_data(
     if matches!(surface, 3 | 4) && input[0] == 0.0 {
         rate = 0.0;
     }
-    let tint = emitter.birth_color.get();
+    let tint = read(values, &emitter.birth_color);
     [
-        vector(emitter.position.get(), rate),
-        axis(up, emitter.lifetime.get() as f32),
-        axis(forward, emitter.speed.get() as f32),
+        vector(read(values, &emitter.position), rate),
+        axis(up, read(values, &emitter.lifetime) as f32),
+        axis(forward, read(values, &emitter.speed) as f32),
         vector(
             extent,
             (group(emitter.group.get_ref().as_str()) as u32 | (surface << 4)) as f32,
@@ -708,7 +717,7 @@ fn emitter_data(
             if shape == "Omni" {
                 -1.0 // Sampling cosine uniformly from -1 to 1 covers the whole sphere.
             } else {
-                emitter.spread.get().to_radians().cos() as f32
+                read(values, &emitter.spread).to_radians().cos() as f32
             },
             0.0,
             0.0,
@@ -850,6 +859,7 @@ impl Scene {
         engine: &AppEngine,
         media: &MediaNode,
         tree: &OnceCell<Arc<ProcessTreeSnapshot>>,
+        sampled: &SampledSettings,
     ) -> Option<Self> {
         let scene_id = media.particle_scene_node()?;
         let AppNode::ParticleScene(scene) = engine.nodes.get(scene_id)? else {
@@ -946,7 +956,8 @@ impl Scene {
                 AppNode::ParticleEmitter(emitter) => {
                     let data = emitter_data(
                         emitter,
-                        emitter.node_data().effective_enabled,
+                        sampled.effective_enabled(engine, emitter.as_ref()),
+                        &sampled.values,
                         directory,
                         &mut authored_inputs,
                         &mut parameters[EMITTER_INPUTS + emitters],
@@ -969,7 +980,8 @@ impl Scene {
                     let mut input = [0.0; 4];
                     let mut data = emitter_data(
                         template,
-                        group.node_data().effective_enabled,
+                        sampled.effective_enabled(engine, group.as_ref()),
+                        &sampled.values,
                         directory,
                         &mut authored_inputs,
                         &mut input,
@@ -986,7 +998,7 @@ impl Scene {
                         &scene.pattern_animation,
                     ));
                     if orientation.is_some() {
-                        let [_, up, forward] = basis(template.rotation.get());
+                        let [_, up, forward] = basis(read(&sampled.values, &template.rotation));
                         data[1][..3].copy_from_slice(&up);
                         data[2][..3].copy_from_slice(&forward);
                         let first = emitters;
@@ -1121,7 +1133,7 @@ impl Scene {
             engine
                 .nodes
                 .get(id)
-                .is_some_and(|node| node.node_data().effective_enabled)
+                .is_some_and(|node| sampled.effective_enabled(engine, node))
         };
         // The second hook configuration's W is also raster-only.
         parameters[SOFT_EDGE][3] = if enabled(settings.soft_edge.id()) {

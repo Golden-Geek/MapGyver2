@@ -36,6 +36,56 @@ fn add(engine: &mut AppEngine, parent: NodeId, kind: &str) -> NodeId {
 }
 
 #[test]
+fn sampled_sequence_clock_feedback_keeps_captures_current_until_a_seek() {
+    let mut engine = fixture();
+    let sequence = create(&mut engine, MediaKind::Sequence);
+    let owner = engine.node_id_by_uuid(sequence.media.0).unwrap();
+    let timeline = child(&engine, owner, "timeline");
+    let position = child(&engine, timeline, "position_ms");
+    let captured = capture_channels(&engine, &[sequence], 64).unwrap();
+    assert!(!captured.needs_live_sample());
+    let AppNode::Media(media) = engine.nodes.get(owner).unwrap() else {
+        panic!("Sequence media");
+    };
+    let guard = media.guard();
+
+    engine.edits.push_from(
+        timeline,
+        golden_core::edit::Edit::SetParamFeedback {
+            node: position,
+            value: Some(ParamValue::Float(500.0)),
+            expected_input: None,
+            guard: None,
+        },
+    );
+    engine.run_tick(std::time::Duration::ZERO).unwrap();
+    assert_eq!(
+        engine
+            .nodes
+            .get(position)
+            .unwrap()
+            .engine_param_snapshot()
+            .unwrap()
+            .value,
+        ParamValue::Float(500.0)
+    );
+    assert!(guard.is_current());
+    assert!(captured.is_current());
+    assert!(captured.needs_live_sample());
+    assert!(!capture_channels(&engine, &[sequence], 64).unwrap().needs_live_sample());
+    let ack = apply_project_intent(
+        &mut engine,
+        UiEditIntent::SetParam {
+            node: position,
+            value: ParamValue::Float(1_000.0),
+            behaviour: ParameterEventBehaviour::Append,
+        },
+    );
+    assert!(ack.success, "{ack:?}");
+    assert!(!guard.is_current());
+}
+
+#[test]
 fn golden_preset_blocks_crossfade_to_other_blocks_and_back_to_base() {
     use super::preset_tools;
     use golden_core::{

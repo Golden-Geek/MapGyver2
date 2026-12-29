@@ -245,7 +245,7 @@ impl Builder<'_> {
         if !super::visit_block_nodes(
             row.unwrap_or(owner),
             |id| engine.nodes.get(id).map(|n| n as &dyn Node),
-            true,
+            |node| node.node_data().effective_enabled,
             true,
             self.budget,
             |layer, block| {

@@ -16,6 +16,8 @@ pub struct CapturedChannels {
     pub(crate) project: uuid::Uuid,
     pub(crate) quality: crate::app::render_quality::Precision,
     pub(crate) guards: Arc<[RevisionGuard]>,
+    // Transport feedback requests another capture without revoking a frame in flight.
+    pub(crate) playheads: Arc<[RevisionGuard]>,
     pub(super) color_provider: Option<golden_core::extensions::QualifiedId>,
     pub(super) extension_epoch: Option<golden_core::extensions::WireCounter>,
     pub(super) channels: Vec<CapturedChannel>,
@@ -405,6 +407,10 @@ impl CapturedChannels {
         self.revision_guards().all(RevisionGuard::is_current)
     }
 
+    pub(crate) fn needs_live_sample(&self) -> bool {
+        self.playheads.iter().any(|guard| !guard.is_current())
+    }
+
     pub(crate) fn base_guards(&self) -> impl Iterator<Item = &RevisionGuard> {
         std::iter::once(&self.source_guard).chain(self.guards.iter())
     }
@@ -605,6 +611,7 @@ fn capture_channels_at_sample(
     // Authored graphs may be much larger than one active renderer scene.
     let mut instance_budget = 4096usize;
     let mut playback = super::sequence::instances::PlaybackChannels::new(engine);
+    let mut playheads = HashSet::new();
     playback.export = export;
     #[cfg(particle_gpu)]
     {
@@ -669,7 +676,7 @@ fn capture_channels_at_sample(
                 guards.push(manager.membership_guard());
                 Some((
                     node.definition_with_samples(engine, playback.values(block_time)),
-                    super::routing_enabled(engine, node.as_ref()),
+                    super::source_node::sampled_routing_enabled(engine, node.as_ref(), playback.settings(block_time)),
                 ))
             }
             Some(AppNode::Media(media))
@@ -708,7 +715,12 @@ fn capture_channels_at_sample(
                             } else {
                                 #[cfg(particle_gpu)]
                                 {
-                                    particle = super::particle::gpu::Scene::capture(engine, media, &curve_tree);
+                                    particle = super::particle::gpu::Scene::capture(
+                                        engine,
+                                        media,
+                                        &curve_tree,
+                                        playback.settings(block_time),
+                                    );
                                 }
                             }
                         }
@@ -735,15 +747,16 @@ fn capture_channels_at_sample(
                             });
                         }
                         guards.push(channel.guard());
-                        let values = playback.values(block_time);
+                        let sampled = playback.settings(block_time);
                         let definition =
-                            super::authoring::effective_definition_with_samples(engine, channel.as_ref(), values)?;
-                        let enabled = signal_enabled && super::routing_enabled(engine, channel.as_ref());
+                            super::authoring::effective_definition_with_samples(engine, channel.as_ref(), sampled)?;
+                        let enabled = signal_enabled
+                            && super::source_node::sampled_routing_enabled(engine, channel.as_ref(), sampled);
                         if matches!(definition.source, ChannelSource::Text { .. }) {
-                            text.placement = channel.text_placement(values);
+                            text.placement = channel.text_placement(&sampled.values);
                             if let Some(container) = channel.text_effects() {
                                 text.effects =
-                                    super::text::capture(engine, container, values, &mut guards, &curve_tree);
+                                    super::text::capture(engine, container, &sampled.values, &mut guards, &curve_tree);
                             }
                         }
                         Some((definition, enabled))
@@ -837,6 +850,9 @@ fn capture_channels_at_sample(
             && let Some(ChannelSource::Sequence { canvas }) = definition.as_ref().map(|channel| &channel.source)
             && let Some(owner) = engine.node_id_by_uuid(reference.media.0)
         {
+            if export.is_none() {
+                playheads.insert(owner);
+            }
             let row = engine
                 .node_id_by_uuid(reference.channel.0)
                 .and_then(|id| engine.nodes.get(id))
@@ -958,19 +974,21 @@ fn capture_channels_at_sample(
                 next = node.node_data().next_sibling;
                 let placement = super::composition::children::placement(engine, id)?;
                 instance_guards.push(placement.guard());
+                let sampled = playback.settings(block_time);
+                let enabled = sampled.effective_enabled(engine, node);
                 let mut definition = placement.definition_with_samples(
                     super::protocol::MediaId(node.node_data().meta.uuid),
-                    node.node_data().meta.enabled,
-                    playback.values(block_time),
+                    sampled.node_enabled(node),
+                    &sampled.values,
                 );
-                if node.node_data().effective_enabled && definition.opacity > 0.0 {
+                if enabled && definition.opacity > 0.0 {
                     definition.source = super::MediaSource {
                         media: super::protocol::MediaId(node.node_data().meta.uuid),
                         channel: placement.output(),
                     }
                     .capture(engine, &mut instance_guards)?;
                 }
-                if node.node_data().effective_enabled && definition.opacity > 0.0 && definition.source.is_some() {
+                if enabled && definition.opacity > 0.0 && definition.source.is_some() {
                     if let (Some(time), Some(source)) = (block_time, definition.source) {
                         definition.source = Some(playback.source(source, time)?);
                     }
@@ -1324,6 +1342,13 @@ fn capture_channels_at_sample(
         color_provider,
         extension_epoch,
         guards: Arc::from(guards),
+        playheads: playheads
+            .into_iter()
+            .filter_map(|id| match engine.nodes.get(id) {
+                Some(AppNode::Media(media)) => Some(media.playhead_guard()),
+                _ => None,
+            })
+            .collect(),
         channels,
         assets,
         export_timed,

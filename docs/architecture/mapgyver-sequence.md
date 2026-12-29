@@ -96,6 +96,19 @@ Animations are saved with the block and evaluated at its playhead position. Movi
 preserves the shape, trimming rescales it to the new length, and the source offset does not
 shift the animation. Animating a linked media parameter changes only that clip's playback,
 including on a seek or pause. The library media and its other clips keep their own values.
+
+Add a **Preset Layer**, then drag a saved preset from the Preset Manager into its lane.
+Drop onto an existing Preset Block to replace its preset at the same time and length.
+The block shows its assigned preset name. The block Inspector also has a **Preset** picker.
+Set the layer's **Base Preset** in the Inspector to establish the settings between blocks
+and underneath their fades. Continuous values follow the fade and switches change halfway.
+The Sequence samples the saved values and enablement in its visual instances. It applies
+them to the same linked media independently in each Sequence. The library media keeps its
+authored settings while the Sequence plays, scrubs or pauses.
+The renderer samples the transport clock directly. Explicit seeks and authoring edits
+invalidate pending frames. Playhead feedback updates the editor while frames continue
+to install.
+
 Block Timing lives under Parameters, next to Positioning on Media Blocks.
 Media Layers have Positioning too. Both start with a centered, full-size box in Fit mode.
 Select a Media Layer or Layer Group and turn on **Expose Channel** in the Inspector to
@@ -124,3 +137,4 @@ project. Use the tab's content lock to keep it on that Sequence while selecting 
 [Transport shortcut check](../../apps/mapgyver/tests/browser/sequence-transport-keyboard.mjs)
 [2D positioning check](../../apps/mapgyver/tests/browser/sequence-positioning.mjs)
 [Channel exposure check](../../apps/mapgyver/tests/browser/sequence-output-exposure.mjs)
+[Preset Layer workflow and rendered output check](../../apps/mapgyver/tests/browser/sequence-preset-layer.mjs)
