@@ -110,10 +110,29 @@ try {
 		await row(inheritedMember).waitFor({ state: 'detached' });
 		await row(localMember).waitFor();
 	}
+
+	stage = 'add authored nodes through the member picker';
+	const pane = manager.getByRole('complementary', { name: 'Members' });
+	for (const [kind, label] of [['SolidColor', 'Preset source'], ['ParticleSystem', 'Preset particles']]) {
+		await intent({
+			kind: 'invokeAppOperation',
+			namespace: 'mapgyver.media',
+			operation: 'edit',
+			payload: { kind: 'CreateMedia', media_kind: kind, label }
+		});
+	}
+	for (const label of ['Preset source', 'Preset particles', 'Render Quality']) {
+		await pane.getByRole('button', { name: 'Add member', exact: true }).click();
+		const picker = page.getByRole('dialog', { name: 'Add preset member' });
+		await picker.getByRole('searchbox').fill(label);
+		await picker.getByRole('button', { name: label, exact: true }).click();
+		await pane.locator('.row.local').getByRole('button', { name: label, exact: true }).waitFor();
+	}
 	assert.deepEqual(errors, []);
 	await writeFile(path.join(directory, 'proof.json'), JSON.stringify({
 		views: ['local', 'inherited', 'all group members'],
 		panels: ['Preset Manager', 'Inspector'],
+		addedNodes: ['Solid Color', 'Particle System', 'Render Quality'],
 		nestedFolder: folder.uuid
 	}, null, 2));
 	console.log('Preset Member List views passed in the Manager and Inspector.');
