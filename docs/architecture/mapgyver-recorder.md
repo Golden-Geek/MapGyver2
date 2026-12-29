@@ -13,15 +13,17 @@ the Recorder, along with folder organization and file naming rules.
 
 - **Automatic** exports the authored duration of a Sequence or an extension timeline, or the
   selected playback range of a video file. For a looping timeline, it exports one cycle.
-- **Manual** exports from time zero for the entered number of seconds. Use it for a shorter
-  take or for media with no finite duration. The encoder writes one frame for each frame
-  timestamp before the requested end, so a duration between frame boundaries rounds up
-  to the next output frame.
+- **Manual** exports the entered number of seconds. Use it for a shorter take or for any
+  media with no fixed duration. The encoder writes one frame for each frame timestamp
+  before the requested end, so a duration between frame boundaries rounds up to the
+  next output frame.
 
-Export uses a separate renderer and timeline position. It advances as soon as the renderer and
-encoder are ready, without waiting for wall-clock playback. It saves automatically after the
-last frame, and the dialog shows progress and the saved folder. **Cancel export** discards the
-unfinished take. Export writes video. Use the Recorder for virtual audio, Matrix, and live inputs.
+Export uses a separate renderer. Sources with an export timeline start at time zero. Sources
+that supply frames on their own clock, including any used by the selected output, are sampled
+at up to the requested frame rate. Other sources advance as soon as the renderer and encoder
+are ready. Export saves automatically after the last frame and shows progress and the saved
+folder. **Cancel export** discards the unfinished take. Export writes video. Use the Recorder
+for virtual audio.
 
 The [Windows export check](../../apps/mapgyver/tests/headless/media-export.mjs) verifies encoded
 frame counts and colors for both duration modes and a video file, plus cancellation. Run it

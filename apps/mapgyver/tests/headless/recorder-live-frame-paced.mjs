@@ -55,6 +55,35 @@ async function wait(read, accept, timeout = 20000) {
 	}
 }
 const status = async () => (await inspect()).status;
+async function verifyTake(saved, expectedFrames = saved.frames) {
+	const manifest = JSON.parse(await readFile(path.join(saved.folder, 'take.json'), 'utf8'));
+	assert.equal(manifest.realtime, false);
+	assert.equal(manifest.repeatedVideoFrames, 0);
+	assert.equal(manifest.frameCount, expectedFrames);
+	for (const { file } of manifest.tracks) {
+		const { stdout } = await exec(
+			'ffprobe',
+			[
+				'-v',
+				'error',
+				'-select_streams',
+				'v:0',
+				'-show_entries',
+				'frame=best_effort_timestamp_time',
+				'-of',
+				'json',
+				path.join(saved.folder, file)
+			],
+			{ windowsHide: true }
+		);
+		const { frames } = JSON.parse(stdout);
+		assert.equal(frames.length, manifest.frameCount);
+		for (const [index, frame] of frames.entries()) {
+			assert(Math.abs(Number(frame.best_effort_timestamp_time) - index / fps) < 0.000002);
+		}
+	}
+	return manifest;
+}
 const color = (reference, rgba) =>
 	media({ kind: 'ConfigureChannel', reference, source: { kind: 'SolidColor', rgba } });
 async function create(media_kind, label) {
@@ -237,32 +266,8 @@ try {
 	);
 	await edit('stop');
 	const saved = await wait(status, (state) => state.phase === 'saved');
-	const manifest = JSON.parse(await readFile(path.join(saved.folder, 'take.json'), 'utf8'));
-	assert.equal(manifest.realtime, false);
-	assert.equal(manifest.repeatedVideoFrames, 0);
+	const manifest = await verifyTake(saved);
 	assert.equal(manifest.tracks.length, webcam ? 3 : 2);
-	for (const { file } of manifest.tracks) {
-		const { stdout } = await exec(
-			'ffprobe',
-			[
-				'-v',
-				'error',
-				'-select_streams',
-				'v:0',
-				'-show_entries',
-				'frame=best_effort_timestamp_time',
-				'-of',
-				'json',
-				path.join(saved.folder, file)
-			],
-			{ windowsHide: true }
-		);
-		const { frames } = JSON.parse(stdout);
-		assert.equal(frames.length, manifest.frameCount);
-		for (const [index, frame] of frames.entries()) {
-			assert(Math.abs(Number(frame.best_effort_timestamp_time) - index / fps) < 0.000002);
-		}
-	}
 	const mixed = await readPixels(path.join(saved.folder, manifest.tracks[0].file));
 	assert(
 		mixed.slice(0, 5).every(([r, , b]) => r > 165 && b < 45),
@@ -281,6 +286,71 @@ try {
 		samples.every(([r], frame) => (frame % 2 ? r > 165 : r < 45)),
 		JSON.stringify(samples)
 	);
+	const exports = {};
+	if (process.argv.includes('--export')) {
+		const { media: alias } = await media({
+			kind: 'CreateReference',
+			target: matrixMedia.media,
+			label: 'Matrix reference'
+		});
+		const beginExport = async (source, seconds) => {
+			const settings = await op('recorder', 'inspect-export', source);
+			assert.equal(settings.durationSeconds, null);
+			await edit('export', {
+				request: {
+					source,
+					range: { mode: 'manual', seconds },
+					fps,
+					extent: [extent.width, extent.height]
+				}
+			});
+		};
+		const composed = await create('Composition', 'Live Matrix composition');
+		await media({
+			kind: 'Composition',
+			reference: composed,
+			edit: { kind: 'AddInstances', sources: [matrixMedia] }
+		});
+		await matrix({ kind: 'LaunchColumn', column: columns[0], mode: 'Cut' });
+		assert.equal((await op('recorder', 'inspect-export', alias)).durationSeconds, null);
+		await beginExport(composed.channel, 2);
+		await wait(status, (state) => state.frames >= 3);
+		await matrix({ kind: 'LaunchColumn', column: columns[1], mode: 'Configured' });
+		const matrixExport = await wait(status, (state) => state.phase === 'saved');
+		const exported = await verifyTake(matrixExport, 2 * fps);
+		assert.equal(exported.exportDurationNs, 2_000_000_000);
+		const pixels = await readPixels(path.join(matrixExport.folder, exported.tracks[0].file));
+		assert(
+			pixels.slice(0, 3).every(([r, , b]) => r > 165 && b < 45),
+			JSON.stringify(pixels)
+		);
+		assert(
+			pixels.some(([r, , b]) => r > 45 && b > 45),
+			JSON.stringify(pixels)
+		);
+		assert(pixels.at(-1)[2] > 165, JSON.stringify(pixels));
+		exports.matrixComposition = { frames: exported.frameCount, pixels };
+		await beginExport(timed.channel, 1);
+		const shaderExport = await wait(status, (state) => state.phase === 'saved');
+		const shaderManifest = await verifyTake(shaderExport, fps);
+		const shaderPixels = await readPixels(
+			path.join(shaderExport.folder, shaderManifest.tracks[0].file)
+		);
+		assert(
+			shaderPixels.every(([r], frame) => (frame % 2 ? r > 165 : r < 45)),
+			JSON.stringify(shaderPixels)
+		);
+		exports.shader = { frames: shaderManifest.frameCount };
+		if (webcam) {
+			await beginExport(webcam.channel, 1);
+			await wait(status, (state) => state.phase === 'recording');
+			const started = performance.now();
+			const cameraExport = await wait(status, (state) => state.phase === 'saved');
+			assert(performance.now() - started >= ((fps - 1) / fps) * 1000 - 80);
+			const exported = await verifyTake(cameraExport, fps);
+			exports.webcam = { frames: exported.frameCount };
+		}
+	}
 	console.log(
 		JSON.stringify(
 			{
@@ -288,6 +358,7 @@ try {
 				frameClock: samples.map(([r]) => (r > 165 ? 1 : 0)),
 				camera: cameraName,
 				cameraMode,
+				exports,
 				frames: manifest.frameCount,
 				wallMs
 			},

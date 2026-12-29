@@ -556,13 +556,7 @@ pub(crate) fn export_duration(
             .and_then(|control| control.sequence_duration_ms(reference.channel))
             .filter(|&millis| millis > 0.0)
             .map(|millis| std::time::Duration::from_secs_f64(millis / 1000.0))),
-        MediaKind::Composition
-        | MediaKind::Picture
-        | MediaKind::Shader
-        | MediaKind::SolidColor
-        | MediaKind::Text
-        | MediaKind::ParticleSystem => Ok(None),
-        _ => Err("This source requires Realtime recording".into()),
+        _ => Ok(None),
     }
 }
 

@@ -57,24 +57,32 @@ impl CapturedChannels {
     }
 
     #[cfg(browser_preview)]
-    pub(crate) fn recording_uses_live_inputs(&self) -> bool {
+    pub(crate) fn recording_uses_live_inputs(&self, export: bool) -> bool {
         self.has_live_extension_field()
             || self.channels.iter().any(|channel| {
                 channel.enabled
-                    && channel.definition.as_ref().is_some_and(|definition| {
-                        matches!(
-                            definition.source,
+                    && channel
+                        .definition
+                        .as_ref()
+                        .is_some_and(|definition| match &definition.source {
                             ChannelSource::Matrix { .. }
-                                | ChannelSource::Sequence { .. }
-                                | ChannelSource::Video { .. }
-                                | ChannelSource::KinectV2 { .. }
-                                | ChannelSource::Webcam { .. }
-                                | ChannelSource::Web { .. }
-                                | ChannelSource::Spout { .. }
-                                | ChannelSource::Ndi { .. }
-                                | ChannelSource::Omt { .. }
-                        )
-                    })
+                            | ChannelSource::KinectV2 { .. }
+                            | ChannelSource::Webcam { .. }
+                            | ChannelSource::Web { .. }
+                            | ChannelSource::Spout { .. }
+                            | ChannelSource::Ndi { .. }
+                            | ChannelSource::Omt { .. } => true,
+                            ChannelSource::Sequence { .. } => !export,
+                            ChannelSource::Video { file } => !export || file.is_none(),
+                            ChannelSource::ParticleSystem
+                            | ChannelSource::Extension
+                            | ChannelSource::Reference { .. }
+                            | ChannelSource::Composition { .. }
+                            | ChannelSource::Picture { .. }
+                            | ChannelSource::Shader { .. }
+                            | ChannelSource::SolidColor { .. }
+                            | ChannelSource::Text { .. } => false,
+                        })
             })
     }
 
@@ -87,34 +95,6 @@ impl CapturedChannels {
                     .as_ref()
                     .is_some_and(|matrix| matrix.observation.transitioning)
             })
-    }
-
-    #[cfg(browser_preview)]
-    pub(crate) fn validate_export_sources(&self) -> Result<(), String> {
-        if self.has_live_extension_field() {
-            return Err("This media contains a live source that cannot be sampled for export".into());
-        }
-        for channel in self.channels.iter().filter(|channel| channel.enabled) {
-            let supported = channel.definition.as_ref().is_none_or(|definition| {
-                matches!(
-                    definition.source,
-                    ChannelSource::ParticleSystem
-                        | ChannelSource::Reference { .. }
-                        | ChannelSource::Composition { .. }
-                        | ChannelSource::Picture { .. }
-                        | ChannelSource::Shader { .. }
-                        | ChannelSource::SolidColor { .. }
-                        | ChannelSource::Extension
-                        | ChannelSource::Text { .. }
-                        | ChannelSource::Sequence { .. }
-                        | ChannelSource::Video { file: Some(_) }
-                )
-            });
-            if !supported {
-                return Err("This media contains a live source that cannot be sampled for export".into());
-            }
-        }
-        Ok(())
     }
 }
 
@@ -463,13 +443,15 @@ pub fn capture_channels_at(
     capture_channels_with_time(engine, references, limit, Some(time), &[])
 }
 
-/// Live captures follow each media transport. Frame-perfect takes sample
-/// every channel from the same clock, independently of the editor playhead.
+/// Live inputs follow their source clocks. Frame-paced renders advance
+/// their own clock independently of the editor playhead.
 #[derive(Clone, Copy)]
 pub(crate) enum CaptureTime {
     Live(Option<golden_time::TimeSnapshot>),
     #[cfg(browser_preview)]
     Recording(golden_time::TimeSnapshot),
+    #[cfg(browser_preview)]
+    Export,
 }
 
 impl From<Option<golden_time::TimeSnapshot>> for CaptureTime {
@@ -484,6 +466,8 @@ impl CaptureTime {
             Self::Live(time) => time,
             #[cfg(browser_preview)]
             Self::Recording(time) => Some(time),
+            #[cfg(browser_preview)]
+            Self::Export => None,
         }
     }
 
@@ -491,7 +475,7 @@ impl CaptureTime {
         match self {
             Self::Live(time) => time.into(),
             #[cfg(browser_preview)]
-            Self::Recording(_) => crate::matrix::capture::FrameTime::Recording,
+            Self::Recording(_) | Self::Export => crate::matrix::capture::FrameTime::Recording,
         }
     }
 }
@@ -513,7 +497,7 @@ pub(crate) fn capture_export_channels(
     limit: usize,
     sample: ExportSample,
 ) -> Result<CapturedChannels, String> {
-    capture_channels_at_sample(engine, &[reference], limit, None, &[], Some(sample))
+    capture_channels_at_sample(engine, &[reference], limit, CaptureTime::Export, &[], Some(sample))
 }
 
 /// Capture the producers at the review position and append one private geometry output.
@@ -602,9 +586,9 @@ fn capture_channels_at_sample(
     let mut guarded_media = HashSet::new();
     #[cfg(particle_gpu)]
     let frame_clock = Arc::new(match clock {
-        CaptureTime::Live(_) => super::extensions::geometry::FrameClock::Live(std::sync::OnceLock::new()),
         #[cfg(browser_preview)]
         CaptureTime::Recording(_) => super::extensions::geometry::FrameClock::Recording,
+        _ => super::extensions::geometry::FrameClock::Live(std::sync::OnceLock::new()),
     });
     #[cfg(particle_gpu)]
     let graphs = std::cell::RefCell::default();

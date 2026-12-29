@@ -181,7 +181,7 @@ impl Renderer {
                 OutcomeKind::Rejected(error) if error.code() == FailureCode::StaleSource => {
                     self.capture = None;
                     if self.recording {
-                        if self.export.is_some() {
+                        if self.export.is_some() && !self.live_inputs {
                             return Err("A recording source changed during frame-perfect capture".into());
                         }
                         // The installed plan can still supply an already
@@ -223,14 +223,10 @@ impl Renderer {
         }
         let sample_due = step == Some(Step::Capture)
             && self.capture.as_ref().is_some_and(|capture| {
-                if self.export.is_some() {
-                    capture.channels.export_timed
-                } else {
-                    self.warming_start || capture.channels.needs_recording_sample()
-                }
+                capture.channels.export_timed || self.warming_start || capture.channels.needs_recording_sample()
             });
         if step != Some(Step::Readback) && (changed || sample_due) {
-            if changed && self.recording && self.export.is_some() {
+            if changed && self.recording && self.export.is_some() && !self.live_inputs {
                 return Err("A recording source changed during frame-perfect capture".into());
             }
             let sources = self.atlas.sources.clone();
@@ -263,9 +259,6 @@ impl Renderer {
                 .map_err(|error| error.to_string())??;
             if runtime.current_project_generation().get() != self.generation {
                 return Err("The project changed while preparing recording sources".into());
-            }
-            if self.export.is_some() {
-                capture.channels.validate_export_sources()?;
             }
             for source in self.atlas.sources.iter() {
                 if let PreviewSource::Screen { screen } = source
@@ -304,7 +297,7 @@ impl Renderer {
             if let Err(error) = published {
                 return if current(&capture) { Err(error) } else { Ok(None) };
             }
-            self.live_inputs = self.export.is_none() && capture.channels.recording_uses_live_inputs();
+            self.live_inputs |= capture.channels.recording_uses_live_inputs(self.export.is_some());
             self.capture = Some(capture);
             if self.recording {
                 self.step = Some(Step::Prepare);
@@ -346,7 +339,7 @@ impl Renderer {
             let installed = self.installed.is_some_and(|(request, plan)| {
                 plan == frame.plan
                     && (Some(request) == renderer.latest_request()
-                        || self.recording && self.export.is_none() && self.capture.is_none())
+                        || self.recording && (self.export.is_none() || self.live_inputs) && self.capture.is_none())
             });
             let ready = installed
             && state.state == RuntimeState::Running
