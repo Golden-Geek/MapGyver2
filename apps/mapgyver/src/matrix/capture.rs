@@ -54,6 +54,15 @@ pub(crate) struct CapturedMatrix {
     pub layer: Option<LayerId>,
 }
 impl CapturedMatrix {
+    fn sample(&mut self, time: golden_time::TimeSnapshot) {
+        for input in &mut self.inputs {
+            if let Some(weight) = input.weight.take() {
+                input.opacity *= weight.sample(time).get();
+            }
+        }
+        self.until = None;
+    }
+
     pub fn settle(&mut self, time: golden_time::TimeSnapshot) -> Result<(), String> {
         if self.until.as_ref().is_none_or(|until| !until.finished(time)) {
             return Ok(());
@@ -155,6 +164,18 @@ pub(crate) fn playback_observation(
     Ok(observation)
 }
 
+pub(crate) enum FrameTime {
+    Presentation(Option<golden_time::TimeSnapshot>),
+    #[cfg(browser_preview)]
+    Recording,
+}
+
+impl From<Option<golden_time::TimeSnapshot>> for FrameTime {
+    fn from(time: Option<golden_time::TimeSnapshot>) -> Self {
+        Self::Presentation(time)
+    }
+}
+
 pub(crate) fn capture(
     engine: &AppEngine,
     reference: ChannelReference,
@@ -162,7 +183,7 @@ pub(crate) fn capture(
     budget: &mut usize,
     guarded: &mut HashSet<MediaId>,
     guards: &mut Vec<RevisionGuard>,
-    time: Option<golden_time::TimeSnapshot>,
+    time: impl Into<FrameTime>,
 ) -> Result<Option<CapturedMatrix>, String> {
     let root_id = super::playback::root(engine, reference.media)?;
     let Some(AppNode::MediaChannel(root)) = engine.nodes.get(root_id) else {
@@ -179,7 +200,7 @@ pub(crate) fn capture(
     let control = root.matrix_playback().ok_or("Matrix runtime owner is missing")?;
     let index = super::projection::index(engine, reference.media, control)?;
     let captured = control
-        .with_frame(time, |timeline, frame, playback| {
+        .with_frame_timed(time.into(), |timeline, frame, playback| {
             let layer_scope = match output {
                 MatrixOutput::Layer { layer } => Some(*layer),
                 _ => None,
@@ -404,7 +425,14 @@ pub(crate) fn capture(
             *budget -= captured.inputs.len();
             Ok(Some(captured))
         })?
-        .flatten();
+        .and_then(|(matrix, sampled_at)| {
+            matrix.map(|mut matrix| {
+                if let Some(time) = sampled_at {
+                    matrix.sample(time);
+                }
+                matrix
+            })
+        });
     if guarded.insert(reference.media) {
         guards.push(root.guard());
         guards.push(control.guard());

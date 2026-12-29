@@ -21,7 +21,7 @@ the Recorder, along with folder organization and file naming rules.
 Export uses a separate renderer and timeline position. It advances as soon as the renderer and
 encoder are ready, without waiting for wall-clock playback. It saves automatically after the
 last frame, and the dialog shows progress and the saved folder. **Cancel export** discards the
-unfinished take. Export writes video. Virtual audio, Matrix, and live inputs use Realtime recording.
+unfinished take. Export writes video. Use the Recorder for virtual audio, Matrix, and live inputs.
 
 The [Windows export check](../../apps/mapgyver/tests/headless/media-export.mjs) verifies encoded
 frame counts and colors for both duration modes and a video file, plus cancellation. Run it
@@ -40,12 +40,11 @@ and mask rendering on supported renderers. It does not record the desktop or oth
 
 Click a track to inspect it. Click the outliner's background or its **Video tracks** heading to
 return to Recorder settings. Set the destination, resolution, frame rate and video format there.
-**Realtime** is on by default and follows the live show. Turn it off for frame-perfect capture
-of particles, shaders, animated extension media and static media. Each video frame advances
-the recorder's own clock by one frame at the chosen rate. The take can take longer to
-capture than it takes to play back.
-Keep Realtime on for audio, Video, Sequence, Matrix and live inputs. Changes to a recorded source
-during frame-perfect capture interrupt the take.
+**Realtime** is on by default and follows the live show. Turn it off to render and encode one
+video frame at a time. Particles, shaders, and animated extension media use the recorder's own
+clock. Matrix, Video and Sequence follow their current playback, and Webcam and other live inputs
+supply their latest available frame. A take with live sources captures at up to the selected frame rate. A slower
+renderer or encoder can make capture take longer than playback. Virtual audio uses Realtime.
 
 For synchronized views of an animated extension, enable each desired Channel and add each
 one as a separate video track. Turn **Realtime** off. The Recorder samples the extension
@@ -117,7 +116,9 @@ records when takes prepare, start, stop, save, cancel, or fail.
   it retains samples across the buffered interval and repeats the prior image set in gaps.
   Stop fixes the take duration and releases the live output while the encoders drain.
   Frame-perfect capture waits until the current frame set is accepted by the encoders
-  before requesting the next sample. The Golden Audio tap supplies timestamped samples for Realtime.
+  before requesting the next sample. The renderer samples Matrix fades on the live clock
+  and captures the resulting weights alongside render-clock tracks. The Golden Audio tap
+  supplies timestamped samples for Realtime.
   Samples are aligned to the take origin and trimmed or padded to the take duration.
 - A take snapshots its source identities and format on Record. Subsequent project settings
   changes apply to the next take. Live changes to the chosen sources can still appear in the

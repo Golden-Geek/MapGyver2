@@ -357,8 +357,29 @@ impl PlaybackControl {
             &MatrixPlaybackSnapshot,
         ) -> Result<T, String>,
     ) -> Result<Option<T>, String> {
+        self.with_frame_timed(time.into(), capture)
+            .map(|captured| captured.map(|(result, _)| result))
+    }
+
+    pub(super) fn with_frame_timed<T>(
+        &self,
+        mode: super::capture::FrameTime,
+        capture: impl FnOnce(
+            &mut super::timeline::Timeline,
+            &super::timeline::Frame,
+            &MatrixPlaybackSnapshot,
+        ) -> Result<T, String>,
+    ) -> Result<Option<(T, Option<golden_time::TimeSnapshot>)>, String> {
         let desired = self.snapshot();
         let mut state = self.0.state.lock().expect("Matrix playback lock poisoned");
+        let (time, sampled_at) = match mode {
+            super::capture::FrameTime::Presentation(time) => (time, None),
+            #[cfg(browser_preview)]
+            super::capture::FrameTime::Recording => {
+                let wall = state.sample_live_time()?;
+                (Some(wall), Some(wall))
+            }
+        };
         let version = state.version;
         let State {
             timeline,
@@ -374,11 +395,13 @@ impl PlaybackControl {
         // The installed timeline now carries the filtered mixes and suppressed targets.
         *cuts = super::stops::Cuts::default();
         videos.retain_frame(&frame);
-        let result = capture(timeline, &frame, &desired).map(Some);
+        let result = capture(timeline, &frame, &desired).map(|result| Some((result, sampled_at)));
         if state.finish_layer_stops(None) {
             self.notify_applications();
         }
-        if let Some(time) = time {
+        if let Some(time) = time
+            && (sampled_at.is_none() || state.video_time.is_none())
+        {
             state.observe_video_time(time);
         }
         state.schedule_video_deadline();

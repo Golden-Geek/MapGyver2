@@ -57,36 +57,61 @@ impl CapturedChannels {
     }
 
     #[cfg(browser_preview)]
-    pub(crate) fn validate_recording_sources(&self, export: bool) -> Result<(), String> {
+    pub(crate) fn recording_uses_live_inputs(&self) -> bool {
+        self.has_live_extension_field()
+            || self.channels.iter().any(|channel| {
+                channel.enabled
+                    && channel.definition.as_ref().is_some_and(|definition| {
+                        matches!(
+                            definition.source,
+                            ChannelSource::Matrix { .. }
+                                | ChannelSource::Sequence { .. }
+                                | ChannelSource::Video { .. }
+                                | ChannelSource::KinectV2 { .. }
+                                | ChannelSource::Webcam { .. }
+                                | ChannelSource::Web { .. }
+                                | ChannelSource::Spout { .. }
+                                | ChannelSource::Ndi { .. }
+                                | ChannelSource::Omt { .. }
+                        )
+                    })
+            })
+    }
+
+    #[cfg(browser_preview)]
+    pub(crate) fn needs_recording_sample(&self) -> bool {
+        self.needs_live_sample()
+            || self.channels.iter().any(|channel| {
+                channel
+                    .matrix
+                    .as_ref()
+                    .is_some_and(|matrix| matrix.observation.transitioning)
+            })
+    }
+
+    #[cfg(browser_preview)]
+    pub(crate) fn validate_export_sources(&self) -> Result<(), String> {
         if self.has_live_extension_field() {
-            return Err("This take uses a live GPU field that needs Realtime recording".into());
+            return Err("This media contains a live source that cannot be sampled for export".into());
         }
         for channel in self.channels.iter().filter(|channel| channel.enabled) {
-            let supported = (export || channel.sequence_placements.is_none())
-                && channel.definition.as_ref().is_none_or(|definition| {
-                    matches!(
-                        definition.source,
-                        ChannelSource::ParticleSystem
-                            | ChannelSource::Reference { .. }
-                            | ChannelSource::Composition { .. }
-                            | ChannelSource::Picture { .. }
-                            | ChannelSource::Shader { .. }
-                            | ChannelSource::SolidColor { .. }
-                            | ChannelSource::Extension
-                            | ChannelSource::Text { .. }
-                    ) || export
-                        && matches!(
-                            definition.source,
-                            ChannelSource::Sequence { .. } | ChannelSource::Video { file: Some(_) }
-                        )
-                });
+            let supported = channel.definition.as_ref().is_none_or(|definition| {
+                matches!(
+                    definition.source,
+                    ChannelSource::ParticleSystem
+                        | ChannelSource::Reference { .. }
+                        | ChannelSource::Composition { .. }
+                        | ChannelSource::Picture { .. }
+                        | ChannelSource::Shader { .. }
+                        | ChannelSource::SolidColor { .. }
+                        | ChannelSource::Extension
+                        | ChannelSource::Text { .. }
+                        | ChannelSource::Sequence { .. }
+                        | ChannelSource::Video { file: Some(_) }
+                )
+            });
             if !supported {
-                return Err(if export {
-                    "This media contains a live source that cannot be sampled for export"
-                } else {
-                    "This take uses a source that needs Realtime recording (Video, Sequence, Matrix or live input)"
-                }
-                .into());
+                return Err("This media contains a live source that cannot be sampled for export".into());
             }
         }
         Ok(())
@@ -459,6 +484,14 @@ impl CaptureTime {
             Self::Live(time) => time,
             #[cfg(browser_preview)]
             Self::Recording(time) => Some(time),
+        }
+    }
+
+    fn matrix_time(self) -> crate::matrix::capture::FrameTime {
+        match self {
+            Self::Live(time) => time.into(),
+            #[cfg(browser_preview)]
+            Self::Recording(_) => crate::matrix::capture::FrameTime::Recording,
         }
     }
 }
@@ -1026,7 +1059,7 @@ fn capture_channels_at_sample(
                 &mut instance_budget,
                 &mut guarded_matrices,
                 &mut guards,
-                time,
+                clock.matrix_time(),
             )?;
             let additions = matrix
                 .iter()

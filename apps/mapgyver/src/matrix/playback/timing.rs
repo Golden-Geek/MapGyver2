@@ -1,6 +1,10 @@
 //! Deadline-only continuation of the same captured Matrix timeline, never a polling clock.
 use super::State;
 use golden_time::TimeSnapshot;
+#[cfg(browser_preview)]
+use golden_time::{PlaybackRate, ShowPosition, SystemClock, TimeAuthority};
+#[cfg(browser_preview)]
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 pub(super) struct Observation {
@@ -17,6 +21,22 @@ impl Observation {
     }
 }
 impl State {
+    #[cfg(browser_preview)]
+    pub(super) fn sample_live_time(&self) -> Result<TimeSnapshot, String> {
+        if let Some(observation) = &self.video_time {
+            return observation.project(Instant::now());
+        }
+        // A Matrix demanded only by a frame-paced Recorder still needs a
+        // wall clock to run fades before a presentation renderer observes it.
+        static CLOCK: LazyLock<Mutex<TimeAuthority<SystemClock>>> = LazyLock::new(|| {
+            Mutex::new(
+                TimeAuthority::new(SystemClock::new(), ShowPosition::from_nanos(0), PlaybackRate::NORMAL)
+                    .expect("system clock supports Matrix timing"),
+            )
+        });
+        CLOCK.lock().unwrap().sample().map_err(|error| error.to_string())
+    }
+
     pub(super) fn observe_video_time(&mut self, snapshot: TimeSnapshot) {
         self.video_time = Some(Observation {
             snapshot,

@@ -48,7 +48,7 @@ const MAX_RECORDING_PIXELS: u64 = 2 * 3840 * 2160;
     codec: Enum = "H.264" (label = "Video format", enum_options = crate::parameters::enum_options(&["H.264", "H.265", "ProRes", "HAP"]), constraint_policy = "reject");
     extent: golden_core::parameter::Vec2 = golden_core::parameter::Vec2::new(1920.0, 1080.0) [(16.0, 16.0)..(4096.0, 4096.0)] (label = "Resolution", step = 1.0, constraint_policy = "reject");
     fps: i32 = 30 [1..120] (label = "Frames per second", constraint_policy = "reject");
-    realtime: bool = true (label = "Realtime", description = "Follow wall-clock time and repeat frames when rendering falls behind. Turn off to render every frame at the selected rate for particles and other render-clock sources.");
+    realtime: bool = true (label = "Realtime", description = "Follow wall-clock time and repeat frames when rendering falls behind. Turn off to advance one encoded frame at a time and sample live inputs as the take progresses.");
     audio_left: i32 = 0 [0..64] (label = "Audio left / mono", constraint_policy = "reject", description = "Virtual output number in Audio Preferences. 0 is off. One assignment records mono.");
     audio_right: i32 = 0 [0..64] (label = "Audio right", constraint_policy = "reject", description = "Virtual output number in Audio Preferences. 0 is off. Two assignments record stereo.");
     embed_audio: bool = true (label = "Embed audio in video files", description = "Copy the same take mix into each video as well as writing the separate WAV.");
@@ -788,8 +788,8 @@ fn capture(engine: &AppEngine, node: &RecorderNode, export: Option<MediaExportRe
         column: reference(node.matrix_column.get_ref()).filter(|_| export.is_none()),
         export: export_limit,
     };
-    if !spec.realtime && (!spec.audio.is_empty() || spec.sequence.is_some() || spec.column.is_some()) {
-        return Err("Turn on Realtime to record virtual audio or run Sequence and Matrix start actions".into());
+    if !spec.realtime && !spec.audio.is_empty() {
+        return Err("Turn on Realtime to record virtual audio".into());
     }
     actions(engine, &spec)?;
     Ok(spec)
