@@ -22,6 +22,7 @@ struct State {
 
 struct Take {
     request: RecordingRequest,
+    consumer: WorkerNotifier,
     frame: Option<RecordingReadback>,
     error: Option<String>,
 }
@@ -64,6 +65,7 @@ impl RecordingDemand {
         &self,
         project: u64,
         atlas: RecordingAtlas,
+        consumer: WorkerNotifier,
         #[cfg(native_d3d11)] rate: golden_time::RationalRate,
     ) -> Result<RecordingLease, String> {
         let mut state = self.0.lock().unwrap();
@@ -81,6 +83,7 @@ impl RecordingDemand {
                 #[cfg(native_d3d11)]
                 rate,
             },
+            consumer,
             frame: None,
             error: None,
         });
@@ -106,19 +109,26 @@ impl RecordingDemand {
     }
 
     pub(super) fn publish(&self, key: RecordingKey, output: OutputId, frame: ReadbackFrame) {
-        if let Some(take) = self.0.lock().unwrap().take.as_mut()
-            && take.request.key == key
-            && take.error.is_none()
-        {
-            take.frame = Some(RecordingReadback {
-                source: RecordedFrameSource {
-                    output,
-                    submission: frame.submission,
-                    plan: frame.plan,
-                },
-                pixels: frame.pixels,
-            });
-        }
+        let mut state = self.0.lock().unwrap();
+        let Some(take) = state
+            .take
+            .as_mut()
+            .filter(|take| take.request.key == key && take.error.is_none())
+        else {
+            return;
+        };
+        let previous = take.frame.replace(RecordingReadback {
+            source: RecordedFrameSource {
+                output,
+                submission: frame.submission,
+                plan: frame.plan,
+            },
+            pixels: frame.pixels,
+        });
+        let consumer = take.consumer.clone();
+        drop(state);
+        consumer.notify();
+        drop(previous);
     }
 
     pub(super) fn fail(&self, key: RecordingKey, error: String) {
@@ -127,6 +137,7 @@ impl RecordingDemand {
         {
             take.error = Some(error);
             take.frame = None;
+            take.consumer.notify();
         }
     }
 }

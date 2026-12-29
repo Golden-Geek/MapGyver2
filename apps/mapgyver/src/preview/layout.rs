@@ -14,7 +14,7 @@ pub(crate) use handoff::{Handoff, PreviewImages};
 #[cfg(browser_preview)]
 mod recording;
 #[cfg(browser_preview)]
-pub(crate) use recording::RecordingAtlas;
+pub(crate) use recording::{RecordingAtlas, RecordingPixels};
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(particle_gpu), allow(dead_code))]

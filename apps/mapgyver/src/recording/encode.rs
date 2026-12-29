@@ -1,5 +1,6 @@
 //! Each encoder owns its pipe and trailer. No pipe or filesystem write blocks the actor or GPU.
 use super::{Codec, Spec};
+use crate::preview::layout::RecordingPixels;
 use std::{
     fs::{self, File},
     io::{self, Read, Write},
@@ -7,6 +8,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
         mpsc::{self, Receiver, SyncSender, TrySendError},
     },
     thread::{self, JoinHandle},
@@ -82,12 +84,8 @@ impl Codec {
             Self::H265 => &[
                 "-c:v",
                 "libx265",
-                "-threads",
-                "4",
                 "-preset",
                 "ultrafast",
-                "-x265-params",
-                "pools=2:frame-threads=2:log-level=error",
                 "-crf",
                 "20",
                 "-pix_fmt",
@@ -119,6 +117,15 @@ impl Codec {
 
 fn command(ffmpeg: &Path, spec: &Spec, width: u32, height: u32) -> Command {
     let mut command = process(ffmpeg);
+    let large_realtime_hevc = spec.realtime
+        && matches!(spec.codec, Codec::H265)
+        && u64::from(width) * u64::from(height) * u64::from(spec.fps) > 1920 * 1080 * 60;
+    let hevc_workers = if large_realtime_hevc {
+        let cpus = thread::available_parallelism().map_or(4, |count| count.get());
+        (cpus.saturating_sub(4) / spec.tracks.len().max(1)).clamp(2, 8)
+    } else {
+        2
+    };
     command
         .args([
             "-hide_banner",
@@ -127,7 +134,7 @@ fn command(ffmpeg: &Path, spec: &Spec, width: u32, height: u32) -> Command {
             "-nostdin",
             "-n",
             "-filter_threads",
-            "1",
+            if hevc_workers >= 6 { "2" } else { "1" },
             "-f",
             "rawvideo",
             "-pixel_format",
@@ -140,7 +147,16 @@ fn command(ffmpeg: &Path, spec: &Spec, width: u32, height: u32) -> Command {
             "pipe:0",
             "-an",
         ])
-        .args(spec.codec.arguments())
+        .args(spec.codec.arguments());
+    if matches!(spec.codec, Codec::H265) {
+        command.args([
+            "-threads",
+            "4",
+            "-x265-params",
+            &format!("pools={hevc_workers}:frame-threads=2:log-level=error"),
+        ]);
+    }
+    command
         .args(["-f", spec.codec.container()])
         .stdin(Stdio::piped())
         .stdout(Stdio::null());
@@ -153,7 +169,7 @@ pub(super) fn probe(ffmpeg: &Path, spec: &Spec, folder: &Path, cancelled: impl F
     let mut encoder = launch(ffmpeg, spec, &path)?;
     let check = (|| {
         let bytes = spec.extent.width() as usize * spec.extent.height() as usize * 4;
-        encoder.frame(Arc::new(vec![0; bytes]), 1)?;
+        encoder.frame(vec![0; bytes].into(), 1)?;
         encoder.end();
         await_all(std::slice::from_mut(&mut encoder), Duration::from_secs(12), cancelled)
     })();
@@ -162,7 +178,7 @@ pub(super) fn probe(ffmpeg: &Path, spec: &Spec, folder: &Path, cancelled: impl F
     check
 }
 
-type Frame = (Arc<Vec<u8>>, u32);
+type Frame = (RecordingPixels, u32);
 
 /// Keep the already finalized video intact until its audio-bearing replacement is complete.
 pub(super) fn embed_audio(ffmpeg: &Path, codec: Codec, directory: &Path, files: &[String]) -> Result<(), String> {
@@ -223,6 +239,7 @@ pub(super) struct Encoder {
     sender: Option<SyncSender<Frame>>,
     thread: Option<JoinHandle<()>>,
     result: Receiver<Result<(), String>>,
+    pending: Arc<AtomicUsize>,
     log: PathBuf,
     file: String,
     done: bool,
@@ -261,14 +278,16 @@ pub(super) fn launch(ffmpeg: &Path, spec: &Spec, path: &Path) -> Result<Encoder,
     let diagnostic = log.clone();
     let (sender, frames) = mpsc::sync_channel::<Frame>(QUEUE);
     let (reply, result) = mpsc::sync_channel(1);
+    let pending = Arc::new(AtomicUsize::new(0));
+    let writing = pending.clone();
     let thread = thread::Builder::new()
         .name("mapgyver-recorder-encoder".into())
         .spawn(move || {
             let write = (|| -> io::Result<()> {
                 while let Ok((pixels, copies)) = frames.recv() {
-                    for _ in 0..copies {
-                        stdin.write_all(&pixels)?;
-                    }
+                    let result = (0..copies).try_for_each(|_| stdin.write_all(pixels.as_ref()));
+                    writing.fetch_sub(1, Ordering::Release);
+                    result?;
                 }
                 Ok(())
             })();
@@ -298,6 +317,7 @@ pub(super) fn launch(ffmpeg: &Path, spec: &Spec, path: &Path) -> Result<Encoder,
             sender: Some(sender),
             thread: Some(thread),
             result,
+            pending,
             log,
             file,
             done: false,
@@ -312,7 +332,16 @@ pub(super) fn launch(ffmpeg: &Path, spec: &Spec, path: &Path) -> Result<Encoder,
 }
 
 impl Encoder {
-    pub fn frame(&mut self, pixels: Arc<Vec<u8>>, copies: u32) -> Result<(), String> {
+    /// There is one producer per take. After checking all tracks, only the
+    /// pipe workers can change their occupancy before the frame set is sent.
+    pub fn can_accept(&mut self) -> Result<bool, String> {
+        if self.ready()? {
+            return Err(format!("{} encoder stopped", self.file));
+        }
+        Ok(self.pending.load(Ordering::Acquire) < QUEUE)
+    }
+
+    pub fn frame(&mut self, pixels: RecordingPixels, copies: u32) -> Result<(), String> {
         if self.try_frame(pixels, copies)? {
             return Ok(());
         }
@@ -322,20 +351,25 @@ impl Encoder {
         ))
     }
 
-    pub fn frame_perfect(&mut self, pixels: Arc<Vec<u8>>, interrupted: impl Fn() -> bool) -> Result<(), String> {
+    pub fn frame_perfect(&mut self, pixels: RecordingPixels, interrupted: impl Fn() -> bool) -> Result<(), String> {
         let deadline = Instant::now() + Duration::from_secs(25);
-        while !self.try_frame(pixels.clone(), 1)? {
+        while !self.can_accept()? {
             if interrupted() || Instant::now() >= deadline {
                 return Err(format!("{} stopped accepting frames", self.file));
             }
             thread::sleep(Duration::from_millis(2));
         }
-        Ok(())
+        self.frame(pixels, 1)
     }
 
-    fn try_frame(&self, pixels: Arc<Vec<u8>>, copies: u32) -> Result<bool, String> {
+    fn try_frame(&self, pixels: RecordingPixels, copies: u32) -> Result<bool, String> {
         let sender = self.sender.as_ref().ok_or("Encoder input is closed")?;
-        match sender.try_send((pixels, copies)) {
+        self.pending.fetch_add(1, Ordering::Relaxed);
+        let result = sender.try_send((pixels, copies));
+        if result.is_err() {
+            self.pending.fetch_sub(1, Ordering::Relaxed);
+        }
+        match result {
             Ok(()) => Ok(true),
             Err(TrySendError::Full(_)) => Ok(false),
             Err(TrySendError::Disconnected(_)) => Err(match self.result.try_recv() {

@@ -2,7 +2,7 @@
 use super::*;
 use crate::media::{ExportSample, resolution::ChannelAvailability};
 use crate::preview::capture::capture_media_export;
-use crate::preview::layout::RecordingAtlas;
+use crate::preview::layout::{RecordingAtlas, RecordingPixels};
 use golden_time::{Clock, MonotonicTime, RationalRate, Rounding, TimeError};
 use golden_video::runtime::{FailureCode, RequestId};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -151,8 +151,7 @@ impl Renderer {
         &mut self,
         runtime: &ProductionRuntime<AppNode>,
         root: &Path,
-        collect: impl FnMut(usize, Vec<u8>),
-    ) -> Result<(), String> {
+    ) -> Result<Option<Vec<RecordingPixels>>, String> {
         let renderer = &mut self.owner.renderer;
         if runtime.current_project_generation().get() != self.generation {
             return Err("The project changed while recording".into());
@@ -188,7 +187,7 @@ impl Renderer {
                 .map_or_else(|| "The recorder renderer stopped".into(), |error| error.to_string()));
         }
         if self.reset.is_some() {
-            return Ok(());
+            return Ok(None);
         }
         let current = |capture: &CapturedPreview| capture.is_current_at(runtime.extension_registry().epoch());
         let changed = renderer.set_file_root(root)? || !self.capture.as_ref().is_some_and(current);
@@ -269,19 +268,19 @@ impl Renderer {
                 },
             );
             if let Err(error) = published {
-                return if current(&capture) { Err(error) } else { Ok(()) };
+                return if current(&capture) { Err(error) } else { Ok(None) };
             }
             self.capture = Some(capture);
             if export_step.is_some() {
                 self.export.as_mut().unwrap().step = Some(ExportStep::Prepare);
                 self.installed = None;
-                return Ok(());
+                return Ok(None);
             }
         } else if export_step != Some(ExportStep::Readback) {
             match renderer.refresh() {
                 Ok(Some(_)) if export_step.is_some() => {
                     self.installed = None;
-                    return Ok(());
+                    return Ok(None);
                 }
                 Err(error) if self.capture.as_ref().is_some_and(current) => return Err(error),
                 _ => {}
@@ -300,7 +299,7 @@ impl Renderer {
                 self.export.as_mut().unwrap().step = Some(ExportStep::Readback);
                 self.stepper.advance(renderer)?;
             }
-            return Ok(());
+            return Ok(None);
         }
         if let Ok(frame) = self.owner.frames[0].try_recv() {
             let installed = self
@@ -325,11 +324,11 @@ impl Renderer {
                 self.stepper.steps_until_capture -= 1;
                 self.next_step()?;
             } else if ready {
-                self.atlas.unpack(frame.pixels, collect)?;
+                return self.atlas.unpack(frame.pixels).map(Some);
             } else {
                 if self.recording {
                     if self.export.is_some() && !installed {
-                        return Ok(());
+                        return Ok(None);
                     }
                     return Err("The recorder lost its prepared frame-perfect source".into());
                 }
@@ -337,6 +336,6 @@ impl Renderer {
                 self.stepper.advance(renderer)?;
             }
         }
-        Ok(())
+        Ok(None)
     }
 }

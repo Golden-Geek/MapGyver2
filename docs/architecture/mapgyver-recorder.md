@@ -110,9 +110,13 @@ records when takes prepare, start, stop, save, cancel, or fail.
   automation use the same Golden settings and history. Starting and stopping are transient.
 - Record-only source demand does not depend on a visible editor or a physical output window.
   The recorder uses the existing media and Screen renderer and gathers the requested tracks
-  in one GPU frame. A bounded BGRA readback is split into the output tracks on the host worker.
-- Realtime uses one monotonic origin. A missed video readback repeats the entire prior visual
-  frame set. Frame-perfect capture waits until the current frame set is accepted by the encoders
+  in one GPU frame. Where the tiles fit vertically, the encoder queues share contiguous
+  track ranges of the BGRA readback.
+- Realtime uses one monotonic origin. A bounded buffer keeps the output frame index of each
+  sampled image set while the encoders catch up. All tracks advance together. If the buffer fills,
+  it retains samples across the buffered interval and repeats the prior image set in gaps.
+  Stop fixes the take duration and releases the live output while the encoders drain.
+  Frame-perfect capture waits until the current frame set is accepted by the encoders
   before requesting the next sample. The Golden Audio tap supplies timestamped samples for Realtime.
   Samples are aligned to the take origin and trimmed or padded to the take duration.
 - A take snapshots its source identities and format on Record. Subsequent project settings

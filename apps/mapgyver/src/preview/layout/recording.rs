@@ -8,7 +8,7 @@ use golden_video::{
         UnitRect,
     },
 };
-use std::{collections::HashMap, sync::Arc};
+use std::{collections::HashMap, ops::Range, sync::Arc};
 
 pub(super) const TARGET: u64 = super::transparency::LAST_RESERVED_TEXTURE + 1;
 
@@ -21,6 +21,30 @@ pub(crate) struct RecordingAtlas {
     rows: usize,
 }
 
+/// One contiguous track in an owned readback. A vertical atlas can share the
+/// original allocation across all tracks and their encoder queues.
+#[derive(Clone)]
+pub(crate) struct RecordingPixels {
+    pixels: Arc<Vec<u8>>,
+    range: Range<usize>,
+}
+
+impl From<Vec<u8>> for RecordingPixels {
+    fn from(pixels: Vec<u8>) -> Self {
+        let range = 0..pixels.len();
+        Self {
+            pixels: Arc::new(pixels),
+            range,
+        }
+    }
+}
+
+impl AsRef<[u8]> for RecordingPixels {
+    fn as_ref(&self) -> &[u8] {
+        &self.pixels[self.range.clone()]
+    }
+}
+
 impl RecordingAtlas {
     pub(crate) fn new(tile: Extent2D, sources: Arc<[PreviewSource]>) -> Result<Self, String> {
         let count = sources.len();
@@ -31,7 +55,7 @@ impl RecordingAtlas {
                 let height = tile.height() * rows as u32;
                 (width <= 8192 && height <= 8192).then_some((columns, rows, width, height))
             })
-            .min_by_key(|&(_, _, width, height)| (width * height, width.max(height)))
+            .min_by_key(|&(columns, _, width, height)| (width * height, columns != 1, width.max(height)))
             .ok_or("The selected video tracks cannot fit within the recorder's GPU texture limits")?;
         let extent = Extent2D::new(width, height).map_err(|error| error.to_string())?;
         Ok(Self {
@@ -104,17 +128,23 @@ impl RecordingAtlas {
         Ok(())
     }
 
-    pub(crate) fn unpack(&self, pixels: Vec<u8>, mut collect: impl FnMut(usize, Vec<u8>)) -> Result<(), String> {
+    pub(crate) fn unpack(&self, pixels: Vec<u8>) -> Result<Vec<RecordingPixels>, String> {
         let width = self.tile.width() as usize * 4;
         let height = self.tile.height() as usize;
         let stride = width * self.columns;
         if pixels.len() != stride * height * self.rows {
             return Err("Recorder readback returned an unexpected pixel extent".into());
         }
-        if self.sources.len() == 1 {
-            collect(0, pixels);
-            return Ok(());
+        if self.columns == 1 {
+            let pixels = Arc::new(pixels);
+            return Ok((0..self.sources.len())
+                .map(|slot| RecordingPixels {
+                    pixels: pixels.clone(),
+                    range: slot * width * height..(slot + 1) * width * height,
+                })
+                .collect());
         }
+        let mut tracks = Vec::with_capacity(self.sources.len());
         for slot in 0..self.sources.len() {
             let offset = slot / self.columns * height * stride + slot % self.columns * width;
             let mut tile = Vec::with_capacity(width * height);
@@ -122,8 +152,8 @@ impl RecordingAtlas {
                 let start = offset + row * stride;
                 tile.extend_from_slice(&pixels[start..start + width]);
             }
-            collect(slot, tile);
+            tracks.push(tile.into());
         }
-        Ok(())
+        Ok(tracks)
     }
 }

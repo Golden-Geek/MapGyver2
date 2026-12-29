@@ -7,7 +7,9 @@ use super::{
     recorder,
 };
 use crate::app::AppNode;
-use crate::preview::{browser::live_recorder::Renderer as LiveRenderer, recording::RecordedFrameSource};
+use crate::preview::{
+    browser::live_recorder::Renderer as LiveRenderer, layout::RecordingPixels, recording::RecordedFrameSource,
+};
 use golden_core::{
     application::{ProductionRuntime, ProjectTransactions},
     ui_sync::UiEditIntent,
@@ -20,8 +22,7 @@ use std::{
     io,
     num::NonZeroUsize,
     path::{Path, PathBuf},
-    sync::{Arc, OnceLock},
-    thread,
+    sync::OnceLock,
     time::{Duration, Instant},
 };
 use uuid::Uuid;
@@ -29,8 +30,11 @@ use uuid::Uuid;
 const ARM_TIMEOUT: Duration = Duration::from_secs(15);
 const OFFLINE_RENDER_ARM_TIMEOUT: Duration = Duration::from_secs(180);
 const READBACK_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_ENCODING_LAG: Duration = Duration::from_secs(12);
 const FRAME_PERFECT_TIMEOUT: Duration = Duration::from_secs(20);
-const VIDEO_QUEUE_BYTES: usize = 64 * 1024 * 1024;
+const VIDEO_QUEUE_BYTES: usize = 128 * 1024 * 1024;
+const ENCODING_BUFFER_BYTES: usize = 256 * 1024 * 1024;
+const REPEAT_BATCH: u32 = 4;
 const MAX_FRAME_TRACE_SPANS: usize = 128 * 1024;
 
 pub(crate) fn start(
@@ -141,20 +145,16 @@ impl Renderer {
         }
     }
 
-    fn service(
-        &mut self,
-        runtime: &ProductionRuntime<AppNode>,
-        root: &Path,
-        mut collect: impl FnMut(usize, Vec<u8>, Option<RecordedFrameSource>),
-    ) -> Result<(), String> {
-        match self {
-            Self::Live(renderer) => renderer.service(runtime, root, |slot, pixels, source| {
-                collect(slot, pixels, Some(source));
+    fn service(&mut self, runtime: &ProductionRuntime<AppNode>, root: &Path) -> Result<Option<VideoFrame>, String> {
+        Ok(match self {
+            Self::Live(renderer) => renderer.service(runtime)?.map(|(tracks, source)| VideoFrame {
+                tracks,
+                source: Some(source),
             }),
-            Self::FramePerfect(renderer) => renderer.service(runtime, root, |slot, pixels| {
-                collect(slot, pixels, None);
-            }),
-        }
+            Self::FramePerfect(renderer) => renderer
+                .service(runtime, root)?
+                .map(|tracks| VideoFrame { tracks, source: None }),
+        })
     }
 
     fn advance(&mut self) -> Result<(), String> {
@@ -265,6 +265,7 @@ impl TakeOwner<'_> {
                     spec.extent,
                     sources,
                     self.recording_demand,
+                    self.notifier.clone(),
                     #[cfg(native_d3d11)]
                     spec.fps,
                 )?)
@@ -300,6 +301,7 @@ impl TakeOwner<'_> {
         };
         let mut heard = audio.is_none();
         while Instant::now() < render_deadline {
+            let wake = self.context.wake_checkpoint();
             if self.arming_cancelled() {
                 return Ok(None);
             }
@@ -310,18 +312,13 @@ impl TakeOwner<'_> {
             if (frames.ready() && heard) || (!heard && Instant::now() >= audio_deadline) {
                 break;
             }
-            thread::sleep(Duration::from_millis(3));
+            self.context.wait_until(wake, Instant::now() + Duration::from_millis(3));
         }
         if !heard {
             return Err("No audio blocks arrived. Check the numbered virtual outputs in Audio Preferences.".into());
         }
         if !frames.ready() {
-            let waiting = spec
-                .tracks
-                .iter()
-                .zip(&frames.slots)
-                .filter_map(|(track, frame)| (!frame.ready()).then_some(track.label.as_str()))
-                .collect::<Vec<_>>();
+            let waiting = spec.tracks.iter().map(|track| track.label.as_str()).collect::<Vec<_>>();
             return Err(format!(
                 "Timed out waiting for a rendered frame from {}",
                 waiting.join(", ")
@@ -344,6 +341,7 @@ impl TakeOwner<'_> {
         }
         let frame_bytes = spec.extent.width() as usize * spec.extent.height() as usize * 4 * files.len();
         let video_delay = frames.begin(spec.realtime, spec.fps, frame_bytes);
+        let mut realtime = (spec.realtime && !files.is_empty()).then(|| RealtimeFrames::new(frame_bytes, files.len()));
         let mut frame_timeline = (spec.realtime
             && !files.is_empty()
             && std::env::var_os("MAPGYVER_NATIVE_DIAGNOSTICS").is_some_and(|path| !path.is_empty()))
@@ -365,41 +363,67 @@ impl TakeOwner<'_> {
         let mut written = 0u32;
         let mut interrupted = None;
         let mut frame_deadline = Instant::now() + FRAME_PERFECT_TIMEOUT;
+        let mut stop = None;
+        let mut encoder_stall = None;
         let captured = (|| -> Result<Duration, String> {
             loop {
                 let wake = self.context.wake_checkpoint();
                 let now = Instant::now();
                 let mut advanced = false;
-                let stop = self.stop_time().or_else(|| {
-                    self.interrupted().then(|| {
-                        interrupted = Some("The host or project changed. The take was stopped.".into());
-                        now
-                    })
-                });
-                if spec.export.is_some() && stop.is_some() {
-                    return Err("Media export cancelled".into());
+                if stop.is_none() {
+                    stop = self.stop_time().or_else(|| {
+                        self.interrupted().then(|| {
+                            interrupted = Some("The host or project changed. The take was stopped.".into());
+                            now
+                        })
+                    });
+                    if stop.is_some() {
+                        if spec.export.is_some() {
+                            return Err("Media export cancelled".into());
+                        }
+                        self.log(
+                            LogLevel::Info,
+                            interrupted.as_deref().unwrap_or("Recording stopped. Finalizing take"),
+                        );
+                        // Keep the accepted frames while freeing the live output during encoder drain.
+                        if spec.realtime {
+                            renderer = None;
+                            drain_audio(&mut audio, epoch)?;
+                            self.controller.0.lock().unwrap().status.phase = RecorderPhase::Finalizing;
+                        }
+                    }
                 }
-                if stop.is_some() {
-                    self.log(
-                        LogLevel::Info,
-                        interrupted.as_deref().unwrap_or("Recording stopped. Finalizing take"),
-                    );
-                } else {
+                if stop.is_none() {
                     frames.read(self.runtime, root, &mut renderer)?;
-                    if spec.realtime && frames.stalled(epoch, now) {
+                    if realtime.is_some() && frames.stalled(epoch, now) {
                         return Err("A recording source stopped delivering frames".into());
                     }
                 }
+                let mut finished = stop.is_some();
                 if spec.realtime {
-                    drain_audio(&mut audio, epoch)?;
+                    if stop.is_none() {
+                        drain_audio(&mut audio, epoch)?;
+                    }
                     let elapsed = stop.unwrap_or(now).saturating_duration_since(epoch);
                     let due = realtime_due(elapsed, spec.fps, video_delay, stop.is_some());
-                    if frames.ready() && due > written {
-                        let copies = due - written;
-                        if copies > spec.fps.saturating_mul(READBACK_TIMEOUT.as_secs() as u32) {
-                            return Err("Recording fell too far behind its take clock".into());
+                    if let Some(realtime) = &mut realtime {
+                        realtime.sample(&mut frames, due);
+                        let lag = due.saturating_sub(written);
+                        if duration(lag, spec.fps) > MAX_ENCODING_LAG {
+                            return Err("Video encoding stayed behind the take clock. Reduce the recording resolution or frame rate.".into());
                         }
-                        frames.write(&mut encoders, written, copies, frame_timeline.as_mut())?;
+                        let queued = realtime.write(&mut encoders, written, frame_timeline.as_mut())?;
+                        written += queued;
+                        if queued > 0 || realtime.sampled == written {
+                            encoder_stall = None;
+                        } else {
+                            let stalled = *encoder_stall.get_or_insert(now);
+                            if now.saturating_duration_since(stalled) >= READBACK_TIMEOUT {
+                                return Err("A video encoder stopped accepting frames".into());
+                            }
+                        }
+                        finished = finished && (written == due || realtime.sampled == 0);
+                    } else {
                         written = due;
                     }
                 } else if frames.ready() {
@@ -419,12 +443,12 @@ impl TakeOwner<'_> {
                 {
                     let mut state = self.controller.0.lock().unwrap();
                     state.status.frames = written;
-                    state.status.repeated_frames = frames.repeats;
+                    state.status.repeated_frames = realtime.as_ref().map_or(0, |timeline| timeline.repeats);
                 }
                 if spec.export.is_some_and(|export| written == export.frames) {
                     return Ok(duration(written, spec.fps));
                 }
-                if stop.is_some() {
+                if finished {
                     if written == 0 {
                         return Err("Stopped before the first post-action frame was ready".into());
                     }
@@ -433,11 +457,7 @@ impl TakeOwner<'_> {
                 if advanced {
                     continue;
                 }
-                if spec.realtime {
-                    thread::sleep(Duration::from_millis(2));
-                } else {
-                    self.context.wait_until(wake, Instant::now() + Duration::from_millis(2));
-                }
+                self.context.wait_until(wake, Instant::now() + Duration::from_millis(2));
             }
         })();
         drop(renderer);
@@ -483,9 +503,9 @@ impl TakeOwner<'_> {
             "tracks": spec.tracks.iter().zip(&output.videos).map(|(track, file)| json!({
                 "file": file, "label": track.label, "source": track.source,
             })).collect::<Vec<_>>(),
-            "repeatedVideoFrames": frames.repeats,
-            "receivedVideoFrames": frames.slots.iter().map(|slot| slot.received).sum::<u64>(),
-            "discardedQueuedVideoFrames": frames.slots.iter().map(|slot| slot.discarded).sum::<u64>(),
+            "repeatedVideoFrames": realtime.as_ref().map_or(0, |timeline| timeline.repeats),
+            "receivedVideoFrames": frames.received * files.len() as u64,
+            "discardedQueuedVideoFrames": (frames.discarded + realtime.as_ref().map_or(0, |timeline| timeline.discarded)) * files.len() as u64,
             "audio": output.audio.as_ref().map(|file| json!({
                 "file": file, "virtualOutputs": spec.audio.iter().map(|lane| lane + 1).collect::<Vec<_>>(),
                 "capturedSamplesPerChannel": audio_frames, "embeddedInVideos": embedded_audio,
@@ -533,7 +553,7 @@ fn drain_audio(audio: &mut Option<(AudioInput, Wave)>, epoch: Instant) -> Result
 }
 
 struct VideoFrame {
-    pixels: Arc<Vec<u8>>,
+    tracks: Vec<RecordingPixels>,
     source: Option<RecordedFrameSource>,
 }
 
@@ -571,99 +591,59 @@ impl FrameTimeline {
     }
 }
 
-#[derive(Default)]
-struct FrameSlot {
+struct Frames {
+    tracks: usize,
     pending: VecDeque<VideoFrame>,
-    held: Option<VideoFrame>,
     refreshed: Option<Instant>,
     received: u64,
     discarded: u64,
+    capacity: usize,
 }
 
-impl FrameSlot {
-    fn push(&mut self, pixels: Vec<u8>, now: Instant, capacity: usize, source: Option<RecordedFrameSource>) {
-        if self.pending.len() == capacity {
+impl Frames {
+    fn new(tracks: usize) -> Self {
+        Self {
+            tracks,
+            pending: VecDeque::new(),
+            refreshed: None,
+            received: 0,
+            discarded: 0,
+            capacity: 1,
+        }
+    }
+
+    fn push(&mut self, frame: VideoFrame, now: Instant) {
+        debug_assert_eq!(frame.tracks.len(), self.tracks);
+        if self.pending.len() == self.capacity {
             self.pending.pop_front();
             self.discarded += 1;
         }
-        self.pending.push_back(VideoFrame {
-            pixels: Arc::new(pixels),
-            source,
-        });
+        self.pending.push_back(frame);
         self.refreshed = Some(now);
         self.received += 1;
     }
 
     fn ready(&self) -> bool {
-        !self.pending.is_empty() || self.held.is_some()
-    }
-
-    fn emit(
-        &mut self,
-        mut count: u32,
-        mut send: impl FnMut(&VideoFrame, u32, bool) -> Result<(), String>,
-    ) -> Result<u32, String> {
-        while count > 0 {
-            let Some(frame) = self.pending.pop_front() else {
-                break;
-            };
-            send(&frame, 1, false)?;
-            self.held = Some(frame);
-            count -= 1;
-        }
-        if count > 0 {
-            let held = self.held.as_ref().expect("every track has a frame");
-            send(held, count, true)?;
-        }
-        Ok(count)
-    }
-}
-
-struct Frames {
-    slots: Vec<FrameSlot>,
-    capacity: usize,
-    repeats: u32,
-}
-
-impl Frames {
-    fn new(count: usize) -> Self {
-        Self {
-            slots: (0..count).map(|_| FrameSlot::default()).collect(),
-            capacity: 1,
-            repeats: 0,
-        }
+        self.tracks == 0 || !self.pending.is_empty()
     }
 
     fn begin(&mut self, realtime: bool, fps: u32, frame_bytes: usize) -> Duration {
-        for slot in &mut self.slots {
-            slot.received = slot.pending.len() as u64;
-            slot.discarded = 0;
-        }
+        self.received = self.pending.len() as u64;
+        self.discarded = 0;
         if !realtime || frame_bytes == 0 {
             return Duration::ZERO;
         }
-        // Keep a small reserve of complete atlas frames to absorb readback jitter.
-        // Leave one queue entry for the next arrival before the sampling deadline.
         self.capacity = (VIDEO_QUEUE_BYTES / frame_bytes).clamp(1, 4);
-        duration(self.capacity.saturating_sub(2) as u32, fps).min(Duration::from_millis(48))
+        duration(self.capacity.saturating_sub(1).min(2) as u32, fps).min(Duration::from_millis(48))
     }
 
     fn clear(&mut self) {
-        for slot in &mut self.slots {
-            slot.pending.clear();
-            slot.held = None;
-            slot.refreshed = None;
-        }
-    }
-
-    fn ready(&self) -> bool {
-        self.slots.iter().all(FrameSlot::ready)
+        self.pending.clear();
+        self.refreshed = None;
     }
 
     fn stalled(&self, epoch: Instant, now: Instant) -> bool {
-        self.slots
-            .iter()
-            .any(|slot| now.saturating_duration_since(slot.refreshed.unwrap_or(epoch)) >= READBACK_TIMEOUT)
+        self.tracks > 0 && now.saturating_duration_since(self.refreshed.unwrap_or(epoch)) >= READBACK_TIMEOUT
     }
 
     fn read(
@@ -672,32 +652,10 @@ impl Frames {
         root: &Path,
         renderer: &mut Option<Renderer>,
     ) -> Result<(), String> {
-        if let Some(renderer) = renderer {
-            renderer.service(runtime, root, |slot, pixels, source| {
-                self.slots[slot].push(pixels, Instant::now(), self.capacity, source);
-            })?;
-        }
-        Ok(())
-    }
-
-    fn write(
-        &mut self,
-        encoders: &mut [encode::Encoder],
-        first: u32,
-        copies: u32,
-        mut timeline: Option<&mut FrameTimeline>,
-    ) -> Result<(), String> {
-        for (track, (frame, encoder)) in self.slots.iter_mut().zip(encoders).enumerate() {
-            let mut first_frame = first;
-            let repeats = frame.emit(copies, |frame, count, repeated| {
-                encoder.frame(frame.pixels.clone(), count)?;
-                if let Some(timeline) = timeline.as_deref_mut() {
-                    timeline.push(track, first_frame, count, repeated, frame);
-                }
-                first_frame += count;
-                Ok(())
-            })?;
-            self.repeats = self.repeats.saturating_add(repeats);
+        if let Some(renderer) = renderer
+            && let Some(frame) = renderer.service(runtime, root)?
+        {
+            self.push(frame, Instant::now());
         }
         Ok(())
     }
@@ -707,11 +665,112 @@ impl Frames {
         encoders: &mut [encode::Encoder],
         interrupted: impl Fn() -> bool,
     ) -> Result<(), String> {
-        for (frame, encoder) in self.slots.iter().zip(encoders) {
-            let frame = frame.pending.front().expect("every track has a frame");
-            encoder.frame_perfect(frame.pixels.clone(), &interrupted)?;
+        let frame = self.pending.front().expect("the frame set is ready");
+        for (pixels, encoder) in frame.tracks.iter().zip(encoders) {
+            encoder.frame_perfect(pixels.clone(), &interrupted)?;
         }
         Ok(())
+    }
+}
+
+/// Separate the take clock from pipe admission. Accepted visuals keep their
+/// original output frame index even when the encoders finish after Stop.
+struct RealtimeFrames {
+    pending: VecDeque<(u32, VideoFrame)>,
+    held: Option<VideoFrame>,
+    sampled: u32,
+    capacity: usize,
+    tracks: u32,
+    repeats: u32,
+    discarded: u64,
+}
+
+impl RealtimeFrames {
+    fn new(frame_bytes: usize, tracks: usize) -> Self {
+        Self {
+            pending: VecDeque::new(),
+            held: None,
+            sampled: 0,
+            capacity: (ENCODING_BUFFER_BYTES / frame_bytes).clamp(2, 8),
+            tracks: tracks as u32,
+            repeats: 0,
+            discarded: 0,
+        }
+    }
+
+    fn sample(&mut self, frames: &mut Frames, due: u32) {
+        while self.sampled < due {
+            let Some(frame) = frames.pending.pop_front() else {
+                if self.sampled > 0 {
+                    self.sampled = due;
+                }
+                break;
+            };
+            self.pending.push_back((self.sampled, frame));
+            self.sampled += 1;
+            if self.pending.len() > self.capacity {
+                // Preserve both ends of the queue. Discard a sample where the
+                // neighbouring frames already cover the shortest interval.
+                let remove = (1..self.pending.len() - 1)
+                    .min_by_key(|&index| self.pending[index + 1].0 - self.pending[index - 1].0)
+                    .unwrap();
+                self.pending.remove(remove);
+                self.discarded += 1;
+            }
+        }
+    }
+
+    fn emit(
+        &mut self,
+        first: u32,
+        mut send: impl FnMut(&VideoFrame, u32, u32, bool) -> Result<bool, String>,
+    ) -> Result<u32, String> {
+        let mut index = first;
+        while index < self.sampled {
+            let next = self.pending.front().map_or(self.sampled, |(slot, _)| *slot);
+            if next == index {
+                let (_, frame) = self.pending.front().unwrap();
+                if !send(frame, index, 1, false)? {
+                    break;
+                }
+                self.held = self.pending.pop_front().map(|(_, frame)| frame);
+                index += 1;
+            } else {
+                let frame = self.held.as_ref().expect("the first sampled frame starts at zero");
+                let copies = (next - index).min(REPEAT_BATCH);
+                if !send(frame, index, copies, true)? {
+                    break;
+                }
+                self.repeats = self.repeats.saturating_add(copies.saturating_mul(self.tracks));
+                index += copies;
+            }
+        }
+        Ok(index - first)
+    }
+
+    fn write(
+        &mut self,
+        encoders: &mut [encode::Encoder],
+        first: u32,
+        mut timeline: Option<&mut FrameTimeline>,
+    ) -> Result<u32, String> {
+        self.emit(first, |frame, index, count, repeated| {
+            // Admit complete frame sets so a busy encoder cannot advance the other tracks alone.
+            let mut ready = true;
+            for encoder in encoders.iter_mut() {
+                ready &= encoder.can_accept()?;
+            }
+            if !ready {
+                return Ok(false);
+            }
+            for (track, (pixels, encoder)) in frame.tracks.iter().zip(encoders.iter_mut()).enumerate() {
+                encoder.frame(pixels.clone(), count)?;
+                if let Some(timeline) = timeline.as_deref_mut() {
+                    timeline.push(track, index, count, repeated, frame);
+                }
+            }
+            Ok(true)
+        })
     }
 }
 

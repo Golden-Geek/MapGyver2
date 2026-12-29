@@ -28,7 +28,7 @@ const host = desktop
 	? await (await import('../browser/native-editor.mjs')).openNativeEditor()
 	: await openInitialScreenHeadless(directory, { frontend: withUi, environment: appEnvironment });
 const execute = promisify(execFile);
-const ffmpeg = process.env.MAPGYVER_RECORDER_FFMPEG ?? 'ffmpeg';
+const ffmpeg = process.env.MAPGYVER_TEST_FFMPEG ?? process.env.MAPGYVER_RECORDER_FFMPEG ?? 'ffmpeg';
 const exec = (command, args, encoding = 'utf8') =>
 	execute(command, args, { timeout: 18000, windowsHide: true, encoding });
 let browser, toolbar, fileActions, token, result;

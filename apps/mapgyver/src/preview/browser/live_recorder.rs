@@ -1,12 +1,11 @@
-use std::path::Path;
-
 use golden_core::application::ProductionRuntime;
+use golden_io::WorkerNotifier;
 use golden_video::Extent2D;
 
 use crate::{
     app::AppNode,
     preview::{
-        layout::RecordingAtlas,
+        layout::{RecordingAtlas, RecordingPixels},
         protocol::PreviewSource,
         recording::{RecordedFrameSource, RecordingDemand, RecordingLease},
     },
@@ -25,6 +24,7 @@ impl Renderer {
         extent: Extent2D,
         sources: Vec<PreviewSource>,
         demand: &RecordingDemand,
+        consumer: WorkerNotifier,
         #[cfg(native_d3d11)] fps: u32,
     ) -> Result<Self, String> {
         let atlas = RecordingAtlas::new(extent, sources.into())?;
@@ -33,6 +33,7 @@ impl Renderer {
         let lease = demand.attach(
             generation,
             atlas.clone(),
+            consumer,
             #[cfg(native_d3d11)]
             rate,
         )?;
@@ -50,16 +51,13 @@ impl Renderer {
     pub(crate) fn service(
         &mut self,
         runtime: &ProductionRuntime<AppNode>,
-        _root: &Path,
-        mut collect: impl FnMut(usize, Vec<u8>, RecordedFrameSource),
-    ) -> Result<(), String> {
+    ) -> Result<Option<(Vec<RecordingPixels>, RecordedFrameSource)>, String> {
         if runtime.current_project_generation().get() != self.generation {
             return Err("The project changed while recording".into());
         }
-        if let Some(frame) = self.lease.frame()? {
-            self.atlas
-                .unpack(frame.pixels, |track, pixels| collect(track, pixels, frame.source))?;
-        }
-        Ok(())
+        self.lease
+            .frame()?
+            .map(|frame| Ok((self.atlas.unpack(frame.pixels)?, frame.source)))
+            .transpose()
     }
 }
