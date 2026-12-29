@@ -431,9 +431,17 @@ fn spawn(emitter: Emitter, index: u32, slot: u32, generation: u32, age: f32) -> 
 fn setup() {
     let frame = registers[0];
     let count = emitter_count();
+    let capacity = u32(registers[1].x) - POOL_HEADER;
     var total = Particle();
+    var previous_claims = 0u;
     var first = 0u;
-    if frame.w == 0.0 && count > 0u { first = pool[0].ids.x % count; }
+    if frame.w == 0.0 && count > 0u {
+        previous_claims = atomicLoad(&pool[0].claims);
+        // Rotate after emitters had to share free slots. Rotating on empty or
+        // single-emitter steps can lock fractional rates out of the rotation.
+        let rotate = previous_claims > 0u && pool[0].motion.lifetime > 1.0;
+        first = (pool[0].ids.x + select(0u, 1u, rotate)) % count;
+    }
     for (var rank = 0u; rank < count; rank++) {
         let index = (first + rank) % count;
         let emitter = emitter_at(index, false);
@@ -448,12 +456,20 @@ fn setup() {
         counters.motion.age = f32(pool_index()) / f32(pool_count());
         if frame.w == 0.0 && emitter.position_rate.w > 0.0 {
             let previous = load_particle(1u + index);
+            let same_emitter = previous.ids.x == counters.ids.x;
             let pending = emitter.position_rate.w * frame.z / f32(pool_count())
-                + select(counters.motion.age, previous.motion.age, previous.ids.x == counters.ids.x);
+                + select(counters.motion.age, previous.motion.age, same_emitter);
             let whole = floor(pending);
             counters.motion.age = pending - whole;
-            // Bound the ticket count before converting an unrestricted authored rate.
-            total.ids.y += u32(min(whole, f32(u32(registers[1].x) - POOL_HEADER - total.ids.y)));
+            // Hold one request if no free slot reached this emitter's first ticket.
+            let waiting = same_emitter && u32(previous.motion.lifetime) > previous_claims;
+            if whole >= 1.0 || waiting {
+                // Reserve the first ticket for each eligible emitter before allocating the rest.
+                total.motion.lifetime += 1.0;
+                counters.motion.lifetime = total.motion.lifetime;
+                // Bound the ticket count before converting an unrestricted authored rate.
+                total.ids.y += u32(min(max(0.0, whole - 1.0), f32(capacity - total.ids.y)));
+            }
         }
         counters.ids.z = total.ids.y;
         store_particle(1u + index, counters);
@@ -468,7 +484,8 @@ fn setup() {
             pool[1u + index].motion.velocity = pattern_stack_offset(b + 3u, index - base);
         }
     }
-    total.ids.x = first + 1u;
+    total.ids.y = min(capacity, total.ids.y + u32(total.motion.lifetime));
+    total.ids.x = first;
     store_particle(0u, total);
     atomicStore(&pool[0].claims, 0u);
 }
@@ -719,9 +736,13 @@ fn advance(@builtin(global_invocation_id) invocation: vec3u, @builtin(local_invo
     let ticket = birth_ticket(lane, available);
     if !valid { return; }
     if available && ticket < births {
+        let first_tickets = u32(pool[0].motion.lifetime);
+        let remaining = ticket - first_tickets;
         for (var i = 0u; i < emitter_count(); i++) {
             let counters = pool[1u + i].ids;
-            if ticket >= counters.y && ticket < counters.z {
+            let matches = select(remaining >= counters.y && remaining < counters.z,
+                u32(pool[1u + i].motion.lifetime) == ticket + 1u, ticket < first_tickets);
+            if matches {
                 let generation = p.ids.x + 1u;
                 // Successful births can be an early prefix of the ticket range.
                 // Spread their ages over the full step, independent of ticket order.

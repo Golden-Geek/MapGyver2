@@ -631,8 +631,12 @@ Each pool has a bounded structured buffer for particle slots and GPU-only emissi
 content tick, the setup kernel budgets births from the fractional emission rate. The update
 kernel ages live particles. Each group of 64 threads marks free or expired slots in
 two bit masks and reserves their tickets with at most one global counter update.
-Each slot counts earlier bits to find its ticket within the group. Exhaustion drops
-excess births without replacing live particles or banking a burst. Lifetime is latched at birth.
+Each slot counts earlier bits to find its ticket within the group. The first tickets go to
+emitters that requested a whole birth, one apiece, before allocating their remaining births.
+Priority rotates after steps with free slots and multiple eligible emitters. This keeps
+fractional rates from repeatedly missing their turn when another emitter fills the pool.
+An emitter can hold one request until a slot opens. Exhaustion drops the remaining births
+without replacing live particles or banking a burst. Lifetime is latched at birth.
 Each successful birth samples its age across the entire simulation step using
 its scene-wide slot index and birth generation. The age distribution therefore
 stays spread when only the first tickets find free slots.

@@ -471,10 +471,18 @@ Particle spawn(Emitter emitter, uint index, uint slot, uint generation, float ag
 void setup() {
     Particle total = (Particle)0;
     uint count = emitterCount();
+    uint capacity = (uint)work.x - POOL_HEADER;
+    uint previousClaims = 0;
     uint first = 0;
-    if (frame.w == 0.0 && count > 0) first = pool[0].generation % count;
+    if (frame.w == 0.0 && count > 0) {
+        Particle previous = pool[0];
+        previousClaims = previous.claims;
+        // Rotate after emitters had to share free slots. Rotating on empty or
+        // single-emitter steps can lock fractional rates out of the rotation.
+        uint rotate = previous.claims > 0 && previous.lifetime > 1.0 ? 1 : 0;
+        first = (previous.generation + rotate) % count;
+    }
     for (uint rank = 0; rank < count; ++rank) {
-        // Rotate priority when the pool saturates so one emitter cannot monopolize births.
         uint index = (first + rank) % count;
         Emitter emitter = emitterAt(index, false);
         Particle counters = (Particle)0;
@@ -485,17 +493,26 @@ void setup() {
             counters.position = patternStackOffset(pattern.positionRate, pattern.upLifetime, pattern.forwardSpeed, index - base);
         }
         counters.generation = (uint)emitter.identity.x;
-        counters.group = total.group; // exclusive start of this emitter's ticket range
+        counters.group = total.group; // start of this emitter's remaining tickets
         counters.age = (float)poolIndex() / poolCount();
         if (frame.w == 0.0 && emitter.positionRate.w > 0.0) {
             Particle previous = pool[1 + index];
+            bool sameEmitter = previous.generation == counters.generation;
             // Stagger the fractional rates so synchronized pools do not emit in batches.
             float pending = emitter.positionRate.w * frame.z / poolCount();
-            pending += previous.generation == counters.generation ? previous.age : counters.age;
+            pending += sameEmitter ? previous.age : counters.age;
             float whole = floor(pending);
             counters.age = pending - whole;
-            // Bound the ticket count before converting an unrestricted authored rate.
-            total.group += (uint)min(whole, (float)((uint)work.x - POOL_HEADER - total.group));
+            // Hold one request if no free slot reached this emitter's first ticket.
+            bool waiting = sameEmitter && (uint)previous.lifetime > previousClaims;
+            if (whole >= 1.0 || waiting) {
+                // Use the header's lifetime field for the first ticket of each
+                // eligible emitter, ahead of any emitter's remaining demand.
+                total.lifetime += 1.0;
+                counters.lifetime = total.lifetime;
+                // Bound the ticket count before converting an unrestricted authored rate.
+                total.group += (uint)min(max(0.0, whole - 1.0), (float)(capacity - total.group));
+            }
         }
         counters.emitterSeed = total.group; // end of range
         pool[1 + index] = counters;
@@ -510,7 +527,8 @@ void setup() {
             pool[1 + index].velocity = patternStackOffset(pattern.centerRadius, pattern.axisStrength, pattern.targetKind, index - base);
         }
     }
-    total.generation = first + 1;
+    total.group = min(capacity, total.group + (uint)total.lifetime);
+    total.generation = first;
     pool[0] = total;
 }
 
@@ -770,9 +788,13 @@ void advance(uint3 invocation : SV_DispatchThreadID, uint lane : SV_GroupIndex) 
         uint ticket = birthTicket(lane, available);
         if (!valid) return;
         if (available && ticket < births) {
+            uint firstTickets = (uint)pool[0].lifetime;
+            uint remaining = ticket - firstTickets;
             for (uint i = 0; i < emitterCount(); ++i) {
                 Particle counters = pool[1 + i];
-                if (ticket >= counters.group && ticket < counters.emitterSeed) {
+                bool matches = ticket < firstTickets ? (uint)counters.lifetime == ticket + 1
+                    : remaining >= counters.group && remaining < counters.emitterSeed;
+                if (matches) {
                     spawnIndex = i;
                     generation = p.generation + 1;
                     // A saturated pool may accept only the first tickets. Use
