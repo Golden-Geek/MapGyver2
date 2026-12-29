@@ -9,6 +9,7 @@ import { clearMatrixScene } from './matrix-scene.mjs';
 
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 const directory = path.resolve(process.argv[2]);
+const screenEditorsOnly = process.argv.includes('--screen-editors-only');
 assert(process.env.MAPGYVER_TEST_BINARY, 'Use a compiled MapGyver binary');
 await mkdir(directory);
 const browserHostname = 'mapgyver.test';
@@ -216,6 +217,17 @@ async function verifyScreenEditors(reference) {
 			}
 		}
 	});
+	await tab('Surface Source').click();
+	const sourcePanel = page.locator('[data-panel-id="surface-source"]');
+	const related = sourcePanel.getByRole('button', { name: 'Show related Surfaces', exact: true });
+	await related.click();
+	const peerCrop = sourceView.locator(`[data-related-surface="${unassigned.surface}"]`);
+	await peerCrop.waitFor();
+	await waitFor(
+		async () => rgbNear(await pixel(source, 0.06, 0.5), [255, 255, 255]),
+		'The unassigned Surface crop should use the current calibration preview'
+	);
+	await tab('Screen Warping').click();
 	const grid = warp.getByRole('button', { name: 'Grid test pattern', exact: true });
 	assert.equal(await grid.getAttribute('aria-pressed'), 'false');
 	const modes = async () => {
@@ -251,6 +263,14 @@ async function verifyScreenEditors(reference) {
 	checks.push(
 		'Screen Warping grid button switched both Surfaces to Grid and restored source routing'
 	);
+	await tab('Surface Source').click();
+	await peerCrop.waitFor({ state: 'detached' });
+	assert.equal(await related.getAttribute('aria-pressed'), 'true');
+	await related.click();
+	checks.push(
+		'Surface Source showed the unassigned crop in calibration mode and filtered it in media mode'
+	);
+	await tab('Screen Warping').click();
 }
 
 async function selectMedia(label) {
@@ -509,7 +529,7 @@ async function verifyMatrix(source) {
 	checks.push('Matrix Cell layout displayed the selected inactive Cell content');
 }
 
-try {
+async function runBrowserChecks() {
 	token = (await post('/api/ui/session', {})).token;
 	const { reference } = await edit({
 		kind: 'CreateMedia',
@@ -548,7 +568,7 @@ try {
 	assert.equal(response.status, 401);
 	checks.push('unauthenticated request refused');
 
-	const video = await addVideo();
+	const video = screenEditorsOnly ? null : await addVideo();
 	browser = await chromium.launch({
 		headless: true,
 		args: ['--no-proxy-server', `--host-resolver-rules=MAP ${browserHostname} 127.0.0.1`]
@@ -567,6 +587,10 @@ try {
 	await page.goto(host.browserBase);
 	assert.equal(await page.evaluate(() => isSecureContext), false);
 	checks.push('loaded the workbench on a trusted plain HTTP hostname');
+	if (screenEditorsOnly) {
+		await verifyScreenEditors(reference);
+		return;
+	}
 	const mode = page.getByRole('combobox', { name: 'Browser Preview Quality' });
 	assert.equal(await mode.inputValue(), 'auto');
 	assert.deepEqual(await mode.getByRole('option').allTextContents(), [
@@ -670,6 +694,10 @@ try {
 		'closing the tab should retire the renderer'
 	);
 	checks.push('closing the browser tab retired the Matrix preview renderer');
+}
+
+try {
+	await runBrowserChecks();
 	assert.deepEqual(errors, []);
 	assert(!host.log().includes('[mapgyver-output] window id='));
 	await writeFile(

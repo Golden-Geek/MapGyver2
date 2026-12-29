@@ -82,11 +82,13 @@ opacity and positioning. The menu also includes supported controls on the chosen
 such as Solid Color's color, Shader uniforms, Composition placement, and built-in visual FX.
 Source files, device routing and transport settings are not clip animation targets.
 Numbers use curves, vectors use a curve per axis, colors use gradients, and switches and
-choices use stepped keys. Double-click to add a key or color stop. For a stepped lane, select
-a key to change its value or its position within the clip.
+choices use stepped keys. Double-click to add a key or color stop. Right-click a curve segment
+to change its easing, or right-click empty curve space to change all segment easings. For a
+stepped lane, select a key to change its value or its position within the clip.
 The menu marks animated parameters as visible or hidden and offers a trash action to remove
 their animation. Press Escape or use the lane's close button to hide it without changing
-playback. Choose the parameter again to reopen it. Lane visibility is editor-local.
+playback. Choose the parameter again to reopen it. Drag a lane's bottom divider or focus it
+and press Up or Down to resize. Lane visibility and height are local to the editor.
 
 On an Audio Block, choose **Animate → Gain Envelope**. Its curve marks 0 dB (unity),
 attenuation, and silence. Playback combines it with clip volume, layer gain and timing fades.

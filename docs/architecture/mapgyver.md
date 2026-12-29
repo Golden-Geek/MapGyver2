@@ -326,6 +326,9 @@ of installed GPU output, is never persisted and expires on renderer close or pro
 
 Surface Source uses the full uncropped source preview with independent crop overlays and the
 same typed authoring/history. Source loss preserves routing; it never substitutes another channel.
+Related overlays follow canonical channel identity during media preview. When calibration is
+active, the Surface Editor overlays every Surface crop on the selected test pattern. The
+editor pages those crops through the same bounded query.
 
 ## Composition
 

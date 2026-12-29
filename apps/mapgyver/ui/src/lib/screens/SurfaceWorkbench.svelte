@@ -169,6 +169,7 @@
 			controller.page?.document,
 			surface?.reference,
 			surface?.definition.source,
+			surface?.definition.calibration,
 			choice.related
 		])
 	);
@@ -402,7 +403,10 @@
 				icon={relatedIcon}
 				label="Show related Surfaces"
 				aria-pressed={choice.related}
-				title={related.error || 'Show Surfaces using the same source'}
+				title={related.error ||
+					(surface && surface.definition.calibration !== 'Off'
+						? 'Show all Surface crops over the test pattern'
+						: 'Show Surfaces using the same source')}
 				disabled={!surface || gestureState.active}
 				onclick={() => {
 					choice.related = !choice.related;

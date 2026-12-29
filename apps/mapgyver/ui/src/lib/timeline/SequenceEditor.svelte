@@ -195,12 +195,19 @@
 			disposed = true;
 		};
 	});
-	const visibleAnimations = new SvelteSet<string>();
+	const animationVisibility = new SvelteMap<string, boolean>();
+	const animationHeights = new SvelteMap<string, number>();
 	const animationLanes = (block: UiNodeDto) =>
 		children(block).filter((node) => node.node_type === 'mapgyver.sequence.animation');
+	const animationShown = (block: UiNodeDto, lane: string) =>
+		animationVisibility.get(lane) ??
+		(block.node_type === clipBlock && selectedId != null && below(selectedId, block.node_id));
 	$effect(() => {
 		void session.projectGeneration;
-		untrack(() => visibleAnimations.clear());
+		untrack(() => {
+			animationVisibility.clear();
+			animationHeights.clear();
+		});
 	});
 
 	let folded = $state<string[]>([]);
@@ -801,7 +808,7 @@
 			?.focus();
 	}
 	function hideAnimation(block: string, lane: string) {
-		visibleAnimations.delete(lane);
+		animationVisibility.set(lane, false);
 		focusBlock(block);
 	}
 	function parameterItems(
@@ -827,7 +834,7 @@
 				group = child;
 			}
 			const lane = row.lane;
-			const shown = lane != null && visibleAnimations.has(lane);
+			const shown = lane != null && animationShown(block, lane);
 			group.items.push({
 				label: row.label,
 				icon: lane ? envelopeIcon : undefined,
@@ -851,7 +858,7 @@
 						const id =
 							lane ?? (result?.kind === 'SequenceAnimationAdded' ? result.lane : undefined);
 						if (!id || !current()) return;
-						visibleAnimations.add(id);
+						animationVisibility.set(id, true);
 						await tick();
 						const panel = editor?.querySelector(`[data-sequence-animation-lane="${id}"]`);
 						(
@@ -879,6 +886,7 @@
 		if (isTimelineLocked(layer.node_id) || event.defaultPrevented) return;
 		const blockUuid = (event.target as Element).closest<HTMLElement>('[data-sequence-block]')
 			?.dataset.sequenceBlock;
+		if (!blockUuid && layer.node_type === clipLayer) return;
 		const request = ++menuRequest;
 		if (!blockUuid && layer.node_type !== audioLayer) {
 			showMediaMenu(layer, event);
@@ -1709,7 +1717,9 @@
 						data-timeline-clip={block.node.node_type === clipBlock ? block.node.uuid : undefined}
 						data-preset-block={isPresetBlock(block.node.node_type) ? block.node.uuid : undefined}
 						class:disabled-clip={block.node.node_type === clipBlock && !block.node.meta.enabled}
-						data-sequence-block={isFileBlock(block.node.node_type) ? block.node.uuid : undefined}
+						data-sequence-block={isFileBlock(block.node.node_type) || block.node.node_type === clipBlock
+							? block.node.uuid
+							: undefined}
 						data-audio-block={audio ? block.node.uuid : undefined}>
 						<TimelineBlock
 							timing={block.timing}
@@ -1877,7 +1887,11 @@
 					<div
 						class="block-track"
 						data-clip-layer={row.node.node_type === clipLayer ? row.node.uuid : undefined}
+						data-local-context-menu={row.node.node_type === clipLayer ? '' : undefined}
 						role="presentation"
+						oncontextmenu={row.node.node_type === clipLayer
+							? (event) => showBlockLayerMenu(row.node, event)
+							: undefined}
 						ondragover={(event) => dropPreset(row.node, event)}
 						ondrop={(event) => dropPreset(row.node, event)}
 						ondblclick={(event) => {
@@ -1936,7 +1950,7 @@
 			{#if !mini && (isFileLayer(row.node.node_type) || row.node.node_type === clipLayer)}
 				{#each row.blocks.flatMap((b) => b.members ?? [b]) as block (block.node.uuid)}
 					{#each animationLanes(block.node) as lane (lane.uuid)}
-						{#if row.node.node_type === clipLayer ? selectedId != null && below(selectedId, block.node.node_id) : visibleAnimations.has(lane.uuid)}
+						{#if animationShown(block.node, lane.uuid)}
 							<SequenceAnimationLane
 								{session}
 								{lane}
@@ -1947,10 +1961,9 @@
 								{position}
 								{fps}
 								{locked}
-								onclose={() =>
-									row.node.node_type === clipLayer
-										? select(row.node)
-										: hideAnimation(block.node.uuid, lane.uuid)}
+								height={animationHeights.get(lane.uuid)}
+								onresize={(height) => animationHeights.set(lane.uuid, height)}
+								onclose={() => hideAnimation(block.node.uuid, lane.uuid)}
 								oninsert={(position) =>
 									void authorMedia({
 										kind: 'InsertSequenceAnimationKey',

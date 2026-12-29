@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdir, mkdtemp } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
 import { openInitialScreenHeadless } from '../headless/initial-screen-host.mjs';
 import { observeRejectedRequests } from './intent-observer.mjs';
 
-const directory = await mkdtemp(path.resolve('target/sequence-animation-'));
+await mkdir('.work', { recursive: true });
+const directory = await mkdtemp(path.resolve('.work/sequence-animation-'));
 const host = await openInitialScreenHeadless(directory, { frontend: true });
 let browser;
 try {
@@ -83,6 +84,14 @@ try {
 	const page = await browser.newPage({ viewport: { width: 1600, height: 1000 } });
 	page.setDefaultTimeout(10000);
 	const errors = [];
+	const curveRequests = [];
+	page.on('websocket', (socket) =>
+		socket.on('framesent', ({ payload }) => {
+			const frame = JSON.parse(String(payload));
+			if (['beginEdit', 'setParam', 'endEdit', 'createUserItem'].includes(frame.intent?.kind))
+				curveRequests.push(frame.intent);
+		})
+	);
 	const rejected = observeRejectedRequests(page, () => 'Sequence parameter animation');
 	page.on('pageerror', (error) => errors.push(String(error)));
 	await page.goto(host.base);
@@ -104,13 +113,77 @@ try {
 	assert.equal(await item('Picture').count(), 0);
 	await item('Rotation').click();
 	const rotation = editor.getByRole('group', { name: 'Rotation animation editor' });
-	await rotation.locator('canvas').waitFor();
+	const rotationCanvas = rotation.locator('canvas');
+	await rotationCanvas.waitFor();
+	const rotationId = await rotation.getAttribute('data-sequence-animation-lane');
+	const rotationGraph = await nodes();
+	const rotationLane = rotationGraph.find((node) => node.uuid === rotationId);
+	const descendants = (parent) =>
+		rotationGraph.filter((node) => parent.children.includes(node.node_id));
+	const curve = descendants(rotationLane).find((node) => node.node_type === 'animation_curve');
+	const easing = descendants(curve)
+		.filter((node) => node.node_type === 'animation_curve_key')
+		.map((key) => descendants(key).find((node) => node.node_type === 'animation_curve_easing'))
+		.map((node) => descendants(node).find((child) => child.decl_id === 'kind'));
+	assert.equal(easing.length, 2);
+	const plot = await rotationCanvas.boundingBox();
+	async function expectEasing(expected) {
+		const deadline = Date.now() + 3000;
+		while (
+			!(await nodes()).some(
+				(node) => node.uuid === easing[0].uuid && node.data.param.value.Enum === expected
+			)
+		) {
+			assert(
+				Date.now() < deadline,
+				`Expected ${expected} easing: ${JSON.stringify({ curveRequests, rejected, errors })}`
+			);
+			await delay(35);
+		}
+	}
+	curveRequests.length = 0;
+	await rotationCanvas.click({ button: 'right', position: { x: plot.width / 2, y: 7 } });
+	await item('Change All Easings').hover();
+	await page.locator('[data-menu-item-id="curve-easing-all-hold"]').click();
+	await expectEasing('hold');
+	await rotationCanvas.click({
+		button: 'right',
+		position: { x: plot.width / 2, y: plot.height / 2 }
+	});
+	await item('Change Easing').hover();
+	await page.locator('[data-menu-item-id="curve-easing-curve-linear"]').click();
+	await expectEasing('linear');
+	await page.getByTitle('Ctrl/Cmd+Z', { exact: true }).click();
+	await expectEasing('hold');
+	assert.equal(
+		(await nodes()).find((node) => node.uuid === easing[1].uuid).data.param.value.Enum,
+		'bezier'
+	);
+	const resizeLane = async (lane, label) => {
+		const handle = lane.getByRole('separator', { name: label, exact: true });
+		const before = Number(await handle.getAttribute('aria-valuenow'));
+		await handle.press('ArrowDown');
+		assert.equal(Number(await handle.getAttribute('aria-valuenow')), before + 8);
+		await handle.scrollIntoViewIfNeeded();
+		const bounds = await handle.boundingBox();
+		await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2 + 24, {
+			steps: 3
+		});
+		await page.mouse.up();
+		assert.equal(Number(await handle.getAttribute('aria-valuenow')), before + 32);
+		assert.equal((await lane.boundingBox()).height, before + 32);
+		return before + 32;
+	};
+	const rotatedHeight = await resizeLane(rotation, 'Resize Rotation lane');
 	assert.equal(await clip.locator('canvas').count(), 0, 'animation belongs below the block row');
 	await rotation.getByRole('button', { name: 'Hide animation lane' }).click();
 	await rotation.waitFor({ state: 'detached' });
 	await menu('Parameters', 'Positioning');
 	await item('Rotation Hidden').click();
 	await rotation.locator('canvas').waitFor();
+	assert.equal((await rotation.boundingBox()).height, rotatedHeight);
 	await menu('Parameters', 'Positioning');
 	await item('Remove Rotation animation').click();
 	await rotation.waitFor({ state: 'detached' });
@@ -125,6 +198,7 @@ try {
 	await item('Color').click();
 	const gradient = editor.getByRole('group', { name: 'Color animation editor' });
 	await gradient.getByRole('button', { name: 'Gradient stop at 100 percent' }).waitFor();
+	await resizeLane(gradient, 'Resize Color lane');
 	await gradient.locator('.gradient-track').dblclick();
 	await gradient.getByRole('button', { name: 'Gradient stop at 50 percent' }).waitFor();
 	await menu('Parameters', 'Positioning');
@@ -133,6 +207,7 @@ try {
 	await fit.locator('.step-plot').dblclick();
 	await fit.getByRole('button', { name: 'Key at 50 percent' }).click();
 	await fit.getByLabel('Key value', { exact: true }).waitFor();
+	await resizeLane(fit, 'Resize Fit Mode lane');
 	const audio = editor
 		.locator('[data-audio-block] .block button')
 		.filter({ has: page.locator('[data-block-label]') });
@@ -143,8 +218,11 @@ try {
 	const canvas = envelope.locator('canvas');
 	await canvas.waitFor();
 	await envelope.getByText('0 dB', { exact: true }).waitFor();
+	await resizeLane(envelope, 'Resize gain envelope lane');
+	await canvas.scrollIntoViewIfNeeded();
 	const bounds = await canvas.boundingBox();
-	await canvas.dblclick({ position: { x: bounds.width / 2, y: bounds.height * 0.75 } });
+	curveRequests.length = 0;
+	await canvas.dblclick({ position: { x: bounds.width / 2, y: bounds.height * 0.6 } });
 	const envelopeLaneUuid = await envelope.getAttribute('data-sequence-animation-lane');
 	async function envelopeKeys() {
 		const graph = await nodes();
@@ -158,7 +236,10 @@ try {
 	}
 	const keyDeadline = Date.now() + 5000;
 	while ((await envelopeKeys()) < 3) {
-		assert.ok(Date.now() < keyDeadline, 'The audio lane did not author a gain key');
+		assert.ok(
+			Date.now() < keyDeadline,
+			`The audio lane did not author a gain key: ${JSON.stringify({ bounds, curveRequests, rejected, errors })}`
+		);
 		await delay(30);
 	}
 	await envelope.getByRole('button', { name: 'Hide gain envelope lane' }).click();

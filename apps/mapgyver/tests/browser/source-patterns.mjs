@@ -8,7 +8,7 @@ import { screenParameterControls } from './screen-parameters.mjs';
 import { contentLock } from './content-lock.mjs';
 const directory = path.resolve(process.argv[2]);
 await mkdir(directory, { recursive: true });
-const host = await openNativeEditor();
+const host = await openNativeEditor({ temporaryRoot: directory });
 const { page } = host;
 page.setDefaultTimeout(7000);
 let token,
@@ -233,7 +233,7 @@ try {
 	}, peerId);
 	await bound('Calibration', 'Grid');
 	await review('mixed');
-	// The mixed-panel peer is not a member of the subsequent70-Surface paging fixture.
+	// Give the peer no media source to exercise the shared calibration preview.
 	await screens({
 		kind: 'ConfigureSurface',
 		reference: peer.surface,
@@ -282,11 +282,12 @@ try {
 		.locator('[data-related-surface]')
 		.evaluateAll((nodes) => nodes.map((node) => node.dataset.relatedSurface));
 	await panel.getByRole('button', { name: 'Next related Surfaces', exact: true }).click();
-	await count(6);
+	await count(7);
 	const second = await panel
 		.locator('[data-related-surface]')
 		.evaluateAll((nodes) => nodes.map((node) => node.dataset.relatedSurface));
-	assert.equal(new Set([...first, ...second]).size, 70);
+	assert.equal(new Set([...first, ...second]).size, 71);
+	assert([...first, ...second].includes(peer.surface.surface));
 	assert(
 		await panel.getByRole('button', { name: 'Next related Surfaces', exact: true }).isDisabled()
 	);

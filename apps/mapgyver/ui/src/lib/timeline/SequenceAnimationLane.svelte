@@ -11,6 +11,7 @@
 	import keyIcon from '../icons/animation-key.svg';
 	import removeIcon from '../icons/animation-remove.svg';
 	import { frameTime, type BlockTiming, type TimeView } from 'golden_timeline_ui';
+	import SequenceLaneResize from './SequenceLaneResize.svelte';
 
 	let {
 		session,
@@ -22,6 +23,8 @@
 		position,
 		fps,
 		locked,
+		height,
+		onresize,
 		onclose,
 		oninsert
 	}: {
@@ -34,6 +37,8 @@
 		position: number;
 		fps: number;
 		locked: boolean;
+		height?: number;
+		onresize: (height: number) => void;
 		onclose: () => void;
 		oninsert: (phase: number) => void;
 	} = $props();
@@ -53,6 +58,10 @@
 	}));
 	let selected = $state<string>();
 	const active = $derived(keys.find((key) => key.uuid === selected));
+	const minimumHeight = $derived(curves.length ? 36 * curves.length : active ? 64 : 36);
+	const laneHeight = $derived(
+		Math.max(minimumHeight, height ?? (curves.length ? 70 * curves.length : minimumHeight))
+	);
 	const timeParam = $derived(children(active).find((param) => param.decl_id === 'position'));
 	const valueParam = $derived(children(active).find((param) => param.decl_id === 'value'));
 	const ValueEditor = $derived(resolveParameterEditor(valueParam, nodes)?.component);
@@ -80,6 +89,7 @@
 	aria-label={audio ? 'Gain envelope editor' : `${lane.meta.label} animation editor`}
 	data-sequence-animation-lane={lane.uuid}
 	data-sequence-envelope-editor={audio ? '' : undefined}
+	style:height={`${laneHeight}px`}
 	data-local-context-menu
 	onkeydowncapture={(event) => {
 		if (event.key !== 'Escape' || event.defaultPrevented) return;
@@ -109,76 +119,78 @@
 			onclick={onclose}><img src={closeIcon} alt="" /></button>
 	</div>
 	<div class="track" inert={locked}>
-		{#if visibleEnd > visibleStart && width > 0}
-			{#if curves.length}
-				<div
-					class="plots"
-					style:left={px(visibleStart) + 'px'}
-					style:width={px(visibleEnd) - px(visibleStart) + 'px'}>
-					{#each curves as curve (curve.uuid)}
-						<div class="plot">
-							{#if curves.length > 1}<span class="axis">{curve.meta.label}</span>{/if}
-							<AnimationCurveNodeEditor
-								curveNode={curve}
-								horizontalView={{
-									start: (visibleStart - timing.start) / timing.length,
-									end: (visibleEnd - timing.start) / timing.length
-								}}
-								horizontalGuides={audio ? guides : undefined}
-								positionStep={1_000 / fps / timing.length}
-								selectCreatedInWorkbench={false}
-								fill
-								showGrid={!audio}
-								showNumbers={false}
-								showBounds={false} />
-						</div>
-					{/each}
-				</div>
-			{:else if gradient}
-				<div
-					class="gradient-plot"
-					style:left={px(timing.start) + 'px'}
-					style:width={px(end) - px(timing.start) + 'px'}
-					style:--popup-x={px((visibleStart + visibleEnd) / 2) - px(timing.start) + 'px'}>
-					<GradientNodeInspector node={gradient} level={1} order="solo">
-						{#snippet defaultContent(content)}{@render content?.()}{/snippet}
-					</GradientNodeInspector>
-				</div>
-			{:else}
-				<!-- svelte-ignore a11y_no_static_element_interactions -->
-				<div
-					class="step-plot"
-					style:left={px(visibleStart) + 'px'}
-					style:width={px(visibleEnd) - px(visibleStart) + 'px'}
-					title="Double-click to add a key"
-					ondblclick={(event) => {
-						if (event.target !== event.currentTarget) return;
-						const rect = event.currentTarget.getBoundingClientRect();
-						oninsert(
-							phase(
-								visibleStart +
-									((event.clientX - rect.left) / rect.width) * (visibleEnd - visibleStart)
-							)
-						);
-					}}>
-					{#each keys as key (key.uuid)}
-						{@const time = timing.start + keyPosition(key) * timing.length}
-						{#if time >= visibleStart && time <= visibleEnd}
-							<button
-								class="key"
-								class:selected={key.uuid === selected}
-								style:left={px(time) - px(visibleStart) + 'px'}
-								type="button"
-								aria-label={`Key at ${Math.round(keyPosition(key) * 100)} percent`}
-								onclick={() => (selected = key.uuid)}><img src={keyIcon} alt="" /></button>
-						{/if}
-					{/each}
-				</div>
+		<div class="lane-content">
+			{#if visibleEnd > visibleStart && width > 0}
+				{#if curves.length}
+					<div
+						class="plots"
+						style:left={px(visibleStart) + 'px'}
+						style:width={px(visibleEnd) - px(visibleStart) + 'px'}>
+						{#each curves as curve (curve.uuid)}
+							<div class="plot">
+								{#if curves.length > 1}<span class="axis">{curve.meta.label}</span>{/if}
+								<AnimationCurveNodeEditor
+									curveNode={curve}
+									horizontalView={{
+										start: (visibleStart - timing.start) / timing.length,
+										end: (visibleEnd - timing.start) / timing.length
+									}}
+									horizontalGuides={audio ? guides : undefined}
+									positionStep={1_000 / fps / timing.length}
+									selectCreatedInWorkbench={false}
+									fill
+									showGrid={!audio}
+									showNumbers={false}
+									showBounds={false} />
+							</div>
+						{/each}
+					</div>
+				{:else if gradient}
+					<div
+						class="gradient-plot"
+						style:left={px(timing.start) + 'px'}
+						style:width={px(end) - px(timing.start) + 'px'}
+						style:--popup-x={px((visibleStart + visibleEnd) / 2) - px(timing.start) + 'px'}>
+						<GradientNodeInspector node={gradient} level={1} order="solo">
+							{#snippet defaultContent(content)}{@render content?.()}{/snippet}
+						</GradientNodeInspector>
+					</div>
+				{:else}
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<div
+						class="step-plot"
+						style:left={px(visibleStart) + 'px'}
+						style:width={px(visibleEnd) - px(visibleStart) + 'px'}
+						title="Double-click to add a key"
+						ondblclick={(event) => {
+							if (event.target !== event.currentTarget) return;
+							const rect = event.currentTarget.getBoundingClientRect();
+							oninsert(
+								phase(
+									visibleStart +
+										((event.clientX - rect.left) / rect.width) * (visibleEnd - visibleStart)
+								)
+							);
+						}}>
+						{#each keys as key (key.uuid)}
+							{@const time = timing.start + keyPosition(key) * timing.length}
+							{#if time >= visibleStart && time <= visibleEnd}
+								<button
+									class="key"
+									class:selected={key.uuid === selected}
+									style:left={px(time) - px(visibleStart) + 'px'}
+									type="button"
+									aria-label={`Key at ${Math.round(keyPosition(key) * 100)} percent`}
+									onclick={() => (selected = key.uuid)}><img src={keyIcon} alt="" /></button>
+							{/if}
+						{/each}
+					</div>
+				{/if}
+				{#if playheadInClip}
+					<div class="lane-playhead" style:left={px(position) + 'px'}></div>
+				{/if}
 			{/if}
-			{#if playheadInClip}
-				<div class="lane-playhead" style:left={px(position) + 'px'}></div>
-			{/if}
-		{/if}
+		</div>
 		{#if active}
 			<div class="key-controls">
 				{#if ValueEditor && valueParam}
@@ -206,6 +218,11 @@
 			</div>
 		{/if}
 	</div>
+	<SequenceLaneResize
+		label={`Resize ${audio ? 'gain envelope' : lane.meta.label} lane`}
+		height={laneHeight}
+		minimum={minimumHeight}
+		{onresize} />
 </div>
 
 <style>
@@ -213,7 +230,7 @@
 		position: relative;
 		display: grid;
 		grid-template-columns: var(--label-width) minmax(0, 1fr);
-		min-height: 36px;
+		box-sizing: border-box;
 		border-block-end: 1px solid var(--timeline-divider);
 		background: color-mix(in srgb, var(--gc-color-selection) 6%, transparent);
 	}
@@ -264,24 +281,24 @@
 	}
 	.track {
 		position: relative;
+		display: grid;
+		grid-template-rows: minmax(0, 1fr) auto;
 		overflow: clip visible;
 		min-width: 0;
 	}
-	.track::before {
-		content: '';
-		display: block;
-		height: 36px;
-	}
-	.track:has(.plots)::before {
-		height: 0;
+	.lane-content {
+		position: relative;
+		min-height: 0;
 	}
 	.plots {
-		position: relative;
+		position: absolute;
+		inset-block: 0;
+		display: grid;
+		grid-auto-rows: minmax(0, 1fr);
 		min-width: 1px;
 	}
 	.plot {
 		position: relative;
-		height: 70px;
 	}
 	.plot + .plot {
 		border-top: 1px solid var(--timeline-divider);
@@ -298,7 +315,10 @@
 	.gradient-plot,
 	.step-plot {
 		position: absolute;
-		top: 0;
+	}
+	.gradient-plot {
+		top: 50%;
+		transform: translateY(-50%);
 	}
 	.gradient-plot :global(.gradient-preview) {
 		padding-inline: 0;
@@ -313,7 +333,7 @@
 		left: var(--popup-x);
 	}
 	.step-plot {
-		height: 36px;
+		inset-block: 0;
 		background: #ffffff0f;
 	}
 	.step-plot::before {

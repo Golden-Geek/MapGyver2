@@ -13,6 +13,7 @@
 	import { getContainerColorForNode, getIconURLForNode } from 'golden_ui/store/node-types';
 	import removeIcon from 'golden_ui/style/icons/panels/close.svg';
 	import { audioLayer, isFileLayer } from './block-layers';
+	import SequenceLaneResize from './SequenceLaneResize.svelte';
 	let {
 		node,
 		combined,
@@ -90,17 +91,7 @@
 		if (!locked && draft.trim() && draft.trim() !== node.meta.label)
 			void sendPatchMetaIntent(node.node_id, { label: draft.trim() });
 	}
-	let resize = $state<{ id: number; y: number; original: number } | null>(null);
-	const clamp = (h: number) => Math.round(Math.max(32, Math.min(800, h)));
-	function start(e: PointerEvent) {
-		if (e.button !== 0 || resize) return;
-		(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-		resize = { id: e.pointerId, y: e.clientY, original: expanded };
-		e.preventDefault();
-	}
-	function move(e: PointerEvent) {
-		if (resize?.id === e.pointerId) height = clamp(resize.original + e.clientY - resize.y);
-	}
+	let resizing = $state(false);
 	let card: HTMLDivElement;
 	function isLayerSurface(target: EventTarget | null) {
 		if (!(target instanceof Element)) return false;
@@ -146,7 +137,7 @@
 	{ondrop}
 	class:group-heading={group}
 	class:mini
-	class:resizing={resize !== null}
+	class:resizing
 	style:--row-color={getContainerColorForNode(node)}
 	style:height={(mini ? 28 : Math.max(expanded, slots * 30)) + 'px'}>
 	<div bind:this={card} class="label" class:selected data-sequence-layer-card data-drop={dropZone}>
@@ -257,35 +248,11 @@
 		<div class="lane-content" inert={locked}>{@render children()}</div>
 	</div>
 	{#if !mini}
-		<!-- A focusable separator adjusts the layer height with arrow keys. -->
-		<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-		<div
-			class="resize"
-			role="separator"
-			aria-orientation="horizontal"
-			aria-label={'Resize ' + node.meta.label}
-			aria-valuemin={32}
-			aria-valuemax={800}
-			aria-valuenow={expanded}
-			tabindex="0"
-			onpointerdown={start}
-			onpointermove={move}
-			onpointerup={(e) => {
-				move(e);
-				resize = null;
-			}}
-			onlostpointercapture={() => (resize = null)}
-			onpointercancel={() => {
-				if (resize) height = resize.original;
-				resize = null;
-			}}
-			onkeydown={(e) => {
-				if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-					e.preventDefault();
-					height = clamp(expanded + (e.key === 'ArrowDown' ? 8 : -8));
-				}
-			}}>
-		</div>
+		<SequenceLaneResize
+			label={'Resize ' + node.meta.label}
+			height={expanded}
+			bind:resizing
+			onresize={(next) => (height = next)} />
 	{/if}
 </div>
 
@@ -481,44 +448,9 @@
 	.track.locked :global(.markers > .surface) {
 		display: none;
 	}
-	.resize {
-		position: absolute;
-		z-index: 2;
-		bottom: -1px;
-		left: 0;
-		right: 0;
-		height: 5px;
-		cursor: ns-resize;
-		touch-action: none;
-	}
-	.resize::after {
-		content: '';
-		position: absolute;
-		inset: auto 3px 0 calc(var(--row-inset) + 3px);
-		height: 3px;
-		border-radius: 3px;
-		background: #b6c4ce8c;
-		box-shadow: 0 1px 5px #0005;
-		opacity: 0;
-		transform: scaleY(0.33);
-		transition:
-			opacity 115ms ease-out,
-			transform 115ms ease-out;
-		pointer-events: none;
-	}
-	.resize:hover::after,
-	.resize:focus-visible::after,
-	.row.resizing .resize::after {
-		opacity: 1;
-		transform: scaleY(1);
-	}
-	.resize:focus-visible::after {
-		background: var(--accent-color, #e4ab59);
-	}
 	@media (prefers-reduced-motion: reduce) {
 		.row,
-		.label,
-		.resize::after {
+		.label {
 			transition-duration: 0s;
 		}
 	}
