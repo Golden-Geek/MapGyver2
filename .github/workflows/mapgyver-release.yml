@@ -51,6 +51,8 @@ jobs:
     needs: package-source
     if: needs.package-source.outputs.run == ''
     uses: ./.github/workflows/mapgyver-platform.yml
+    with:
+      apple_silicon_runner: macos-26
 
   linux-arm:
     needs: package-source
