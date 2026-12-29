@@ -33,6 +33,7 @@ export async function openNativeEditor({
 	allowPhysicalOutputs = false,
 	development = false,
 	prepareFrontend,
+	temporaryRoot = tmpdir(),
 	executable = path.resolve(process.env.MAPGYVER_TEST_BINARY ?? 'target/debug/MapGyver.exe'),
 	launchArguments = [],
 	watchdogMs = 10 * 60 * 1000
@@ -42,7 +43,7 @@ export async function openNativeEditor({
 		'Seed window state only in the owned temporary app profile'
 	);
 	assert(!prepareProfile || !appDataDirectory, 'Prepare only the owned temporary app profile');
-	const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-native-editor-'));
+	const directory = await mkdtemp(path.join(temporaryRoot, 'mapgyver-native-editor-'));
 	if (windowState) {
 		// Exercise the host's ordinary saved-window restore; never reposition another app/window.
 		const appData = path.join(directory, 'data', 'MapGyver');
@@ -120,7 +121,7 @@ export async function openNativeEditor({
 			}
 			await browser?.close().catch(() => {});
 			const target = path.resolve(directory);
-			assert.equal(path.dirname(target), path.resolve(tmpdir()));
+			assert.equal(path.dirname(target), path.resolve(temporaryRoot));
 			assert(path.basename(target).startsWith('mapgyver-native-editor-'));
 			// A live WebView file lease can outlast host exit; keep this exact private directory on failure.
 			await rm(target, { recursive: true, force: true, maxRetries: 4, retryDelay: 100 });

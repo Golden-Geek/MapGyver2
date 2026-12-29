@@ -5,6 +5,7 @@ use golden_video::runtime::{DeviceGeneration, ProjectEpoch, RuntimeSnapshot, Run
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum EditorRate {
     #[default]
+    Fps60,
     Fps30,
     Fps20,
     Fps15,
@@ -13,6 +14,7 @@ pub(crate) enum EditorRate {
 impl EditorRate {
     pub(crate) fn fps(self) -> u32 {
         match self {
+            Self::Fps60 => 60,
             Self::Fps30 => 30,
             Self::Fps20 => 20,
             Self::Fps15 => 15,
@@ -21,6 +23,7 @@ impl EditorRate {
 
     fn slower(self) -> Self {
         match self {
+            Self::Fps60 => Self::Fps30,
             Self::Fps30 => Self::Fps20,
             Self::Fps20 | Self::Fps15 => Self::Fps15,
         }
@@ -29,7 +32,8 @@ impl EditorRate {
     fn faster(self) -> Self {
         match self {
             Self::Fps15 => Self::Fps20,
-            Self::Fps20 | Self::Fps30 => Self::Fps30,
+            Self::Fps20 => Self::Fps30,
+            Self::Fps30 | Self::Fps60 => Self::Fps60,
         }
     }
 }

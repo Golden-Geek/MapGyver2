@@ -808,8 +808,8 @@ the projection and sprite proportions even when the intermediate texture
 is stretched. Navigation updates the installed camera without replacing
 its route. The grid and handles remain DOM overlays outside the rendered media.
 
-The editor draws at most once per 30 Hz interval on the worker's monotonic
-clock. Density, scattering, integration and the final view use the same
+The Windows editor targets 60 Hz while the renderer meets its deadlines.
+Density, scattering, integration and the final view use the same
 interval boundaries. Between updates, the preview compositor samples the
 retained color texture. The live camera, simulation and shared shadow
 atlas keep their own schedule. A new plan or transport discontinuity
@@ -976,7 +976,7 @@ and uneven two-pool counts with independent Spout Screen captures. The
 
 The Windows presentation worker samples missed renderer deadlines and
 Screen delivery once per second while a particle editor is open. It moves
-the editor target from 30 to 20 and then 15 fps when two or more deadlines
+the editor target from 60 to 30, 20 and 15 fps when two or more deadlines
 are missed in a sample, or an active Screen's acceptance rate falls more than
 2 fps below its requested rate. Six consecutive clean samples
 raise the target one step. Device and project changes start a fresh sample.
@@ -988,6 +988,8 @@ owners, main camera, shadow atlas and Screen settings. Use
 the authored particle size briefly and check the rate transitions after
 the original size is restored. The fixture checks the viewport label and
 then compares pass extents, schedule slots and buffer IDs in the trace.
+The [camera pacing fixture](../../apps/mapgyver/tests/browser/particle-camera-pacing.mjs)
+measures the editor draw intervals during orbit and pan in a light scene.
 
 ### Reading the trace
 

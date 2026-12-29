@@ -22,7 +22,8 @@ fn editor_throttles_one_step_per_sample_and_recovers_after_six_clean_observation
         policy.rate()
     };
 
-    assert_eq!(step(&mut policy, 0, true), EditorRate::Fps30);
+    assert_eq!(step(&mut policy, 0, true), EditorRate::Fps60);
+    assert_eq!(step(&mut policy, 2, false), EditorRate::Fps30);
     assert_eq!(step(&mut policy, 2, false), EditorRate::Fps20);
     assert_eq!(step(&mut policy, 0, true), EditorRate::Fps15);
     for _ in 0..5 {
@@ -37,6 +38,10 @@ fn editor_throttles_one_step_per_sample_and_recovers_after_six_clean_observation
         assert_eq!(step(&mut policy, 0, false), EditorRate::Fps20);
     }
     assert_eq!(step(&mut policy, 0, false), EditorRate::Fps30);
+    for _ in 0..5 {
+        assert_eq!(step(&mut policy, 0, false), EditorRate::Fps30);
+    }
+    assert_eq!(step(&mut policy, 0, false), EditorRate::Fps60);
 }
 
 #[test]
@@ -45,15 +50,15 @@ fn idle_and_device_replacement_clear_history_and_unchanged_counters_do_not_count
     let sample = counters(1);
     policy.observe(Some(sample), false);
     policy.observe(Some(sample), true);
-    assert_eq!(policy.rate(), EditorRate::Fps20);
+    assert_eq!(policy.rate(), EditorRate::Fps30);
     for _ in 0..10 {
         policy.observe(Some(sample), false);
     }
-    assert_eq!(policy.rate(), EditorRate::Fps20);
-    policy.observe(Some(counters(2)), true);
     assert_eq!(policy.rate(), EditorRate::Fps30);
     policy.observe(Some(counters(2)), true);
-    assert_eq!(policy.rate(), EditorRate::Fps20);
+    assert_eq!(policy.rate(), EditorRate::Fps60);
+    policy.observe(Some(counters(2)), true);
+    assert_eq!(policy.rate(), EditorRate::Fps30);
     policy.sample(false, None, true);
-    assert_eq!(policy.rate(), EditorRate::Fps30);
+    assert_eq!(policy.rate(), EditorRate::Fps60);
 }

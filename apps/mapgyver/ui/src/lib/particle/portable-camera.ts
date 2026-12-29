@@ -30,22 +30,17 @@ function command(request: PortableParticleRequest) {
 export function createParticleCamera(view: string) {
 	let queued: CameraRequest | undefined;
 	let pending = false;
-	let frame = 0;
 	let disposed = false;
-	function schedule() {
-		if (!disposed && !pending && !frame && queued) frame = requestAnimationFrame(send);
-	}
 	async function send() {
-		frame = 0;
+		if (disposed || pending || !queued) return;
 		const request = queued;
 		queued = undefined;
-		if (disposed || !request) return;
 		pending = true;
 		try {
 			await command(request);
 		} finally {
 			pending = false;
-			schedule();
+			void send();
 		}
 	}
 	return {
@@ -55,7 +50,7 @@ export function createParticleCamera(view: string) {
 			parameters: CameraRequest['parameters']
 		) {
 			queued = { kind: 'mapgyverParticleCamera', project_generation, reference, view, parameters };
-			schedule();
+			void send();
 		},
 		observe(
 			project_generation: number,
@@ -86,7 +81,6 @@ export function createParticleCamera(view: string) {
 		dispose() {
 			disposed = true;
 			queued = undefined;
-			if (frame) cancelAnimationFrame(frame);
 		}
 	};
 }

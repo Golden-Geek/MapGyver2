@@ -75,6 +75,7 @@ async function run(name) {
 		? await openInitialScreenDesktop(directory, { environment, watchdogMs })
 		: await openNativeEditor({
 			appDataDirectory: path.join(directory, 'profile'),
+			temporaryRoot: directory,
 			environment,
 			watchdogMs
 		});
@@ -362,11 +363,13 @@ async function run(name) {
 			const readRate = panel.getByLabel('3D draft target frame rate', { exact: true });
 			const waitForRate = (fps) =>
 				readRate.filter({ hasText: new RegExp('^3D target · ' + fps + ' fps$') }).waitFor({ timeout: 16000 });
-			await waitForRate(30);
+			await waitForRate(60);
 			await delay(400);
 			const beforeLoad = await lastStep();
 			// A temporary authored size increase stresses the draw without changing the pool or the Screen.
 			await set(particles, 'point_size', { Float: 16 });
+			await waitForRate(30);
+			const thirty = await lastStep();
 			await waitForRate(20);
 			const twenty = await lastStep();
 			await waitForRate(15);
@@ -379,8 +382,12 @@ async function run(name) {
 			await delay(2700);
 			const recoveringUntil = await lastStep();
 			await waitForRate(30);
+			const recoveringThirty = await lastStep();
+			await delay(2700);
+			const recoveringThirtyUntil = await lastStep();
+			await waitForRate(60);
 			const restored = await lastStep();
-			cadence = { beforeLoad, twenty, fifteen, loadedUntil, recovering, recoveringUntil, restored };
+			cadence = { beforeLoad, thirty, twenty, fifteen, loadedUntil, recovering, recoveringUntil, recoveringThirty, recoveringThirtyUntil, restored };
 		}
 		if (physicalDisplay) {
 			// Desktop pixel capture can briefly interrupt independent flip.
@@ -558,8 +565,9 @@ for (const result of results) {
 		assert.equal(result.gapsBetweenAdvancingSlots, 0, 'advancing tick continuity');
 		if (sampleMs >= 600000)
 			assert(result.observedMs >= sampleMs, 'full sustained measurement interval');
-		assert(Math.abs(2 * editor - advancing) <= 1, 'editor samples half the advancing frames');
-		assert.deepEqual(result.editorGaps, { 2: editor - 1 });
+		assert(editor * 2 >= advancing - 1, 'editor draws at least every other advancing frame');
+		assert(Object.keys(result.editorGaps).every((gap) => gap === '1' || gap === '2'),
+			'healthy editor cadence uses consecutive or alternate ticks');
 		for (const key of ['submitted', 'live', 'inView']) {
 			assert.deepEqual(population[key], { samples: advancing, min: capacity, max: capacity }, key);
 		}

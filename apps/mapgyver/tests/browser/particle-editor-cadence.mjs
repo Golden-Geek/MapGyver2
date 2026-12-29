@@ -2,28 +2,33 @@ import assert from 'node:assert/strict';
 import { isEditorDraw } from './particle-qualification-analysis.mjs';
 
 export function verifyEditorCadence(logs, cadence, end) {
-	const { beforeLoad, twenty, fifteen, loadedUntil, recovering, recoveringUntil, restored } =
+	const { beforeLoad, thirty, twenty, fifteen, loadedUntil, recovering, recoveringUntil, recoveringThirty, recoveringThirtyUntil, restored } =
 		cadence;
 	const rows = logs.flatMap((log) => log.flatMap(({ event }) => (event ? [event] : [])));
 	const sameDevice = (token) =>
 		token.device.runtime === end.device.runtime &&
 		token.device.generation === end.device.generation;
 	for (const { serial, device } of [
+		thirty,
 		twenty,
 		fifteen,
 		loadedUntil,
 		recovering,
 		recoveringUntil,
+		recoveringThirty,
+		recoveringThirtyUntil,
 		restored
 	]) {
 		assert(sameDevice({ device }));
 		assert(serial < end.serial);
 	}
 	const intervals = [
-		['initial reduction', twenty.serial, fifteen.serial, 20],
+		['initial reduction', thirty.serial, twenty.serial, 30],
+		['second reduction', twenty.serial, fifteen.serial, 20],
 		['under load', fifteen.serial, loadedUntil.serial, 15],
 		['recovering', recovering.serial, recoveringUntil.serial, 20],
-		['restored', restored.serial, end.serial, 30]
+		['recovering at 30 fps', recoveringThirty.serial, recoveringThirtyUntil.serial, 30],
+		['restored', restored.serial, end.serial, 60]
 	];
 	const storage = new Set();
 	for (const { Procedure: row } of rows) {
@@ -94,7 +99,7 @@ export function verifyEditorCadence(logs, cadence, end) {
 			const gap = editor[i] - editor[i - 1];
 			gaps[gap] = (gaps[gap] ?? 0) + 1;
 		}
-		if (stage === 'recovering' || stage === 'restored') {
+		if (stage.startsWith('recovering') || stage === 'restored') {
 			assert.equal(span, measured.length, stage + ' must keep every live tick');
 			assert.deepEqual(gaps, { [60 / targetFps]: editor.length - 1 });
 		}

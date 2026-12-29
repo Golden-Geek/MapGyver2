@@ -626,7 +626,8 @@
 		}
 	});
 	type Pointer =
-		{ id: number; drag: Drag } | { id: number; mode: 'orbit' | 'pan'; start: V2; initial: Orbit };
+		| { id: number; drag: Drag }
+		| { id: number; mode: 'orbit' | 'pan'; start: V2; initial: Orbit; size: V2; scale: V2 };
 	let pointer: Pointer | null = null;
 	let pointerFrame = 0;
 	let pointerPoint: V2 | undefined;
@@ -688,11 +689,15 @@
 			(event.button === 0 && (event.altKey || event.shiftKey))
 		) {
 			if (!canNavigate || cameraAnimating) return;
+			const box = aperture.getBoundingClientRect();
+			if (box.width === 0 || box.height === 0) return;
 			prime(event, {
 				id: event.pointerId,
 				mode: event.button === 1 || event.shiftKey ? 'pan' : 'orbit',
-				start: position(event),
-				initial: { ...orbit }
+				start: [event.clientX, event.clientY],
+				initial: { ...orbit },
+				size: viewport,
+				scale: [viewport[0] / box.width, viewport[1] / box.height]
 			});
 		} else if (event.button === 0 && !(event.target as Element).closest('.gizmo, .handle-hit')) {
 			aperture.focus({ preventScroll: true });
@@ -713,17 +718,14 @@
 		pointerPoint = undefined;
 		if (!pointer || !point) return;
 		const [clientX, clientY] = point;
-		const at = position({ clientX, clientY });
 		if ('drag' in pointer) {
-			gesture.move(pointer.drag.value(at));
+			gesture.move(pointer.drag.value(position({ clientX, clientY })));
 			return;
 		}
-		const { initial, start, mode } = pointer;
-		const delta: V2 = [at[0] - start[0], at[1] - start[1]];
+		const { initial, start, mode, size, scale } = pointer;
+		const delta: V2 = [(clientX - start[0]) * scale[0], (clientY - start[1]) * scale[1]];
 		orbit =
-			mode === 'orbit'
-				? orbitByPixels(initial, delta, viewport)
-				: panByPixels(initial, delta, viewport);
+			mode === 'orbit' ? orbitByPixels(initial, delta, size) : panByPixels(initial, delta, size);
 	}
 	function finish(cancel = false) {
 		const active = pointer;
@@ -746,10 +748,8 @@
 	}
 	function onup(event: PointerEvent) {
 		if (pointer?.id !== event.pointerId) return;
-		if (pointerPoint || 'drag' in pointer) {
-			pointerPoint = [event.clientX, event.clientY];
-			presentPointer();
-		}
+		pointerPoint = [event.clientX, event.clientY];
+		presentPointer();
 		finish();
 	}
 	function cancelWheel() {
