@@ -606,6 +606,7 @@ struct Owner {
     captured: Option<CapturedPreview>,
     project_generation: u64,
     installed: Option<Installed>,
+    pending_plan: Option<golden_video::runtime::RequestId>,
     #[cfg(portable_preview)]
     particle_views: Option<particle_views::Views>,
     recording: Option<LiveRecording>,
@@ -770,6 +771,7 @@ impl Owner {
             captured: None,
             project_generation: 0,
             installed: None,
+            pending_plan: None,
             #[cfg(portable_preview)]
             particle_views: None,
             recording,
@@ -817,6 +819,9 @@ impl Owner {
         self.renderer
             .drain_outcomes(&mut outcomes, NonZeroUsize::new(8).unwrap());
         for outcome in outcomes {
+            if self.pending_plan == Some(outcome.request) {
+                self.pending_plan = None;
+            }
             if self
                 .recording
                 .as_mut()
@@ -900,6 +905,11 @@ impl Owner {
             || !self.captured.as_ref().is_some_and(|capture| {
                 capture.is_current_at(runtime.extension_registry().epoch()) && !capture.channels.needs_live_sample()
             })
+            || (self.pending_plan.is_none()
+                && self
+                    .captured
+                    .as_ref()
+                    .is_some_and(|capture| capture.channels.needs_particle_sample()))
         {
             let mut sources = routes.iter().map(|route| route.source).collect::<Vec<_>>();
             #[cfg(portable_preview)]
@@ -990,14 +1000,17 @@ impl Owner {
                 },
                 recording_output,
             );
-            if let Err(error) = publication {
-                if capture.is_current()
-                    && let (Some(recording), Some(key)) = (&self.recording, planned_recording)
-                {
-                    recording.demand.fail(key, error.clone());
+            self.pending_plan = match publication {
+                Ok(request) => Some(request),
+                Err(error) => {
+                    if capture.is_current()
+                        && let (Some(recording), Some(key)) = (&self.recording, planned_recording)
+                    {
+                        recording.demand.fail(key, error.clone());
+                    }
+                    return Err(error);
                 }
-                return Err(error);
-            }
+            };
             if let Some(recording) = &mut self.recording {
                 recording.planned = planned_recording;
             }
@@ -1007,8 +1020,8 @@ impl Owner {
             if routes_changed || self.routes.iter().any(|route| route.stream().is_none()) {
                 self.installed = None;
             }
-        } else {
-            self.renderer.refresh()?;
+        } else if let Some(request) = self.renderer.refresh()? {
+            self.pending_plan = Some(request);
         }
         #[cfg(portable_preview)]
         if let Some(views) = &self.particle_views {

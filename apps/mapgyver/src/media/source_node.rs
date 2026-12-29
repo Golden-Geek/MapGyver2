@@ -151,7 +151,7 @@ pub(crate) fn routing_enabled(engine: &AppEngine, node: &dyn Node) -> bool {
     if node.node_data().effective_enabled {
         return true;
     }
-    routing_enabled_using(engine, node, |node| node.node_data().meta.enabled)
+    routing_enabled_using(engine, node, |node| engine.node_enabled(node))
 }
 
 pub(super) fn sampled_routing_enabled(
@@ -162,7 +162,7 @@ pub(super) fn sampled_routing_enabled(
     if settings.enabled.is_empty() {
         return routing_enabled(engine, node);
     }
-    routing_enabled_using(engine, node, |node| settings.node_enabled(node))
+    routing_enabled_using(engine, node, |node| settings.node_enabled(engine, node))
 }
 
 fn routing_enabled_using(engine: &AppEngine, node: &dyn Node, enabled: impl Fn(&dyn Node) -> bool) -> bool {
@@ -194,33 +194,14 @@ pub(crate) fn source_selection(engine: &AppEngine, source: NodeUuid) -> Result<M
     let id = engine.node_id_by_uuid(source).ok_or("source node is missing")?;
     let node = engine.nodes.get(id).ok_or("source node is missing")?;
     let reference = match node {
-        AppNode::ReferenceMedia(_) => {
-            super::authoring::media(engine, MediaId(source))?;
-            let mut resolver = super::reference::Resolver::new(engine);
-            let channel = resolver.channels(MediaId(source))?.next();
+        AppNode::Media(_) | AppNode::ReferenceMedia(_) => {
+            let media = MediaId(source);
+            let (owner, _) = super::authoring::media(engine, media)?;
+            let channel = super::reference::Channels::new(engine, Some(owner), false).next();
             return Ok(MediaSource {
-                media: MediaId(source),
+                media,
                 channel: channel.map(|channel| ChannelId(channel.node_data().meta.uuid)),
             });
-        }
-        AppNode::Media(_) => {
-            let media = MediaId(source);
-            super::authoring::media(engine, media)?;
-            let mut next = engine
-                .nodes
-                .get(super::channels::container(engine, id)?)
-                .and_then(|node| node.node_data().first_child);
-            loop {
-                let child = next.ok_or("source media has no channel")?;
-                let node = engine.nodes.get(child).ok_or("source media child is missing")?;
-                if matches!(node, AppNode::MediaChannel(_)) {
-                    break ChannelReference {
-                        media,
-                        channel: ChannelId(node.node_data().meta.uuid),
-                    };
-                }
-                next = node.node_data().next_sibling;
-            }
         }
         AppNode::MediaChannel(_) | AppNode::ReferenceOutput(_) => {
             let parent = super::channels::owner(engine, node).ok_or("source channel has no owner")?;

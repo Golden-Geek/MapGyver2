@@ -1,13 +1,16 @@
 //! Output identities and physical projection geometry. The Final channel owns the simulation.
 use super::{CameraNode, SceneNode};
 use crate::{
-    app::{AppEngine, AppNode},
+    app::AppEngine,
     media::{
         ChannelNode, MediaNode,
         protocol::{ChannelDefinition, MediaKind, SizePolicy},
     },
 };
-use golden_core::node::{Node, NodeId, NodeUserPermissions};
+use golden_core::{
+    node::{Node, NodeId, NodeUserPermissions, ParameterValidationContext},
+    parameter::ParamValue,
+};
 use golden_video::Extent2D;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -31,6 +34,13 @@ impl Projection {
                 _ => Self::Dome180,
             },
             _ => Self::Standard,
+        }
+    }
+
+    pub fn room_for_validation(camera: &CameraNode, change: &ParameterValidationContext<'_>) -> bool {
+        match change.proposed_value(camera.projection.id()) {
+            Some(ParamValue::Enum(mode)) => mode.as_str() == "Room",
+            _ => Self::read(camera) == Self::Room,
         }
     }
 
@@ -105,13 +115,19 @@ pub(in crate::media) fn face_channel(label: &str) -> ChannelNode {
 }
 
 pub(in crate::media) fn camera<'a>(engine: &'a AppEngine, media: &MediaNode) -> Option<&'a CameraNode> {
-    let AppNode::ParticleScene(scene) = engine.nodes.get(media.particle_scene_node()?)? else {
-        return None;
-    };
-    match engine.nodes.get(scene.camera.current_id()?)? {
-        AppNode::ParticleCamera(camera) => Some(camera),
-        _ => None,
-    }
+    camera_from(media, |id| engine.nodes.get(id).map(|node| node as &dyn Node))
+}
+
+pub(in crate::media) fn camera_from<'a>(
+    media: &MediaNode,
+    lookup: impl Fn(NodeId) -> Option<&'a dyn Node>,
+) -> Option<&'a CameraNode> {
+    let scene = lookup(media.particle_scene_node()?)?
+        .as_any()
+        .downcast_ref::<SceneNode>()?;
+    lookup(scene.camera.current_id()?)?
+        .as_any()
+        .downcast_ref::<CameraNode>()
 }
 
 pub(in crate::media) fn owner<'a>(node: &dyn Node, lookup: impl Fn(NodeId) -> Option<&'a dyn Node>) -> Option<NodeId> {
@@ -141,6 +157,7 @@ pub(in crate::media) fn main_channel(
     engine: &AppEngine,
     media: &MediaNode,
 ) -> Option<crate::media::protocol::ChannelReference> {
+    use crate::app::AppNode;
     use crate::media::protocol::{ChannelId, ChannelReference, MediaId};
     let node = engine.nodes.get(media.channels_node()?)?;
     let mut next = node.node_data().first_child;

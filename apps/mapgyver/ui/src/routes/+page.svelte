@@ -239,31 +239,53 @@
 		presetManager: { category: 'Presets', title: 'Preset' },
 		presetMatrix: { category: 'Presets' }
 	} satisfies PanelMenuOverrides;
+	const width = typeof window === 'undefined' ? 0 : window.innerWidth;
+	const height = typeof window === 'undefined' ? 0 : window.innerHeight;
+	const recorderSplitHeight = height * 0.615;
+	const desktop = hasDesktopHost();
 	const initialPanels: PanelSpawnRequest[] = [
+		// Create the three columns before splitting them vertically.
 		{
 			panelId: 'media-manager',
 			panelType: 'mediaManager',
-			required: true,
-			initialWidth: typeof window === 'undefined' ? undefined : window.innerWidth * 0.2
-		},
-		{
-			panelId: 'screen-manager',
-			panelType: 'screenManager',
-			required: true,
-			position: { referencePanelId: 'media-manager', direction: 'within' }
-		},
-		{
-			panelId: 'recorder',
-			panelType: 'recorder',
-			inactive: true,
-			position: { referencePanelId: 'media-manager', direction: 'within' }
+			required: true
 		},
 		{
 			panelId: 'screen-warp',
 			panelType: 'screenWarp',
 			required: true,
-			initialWidth: typeof window === 'undefined' ? undefined : window.innerWidth * 0.8,
+			initialWidth: width * 0.81,
 			position: { referencePanelId: 'media-manager', direction: 'right' }
+		},
+		{
+			panelId: 'inspector',
+			panelType: 'inspector',
+			initialWidth: width * 0.282,
+			position: { referencePanelId: 'screen-warp', direction: 'right' }
+		},
+		...(desktop
+			? [
+					{
+						panelId: 'file-explorer',
+						panelType: 'fileExplorer',
+						inactive: true,
+						position: { referencePanelId: 'media-manager', direction: 'within' as const }
+					},
+					{
+						panelId: 'shader-library',
+						panelType: 'shaderLibrary',
+						initialHeight: recorderSplitHeight,
+						position: { referencePanelId: 'media-manager', direction: 'below' as const }
+					}
+				]
+			: []),
+		{
+			panelId: 'recorder',
+			panelType: 'recorder',
+			initialHeight: desktop ? undefined : recorderSplitHeight,
+			position: desktop
+				? { referencePanelId: 'shader-library', direction: 'within' }
+				: { referencePanelId: 'media-manager', direction: 'below' }
 		},
 		{
 			panelId: 'surface-source',
@@ -272,61 +294,51 @@
 			position: { referencePanelId: 'screen-warp', direction: 'within' }
 		},
 		{
-			panelId: Composition.panelId,
-			panelType: Composition.panelType,
-			required: true,
+			panelId: ParticleSystem.panelId,
+			panelType: ParticleSystem.panelType,
+			inactive: true,
 			position: { referencePanelId: 'screen-warp', direction: 'within' }
 		},
 		{
 			panelId: Matrix.panelId,
 			panelType: Matrix.panelType,
 			required: true,
-			position: { referencePanelId: 'screen-warp', direction: 'within' }
+			initialHeight: height * 0.427,
+			position: { referencePanelId: 'screen-warp', direction: 'below' }
 		},
 		{
 			panelId: Sequence.panelId,
 			panelType: Sequence.panelType,
 			inactive: true,
-			position: { referencePanelId: 'screen-warp', direction: 'within' }
+			position: { referencePanelId: Matrix.panelId, direction: 'within' }
 		},
 		{
-			panelId: 'inspector',
-			panelType: 'inspector',
-			initialWidth: typeof window === 'undefined' ? undefined : window.innerWidth * 0.2,
-			position: { referencePanelId: 'screen-warp', direction: 'right' }
-		},
-		{
-			panelId: 'media-preview',
-			panelType: 'mediaPreview',
-			position: { referencePanelId: 'screen-warp', direction: 'within' }
+			panelId: Composition.panelId,
+			panelType: Composition.panelType,
+			required: true,
+			inactive: true,
+			position: { referencePanelId: Matrix.panelId, direction: 'within' }
 		},
 		{
 			panelId: Shader.panelId,
 			panelType: Shader.panelType,
 			inactive: true,
-			position: { referencePanelId: 'screen-warp', direction: 'within' }
+			position: { referencePanelId: Matrix.panelId, direction: 'within' }
 		},
 		{
-			panelId: ParticleSystem.panelId,
-			panelType: ParticleSystem.panelType,
-			inactive: true,
-			position: { referencePanelId: 'screen-warp', direction: 'within' }
+			panelId: 'media-preview',
+			panelType: 'mediaPreview',
+			initialHeight: height * 0.289,
+			position: { referencePanelId: 'inspector', direction: 'below' }
 		},
-		...(hasDesktopHost()
-			? [
-					{
-						panelId: 'file-explorer',
-						panelType: 'fileExplorer',
-						position: { referencePanelId: 'media-manager', direction: 'below' as const }
-					},
-					{
-						panelId: 'shader-library',
-						panelType: 'shaderLibrary',
-						inactive: true,
-						position: { referencePanelId: 'file-explorer', direction: 'within' as const }
-					}
-				]
-			: [])
+		// Split off Screens last so it starts focused.
+		{
+			panelId: 'screen-manager',
+			panelType: 'screenManager',
+			required: true,
+			initialHeight: height * 0.198,
+			position: { referencePanelId: 'media-manager', direction: 'above' }
+		}
 	];
 </script>
 

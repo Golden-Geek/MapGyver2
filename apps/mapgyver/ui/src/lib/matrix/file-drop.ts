@@ -1,6 +1,7 @@
 import fileIcon from 'golden_ui/style/icons/parameter/file.svg';
 import { explorerFileDragPath } from 'golden_ui/host/file-drop';
-import { mediaFileDrop } from '../media/file-drop';
+import { mediaAssetDrop, type MediaImport } from '../media/file-drop';
+import { matchesShaderDrag } from '../shader/library';
 import type { ColumnItemId } from '../media/generated/ColumnItemId';
 import type { MatrixFileTarget } from '../media/generated/MatrixFileTarget';
 
@@ -11,12 +12,13 @@ const executableTypes = new Set([
 	'application/x-msdownload'
 ]);
 
-export function matrixFileDrop(
+export function matrixAssetDrop(
 	element: Element,
 	event: DragEvent,
 	populated: (layer: string, column: string) => boolean,
-	submit: (target: MatrixFileTarget, path: string) => Promise<void>
+	submit: (target: MatrixFileTarget, input: MediaImport) => Promise<void>
 ) {
+	const shader = matchesShaderDrag(event);
 	const heading = element.closest<HTMLElement>(
 		'[data-matrix-drop="Column"], [data-matrix-drop="ColumnGroup"]'
 	);
@@ -28,21 +30,22 @@ export function matrixFileDrop(
 			? { kind: 'Column', id: column }
 			: undefined;
 	if (heading && item) {
-		return mediaFileDrop(
+		if (shader) return null;
+		return mediaAssetDrop(
 			{
 				bounds: heading,
 				label: item.kind === 'Group' ? 'Set Column Group App Control' : 'Set Column App Control',
 				action: 'replace',
 				icon: fileIcon
 			},
-			(path) => submit({ kind: 'ColumnItem', item }, path)
+			(input) => submit({ kind: 'ColumnItem', item }, input)
 		);
 	}
 	const newColumn = element.closest<HTMLElement>('[data-matrix-file-new-column]');
 	const newLayer = newColumn?.dataset.matrixFileNewColumn;
 	if (newColumn && newLayer) {
-		return mediaFileDrop({ bounds: newColumn, label: 'Add Column', action: 'add' }, (path) =>
-			submit({ kind: 'NewColumn', layer: newLayer }, path)
+		return mediaAssetDrop({ bounds: newColumn, label: 'Add Column', action: 'add' }, (input) =>
+			submit({ kind: 'NewColumn', layer: newLayer }, input)
 		);
 	}
 	const cell = element.closest<HTMLElement>('[data-cell-drop]');
@@ -54,7 +57,7 @@ export function matrixFileDrop(
 	// File names are only exposed on drop. A MIME type can supply a hover hint.
 	const name = file?.name ?? explorerFileDragPath(event);
 	const executable = name ? /\.exe$/i.test(name) : executableTypes.has(type);
-	const unknown = !name && (!type || type === 'application/octet-stream');
+	const unknown = !shader && !name && (!type || type === 'application/octet-stream');
 	const replaces = populated(layer, cellColumn);
 	const label = executable
 		? 'Set Cell App Control'
@@ -63,13 +66,13 @@ export function matrixFileDrop(
 			: replaces
 				? 'Replace Cell media'
 				: 'Import into Cell';
-	return mediaFileDrop(
+	return mediaAssetDrop(
 		{
 			bounds: cell,
 			label,
 			action: executable || replaces ? 'replace' : 'add',
 			icon: executable ? fileIcon : undefined
 		},
-		(path) => submit({ kind: 'Cell', layer, column: cellColumn }, path)
+		(input) => submit({ kind: 'Cell', layer, column: cellColumn }, input)
 	);
 }

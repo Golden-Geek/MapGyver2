@@ -1,7 +1,7 @@
 use crate::media::preset_provider::{parameters, selected, toggle};
 use golden_core::presets::{
-    ParameterPresetProvider, PresetCapture, PresetContext, PresetDeclaration, PresetOption, PresetPreparation,
-    PresetPreview, PresetProvider,
+    NodeEnablementPreset, ParameterPresetProvider, PresetCapture, PresetContext, PresetDeclaration, PresetOption,
+    PresetPreparation, PresetPreview, PresetProvider,
 };
 
 pub(super) static PLACEMENT_PROVIDER: PlacementProvider = PlacementProvider;
@@ -40,6 +40,9 @@ impl PresetProvider for PlacementProvider {
             options: options().into(),
             ..Default::default()
         };
+        declaration
+            .targets
+            .extend(NodeEnablementPreset::declare(context.source(), "Enabled"));
         for context in selected_parameters(context) {
             declaration
                 .targets
@@ -50,6 +53,7 @@ impl PresetProvider for PlacementProvider {
 
     fn capture(&self, context: PresetContext<'_>) -> Result<Vec<PresetCapture>, String> {
         let mut captured = Vec::new();
+        captured.extend(NodeEnablementPreset::capture(context.source()));
         for context in selected_parameters(context) {
             captured.extend(ParameterPresetProvider.capture(context)?);
         }
@@ -61,6 +65,9 @@ impl PresetProvider for PlacementProvider {
         context: PresetContext<'_>,
         resolved: &PresetCapture,
     ) -> Result<Option<PresetPreparation>, String> {
+        if resolved.target.is_node_enablement() {
+            return NodeEnablementPreset::prepare(context.source(), resolved);
+        }
         let Some(id) = context.resolve(resolved.target.node) else {
             return Ok(None);
         };

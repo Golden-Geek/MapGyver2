@@ -1,6 +1,16 @@
 <script lang="ts">
 	import { invoke } from '@tauri-apps/api/core';
-	import { appState, IconButton, OutlinerItem, type PanelProps, type PanelState } from 'golden_ui';
+	import {
+		appState,
+		FileDropFeedback,
+		IconButton,
+		OutlinerItem,
+		readNodeDragPayload,
+		resolveDragNode,
+		type PanelProps,
+		type PanelState,
+		type UiNodeDto
+	} from 'golden_ui';
 	import { hasDesktopHost } from 'golden_ui/host/desktop';
 	import folderIcon from 'golden_ui/style/icons/node/folder.svg';
 	import playIcon from 'golden_ui/style/icons/play.svg';
@@ -22,14 +32,9 @@
 	const selected = $derived(
 		session?.selectedNodeId == null ? null : session.getNodeData(session.selectedNodeId)
 	);
-	const sourceTypes = new Set([
-		'mapgyver.media',
-		'mapgyver.media.reference',
-		'mapgyver.media.channel',
-		'mapgyver.media.reference.output',
-		'mapgyver.screen'
-	]);
-	const source = $derived(selected && sourceTypes.has(selected.node_type) ? selected : null);
+	const isSource = (node: UiNodeDto) =>
+		isMediaExportSource(node) || node.node_type === 'mapgyver.screen';
+	const source = $derived(selected && isSource(selected) ? selected : null);
 	const status = $derived(recorder.snapshot?.status);
 	const live = $derived(recorder.canStop || recorder.phase === 'finalizing');
 	let opening = $state(false);
@@ -39,8 +44,22 @@
 		if (!recorder.snapshot?.hasLastVideo || recorder.phase === 'arming') fileError = null;
 	});
 	const createDisabled = $derived(
-		!root || recorder.pending || live || session?.hasActiveEditSession
+		!root ||
+			recorder.pending ||
+			live ||
+			session?.status !== 'connected' ||
+			session.loading.visible ||
+			session.hasActiveEditSession
 	);
+	let dropArea = $state<HTMLElement>();
+
+	function draggedSource(event: DragEvent) {
+		if (!session || createDisabled) return null;
+		const payload = readNodeDragPayload(event);
+		if (payload?.kind !== 'node') return null;
+		const node = resolveDragNode(session.graph.state, payload, session);
+		return node && isSource(node) ? node : null;
+	}
 	const statusText = $derived.by(() => {
 		if (!recorder.snapshot) return 'Waiting for Recorder…';
 		if (!recorder.snapshot.supported) return 'Recording unavailable';
@@ -61,6 +80,7 @@
 	});
 
 	async function add(sourceId: string | null) {
+		if (createDisabled) return;
 		const select = selection.capture();
 		const identity = await recorder.edit('addTrack', sourceId);
 		if (typeof identity === 'string') select(identity);
@@ -88,6 +108,7 @@
 
 <section
 	class="recorder-panel"
+	bind:this={dropArea}
 	aria-label={props.title ?? 'Recorder'}
 	data-panel-id={props.panelId}>
 	<header class="track-header">
@@ -152,7 +173,7 @@
 			onclick={recorder.openSettings}>
 			{#if root && !trackIds.length}
 				<span class="empty-title">No video tracks</span>
-				<span>Add a track, or set up an audio-only take in Settings.</span>
+				<span>Drop media here to add a video track.</span>
 			{/if}
 			{#if root}
 				<span class="settings-hint" class:empty={!trackIds.length}>
@@ -204,10 +225,26 @@
 			<p class="path" title={status.folder}>{status.folder}</p>
 		{/if}
 	</footer>
+	<FileDropFeedback
+		area={dropArea}
+		custom={{
+			matches: (event) => !!draggedSource(event),
+			resolve: (_element, event) => {
+				const source = draggedSource(event);
+				if (!dropArea || !source) return null;
+				return {
+					bounds: dropArea,
+					label: `Add ${source.meta.label} as a track`,
+					action: 'add',
+					drop: () => add(source.uuid)
+				};
+			}
+		}} />
 </section>
 
 <style>
 	.recorder-panel {
+		position: relative;
 		display: flex;
 		flex-direction: column;
 		block-size: 100%;

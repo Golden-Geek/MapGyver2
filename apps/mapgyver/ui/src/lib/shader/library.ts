@@ -6,7 +6,7 @@ import type { ShaderLibraryPage } from '../media/generated/ShaderLibraryPage';
 import type { ShaderLibraryThumbnail } from '../media/generated/ShaderLibraryThumbnail';
 
 export type OnlineShaderSource = 'mapgyver' | 'isf' | 'isf_video' | 'fragcoord' | 'shadertoy';
-interface ShaderSelection {
+export interface ShaderSelection {
 	source: OnlineShaderSource;
 	id: string;
 }

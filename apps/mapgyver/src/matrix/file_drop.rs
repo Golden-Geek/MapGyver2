@@ -1,6 +1,10 @@
 //! Native and workbench files use the same typed Matrix destinations.
 use super::{document::Document, protocol::*};
-use crate::{app::AppEngine, applications::protocol::ApplicationId, media::protocol::MediaEditResult};
+use crate::{
+    app::AppEngine,
+    applications::protocol::ApplicationId,
+    media::{importing::ImportedMedia, protocol::MediaEditResult},
+};
 use golden_assets::AbsoluteAssetPath;
 use golden_core::node::Node;
 use std::path::Path;
@@ -18,11 +22,9 @@ pub(super) fn apply(
         MatrixFileTarget::Cell { layer, column } if executable => {
             super::cell_applications::set_file(engine, document, layer, column, path.as_str().to_owned())
         }
-        MatrixFileTarget::Cell { layer, column } => {
-            super::cells::drop_media_file(engine, document, layer, Some(column), path)
-        }
-        MatrixFileTarget::NewColumn { layer } if !executable => {
-            super::cells::drop_media_file(engine, document, layer, None, path)
+        MatrixFileTarget::Cell { .. } => import_media(engine, document, target, ImportedMedia::file(path)?),
+        MatrixFileTarget::NewColumn { .. } if !executable => {
+            import_media(engine, document, target, ImportedMedia::file(path)?)
         }
         MatrixFileTarget::NewColumn { .. } => Err("Drop the .exe file on a Column, Column Group or Cell".into()),
         MatrixFileTarget::ColumnItem { item } if executable => {
@@ -36,4 +38,18 @@ pub(super) fn apply(
         }
         MatrixFileTarget::ColumnItem { .. } => Err("Drop an .exe file to set App Control".into()),
     }
+}
+
+pub(super) fn import_media(
+    engine: &mut AppEngine,
+    document: &Document,
+    target: MatrixFileTarget,
+    media: ImportedMedia,
+) -> Result<MediaEditResult, String> {
+    let (layer, column) = match target {
+        MatrixFileTarget::Cell { layer, column } => (layer, Some(column)),
+        MatrixFileTarget::NewColumn { layer } => (layer, None),
+        MatrixFileTarget::ColumnItem { .. } => return Err("Drop media onto a Matrix Layer".into()),
+    };
+    super::cells::import_media(engine, document, layer, column, media)
 }

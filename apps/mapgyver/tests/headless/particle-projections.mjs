@@ -1,22 +1,19 @@
 // Ordinary app startup, Golden authoring, public channel discovery and rendered pixels.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { directChildren, particleChild } from '../particle-graph.mjs';
 import { openInitialScreenHeadless } from './initial-screen-host.mjs';
 
-const directory = await mkdtemp(path.join(tmpdir(), 'mapgyver-particle-projections-'));
+await mkdir('.work', { recursive: true });
+const directory = await mkdtemp(path.resolve('.work/mapgyver-particle-projections-'));
 process.env.MAPGYVER_TEST_BINARY ??= path.resolve(
 	'target/debug',
 	process.platform === 'win32' ? 'MapGyver.exe' : 'MapGyver'
 );
-const host = await openInitialScreenHeadless(directory, {
-	environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' }
-});
-let token;
+let host, token;
 async function request(route, body) {
 	const response = await fetch(`${host.base}/api/ui/${route}`, {
 		method: 'POST',
@@ -43,6 +40,14 @@ const edit = (payload, manager = 'media') =>
 		operation: 'edit',
 		payload
 	});
+const picker = async (parameter, { limit = 64, cursor = null, backwards = false } = {}) =>
+	(
+		await edit({
+			kind: 'InspectTargetPicker',
+			query: { parameter, folder: null, cursor, backwards, limit }
+		})
+	).page;
+const choose = (parameter, target) => edit({ kind: 'SelectTargetPickerChoice', parameter, target });
 let graph;
 const snapshot = async () => (graph = (await post('snapshot', { scope: 'wholeGraph' })).nodes);
 function child(parent, key) {
@@ -130,6 +135,9 @@ const channels = async () =>
 	).channels;
 
 try {
+	host = await openInitialScreenHeadless(directory, {
+		environment: { MAPGYVER_AUTOMATION_DISABLE_DISPLAY_OUTPUTS: '1' }
+	});
 	token = (await post('session', {})).token;
 	({ reference } = await edit({
 		kind: 'CreateMedia',
@@ -189,6 +197,31 @@ try {
 		(await channels()).map((channel) => channel.reference),
 		[reference]
 	);
+	const { reference: matrixOutput } = await edit({ kind: 'CreateMedia', media_kind: 'Matrix' });
+	const matrix = (operation) =>
+		edit({ kind: 'Matrix', media: matrixOutput.media, edit: operation });
+	const {
+		items: [layer],
+		columns: [column]
+	} = (await matrix({ kind: 'Inspect' })).snapshot;
+	await matrix({ kind: 'DropSource', layer: layer.id.id, column: column.id, source: media.uuid });
+	const {
+		cells: [cell]
+	} = (await matrix({ kind: 'Inspect' })).snapshot;
+	const [screen] = (await edit({ kind: 'InspectManager' }, 'screens')).snapshot.screens;
+	await snapshot();
+	const cellMedia = graph.find((node) => node.uuid === cell.media);
+	const surface = graph.find((node) => node.uuid === screen.surfaces[0].reference.surface);
+	const referenceChannel = child(cellMedia, 'channel').uuid;
+	const surfaceChannel = child(surface, 'source_channel').uuid;
+	const surfaceMedia = child(surface, 'source_media').uuid;
+	await choose(surfaceMedia, media.uuid);
+	for (const parameter of [surfaceChannel, referenceChannel]) {
+		assert.deepEqual(
+			(await picker(parameter)).entries.map(({ id }) => id),
+			[reference.channel]
+		);
+	}
 	await set(particles, 'paused', { Bool: true });
 	await set(particles, 'point_size', f(72));
 	await set(particles, 'fade', f(0));
@@ -217,10 +250,66 @@ try {
 
 	await cam('room_offset', vec(0, 2, 0));
 	await mode('Room');
+	const roomPreview = await edit({
+		kind: 'InspectMediaPreview',
+		query: { selected: media.uuid, document: null, channel: null, start: 0, count: 8 }
+	});
+	const roomOutputs = roomPreview.page.channels.channels;
 	assert.deepEqual(
-		(await channels()).map((channel) => channel.label),
+		roomOutputs.map((channel) => channel.label),
 		['Front Wall', 'Right Wall', 'Back Wall', 'Left Wall', 'Floor', 'Ceiling']
 	);
+	const roomChoices = roomOutputs.map(({ label, reference }) => ({
+		id: reference.channel,
+		label,
+		folder: false
+	}));
+	for (const parameter of [surfaceChannel, referenceChannel]) {
+		const page = await picker(parameter);
+		assert.deepEqual(page.entries, roomChoices, 'picker matches the exposed Room channels');
+		assert.equal(page.current.id, reference.channel);
+		assert.equal(page.current.present, false, 'the saved Final is unavailable in Room mode');
+	}
+	const dropped = await edit(
+		{ kind: 'DropSource', screen: screen.id, surface: surface.uuid, source: media.uuid },
+		'screens'
+	);
+	assert.deepEqual(dropped.snapshot.definition.source, face(front));
+	await choose(surfaceMedia, null);
+	await choose(surfaceMedia, media.uuid);
+	assert.deepEqual((await picker(surfaceChannel)).current, {
+		id: front.uuid,
+		label: 'Front Wall',
+		present: true
+	});
+	await choose(surfaceChannel, back.uuid);
+	assert.deepEqual((await picker(surfaceChannel)).current, {
+		id: back.uuid,
+		label: 'Back Wall',
+		present: true
+	});
+	const screenPreview = { kind: 'Screen', screen: screen.id };
+	const firstPage = await picker(referenceChannel, { limit: 3 });
+	assert.deepEqual(firstPage.entries, roomChoices.slice(0, 3));
+	assert.equal(firstPage.before, null);
+	const secondPage = await picker(referenceChannel, { limit: 3, cursor: firstPage.after });
+	assert.deepEqual(secondPage.entries, roomChoices.slice(3));
+	assert.equal(secondPage.after, null);
+	assert.deepEqual(
+		(await picker(referenceChannel, { limit: 3, cursor: secondPage.before, backwards: true }))
+			.entries,
+		firstPage.entries
+	);
+	await choose(referenceChannel, back.uuid);
+	assert.deepEqual((await picker(referenceChannel)).current, {
+		id: back.uuid,
+		label: 'Back Wall',
+		present: true
+	});
+	const alias = (
+		await edit({ kind: 'InspectChannels', query: { media: cell.media, start: 0, count: 1 } })
+	).page.channels[0];
+	assert.deepEqual(alias.definition.source.target, face(back));
 	await frame('room front without resetting the held pool', face(front), at(0.5, 0.5));
 	await frame('room back is not a copy of the front', face(back), empty);
 	await cam('background_color', { Color: [0, 0, 1, 1] });
@@ -235,6 +324,12 @@ try {
 		face(back),
 		(p) => empty(p) && blue(p)
 	);
+	await frame(
+		'the Matrix Reference uses its selected room face',
+		alias.reference,
+		(p) => empty(p) && blue(p)
+	);
+	await frame('the Screen uses its selected room face', screenPreview, (p) => empty(p) && blue(p));
 	await cam('background_color', { Color: [0, 0, 0, 1] });
 	await cam('projection_position', vec(1, 0, 0));
 	await frame('moving the Room rig moves its rendered walls', face(front), at(0.25, 0.5));
@@ -298,23 +393,14 @@ try {
 	await toggle(dof, false);
 	await set(particles, 'render_mode', en('Sprite'));
 	await set(particles, 'point_size', f(72));
-	const [screen] = (await edit({ kind: 'InspectManager' }, 'screens')).snapshot.screens;
-	await edit(
-		{
-			kind: 'DropSource',
-			screen: screen.id,
-			surface: screen.surfaces[0].reference.surface,
-			source: front.uuid
-		},
-		'screens'
-	);
-	const screenPreview = { kind: 'Screen', screen: screen.id };
+	await choose(surfaceChannel, front.uuid);
 	await frame('room face routed to a Screen', screenPreview, at(0.5, 0.5));
 	await cam('room_anchor', en('Left'));
 	await cam('room_offset', vec(2, 2, 0));
 	await frame('off-axis room uses physical wall coordinates', face(front), at(0.75, 0.5));
 	await cam('front_enabled', { Bool: false });
 	assert.deepEqual((await channels())[0].reference, face(front), 'disabled face remains routable');
+	assert.deepEqual((await picker(surfaceChannel)).entries, roomChoices);
 	await frame('a disabled face does not leak through its saved Screen route', screenPreview, empty);
 	await intent({ kind: 'undo' });
 	await frame('undo restores the same Screen route', screenPreview, at(0.75, 0.5));
@@ -344,6 +430,18 @@ try {
 	};
 
 	await liveMode('Cylinder');
+	for (const [parameter, output] of [
+		[surfaceChannel, front],
+		[referenceChannel, back]
+	]) {
+		const page = await picker(parameter);
+		assert.deepEqual(
+			page.entries.map(({ id }) => id),
+			[reference.channel]
+		);
+		assert.equal(page.current.id, output.uuid);
+		assert.equal(page.current.present, false);
+	}
 	await liveCam('projection_position', vec(0, 0, 0));
 	await liveCam('projection_rotation', vec(0, 0, 0));
 	assert.deepEqual(
@@ -451,7 +549,19 @@ try {
 	assert.deepEqual(child(migrated, 'projection').data.param.value, en('Standard'));
 	assert.deepEqual(child(migrated, 'lens_type').data.param.value, en('Orthographic'));
 	assert.equal(child(migrated, 'lens_type').uuid, originalLens.uuid);
-	console.log(JSON.stringify({ result: 'pass', projections: 4, roomFaces: 6, directory }));
+	console.log(
+		JSON.stringify({
+			result: 'pass',
+			projections: 4,
+			roomFaces: 6,
+			screenPicker: true,
+			matrixReferencePicker: true
+		})
+	);
 } finally {
-	await host.close();
+	try {
+		await host?.close();
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
 }

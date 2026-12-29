@@ -355,6 +355,8 @@ jobs:
               $env:MAPGYVER_VIDEO_RUNTIME_PIN = $runtimePin
               node apps/mapgyver/tests/browser/native-mapgyver-shader-library.mjs .work/shader-library-qualification --catalog-only
               if ($LASTEXITCODE) { throw 'MapGyver Shader Library qualification failed.' }
+              node apps/mapgyver/tests/browser/native-media-import.mjs .work/media-import-qualification --official
+              if ($LASTEXITCODE) { throw 'MapGyver media import and Recorder qualification failed.' }
             }
           }
           ./apps/mapgyver/tests/package/silent-install.ps1 @options

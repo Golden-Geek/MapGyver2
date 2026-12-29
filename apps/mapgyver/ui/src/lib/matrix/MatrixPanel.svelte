@@ -243,9 +243,13 @@
 							copy
 						});
 					}}
-					dropFile={async (target, path) => {
+					dropAsset={async (target, input) => {
 						const selectDropped = selection.capture();
-						const result = await owner.edit({ kind: 'DropFile', target, path });
+						const result = await owner.edit(
+							'shader' in input
+								? { kind: 'DropShader', target, shader: input.shader }
+								: { kind: 'DropFile', target, path: input.path }
+						);
 						if (result?.kind === 'MatrixFileImported' && target.kind !== 'ColumnItem') {
 							if (selectDropped(result.cell))
 								controller.select({ kind: 'Layer', id: target.layer }, result.column, result.cell);

@@ -2,7 +2,7 @@
 use super::{PlacementNode, authoring, children, protocol::*};
 use crate::{
     app::{AppEngine, labels},
-    media::{creation, importing::FileMedia, protocol::*},
+    media::{creation, importing::ImportedMedia, protocol::*},
 };
 use golden_core::{
     edit::{Edit, NodeTree},
@@ -15,7 +15,7 @@ pub(super) enum Child<'a> {
         factory: creation::Factory<'a>,
         label: Option<String>,
     },
-    File(FileMedia),
+    Imported(ImportedMedia),
 }
 
 pub(super) fn apply(
@@ -40,8 +40,8 @@ pub(super) fn apply(
             let label = labels::unique(engine, parent, label, factory.label(), &[])?;
             (factory.tree(engine, label)?, [position.x, position.y])
         }
-        Child::File(file) => (
-            file.tree(engine, Some(parent))?.0,
+        Child::Imported(media) => (
+            media.tree(engine, Some(parent))?.0,
             [
                 position.x.clamp(0.0, canvas.width() as f32),
                 position.y.clamp(0.0, canvas.height() as f32),

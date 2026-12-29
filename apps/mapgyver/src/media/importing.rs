@@ -1,4 +1,4 @@
-//! Importing a file builds one owned Media tree or edits an existing channel's typed File.
+//! Imported sources build one owned Media tree or edit an existing channel's source.
 use super::{
     authoring::{channel, configure_channel, label_with_reserved, manager, media_tree},
     protocol::*,
@@ -11,14 +11,14 @@ use golden_core::node::{Node, NodeId, NodeUuid};
 use golden_video::shader::FragmentFormat;
 use std::path::Path;
 
-/// A native file classified by MapGyver, ready to become a detached, configured Media.
-pub(crate) struct FileMedia {
+/// A classified source ready to become a detached, configured Media.
+pub(crate) struct ImportedMedia {
     source: ChannelSource,
     label: Option<String>,
 }
 
-impl FileMedia {
-    pub(crate) fn new(path: AbsoluteAssetPath) -> Result<Self, String> {
+impl ImportedMedia {
+    pub(crate) fn file(path: AbsoluteAssetPath) -> Result<Self, String> {
         let native = Path::new(path.as_str());
         let shader = native
             .file_name()
@@ -36,6 +36,21 @@ impl FileMedia {
         })
     }
 
+    pub(crate) fn shader(shader: LibraryShader) -> Result<Self, String> {
+        super::shader::validate_code(&shader.code)?;
+        if shader.code.trim().is_empty() {
+            return Err("Shader code is empty".into());
+        }
+        Ok(Self {
+            source: ChannelSource::Shader {
+                format: shader.format,
+                input: ShaderInput::Embedded { code: shader.code },
+                textures: Default::default(),
+            },
+            label: Some(shader.label),
+        })
+    }
+
     pub(crate) fn tree(
         self,
         engine: &AppEngine,
@@ -45,7 +60,7 @@ impl FileMedia {
     }
 
     pub(super) fn video(path: AbsoluteAssetPath) -> Result<Self, String> {
-        let file = Self::new(path)?;
+        let file = Self::file(path)?;
         if !matches!(file.source, ChannelSource::Video { .. }) {
             return Err("Choose a supported Video file".into());
         }
@@ -81,7 +96,7 @@ pub(super) fn drop_file(
     path: AbsoluteAssetPath,
     target: Option<NodeUuid>,
 ) -> Result<MediaEditResult, String> {
-    let mut file = FileMedia::new(path)?;
+    let mut file = ImportedMedia::file(path)?;
     let parent = match target {
         Some(uuid) => {
             let node = engine.node_id_by_uuid(uuid).ok_or("File drop target is missing")?;
@@ -117,17 +132,9 @@ pub(super) fn library_shader(
     shader: LibraryShader,
     folder: Option<NodeUuid>,
 ) -> Result<MediaEditResult, String> {
-    super::shader::validate_code(&shader.code)?;
-    if shader.code.trim().is_empty() {
-        return Err("Shader code is empty".into());
-    }
+    let shader = ImportedMedia::shader(shader)?;
     let parent = super::folders::parent(engine, folder)?;
-    let source = ChannelSource::Shader {
-        format: shader.format,
-        input: ShaderInput::Embedded { code: shader.code },
-        textures: Default::default(),
-    };
-    let reference = append(engine, parent, source, Some(shader.label))?;
+    let reference = append(engine, parent, shader.source, shader.label)?;
     Ok(MediaEditResult::Created { reference })
 }
 

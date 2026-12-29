@@ -1,6 +1,9 @@
 use super::*;
 use crate::app::AppNode;
-use crate::media::particle::{DIRECTIONAL, EMITTER, FOLDER, VORTEX};
+use crate::media::{
+    capture_channels,
+    particle::{DIRECTIONAL, EMITTER, FOLDER, VORTEX},
+};
 use golden_core::{
     app::{from_sparse_project_json, to_sparse_project_json_pretty},
     node::{Node, NodeId},
@@ -18,6 +21,45 @@ fn child(engine: &AppEngine, parent: NodeId, declaration: &str) -> NodeId {
             })
         })
         .unwrap_or_else(|| panic!("missing {declaration}"))
+}
+
+#[test]
+fn particle_values_request_another_sample_and_pool_resize_invalidates_admission() {
+    let mut engine = fixture();
+    let reference = create(&mut engine, MediaKind::ParticleSystem);
+    let media = engine.node_id_by_uuid(reference.media.0).unwrap();
+    let scene = child(&engine, media, "particle_scene");
+    let camera = child(&engine, scene, "camera");
+    let particles = child(&engine, scene, "particles");
+    let preview_revision = |engine: &AppEngine| {
+        let Some(AppNode::Media(media)) = engine.nodes.get(media) else {
+            panic!("expected a Particle System");
+        };
+        media.preview_revision()
+    };
+    let set = |engine: &mut AppEngine, owner, field, value| {
+        let node = child(engine, owner, field);
+        let ack = apply_project_intent(
+            engine,
+            UiEditIntent::SetParam {
+                node,
+                value,
+                behaviour: ParameterEventBehaviour::Append,
+            },
+        );
+        assert!(ack.success, "{ack:?}");
+    };
+    let captured = capture_channels(&engine, &[reference], 64).unwrap();
+    let revision = preview_revision(&engine);
+    set(&mut engine, camera, "position", ParamValue::Vec3(1.0, 2.0, -5.0));
+    assert!(captured.is_current());
+    assert!(captured.needs_particle_sample());
+    assert!(preview_revision(&engine) > revision);
+
+    let recaptured = capture_channels(&engine, &[reference], 64).unwrap();
+    assert!(!recaptured.needs_particle_sample());
+    set(&mut engine, particles, "capacity", ParamValue::Int(1000));
+    assert!(!recaptured.is_current());
 }
 
 #[test]

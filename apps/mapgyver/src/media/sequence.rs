@@ -808,7 +808,7 @@ pub(super) fn drop_file(
     {
         return audio_clip::create(engine, id, start_ms, path);
     }
-    let source = super::importing::FileMedia::new(path)?.tree(engine, None)?.0;
+    let source = super::importing::ImportedMedia::file(path)?.tree(engine, None)?.0;
     create_block(engine, layer, start_ms, source)
 }
 
@@ -841,7 +841,7 @@ pub(super) fn replace_video_file(
         return Err("A Video block is required to replace its file".into());
     };
     let source = block.content(engine)?.ok_or("Video source is missing")?;
-    let file = super::importing::FileMedia::video(path.clone())?;
+    let file = super::importing::ImportedMedia::video(path.clone())?;
     if engine.node_id_by_uuid(reference.media.0) == Some(source) {
         // Keep the block's owned Video and its existing channel settings.
         super::video::authoring::file(engine, reference, path.as_str())?;

@@ -107,6 +107,8 @@ pub struct MediaNode {
     #[state(default = RevisionSource::default())]
     playhead_feedback: RevisionSource,
     #[state(default = RevisionSource::default())]
+    particle_samples: RevisionSource,
+    #[state(default = RevisionSource::default())]
     source_lifecycle: RevisionSource,
     #[state(default = OnceLock::new())]
     matrix_root: OnceLock<golden_core::node::NodeUuid>,
@@ -440,11 +442,12 @@ impl MediaNode {
         if engine
             .nodes
             .get(self.resolution.id())
-            .is_some_and(|node| sampled.node_enabled(node))
+            .is_some_and(|node| sampled.node_enabled(engine, node))
         {
             let value = super::sequence::animation::read(&sampled.values, &self.resolution);
+            let [width, height] = resolution_pixels(value);
             super::protocol::SizePolicy::Fixed {
-                extent: golden_video::Extent2D::new(value.x as u32, value.y as u32)
+                extent: golden_video::Extent2D::new(width, height)
                     .unwrap_or_else(|_| super::resolution::default_canvas()),
             }
         } else {
@@ -466,6 +469,11 @@ impl MediaNode {
         reader.guard_at(reader.current())
     }
 
+    pub(super) fn particle_sample_guard(&self) -> RevisionGuard {
+        let reader = self.particle_samples.reader();
+        reader.guard_at(reader.current())
+    }
+
     pub(crate) fn invalidate(&self) {
         self.membership.advance();
     }
@@ -479,7 +487,10 @@ impl MediaNode {
         reader.guard_at(reader.current())
     }
     pub(super) fn preview_revision(&self) -> u64 {
-        self.membership.reader().current()
+        self.membership
+            .reader()
+            .current()
+            .saturating_add(self.particle_samples.reader().current())
     }
     pub(crate) fn route_guard(&self) -> RevisionGuard {
         let reader = self.source_lifecycle.reader();
@@ -498,7 +509,7 @@ impl Node for MediaNode {
         match self.kind() {
             MediaKind::Matrix => Some(&crate::matrix::preset::MATRIX_PROVIDER),
             MediaKind::Video => Some(&super::video::preset::VIDEO_PROVIDER),
-            _ => None,
+            _ => Some(&super::preset_provider::MEDIA_PROVIDER),
         }
     }
     fn project_migrate_children<'a>(
@@ -744,7 +755,14 @@ impl Node for MediaNode {
         let id = self.id();
         self.pulses.result(ctx, id, &event);
     }
-    fn on_param_change(&mut self, ctx: &mut ProcessCtx, parameter: golden_core::node::NodeId, _old_value: ParamValue) {
+    fn on_param_change(&mut self, ctx: &mut ProcessCtx, parameter: golden_core::node::NodeId, old_value: ParamValue) {
+        // Preset interpolation can introduce rounding noise into an unchanged pixel size.
+        if parameter == self.resolution.id()
+            && let ParamValue::Vec2(x, y) = old_value
+            && resolution_pixels(Vec2::new(x, y)) == resolution_pixels(self.resolution.get())
+        {
+            return;
+        }
         // Only suppress position feedback sent by the transport driving a
         // frame-sampled source. Seeks, play state, edits and routing still invalidate.
         if let Some(&(owner, position)) = self.sampled_transport.get()
@@ -800,6 +818,18 @@ impl Node for MediaNode {
             && let Some(runtime) = self.matrix_runtime.get()
         {
             runtime.invalidate();
+        }
+        if self.kind() == MediaKind::ParticleSystem
+            && parameter != self.resolution.id()
+            && matches!(
+                old_value,
+                ParamValue::Float(_) | ParamValue::Vec2(..) | ParamValue::Vec3(..) | ParamValue::Color(..)
+            )
+        {
+            // A newer continuous value requests a fresh sample. The renderer can still
+            // deliver the preceding sample while preparing it.
+            self.particle_samples.advance();
+            return;
         }
         self.membership.advance();
     }
@@ -990,6 +1020,10 @@ impl Node for MediaNode {
         Ok(values)
     }
 }
+fn resolution_pixels(value: Vec2) -> [u32; 2] {
+    [value.x.round() as u32, value.y.round() as u32]
+}
+
 pub(super) fn validate_resolution(value: Vec2) -> Result<(), String> {
     if [value.x, value.y]
         .iter()

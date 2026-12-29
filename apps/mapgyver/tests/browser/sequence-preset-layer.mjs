@@ -82,7 +82,7 @@ try {
 	token = (await post('session', {})).token;
 	const { reference: solid } = await media({ kind: 'CreateMedia', media_kind: 'SolidColor', label: 'Library source' });
 	const { reference: sequence } = await media({ kind: 'CreateMedia', media_kind: 'Sequence', label: 'Preset score' });
-	await media({ kind: 'ConfigureMediaResolution', media: sequence.media, size: { kind: 'Fixed', extent: { width: 160, height: 90 } } });
+	await media({ kind: 'ConfigureMediaResolution', media: solid.media, size: { kind: 'Fixed', extent: { width: 160, height: 90 } } });
 	const { membership } = await presets({ kind: 'addMember', source: solid.media, destination: { kind: 'newGroup', label: 'Sequence looks' } });
 	const graph = await nodes();
 	const group = graph.find((row) => row.uuid === membership.group);
@@ -97,6 +97,7 @@ try {
 	for (const [label, rgba, on] of [
 		['Base', [0, 0, 1, 1], true],
 		['Highlight', [1, 0, 0, 1], true],
+		['Green', [0, 1, 0, 1], true],
 		['Blackout', [0, 1, 0, 1], false]
 	]) {
 		await color(rgba);
@@ -106,10 +107,6 @@ try {
 		looks[label] = preset;
 	}
 	await enabled(true);
-	const visual = await create(timeline.node_id, 'mapgyver.sequence.media_layer');
-	await media({ kind: 'DropSequenceSource', layer: visual.uuid, source: solid.channel, start_ms: 0, copy: false });
-	const clip = (await nodes()).find((row) => row.node_type === 'mapgyver.sequence.media_block');
-	await media({ kind: 'SetSequenceBlockTiming', block: clip.uuid, length_ms: 6800 });
 
 	stage = 'create and assign Preset Layer in the workbench';
 	browser = await chromium.launch({
@@ -177,50 +174,101 @@ try {
 	await drop('Blackout', track, 0.70);
 	const blackout = await until(async () => (await blocks()).find((row) => row.uuid !== highlight.uuid));
 	await verifyBlock(blackout.uuid, 'Blackout');
-	for (const [block, start, length, fadeIn] of [[highlight, 1000, 1800, 500], [blackout, 3200, 1200, 0]]) {
-		await media({ kind: 'SetSequenceBlockTiming', block: block.uuid, start_ms: start, length_ms: length, fade_in_ms: fadeIn });
+	await drop('Green', track, 0.4);
+	const greenBlock = await until(async () => (await blocks()).find((row) => ![highlight.uuid, blackout.uuid].includes(row.uuid)));
+	await verifyBlock(greenBlock.uuid, 'Green');
+	for (const [block, start, length, fadeIn, fadeOut] of [
+		[highlight, 1000, 2000, 500, 300],
+		[greenBlock, 2200, 1800, 200, 400],
+		[blackout, 4600, 1200, 0, 0]
+	]) {
+		await media({ kind: 'SetSequenceBlockTiming', block: block.uuid, start_ms: start, length_ms: length, fade_in_ms: fadeIn, fade_out_ms: fadeOut });
 	}
 
-	stage = 'scrub and play rendered preset states';
+	stage = 'scrub and play project parameters from a preset-only Sequence';
 	const red = ([r, g, b]) => r > 240 && g < 16 && b < 16;
 	const blue = ([r, g, b]) => b > 240 && r < 16 && g < 16;
 	const green = ([r, g, b]) => g > 240 && r < 16 && b < 16;
 	const black = (rgb) => Math.max(...rgb) < 16;
 	const position = child(graph, timeline, 'position_ms');
-	await sample(sequence, 'base', blue);
-	await set(position, { Float: 1250 });
-	await sample(sequence, 'fade', ([r, g, b]) => r > 100 && b > 100 && r < 240 && b < 240 && g < 16);
-	await set(position, { Float: 1700 });
-	await sample(sequence, 'highlight', red);
-	await set(position, { Float: 3400 });
-	await sample(sequence, 'blackout', black);
-	await sample(solid, 'unchanged library', green);
 	await set(position, { Float: 500 });
-	await sample(sequence, 'backward seek', blue);
+	await sample(solid, 'base', blue);
+	const ruler = editor.getByRole('slider', { name: 'Sequence playhead' });
+	await ruler.focus();
+	await page.keyboard.press('h');
+	const bounds = await ruler.boundingBox();
+	const scrub = (ms) => page.mouse.move(bounds.x + bounds.width * ms / 6800, bounds.y + bounds.height / 2);
+	const mixed = (a, b) => (rgb) => rgb[a] > 100 && rgb[a] < 240 && rgb[b] > 100 && rgb[b] < 240 && rgb[3 - a - b] < 16;
+	await scrub(1250);
+	await page.mouse.down();
+	await sample(solid, 'paused drag through fade-in', mixed(0, 2));
+	await scrub(2600);
+	await sample(solid, 'paused drag through overlap', mixed(0, 1));
+	await scrub(3800);
+	await sample(solid, 'paused drag through fade-out', mixed(1, 2));
+	await scrub(2600);
+	await page.mouse.up();
+	await sample(solid, 'paused backward scrub commit', mixed(0, 1));
+
+	const mode = (kind, value) => presets({
+		kind: 'setMemberOption', preset: looks.Green.uuid, member: membership.member, option: { kind }, value
+	});
+	await mode('recallMode', { Enum: 'start' });
+	await set(position, { Float: 2500 });
+	await sample(solid, 'set at start of overlap', green);
+	await set(position, { Float: 3700 });
+	await sample(solid, 'set at start of fade-out', blue);
+	await mode('recallMode', { Enum: 'end' });
+	await set(position, { Float: 2800 });
+	await sample(solid, 'set at end holds outgoing preset during overlap', red);
+	await set(position, { Float: 3900 });
+	await sample(solid, 'set at end holds through fade-out', green);
+	await mode('recallMode', { Enum: 'percentage' });
+	await mode('recallPercentage', { Float: 75 });
+	await set(position, { Float: 2700 });
+	await sample(solid, 'before overlap threshold', red);
+	await set(position, { Float: 2800 });
+	await sample(solid, 'at overlap threshold', green);
+	await set(position, { Float: 3850 });
+	await sample(solid, 'before fade-out threshold', green);
+	await set(position, { Float: 3900 });
+	await sample(solid, 'at fade-out threshold', blue);
+	await mode('recallMode', { Enum: 'interpolate' });
+
+	await set(position, { Float: 1700 });
+	await sample(solid, 'highlight', red);
+	await set(position, { Float: 4800 });
+	await sample(solid, 'blackout', black);
+	await set(position, { Float: 500 });
+	await sample(solid, 'backward seek', blue);
 	await set(child(graph, timeline, 'play'), { Trigger: [] });
-	await sample(sequence, 'play crosses highlight', red);
-	await sample(sequence, 'play crosses blackout', black);
-	await sample(sequence, 'play returns to base', blue);
+	await sample(solid, 'play crosses highlight', red);
+	await sample(solid, 'play crosses blackout', black);
+	await sample(solid, 'play returns to base', blue);
 	await set(child(graph, timeline, 'pause'), { Trigger: [] });
 
 	stage = 'save and reopen the same project';
+	await mode('recallMode', { Enum: 'percentage' });
 	const file = path.join(directory, 'Preset score.mapgyver');
 	await post('project-save', { path: file });
 	await post('project-load', { path: file });
 	const reopened = await nodes();
 	const reopenedTimeline = reopened.find((row) => row.uuid === timeline.uuid);
-	await set(child(reopened, reopenedTimeline, 'position_ms'), { Float: 3450 });
-	await sample(sequence, 'reopened blackout', black);
+	await sample(solid, 'reopened authored color before transport input', green);
+	await set(child(reopened, reopenedTimeline, 'position_ms'), { Float: 4850 });
+	await sample(solid, 'reopened blackout', black);
 	await set(child(reopened, reopenedTimeline, 'position_ms'), { Float: 1750 });
-	await sample(sequence, 'reopened highlight', red);
-	await sample(solid, 'reopened library', green);
+	await sample(solid, 'reopened highlight', red);
+	await set(child(reopened, reopenedTimeline, 'position_ms'), { Float: 2800 });
+	await sample(solid, 'reopened overlap threshold', green);
+	await set(child(reopened, reopenedTimeline, 'position_ms'), { Float: 2700 });
+	await sample(solid, 'reopened seek before overlap threshold', red);
 	await send({
 		kind: 'patchMeta',
-		node: reopened.find((row) => row.uuid === library.uuid).node_id,
+		node: reopened.find((row) => row.uuid === layer.uuid).node_id,
 		patch: { enabled: false }
 	});
-	await sample(solid, 'disabled library', black);
-	await sample(sequence, 'preset enables its own instance', red);
+	await sample(solid, 'disabled layer releases the authored color', green);
 	assert.deepEqual(errors, []);
 	await writeFile(path.join(directory, 'proof.json'), JSON.stringify({ sequence: sequence.media, layer: layer.uuid, pixels }, null, 2));
 	console.log('Sequence Preset Layer authoring, enablement, rendered fades, playback, and reopen passed.');

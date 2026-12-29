@@ -1,5 +1,5 @@
 //! App-owned Matrix document and operation DTOs; runtime launch state is not persisted here.
-use crate::media::protocol::{ChannelReference, MediaFitMode, MediaId};
+use crate::media::protocol::{ChannelReference, LibraryShader, MediaFitMode, MediaId};
 use golden_core::model::NodeUuid;
 use golden_video::{Extent2D, plan::BlendMode};
 use serde::{Deserialize, Serialize};
@@ -605,6 +605,10 @@ pub enum MatrixEdit {
         target: MatrixFileTarget,
         #[ts(type = "string")]
         path: golden_assets::AbsoluteAssetPath,
+    },
+    DropShader {
+        target: MatrixFileTarget,
+        shader: LibraryShader,
     },
     InspectTargets {
         query: MatrixTargetQuery,

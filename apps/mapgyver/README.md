@@ -79,8 +79,10 @@ Use typed Output/reference Parameters to choose a specific variant. The retained
 `--source-drop-ui` fixture still assumes channel outliner rows and reference-only instances;
 its reconciliation is tracked under final M09 qualification, not cited as current passing evidence.
 
-The default layout reserves most space for the editor. Existing saved docking layouts are
-retained; **Clear UI** clears persisted UI state and reloads the default arrangement.
+The default layout places Screens, Medias, and Recorder on the left, the editors in the center,
+and Inspector above Media Preview on the right. On desktop, File Explorer shares the Medias
+group and Shader Library shares the Recorder group. **Clear UI** clears the saved layout and
+other persisted UI state, then reloads the default arrangement.
 Use **File → Open Recent...** to reopen one of the last ten projects. The workbench remembers
 the list between launches and moves a project to the top when you open it again.
 Open **File → Project Settings** or use the document icon in the top bar. Project Folder is

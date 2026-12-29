@@ -1,15 +1,17 @@
 use super::protocol::{VideoEdit, VideoPlaybackMode};
 use crate::media::{
     MediaNode,
-    preset_provider::{parameters, selected, toggle},
+    preset_provider::{
+        OUTPUT_SETTINGS, output_options, parameters, resolve_output_exclusions, resolve_outputs, selected, toggle,
+    },
 };
 use golden_core::{
     edit::Edit,
     parameter::{ParamValue, ParameterEventBehaviour},
     presets::{
-        ParameterPresetProvider, PresetAction, PresetActionKey, PresetActionTime, PresetCapture, PresetContext,
-        PresetDeclaration, PresetOption, PresetPreparation, PresetPreview, PresetProvider, PresetRecallTransition,
-        PresetTarget, PresetTargetDeclaration, ResolvedPresetTarget,
+        NodeEnablementPreset, ParameterPresetProvider, PresetAction, PresetActionKey, PresetActionTime, PresetCapture,
+        PresetContext, PresetDeclaration, PresetOption, PresetPreparation, PresetPreview, PresetProvider,
+        PresetRecallTransition, PresetTarget, PresetTargetDeclaration, ResolvedPresetTarget,
     },
 };
 
@@ -79,6 +81,12 @@ fn prepare_video(
     resolved: &PresetCapture,
     after_seek: bool,
 ) -> Result<Option<PresetPreparation>, String> {
+    if OUTPUT_SETTINGS.includes(context, &resolved.target) {
+        return OUTPUT_SETTINGS.prepare(context, resolved);
+    }
+    if resolved.target.is_node_enablement() {
+        return NodeEnablementPreset::prepare(context.source(), resolved);
+    }
     let source = media(context)?;
     let Some(aspect) = resolved.target.aspect.as_deref() else {
         let Some(id) = context.resolve(resolved.target.node) else {
@@ -134,16 +142,24 @@ fn prepare_video(
 }
 
 impl PresetProvider for VideoProvider {
+    fn group_options(&self, _: PresetContext<'_>) -> Vec<PresetOption> {
+        output_options(false)
+    }
+
     fn declare(&self, context: PresetContext<'_>) -> Result<PresetDeclaration, String> {
         let mut declaration = PresetDeclaration {
             options: options().into(),
             ..Default::default()
         };
+        declaration
+            .targets
+            .extend(NodeEnablementPreset::declare(context.source(), "Enabled"));
         for parameter in selected_parameters(context) {
             declaration
                 .targets
                 .extend(ParameterPresetProvider.declare(parameter)?.targets);
         }
+        declaration.targets.extend(OUTPUT_SETTINGS.declare(context)?.targets);
         if selected(context, &options()[2]) {
             for (aspect, label) in [(POSITION, "Playback position"), (MODE, "Playback mode")] {
                 declaration.targets.push(PresetTargetDeclaration {
@@ -158,9 +174,11 @@ impl PresetProvider for VideoProvider {
 
     fn capture(&self, context: PresetContext<'_>) -> Result<Vec<PresetCapture>, String> {
         let mut captured = Vec::new();
+        captured.extend(NodeEnablementPreset::capture(context.source()));
         for parameter in selected_parameters(context) {
             captured.extend(ParameterPresetProvider.capture(parameter)?);
         }
+        captured.extend(OUTPUT_SETTINGS.capture(context)?);
         if selected(context, &options()[2]) {
             let (position, mode) = media(context)?.video_preset_observation()?;
             let mode = match mode {
@@ -179,6 +197,24 @@ impl PresetProvider for VideoProvider {
             }
         }
         Ok(captured)
+    }
+
+    fn resolve(
+        &self,
+        context: PresetContext<'_>,
+        captured: &[PresetCapture],
+        emit: &mut dyn FnMut(&PresetTarget, &PresetCapture) -> Result<(), String>,
+    ) -> Result<(), String> {
+        resolve_outputs(context, captured, emit)
+    }
+
+    fn resolve_exclusions(
+        &self,
+        context: PresetContext<'_>,
+        excluded: &[PresetTarget],
+        emit: &mut dyn FnMut(&PresetTarget, &PresetTarget) -> Result<(), String>,
+    ) -> Result<(), String> {
+        resolve_output_exclusions(context, excluded, emit)
     }
 
     fn prepare(
@@ -212,7 +248,7 @@ impl PresetProvider for VideoProvider {
     }
 
     fn preview(&self, context: PresetContext<'_>, resolved: &PresetCapture) -> PresetPreview {
-        if resolved.target.aspect.is_none() {
+        if resolved.target.aspect.is_none() || resolved.target.is_node_enablement() {
             return ParameterPresetProvider.preview(context, resolved);
         }
         let summary = match (resolved.target.aspect.as_deref(), resolved.value.value()) {

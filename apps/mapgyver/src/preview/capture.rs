@@ -36,11 +36,12 @@ impl CapturedPreview {
         (channels, self.screens)
     }
 
-    /// Wake preparation for authored changes and Sequence playhead samples.
+    /// Wake preparation for authored changes and live render samples.
     pub fn subscribe(&self, notifier: WorkerNotifier) -> Vec<RevisionSubscription> {
         self.channels
             .revision_guards()
             .chain(self.channels.playheads.iter())
+            .chain(self.channels.particle_samples.iter())
             .chain(&self.guards)
             .chain(self.screens.iter().flat_map(|route| &route.screen.guards))
             .map(|guard| guard.subscribe(notifier.clone()))

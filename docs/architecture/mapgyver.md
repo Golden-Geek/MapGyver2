@@ -103,8 +103,10 @@ and GLSL or ShaderToy source annotations name the existing texture parameters in
 See [shader library authoring and inputs](../reference/shader-library.md).
 Local shader files use Golden's File Explorer. The desktop plugin also
 browses VIDVOX's public ISF collection, ISF.video and the FragCoord public gallery. The plugin
-downloads selected source outside the engine. Dropping a result on Medias or a folder creates
-an embedded Shader Channel with its provenance and license in one Media edit. FragCoord imports
+downloads selected source outside the engine. An import creates an embedded Shader Channel with
+its provenance and license in one authored edit. Medias and folders hold library imports.
+Matrix cells, Composition instances and Sequence blocks own their imported sources.
+Screen and Surface drops import into Medias and assign the source in the same edit. FragCoord imports
 require published source and a reuse license. Golden Video runs the imported GLSL Main and
 Common code with FragCoord's frame uniforms and lower-left coordinates. The gallery endpoint
 supplies pass source without the execution settings needed to import auxiliary passes faithfully.

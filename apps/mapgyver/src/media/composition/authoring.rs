@@ -153,7 +153,15 @@ pub(crate) fn apply(
             parent,
             canvas,
             position,
-            super::creation::Child::File(crate::media::importing::FileMedia::new(path)?),
+            super::creation::Child::Imported(crate::media::importing::ImportedMedia::file(path)?),
+        ),
+        CompositionEdit::DropShader { shader, position } => super::creation::apply(
+            engine,
+            reference,
+            parent,
+            canvas,
+            position,
+            super::creation::Child::Imported(crate::media::importing::ImportedMedia::shader(shader)?),
         ),
         CompositionEdit::Inspect => Ok(MediaEditResult::Composition {
             snapshot: inspect(engine, reference)?,

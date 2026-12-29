@@ -1,5 +1,6 @@
 //! Bounded Inspector choices. Browsing policy is stricter than explicit nested source bindings.
 pub(super) mod protocol;
+use super::protocol::MediaKind;
 use crate::app::{AppEngine, AppNode};
 use golden_core::{
     edit::Edit,
@@ -197,9 +198,9 @@ pub(super) fn inspect(engine: &AppEngine, query: TargetPickerQuery) -> Result<Ta
         return Ok(page);
     }
     if matches!(binding.kind, TargetPickerKind::Channel)
-        && matches!(engine.nodes.get(owner), Some(AppNode::Media(media)) if media.kind() == super::protocol::MediaKind::Sequence)
+        && matches!(engine.nodes.get(owner), Some(AppNode::Media(media)) if matches!(media.kind(), MediaKind::Sequence | MediaKind::ParticleSystem))
     {
-        return sequence_page(engine, owner, query, page);
+        return nested_channel_page(engine, owner, query, page);
     }
     let owner = if matches!(binding.kind, TargetPickerKind::Channel) {
         super::channels::output_container(engine, owner)?
@@ -243,7 +244,7 @@ pub(super) fn inspect(engine: &AppEngine, query: TargetPickerQuery) -> Result<Ta
                 AppNode::MediaFolder(_) | AppNode::Media(_) | AppNode::ReferenceMedia(_)
             ),
             TargetPickerKind::Channel => match node {
-                AppNode::MediaChannel(channel) => crate::matrix::outputs::exposed(engine, channel),
+                AppNode::MediaChannel(channel) => super::visibility::channel_exposed(engine, channel),
                 AppNode::ReferenceOutput(_) => true,
                 _ => false,
             },
@@ -272,13 +273,13 @@ pub(super) fn inspect(engine: &AppEngine, query: TargetPickerQuery) -> Result<Ta
     Ok(page)
 }
 
-fn sequence_page(
+fn nested_channel_page(
     engine: &AppEngine,
     owner: NodeId,
     query: TargetPickerQuery,
     mut page: TargetPickerPage,
 ) -> Result<TargetPickerPage, String> {
-    // Keep only the requested window plus one row to determine whether there is another page.
+    // Keep the requested window and use hidden outputs only to locate a cursor from an earlier read.
     let limit = usize::from(query.limit);
     let mut window = std::collections::VecDeque::with_capacity(limit + 1);
     let mut found = query.cursor.is_none();

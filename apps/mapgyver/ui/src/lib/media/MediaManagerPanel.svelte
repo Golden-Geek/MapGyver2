@@ -25,9 +25,9 @@
 	import { mediaThumbnailRevisions } from './thumbnail-revisions';
 	import { invokeMediaEdit } from './operations';
 	import { mediaManagerNode } from './add-menu';
-	import { mediaFileDrop } from './file-drop';
+	import { mediaAssetDrop, mediaFileDrop } from './file-drop';
 	import { provideMediaActivity } from './activity.svelte';
-	import { loadLibraryShader, matchesShaderDrag, readShaderDrop } from '../shader/library';
+	import { matchesShaderDrag } from '../shader/library';
 	import { usePreview } from '../preview/context.svelte';
 
 	let props: PanelProps = $props();
@@ -235,41 +235,25 @@
 
 	function shaderDestination(element: Element): CustomDropDestination | null {
 		const session = appState.session;
-		if (
-			!area ||
-			session?.status !== 'connected' ||
-			session.loading.visible ||
-			session.hasActiveEditSession
-		)
-			return null;
+		if (!area || !session) return null;
 		const row = mediaRow(element);
 		const folder = row ? session.getNodeData(Number(row.dataset.nodeId)) : grid ? gridFolder : null;
 		if (row && folder?.node_type !== 'mapgyver.media.folder') return null;
-		const generation = session.snapshotGeneration;
-		return {
-			bounds: row ?? area,
-			label: folder ? `Import into ${folder.meta.label}` : 'Import Shader',
-			action: 'add',
-			async drop(event, signal) {
-				const selection = readShaderDrop(event);
-				if (!selection) return;
-				const shader = await loadLibraryShader(selection);
-				if (
-					signal.aborted ||
-					appState.session !== session ||
-					session.snapshotGeneration !== generation ||
-					session.status !== 'connected' ||
-					session.loading.visible ||
-					session.hasActiveEditSession
-				)
-					return;
-				await invokeMediaEdit(session, {
-					kind: 'ImportLibraryShader',
-					shader,
-					folder: folder?.uuid ?? null
-				});
+		return mediaAssetDrop(
+			{
+				bounds: row ?? area,
+				label: folder ? `Import into ${folder.meta.label}` : 'Import Shader',
+				action: 'add'
+			},
+			async (input, session) => {
+				if ('shader' in input)
+					await invokeMediaEdit(session, {
+						kind: 'ImportLibraryShader',
+						shader: input.shader,
+						folder: folder?.uuid ?? null
+					});
 			}
-		};
+		).shader;
 	}
 	const shaderDrop = { matches: matchesShaderDrag, resolve: shaderDestination };
 </script>

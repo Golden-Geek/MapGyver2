@@ -286,8 +286,7 @@ impl ProjectLifecycle for AppNode {
     fn settle_pending_operations(engine: &mut AppEngine) -> Result<(), String> {
         #[cfg(feature = "video-files")]
         crate::media::sequence::settle_video_lengths(engine)?;
-        #[cfg(not(feature = "video-files"))]
-        let _ = engine;
+        crate::media::sequence::preset_track::update_project(engine);
         Ok(())
     }
 

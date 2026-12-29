@@ -30,7 +30,8 @@
 	import SourceDropZone from '../media/SourceDropZone.svelte';
 	import { useDocumentSelection } from '../selection.svelte';
 	import { pickSurfaceSource } from '../media/source-hit';
-	import { mediaFileDrop } from '../media/file-drop';
+	import { mediaAssetDrop } from '../media/file-drop';
+	import { matchesShaderDrag } from '../shader/library';
 	import { followPanelTitle } from '../panel-title.svelte';
 	let {
 		panelId,
@@ -245,7 +246,7 @@
 		const point = screenPoint(event.currentTarget as HTMLElement, event);
 		return screen && point ? pickSurfaceSource(point, screen.surfaces) : null;
 	}
-	function fileDestination(area: HTMLDivElement, event: DragEvent) {
+	function assetDestination(area: HTMLDivElement, event: DragEvent) {
 		if (!screen) return null;
 		const sourceEditor = editor === 'source';
 		const surfaceId = sourceEditor ? surface?.reference.surface : undefined;
@@ -269,23 +270,23 @@
 					handle ??
 					area)
 				: area;
-		return mediaFileDrop(
+		const asset = matchesShaderDrag(event) ? 'shader' : 'file';
+		return mediaAssetDrop(
 			{
 				bounds,
-				label: target ? `Assign file to ${label ?? 'Surface'}` : 'Add Surface from file',
+				label: target ? `Assign ${asset} to ${label ?? 'Surface'}` : `Add Surface from ${asset}`,
 				action: target ? 'replace' : 'add'
 			},
-			async (path) => {
+			async (input) => {
 				if (screen?.id !== screenId || (sourceEditor && surface?.reference.surface !== surfaceId))
 					return;
 				const selectDropped = selection.capture();
-				const result = await controller.edit({
-					kind: 'DropMediaFile',
-					screen: screenId,
-					point,
-					surface: explicit,
-					path
-				});
+				const destination = { screen: screenId, point, surface: explicit };
+				const result = await controller.edit(
+					'shader' in input
+						? { kind: 'DropShader', ...destination, shader: input.shader }
+						: { kind: 'DropMediaFile', ...destination, path: input.path }
+				);
 				if (result?.kind === 'SurfaceCreated') selectDropped(result.reference.surface);
 				else if (result?.kind === 'SurfaceChanged')
 					selectDropped(result.snapshot.reference.surface);
@@ -437,7 +438,7 @@
 		addLabel="Add Surface"
 		replaceOnly={editor === 'source' ? surface?.reference.surface : null}
 		hitTest={editor === 'screen' ? pickDropTarget : undefined}
-		{fileDestination}
+		{assetDestination}
 		disabled={controller.busy ||
 			gestureState.active ||
 			!screen ||

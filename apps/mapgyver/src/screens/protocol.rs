@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::{Config, TS};
 
 pub use super::inner_warp::{CustomWarpPoint, GridWarp, InnerWarp, InnerWarpEdit, InnerWarpMode};
-use crate::media::protocol::ChannelReference;
+use crate::media::protocol::{ChannelReference, LibraryShader};
 pub use golden_video::plan::{Point, Quad, UnitRect};
 
 pub const SCREEN_NAMESPACE: &str = "mapgyver.screens";
@@ -421,6 +421,12 @@ pub enum ScreenEdit {
         point: Point,
         surface: Option<SurfaceId>,
         path: golden_assets::AbsoluteAssetPath,
+    },
+    DropShader {
+        screen: ScreenId,
+        point: Point,
+        surface: Option<SurfaceId>,
+        shader: LibraryShader,
     },
     ConfigureSurface {
         reference: SurfaceReference,

@@ -21,7 +21,7 @@ fn video_presets_seek_before_play_and_keep_transport_out_of_history() {
         &mut engine,
         json!({"kind":"capture","preset":preset,"mode":{"kind":"includeAll"}}),
     );
-    assert_eq!(captured["written"], 8);
+    assert_eq!(captured["written"], 9);
 
     edit(&mut engine, video, VideoEdit::Stop);
     edit(&mut engine, video, VideoEdit::Speed { speed: 0.5 });

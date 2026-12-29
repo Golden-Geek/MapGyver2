@@ -9,7 +9,7 @@ use super::{
 };
 use crate::media::{
     ChannelNode, MediaNode,
-    preset_provider::{selected, toggle},
+    preset_provider::{OUTPUT_SETTINGS, output_options, resolve_output_exclusions, resolve_outputs, selected, toggle},
 };
 use golden_core::{
     edit::Edit,
@@ -17,9 +17,9 @@ use golden_core::{
     node::{Node, NodeId, NodeMetaPatch, NodeUuid},
     parameter::{NodeReference, ParamValue, Parameter, ParameterConstraints},
     presets::{
-        ParameterPresetProvider, PresetAction, PresetActionKey, PresetActionTime, PresetCapture, PresetContext,
-        PresetDeclaration, PresetOption, PresetPreparation, PresetPreview, PresetProvider, PresetRecallTransition,
-        PresetTarget, PresetTargetDeclaration, PresetValue, ResolvedPresetTarget,
+        NodeEnablementPreset, ParameterPresetProvider, PresetAction, PresetActionKey, PresetActionTime, PresetCapture,
+        PresetContext, PresetDeclaration, PresetOption, PresetPreparation, PresetPreview, PresetProvider,
+        PresetRecallTransition, PresetTarget, PresetTargetDeclaration, PresetValue, ResolvedPresetTarget,
     },
 };
 use std::collections::{BTreeMap, HashMap};
@@ -48,6 +48,10 @@ fn axis(node: &dyn Node) -> Option<Axis> {
         COLUMN_TYPE | COLUMN_GROUP_TYPE => Some(Axis::Column),
         _ => None,
     }
+}
+
+pub(crate) fn owns_element(node: &dyn Node) -> bool {
+    axis(node).is_some() || node.get_type() == CELL_TYPE
 }
 
 #[derive(Clone, Copy)]
@@ -156,7 +160,7 @@ fn visit_elements<'a>(context: PresetContext<'a>, root: NodeId) -> impl Iterator
                 context
                     .children(parent)
                     .enumerate()
-                    .filter(|(_, child)| axis(*child).is_some() || child.get_type() == CELL_TYPE),
+                    .filter(|(_, child)| owns_element(*child)),
             );
             siblings.reverse();
         }
@@ -258,6 +262,16 @@ fn slots(context: PresetContext<'_>, capture: bool) -> Result<Slots, String> {
         captured: Vec::new(),
         capture,
     };
+    if capture {
+        if selection.enablement {
+            slots.captured.extend(NodeEnablementPreset::capture(context.source()));
+        }
+    } else {
+        slots
+            .declaration
+            .targets
+            .extend(NodeEnablementPreset::declare(context.source(), "Enabled"));
+    }
     let snapshot = (selection.loaded && capture).then(|| {
         root.observed_matrix_playback()
             .map(|control| control.preset_snapshot())
@@ -311,10 +325,7 @@ fn in_matrix(context: PresetContext<'_>, root: NodeId, node: &dyn Node) -> bool 
         if id == root {
             return true;
         }
-        let Some(node) = context
-            .node(id)
-            .filter(|node| axis(*node).is_some() || node.get_type() == CELL_TYPE)
-        else {
+        let Some(node) = context.node(id).filter(|node| owns_element(*node)) else {
             return false;
         };
         parent = node.node_data().parent;
@@ -344,6 +355,18 @@ fn prepare_target(
     value: &PresetValue,
 ) -> Result<PresetPreparation, String> {
     let node = target_node(context, target).ok_or("Matrix target is no longer available")?;
+    if target.is_node_enablement() {
+        if node.id() != context.source().id()
+            && !(in_matrix(context, root, node) && (axis(node).is_some() || node.get_type() == CELL_TYPE))
+        {
+            return Err("invalid Matrix Enabled target".into());
+        }
+        let capture = PresetCapture {
+            target: target.clone(),
+            value: value.clone(),
+        };
+        return NodeEnablementPreset::prepare(node, &capture)?.ok_or_else(|| "invalid Matrix Enabled target".into());
+    }
     match target.aspect.as_deref() {
         None => {
             let owner = parameter_owner(context, node).ok_or("Matrix parameter owner is missing")?;
@@ -444,8 +467,13 @@ fn ordering(context: PresetContext<'_>, root: NodeId, rows: &[&ResolvedPresetTar
 }
 
 impl PresetProvider for MatrixProvider {
+    fn group_options(&self, _: PresetContext<'_>) -> Vec<PresetOption> {
+        output_options(false)
+    }
+
     fn declare(&self, context: PresetContext<'_>) -> Result<PresetDeclaration, String> {
         let mut declaration = slots(context, false)?.declaration;
+        declaration.targets.extend(OUTPUT_SETTINGS.declare(context)?.targets);
         declaration.value_editor_targets = Some(
             declaration
                 .targets
@@ -458,7 +486,43 @@ impl PresetProvider for MatrixProvider {
     }
 
     fn capture(&self, context: PresetContext<'_>) -> Result<Vec<PresetCapture>, String> {
-        Ok(slots(context, true)?.captured)
+        let mut captured = slots(context, true)?.captured;
+        captured.extend(OUTPUT_SETTINGS.capture(context)?);
+        Ok(captured)
+    }
+
+    fn resolve(
+        &self,
+        context: PresetContext<'_>,
+        captured: &[PresetCapture],
+        emit: &mut dyn FnMut(&PresetTarget, &PresetCapture) -> Result<(), String>,
+    ) -> Result<(), String> {
+        resolve_outputs(context, captured, &mut |slot, capture| {
+            if slot.aspect.as_deref() == Some(ENABLED) {
+                let resolved = PresetCapture {
+                    target: PresetTarget::node_enablement(capture.target.node),
+                    value: capture.value.clone(),
+                };
+                emit(slot, &resolved)
+            } else {
+                emit(slot, capture)
+            }
+        })
+    }
+
+    fn resolve_exclusions(
+        &self,
+        context: PresetContext<'_>,
+        excluded: &[PresetTarget],
+        emit: &mut dyn FnMut(&PresetTarget, &PresetTarget) -> Result<(), String>,
+    ) -> Result<(), String> {
+        resolve_output_exclusions(context, excluded, &mut |slot, target| {
+            if slot.aspect.as_deref() == Some(ENABLED) {
+                emit(slot, &PresetTarget::node_enablement(target.node))
+            } else {
+                emit(slot, target)
+            }
+        })
     }
 
     fn prepare(
@@ -466,6 +530,9 @@ impl PresetProvider for MatrixProvider {
         context: PresetContext<'_>,
         resolved: &PresetCapture,
     ) -> Result<Option<PresetPreparation>, String> {
+        if OUTPUT_SETTINGS.includes(context, &resolved.target) {
+            return OUTPUT_SETTINGS.prepare(context, resolved);
+        }
         let channel = final_channel(context)?;
         if loaded_target(&resolved.target) {
             return prepare_loaded(
@@ -513,6 +580,18 @@ impl PresetProvider for MatrixProvider {
                     authored: Vec::new(),
                     timed: Vec::new(),
                 })
+            } else if OUTPUT_SETTINGS.includes(context, &row.target) {
+                let capture = PresetCapture {
+                    target: row.target.clone(),
+                    value: row
+                        .entry
+                        .value()
+                        .expect("live preset destination supplies a value")
+                        .clone(),
+                };
+                OUTPUT_SETTINGS
+                    .prepare(context, &capture)?
+                    .ok_or("Matrix output setting is unavailable")?
             } else {
                 prepare_target(
                     context,
@@ -527,7 +606,7 @@ impl PresetProvider for MatrixProvider {
     }
 
     fn preview(&self, context: PresetContext<'_>, resolved: &PresetCapture) -> PresetPreview {
-        if resolved.target.aspect.is_none() {
+        if resolved.target.aspect.is_none() || resolved.target.is_node_enablement() {
             return ParameterPresetProvider.preview(context, resolved);
         }
         let summary = match (resolved.target.aspect.as_deref(), resolved.value.value()) {

@@ -2,7 +2,7 @@ use super::*;
 use golden_core::{
     application::apply_project_intent,
     node::{Node, NodeUuid},
-    ui_sync::UiEditIntent,
+    ui_sync::{NodeMetaPatch, UiEditIntent},
 };
 use serde_json::{Value, json};
 
@@ -75,7 +75,20 @@ fn placement_presets_capture_selectively_and_recall_through_golden() {
             "kind":"capture","preset":preset,"mode":{"kind":"includeAll"}
         }),
     );
-    assert_eq!(capture["written"], 4);
+    assert_eq!(capture["written"], 5);
+    let placement_id = engine.node_id_by_uuid(placement).unwrap();
+    let disabled = apply_project_intent(
+        &mut engine,
+        UiEditIntent::PatchMeta {
+            node: placement_id,
+            patch: NodeMetaPatch {
+                enabled: Some(false),
+                ..Default::default()
+            }
+            .into(),
+        },
+    );
+    assert!(disabled.success, "{disabled:?}");
     let mut changed = initial.clone();
     changed.transform.position = [31.0, 62.0];
     changed.transform.rotation_degrees = 25.0;
@@ -102,7 +115,9 @@ fn placement_presets_capture_selectively_and_recall_through_golden() {
     assert_eq!(restored.transform, initial.transform);
     assert_eq!(restored.opacity, changed.opacity);
     assert_eq!(restored.source, initial.source);
+    assert!(engine.nodes.get(placement_id).unwrap().node_data().meta.enabled);
     assert!(engine.undo().unwrap());
+    assert!(!engine.nodes.get(placement_id).unwrap().node_data().meta.enabled);
     assert_eq!(
         inspect(&mut engine, composition).instances.remove(0).definition,
         changed

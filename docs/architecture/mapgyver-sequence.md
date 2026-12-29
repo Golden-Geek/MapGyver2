@@ -103,10 +103,22 @@ Add a **Preset Layer**, then drag a saved preset from the Preset Manager into it
 Drop onto an existing Preset Block to replace its preset at the same time and length.
 The block shows its assigned preset name. The block Inspector also has a **Preset** picker.
 Set the layer's **Base Preset** in the Inspector to establish the settings between blocks
-and underneath their fades. Continuous values follow the fade and switches change halfway.
-The Sequence samples the saved values and enablement in its visual instances. It applies
-them to the same linked media independently in each Sequence. The library media keeps its
-authored settings while the Sequence plays, scrubs or pauses.
+and underneath their fades. Without a Base Preset, the layer uses the current media settings.
+Overlapping blocks transition across the overlap. At open ends, Fade In and Fade Out
+transition to or from the base. A block entirely inside another transitions in over its
+first half and back over its second half.
+Each preset member's **Load Mode** determines how its values change during these transitions.
+**Interpolate** blends continuous values and switches discrete states halfway through.
+**Set at Start**, **Set at End** and **Set at %** switch at the corresponding point in the
+fade or overlap. **Disabled** skips the member's saved values.
+Seek, scrub or play a Sequence to drive the preset targets across the project. A Sequence
+can control a Particle System or other project parameter with a Preset Layer as its only
+layer. The most recently operated Sequence with a Preset Layer supplies the live values.
+Pausing holds the sample at the playhead. Disabling the Preset Layer releases its values.
+The sample affects the live parameter and enabled state, while project saves retain the
+authored settings. File and reference routing and provider recall actions use ordinary
+preset recall. Nested render instances and frame export evaluate local preset samples
+at their own time.
 The renderer samples the transport clock directly. Explicit seeks and authoring edits
 invalidate pending frames. Playhead feedback updates the editor while frames continue
 to install.

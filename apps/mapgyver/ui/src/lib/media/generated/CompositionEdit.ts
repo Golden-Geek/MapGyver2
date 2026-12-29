@@ -6,6 +6,7 @@ import type { InstanceDefinition } from "./InstanceDefinition";
 import type { InstanceGeometryEdit } from "./InstanceGeometryEdit";
 import type { InstanceId } from "./InstanceId";
 import type { InstanceTransformAction } from "./InstanceTransformAction";
+import type { LibraryShader } from "./LibraryShader";
 import type { MediaKind } from "./MediaKind";
 import type { Point } from "./Point";
 
@@ -13,7 +14,7 @@ export type CompositionEdit = { "kind": "Inspect" } | { "kind": "CreateMedia", m
 /**
  * Canvas texels; defaults and placement Parameters are materialized by the backend.
  */
-position: Point, } | { "kind": "CreateMediaByType", media_type: string, label: string | null, position: Point, } | { "kind": "DropMediaFile", path: AbsoluteAssetPath, position: Point, } | { "kind": "AddInstances", sources: Array<ChannelReference>, } | { "kind": "DropSource", source: string, instance: InstanceId | null, copy: boolean,
+position: Point, } | { "kind": "CreateMediaByType", media_type: string, label: string | null, position: Point, } | { "kind": "DropMediaFile", path: AbsoluteAssetPath, position: Point, } | { "kind": "DropShader", shader: LibraryShader, position: Point, } | { "kind": "AddInstances", sources: Array<ChannelReference>, } | { "kind": "DropSource", source: string, instance: InstanceId | null, copy: boolean,
 /**
  * Canvas texels for a new instance; replacement preserves its existing transform.
  */

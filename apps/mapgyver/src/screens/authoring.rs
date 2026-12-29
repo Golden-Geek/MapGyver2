@@ -280,19 +280,25 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
             point,
             surface,
             path,
-        } => {
-            let target = match surface {
-                Some(surface) => Some(surface),
-                None => super::editor::hit_test(engine, screen, point)?,
-            };
-            let parent = crate::media::authoring::manager(engine)?;
-            let (tree, source) = crate::media::importing::FileMedia::new(path)?.tree(engine, Some(parent))?;
-            let (edit, result) = prepare_source_drop(engine, screen, target, source)?;
-            append(engine, parent, tree);
-            engine.edits.push(edit);
-            crate::media::authoring::notify_changed(engine)?;
-            result
-        }
+        } => import_media(
+            engine,
+            screen,
+            point,
+            surface,
+            crate::media::importing::ImportedMedia::file(path)?,
+        )?,
+        ScreenEdit::DropShader {
+            screen,
+            point,
+            surface,
+            shader,
+        } => import_media(
+            engine,
+            screen,
+            point,
+            surface,
+            crate::media::importing::ImportedMedia::shader(shader)?,
+        )?,
         ScreenEdit::ConfigureSurface { reference, definition } => {
             let node = surface_id(engine, reference)?;
             definition.validate()?;
@@ -620,6 +626,26 @@ fn prepare_surface(
         tree: NodeTree::new(surface),
     };
     Ok((edit, ScreenEditResult::SurfaceCreated { reference }))
+}
+
+fn import_media(
+    engine: &mut AppEngine,
+    screen: ScreenId,
+    point: Point,
+    surface: Option<SurfaceId>,
+    media: crate::media::importing::ImportedMedia,
+) -> Result<ScreenEditResult, String> {
+    let target = match surface {
+        Some(surface) => Some(surface),
+        None => super::editor::hit_test(engine, screen, point)?,
+    };
+    let parent = crate::media::authoring::manager(engine)?;
+    let (tree, source) = media.tree(engine, Some(parent))?;
+    let (edit, result) = prepare_source_drop(engine, screen, target, source)?;
+    append(engine, parent, tree);
+    engine.edits.push(edit);
+    crate::media::authoring::notify_changed(engine)?;
+    Ok(result)
 }
 
 fn prepare_source_drop(

@@ -1,5 +1,5 @@
 //! Pure media target resolution for atomic Parameter proposals; never UI-owned defaults.
-use super::{ChannelNode, MediaNode, ReferenceNode};
+use super::{ChannelNode, MediaNode, ReferenceNode, particle::projection};
 use golden_core::node::{NodeId, NodeUuid, ParameterValidationContext};
 
 /// Project validation retains missing identities, while rejecting a resolved foreign output.
@@ -34,10 +34,20 @@ pub(crate) fn first_output(
             .and_then(|id| change.node(id))
             .map(|node| node.node_data().meta.uuid));
     }
-    let mut next = node
+    let media = node
         .as_any()
         .downcast_ref::<MediaNode>()
-        .and_then(|media| media.channels_node())
+        .ok_or("media owner is missing")?;
+    if let Some(camera) = projection::camera_from(media, |id| change.node(id))
+        && projection::Projection::room_for_validation(camera, change)
+    {
+        return Ok(projection::outputs(camera)
+            .into_iter()
+            .flatten()
+            .find_map(|id| change.node(id).map(|node| node.node_data().meta.uuid)));
+    }
+    let mut next = media
+        .channels_node()
         .and_then(|id| change.node(id))
         .and_then(|node| node.node_data().first_child);
     while let Some(id) = next {

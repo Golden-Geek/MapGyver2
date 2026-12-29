@@ -1,9 +1,15 @@
 # MapGyver Shader Library
 
 The desktop **Shader Library** panel opens on the **Official** grid. Search by shader name
-or description and drag a result onto **Medias** or a media folder. The project embeds the
-source and provenance. All providers share the grid and list views. Grid cards grow within a
-bounded width between column changes. List and grid previews load near the viewport, with
+or description. Drag a result onto **Medias**, a media folder, a Matrix cell, the Composition
+canvas, Screen Warping, Surface Source, or a Sequence media layer. Matrix, Composition and
+Sequence own the new shader where it was dropped. Dropping on a Screen or Surface imports
+the shader into Medias and assigns it as the Surface source. Each drop is one Undo step.
+Hover over a result to reveal **Add to Medias**. The button imports at the root of Medias
+and selects the new media, even when the Medias panel is hidden. File Explorer offers the
+same action on supported local media files. The project embeds the source and provenance of
+online shaders. All providers share the grid and list views. Grid cards grow within a bounded
+width between column changes. List and grid previews load near the viewport, with
 visible entries first and a bounded cache for scrolling back. The **fx** chip marks shaders with
 a declared texture input in the catalog. Use **File Explorer** for local shader files.
 

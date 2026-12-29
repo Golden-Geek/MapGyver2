@@ -32,6 +32,7 @@ mod light_slots;
 #[cfg(particle_gpu)]
 pub(super) mod mesh;
 pub(crate) mod optical;
+pub(super) mod preset;
 pub(super) mod project;
 pub(super) mod projection;
 #[cfg(particle_gpu)]

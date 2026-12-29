@@ -1,19 +1,16 @@
 <script lang="ts">
 	import { onDestroy, type Snippet } from 'svelte';
 	import type { HTMLAttributes } from 'svelte/elements';
-	import {
-		appState,
-		FileDropFeedback,
-		readNodeDragPayload,
-		resolveDragNode,
-		type FileDropDestination
-	} from 'golden_ui';
+	import { appState, FileDropFeedback, readNodeDragPayload, resolveDragNode } from 'golden_ui';
+	import { matchesShaderDrag } from '../shader/library';
+	import type { mediaAssetDrop } from './file-drop';
 	let {
 		disabled = false,
 		addLabel,
 		replaceOnly = null,
 		hitTest,
-		fileDestination,
+		assetDestination,
+		acceptShader = true,
 		onsource,
 		children,
 		...attributes
@@ -22,7 +19,11 @@
 		addLabel: string;
 		replaceOnly?: string | null;
 		hitTest?(event: DragEvent): string | null;
-		fileDestination?(area: HTMLDivElement, event: DragEvent): FileDropDestination | null;
+		assetDestination?(
+			area: HTMLDivElement,
+			event: DragEvent
+		): ReturnType<typeof mediaAssetDrop> | null;
+		acceptShader?: boolean;
 		onsource?(source: string, target: string | null, event: DragEvent): void;
 		children: Snippet;
 	} = $props();
@@ -127,11 +128,18 @@
 		onsource?.(node.uuid, target, event);
 	}}>
 	{@render children()}
-	{#if fileDestination}
+	{#if assetDestination}
 		<FileDropFeedback
 			area={element}
 			resolve={(_element, event) =>
-				!element || disabled ? null : (fileDestination?.(element, event) ?? null)} />
+				!element || disabled ? null : (assetDestination?.(element, event)?.file ?? null)}
+			custom={acceptShader
+				? {
+						matches: matchesShaderDrag,
+						resolve: (_element, event) =>
+							!element || disabled ? null : (assetDestination?.(element, event)?.shader ?? null)
+					}
+				: undefined} />
 	{/if}
 	{#if hovering}<span class="drop-hint" role="status"
 			>{replacing ? 'Replace source' : addLabel}</span

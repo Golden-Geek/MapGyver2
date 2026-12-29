@@ -19,6 +19,22 @@ use the shared Preset Manager and its ordinary authoring operations.
 
 ## Capture and recall
 
+Select a **Preset Group** and open the media member's **Capture Filters**. Each
+member can include its Media Parameters, Channels, FX, and other settings
+that apply to its media type. For example, Sequence media can include its
+Timeline. Matrix and Video keep their specialized capture options and make
+Channels and FX opt-in.
+
+Particle System filters include Emitters, Forces, Cameras, Lights, Behaviors
+and Particle Settings. **Group** narrows the scene selection to a numbered
+simulation group. It uses emitter assignments and the explicit targets of
+forces and behaviors. Scene-wide settings and forces targeting All remain
+outside a numbered selection. Shared Force Group layout settings follow
+the selection when all of the group's forces target the selected group.
+
+The filters apply to capture and recall for every preset in the group. Turning
+a filter off leaves its saved values available if the filter is turned back on.
+
 Matrix media can capture sibling order, authored enablement, transitions,
 appearance and additional parameters independently. Order recall sorts the
 captured rows and Columns within their current parents while retaining the
@@ -37,6 +53,11 @@ curve for its playback indicators. Opening a project still follows Play at
 Load, and history replay changes only the authored settings.
 
 ## Matrix enablement
+
+Turn on the member's **Enablement** option to capture the Matrix's own Enabled
+flag along with its Layers, Columns, groups, and Cells. The Matrix's saved Enabled
+flag is editable in the preset's member details and the Preset Matrix.
+Dragging the Matrix's Enabled dot to a preset captures that flag directly.
 
 Enabled state is ordinary node metadata. Disabling a Column suppresses its
 rendered Cell contributions, including outgoing retained sources, without

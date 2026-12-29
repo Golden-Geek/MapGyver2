@@ -18,6 +18,7 @@ pub struct CapturedChannels {
     pub(crate) guards: Arc<[RevisionGuard]>,
     // Transport feedback requests another capture without revoking a frame in flight.
     pub(crate) playheads: Arc<[RevisionGuard]>,
+    pub(crate) particle_samples: Arc<[RevisionGuard]>,
     pub(super) color_provider: Option<golden_core::extensions::QualifiedId>,
     pub(super) extension_epoch: Option<golden_core::extensions::WireCounter>,
     pub(super) channels: Vec<CapturedChannel>,
@@ -89,6 +90,7 @@ impl CapturedChannels {
     #[cfg(browser_preview)]
     pub(crate) fn needs_recording_sample(&self) -> bool {
         self.needs_live_sample()
+            || self.needs_particle_sample()
             || self.channels.iter().any(|channel| {
                 channel
                     .matrix
@@ -416,6 +418,10 @@ impl CapturedChannels {
         self.playheads.iter().any(|guard| !guard.is_current())
     }
 
+    pub(crate) fn needs_particle_sample(&self) -> bool {
+        self.particle_samples.iter().any(|guard| !guard.is_current())
+    }
+
     pub(crate) fn base_guards(&self) -> impl Iterator<Item = &RevisionGuard> {
         std::iter::once(&self.source_guard).chain(self.guards.iter())
     }
@@ -584,6 +590,7 @@ fn capture_channels_at_sample(
     let mut guarded_matrices = HashSet::new();
     let mut retained_matrices = HashSet::new();
     let mut guarded_media = HashSet::new();
+    let mut particle_samples = Vec::new();
     #[cfg(particle_gpu)]
     let frame_clock = Arc::new(match clock {
         #[cfg(browser_preview)]
@@ -706,6 +713,14 @@ fn capture_channels_at_sample(
                 }
                 if guarded_media.insert(reference.media) {
                     guards.push(media.guard());
+                    if media.kind() == super::protocol::MediaKind::ParticleSystem {
+                        let sample = media.particle_sample_guard();
+                        if export.is_some() {
+                            guards.push(sample);
+                        } else {
+                            particle_samples.push(sample);
+                        }
+                    }
                 }
                 let channel = engine
                     .node_id_by_uuid(reference.channel.0)
@@ -995,7 +1010,7 @@ fn capture_channels_at_sample(
                 let enabled = sampled.effective_enabled(engine, node);
                 let mut definition = placement.definition_with_samples(
                     super::protocol::MediaId(node.node_data().meta.uuid),
-                    sampled.node_enabled(node),
+                    sampled.node_enabled(engine, node),
                     &sampled.values,
                 );
                 if enabled && definition.opacity > 0.0 {
@@ -1359,6 +1374,7 @@ fn capture_channels_at_sample(
         color_provider,
         extension_epoch,
         guards: Arc::from(guards),
+        particle_samples: particle_samples.into(),
         playheads: playheads
             .into_iter()
             .filter_map(|id| match engine.nodes.get(id) {

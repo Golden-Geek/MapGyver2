@@ -13,7 +13,9 @@
 		type WorkbenchSession
 	} from 'golden_ui';
 	import SourceDropZone from '../media/SourceDropZone.svelte';
-	import { matrixFileDrop } from './file-drop';
+	import { matrixAssetDrop } from './file-drop';
+	import type { MediaImport } from '../media/file-drop';
+	import { matchesShaderDrag } from '../shader/library';
 	import playIcon from 'golden_ui/style/icons/play.svg';
 	import CellMediaProgress from './CellMediaProgress.svelte';
 	import addIcon from 'golden_ui/style/icons/node/add.svg';
@@ -72,7 +74,7 @@
 		clearSelection,
 		trigger,
 		drop,
-		dropFile,
+		dropAsset,
 		cellSource,
 		cellDrop,
 		cellCopy,
@@ -98,7 +100,7 @@
 		clearSelection(): void;
 		trigger(row: MatrixViewRow, column: ColumnSnapshot): void;
 		drop(row: MatrixViewRow, column: ColumnSnapshot, source: string, copy: boolean): void;
-		dropFile?(target: MatrixFileTarget, path: string): Promise<void>;
+		dropAsset?(target: MatrixFileTarget, input: MediaImport): Promise<void>;
 		cellSource(cell: string): CellDrag | null;
 		cellDrop(source: CellDrag, layer: string, column: string, event: DragEvent): void;
 		cellCopy(cell: string, cut?: boolean): boolean;
@@ -179,14 +181,14 @@
 	});
 	let element: HTMLDivElement;
 	let fileDropArea = $state<HTMLDivElement>();
-	function fileDestination(element: Element, event: DragEvent) {
-		return disabled || !dropFile
+	function assetDestination(element: Element, event: DragEvent) {
+		return disabled || !dropAsset
 			? null
-			: matrixFileDrop(
+			: matrixAssetDrop(
 					element,
 					event,
 					(layer, column) => cells.get(`${layer}:${column}`)?.cell.media != null,
-					dropFile
+					dropAsset
 				);
 	}
 	let dragging = $state<GridDrag | null>(null);
@@ -1250,7 +1252,7 @@
 								{/if}
 							</SourceDropZone>
 						{/each}
-						{#if dropFile && row.item.id.kind === 'Layer' && columnEnd < projection.left + metrics.width / metrics.rem}
+						{#if dropAsset && row.item.id.kind === 'Layer' && columnEnd < projection.left + metrics.width / metrics.rem}
 							<div
 								class="new-column-file-drop"
 								data-matrix-file-new-column={row.item.id.id}
@@ -1279,7 +1281,15 @@
 			</div>
 		{/if}
 		<GroupRails spans={snapshot.row_groups} {projection} {metrics} />
-		{#if dropFile}<FileDropFeedback area={fileDropArea} resolve={fileDestination} />{/if}
+		{#if dropAsset}
+			<FileDropFeedback
+				area={fileDropArea}
+				resolve={(element, event) => assetDestination(element, event)?.file ?? null}
+				custom={{
+					matches: matchesShaderDrag,
+					resolve: (element, event) => assetDestination(element, event)?.shader ?? null
+				}} />
+		{/if}
 	</div>
 </div>
 

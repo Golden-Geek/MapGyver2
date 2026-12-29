@@ -210,6 +210,10 @@ pub(crate) fn apply(engine: &mut AppEngine, media: MediaId, edit: MatrixEdit) ->
         MatrixEdit::DropFile { target, path } => {
             return super::file_drop::apply(engine, &document, target, path);
         }
+        MatrixEdit::DropShader { target, shader } => {
+            let media = crate::media::importing::ImportedMedia::shader(shader)?;
+            return super::file_drop::import_media(engine, &document, target, media);
+        }
         MatrixEdit::InspectTargets { .. } => unreachable!(),
         MatrixEdit::DropColumnItem { .. } => unreachable!(),
         MatrixEdit::InspectViewport { .. } => unreachable!(),

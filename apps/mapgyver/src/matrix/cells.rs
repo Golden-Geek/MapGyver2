@@ -206,15 +206,15 @@ pub(super) fn create_media(
     Ok(MediaEditResult::MatrixMediaCreated { cell, media })
 }
 
-pub(super) fn drop_media_file(
+pub(super) fn import_media(
     engine: &mut AppEngine,
     document: &Document,
     layer: LayerId,
     column: Option<ColumnId>,
-    path: golden_assets::AbsoluteAssetPath,
+    media: crate::media::importing::ImportedMedia,
 ) -> Result<MediaEditResult, String> {
     let layer_node = document.item(MatrixItemId::Layer { id: layer })?;
-    let (tree, reference) = crate::media::importing::FileMedia::new(path)?.tree(engine, None)?;
+    let (tree, reference) = media.tree(engine, None)?;
     let mut insertions = Vec::new();
     let column = if let Some(column) = column {
         document.column(column)?;

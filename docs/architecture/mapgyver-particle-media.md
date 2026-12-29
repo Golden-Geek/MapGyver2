@@ -995,6 +995,18 @@ then compares pass extents, schedule slots and buffer IDs in the trace.
 The [camera pacing fixture](../../apps/mapgyver/tests/browser/particle-camera-pacing.mjs)
 measures the editor draw intervals during orbit and pan in a light scene.
 
+Live camera, emitter and appearance values request a fresh particle sample. A newer
+continuous value can arrive while a render plan installs. The presentation owner lets
+that plan finish and then captures the latest values for the next available frame.
+Discrete changes such as resolution, pool capacity, enablement and source routing keep
+their normal revision checks. Resolution comparisons use whole pixels so interpolating
+an unchanged size cannot invalidate a pending frame. Frame-perfect export also fences
+continuous edits.
+The [output pacing fixture](../../apps/mapgyver/tests/browser/particle-output-pacing.mjs)
+runs a timed preset recall with two emitters, a 1080p60 Shared Texture, the Final Media
+Preview and the 3D editor. It checks intermediate plan samples as well as output delivery
+and editor draws. Delivery counts alone can stay at 60 fps while a camera pose is held.
+
 ### Reading the trace
 
 The two sphere scenes also capture the paused Screen twice, disable shadows,

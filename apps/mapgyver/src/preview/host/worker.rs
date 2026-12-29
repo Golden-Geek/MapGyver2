@@ -408,6 +408,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
     let mut capture: Option<CapturedPreview> = None;
     let mut _capture_subscriptions = Vec::new();
     let mut published = None;
+    let mut pending_plan = None;
     let mut installed: Option<(u64, RequestId, GenerationInfo, Option<CompletionToken>)> = None;
     let mut observation_events = super::observations::Observations::default();
     let mut confirmed = None;
@@ -666,6 +667,9 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 };
                 let current =
                     |capture: &CapturedPreview| capture.is_current_at(input.runtime.extension_registry().epoch());
+                let needs_particle_sample = capture
+                    .as_ref()
+                    .is_some_and(|capture| capture.channels.needs_particle_sample());
                 if capture.as_ref().is_some_and(|capture| {
                     capture.allocation_pending && current(capture) && !capture.channels.needs_live_sample()
                 }) {
@@ -678,6 +682,7 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 browser_routes.extend(web_textures.routes(&input.runtime, generation, &input.notifier));
                 let record_request = input.recording.request(generation);
                 let mut changed = presentation_changed
+                    || (needs_particle_sample && pending_plan.is_none())
                     || capture
                         .as_ref()
                         .is_none_or(|capture| !current(capture) || capture.channels.needs_live_sample())
@@ -867,14 +872,17 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                         outputs = outputs.with_recording(output.atlas, output.output, output.descriptor);
                         recording_key = Some(request.key);
                     }
-                    if let Err(error) = renderer.publish_presentation(next, outputs) {
-                        if next.is_current()
-                            && let Some(key) = recording_key
-                        {
-                            recording.demand.fail(key, error.clone());
+                    pending_plan = match renderer.publish_presentation(next, outputs) {
+                        Ok(request) => Some(request),
+                        Err(error) => {
+                            if next.is_current()
+                                && let Some(key) = recording_key
+                            {
+                                recording.demand.fail(key, error.clone());
+                            }
+                            return Err(error);
                         }
-                        return Err(error);
-                    }
+                    };
                     recording.planned = recording_key;
                     browser.submitted(browser_routes);
                     published_editor_rate = editor_cadence.rate();
@@ -886,8 +894,8 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                     }
                     published = Some((layout.routing_generation, project));
                     installed = None;
-                } else if !changed {
-                    renderer.refresh()?;
+                } else if !changed && let Some(request) = renderer.refresh()? {
+                    pending_plan = Some(request);
                 }
                 let project = capture.as_ref().ok_or("presentation capture missing")?.channels.project;
                 let demand = renderer.application_demand();
@@ -906,6 +914,16 @@ pub(super) fn run(input: Input) -> io::Result<()> {
                 let mut outcomes = Vec::new();
                 renderer.drain_outcomes(&mut outcomes, NonZeroUsize::new(8).unwrap());
                 for outcome in outcomes {
+                    if pending_plan == Some(outcome.request) {
+                        pending_plan = None;
+                        // The notification for the coalesced sample may have already been consumed.
+                        if capture
+                            .as_ref()
+                            .is_some_and(|capture| capture.channels.needs_particle_sample())
+                        {
+                            input.notifier.notify();
+                        }
+                    }
                     if recording.observe_reset(&outcome) {
                         continue;
                     }

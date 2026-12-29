@@ -8,6 +8,7 @@
 	} from 'golden_ui';
 	import { untrack } from 'svelte';
 	import { hasDesktopHost } from 'golden_ui/host/desktop';
+	import AddToMediasButton from '../media/AddToMediasButton.svelte';
 	import gridIcon from 'golden_ui/style/icons/grid.svg';
 	import shaderIcon from '../icons/nodes/shader.svg';
 	import refreshIcon from '../icons/refresh-filled.svg';
@@ -212,9 +213,7 @@
 					draggable="true"
 					ondragstart={(event) => beginShaderDrag(event, { source, id: entry.id })}
 					ondragend={endShaderDrag}
-					title={grid && entry.description
-						? `${entry.label} · ${entry.description}`
-						: `Drag into Medias to import ${entry.label}`}>
+					title={grid && entry.description ? `${entry.label} · ${entry.description}` : entry.label}>
 					<span class="cover" class:has-thumbnail={entry.thumbnail !== undefined}>
 						<img class="shader-icon" src={shaderIcon} alt="" draggable="false" />
 						{#if entry.thumbnail}
@@ -240,6 +239,9 @@
 					{#if entry.has_texture_input || thumbnail?.has_texture_input}
 						<span class="fx-chip" title="Uses a texture input">fx</span>
 					{/if}
+					<div class="entry-actions">
+						<AddToMediasButton name={entry.label} source={{ source, id: entry.id }} />
+					</div>
 				</li>
 			{/each}
 			{#if paged && nextOffset !== null}
@@ -406,8 +408,23 @@
 		line-height: 1rem;
 	}
 	.entry-text {
+		flex: 1;
 		min-inline-size: 0;
 		overflow-wrap: anywhere;
+	}
+	.entry-actions {
+		flex: none;
+	}
+	li:not(:hover) > .entry-actions:not(:has(:global(:focus-visible))) {
+		opacity: 0;
+		pointer-events: none;
+	}
+	.entries.grid .entry-actions {
+		position: absolute;
+		inset-block-start: 0.2rem;
+		inset-inline-end: 0.2rem;
+		border-radius: 0.25rem;
+		background: var(--gc-color-background, #161616);
 	}
 	.fx-chip {
 		flex: none;
@@ -423,7 +440,7 @@
 	.entries.grid .fx-chip {
 		position: absolute;
 		inset-block-start: 0.2rem;
-		inset-inline-end: 0.2rem;
+		inset-inline-start: 0.2rem;
 	}
 	.catalog-toolbar :global(.catalog-grid-toggle[aria-pressed='true']) {
 		background: var(--gc-control-hover-background, #ffffff18);

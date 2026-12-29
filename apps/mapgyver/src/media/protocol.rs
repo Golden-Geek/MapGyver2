@@ -491,6 +491,12 @@ pub enum MediaEdit {
         path: golden_assets::AbsoluteAssetPath,
         start_ms: f64,
     },
+    DropSequenceShader {
+        #[ts(type = "string")]
+        layer: NodeUuid,
+        shader: LibraryShader,
+        start_ms: f64,
+    },
     ReplaceSequenceVideoFile {
         #[ts(type = "string")]
         block: NodeUuid,

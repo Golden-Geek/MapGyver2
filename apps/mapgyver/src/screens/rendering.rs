@@ -143,7 +143,7 @@ pub fn capture_outputs(
         {
             preview_extents.insert(screen, found.bounds.extent);
         }
-        if node.definition(engine).enabled && node.node_data().effective_enabled {
+        if node.node_data().effective_enabled {
             let Some(target) = &node.definition(engine).target else {
                 continue;
             };
@@ -437,7 +437,7 @@ pub fn capture_screen(engine: &AppEngine, screen: ScreenId, maximum_surfaces: us
         }
         slots += 1;
         if let AppNode::Mask(mask) = child_node {
-            if mask.node_data().meta.enabled
+            if engine.node_enabled(child_node)
                 && let Some(shape) = mask.capture(engine)?
             {
                 masks.push(shape);

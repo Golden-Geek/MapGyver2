@@ -70,7 +70,7 @@
 	import { openLiveNumericEdit } from 'golden_ui/store/live-numeric-edit';
 	import { getContainerColorForNode } from 'golden_ui/store/node-types';
 	import { hasDesktopHost, openDesktopFileDialog } from 'golden_ui/host/desktop';
-	import { mediaFileDrop } from '../media/file-drop';
+	import { mediaAssetDrop } from '../media/file-drop';
 	import { buildOwnedMediaAddMenu } from '../media/add-menu';
 	import { chooseNewMediaSource } from '../media/choose-source';
 	import { useDocumentSelection } from '../selection.svelte';
@@ -259,10 +259,8 @@
 		const target = event.target;
 		if (event.button !== 0 || !editor || !(target instanceof Element)) return;
 		// A clip selection also identifies a scene object in the 3D Editor.
-		if (
-			cueTiming &&
-			target.closest('[data-spatial-editor], [data-panel-type="sceneEditor"]')
-		) return;
+		if (cueTiming && target.closest('[data-spatial-editor], [data-panel-type="sceneEditor"]'))
+			return;
 		const inside = editor.contains(target);
 		const belongsHere = selectedId != null && isInSequence(selectedId);
 		if (!belongsHere || (!inside && !target.closest('[data-panel-id], [role="tab"]'))) return;
@@ -999,18 +997,23 @@
 			if (current()) message = String(error);
 		}
 	}
-	function fileDestination(layer: UiNodeDto, area: HTMLDivElement, event: DragEvent) {
+	function assetDestination(layer: UiNodeDto, area: HTMLDivElement, event: DragEvent) {
 		const start_ms = positionAt(event, area);
 		return start_ms == null
 			? null
-			: mediaFileDrop(
+			: mediaAssetDrop(
 					{
 						bounds: area,
 						label: layer.node_type === audioLayer ? 'Add audio block' : 'Add media block',
 						action: 'add'
 					},
-					async (path) => {
-						await authorMedia({ kind: 'DropSequenceFile', layer: layer.uuid, path, start_ms });
+					async (input) => {
+						const destination = { layer: layer.uuid, start_ms };
+						await authorMedia(
+							'shader' in input
+								? { kind: 'DropSequenceShader', ...destination, shader: input.shader }
+								: { kind: 'DropSequenceFile', ...destination, path: input.path }
+						);
 					}
 				);
 	}
@@ -1877,7 +1880,8 @@
 						data-local-context-menu
 						oncontextmenu={(event) => showBlockLayerMenu(row.node, event)}
 						ondblclick={(event) => chooseBlockFile(row.node, event)}
-						fileDestination={(area, event) => fileDestination(row.node, area, event)}
+						assetDestination={(area, event) => assetDestination(row.node, area, event)}
+						acceptShader={row.node.node_type === mediaLayer}
 						onsource={row.node.node_type === mediaLayer
 							? (source, _, event) => void dropSource(row.node, source, event)
 							: undefined}>

@@ -104,6 +104,10 @@ pub enum CompositionEdit {
         path: golden_assets::AbsoluteAssetPath,
         position: Point,
     },
+    DropShader {
+        shader: super::super::protocol::LibraryShader,
+        position: Point,
+    },
     AddInstances {
         sources: Vec<ChannelReference>,
     },

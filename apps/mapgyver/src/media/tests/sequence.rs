@@ -86,6 +86,96 @@ fn sampled_sequence_clock_feedback_keeps_captures_current_until_a_seek() {
 }
 
 #[test]
+fn preset_only_sequence_samples_project_parameters_without_authoring_them() {
+    use super::preset_tools;
+    use crate::media::sequence::preset_track;
+    use golden_core::{
+        node::{DeclId, NodeReference},
+        ui_sync::{NodeMetaPatch, UiCreateUserItemInitialParam},
+    };
+
+    let mut engine = fixture();
+    let source = create(&mut engine, MediaKind::SolidColor);
+    let red = preset_tools::capture_color(&mut engine, source, [1.0, 0.0, 0.0, 1.0]);
+    apply(
+        &mut engine,
+        MediaEdit::ConfigureChannel {
+            reference: source,
+            source: ChannelSource::SolidColor {
+                rgba: [0.0, 1.0, 0.0, 1.0],
+            },
+        },
+    );
+    let sequence = create(&mut engine, MediaKind::Sequence);
+    let timeline = child(&engine, engine.node_id_by_uuid(sequence.media.0).unwrap(), "timeline");
+    let layer = add(&mut engine, timeline, "mapgyver.sequence.golden_preset_layer");
+    let ack = apply_project_intent(
+        &mut engine,
+        UiEditIntent::CreateUserItem {
+            parent: layer,
+            node_type: "mapgyver.sequence.golden_preset_block".into(),
+            label: None,
+            initial_params: [
+                ("preset", ParamValue::Reference(NodeReference::new(red))),
+                ("timing/start_ms", ParamValue::Float(1_000.0)),
+                ("timing/length_ms", ParamValue::Float(2_000.0)),
+                ("timing/fade_in_ms", ParamValue::Float(1_000.0)),
+            ]
+            .into_iter()
+            .map(|(decl_id, value)| UiCreateUserItemInitialParam {
+                decl_id: DeclId(decl_id.into()),
+                value,
+            })
+            .collect(),
+        },
+    );
+    assert!(ack.success, "{ack:?}");
+    let color = preset_tools::color_parameter(&engine, source);
+    let history = engine.undo_len();
+    let position = child(&engine, timeline, "position_ms");
+    let preview = child(&engine, timeline, "preview_position_ms");
+    for (param, time, expected) in [
+        (position, 2_500.0, 1.0),
+        (preview, 1_500.0, 0.5),
+        (position, 1_250.0, 0.25),
+    ] {
+        let ack = apply_project_intent(
+            &mut engine,
+            UiEditIntent::SetParam {
+                node: param,
+                value: ParamValue::Float(time),
+                behaviour: ParameterEventBehaviour::Append,
+            },
+        );
+        assert!(ack.success, "{ack:?}");
+        preset_track::update_project(&mut engine);
+        let Some(AppNode::Parameter(parameter)) = engine.nodes.get(color) else {
+            panic!("Color parameter")
+        };
+        assert_eq!(parameter.get(), &ParamValue::Color(expected, 1.0 - expected, 0.0, 1.0));
+        assert_eq!(parameter.value, ParamValue::Color(0.0, 1.0, 0.0, 1.0));
+        assert_eq!(engine.undo_len(), history);
+    }
+
+    let ack = apply_project_intent(
+        &mut engine,
+        UiEditIntent::PatchMeta {
+            node: layer,
+            patch: NodeMetaPatch {
+                enabled: Some(false),
+                ..Default::default()
+            },
+        },
+    );
+    assert!(ack.success, "{ack:?}");
+    preset_track::update_project(&mut engine);
+    let Some(AppNode::Parameter(parameter)) = engine.nodes.get(color) else {
+        panic!("Color parameter")
+    };
+    assert_eq!(parameter.get(), &parameter.value);
+}
+
+#[test]
 fn golden_preset_blocks_crossfade_to_other_blocks_and_back_to_base() {
     use super::preset_tools;
     use golden_core::{
@@ -213,6 +303,44 @@ fn golden_preset_blocks_crossfade_to_other_blocks_and_back_to_base() {
     let mut reopened = from_sparse_project_json::<AppNode>(&document).unwrap();
     golden_core::app::prepare_engine_for_runtime(&mut reopened).unwrap();
     check(&mut reopened, 2_250.0, [0.5, 0.5, 0.0, 1.0]);
+
+    let green_id = reopened.node_id_by_uuid(green).unwrap();
+    let green_member = reopened
+        .resolve_preset(green_id)
+        .unwrap()
+        .page(None, 1)
+        .next()
+        .unwrap()
+        .origin
+        .member;
+    let set_mode = |engine: &mut AppEngine, option, value| {
+        preset_tools::edit(
+            engine,
+            serde_json::json!({"kind":"setMemberOption","preset":green,"member":green_member,
+                "option":{"kind":option},"value":value}),
+        );
+    };
+    let red = [1.0, 0.0, 0.0, 1.0];
+    let green = [0.0, 1.0, 0.0, 1.0];
+    let base = [0.0, 0.0, 0.0, 1.0];
+
+    set_mode(&mut reopened, "recallMode", serde_json::json!({"Enum":"start"}));
+    check(&mut reopened, 2_000.0, green);
+    check(&mut reopened, 3_500.0, base);
+    check(&mut reopened, 3_450.0, green);
+
+    set_mode(&mut reopened, "recallMode", serde_json::json!({"Enum":"end"}));
+    check(&mut reopened, 2_450.0, red);
+    check(&mut reopened, 2_500.0, green);
+    check(&mut reopened, 3_950.0, green);
+    check(&mut reopened, 4_000.0, base);
+
+    set_mode(&mut reopened, "recallMode", serde_json::json!({"Enum":"percentage"}));
+    set_mode(&mut reopened, "recallPercentage", serde_json::json!({"Float":80.0}));
+    check(&mut reopened, 2_350.0, red);
+    check(&mut reopened, 2_400.0, green);
+    check(&mut reopened, 3_850.0, green);
+    check(&mut reopened, 3_900.0, base);
 }
 
 #[test]

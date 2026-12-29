@@ -33,11 +33,11 @@ with `--ui` for the two workbench entry points. Set `MAPGYVER_TEST_PREVIS_ARCHIV
 ## Recording a show
 
 The red-dotted gear beside the top-bar Record button opens the **Recorder** track outliner
-and its settings in the Inspector. The outliner is docked with Medias and Screens by default.
-Select a Media, Channel or Screen, then use **Add selected source as a track**, or use **Add video track** to
-make a blank track and assign its Source in the Inspector. Selecting a Media follows its primary
-output. Selecting a Channel records that output
-explicitly. A Screen track records the composed and warped MapGyver Screen, including Surface
+and its settings in the Inspector. Drag a Media from the list or grid into Recorder to add
+a video track with that source assigned. You can also select a Media, Channel or Screen and
+use **Add selected source as a track**, or use **Add video track** to make a blank track and
+assign its Source in the Inspector. Selecting a Media follows its primary output. Selecting a
+Channel records that output explicitly. A Screen track records the composed and warped MapGyver Screen, including Surface
 and mask rendering on supported renderers. It does not record the desktop or other apps over it.
 
 Click a track to inspect it. Click the outliner's background or its **Video tracks** heading to

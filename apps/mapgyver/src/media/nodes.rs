@@ -13,6 +13,7 @@ pub struct MediaManagerNode {
     pub(crate) sources: Arc<super::retention::RuntimeSources>,
     pub(crate) resolutions: Arc<super::resolution::RuntimeResolutions>,
     pub(super) activity: Arc<super::rendering::RuntimeActivity>,
+    pub(super) sequence_presets: Arc<std::sync::Mutex<super::sequence::preset_track::Runtime>>,
 
     #[cfg(web_runtime)]
     pub(super) web: Arc<super::web::runtime::Project>,
@@ -45,6 +46,7 @@ impl MediaManagerNode {
             sources: Default::default(),
             resolutions: Default::default(),
             activity: Default::default(),
+            sequence_presets: Default::default(),
 
             #[cfg(web_runtime)]
             web: Default::default(),
@@ -121,6 +123,7 @@ impl Node for MediaManagerNode {
         self.sources = Default::default();
         self.resolutions = Default::default();
         self.activity = Default::default();
+        self.sequence_presets = Default::default();
         self.applications = Default::default();
         self.oscquery = Default::default();
         self.osc_playback = Default::default();

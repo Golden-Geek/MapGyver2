@@ -19,7 +19,7 @@
 	import CompositionPreview from './CompositionPreview.svelte';
 	import SourceDropZone from '../media/SourceDropZone.svelte';
 	import { pickCompositionSource } from '../media/source-hit';
-	import { mediaFileDrop } from '../media/file-drop';
+	import { mediaAssetDrop } from '../media/file-drop';
 	import { usePreview } from '../preview/context.svelte';
 	import { previewKey } from '../preview/identity';
 	let props: {
@@ -125,14 +125,14 @@
 			y: ((event.clientY - rect.top) / rect.height) * composition.canvas.height
 		};
 	}
-	function fileDestination(area: HTMLDivElement, event: DragEvent) {
+	function assetDestination(area: HTMLDivElement, event: DragEvent) {
 		if (busy) return null;
 		const position = dropPoint(event, area);
 		const reference = channel?.reference;
 		if (!position || !reference) return null;
-		return mediaFileDrop(
+		return mediaAssetDrop(
 			{ bounds: area, label: 'Add Media to Composition', action: 'add' },
-			async (path) => {
+			async (input) => {
 				if (
 					busy ||
 					channel?.reference.media !== reference.media ||
@@ -140,7 +140,11 @@
 				)
 					return;
 				const selectCreated = selection.capture();
-				const result = await controller.edit({ kind: 'DropMediaFile', path, position });
+				const result = await controller.edit(
+					'shader' in input
+						? { kind: 'DropShader', shader: input.shader, position }
+						: { kind: 'DropMediaFile', path: input.path, position }
+				);
 				if (result?.kind === 'InstancesCreated' && result.instances[0])
 					selectCreated(result.instances[0].instance);
 			}
@@ -243,7 +247,7 @@
 		addLabel="Add instance"
 		oncontextmenu={creationMenu}
 		hitTest={pickDropTarget}
-		{fileDestination}
+		{assetDestination}
 		disabled={busy || gestureState.active || !composition}
 		onsource={async (source, target, event) => {
 			if (busy) return;

@@ -270,6 +270,14 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         MediaEdit::DropSequenceFile { layer, path, start_ms } => {
             super::sequence::drop_file(engine, layer, path, start_ms)?
         }
+        MediaEdit::DropSequenceShader {
+            layer,
+            shader,
+            start_ms,
+        } => {
+            let source = super::importing::ImportedMedia::shader(shader)?.tree(engine, None)?.0;
+            super::sequence::create_block(engine, layer, start_ms, source)?
+        }
         MediaEdit::ReplaceSequenceVideoFile { block, path } => {
             super::sequence::replace_video_file(engine, block, path)?
         }
