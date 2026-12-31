@@ -1,15 +1,18 @@
 //! Surface references and mapping properties are real typed Golden Parameters.
 use super::protocol::{
-    Calibration, InnerWarp, InnerWarpMode, Point, Quad, SurfaceDefinition, SurfaceGeometryEdit, SurfaceId,
+    Calibration, InnerWarp, InnerWarpMode, MaskShape, Point, Quad, SurfaceDefinition, SurfaceGeometryEdit, SurfaceId,
     SurfaceParameterBindings, SurfaceReference, SurfaceSnapshot, UnitRect,
 };
 use super::warp_nodes::{self, WarpNodes};
 use crate::app::AppEngine;
 use crate::media::protocol::{ChannelId, ChannelReference, MediaId};
 use golden_core::{
-    edit::Edit,
+    edit::{Edit, NodeTree},
     node,
-    node::{Node, NodeId, NodeMeta, NodeReference, ParameterHandle, ParameterValidationContext, ParameterValueType},
+    node::{
+        Node, NodeId, NodeMeta, NodeReference, ParameterHandle, ParameterValidationContext, ParameterValueType,
+        UserContainerRules, UserCreatableItem,
+    },
     parameter::{Enum, ParamValue, ParameterEventBehaviour, ReferenceTargetKind, Vec2},
     process_ctx::ProcessCtx,
 };
@@ -317,6 +320,20 @@ impl SurfaceNode {
 
 #[node("mapgyver.surface", from_struct)]
 impl Node for SurfaceNode {
+    fn user_container_rules(&self) -> Option<UserContainerRules> {
+        Some(UserContainerRules::new(&[super::mask_node::MASK_TYPE]))
+    }
+
+    fn user_creatable_items(&self) -> Vec<UserCreatableItem> {
+        let kind = super::mask_node::MASK_TYPE;
+        vec![UserCreatableItem::new(kind, kind, "Mask")]
+    }
+
+    fn create_user_item_tree(&self, node_type: &str) -> Option<NodeTree> {
+        (node_type == super::mask_node::MASK_TYPE)
+            .then(|| super::MaskNode::tree(MaskShape::Rectangle, MaskShape::Rectangle.label().into()))
+    }
+
     fn on_node_ready(&mut self, ctx: &mut ProcessCtx, creation: golden_core::node::NodeCreationContext) {
         super::creation::place_layer_at_front(self, ctx, creation);
     }

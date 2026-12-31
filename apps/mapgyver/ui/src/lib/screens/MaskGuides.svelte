@@ -14,6 +14,7 @@
 	import { createDoubleClick } from './double-click';
 	import type { MaskPathEdit } from './generated/MaskPathEdit';
 	import { invokeScreenEdit } from './operations';
+	import { maskType } from './mask-creation';
 
 	type MaskValue = { kind: 'vec2'; value: XY } | { kind: 'float'; value: number };
 	type Tangents = { incoming: XY; outgoing: XY; linked: boolean };
@@ -33,14 +34,14 @@
 		value(point: XY): MaskValue;
 	};
 	let {
-		screen,
+		owner,
 		extent,
 		showMasks,
 		enabled,
 		inputAvailable,
 		onoverlays
 	}: {
-		screen: string;
+		owner: string;
 		extent: { width: number; height: number } | null;
 		showMasks: boolean;
 		enabled: boolean;
@@ -49,18 +50,17 @@
 	} = $props();
 	const session = $derived(appState.session);
 	const nodes = $derived(session?.graph.state.nodesById);
-	const screenNode = $derived(nodes?.getByUuid(screen));
+	const ownerNode = $derived(nodes?.getByUuid(owner));
 	const selected = $derived(session?.selectedNodeUuid);
 	const selection = useDocumentSelection();
 	const panel = usePanelVisibility();
-	const maskType = 'mapgyver.screen.mask';
 	const pointType = 'mapgyver.screen.mask.point';
 	const currentMask = $derived.by(() => {
 		const node = selected ? nodes?.getByUuid(selected) : undefined;
 		const parents = session?.graph.state.parentById;
 		const owner = node?.node_type === pointType ? parents?.get(node.node_id) : undefined;
 		const mask = owner === undefined ? node : nodes?.get(owner);
-		return mask?.node_type === maskType && parents?.get(mask.node_id) === screenNode?.node_id
+		return mask?.node_type === maskType && parents?.get(mask.node_id) === ownerNode?.node_id
 			? mask
 			: null;
 	});
@@ -86,7 +86,7 @@
 		start: XY;
 		offset: XY;
 		original: MaskValue;
-		altAtStart: boolean;
+		unlinkAtStart: boolean;
 		tangents?: Tangents;
 	} | null>(null);
 	let draft = $state.raw(new Map<number, MaskValue | { kind: 'bool'; value: boolean }>());
@@ -284,7 +284,7 @@
 				const angle = rotationValue?.kind === 'float' ? rotationValue.value : 0;
 				const sin = Math.sin((angle * Math.PI) / 180),
 					cos = Math.cos((angle * Math.PI) / 180);
-				// Rotation is defined in physical Screen pixels, even on a non-square Screen.
+				// Rotate in pixels of the owning coordinate space.
 				const screenPoint = ([x, y]: XY): XY =>
 					add(position, [(x * cos - y * sin) * scale[0], (x * sin + y * cos) * scale[1]]);
 				const screenOffset = (point: XY): XY => [
@@ -374,7 +374,7 @@
 	}
 
 	const guides = $derived(
-		children(screenNode)
+		children(ownerNode)
 			.filter(
 				(node) =>
 					node.node_type === maskType && (node.meta.enabled || node.uuid === currentMask?.uuid)
@@ -481,7 +481,7 @@
 			start: origin[1],
 			offset: offset(handle.position, origin[0]),
 			original,
-			altAtStart: event.altKey
+			unlinkAtStart: event.shiftKey
 		};
 	}
 	function move(event: PointerEvent) {
@@ -497,7 +497,7 @@
 		const tangent = drag.handle.tangent;
 		if (tangent && value.kind === 'vec2') {
 			const previous = drag.tangents ?? tangent.original;
-			const linked = previous.linked && !drag.altAtStart && !event.altKey;
+			const linked = previous.linked && !drag.unlinkAtStart && !event.shiftKey;
 			drag.tangents = tangentSample(
 				tangent.side,
 				linked ? tangent.original : previous,
@@ -618,6 +618,7 @@
 			event.button !== 0 ||
 			event.defaultPrevented ||
 			!enabled ||
+			session?.hasActiveEditSession ||
 			pathBusy ||
 			drag ||
 			bodyPress ||
@@ -695,7 +696,7 @@
 		y={handle.position[1]}
 		label={handle.label}
 		title={handle.tangent
-			? 'Drag tangents. Alt-drag to unlink. Double-click to relink.'
+			? 'Drag tangents. Shift-drag to unlink. Double-click to relink.'
 			: handle.point
 				? 'Drag anchor. Double-click to remove.'
 				: 'Drag to edit. Use the Inspector to enter values.'}

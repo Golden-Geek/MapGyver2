@@ -84,7 +84,7 @@ const shapeValue = (shape) =>
 			? ['x', 'y', 'width', 'height'].map((key) => element.getAttribute(key)).join(',')
 			: element.getAttribute('points')
 	);
-async function drag(name, control, shape, dx, dy, alt = false) {
+async function drag(name, control, shape, dx, dy, shift = false) {
 	phase = name;
 	await control.scrollIntoViewIfNeeded();
 	const box = await control.boundingBox();
@@ -118,7 +118,7 @@ async function drag(name, control, shape, dx, dy, alt = false) {
 		};
 		document.addEventListener('mousemove', window.__surfaceInputListener, true);
 	});
-	if (alt) await page.keyboard.down('Alt');
+	if (shift) await page.keyboard.down('Shift');
 	const start = performance.now();
 	await page.mouse.down();
 	try {
@@ -136,7 +136,7 @@ async function drag(name, control, shape, dx, dy, alt = false) {
 		}
 	} finally {
 		await page.mouse.up();
-		if (alt) await page.keyboard.up('Alt');
+		if (shift) await page.keyboard.up('Shift');
 	}
 	const held_ms = samples.at(-1).ms;
 	const input = await page.evaluate(() => {

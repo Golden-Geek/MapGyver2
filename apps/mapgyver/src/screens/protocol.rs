@@ -398,6 +398,10 @@ pub enum ScreenEdit {
         screen: ScreenId,
         shape: MaskShape,
     },
+    AddSurfaceMask {
+        reference: SurfaceReference,
+        shape: MaskShape,
+    },
     EditMaskPath {
         mask: NodeUuid,
         edit: MaskPathEdit,

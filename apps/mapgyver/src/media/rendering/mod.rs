@@ -189,6 +189,8 @@ struct ScreenEntry {
     smooth4: Vec<[TextureId; 3]>,
     #[cfg(all(windows, feature = "native-video"))]
     masks: Vec<screen_masks::MaskPass>,
+    #[cfg(all(windows, feature = "native-video"))]
+    surface_masks: Vec<screen_masks::MaskPass>,
 }
 
 pub struct ChannelRenderer {

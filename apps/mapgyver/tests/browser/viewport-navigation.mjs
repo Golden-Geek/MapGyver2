@@ -168,7 +168,9 @@ export async function verifyViewportNavigation({
 			window.__frameHomeDone = false;
 			const until = performance.now() + 400;
 			function sample() {
-				const image = element.querySelector('.native-preview')?.getBoundingClientRect();
+				const image = element
+					.querySelector('.native-preview, .browser-preview')
+					?.getBoundingClientRect();
 				const overlay = element.querySelector('svg[role="group"]')?.getBoundingClientRect();
 				window.__frameHomeSamples.push({
 					zoom: Number(element.querySelector('output[data-zoom]').dataset.zoom),
@@ -274,6 +276,47 @@ export async function verifyViewportNavigation({
 			}
 			const before = await active.boundingBox();
 			assert(before);
+			const panBy = async (x, y, input) => {
+				const start = await active.boundingBox();
+				assert(start);
+				await input(start.x + start.width * 0.4, start.y + start.height * 0.4);
+				await page.waitForFunction(
+					({ label, start, x, y }) => {
+						const bounds = document
+							.querySelector(`.viewport-2d[aria-label="${label}"] .active-zone`)
+							.getBoundingClientRect();
+						return (
+							Math.abs(bounds.x - start.x - x) <= 1 &&
+							Math.abs(bounds.y - start.y - y) <= 1 &&
+							Math.abs(bounds.width - start.width) <= 1
+						);
+					},
+					{ label, start, x, y }
+				);
+			};
+			await panBy(-37, 24, async (x, y) => {
+				await page.mouse.move(x, y);
+				await page.mouse.wheel(37, -24);
+			});
+			await panBy(0, -12, async (x, y) => {
+				await active.dispatchEvent('wheel', {
+					clientX: x,
+					clientY: y,
+					deltaY: 12,
+					wheelDeltaY: -12
+				});
+			});
+			await panBy(37, -12, async (x, y) => {
+				await page.keyboard.down('Alt');
+				try {
+					await page.mouse.move(x, y);
+					await page.mouse.down();
+					await page.mouse.move(x + 37, y - 12, { steps: 4 });
+					await page.mouse.up();
+				} finally {
+					await page.keyboard.up('Alt');
+				}
+			});
 			const fraction = { x: 0.4, y: 0.45 },
 				anchor = {
 					x: before.x + before.width * fraction.x,
@@ -286,7 +329,9 @@ export async function verifyViewportNavigation({
 					const sample = () => {
 						if (!element.isConnected) return;
 						const rect = element.querySelector('.active-zone').getBoundingClientRect();
-						const image = element.querySelector('.native-preview')?.getBoundingClientRect();
+						const image = element
+							.querySelector('.native-preview, .browser-preview')
+							?.getBoundingClientRect();
 						const overlay = element.querySelector('svg[role="group"]')?.getBoundingClientRect();
 						window.__navigationSamples.push({
 							zoom: Number(element.querySelector('output[data-zoom]').dataset.zoom),
@@ -302,7 +347,13 @@ export async function verifyViewportNavigation({
 				{ fraction }
 			);
 			await page.mouse.move(anchor.x, anchor.y);
-			await page.mouse.wheel(0, -100);
+			const modifier = { 'screen-warp': 'Control', 'surface-source': 'Shift' }[panelId];
+			if (modifier) await page.keyboard.down(modifier);
+			try {
+				await page.mouse.wheel(0, modifier === 'Control' ? -14 : -100);
+			} finally {
+				if (modifier) await page.keyboard.up(modifier);
+			}
 			await page.waitForFunction(
 				({ label, target }) =>
 					Math.abs(

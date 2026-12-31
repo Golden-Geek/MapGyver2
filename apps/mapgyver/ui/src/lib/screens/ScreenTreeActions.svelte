@@ -10,39 +10,39 @@
 	import { createUserItemAndSelect } from 'golden_ui/store/ui-intents';
 	import type { UiCreatableUserItem } from 'golden_ui';
 	import { useDocumentSelection } from '../selection.svelte';
-	import type { MaskShape } from './generated/MaskShape';
+	import { expandMaskItem, maskItemShape, maskType } from './mask-creation';
 	let { node }: { node: UiNodeDto } = $props();
 	const rowState = $state(createRowState());
 	const video = useVideoStatus();
 	const selection = useDocumentSelection();
-	const shapes: MaskShape[] = ['Rectangle', 'Circle', 'Bezier'];
-	const maskType = 'mapgyver.screen.mask';
 	const screen = $derived(node.node_type === 'mapgyver.screen');
 	const surface = $derived(node.node_type === 'mapgyver.surface');
 	const items = $derived(
-		(node.node_type === maskType ? [] : (node.creatable_user_items ?? [])).flatMap((item) =>
-			item.node_type === maskType
-				? shapes.map((shape) => ({
-						...item,
-						node_type: `${maskType}:${shape}`,
-						label: `${shape} Mask`
-					}))
-				: [item]
-		)
+		(node.node_type === maskType ? [] : (node.creatable_user_items ?? [])).flatMap(expandMaskItem)
 	);
 	let createError = $state('');
 	async function create(item: UiCreatableUserItem) {
 		const session = appState.session;
 		if (!session) return;
 		createError = '';
-		const shape = shapes.find((shape) => item.node_type === `${maskType}:${shape}`);
+		const shape = maskItemShape(item);
 		if (!shape) {
 			await createUserItemAndSelect(node.node_id, item, 'created');
 			return;
 		}
 		const select = selection.capture();
 		try {
-			const result = await invokeScreenEdit(session, { kind: 'AddMask', screen: node.uuid, shape });
+			const parentId = session.graph.state.parentById.get(node.node_id);
+			const parent =
+				parentId === undefined ? undefined : session.graph.state.nodesById.get(parentId);
+			const result =
+				surface && parent
+					? await invokeScreenEdit(session, {
+							kind: 'AddSurfaceMask',
+							reference: { screen: parent.uuid, surface: node.uuid },
+							shape
+						})
+					: await invokeScreenEdit(session, { kind: 'AddMask', screen: node.uuid, shape });
 			if (result.kind === 'MaskCreated') select(result.mask);
 		} catch (error) {
 			createError = String(error);

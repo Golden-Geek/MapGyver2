@@ -65,12 +65,12 @@ try {
 			target: { kind: 'Spout', sender: 'Mask test', extent }
 		}
 	});
-	async function solid(rgba) {
+	async function solid(rgba, extent = { width: 16, height: 16 }) {
 		const { reference } = await edit('media', { kind: 'CreateMedia', media_kind: 'SolidColor' });
 		await edit('media', {
 			kind: 'ConfigureMediaResolution',
 			media: reference.media,
-			size: { kind: 'Fixed', extent: { width: 16, height: 16 } }
+			size: { kind: 'Fixed', extent }
 		});
 		await edit('media', {
 			kind: 'ConfigureChannel',
@@ -417,9 +417,121 @@ try {
 			layers.every((node, index) => node.uuid === previousLayers[index])
 		);
 	}, 'Undo should remove the new Surface and restore the mixed order');
+
+	const label = 'Feather test';
+	const { screen: warpedScreen, surface: warped } = await screenEdit({
+		kind: 'CreateScreen',
+		label
+	});
+	const small = { width: 96, height: 96 };
+	await screenEdit({
+		kind: 'ConfigureScreen',
+		screen: warpedScreen,
+		definition: {
+			...smallScreen,
+			anti_aliasing: 'Raw',
+			target: { kind: 'Spout', sender: 'Feather test', extent: small }
+		}
+	});
+	await screenEdit({
+		kind: 'ConfigureSurface',
+		reference: warped,
+		definition: {
+			source: await solid([1, 0, 0, 0.5], small),
+			crop: { x: 0.25, y: 0.25, width: 0.5, height: 0.5 },
+			quad: {
+				corners: [
+					{ x: 0.25, y: 0.125 },
+					{ x: 0.875, y: 0.125 },
+					{ x: 0.75, y: 0.875 },
+					{ x: 0.125, y: 0.875 }
+				]
+			},
+			opacity: 1,
+			enabled: true,
+			calibration: 'Off'
+		}
+	});
+	async function setMask(mask, field, value) {
+		const nodes = await graph();
+		const owner = nodes.find((node) => node.uuid === mask);
+		const folder = nodes.find(
+			(node) => owner.children.includes(node.node_id) && node.decl_id === 'parameters'
+		);
+		const parameter = nodes.find(
+			(node) => folder.children.includes(node.node_id) && node.decl_id === `parameters/${field}`
+		);
+		await intent({ kind: 'setParam', node: parameter.node_id, value, behaviour: 'Append' });
+	}
+	await tab('Screens').click();
+	const warpedRow = manager.getByRole('treeitem', { name: label, exact: true });
+	if ((await warpedRow.getAttribute('aria-expanded')) !== 'true') {
+		await warpedRow.focus();
+		await warpedRow.press('ArrowRight');
+	}
+	const warpedNode = (await graph()).find((node) => node.uuid === warped.surface);
+	await manager
+		.locator(`[data-tree-node-id="${warpedNode.node_id}"]`)
+		.getByRole('button', { name: warpedNode.meta.label, exact: true })
+		.click();
+	await tab('Surface Source').click();
+	const sourceEditor = page.getByRole('application', { name: 'Surface source view' });
+	await sourceEditor.getByRole('button', { name: 'Masks', exact: true }).click();
+	await sourceEditor.getByRole('button', { name: 'Add child item', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Rectangle Mask', exact: true }).click();
+	await sourceEditor.getByRole('button', { name: 'Mask center', exact: true }).waitFor();
+	const sourceNodes = await graph();
+	const surfaceOwner = sourceNodes.find((node) => node.uuid === warped.surface);
+	const surfaceMask = sourceNodes.find(
+		(node) =>
+			surfaceOwner.children.includes(node.node_id) && node.node_type === 'mapgyver.screen.mask'
+	).uuid;
+	await setMask(surfaceMask, 'size', { Vec2: [0.25, 1] });
+	await controls.setNumber('Feather', 8);
+	const { reference: background } = await screenEdit({
+		kind: 'AddSurface',
+		screen: warpedScreen,
+		label: 'Feather backdrop'
+	});
+	await screenEdit({
+		kind: 'ConfigureSurface',
+		reference: background,
+		definition: {
+			...(await screenEdit({ kind: 'InspectSurface', reference: background })).snapshot.definition,
+			source: await solid([0, 0, 1, 1], small)
+		}
+	});
+	const layers = await graph();
+	await intent({
+		kind: 'moveNode',
+		node: layers.find((node) => node.uuid === background.surface).node_id,
+		new_parent: layers.find((node) => node.uuid === warpedScreen).node_id,
+		new_prev_sibling: surfaceOwner.node_id
+	});
+	const { mask: screenMask } = await screenEdit({
+		kind: 'AddMask',
+		screen: warpedScreen,
+		shape: 'Rectangle'
+	});
+	await setMask(screenMask, 'center', { Vec2: [0.765625, 0.5] });
+	await setMask(screenMask, 'size', { Vec2: [0.125, 1] });
+	await setMask(screenMask, 'feather', { Float: 8 });
+	await tab('Screens').click();
+	await manager.getByRole('button', { name: label, exact: true }).click();
+	await tab('Screen Warping').click();
+	await expectPixels('Warped Surface coverage feathers over the lower Surface', [
+		[24.5 / 96, 48.5 / 96, [188, 0, 188]],
+		[48.5 / 96, 48.5 / 96, blueRgb],
+		[74.5 / 96, 48.5 / 96, black]
+	]);
+	await waitFor(async () => {
+		const [r, g, b] = await pixel(33.5 / 96, 48.5 / 96);
+		// The JPEG preview subsamples chroma. The native readback test checks precise coverage.
+		return r > 28 && r < 150 && g < 20 && b > 200;
+	}, 'The soft edge must mix the two Surfaces');
 	assert.deepEqual(errors, []);
 	console.log(
-		`Screen masks passed interior selection with guides off, live rotation, ellipse scaling, Bézier dragging, Raw/2×/4× pixels, and grouped history. Held 1080p Bézier pixel feedback observed in ${heldFeedbackMs.join(', ')} ms.`
+		`Masks passed live geometry, Raw/2×/4× pixels, grouped history, and independently feathered warped Surface and Screen output. Held 1080p Bézier pixel feedback observed in ${heldFeedbackMs.join(', ')} ms.`
 	);
 } finally {
 	await browser?.close();

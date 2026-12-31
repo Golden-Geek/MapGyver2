@@ -101,7 +101,7 @@ pub(super) fn build(
             let tiles = screen_tiles[&route.screen.id].len();
             (
                 route.screen.id,
-                tiles * route.screen.pass_count() + usize::from(tiles > 1),
+                route.screen.surface_mask_pass_count() + tiles * route.screen.pass_count() + usize::from(tiles > 1),
             )
         })
         .collect::<HashMap<_, _>>()
@@ -232,7 +232,9 @@ pub(super) fn build(
             .filter(|route| screen_ids.insert(route.screen.id))
             .map(|route| {
                 let tiles = screen_tiles[&route.screen.id].len();
-                tiles * route.screen.work_count(route.extent) + if tiles > 1 { tiles } else { 0 }
+                route.screen.surface_mask_pass_count() * 2
+                    + tiles * route.screen.work_count(route.extent)
+                    + if tiles > 1 { tiles } else { 0 }
             })
             .sum::<usize>()
         + preview
@@ -1470,6 +1472,23 @@ pub(super) fn build(
         .filter(|channel| captured[&channel.reference].public_output)
         .map(|channel| (channel.reference, channel.target))
         .collect();
+    let source_extents = if screens.iter().any(|route| route.screen.surface_mask_pass_count() != 0) {
+        submission
+            .plan
+            .passes
+            .iter()
+            .map(|pass| (pass.output, pass.descriptor.extent))
+            .chain(
+                submission
+                    .plan
+                    .external_textures
+                    .iter()
+                    .map(|source| (source.id, source.descriptor.extent)),
+            )
+            .collect()
+    } else {
+        HashMap::new()
+    };
     for route in screens {
         if route.output.is_some_and(|output| !seen_outputs.insert(output)) {
             return Err("Screen output duplicates an output route".into());
@@ -1486,7 +1505,18 @@ pub(super) fn build(
                 smooth4: prior.map_or_else(Vec::new, |entry| entry.smooth4.clone()),
                 #[cfg(all(windows, feature = "native-video"))]
                 masks: prior.map_or_else(Vec::new, |entry| entry.masks.clone()),
+                #[cfg(all(windows, feature = "native-video"))]
+                surface_masks: prior.map_or_else(Vec::new, |entry| entry.surface_masks.clone()),
             };
+            let groups = super::screen_raster::prepare_surfaces(
+                &mut submission.plan,
+                &mut entry,
+                next,
+                route.screen.layer_groups(&source_targets, route.extent, calibration)?,
+                &source_extents,
+                route.extent,
+                capture.quality,
+            )?;
             let resolved = if route.screen.anti_aliasing == crate::screens::protocol::ScreenAntiAliasing::Smooth4x {
                 super::screen_raster::append(
                     &mut submission.plan,
@@ -1496,8 +1526,7 @@ pub(super) fn build(
                         screen: &route.screen,
                         extent: route.extent,
                         tiles: &screen_tiles[&route.screen.id],
-                        channels: &source_targets,
-                        assets: calibration,
+                        groups,
                         precision: capture.quality,
                     },
                 )?;
@@ -1519,7 +1548,7 @@ pub(super) fn build(
                     &mut entry,
                     next,
                     &mut mask_slot,
-                    route.screen.layer_groups(&source_targets, route.extent, calibration)?,
+                    groups,
                     super::screen_raster::Raster {
                         screen: &route.screen,
                         extent: route.extent,

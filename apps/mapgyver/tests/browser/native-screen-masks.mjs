@@ -73,8 +73,8 @@ try {
 	const box = await editor.locator('svg.mask-guides').boundingBox();
 	assert(box);
 	const point = (x, y) => [box.x + box.width * x, box.y + box.height * y];
-	const nativeHit = (point) =>
-		preview.evaluate(async (node, point) => {
+	const nativeHit = (point, view = preview) =>
+		view.evaluate(async (node, point) => {
 			const result = await window.__TAURI_INTERNALS__.invoke('native_presentation_control', {
 				request: JSON.stringify({
 					kind: 'Pointer',
@@ -94,17 +94,19 @@ try {
 	const controls = screenParameterControls(page);
 	assert.equal(await controls.choice('Shape').inputValue(), 'Rectangle');
 
-	async function center() {
+	async function maskState(uuid = mask) {
 		const { nodes, history } = await post('/api/ui/snapshot', { scope: 'wholeGraph' });
-		const owner = nodes.find((node) => node.uuid === mask);
+		const owner = nodes.find((node) => node.uuid === uuid);
 		const folder = nodes.find(
 			(node) => owner.children.includes(node.node_id) && node.decl_id === 'parameters'
 		);
-		const value = nodes.find(
-			(node) => folder.children.includes(node.node_id) && node.decl_id === 'parameters/center'
-		);
-		return { center: value.data.param.value.Vec2, history };
+		const parameter = (name) =>
+			nodes.find(
+				(node) => folder.children.includes(node.node_id) && node.decl_id === `parameters/${name}`
+			).data.param.value;
+		return { center: parameter('center').Vec2, feather: parameter('feather').Float, history };
 	}
+	const center = () => maskState();
 	const before = await center();
 	const handle = editor.getByRole('button', { name: 'Mask center', exact: true });
 	const hit = await handle.getAttribute('data-native-hit-id');
@@ -229,15 +231,15 @@ try {
 		async () => (await nativeHit(tangentAt(first))) === outgoingId,
 		'Selected anchor must expose native tangent controls'
 	);
-	async function dragTangent(from, to, alt = false) {
-		if (alt) await page.keyboard.down('Alt');
+	async function dragTangent(from, to, shift = false) {
+		if (shift) await page.keyboard.down('Shift');
 		await page.mouse.move(...tangentAt(from));
 		await page.mouse.down();
 		try {
 			await page.mouse.move(...point(...to), { steps: 8 });
 		} finally {
 			await page.mouse.up();
-			if (alt) await page.keyboard.up('Alt');
+			if (shift) await page.keyboard.up('Shift');
 		}
 	}
 	const parallel = ({ incoming: { Vec2: a }, outgoing: { Vec2: b } }) =>
@@ -263,8 +265,11 @@ try {
 	await waitFor(async () => {
 		const [anchor] = await anchors();
 		return anchor.outgoing.Vec2[0] < -0.07 && !parallel(anchor) && !anchor.linked.Bool;
-	}, 'Alt-drag must unlink tangents');
-	await waitFor(async () => !(await center()).history.active_edit_session, 'Alt-drag must finish');
+	}, 'Shift-drag must unlink tangents');
+	await waitFor(
+		async () => !(await center()).history.active_edit_session,
+		'Shift-drag must finish'
+	);
 	const [unlinked] = await anchors();
 	assert.deepEqual(unlinked.incoming, linked.incoming);
 	await waitFor(
@@ -276,8 +281,65 @@ try {
 		const [anchor] = await anchors();
 		return parallel(anchor) && anchor.linked.Bool;
 	}, 'Double-clicking a tangent must relink it');
+
+	await tab('Screens').click();
+	await manager.getByRole('button', { name: surface.label, exact: true }).click();
+	await tab('Surface Source').click();
+	const sourceEditor = page.getByRole('application', { name: 'Surface source view' });
+	await sourceEditor.getByRole('button', { name: 'Masks', exact: true }).click();
+	await sourceEditor.getByRole('button', { name: 'Add child item', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Circle Mask', exact: true }).click();
+	const surfaceCenter = sourceEditor.getByRole('button', { name: 'Mask center', exact: true });
+	await surfaceCenter.waitFor();
+	const { nodes } = await post('/api/ui/snapshot', { scope: 'wholeGraph' });
+	const owner = nodes.find((node) => node.uuid === surface.reference.surface);
+	const surfaceMask = nodes.find(
+		(node) => owner.children.includes(node.node_id) && node.node_type === 'mapgyver.screen.mask'
+	);
+	assert(surfaceMask, 'The Surface owns the mask made from its editor');
+	await waitFor(
+		async () => (await controls.choice('Shape').inputValue()) === 'Circle',
+		'Surface mask Inspector'
+	);
+	const feather = controls.number('Feather');
+	await feather.click();
+	await feather.fill('12');
+	await feather.press('Tab');
+	await waitFor(
+		async () => (await maskState(surfaceMask.uuid)).feather === 12,
+		'Inspector feather write'
+	);
+	const sourcePreview = sourceEditor.locator('.native-preview[data-native-overlays="true"]');
+	const sourceBox = await sourceEditor.locator('svg.mask-guides').boundingBox();
+	assert(sourceBox);
+	const at = (x, y) => [sourceBox.x + x * sourceBox.width, sourceBox.y + y * sourceBox.height];
+	const surfaceHit = await surfaceCenter.getAttribute('data-native-hit-id');
+	await waitFor(
+		async () => (await nativeHit(at(0.5, 0.5), sourcePreview)) === surfaceHit,
+		'Surface mask hit'
+	);
+	await page.mouse.move(...at(0.5, 0.5));
+	await page.mouse.down();
+	try {
+		await page.mouse.move(...at(0.61, 0.54), { steps: 6 });
+		await waitFor(async () => {
+			const {
+				center: [x, y],
+				history
+			} = await maskState(surfaceMask.uuid);
+			return history.active_edit_session && Math.abs(x - 0.61) < 0.02 && Math.abs(y - 0.54) < 0.02;
+		}, 'Surface mask center must update while dragging');
+	} finally {
+		await page.mouse.up();
+	}
+	await waitFor(
+		async () => !(await maskState(surfaceMask.uuid)).history.active_edit_session,
+		'Surface mask gesture closes'
+	);
+	await sourceEditor.getByRole('button', { name: 'Crop', exact: true }).click();
+	await sourceEditor.getByRole('button', { name: 'Select source crop' }).waitFor();
 	console.log(
-		'Native Screen Warping passed interior picking, drag, Escape, Undo, Bézier insertion and removal, and tangent linking.'
+		'Native mask controls passed screen editing, surface creation and dragging, feather editing, and switching back to crop.'
 	);
 } finally {
 	await host.close();

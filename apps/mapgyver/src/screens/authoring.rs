@@ -81,6 +81,13 @@ fn append(engine: &mut AppEngine, parent: NodeId, tree: NodeTree) {
     });
 }
 
+fn add_mask(engine: &mut AppEngine, parent: NodeId, shape: MaskShape) -> ScreenEditResult {
+    let tree = super::MaskNode::tree(shape, shape.label().into());
+    let mask = tree.node.node_data().meta.uuid;
+    append(engine, parent, tree);
+    ScreenEditResult::MaskCreated { mask }
+}
+
 pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) -> Result<Value, String> {
     if operation != SCREEN_OPERATION {
         return Err("unsupported screen operation".into());
@@ -119,10 +126,11 @@ pub fn apply_operation(engine: &mut AppEngine, operation: &str, payload: Value) 
         | ScreenEdit::InspectScreen { .. } => unreachable!("inspection handled before mutation dispatch"),
         ScreenEdit::AddMask { screen, shape } => {
             let parent = screen_id(engine, screen)?;
-            let tree = super::MaskNode::tree(shape, shape.label().into());
-            let mask = tree.node.node_data().meta.uuid;
-            append(engine, parent, tree);
-            ScreenEditResult::MaskCreated { mask }
+            add_mask(engine, parent, shape)
+        }
+        ScreenEdit::AddSurfaceMask { reference, shape } => {
+            let parent = surface_id(engine, reference)?;
+            add_mask(engine, parent, shape)
         }
         ScreenEdit::EditMaskPath { mask, edit } => super::mask_node::edit_path(engine, mask, edit)?,
         ScreenEdit::CreateScreen { label } => {

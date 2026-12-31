@@ -16,7 +16,10 @@ use golden_core::node::Node;
 use golden_io::RevisionGuard;
 use golden_video::plan::{BlendMode, Layer, LayerSource, SampleFilter};
 use golden_video::{Extent2D, Opacity, OutputId, TextureId};
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 /// Bounded independent native consumers, including eight 4K sources plus shared aliases.
 /// The host preview has its own additional binding; byte admission governs actual storage.
@@ -39,11 +42,17 @@ struct CapturedSurface {
     definition: SurfaceDefinition,
     warp: InnerWarp,
     masks_above: usize,
+    masks: Arc<[Mask]>,
 }
 
 #[derive(Clone)]
+pub(crate) struct SurfaceLayer {
+    pub layer: Layer,
+    pub masks: Arc<[Mask]>,
+}
+
 pub(crate) struct LayerGroup {
-    pub layers: Vec<Layer>,
+    pub layers: Vec<SurfaceLayer>,
     pub masks_above: usize,
 }
 
@@ -260,7 +269,7 @@ impl CapturedScreen {
                 extent,
                 4,
                 limits.max_texture_dimension,
-                limits.max_passes / self.pass_count(),
+                limits.max_passes.saturating_sub(self.surface_mask_pass_count()) / self.pass_count(),
             )
             .ok_or_else(|| "4× Screen raster exceeds admitted texture dimensions or pass count".into())
         } else {
@@ -282,14 +291,19 @@ impl CapturedScreen {
         self.anti_aliasing.pass_count() + self.masked_group_count() * 2
     }
 
+    pub(crate) fn surface_mask_pass_count(&self) -> usize {
+        self.surfaces
+            .iter()
+            .filter(|surface| surface.has_content() && !surface.masks.is_empty())
+            .map(|surface| 1 + usize::from(surface.definition.calibration != Calibration::Off))
+            .sum()
+    }
+
     fn masked_group_count(&self) -> usize {
         let mut last = 0;
         self.surfaces
             .iter()
-            .filter(|surface| {
-                surface.definition.enabled
-                    && (surface.definition.source.is_some() || surface.definition.calibration != Calibration::Off)
-            })
+            .filter(|surface| surface.has_content())
             .filter(|surface| {
                 let new_group = surface.masks_above != last;
                 last = surface.masks_above;
@@ -299,8 +313,8 @@ impl CapturedScreen {
     }
 
     #[cfg(all(windows, feature = "native-video"))]
-    pub(crate) fn masks_for(&self, group: &LayerGroup) -> &[Mask] {
-        &self.masks[..group.masks_above]
+    pub(crate) fn masks_for(&self, count: usize) -> &[Mask] {
+        &self.masks[..count]
     }
     pub(crate) fn render_extent(&self, extent: Extent2D) -> Result<Extent2D, String> {
         self.anti_aliasing.render_extent(extent)
@@ -310,15 +324,13 @@ impl CapturedScreen {
             .unwrap_or_else(crate::media::resolution::default_canvas)
     }
     pub fn has_content(&self) -> bool {
-        self.surfaces
-            .iter()
-            .map(|surface| &surface.definition)
-            .any(|surface| surface.enabled && (surface.source.is_some() || surface.calibration != Calibration::Off))
+        self.surfaces.iter().any(CapturedSurface::has_content)
     }
     #[cfg(portable_preview)]
     pub(crate) fn supports_portable_preview(&self) -> bool {
         self.anti_aliasing != ScreenAntiAliasing::Smooth4x
             && self.masked_group_count() == 0
+            && self.surface_mask_pass_count() == 0
             && self
                 .surfaces
                 .iter()
@@ -354,6 +366,7 @@ impl CapturedScreen {
             .layer_groups(channels, extent, assets)?
             .into_iter()
             .flat_map(|group| group.layers)
+            .map(|surface| surface.layer)
             .collect())
     }
 
@@ -390,16 +403,25 @@ impl CapturedScreen {
                     masks_above: surface.masks_above,
                 });
             }
-            groups.last_mut().unwrap().layers.push(Layer {
-                source,
-                opacity: Opacity::new(definition.opacity).map_err(|error| error.to_string())?,
-                opacity_envelope: None,
-                blend: BlendMode::Normal,
-                filter: SampleFilter::Linear,
-                mapping: Some(mapping),
+            groups.last_mut().unwrap().layers.push(SurfaceLayer {
+                layer: Layer {
+                    source,
+                    opacity: Opacity::new(definition.opacity).map_err(|error| error.to_string())?,
+                    opacity_envelope: None,
+                    blend: BlendMode::Normal,
+                    filter: SampleFilter::Linear,
+                    mapping: Some(mapping),
+                },
+                masks: surface.masks.clone(),
             });
         }
         Ok(groups)
+    }
+}
+
+impl CapturedSurface {
+    fn has_content(&self) -> bool {
+        self.definition.enabled && (self.definition.source.is_some() || self.definition.calibration != Calibration::Off)
     }
 }
 
@@ -469,10 +491,28 @@ pub fn capture_screen(engine: &AppEngine, screen: ScreenId, maximum_surfaces: us
             };
         }
         let warp = surface.inner_warp(engine);
+        let mut surface_masks = Vec::new();
+        let mut mask_child = surface.node_data().first_child;
+        while let Some(id) = mask_child {
+            let child = engine.nodes.get(id).ok_or("Surface child is missing")?;
+            mask_child = child.node_data().next_sibling;
+            let AppNode::Mask(mask) = child else { continue };
+            if slots == maximum_surfaces {
+                return Err("Screen exceeds admitted Surface and Mask count".into());
+            }
+            slots += 1;
+            if engine.node_enabled(child)
+                && let Some(shape) = mask.capture(engine)?
+            {
+                surface_masks.push(shape);
+            }
+            guards.push(mask.guard());
+        }
         surfaces.push(CapturedSurface {
             definition,
             warp,
             masks_above: masks.len(),
+            masks: surface_masks.into(),
         });
         guards.push(surface.guard());
     }

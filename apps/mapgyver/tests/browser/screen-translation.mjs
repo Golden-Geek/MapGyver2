@@ -104,14 +104,14 @@ export async function verifyScreenTranslation({ base, post, page: nativePage = n
 					Math.abs(p.y - before.definition.quad.corners[i].y - delta.y) < 1e-6
 			);
 	}
-	async function startAt(point, alt = true) {
+	async function startAt(point, shift = true) {
 		await page.mouse.move(point.x, point.y);
-		if (alt) await page.keyboard.down('Alt');
+		if (shift) await page.keyboard.down('Shift');
 		await page.mouse.down();
 	}
-	async function end(alt = true) {
+	async function end(shift = true) {
 		await page.mouse.up();
-		if (alt) await page.keyboard.up('Alt');
+		if (shift) await page.keyboard.up('Shift');
 		await wait((_s, h) => !h.active_edit_session);
 		await ready();
 	}
@@ -163,7 +163,7 @@ export async function verifyScreenTranslation({ base, post, page: nativePage = n
 		await page.mouse.click(body.x, body.y);
 		const before = await inspect();
 		const beforeUndo = history.undo_len;
-		stage = 'ordinary body drag and Alt jitter';
+		stage = 'ordinary body drag and Shift jitter';
 		await startAt(body, false);
 		await page.mouse.move(body.x + 15, body.y + 10, { steps: 4 });
 		await end(false);
@@ -173,7 +173,7 @@ export async function verifyScreenTranslation({ base, post, page: nativePage = n
 		await end();
 		assert.deepEqual(await inspect(), before);
 		assert.equal(history.undo_len, beforeUndo);
-		stage = 'Alt body translation';
+		stage = 'Shift body translation';
 		const background = await position(0.95, 0.05);
 		await page.mouse.click(background.x, background.y);
 		// Native clicks resolve against the accepted image before dispatching selection.
@@ -181,7 +181,7 @@ export async function verifyScreenTranslation({ base, post, page: nativePage = n
 			() => !document.querySelector('[data-panel-id="screen-warp"] .viewport-handle:not(.ghost)')
 		);
 		await startAt(body);
-		await page.keyboard.up('Alt');
+		await page.keyboard.up('Shift');
 		const destination = await position(0.53, 0.51);
 		await page.mouse.move(destination.x, destination.y, { steps: 20 });
 		await wait((s, h) => translated(s, before, 0.08, 0.06) && h.active_edit_session);
@@ -190,7 +190,7 @@ export async function verifyScreenTranslation({ base, post, page: nativePage = n
 		unchangedFields(moved, before);
 		assert.equal(history.undo_len, beforeUndo + 1);
 		await undo(before);
-		stage = 'Alt corner translation at zoom';
+		stage = 'Shift corner translation at zoom';
 		await main.getByRole('button', { name: 'Zoom in', exact: true }).click();
 		await page.waitForFunction(
 			() =>
@@ -237,7 +237,7 @@ export async function verifyScreenTranslation({ base, post, page: nativePage = n
 			) < 1
 		);
 		await undo(before);
-		stage = 'Space Alt pan isolation';
+		stage = 'Space Shift pan isolation';
 		await view.focus();
 		await page.keyboard.down('Space');
 		const pan = await position(0.45, 0.45);
@@ -271,7 +271,7 @@ export async function verifyScreenTranslation({ base, post, page: nativePage = n
 		await view.waitFor({ state: 'detached' });
 		await page.mouse.move(newEnd.x + 50, newEnd.y + 30);
 		await page.mouse.up();
-		await page.keyboard.up('Alt');
+		await page.keyboard.up('Shift');
 		const fresh = (await screens({ kind: 'InspectManager' })).snapshot.screens;
 		assert.equal(fresh.length, 1);
 		assert.notEqual(fresh[0].id, screen);
@@ -288,7 +288,7 @@ export async function verifyScreenTranslation({ base, post, page: nativePage = n
 		console.log(
 			JSON.stringify({
 				screenTranslation:
-					'Alt body/corner at zoom, all-corner displacement and shape preservation, one Undo, Alt release mid-drag, ordinary body/jitter/pan isolation, Escape and New while held',
+					'Shift body/corner at zoom, all-corner displacement and shape preservation, one Undo, Shift release mid-drag, ordinary body/jitter/pan isolation, Escape and New while held',
 				native: !!nativePage,
 				pageErrors: []
 			})

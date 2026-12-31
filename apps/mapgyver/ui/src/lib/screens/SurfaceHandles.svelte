@@ -253,7 +253,7 @@
 		event.preventDefault();
 		event.stopPropagation();
 		const selectionAtPress = selected;
-		const bodyTranslation = corner === null && event.altKey;
+		const bodyTranslation = corner === null && event.shiftKey;
 		const canEdit = !inner && (bodyTranslation || (corner !== null && !disabled));
 		if (corner === null) select(reference.surface);
 		else pickCorner(reference.surface, corner);
@@ -263,7 +263,7 @@
 		const surface = screen.surfaces.find((item) => item.reference.surface === reference.surface);
 		if (!origin || !surface) return;
 		let handle: WarpHandle;
-		if (event.altKey)
+		if (event.shiftKey)
 			handle = {
 				kind: 'QuadTranslation',
 				origin,
@@ -375,7 +375,7 @@
 	$effect(() => {
 		const current = selected;
 		if (!pointer) return;
-		// Alt-drag on a Surface body first asks the editor to adopt that Surface.
+		// Shift-drag on a Surface body first asks the editor to adopt that Surface.
 		const awaitingSelection =
 			!pointer.editing &&
 			pointer.handle.kind === 'QuadTranslation' &&
@@ -455,7 +455,7 @@
 					event.stopPropagation();
 					select(item.reference.surface);
 				}
-			}}><title>{inner ? item.label : 'Alt-drag to move Surface'}</title></polygon>
+			}}><title>{inner ? item.label : 'Shift-drag to move Surface'}</title></polygon>
 	{/each}
 	{#each handles as item (item.reference.surface)}
 		{#if warpActive(item)}
@@ -515,7 +515,7 @@
 						onblur={() => {
 							focusedHandle = null;
 						}}
-						title="Drag corner; Alt-drag to move Surface"
+						title="Drag corner; Shift-drag to move Surface"
 						selected={item.reference.surface === selected && index === selectedCorner}
 						data-surface-drop-target={item.reference.surface}
 						data-source-drop-object={item.reference.surface}

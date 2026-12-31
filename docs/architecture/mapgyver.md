@@ -309,7 +309,7 @@ display identity resolution in `screens/target.rs`; unavailable targets reject m
 guessing another display. Zoom never enters the conversion. Releasing all arrows or losing
 focus flushes one Undo group; selection/project/ownership loss discards unsent input.
 
-Alt-drag from a Surface body or corner captures the starting quad and normalized pointer in
+Shift-drag from a Surface body or corner captures the starting quad and normalized pointer in
 the app gesture. `QuadTranslation` calculates all four corners atomically in the backend from
 that baseline and the latest pointer, so coalescing cannot accumulate drift. The UI does not
 translate authored geometry. Pointer cancellation closes the existing gesture and discards
@@ -331,6 +331,13 @@ same typed authoring/history. Source loss preserves routing; it never substitute
 Related overlays follow canonical channel identity during media preview. When calibration is
 active, the Surface Editor overlays every Surface crop on the selected test pattern. The
 editor pages those crops through the same bounded query.
+
+Rectangle, ellipse and Bézier Masks are ordered Golden children of a Screen or Surface.
+Screen Masks operate on the composite of the Surfaces below them in Screen output coordinates.
+Surface Masks use full source coordinates and apply to the individual source before crop, corner
+perspective and inner warp. The Surface Source editor exposes the same mask geometry controls
+over the uncropped preview. Feather is the width of the soft border in the owning coordinate
+space's pixels. Projects with no Feather override keep a hard edge.
 
 ## Composition
 

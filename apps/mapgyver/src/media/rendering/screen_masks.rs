@@ -1,4 +1,4 @@
-//! Prepare Screen-owned coverage in the same raster coordinates as warped Surfaces.
+//! Evaluate ordered mask coverage in Screen output or unwarped Surface source coordinates.
 use crate::screens::{
     mask_node::Mask,
     protocol::{MaskOperation, MaskShape, Point},
@@ -40,7 +40,7 @@ impl MaskPass {
         let program = if let Some(index) = cached {
             self.shaders.remove(index).unwrap().1
         } else {
-            FragmentProgram::compile_glsl(&code).map_err(|error| format!("Screen Mask shader: {error}"))?
+            FragmentProgram::compile_glsl(&code).map_err(|error| format!("Mask shader: {error}"))?
         };
         let values = program.with_uniform_values(|field| uniforms.get(&field.name).copied());
         self.shaders.push_front((code, program));
@@ -59,71 +59,108 @@ impl Eq for MaskPass {}
 fn source(masks: &[Mask], extent: Extent2D, viewport: UnitRect) -> (String, HashMap<String, UniformValue>) {
     // Golden's GLSL adapter exposes up to 64 uniform slots per fragment program.
     const UNIFORMS: usize = 64;
-    let mut shader = String::new();
+    let mut shader = String::from(
+        "float edgeCoverage(float distance, float width) {
+            if (width <= 0.0) return step(0.0, distance);
+            return smoothstep(-0.5 * width, 0.5 * width, distance);
+        }\n",
+    );
     let mut uniforms = HashMap::new();
     let parametric = masks.iter().filter(|mask| mask.shape != MaskShape::Bezier).count();
     if parametric < masks.len() {
         shader.push_str(CUBIC_CROSSING);
     }
-    let mut path_budget = UNIFORMS.saturating_sub(2 * parametric);
+    let mut path_budget = UNIFORMS.saturating_sub(3 * parametric + masks.len() - parametric);
     for (index, mask) in masks.iter().rev().enumerate() {
-        let test = match mask.shape {
+        let feather = format!("feather_{index}");
+        let feather = if uniforms.len() < UNIFORMS {
+            writeln!(shader, "uniform float {feather};").unwrap();
+            uniforms.insert(feather.clone(), UniformValue::Float(mask.feather));
+            feather
+        } else {
+            format!("{:?}", mask.feather)
+        };
+        let coverage = match mask.shape {
             MaskShape::Rectangle | MaskShape::Circle => {
                 let [x, y] = axes(mask, extent);
-                let mut row = |axis: &str, values: [f32; 3]| {
+                let mut row = |axis: &str, values: [f32; 4]| {
                     if uniforms.len() < UNIFORMS {
                         let name = format!("mask_{axis}_{index}");
-                        writeln!(shader, "uniform vec3 {name};").unwrap();
-                        uniforms.insert(name.clone(), UniformValue::Vector3(values));
+                        writeln!(shader, "uniform vec4 {name};").unwrap();
+                        uniforms.insert(name.clone(), UniformValue::Color(values));
                         name
                     } else {
-                        let [a, b, c] = values;
-                        format!("vec3({a:?}, {b:?}, {c:?})")
+                        let [a, b, c, d] = values;
+                        format!("vec4({a:?}, {b:?}, {c:?}, {d:?})")
                     }
                 };
                 let x = row("x", x);
                 let y = row("y", y);
-                let local = format!("vec2(dot({x}, vec3(p, 1.0)), dot({y}, vec3(p, 1.0)))");
-                if mask.shape == MaskShape::Rectangle {
-                    format!("all(lessThanEqual(abs({local}), vec2(1.0)))")
+                let distance = if mask.shape == MaskShape::Rectangle {
+                    "vec2 edge = (abs(local) - 1.0) * halfSize;
+                     return -(length(max(edge, 0.0)) + min(max(edge.x, edge.y), 0.0));"
                 } else {
-                    format!("length({local}) <= 1.0")
-                }
+                    // Convert the implicit ellipse distance using its gradient at the contour.
+                    "float radius = length(local);
+                     float gradient = length(local / halfSize) / max(radius, 1e-6);
+                     return (1.0 - radius) / max(gradient, 1e-6);"
+                };
+                writeln!(
+                    shader,
+                    "float distance{index}(vec2 p) {{
+                    vec2 local = vec2(dot(({x}).xyz, vec3(p, 1.0)), dot(({y}).xyz, vec3(p, 1.0)));
+                    vec2 halfSize = vec2(({x}).w, ({y}).w);
+                    {distance}
+                }}"
+                )
+                .unwrap();
+                format!("edgeCoverage(distance{index}(p), {feather})")
             }
             MaskShape::Bezier => {
-                let arches = cubics(mask).flat_map(monotone_y).collect::<Vec<_>>();
-                if 2 * arches.len() < path_budget {
-                    let capacity = arches.len().next_multiple_of(4).max(8).min((path_budget - 1) / 2);
-                    path_budget -= 2 * capacity + 1;
-                    uniform_path(&mut shader, &mut uniforms, index, arches, capacity);
+                if mask.feather > 0.0 {
+                    polygon_path(&mut shader, index, flatten(mask, extent), Some(extent));
+                    format!("path{index}(p, {feather})")
                 } else {
-                    literal_path(&mut shader, index, flatten(mask, extent));
+                    let arches = cubics(mask).flat_map(monotone_y).collect::<Vec<_>>();
+                    if 2 * arches.len() < path_budget {
+                        let capacity = arches.len().next_multiple_of(4).max(8).min((path_budget - 1) / 2);
+                        path_budget -= 2 * capacity + 1;
+                        uniform_path(&mut shader, &mut uniforms, index, arches, capacity);
+                    } else {
+                        polygon_path(&mut shader, index, flatten(mask, extent), None);
+                    }
+                    format!("(path{index}(p) ? 1.0 : 0.0)")
                 }
-                format!("path{index}(p)")
             }
         };
-        let invert = if mask.reverse { "!" } else { "" };
-        writeln!(shader, "bool mask{index}(vec2 p) {{ return {invert}({test}); }}").unwrap();
+        let invert = if mask.reverse { "1.0 - " } else { "" };
+        writeln!(shader, "float mask{index}(vec2 p) {{ return {invert}{coverage}; }}").unwrap();
     }
     writeln!(
         shader,
         "void main() {{
             vec2 uv = gl_FragCoord.xy / iResolution.xy;
             vec2 p = vec2({:?}, {:?}) + uv * vec2({:?}, {:?});
-            bool keep = true;",
+            float keep = 1.0;",
         viewport.x, viewport.y, viewport.width, viewport.height
     )
     .unwrap();
     for (index, mask) in masks.iter().rev().enumerate() {
-        let operation = match mask.operation {
-            MaskOperation::Add if index == 0 => "",
-            MaskOperation::Add => "keep || ",
-            MaskOperation::Subtract => "keep && !",
-            MaskOperation::Intersect => "keep && ",
+        let coverage = format!("mask{index}(p)");
+        let expression = match mask.operation {
+            MaskOperation::Add if index == 0 => coverage,
+            MaskOperation::Add => format!("max(keep, {coverage})"),
+            MaskOperation::Subtract => format!("min(keep, 1.0 - {coverage})"),
+            MaskOperation::Intersect => format!("min(keep, {coverage})"),
         };
-        writeln!(shader, "    keep = {operation}mask{index}(p);").unwrap();
+        writeln!(shader, "    keep = {expression};").unwrap();
     }
-    shader.push_str("    fragColor = keep ? texture(iChannel0, uv) : vec4(0.0);\n}\n");
+    // Golden's GLSL texture helper returns straight RGBA and the entry point premultiplies it.
+    shader.push_str(
+        "    vec4 color = texture(iChannel0, uv);
+    fragColor = vec4(color.rgb, color.a * keep);
+}\n",
+    );
     (shader, uniforms)
 }
 
@@ -189,7 +226,7 @@ fn uniform_path(
     .unwrap();
 }
 
-fn literal_path(shader: &mut String, index: usize, polygon: Vec<Point>) {
+fn polygon_path(shader: &mut String, index: usize, polygon: Vec<Point>, feather_extent: Option<Extent2D>) {
     let len = polygon.len();
     let bounds = polygon.iter().fold(
         [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY],
@@ -197,10 +234,40 @@ fn literal_path(shader: &mut String, index: usize, polygon: Vec<Point>) {
     );
     let [left, top, right, bottom] = bounds;
     let vertices = polygon.into_iter().map(vec2).collect::<Vec<_>>().join(",");
+    let (signature, setup, distance, outside, result) = if let Some(extent) = feather_extent {
+        let pixels = vec2(Point {
+            x: extent.width() as f32,
+            y: extent.height() as f32,
+        });
+        (
+            format!("float path{index}(vec2 p, float feather)"),
+            format!(
+                "const vec2 pixels = {pixels};
+                     vec2 margin = (0.5 * feather) / pixels;
+                     float nearest = feather * feather;"
+            ),
+            "vec2 segment = (b - a) * pixels;
+             vec2 offset = (p - a) * pixels;
+             float t = clamp(dot(offset, segment) / max(dot(segment, segment), 1e-12), 0.0, 1.0);
+             vec2 residual = offset - t * segment;
+             nearest = min(nearest, dot(residual, residual));",
+            "0.0",
+            "edgeCoverage((inside ? 1.0 : -1.0) * sqrt(nearest), feather)",
+        )
+    } else {
+        (
+            format!("bool path{index}(vec2 p)"),
+            "const vec2 margin = vec2(0.0);".into(),
+            "",
+            "false",
+            "inside",
+        )
+    };
     writeln!(
         shader,
-        "bool path{index}(vec2 p) {{
-            if (any(lessThan(p, vec2({left:?}, {top:?}))) || any(greaterThan(p, vec2({right:?}, {bottom:?})))) return false;
+        "{signature} {{
+            {setup}
+            if (any(lessThan(p, vec2({left:?}, {top:?}) - margin)) || any(greaterThan(p, vec2({right:?}, {bottom:?}) + margin))) return {outside};
             const vec2 points[{len}] = vec2[{len}]({vertices});
             bool inside = false;
             vec2 a = points[{len} - 1];
@@ -210,16 +277,17 @@ fn literal_path(shader: &mut String, index: usize, polygon: Vec<Point>) {
                     float x = a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y);
                     if (p.x < x) inside = !inside;
                 }}
+                {distance}
                 a = b;
             }}
-            return inside;
+            return {result};
         }}"
     )
     .unwrap();
 }
 
-/// Transform normalized Screen coordinates to the rotated shape's unit-radius axes.
-fn axes(mask: &Mask, extent: Extent2D) -> [[f32; 3]; 2] {
+/// Rotated shape coordinates and the pixel half-size along each local axis.
+fn axes(mask: &Mask, extent: Extent2D) -> [[f32; 4]; 2] {
     let short = extent.width().min(extent.height()) as f32;
     let aspect = [extent.width() as f32 / short, extent.height() as f32 / short];
     let half = if mask.shape == MaskShape::Rectangle {
@@ -233,7 +301,7 @@ fn axes(mask: &Mask, extent: Extent2D) -> [[f32; 3]; 2] {
         let [x, y] = rows[axis];
         let x = x * aspect[0] / half[axis];
         let y = y * aspect[1] / half[axis];
-        [x, y, -x * mask.center.x - y * mask.center.y]
+        [x, y, -x * mask.center.x - y * mask.center.y, half[axis] * short]
     })
 }
 

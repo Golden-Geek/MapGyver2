@@ -12,6 +12,10 @@ use mapgyver::{
     },
 };
 
+#[cfg(all(windows, feature = "native-video"))]
+#[path = "screen_masks/native.rs"]
+mod native;
+
 fn children(engine: &AppEngine, root: NodeId) -> impl Iterator<Item = (NodeId, &AppNode)> {
     let node = engine.nodes.get(root).unwrap();
     std::iter::successors(node.node_data().first_child, |id| {
@@ -187,6 +191,7 @@ fn ellipse_scale_and_rotation_preserve_saved_circle_defaults_and_automation() {
     assert_eq!(value(&engine, mask, "radius"), ParamValue::Float(0.33));
     assert_eq!(value(&engine, mask, "ellipse_scale"), ParamValue::Vec2(1.0, 1.0));
     assert_eq!(value(&engine, mask, "rotation"), ParamValue::Float(0.0));
+    assert_eq!(value(&engine, mask, "feather"), ParamValue::Float(0.0));
 
     let capture = capture_screen(&engine, screen, 16).unwrap();
     set(&mut engine, mask, "ellipse_scale", ParamValue::Vec2(2.0, 0.5));
@@ -201,6 +206,46 @@ fn ellipse_scale_and_rotation_preserve_saved_circle_defaults_and_automation() {
     reopened.apply_edits().unwrap();
     assert_eq!(value(&reopened, mask, "ellipse_scale"), ParamValue::Vec2(2.0, 0.5));
     assert_eq!(value(&reopened, mask, "rotation"), ParamValue::Float(42.0));
+}
+
+#[test]
+fn surface_masks_are_owned_by_the_surface_and_feather_uses_history() {
+    let mut engine = golden_core::app::create_new_project_engine::<AppNode>().unwrap();
+    engine.apply_edits().unwrap();
+    let ScreenEditResult::Manager { snapshot } = edit(&mut engine, ScreenEdit::InspectManager) else {
+        panic!()
+    };
+    let screen = &snapshot.screens[0];
+    let reference = screen.surfaces[0].reference;
+    let screen_node = engine.node_id_by_uuid(screen.id.0).unwrap();
+    let surface_node = engine.node_id_by_uuid(reference.surface.0).unwrap();
+    let before = capture_screen(&engine, screen.id, 16).unwrap();
+    let ScreenEditResult::MaskCreated { mask } = edit(
+        &mut engine,
+        ScreenEdit::AddSurfaceMask {
+            reference,
+            shape: MaskShape::Circle,
+        },
+    ) else {
+        panic!()
+    };
+    assert!(!before.is_current());
+    assert_eq!(layers(&engine, screen_node), [reference.surface.0]);
+    assert_eq!(layers(&engine, surface_node), [mask]);
+
+    let before = capture_screen(&engine, screen.id, 16).unwrap();
+    set(&mut engine, mask, "feather", ParamValue::Float(18.5));
+    assert!(!before.is_current());
+    assert!(engine.undo().unwrap());
+    assert_eq!(value(&engine, mask, "feather"), ParamValue::Float(0.0));
+    assert!(engine.redo().unwrap());
+    let saved = golden_core::app::to_sparse_project_json_pretty(&engine).unwrap();
+    let mut reopened = golden_core::app::from_sparse_project_json::<AppNode>(&saved).unwrap();
+    golden_core::app::prepare_engine_for_runtime(&mut reopened).unwrap();
+    mapgyver::screens::validate_project(&reopened).unwrap();
+    let surface_node = reopened.node_id_by_uuid(reference.surface.0).unwrap();
+    assert_eq!(layers(&reopened, surface_node), [mask]);
+    assert_eq!(value(&reopened, mask, "feather"), ParamValue::Float(18.5));
 }
 
 #[test]

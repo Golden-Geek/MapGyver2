@@ -21,6 +21,7 @@ pub(super) const MAX_MASK_POINTS: usize = 32;
 #[node(
     "mapgyver.screen.mask",
     label = "Mask",
+    can_be_disabled = true,
     user_permissions = golden_core::node::NodeUserPermissions {
         can_edit_name: true,
         can_remove_and_duplicate: true,
@@ -31,11 +32,12 @@ pub(super) const MAX_MASK_POINTS: usize = 32;
     shape: Enum = "Rectangle" (label = "Shape", enum_options = crate::parameters::enum_options(&["Rectangle", "Circle", "Bezier"]));
     operation: Enum = "Subtract" (label = "Operation", enum_options = crate::parameters::enum_options(&["Add", "Subtract", "Intersect"]));
     reverse: bool = false (label = "Reverse", description = "Use the area outside the shape.");
-    center: Vec2 = Vec2::new(0.5, 0.5) [(-8.0, -8.0)..(8.0, 8.0)] (label = "Center", description = "Normalized Screen coordinates.", constraint_policy = "reject");
-    size: Vec2 = Vec2::new(0.5, 0.5) [(0.0001, 0.0001)..(8.0, 8.0)] (label = "Size", description = "Fractions of the Screen width and height.", constraint_policy = "reject");
-    radius: f64 = 0.25 [0.0001..8.0] (label = "Radius", description = "Fraction of the shorter Screen side.", constraint_policy = "reject");
+    feather: f64 = 0.0 [0.0..4096.0] (label = "Feather", unit = "px", description = "Width of the soft border in Screen output or Surface source pixels.", constraint_policy = "reject");
+    center: Vec2 = Vec2::new(0.5, 0.5) [(-8.0, -8.0)..(8.0, 8.0)] (label = "Center", description = "Normalized Screen output or full Surface source coordinates.", constraint_policy = "reject");
+    size: Vec2 = Vec2::new(0.5, 0.5) [(0.0001, 0.0001)..(8.0, 8.0)] (label = "Size", description = "Fractions of the mask coordinate space width and height.", constraint_policy = "reject");
+    radius: f64 = 0.25 [0.0001..8.0] (label = "Radius", description = "Fraction of the shorter side of the mask coordinate space.", constraint_policy = "reject");
     ellipse_scale: Vec2 = Vec2::new(1.0, 1.0) [(0.001, 0.001)..(64.0, 64.0)] (label = "Ellipse Scale", description = "Horizontal and vertical multipliers of the base radius along the local axes.", constraint_policy = "reject");
-    rotation: f64 = 0.0 [-180.0..180.0] (label = "Rotation", description = "Clockwise rotation in Screen pixels.", unit = "°", constraint_policy = "reject");
+    rotation: f64 = 0.0 [-180.0..180.0] (label = "Rotation", description = "Clockwise rotation in the mask coordinate space.", unit = "°", constraint_policy = "reject");
 })]
 pub struct MaskNode {
     #[state(default = RevisionSource::default())]
@@ -193,6 +195,7 @@ pub(crate) struct Mask {
     pub shape: MaskShape,
     pub operation: MaskOperation,
     pub reverse: bool,
+    pub feather: f32,
     pub center: Point,
     pub size: Point,
     pub radius: f32,
@@ -263,6 +266,7 @@ impl MaskNode {
                 _ => MaskOperation::Subtract,
             },
             reverse: *self.reverse.get_ref(),
+            feather: *self.feather.get_ref() as f32,
             center: xy(self.center.get_ref()),
             size: xy(self.size.get_ref()),
             radius: *self.radius.get_ref() as f32,
@@ -397,7 +401,7 @@ fn xy(value: &Vec2) -> Point {
 pub(super) fn validate_owner(engine: &AppEngine, node: &dyn Node) -> Result<(), String> {
     let parent = node.node_data().parent.and_then(|id| engine.nodes.get(id));
     match (node.get_type(), parent) {
-        (MASK_TYPE, Some(AppNode::Screen(_))) | (POINT_TYPE, Some(AppNode::Mask(_))) => Ok(()),
-        _ => Err("Invalid Screen Mask or Bezier Point owner".into()),
+        (MASK_TYPE, Some(AppNode::Screen(_) | AppNode::Surface(_))) | (POINT_TYPE, Some(AppNode::Mask(_))) => Ok(()),
+        _ => Err("Invalid Mask or Bezier Point owner".into()),
     }
 }

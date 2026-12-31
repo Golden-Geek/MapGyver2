@@ -241,7 +241,7 @@
 						corner = { document: documentIdentity, surface, index };
 					}} />
 				<MaskGuides
-					screen={screen.id}
+					owner={screen.id}
 					extent={extent ?? null}
 					{showMasks}
 					{inputAvailable}

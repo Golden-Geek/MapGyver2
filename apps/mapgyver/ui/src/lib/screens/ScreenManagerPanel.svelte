@@ -24,7 +24,8 @@
 			appState.session.loading.visible ||
 			appState.session.hasActiveEditSession}
 		{isTreeNode}
-		canRenderNodeChildren={(node) => node.node_type === 'mapgyver.screen'}
+		canRenderNodeChildren={(node) =>
+			node.node_type === 'mapgyver.screen' || node.node_type === 'mapgyver.surface'}
 		rowSupplementComponent={ScreenTreeActions} />
 </section>
 
